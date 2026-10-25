@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -40,10 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
@@ -51,6 +57,7 @@ import com.pricealert.dossier.data.EconEvent
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
+import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.SectionLabel
@@ -322,29 +329,78 @@ private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
 @Composable
 private fun CountryChip(selected: String, countries: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
     val palette = Dossier.colors
+    val visibleCountries = countries.filter { code ->
+        val label = if (code == "All") "All countries" else countryLabel(code)
+        search.isBlank() || label.contains(search.trim(), ignoreCase = true)
+    }
     Box {
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(999.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(999.dp))
                 .background(palette.panel)
                 .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
                 .clickable { expanded = true }
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(start = 11.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (selected == "All") selected else countryLabel(selected),
+                if (selected == "All") "ALL" else countryLabel(selected),
                 fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.5.sp,
+                fontSize = 9.5.sp,
                 color = palette.bone,
+                maxLines = 1,
             )
+            Icon(Icons.Filled.ExpandMore, "Choose country", tint = palette.muted, modifier = Modifier.size(16.dp))
         }
-        androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            countries.forEach { c ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(if (c == "All") c else countryLabel(c), fontFamily = Dossier.fonts.inter, fontSize = 13.sp) },
-                    onClick = { onSelect(c); expanded = false },
-                )
+        if (expanded) {
+            Dialog(onDismissRequest = { expanded = false }) {
+                Column(
+                    Modifier.widthIn(max = 380.dp).fillMaxWidth().heightIn(max = 580.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(palette.panel)
+                        .border(1.dp, palette.lineStrong, RoundedCornerShape(10.dp))
+                        .padding(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            MonoLabel("FILTER BY COUNTRY", palette.red)
+                            Text("Choose one", fontFamily = Dossier.fonts.fraunces, fontSize = 20.sp, color = palette.bone)
+                        }
+                        Text(
+                            "CLOSE",
+                            Modifier.clip(RoundedCornerShape(4.dp)).clickable { expanded = false }.padding(10.dp),
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 9.sp,
+                            color = palette.muted,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    DossierTextField(search, { search = it }, "Search country", placeholder = "Type a country code")
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(visibleCountries, key = { it }) { code ->
+                            val label = if (code == "All") "All countries" else countryLabel(code)
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                                    .background(if (selected == code) palette.panel2 else Color.Transparent)
+                                    .clickable {
+                                        onSelect(code)
+                                        search = ""
+                                        expanded = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, Modifier.weight(1f), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp,
+                                    color = if (selected == code) palette.bone else palette.muted)
+                                if (selected == code) Icon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        if (visibleCountries.isEmpty()) {
+                            item { EmptyHint("No matching countries") }
+                        }
+                    }
+                }
             }
         }
     }

@@ -104,7 +104,7 @@ private val JOURNAL_PAIRS = listOf(
 )
 private val DEFAULT_JOURNAL_STRATEGIES = listOf("BOS retest 15m", "Breakout", "Range", "Liquidity sweep")
 
-private data class JournalImportResult(val added: Int, val skipped: Int, val strategiesAdded: Int)
+data class JournalImportResult(val added: Int, val skipped: Int, val strategiesAdded: Int)
 private enum class AnalyzePage(val label: String) {
     OVERVIEW("Overview"), STRATEGY("Strategy Lab"), CALENDAR("Calendar & Equity")
 }

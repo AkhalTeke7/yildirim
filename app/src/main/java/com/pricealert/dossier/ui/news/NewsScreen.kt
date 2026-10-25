@@ -1,6 +1,8 @@
 package com.pricealert.dossier.ui.news
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +48,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.EconEvent
+import com.pricealert.dossier.ui.components.ButtonVariant
+import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
@@ -58,6 +63,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.net.SocketTimeoutException
 import java.util.TimeZone
 
 private const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL"
@@ -98,7 +104,11 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
                 iso.format(Date(from)), iso.format(Date(to)), COUNTRIES,
             )
         } catch (e: Exception) {
-            _error.value = e.message ?: "Could not load events — check your connection"
+            _error.value = if (e is SocketTimeoutException) {
+                "TradingView's economic calendar timed out. Check the device network/proxy and retry, or open the TradingView calendar below."
+            } else {
+                e.message ?: "Could not load events — check your connection"
+            }
         } finally {
             _loading.value = false
         }
@@ -121,6 +131,7 @@ private enum class ImpFilter(val label: String) { ALL("All"), HIGH("High"), MEDI
 @Composable
 fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val palette = Dossier.colors
+    val context = LocalContext.current
     val events by viewModel.events.collectAsStateLifecycle()
     val loading by viewModel.loading.collectAsStateLifecycle()
     val error by viewModel.error.collectAsStateLifecycle()
@@ -201,7 +212,23 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
         }
 
         if (errorMessage != null) {
-            item { EmptyHint(errorMessage) }
+            item {
+                DossierCard(Modifier.fillMaxWidth()) {
+                    MonoLabel("TRADINGVIEW EVENT FEED UNAVAILABLE", palette.red)
+                    Spacer(Modifier.height(7.dp))
+                    Text(errorMessage, fontFamily = Dossier.fonts.inter, fontSize = 12.sp, color = palette.muted)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DossierButton("Retry", { viewModel.load() }, variant = ButtonVariant.GHOST,
+                            modifier = Modifier.weight(1f), enabled = !loading)
+                        DossierButton("Open calendar", {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.tradingview.com/economic-calendar/")))
+                            }
+                        }, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         } else if (!loading && filtered.isEmpty()) {
             item { EmptyHint("No events scheduled for the rest of this week.") }
         }

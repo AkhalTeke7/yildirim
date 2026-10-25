@@ -160,7 +160,7 @@ interface AiMessageDao {
     fun observeThread(skillId: String): Flow<List<AiMessageEntity>>
 
     @Query("SELECT * FROM ai_messages WHERE skillId = :skillId ORDER BY id ASC")
-    suspend fun threadOnce(skillId: String): List<AiMessageEntity>>
+    suspend fun threadOnce(skillId: String): List<AiMessageEntity>
 
     @Insert
     suspend fun insert(message: AiMessageEntity): Long

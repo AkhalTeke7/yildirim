@@ -14,32 +14,32 @@ import com.pricealert.dossier.R
 object AppFonts {
     val inter = FontFamily(
         Font(R.font.inter_variable, FontWeight.Normal,
-            variation = FontVariation.Settings(FontVariation.weight(400))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(400))),
         Font(R.font.inter_variable, FontWeight.Medium,
-            variation = FontVariation.Settings(FontVariation.weight(500))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(500))),
     )
 
     val spaceGrotesk = FontFamily(
         Font(R.font.space_grotesk_variable, FontWeight.Medium,
-            variation = FontVariation.Settings(FontVariation.weight(500))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(500))),
         Font(R.font.space_grotesk_variable, FontWeight.SemiBold,
-            variation = FontVariation.Settings(FontVariation.weight(600))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(600))),
         Font(R.font.space_grotesk_variable, FontWeight.Bold,
-            variation = FontVariation.Settings(FontVariation.weight(700))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     )
 
     val fraunces = FontFamily(
         Font(R.font.fraunces_variable, FontWeight.Normal,
-            variation = FontVariation.Settings(FontVariation.weight(400))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(400))),
         Font(R.font.fraunces_variable, FontWeight.Medium,
-            variation = FontVariation.Settings(FontVariation.weight(500))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(500))),
     )
 
     val jetbrainsMono = FontFamily(
         Font(R.font.jetbrains_mono_variable, FontWeight.Normal,
-            variation = FontVariation.Settings(FontVariation.weight(400))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(400))),
         Font(R.font.jetbrains_mono_variable, FontWeight.Medium,
-            variation = FontVariation.Settings(FontVariation.weight(500))),
+            variationSettings = FontVariation.Settings(FontVariation.weight(500))),
     )
 
     val orkhon = FontFamily(Font(R.font.noto_sans_old_turkic))

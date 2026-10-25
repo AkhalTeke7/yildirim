@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,6 +143,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
     val triggered by viewModel.triggered.collectAsStateLifecycle()
     val busy by viewModel.busy.collectAsStateLifecycle()
     val message by viewModel.message.collectAsStateLifecycle()
+    val currentMessage = message
 
     var hasNotifPermission by remember {
         mutableStateOf(
@@ -364,7 +366,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
             Spacer(Modifier.height(12.dp))
         }
 
-        if (message != null) {
+        if (currentMessage != null) {
             item {
                 AnimatedVisibility(visible = true) {
                     Box(
@@ -376,7 +378,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                             .padding(12.dp),
                     ) {
                         Text(
-                            message!!,
+                            currentMessage,
                             fontFamily = Dossier.fonts.jetbrainsMono,
                             fontSize = 11.sp,
                             color = palette.bone,
@@ -540,4 +542,4 @@ private fun EmptyHint(text: String) {
 
 @Composable
 private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateLifecycle() =
-    androidx.compose.runtime.collectAsState(initial = value)
+    this.collectAsState()

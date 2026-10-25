@@ -92,22 +92,22 @@ fun AmbientBackground(
     val transition = rememberInfiniteTransition(label = "ambient")
     val driftA by transition.animateFloat(
         initialValue = -30f, targetValue = 40f,
-        animation = infiniteRepeatable(tween(26_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(26_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "orbA",
     )
     val driftB by transition.animateFloat(
         initialValue = 30f, targetValue = -40f,
-        animation = infiniteRepeatable(tween(32_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(32_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "orbB",
     )
     val gridPan by transition.animateFloat(
         initialValue = 0f, targetValue = 80f,
-        animation = infiniteRepeatable(tween(80_000), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(80_000), RepeatMode.Restart),
         label = "grid",
     )
     val breathe by transition.animateFloat(
         initialValue = 0.55f, targetValue = 0.9f,
-        animation = infiniteRepeatable(tween(9_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(9_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breathe",
     )
     Box(modifier.fillMaxSize().background(palette.bg)) {
@@ -244,7 +244,7 @@ fun PulseDot(color: Color = Dossier.colors.up, size: androidx.compose.ui.unit.Dp
     val transition = rememberInfiniteTransition(label = "dot")
     val alpha by transition.animateFloat(
         initialValue = 1f, targetValue = 0.3f,
-        animation = infiniteRepeatable(tween(1_200), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(1_200), RepeatMode.Reverse),
         label = "dotAlpha",
     )
     Box(

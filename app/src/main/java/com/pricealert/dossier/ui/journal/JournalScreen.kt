@@ -416,7 +416,7 @@ private fun TradeForm(
                 label = "Pair",
                 modifier = Modifier.menuAnchor().fillMaxWidth(),
             )
-            androidx.compose.material3.ExposedDropdownMenu(
+            ExposedDropdownMenu(
                 expanded = pairExpanded,
                 onDismissRequest = { pairExpanded = false },
             ) {

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +76,7 @@ private const val WELCOME = "Welcome to Alerting System"
 fun AppScaffold(appViewModel: AppViewModel) {
     val nav = rememberNavController()
     val palette = Dossier.colors
-    val settings = appViewModel.settings
+    val settings by appViewModel.settings.collectAsState()
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "markets"
 

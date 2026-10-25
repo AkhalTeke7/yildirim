@@ -161,8 +161,13 @@ class AiTools(private val app: PriceAlertApp) {
 
     private suspend fun journalSummary(): JSONObject {
         val trades = app.db.tradeDao().allOnce()
-        val wins = trades.count { it.result.equals("win", true) }
-        val net = trades.mapNotNull { it.pnl.toDoubleOrNull() }.sum()
+        val values = trades.mapNotNull { trade ->
+            val pnl = com.pricealert.dossier.data.normalizeNumber(trade.pnl).toDoubleOrNull()?.takeIf { it.isFinite() }
+            pnl?.let { trade to it }
+        }
+        val wins = values.filter { it.second > 0.0 }
+        val losses = values.filter { it.second < 0.0 }
+        val net = values.sumOf { it.second }
         val recent = JSONArray()
         trades.take(8).forEach { t ->
             recent.put(
@@ -171,14 +176,38 @@ class AiTools(private val app: PriceAlertApp) {
                     .put("direction", t.direction)
                     .put("result", t.result)
                     .put("pnl", t.pnl)
-                    .put("strategy", t.strategy),
+                    .put("strategy", t.strategy)
+                    .put("risk", t.risk)
+                    .put("timeframe", t.timeframe)
+                    .put("emotion", t.emotion)
+                    .put("entryReason", t.entryReason)
+                    .put("exitReason", t.exitReason)
+                    .put("mistake", t.mistake),
             )
+        }
+        val decided = wins.size + losses.size
+        val averageR = trades.mapNotNull { trade ->
+            val risk = com.pricealert.dossier.data.normalizeNumber(trade.risk).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+            val pnl = com.pricealert.dossier.data.normalizeNumber(trade.pnl).toDoubleOrNull()?.takeIf { it.isFinite() }
+            if (risk == null || pnl == null) null else pnl / risk
+        }.average().takeIf { it.isFinite() }
+        val strategyStats = JSONObject()
+        trades.groupBy { it.strategy.ifBlank { "Unassigned" } }.forEach { (name, rows) ->
+            val strategyPnl = rows.sumOf { com.pricealert.dossier.data.normalizeNumber(it.pnl).toDoubleOrNull() ?: 0.0 }
+            strategyStats.put(name, JSONObject().put("trades", rows.size).put("netPnl", strategyPnl))
         }
         return JSONObject()
             .put("trades", trades.size)
-            .put("wins", wins)
-            .put("winRate", if (trades.isEmpty()) 0 else (wins * 100) / trades.size)
+            .put("wins", wins.size)
+            .put("losses", losses.size)
+            .put("winRate", if (decided == 0) 0 else wins.size * 100 / decided)
             .put("netPnl", String.format(Locale.US, "%.2f", net))
+            .put("expectancy", if (values.isEmpty()) 0.0 else net / values.size)
+            .put("grossProfit", wins.sumOf { it.second })
+            .put("grossLoss", -losses.sumOf { it.second })
+            .put("profitFactor", if (losses.isEmpty()) JSONObject.NULL else wins.sumOf { it.second } / -losses.sumOf { it.second })
+            .put("averageR", averageR ?: JSONObject.NULL)
+            .put("byStrategy", strategyStats)
             .put("recent", recent)
     }
 

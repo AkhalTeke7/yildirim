@@ -34,8 +34,10 @@ directly to the public upstreams the website used behind its proxy.
   on-device data: live prices, pending alerts, triggered history, journal summary
   and the weekly calendar. A `draft_alert` call renders a confirmation card; the
   alert is only saved when you press Save — the AI can never create one itself.
-- **Journal** — on-device ledger with win-rate / P/L stats, compressed images,
-  JSON export/import.
+- **Journal** — an on-device trade workspace with overview/equity curve, searchable
+  trade ledger, saved strategy playbooks, and analysis by date range, strategy,
+  market, and emotion. Captures risk, timeframe, entry/exit thesis, lessons, images,
+  expectancy, profit factor, average R, and drawdown; JSON backup includes strategies.
 - **News** — weekly economic calendar with importance and country filters.
 - **AI Console** — six built-in skills plus custom skills, real SSE streaming
   (OpenAI-compatible, Anthropic, Gemini), ambient animated backdrop, animated

@@ -12,6 +12,9 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.ColumnInfo
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** Journal trades — the website keeps these in localStorage; on device Room owns them. */
@@ -28,6 +31,12 @@ data class TradeEntity(
     val note: String,
     val imagePath: String?,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "''") val timeframe: String = "",
+    @ColumnInfo(defaultValue = "''") val risk: String = "",
+    @ColumnInfo(defaultValue = "''") val entryReason: String = "",
+    @ColumnInfo(defaultValue = "''") val exitReason: String = "",
+    @ColumnInfo(defaultValue = "''") val emotion: String = "",
+    @ColumnInfo(defaultValue = "''") val mistake: String = "",
 )
 
 @Dao
@@ -37,6 +46,9 @@ interface TradeDao {
 
     @Query("SELECT * FROM trades ORDER BY createdAt DESC")
     suspend fun allOnce(): List<TradeEntity>
+
+    @Query("SELECT * FROM trades WHERE id = :id LIMIT 1")
+    suspend fun byId(id: Long): TradeEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(trade: TradeEntity): Long
@@ -49,6 +61,35 @@ interface TradeDao {
 
     @Query("DELETE FROM trades")
     suspend fun clear()
+
+    @Query("UPDATE trades SET strategy = :newName WHERE strategy = :oldName")
+    suspend fun renameStrategy(oldName: String, newName: String)
+}
+
+/** Strategies managed by the trader; each trade stores the selected strategy name. */
+@Entity(tableName = "journal_strategies")
+data class JournalStrategyEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String,
+    val entryRules: String,
+    val exitRules: String,
+    val createdAt: Long,
+)
+
+@Dao
+interface JournalStrategyDao {
+    @Query("SELECT * FROM journal_strategies ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<JournalStrategyEntity>>
+
+    @Query("SELECT * FROM journal_strategies ORDER BY name COLLATE NOCASE ASC")
+    suspend fun allOnce(): List<JournalStrategyEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(strategy: JournalStrategyEntity)
+
+    @Query("DELETE FROM journal_strategies WHERE id = :id")
+    suspend fun delete(id: String)
 }
 
 /** Locally-stored price alerts — owned entirely by the on-device Room database. */
@@ -176,8 +217,9 @@ interface AiMessageDao {
         TriggeredEntity::class,
         SkillEntity::class,
         AiMessageEntity::class,
+        JournalStrategyEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -186,8 +228,28 @@ abstract class DossierDatabase : RoomDatabase() {
     abstract fun triggeredDao(): TriggeredDao
     abstract fun skillDao(): SkillDao
     abstract fun aiMessageDao(): AiMessageDao
+    abstract fun journalStrategyDao(): JournalStrategyDao
 
     companion object {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN timeframe TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN risk TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN entryReason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN exitReason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN emotion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN mistake TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS journal_strategies (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "name TEXT NOT NULL, " +
+                        "description TEXT NOT NULL, " +
+                        "entryRules TEXT NOT NULL, " +
+                        "exitRules TEXT NOT NULL, " +
+                        "createdAt INTEGER NOT NULL)"
+                )
+            }
+        }
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -196,7 +258,10 @@ abstract class DossierDatabase : RoomDatabase() {
                     context.applicationContext,
                     DossierDatabase::class.java,
                     "price_alert_dossier.db",
-                ).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3)
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instance = it }
             }
     }
 }

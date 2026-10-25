@@ -1,0 +1,123 @@
+package com.pricealert.dossier.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.pricealert.dossier.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONObject
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "price_alert_settings")
+
+/** One locally-saved credential set per AI provider — keys never leave the phone. */
+data class ProviderConfig(
+    val id: String,
+    val apiKey: String = "",
+    val model: String = "",
+    val baseUrl: String = "",
+    val active: Boolean = false,
+)
+
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.NIGHT,
+    val hiddenPairs: List<String> = emptyList(),
+    val pollMinutes: Int = 30,
+    val activeProvider: String = "demo",
+    val providers: Map<String, ProviderConfig> = emptyMap(),
+)
+
+class SettingsStore(private val context: Context) {
+
+    private object Keys {
+        val THEME = stringPreferencesKey("theme_mode")
+        val HIDDEN_PAIRS = stringPreferencesKey("hidden_pairs")
+        val POLL_MINUTES = intPreferencesKey("poll_minutes")
+        val ACTIVE_PROVIDER = stringPreferencesKey("active_provider")
+        val PROVIDERS = stringPreferencesKey("ai_providers_json")
+    }
+
+    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+        AppSettings(
+            themeMode = runCatching {
+                ThemeMode.valueOf(p[Keys.THEME] ?: ThemeMode.NIGHT.name)
+            }.getOrDefault(ThemeMode.NIGHT),
+            hiddenPairs = p[Keys.HIDDEN_PAIRS]
+                ?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
+            pollMinutes = (p[Keys.POLL_MINUTES] ?: 30).coerceIn(15, 180),
+            activeProvider = p[Keys.ACTIVE_PROVIDER] ?: "demo",
+            providers = decodeProviders(p[Keys.PROVIDERS]),
+        )
+    }
+
+    suspend fun setTheme(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    suspend fun setHiddenPairs(pairs: List<String>) {
+        context.dataStore.edit { it[Keys.HIDDEN_PAIRS] = pairs.joinToString(",") }
+    }
+
+    suspend fun setPollMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.POLL_MINUTES] = minutes.coerceIn(15, 180) }
+    }
+
+    suspend fun setActiveProvider(id: String) {
+        context.dataStore.edit { it[Keys.ACTIVE_PROVIDER] = id }
+    }
+
+    suspend fun saveProvider(config: ProviderConfig, makeActive: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = decodeProviders(prefs[Keys.PROVIDERS]).toMutableMap()
+            if (config.apiKey.isBlank() && config.baseUrl.isBlank() && config.model.isBlank()) {
+                current.remove(config.id)
+            } else {
+                current[config.id] = config
+            }
+            prefs[Keys.PROVIDERS] = encodeProviders(current)
+            if (makeActive) prefs[Keys.ACTIVE_PROVIDER] = config.id
+        }
+    }
+
+    suspend fun removeProvider(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = decodeProviders(prefs[Keys.PROVIDERS]).toMutableMap()
+            current.remove(id)
+            prefs[Keys.PROVIDERS] = encodeProviders(current)
+            if (prefs[Keys.ACTIVE_PROVIDER] == id) prefs[Keys.ACTIVE_PROVIDER] = "demo"
+        }
+    }
+
+    private fun decodeProviders(raw: String?): Map<String, ProviderConfig> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence().associateWith { key ->
+                val o = obj.getJSONObject(key)
+                ProviderConfig(
+                    id = key,
+                    apiKey = o.optString("apiKey"),
+                    model = o.optString("model"),
+                    baseUrl = o.optString("baseUrl"),
+                    active = o.optBoolean("active"),
+                )
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeProviders(map: Map<String, ProviderConfig>): String {
+        val obj = JSONObject()
+        map.forEach { (id, c) ->
+            obj.put(id, JSONObject()
+                .put("apiKey", c.apiKey)
+                .put("model", c.model)
+                .put("baseUrl", c.baseUrl)
+                .put("active", c.active))
+        }
+        return obj.toString()
+    }
+}

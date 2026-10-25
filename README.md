@@ -1,0 +1,59 @@
+# Price-Alert Dossier — Fully Local Native Android App (Kotlin)
+
+A native Jetpack Compose rebuild of the Price-Alert experience that runs
+**entirely on the phone — no Cloudflare Worker, no server, no Firebase**. It
+keeps the same "dossier" design language, fonts and animations, and talks
+directly to the public upstreams the website used behind its proxy.
+
+> راهنمای فارسی: [README.fa.md](./README.fa.md)
+
+## Where each feature runs now
+
+| Feature | Website (Cloudflare) | This app (on-device) |
+| --- | --- | --- |
+| Live prices | Worker → TradingView | Direct call to `scanner.tradingview.com` |
+| Economic calendar | Worker proxy | Direct call to `chartevents-reuters.tradingview.com` |
+| Alerts | Durable Object | Local Room database + WorkManager |
+| Alarm | FCM push | Local looping alarm, vibration, full-screen notification |
+| AI keys | Stored server-side | App-private DataStore on the phone |
+| AI chat | Proxied `/api/ai/chat` | Direct provider calls from the device |
+| Journal | Browser localStorage | Local Room database |
+
+## Screens
+
+- **Markets** — live prices for the six tracked symbols, 10-second polling,
+  up/down flash, sparklines, hide/show cards; every refresh also evaluates alerts.
+- **Alert** — full local CRUD, Persian/Arabic digit normalization, 500-character
+  note counter, Phone/Telegram/Bale channels, triggered history, test alarm.
+- **Journal** — on-device ledger with win-rate / P/L stats, compressed images,
+  JSON export/import.
+- **News** — weekly economic calendar with importance and country filters.
+- **AI Console** — six built-in skills plus custom skills, real SSE streaming
+  (OpenAI-compatible, Anthropic, Gemini), ambient animated backdrop, animated
+  hero, per-skill local history, and an offline Demo channel.
+- **Settings** — night/day/dawn themes, alert check interval, alarm test,
+  provider key management.
+
+## API keys
+
+Keys are entered in **Settings → AI provider keys** and stored in app-private
+DataStore. They are sent only to the provider's own API — there is no middleman.
+Use **Test** to validate a key and **Use in chat** to activate the provider. The
+built-in Demo channel works without any key or network.
+
+## Local alert engine
+
+A WorkManager periodic job (15–180 minutes, configurable) fetches the scanner
+feed and applies the same crossing rule as the website. On a crossing it writes
+a triggered event, removes the alert, and plays a looping system alarm with
+vibration and a full-screen STOP activity. The schedule is re-armed after reboot.
+
+## Build
+
+Android Studio Hedgehog+ and JDK 17. `minSdk 26`, `targetSdk 34`.
+
+```bash
+./gradlew assembleDebug
+```
+
+No backend, no Firebase, no `google-services.json` required.

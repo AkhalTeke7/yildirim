@@ -53,7 +53,7 @@ class AiEngine(private val http: OkHttpClient) {
                 else -> streamOpenAi(base, key, model, systemPrompt, history, onEvent)
             }
         } catch (e: Exception) {
-            onEvent(ChatStreamEvent.Failed(e.message ?: "Network error"))
+            onEvent(ChatStreamEvent.Failed(connectionHelp(e) ?: e.message ?: "Network error"))
         }
     }
 
@@ -264,7 +264,20 @@ class AiEngine(private val http: OkHttpClient) {
                     "Key accepted — models list reachable"
                 }
             }
+        }.recoverCatching { error ->
+            throw IllegalStateException(connectionHelp(error) ?: error.message ?: "Connection test failed", error)
         }
+    }
+
+    private fun connectionHelp(error: Throwable): String? {
+        val causes = generateSequence(error) { it.cause }.toList()
+        val networkFailure = causes.any {
+            it is java.net.UnknownHostException || it is java.net.ConnectException ||
+                it is java.net.SocketTimeoutException || it is java.net.NoRouteToHostException
+        }
+        return if (networkFailure) {
+            "Could not reach the selected AI service. Check the saved provider/custom Base URL and Android Wi-Fi, VPN, or system proxy settings. This app does not configure a fixed internal proxy."
+        } else null
     }
 
     private fun failed(code: Int, body: String): ChatStreamEvent.Failed {

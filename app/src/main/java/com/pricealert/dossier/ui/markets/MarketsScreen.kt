@@ -225,14 +225,13 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         .background(palette.panel)
                         .border(1.dp, palette.lineStrong, RoundedCornerShape(5.dp))
                         .clickable { pairMenuOpen = true }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        MonoLabel("SELECT MARKET", palette.dim)
-                        Spacer(Modifier.height(4.dp))
-                        Text(selectedPair, fontFamily = Dossier.fonts.spaceGrotesk, color = palette.bone, fontSize = 15.sp)
-                    }
+                    MonoLabel("MARKET", palette.dim)
+                    Spacer(Modifier.width(12.dp))
+                    Text(selectedPair, fontFamily = Dossier.fonts.spaceGrotesk, color = palette.bone, fontSize = 14.sp,
+                        modifier = Modifier.weight(1f), maxLines = 1)
                     Icon(Icons.Filled.ArrowDropDown, "Choose market", tint = palette.muted)
                 }
                 DropdownMenu(expanded = pairMenuOpen, onDismissRequest = { pairMenuOpen = false }) {
@@ -423,7 +422,7 @@ private fun AlertDrawPanel(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(180.dp)
+                .height(240.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(palette.panel2)
                 .border(1.dp, palette.line, RoundedCornerShape(6.dp))
@@ -570,7 +569,7 @@ private fun Sparkline(values: List<Double>, tint: Color) {
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(150.dp)
     ) {
         drawSparkline(values, tint, palette.lineFaint)
     }

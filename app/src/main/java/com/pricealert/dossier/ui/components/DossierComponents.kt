@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -284,6 +286,7 @@ fun DossierButton(
             shape = RoundedCornerShape(4.dp),
             border = BorderStroke(1.dp, palette.lineStrong),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = fg),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
@@ -291,9 +294,12 @@ fun DossierButton(
             Text(
                 text,
                 fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 11.5.sp,
-                letterSpacing = 1.6.sp,
+                fontSize = 10.5.sp,
+                letterSpacing = 1.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     } else {
@@ -303,6 +309,7 @@ fun DossierButton(
             enabled = enabled,
             shape = RoundedCornerShape(4.dp),
             colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
@@ -310,9 +317,12 @@ fun DossierButton(
             Text(
                 text,
                 fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 11.5.sp,
-                letterSpacing = 1.6.sp,
+                fontSize = 10.5.sp,
+                letterSpacing = 1.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
-import com.pricealert.dossier.alert.AlertScheduler
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
@@ -93,10 +92,20 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.setTheme(mode)
     }
 
-    fun setPollInterval(minutes: Int) = viewModelScope.launch {
-        container.settings.setPollMinutes(minutes)
-        AlertScheduler.enqueue(container, minutes)
-        _flash.value = "Background check runs every $minutes minutes"
+    fun saveMessaging(telegramToken: String, telegramChat: String, baleToken: String, baleChat: String) =
+        viewModelScope.launch {
+            container.settings.saveMessaging(telegramToken, telegramChat, baleToken, baleChat)
+            _flash.value = "Telegram and Bale settings saved on this device"
+        }
+
+    fun testBot(channel: String) = viewModelScope.launch {
+        _busy.value = true
+        try {
+            _flash.value = container.botDelivery.sendTest(channel)
+                .fold({ "$channel test message sent" }, { it.message ?: "$channel test failed" })
+        } finally {
+            _busy.value = false
+        }
     }
 
     fun testAlarm() = viewModelScope.launch {
@@ -201,6 +210,10 @@ fun SettingsScreen(
     val skills by viewModel.customSkills.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val flash by viewModel.flash.collectAsState()
+    var telegramToken by remember(settings.telegramBotToken) { mutableStateOf(settings.telegramBotToken) }
+    var telegramChat by remember(settings.telegramChatId) { mutableStateOf(settings.telegramChatId) }
+    var baleToken by remember(settings.baleBotToken) { mutableStateOf(settings.baleBotToken) }
+    var baleChat by remember(settings.baleChatId) { mutableStateOf(settings.baleChatId) }
 
     LaunchedEffect(flash) {
         if (flash != null) {
@@ -252,43 +265,14 @@ fun SettingsScreen(
         item {
             FadeUp(delayMs = 80) {
                 DossierCard {
-                    MonoLabel("02 // Alert engine", palette.red)
+                    MonoLabel("02 // Live alert engine", palette.red)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "A background worker pulls the live scanner feed and rings the alarm when a target crosses. Works without any server.",
+                        "Alerts are evaluated on each TradingView WebSocket price update. There is no polling interval.",
                         fontFamily = Dossier.fonts.inter,
                         fontSize = 12.sp,
                         color = palette.muted,
                     )
-                    Spacer(Modifier.height(12.dp))
-                    MonoLabel("Check interval", palette.dim)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(15, 30, 60, 180).forEach { minutes ->
-                            val active = settings.pollMinutes == minutes
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (active) palette.bone else palette.panel2)
-                                    .border(
-                                        1.dp,
-                                        if (active) palette.bone else palette.lineStrong,
-                                        RoundedCornerShape(999.dp),
-                                    )
-                                    .clickable { viewModel.setPollInterval(minutes) }
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    if (minutes < 60) "${minutes}m" else "${minutes / 60}h",
-                                    fontFamily = Dossier.fonts.jetbrainsMono,
-                                    fontSize = 10.5.sp,
-                                    color = if (active) palette.bg else palette.muted,
-                                )
-                            }
-                        }
-                    }
                     Spacer(Modifier.height(14.dp))
                     DossierButton(
                         text = "Test phone sound",
@@ -299,6 +283,58 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+            }
+        }
+
+        item {
+            SectionLabel(rune = "𐰉", text = "Telegram & Bale bots")
+            DossierCard {
+                MonoLabel("Telegram", palette.red)
+                Spacer(Modifier.height(8.dp))
+                DossierTextField(
+                    value = telegramToken,
+                    onValueChange = { telegramToken = it },
+                    label = "Telegram bot token",
+                    password = true,
+                    placeholder = "123456:ABC…",
+                )
+                Spacer(Modifier.height(8.dp))
+                DossierTextField(
+                    value = telegramChat,
+                    onValueChange = { telegramChat = it },
+                    label = "Telegram channel / chat ID",
+                    placeholder = "@channelname or numeric ID",
+                )
+                Spacer(Modifier.height(8.dp))
+                MonoLabel("Add the bot as an administrator. Save the bot details before testing.", palette.dim)
+                Spacer(Modifier.height(12.dp))
+                DossierButton("Test Telegram", { viewModel.testBot("Telegram") }, enabled = !busy, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(18.dp))
+                MonoLabel("Bale", palette.red)
+                Spacer(Modifier.height(8.dp))
+                DossierTextField(
+                    value = baleToken,
+                    onValueChange = { baleToken = it },
+                    label = "Bale bot token",
+                    password = true,
+                    placeholder = "Bot token from Bale",
+                )
+                Spacer(Modifier.height(8.dp))
+                DossierTextField(
+                    value = baleChat,
+                    onValueChange = { baleChat = it },
+                    label = "Bale channel / chat ID",
+                    placeholder = "Channel username or numeric ID",
+                )
+                Spacer(Modifier.height(12.dp))
+                DossierButton("Test Bale", { viewModel.testBot("Bale") }, enabled = !busy, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                DossierButton(
+                    "Save Telegram & Bale settings",
+                    { viewModel.saveMessaging(telegramToken, telegramChat, baleToken, baleChat) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

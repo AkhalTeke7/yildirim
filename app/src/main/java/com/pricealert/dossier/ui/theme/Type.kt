@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+
 package com.pricealert.dossier.ui.theme
 
 import androidx.compose.ui.text.ExperimentalTextApi

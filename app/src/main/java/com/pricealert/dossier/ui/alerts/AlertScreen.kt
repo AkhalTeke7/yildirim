@@ -209,7 +209,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "With any alert enabled, a live TradingView quote WebSocket monitors all six markets; WorkManager remains as a fallback.",
+                    "With any alert enabled, a live TradingView quote WebSocket monitors the tracked markets. No polling interval is used.",
                     fontFamily = Dossier.fonts.inter,
                     fontSize = 12.5.sp,
                     color = palette.muted,

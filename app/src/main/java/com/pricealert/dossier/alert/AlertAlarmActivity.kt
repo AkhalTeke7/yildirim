@@ -1,5 +1,6 @@
 package com.pricealert.dossier.alert
 
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,6 +51,7 @@ class AlertAlarmActivity : ComponentActivity() {
         const val EXTRA_PAIR = "extra_pair"
         const val EXTRA_TARGET = "extra_target"
         const val EXTRA_NOTE = "extra_note"
+        const val EXTRA_CHART_IMAGE = "extra_chart_image"
         const val EXTRA_STOP = "extra_stop"
     }
 
@@ -64,10 +70,12 @@ class AlertAlarmActivity : ComponentActivity() {
         val pair = intent.getStringExtra(EXTRA_PAIR).orEmpty().ifBlank { "Price Alert" }
         val target = intent.getStringExtra(EXTRA_TARGET).orEmpty()
         val note = intent.getStringExtra(EXTRA_NOTE).orEmpty()
+        val chartImage = intent.getStringExtra(EXTRA_CHART_IMAGE)
+            ?.let { path -> runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
 
         setContent {
             PriceAlertTheme(mode = ThemeMode.NIGHT) {
-                AlarmScreen(pair, target, note) {
+                AlarmScreen(pair, target, note, chartImage) {
                     AlarmPlayer.stop(applicationContext)
                     finish()
                 }
@@ -85,7 +93,13 @@ class AlertAlarmActivity : ComponentActivity() {
 }
 
 @androidx.compose.runtime.Composable
-private fun AlarmScreen(pair: String, target: String, note: String, onStop: () -> Unit) {
+private fun AlarmScreen(
+    pair: String,
+    target: String,
+    note: String,
+    chartImage: androidx.compose.ui.graphics.ImageBitmap?,
+    onStop: () -> Unit,
+) {
     val palette = Dossier.colors
     val pulse = rememberInfiniteTransition(label = "alarm")
     val scale by pulse.animateFloat(
@@ -134,6 +148,16 @@ private fun AlarmScreen(pair: String, target: String, note: String, onStop: () -
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 18.sp,
                     color = palette.muted,
+                )
+            }
+            chartImage?.let { image ->
+                Spacer(Modifier.height(18.dp))
+                Image(
+                    bitmap = image,
+                    contentDescription = "Rendered price chart at alert trigger",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 240.dp)
+                        .clip(RoundedCornerShape(8.dp)),
                 )
             }
             if (note.isNotBlank()) {

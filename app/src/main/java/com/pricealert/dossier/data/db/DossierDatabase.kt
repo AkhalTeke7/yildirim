@@ -6,16 +6,20 @@ import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.Index
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.ColumnInfo
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** Journal trades — the website keeps these in localStorage; on device Room owns them. */
-@Entity(tableName = "trades")
+@Entity(tableName = "trades", indices = [Index(value = ["externalId"], unique = true)])
 data class TradeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val pair: String,
@@ -28,6 +32,17 @@ data class TradeEntity(
     val note: String,
     val imagePath: String?,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "''") val timeframe: String = "",
+    @ColumnInfo(defaultValue = "''") val risk: String = "",
+    @ColumnInfo(defaultValue = "''") val entryReason: String = "",
+    @ColumnInfo(defaultValue = "''") val exitReason: String = "",
+    @ColumnInfo(defaultValue = "''") val emotion: String = "",
+    @ColumnInfo(defaultValue = "''") val mistake: String = "",
+    @ColumnInfo(defaultValue = "''") val externalId: String = "",
+    @ColumnInfo(defaultValue = "''") val journalDate: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val strategiesJson: String = "[]",
+    @ColumnInfo(defaultValue = "''") val tags: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val imagesJson: String = "[]",
 )
 
 @Dao
@@ -37,6 +52,12 @@ interface TradeDao {
 
     @Query("SELECT * FROM trades ORDER BY createdAt DESC")
     suspend fun allOnce(): List<TradeEntity>
+
+    @Query("SELECT * FROM trades WHERE id = :id LIMIT 1")
+    suspend fun byId(id: Long): TradeEntity?
+
+    @Query("SELECT * FROM trades WHERE externalId = :externalId LIMIT 1")
+    suspend fun byExternalId(externalId: String): TradeEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(trade: TradeEntity): Long
@@ -49,6 +70,35 @@ interface TradeDao {
 
     @Query("DELETE FROM trades")
     suspend fun clear()
+
+    @Query("UPDATE trades SET strategy = :newName WHERE strategy = :oldName")
+    suspend fun renameStrategy(oldName: String, newName: String)
+}
+
+/** Strategies managed by the trader; each trade stores the selected strategy name. */
+@Entity(tableName = "journal_strategies")
+data class JournalStrategyEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String,
+    val entryRules: String,
+    val exitRules: String,
+    val createdAt: Long,
+)
+
+@Dao
+interface JournalStrategyDao {
+    @Query("SELECT * FROM journal_strategies ORDER BY createdAt ASC, name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<JournalStrategyEntity>>
+
+    @Query("SELECT * FROM journal_strategies ORDER BY createdAt ASC, name COLLATE NOCASE ASC")
+    suspend fun allOnce(): List<JournalStrategyEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(strategy: JournalStrategyEntity)
+
+    @Query("DELETE FROM journal_strategies WHERE id = :id")
+    suspend fun delete(id: String)
 }
 
 /** Locally-stored price alerts — owned entirely by the on-device Room database. */
@@ -99,6 +149,7 @@ data class TriggeredEntity(
     val channel: String,
     val source: String,
     val triggeredAt: String,
+    val chartImagePath: String? = null,
 )
 
 @Dao
@@ -176,8 +227,9 @@ interface AiMessageDao {
         TriggeredEntity::class,
         SkillEntity::class,
         AiMessageEntity::class,
+        JournalStrategyEntity::class,
     ],
-    version = 2,
+    version = 5,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -186,8 +238,47 @@ abstract class DossierDatabase : RoomDatabase() {
     abstract fun triggeredDao(): TriggeredDao
     abstract fun skillDao(): SkillDao
     abstract fun aiMessageDao(): AiMessageDao
+    abstract fun journalStrategyDao(): JournalStrategyDao
 
     companion object {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN timeframe TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN risk TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN entryReason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN exitReason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN emotion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN mistake TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS journal_strategies (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "name TEXT NOT NULL, " +
+                        "description TEXT NOT NULL, " +
+                        "entryRules TEXT NOT NULL, " +
+                        "exitRules TEXT NOT NULL, " +
+                        "createdAt INTEGER NOT NULL)"
+                )
+            }
+        }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN externalId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN journalDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN strategiesJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE trades ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN imagesJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("UPDATE trades SET externalId = 'legacy-' || id WHERE externalId = ''")
+                db.execSQL("UPDATE trades SET journalDate = strftime('%Y-%m-%d', createdAt / 1000, 'unixepoch', 'localtime') WHERE journalDate = ''")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_trades_externalId ON trades(externalId)")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE triggered_events ADD COLUMN chartImagePath TEXT")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -196,7 +287,10 @@ abstract class DossierDatabase : RoomDatabase() {
                     context.applicationContext,
                     DossierDatabase::class.java,
                     "price_alert_dossier.db",
-                ).fallbackToDestructiveMigration().build().also { instance = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instance = it }
             }
     }
 }

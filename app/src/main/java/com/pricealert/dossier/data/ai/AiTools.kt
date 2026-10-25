@@ -40,7 +40,7 @@ object LocalTools {
         {"tool":"get_prices","args":{}}
         ```
         Available tools (all run locally on the phone, no server):
-        - get_prices {} — live prices of the six tracked instruments.
+        - get_prices {} — latest prices of the tracked markets (47 symbols).
         - list_alerts {} — pending price alerts with pair, target, direction, channel.
         - list_triggered {} — recently triggered alert events.
         - journal_summary {} — trade count, win rate, net P/L and the latest trades.
@@ -112,7 +112,7 @@ class AiTools(private val app: PriceAlertApp) {
         JSONArray(LocalTools.ALL_NAMES.toList()),
     ).put("access", "read-only data tools; draft_alert requires explicit user confirmation")
 
-    private fun getPrices(): JSONObject {
+    private suspend fun getPrices(): JSONObject {
         val prices = JSONObject()
         app.priceApi.fetchPrices().forEach { (symbol, q) ->
             val pair = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.pair ?: symbol
@@ -161,28 +161,67 @@ class AiTools(private val app: PriceAlertApp) {
 
     private suspend fun journalSummary(): JSONObject {
         val trades = app.db.tradeDao().allOnce()
-        val wins = trades.count { it.result.equals("win", true) }
-        val net = trades.mapNotNull { it.pnl.toDoubleOrNull() }.sum()
-        val recent = JSONArray()
-        trades.take(8).forEach { t ->
-            recent.put(
-                JSONObject()
-                    .put("pair", t.pair)
-                    .put("direction", t.direction)
-                    .put("result", t.result)
-                    .put("pnl", t.pnl)
-                    .put("strategy", t.strategy),
-            )
+        fun pnlOf(raw: String): Double? {
+            val cleaned = com.pricealert.dossier.data.normalizeNumber(raw).filter { it in "0123456789.-" }
+            val number = Regex("^-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)").find(cleaned)?.value?.toDoubleOrNull()
+            return number?.takeIf { it.isFinite() }
         }
+        fun strategiesOf(trade: com.pricealert.dossier.data.db.TradeEntity): List<String> {
+            val array = runCatching { JSONArray(trade.strategiesJson) }.getOrNull()
+            val names = if (array != null) (0 until array.length()).map { array.optString(it).trim() }.filter(String::isNotBlank)
+                else trade.strategy.split(',').map(String::trim).filter(String::isNotBlank)
+            return names.ifEmpty { trade.strategy.split(',').map(String::trim).filter(String::isNotBlank) }.distinct()
+        }
+        val wins = trades.filter { it.result.equals("WIN", true) }
+        val losses = trades.filter { it.result.equals("LOSS", true) }
+        val breakeven = trades.size - wins.size - losses.size
+        val values = trades.mapNotNull { trade -> pnlOf(trade.pnl)?.let { trade to it } }
+        val positives = values.filter { it.second > 0.0 }
+        val negatives = values.filter { it.second < 0.0 }
+        val net = values.sumOf { it.second }
+        val grossProfit = positives.sumOf { it.second }
+        val grossLoss = -negatives.sumOf { it.second }
+        val recent = JSONArray()
+        trades.take(8).forEach { trade ->
+            val strategies = strategiesOf(trade)
+            val images = runCatching { JSONArray(trade.imagesJson).length() }.getOrDefault(if (trade.imagePath.isNullOrBlank()) 0 else 1)
+            recent.put(JSONObject()
+                .put("pair", trade.pair)
+                .put("date", trade.journalDate)
+                .put("direction", trade.direction)
+                .put("outcome", trade.result)
+                .put("pnl", trade.pnl)
+                .put("strategies", JSONArray(strategies))
+                .put("tags", trade.tags)
+                .put("notes", trade.note)
+                .put("imageCount", images))
+        }
+        val strategyStats = JSONObject()
+        trades.flatMap { trade -> strategiesOf(trade).map { it to trade } }
+            .groupBy({ it.first }, { it.second }).forEach { (name, rows) ->
+                strategyStats.put(name, JSONObject()
+                    .put("trades", rows.size)
+                    .put("netPnl", rows.sumOf { pnlOf(it.pnl) ?: 0.0 })
+                    .put("wins", rows.count { it.result.equals("WIN", true) })
+                    .put("losses", rows.count { it.result.equals("LOSS", true) }))
+            }
+        val decided = wins.size + losses.size
         return JSONObject()
             .put("trades", trades.size)
-            .put("wins", wins)
-            .put("winRate", if (trades.isEmpty()) 0 else (wins * 100) / trades.size)
+            .put("wins", wins.size)
+            .put("losses", losses.size)
+            .put("breakeven", breakeven)
+            .put("winRate", if (decided == 0) 0 else wins.size * 100 / decided)
             .put("netPnl", String.format(Locale.US, "%.2f", net))
+            .put("expectancy", if (values.isEmpty()) JSONObject.NULL else net / values.size)
+            .put("grossProfit", grossProfit)
+            .put("grossLoss", grossLoss)
+            .put("profitFactor", when { grossLoss > 0 -> grossProfit / grossLoss; grossProfit > 0 -> "∞"; else -> JSONObject.NULL })
+            .put("byStrategy", strategyStats)
             .put("recent", recent)
     }
 
-    private fun getEvents(): JSONObject {
+    private suspend fun getEvents(): JSONObject {
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)

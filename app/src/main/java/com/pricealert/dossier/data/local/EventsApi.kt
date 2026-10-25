@@ -1,19 +1,24 @@
 package com.pricealert.dossier.data.local
 
 import com.pricealert.dossier.data.EconEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
-/**
- * Direct TradingView Reuters economic-calendar feed — fetched from the device,
- * with no proxy in between.
- */
+/** Direct TradingView/Reuters economic-calendar feed, fetched off the UI thread. */
 class EventsApi(private val http: OkHttpClient) {
 
-    fun fetchEvents(fromIso: String, toIso: String, countries: String, minImportance: Int = 0): List<EconEvent> {
+    suspend fun fetchEvents(
+        fromIso: String,
+        toIso: String,
+        countries: String,
+        minImportance: Int = 0,
+    ): List<EconEvent> = withContext(Dispatchers.IO) {
         val url = "https://chartevents-reuters.tradingview.com/events" +
             "?minImportance=${URLEncoder.encode(minImportance.toString(), "UTF-8")}" +
             "&from=${URLEncoder.encode(fromIso, "UTF-8")}" +
@@ -22,21 +27,31 @@ class EventsApi(private val http: OkHttpClient) {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
-            .header("User-Agent", "PriceAlert-Dossier/1.0 (Android)")
+            .header("Origin", "https://www.tradingview.com")
+            .header("Referer", "https://www.tradingview.com/economic-calendar/")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .build()
-        http.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("Calendar unavailable (HTTP ${resp.code})")
-            val text = resp.body?.string().orEmpty()
-            val parsed = runCatching { JSONObject(text) }.getOrNull()
-            val arr: JSONArray = when {
-                parsed == null -> JSONArray(text)
-                parsed.has("result") -> parsed.getJSONArray("result")
-                parsed.has("payload") -> parsed.getJSONArray("payload")
-                parsed.has("events") -> parsed.getJSONArray("events")
-                else -> JSONArray()
+        http.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+            .newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("TradingView calendar unavailable (HTTP ${response.code})")
             }
-            return (0 until arr.length())
-                .mapNotNull { EconEvent.parse(arr.getJSONObject(it)) }
+            val text = response.body?.string().orEmpty()
+            val parsed = runCatching { JSONObject(text) }.getOrNull()
+            val rows = when {
+                parsed == null -> runCatching { JSONArray(text) }.getOrElse {
+                    throw IllegalStateException("TradingView calendar returned invalid JSON", it)
+                }
+                parsed.optJSONArray("result") != null -> parsed.getJSONArray("result")
+                parsed.optJSONArray("payload") != null -> parsed.getJSONArray("payload")
+                parsed.optJSONArray("events") != null -> parsed.getJSONArray("events")
+                else -> throw IllegalStateException("Unexpected TradingView calendar response shape")
+            }
+            (0 until rows.length())
+                .mapNotNull { index -> runCatching { EconEvent.parse(rows.getJSONObject(index)) }.getOrNull() }
                 .sortedBy { it.time }
         }
     }

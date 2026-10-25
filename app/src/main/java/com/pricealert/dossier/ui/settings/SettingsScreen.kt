@@ -92,11 +92,21 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.setTheme(mode)
     }
 
-    fun saveMessaging(telegramToken: String, telegramChat: String, baleToken: String, baleChat: String) =
-        viewModelScope.launch {
-            container.settings.saveMessaging(telegramToken, telegramChat, baleToken, baleChat)
-            _flash.value = "Telegram and Bale settings saved on this device"
-        }
+    fun saveTelegram(token: String, chat: String) = viewModelScope.launch {
+        _busy.value = true
+        try {
+            container.settings.saveTelegram(token, chat)
+            _flash.value = "Telegram settings saved on this device"
+        } finally { _busy.value = false }
+    }
+
+    fun saveBale(token: String, chat: String) = viewModelScope.launch {
+        _busy.value = true
+        try {
+            container.settings.saveBale(token, chat)
+            _flash.value = "Bale settings saved on this device"
+        } finally { _busy.value = false }
+    }
 
     fun testBot(channel: String) = viewModelScope.launch {
         _busy.value = true
@@ -199,6 +209,17 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+private fun systemProxyDescription(): String = runCatching {
+    val proxies = java.net.ProxySelector.getDefault()?.select(java.net.URI("https://api.openai.com"))
+    val proxy = proxies?.firstOrNull { it.type() != java.net.Proxy.Type.DIRECT }
+    val address = proxy?.address() as? java.net.InetSocketAddress
+    if (address == null) {
+        "Network route: no Android system proxy detected."
+    } else {
+        "System proxy: ${address.hostString}:${address.port} — managed by Android/network settings."
+    }
+}.getOrElse { "Network route: Android proxy status could not be read." }
+
 @Composable
 fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
@@ -214,6 +235,7 @@ fun SettingsScreen(
     var telegramChat by remember(settings.telegramChatId) { mutableStateOf(settings.telegramChatId) }
     var baleToken by remember(settings.baleBotToken) { mutableStateOf(settings.baleBotToken) }
     var baleChat by remember(settings.baleChatId) { mutableStateOf(settings.baleChatId) }
+    val proxyDescription = remember { systemProxyDescription() }
 
     LaunchedEffect(flash) {
         if (flash != null) {
@@ -309,6 +331,8 @@ fun SettingsScreen(
                 MonoLabel("Add the bot as an administrator. Save the bot details before testing.", palette.dim)
                 Spacer(Modifier.height(12.dp))
                 DossierButton("Test Telegram", { viewModel.testBot("Telegram") }, enabled = !busy, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(7.dp))
+                DossierButton("Save Telegram", { viewModel.saveTelegram(telegramToken, telegramChat) }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(18.dp))
                 MonoLabel("Bale", palette.red)
                 Spacer(Modifier.height(8.dp))
@@ -328,23 +352,25 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 DossierButton("Test Bale", { viewModel.testBot("Bale") }, enabled = !busy, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                DossierButton(
-                    "Save Telegram & Bale settings",
-                    { viewModel.saveMessaging(telegramToken, telegramChat, baleToken, baleChat) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Spacer(Modifier.height(7.dp))
+                DossierButton("Save Bale", { viewModel.saveBale(baleToken, baleChat) }, enabled = !busy, modifier = Modifier.fillMaxWidth())
             }
         }
 
         item {
             SectionLabel(rune = "𐰇", text = "AI provider keys")
             Text(
-                "Keys are stored in app-private storage on this phone and sent only to the provider's own API — there is no middleman server.",
+                "Keys are stored on this phone and sent directly to the selected provider. The app has no fixed internal proxy; if a connection error names a private address, check Android Wi-Fi/VPN proxy settings and any custom Base URL.",
                 fontFamily = Dossier.fonts.inter,
                 fontSize = 12.sp,
                 color = palette.muted,
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                proxyDescription,
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 10.sp,
+                color = if (proxyDescription.startsWith("System proxy:")) palette.red else palette.dim,
             )
         }
 

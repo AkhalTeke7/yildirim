@@ -13,6 +13,17 @@ import java.util.TimeZone
 /** Same image shape used by Public/journal.html and its JSON backup. */
 data class JournalImageRef(val src: String, val caption: String = "")
 
+data class JournalFilters(
+    val pair: String = "",
+    val outcome: String = "",
+    val strategy: String = "",
+    val search: String = "",
+)
+
+enum class JournalAnalyzePage(val label: String) {
+    OVERVIEW("Overview"), STRATEGY("Strategy Lab"), CALENDAR("Calendar & Equity")
+}
+
 data class JournalBucket(
     val label: String,
     val count: Int,

@@ -770,13 +770,17 @@ private fun MessageBubble(msg: AiMessageEntity) {
                 )
                 .padding(14.dp),
         ) {
-            Text(
-                msg.content,
-                fontFamily = Dossier.fonts.inter,
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
-                color = if (isUser) palette.bg else palette.bone,
-            )
+            if (isUser) {
+                Text(
+                    msg.content,
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    color = palette.bg,
+                )
+            } else {
+                MarkdownContent(msg.content)
+            }
         }
     }
 }

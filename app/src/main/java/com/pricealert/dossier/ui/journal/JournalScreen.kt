@@ -84,7 +84,9 @@ import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,12 +107,8 @@ private val JOURNAL_PAIRS = listOf(
 private val DEFAULT_JOURNAL_STRATEGIES = listOf("BOS retest 15m", "Breakout", "Range", "Liquidity sweep")
 
 data class JournalImportResult(val added: Int, val skipped: Int, val strategiesAdded: Int)
-private enum class AnalyzePage(val label: String) {
-    OVERVIEW("Overview"), STRATEGY("Strategy Lab"), CALENDAR("Calendar & Equity")
-}
-
 /** Decode local, data-URL, or remote journal images without loading full-resolution charts. */
-private fun decodeJournalImage(src: String): Bitmap? = runCatching {
+internal fun decodeJournalImage(src: String): Bitmap? = runCatching {
     fun options(width: Int, height: Int): BitmapFactory.Options {
         var sample = 1
         val maxDim = maxOf(width, height)
@@ -146,6 +144,15 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
 
     val trades = dao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val strategies = strategyDao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _filters = MutableStateFlow(JournalFilters())
+    val filters = _filters.asStateFlow()
+    fun setFilters(value: JournalFilters) { _filters.value = value }
+
+    private val _requestedEditId = MutableStateFlow<Long?>(null)
+    val requestedEditId = _requestedEditId.asStateFlow()
+    fun requestEdit(id: Long) { _requestedEditId.value = id }
+    fun clearRequestedEdit() { _requestedEditId.value = null }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -421,7 +428,10 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
+fun JournalScreen(
+    viewModel: JournalViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+    onAnalyze: () -> Unit = {},
+) {
     val palette = Dossier.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -429,8 +439,6 @@ fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.com
     val strategyEntities by viewModel.strategies.collectAsState()
     val strategies = remember(strategyEntities) { strategyEntities.map { it.name } }
 
-    var analysisOpen by remember { mutableStateOf(false) }
-    var analysisPage by remember { mutableStateOf(AnalyzePage.OVERVIEW) }
     var tradeSheetOpen by remember { mutableStateOf(false) }
     var editingTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var pendingDeleteTrade by remember { mutableStateOf<TradeEntity?>(null) }
@@ -438,12 +446,19 @@ fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.com
     var clearDialog by remember { mutableStateOf(false) }
     var lightboxSrc by remember { mutableStateOf<String?>(null) }
     var strategyInput by remember { mutableStateOf("") }
-    var search by remember { mutableStateOf("") }
-    var pairFilter by remember { mutableStateOf("") }
-    var outcomeFilter by remember { mutableStateOf("") }
-    var strategyFilter by remember { mutableStateOf("") }
-    var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
-    var calendarDay by remember { mutableStateOf<String?>(null) }
+    val filters by viewModel.filters.collectAsState()
+    var shareTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    val requestedEditId by viewModel.requestedEditId.collectAsState()
+
+    LaunchedEffect(requestedEditId, trades) {
+        requestedEditId?.let { id ->
+            trades.firstOrNull { it.id == id }?.let {
+                editingTrade = it
+                tradeSheetOpen = true
+                viewModel.clearRequestedEdit()
+            }
+        }
+    }
     var message by remember { mutableStateOf("") }
     var exportMeta by remember { mutableStateOf("") }
 
@@ -479,17 +494,17 @@ fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.com
     }
 
     val allStats = remember(trades) { analyzeJournal(trades) }
-    val filteredTrades = remember(trades, pairFilter, outcomeFilter, strategyFilter, search) {
+    val filteredTrades = remember(trades, filters) {
         trades.asSequence()
             .sortedByDescending(::journalTradeDate)
-            .filter { pairFilter.isBlank() || it.pair == pairFilter }
-            .filter { outcomeFilter.isBlank() || journalOutcome(it) == outcomeFilter }
-            .filter { strategyFilter.isBlank() || strategyFilter in journalStrategies(it) }
+            .filter { filters.pair.isBlank() || it.pair == filters.pair }
+            .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
+            .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
             .filter { query ->
-                search.isBlank() || listOf(
+                filters.search.isBlank() || listOf(
                     query.note, query.tags, query.pair, query.strategy,
                     journalStrategies(query).joinToString(" "),
-                ).joinToString(" ").contains(search, ignoreCase = true)
+                ).joinToString(" ").contains(filters.search, ignoreCase = true)
             }.toList()
     }
     val filteredStats = remember(filteredTrades) { analyzeJournal(filteredTrades) }
@@ -524,13 +539,16 @@ fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.com
                         MonoLabel("LOCAL JOURNAL", palette.dim)
                         if (exportMeta.isNotBlank()) Text(exportMeta, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
                     }
+                    MonoLabel("ON DEVICE", palette.dim)
+                }
+                Spacer(Modifier.height(9.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DossierButton("Export JSON", {
                         createDocument.launch("price-alert-journal.json")
-                    }, variant = ButtonVariant.GHOST)
-                    Spacer(Modifier.width(6.dp))
+                    }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
                     DossierButton("Import JSON", {
                         openDocument.launch(arrayOf("application/json", "text/*", "*/*"))
-                    }, variant = ButtonVariant.GHOST)
+                    }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
                 }
                 if (message.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -543,47 +561,24 @@ fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.com
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 DossierButton(
-                    if (analysisOpen) "Analyze ▴" else "Analyze ▾",
-                    onClick = { analysisOpen = !analysisOpen },
-                    variant = if (analysisOpen) ButtonVariant.RED else ButtonVariant.GHOST,
+                    "Analyze",
+                    onClick = onAnalyze,
+                    variant = ButtonVariant.GHOST,
                     modifier = Modifier.weight(1f),
                 )
-                DossierButton("Clear", { clearDialog = true }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
-                DossierButton("+ New trade", { editingTrade = null; tradeSheetOpen = true },
-                    leadingIcon = Icons.Filled.Add, modifier = Modifier.weight(1.3f))
-            }
-        }
-        if (analysisOpen) {
-            item {
-                AnalysisNavigation(selected = analysisPage, onSelect = {
-                    analysisPage = it
-                    calendarDay = null
-                })
-            }
-            item {
-                when (analysisPage) {
-                    AnalyzePage.OVERVIEW -> OverviewAnalysis(filteredTrades, filteredStats)
-                    AnalyzePage.STRATEGY -> StrategyAnalysis(filteredTrades, filteredStats)
-                    AnalyzePage.CALENDAR -> CalendarAnalysis(
-                        trades = filteredTrades,
-                        month = calendarMonth,
-                        selectedDay = calendarDay,
-                        onMonth = { calendarMonth = it; calendarDay = null },
-                        onDay = { calendarDay = if (calendarDay == it) null else it },
-                        onEdit = { editingTrade = it; tradeSheetOpen = true },
-                        onDelete = { pendingDeleteTrade = it },
-                        onDuplicate = viewModel::duplicateTrade,
-                        onViewImage = { lightboxSrc = it },
-                    )
-                }
+                DossierButton("Clear", { clearDialog = true }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(.8f))
+                DossierButton("+ Trade", { editingTrade = null; tradeSheetOpen = true },
+                    leadingIcon = Icons.Filled.Add, modifier = Modifier.weight(1.15f))
             }
         }
         item {
             JournalFilterBar(
-                pair = pairFilter, outcome = outcomeFilter, strategy = strategyFilter,
-                search = search, strategies = strategies,
-                onPair = { pairFilter = it }, onOutcome = { outcomeFilter = it },
-                onStrategy = { strategyFilter = it }, onSearch = { search = it },
+                pair = filters.pair, outcome = filters.outcome, strategy = filters.strategy,
+                search = filters.search, strategies = strategies,
+                onPair = { viewModel.setFilters(filters.copy(pair = it)) },
+                onOutcome = { viewModel.setFilters(filters.copy(outcome = it)) },
+                onStrategy = { viewModel.setFilters(filters.copy(strategy = it)) },
+                onSearch = { viewModel.setFilters(filters.copy(search = it)) },
             )
         }
         if (filteredTrades.isEmpty()) {
@@ -597,6 +592,7 @@ fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.com
                         onEdit = { editingTrade = trade; tradeSheetOpen = true },
                         onDelete = { pendingDeleteTrade = trade },
                         onViewImage = { lightboxSrc = it },
+                        onShare = { shareTrade = trade },
                     )
                 }
             }
@@ -649,6 +645,96 @@ fun JournalScreen(viewModel: JournalViewModel = androidx.lifecycle.viewmodel.com
     lightboxSrc?.let { src ->
         ImageLightbox(src = src, onDismiss = { lightboxSrc = null })
     }
+    shareTrade?.let { trade ->
+        JournalShareDialog(
+            trade = trade,
+            onDismiss = { shareTrade = null },
+            onStoreImage = viewModel::storeImage,
+        )
+    }
+}
+
+@Composable
+fun JournalAnalysisScreen(
+    viewModel: JournalViewModel,
+    onBack: () -> Unit,
+) {
+    val palette = Dossier.colors
+    val trades by viewModel.trades.collectAsState()
+    val strategyEntities by viewModel.strategies.collectAsState()
+    val strategies = remember(strategyEntities) { strategyEntities.map { it.name } }
+    val filters by viewModel.filters.collectAsState()
+    var page by remember { mutableStateOf(JournalAnalyzePage.OVERVIEW) }
+    var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
+    var calendarDay by remember { mutableStateOf<String?>(null) }
+    var lightboxSrc by remember { mutableStateOf<String?>(null) }
+    var deleteTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    val filteredTrades = remember(trades, filters) {
+        trades.asSequence().sortedByDescending(::journalTradeDate)
+            .filter { filters.pair.isBlank() || it.pair == filters.pair }
+            .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
+            .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
+            .filter { trade -> filters.search.isBlank() || listOf(
+                trade.note, trade.tags, trade.pair, trade.strategy, journalStrategies(trade).joinToString(" "),
+            ).joinToString(" ").contains(filters.search, ignoreCase = true) }
+            .toList()
+    }
+    val stats = remember(filteredTrades) { analyzeJournal(filteredTrades) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DossierButton("← Journal", onBack, variant = ButtonVariant.GHOST)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    SectionLabel(rune = "𐰴", text = "Journal / Analysis")
+                    Text("Trade analysis", fontFamily = Dossier.fonts.fraunces, fontSize = 23.sp, color = palette.bone)
+                }
+            }
+        }
+        item {
+            JournalFilterBar(
+                pair = filters.pair, outcome = filters.outcome, strategy = filters.strategy,
+                search = filters.search, strategies = strategies,
+                onPair = { viewModel.setFilters(filters.copy(pair = it)) },
+                onOutcome = { viewModel.setFilters(filters.copy(outcome = it)) },
+                onStrategy = { viewModel.setFilters(filters.copy(strategy = it)) },
+                onSearch = { viewModel.setFilters(filters.copy(search = it)) },
+            )
+        }
+        item { AnalysisNavigation(selected = page, onSelect = { page = it; calendarDay = null }) }
+        item {
+            when (page) {
+                JournalAnalyzePage.OVERVIEW -> OverviewAnalysis(filteredTrades, stats)
+                JournalAnalyzePage.STRATEGY -> StrategyAnalysis(filteredTrades, stats)
+                JournalAnalyzePage.CALENDAR -> CalendarAnalysis(
+                    trades = filteredTrades,
+                    month = calendarMonth,
+                    selectedDay = calendarDay,
+                    onMonth = { calendarMonth = it; calendarDay = null },
+                    onDay = { calendarDay = if (calendarDay == it) null else it },
+                    onEdit = { viewModel.requestEdit(it.id); onBack() },
+                    onDelete = { deleteTrade = it },
+                    onDuplicate = viewModel::duplicateTrade,
+                    onViewImage = { lightboxSrc = it },
+                )
+            }
+        }
+        item { Spacer(Modifier.height(18.dp)) }
+    }
+    deleteTrade?.let { trade ->
+        AlertDialog(
+            onDismissRequest = { deleteTrade = null },
+            title = { Text("Delete dossier?") },
+            text = { Text("This trade and its locally stored images will be removed.") },
+            confirmButton = { TextButton(onClick = { viewModel.deleteTrade(trade); deleteTrade = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleteTrade = null }) { Text("Cancel") } },
+        )
+    }
+    lightboxSrc?.let { src -> ImageLightbox(src = src, onDismiss = { lightboxSrc = null }) }
 }
 
 @Composable
@@ -711,13 +797,13 @@ private fun MainStat(label: String, value: String, modifier: Modifier, color: an
 }
 
 @Composable
-private fun AnalysisNavigation(selected: AnalyzePage, onSelect: (AnalyzePage) -> Unit) {
+private fun AnalysisNavigation(selected: JournalAnalyzePage, onSelect: (JournalAnalyzePage) -> Unit) {
     val palette = Dossier.colors
     DossierCard {
         MonoLabel("DEEP DIVE — CHOOSE A VIEW", palette.red)
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AnalyzePage.entries.forEach { page ->
+            JournalAnalyzePage.entries.forEach { page ->
                 DossierButton(page.label, { onSelect(page) },
                     variant = if (selected == page) ButtonVariant.RED else ButtonVariant.GHOST)
             }
@@ -1332,7 +1418,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, mo
 @Composable
 private fun JournalTradeCard(
     trade: TradeEntity, onDuplicate: () -> Unit, onEdit: () -> Unit,
-    onDelete: () -> Unit, onViewImage: (String) -> Unit, showActions: Boolean = true,
+    onDelete: () -> Unit, onViewImage: (String) -> Unit, onShare: () -> Unit = {}, showActions: Boolean = true,
 ) {
     val palette = Dossier.colors
     val outcome = journalOutcome(trade)
@@ -1387,6 +1473,8 @@ private fun JournalTradeCard(
         Text(trade.note.ifBlank { "—" }, fontFamily = Dossier.fonts.inter, fontSize = 12.sp, color = palette.muted)
         if (showActions) {
             Spacer(Modifier.height(10.dp))
+            DossierButton("Share result", onShare, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DossierButton("Duplicate", onDuplicate, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
                 DossierButton("Edit", onEdit, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))

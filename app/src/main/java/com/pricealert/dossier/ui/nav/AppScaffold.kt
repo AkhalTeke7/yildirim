@@ -49,10 +49,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.ui.ai.AiScreen
 import com.pricealert.dossier.ui.alerts.AlertScreen
 import com.pricealert.dossier.ui.components.GrainOverlay
 import com.pricealert.dossier.ui.journal.JournalScreen
+import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
+import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.markets.MarketsScreen
 import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.settings.SettingsScreen
@@ -113,7 +116,15 @@ fun AppScaffold(appViewModel: AppViewModel) {
                         MarketsScreen()
                     }
                     composable("alerts") { AlertScreen() }
-                    composable("journal") { JournalScreen() }
+                    composable("journal") { entry ->
+                        val journalViewModel: JournalViewModel = viewModel(entry)
+                        JournalScreen(journalViewModel, onAnalyze = { nav.navigate("journal/analyze") })
+                    }
+                    composable("journal/analyze") { entry ->
+                        val journalEntry = androidx.compose.runtime.remember(entry) { nav.getBackStackEntry("journal") }
+                        val journalViewModel: JournalViewModel = viewModel(journalEntry)
+                        JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
+                    }
                     composable("news") { NewsScreen() }
                     composable("ai") { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
                     composable("settings") {
@@ -137,12 +148,12 @@ private fun androidx.navigation.NavHostController.switchTo(route: String) {
     }
 }
 
-private fun welcomeFor(route: String): String = when (route) {
-    "ai" -> "AI Console · Dossier Mode"
-    "alerts" -> "Create & Track Alerts"
-    "journal" -> "Trading Journal"
-    "news" -> "Weekly Economic Pulse"
-    "settings" -> "Settings & API Keys"
+private fun welcomeFor(route: String): String = when {
+    route == "journal" || route.startsWith("journal/") -> "Trading Journal"
+    route == "ai" -> "AI Console · Dossier Mode"
+    route == "alerts" -> "Create & Track Alerts"
+    route == "news" -> "Weekly Economic Pulse"
+    route == "settings" -> "Settings & API Keys"
     else -> WELCOME
 }
 
@@ -242,7 +253,7 @@ private fun NavRail(currentRoute: String, onSelect: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         destinations.forEach { d ->
-            RailItem(d, currentRoute == d.route) { onSelect(d.route) }
+            RailItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) { onSelect(d.route) }
         }
     }
 }
@@ -286,7 +297,7 @@ private fun BottomNav(currentRoute: String, onSelect: (String) -> Unit) {
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         destinations.forEach { d ->
-            val active = currentRoute == d.route
+            val active = currentRoute == d.route || currentRoute.startsWith("${d.route}/")
             Column(
                 Modifier
                     .clip(RoundedCornerShape(10.dp))

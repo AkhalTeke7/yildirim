@@ -10,6 +10,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,20 +20,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,10 +49,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -162,6 +168,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
     var note by remember { mutableStateOf("") }
     var channel by remember { mutableStateOf(CHANNELS.first()) }
     var editingId by remember { mutableStateOf<String?>(null) }
+    var detailsAlert by remember { mutableStateOf<AlertEntity?>(null) }
     var pairExpanded by remember { mutableStateOf(false) }
     var channelExpanded by remember { mutableStateOf(false) }
 
@@ -306,16 +313,20 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
         }
 
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "History",
-                    fontFamily = Dossier.fonts.spaceGrotesk,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp,
-                    color = palette.bone,
-                    modifier = Modifier.weight(1f),
-                )
-                MonoLabel("${alerts.size} alerts")
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "History",
+                        fontFamily = Dossier.fonts.fraunces,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 22.sp,
+                        color = palette.bone,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MonoLabel("${alerts.size} alerts")
+                }
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
             }
         }
 
@@ -334,6 +345,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                             channel = alert.channel
                         },
                         onDelete = { viewModel.delete(alert.id) },
+                        onDetails = { detailsAlert = alert },
                     )
                 }
             }
@@ -388,6 +400,10 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
             }
         }
     }
+
+    detailsAlert?.let { alert ->
+        AlertDetailsDialog(alert = alert, onDismiss = { detailsAlert = null })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -435,62 +451,189 @@ private fun DropdownText(text: String) {
 }
 
 @Composable
-private fun AlertRow(alert: AlertEntity, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun AlertRow(
+    alert: AlertEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDetails: () -> Unit,
+) {
     val palette = Dossier.colors
-    DossierCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(palette.panel2)
-                    .border(1.dp, palette.line, RoundedCornerShape(6.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (alert.state == "down") Icons.Filled.TrendingDown else Icons.Filled.TrendingUp,
-                    null,
-                    tint = if (alert.state == "down") palette.red else palette.up,
-                    modifier = Modifier.size(17.dp),
+    val isDown = alert.state.equals("down", ignoreCase = true)
+    val stateColor = if (isDown) palette.red else palette.up
+    Column(
+        Modifier.fillMaxWidth()
+            .background(palette.bg)
+            .drawBehind {
+                drawLine(
+                    color = palette.bone.copy(alpha = 0.55f),
+                    start = Offset(1.dp.toPx(), 0f),
+                    end = Offset(1.dp.toPx(), size.height),
+                    strokeWidth = 2.dp.toPx(),
                 )
             }
-            Spacer(Modifier.size(10.dp))
-            Column(Modifier.weight(1f)) {
+            .border(1.dp, palette.line)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     alert.pair,
                     fontFamily = Dossier.fonts.spaceGrotesk,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
                     color = palette.bone,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.size(10.dp))
+                Row(
+                    Modifier.border(1.dp, stateColor.copy(alpha = 0.48f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (isDown) "↓" else "↑", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = stateColor)
+                    Spacer(Modifier.size(5.dp))
+                    Text(
+                        alert.state.uppercase(),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 9.sp,
+                        letterSpacing = 1.1.sp,
+                        color = stateColor,
+                    )
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AlertAction("Modify", danger = false, onClick = onEdit)
+                AlertAction("Delete", danger = true, onClick = onDelete)
+            }
+        }
+
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+        Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AlertMeta("Target", alert.targetInputValue.ifBlank { alert.target.toString() }, Modifier.weight(1f))
+            AlertMeta("Channel", alert.channel, Modifier.weight(1f))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "NOTE",
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 10.sp,
+                letterSpacing = 1.3.sp,
+                color = palette.muted,
+            )
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(palette.panel)
+                    .border(1.dp, palette.line)
+                    .clickable(onClick = onDetails)
+                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    alert.note.ifBlank { "—" },
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = palette.bone,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    alert.note.ifBlank { alert.channel },
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 12.sp,
+                    "DETAILS ↗",
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.sp,
+                    letterSpacing = 1.2.sp,
                     color = palette.muted,
-                    maxLines = 1,
                 )
             }
-            Text(
-                alert.targetInputValue.ifBlank { alert.target.toString() },
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
-                color = palette.bone,
-            )
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Filled.Edit, "Edit", tint = palette.muted, modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+@Composable
+private fun AlertAction(text: String, danger: Boolean, onClick: () -> Unit) {
+    val palette = Dossier.colors
+    val tint = if (danger) palette.red else palette.bone
+    Box(
+        Modifier.background(palette.panel)
+            .border(1.dp, if (danger) palette.red.copy(alpha = 0.45f) else palette.lineStrong)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+    ) {
+        Text(text.uppercase(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp,
+            letterSpacing = 0.8.sp, color = tint, maxLines = 1)
+    }
+}
+
+@Composable
+private fun AlertMeta(label: String, value: String, modifier: Modifier = Modifier) {
+    val palette = Dossier.colors
+    Column(modifier) {
+        Text(label.uppercase(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+            letterSpacing = 1.2.sp, color = palette.muted)
+        Spacer(Modifier.height(4.dp))
+        Text(value, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Medium,
+            fontSize = 13.sp, color = palette.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun AlertDetailsDialog(alert: AlertEntity, onDismiss: () -> Unit) {
+    val palette = Dossier.colors
+    val isDown = alert.state.equals("down", ignoreCase = true)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.widthIn(max = 540.dp).fillMaxWidth().heightIn(max = 700.dp)
+                .padding(horizontal = 22.dp, vertical = 34.dp)
+                .clip(RoundedCornerShape(2.dp)).background(palette.panel)
+                .border(1.dp, palette.lineStrong, RoundedCornerShape(2.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    MonoLabel("ALERT DETAILS", palette.red)
+                    Text(alert.pair, fontFamily = Dossier.fonts.fraunces, fontSize = 25.sp, color = palette.bone)
+                }
+                Text("×", Modifier.clickable(onClick = onDismiss).padding(8.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 20.sp, color = palette.muted)
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, "Delete", tint = palette.red, modifier = Modifier.size(17.dp))
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AlertDetailLine("TARGET", alert.targetInputValue.ifBlank { alert.target.toString() })
+                AlertDetailLine("CHANNEL", alert.channel)
+                AlertDetailLine("STATE", if (isDown) "↓ ${alert.state.uppercase()}" else "↑ ${alert.state.uppercase()}", isDown)
+            }
+            Text("NOTE", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                letterSpacing = 1.3.sp, color = palette.muted)
+            Box(
+                Modifier.fillMaxWidth().background(palette.bg).border(1.dp, palette.line).padding(14.dp),
+            ) {
+                Text(alert.note.ifBlank { "—" }, fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 12.sp, lineHeight = 20.sp, color = palette.bone)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) {
+                    Text("CLOSE", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row {
-            MonoLabel(alert.channel, palette.dim)
-            Spacer(Modifier.weight(1f))
-            MonoLabel(alert.createdAt.replace("T", " ").take(16), palette.dim)
-        }
+    }
+}
+
+@Composable
+private fun AlertDetailLine(label: String, value: String, danger: Boolean = false) {
+    val palette = Dossier.colors
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+            letterSpacing = 1.3.sp, color = palette.muted)
+        Text(value, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 13.sp,
+            color = if (danger) palette.red else palette.bone)
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,6 +124,7 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
     val events by viewModel.events.collectAsStateLifecycle()
     val loading by viewModel.loading.collectAsStateLifecycle()
     val error by viewModel.error.collectAsStateLifecycle()
+    val errorMessage = error
 
     var filter by remember { mutableStateOf(ImpFilter.ALL) }
     var country by remember { mutableStateOf("All") }
@@ -168,7 +170,7 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
                     val spin = rememberInfiniteTransition(label = "spin")
                     val angle by spin.animateFloat(
                         initialValue = 0f, targetValue = 360f,
-                        animation = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Restart),
+                        animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Restart),
                         label = "rot",
                     )
                     Box(
@@ -198,8 +200,8 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
             }
         }
 
-        if (error != null) {
-            item { EmptyHint(error!!) }
+        if (errorMessage != null) {
+            item { EmptyHint(errorMessage) }
         } else if (!loading && filtered.isEmpty()) {
             item { EmptyHint("No events scheduled for the rest of this week.") }
         }
@@ -383,4 +385,4 @@ private fun EmptyHint(text: String) {
 
 @Composable
 private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateLifecycle() =
-    androidx.compose.runtime.collectAsState(initial = value)
+    this.collectAsState()

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,7 +79,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-private data class MarketUi(
+data class MarketUi(
     val pair: String,
     val symbol: String,
     val fixed: Int,
@@ -371,7 +372,7 @@ private fun AlertDrawPanel(
         val p = live ?: return null
         val h = heightPx.coerceAtLeast(1f)
         val ratio = (price / p - 1) / (2 * meta.rangePct)
-        return (h * (0.5 - ratio)).coerceIn(4f, h - 4f)
+        return (h * (0.5 - ratio)).toFloat().coerceIn(4f, h - 4f)
     }
 
     val targetDouble = targetText.toDoubleOrNull()
@@ -591,4 +592,4 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSparkline(
 
 @Composable
 private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateCompat() =
-    androidx.compose.runtime.collectAsState(initial = value)
+    this.collectAsState()

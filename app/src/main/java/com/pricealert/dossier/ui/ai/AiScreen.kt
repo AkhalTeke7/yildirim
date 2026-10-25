@@ -35,7 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Circle
-import androidx.compose.material.icons.filled.Cpu
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -102,7 +103,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private data class StreamUi(
+data class StreamUi(
     val text: String = "",
     val sending: Boolean = false,
     val error: String? = null,
@@ -946,7 +947,7 @@ private fun Composer(
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Cpu, null, tint = palette.muted, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Filled.Memory, null, tint = palette.muted, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.size(5.dp))
                     Text(
                         modelLabel,

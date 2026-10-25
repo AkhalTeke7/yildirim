@@ -9,7 +9,7 @@
 
 | قابلیت | وب (Cloudflare) | این اپ (لوکال روی گوشی) |
 | --- | --- | --- |
-| قیمت زنده | اسکنر TradingView + WebSocket بیت‌کوین | snapshot بازارها مستقیم از `scanner.tradingview.com`؛ برای هشدار فعال BTC یک foreground service به stream عمومی Binance وصل می‌شود |
+| قیمت زنده | اسکنر TradingView | snapshot مستقیم از `scanner.tradingview.com` + سرویس WebSocket روی پروتکل داخلی و مستندنشده‌ی quote در TradingView (برای همه‌ی هشدارهای فعال) |
 | تقویم اقتصادی | Worker پروکسی | درخواست مستقیم به `chartevents-reuters.tradingview.com` |
 | هشدارها | Durable Object | پایگاه‌داده محلی Room + WorkManager |
 | پخش آلارم | پوش FCM | آلارم/ویبره/نوتیفیکیشن تمام‌صفحه‌ی محلی |
@@ -20,10 +20,10 @@
 ## صفحات
 
 - **Markets** — snapshot اسکنر TradingView برای ۶ نماد با رفرش ۱۰ ثانیه‌ای، فلش
-  سبز/قرمز و اسپارک‌لاین. وقتی هشدار BTC فعال باشد، سرویس foreground با WebSocket
-  عمومی Binance به‌صورت زنده بررسی می‌کند؛ نمادهای دیگر با فاصله‌ی تنظیم‌شده در
-  WorkManager بررسی می‌شوند. ویجت TradingView نمایشی است و API/WebSocket داده در
-  اختیار اپ نمی‌گذارد.
+  سبز/قرمز و اسپارک‌لاین. وقتی هر هشداری فعال باشد، سرویس foreground با WebSocket
+  داخلی TradingView هر ۶ نماد را subscribe می‌کند؛ WorkManager هم به‌عنوان fallback
+  باقی می‌ماند. این پروتکل داخلی و مستندنشده است و ممکن است تغییر کند؛ ویجت عمومی
+  خودش API پشتیبانی‌شده‌ای برای تحویل داده به اپ ندارد.
   روی هر کارت دکمه‌ی **«Draw alert line»** همان نسخه‌ی وب است: خط افقی را با انگشت
   روی چارت بکش یا ضربه بزن تا عدد هدف از روی موقعیت خط خوانده شود (فرمول `rangePct`
   وب)، عدد را می‌توان دستی هم ویرایش کرد؛ کانال و نوت را انتخاب کن و Create Alert بزن.

@@ -32,8 +32,7 @@ class AlertEngine(private val app: PriceAlertApp) {
     /** Process one streaming quote immediately (used by the BTC WebSocket). */
     suspend fun processQuote(quote: PriceQuote): Int = evaluate(mapOf(quote.symbol to quote))
 
-    suspend fun hasEnabledBitcoinAlerts(): Boolean = app.db.alertDao().enabledOnce()
-        .any { it.symbol == "BITSTAMP:BTCUSD" }
+    suspend fun hasEnabledAlerts(): Boolean = app.db.alertDao().enabledOnce().isNotEmpty()
 
     private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
         val alertDao = app.db.alertDao()

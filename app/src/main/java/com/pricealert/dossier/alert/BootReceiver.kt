@@ -24,7 +24,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val settings = app.settings.settings.first()
                 AlertScheduler.enqueue(context, settings.pollMinutes)
-                BitcoinStreamService.sync(context)
+                TradingViewStreamService.sync(context)
             } finally {
                 pending.finish()
             }

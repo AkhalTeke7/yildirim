@@ -24,7 +24,7 @@
         android:fullBackupContent="false">
 
         <service
-            android:name=".alert.BitcoinStreamService"
+            android:name=".alert.TradingViewStreamService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

@@ -2,7 +2,7 @@ package com.pricealert.dossier
 
 import android.app.Application
 import com.pricealert.dossier.alert.AlarmPlayer
-import com.pricealert.dossier.alert.BitcoinStreamService
+import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.alert.AlertEngine
 import com.pricealert.dossier.alert.AlertScheduler
 import com.pricealert.dossier.data.SettingsStore
@@ -59,7 +59,7 @@ class PriceAlertApp : Application() {
         appScope.launch {
             val prefs = settings.settings.first()
             AlertScheduler.enqueue(this@PriceAlertApp, prefs.pollMinutes)
-            BitcoinStreamService.sync(this@PriceAlertApp)
+            TradingViewStreamService.sync(this@PriceAlertApp)
         }
     }
 }

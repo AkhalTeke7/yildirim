@@ -1,5 +1,6 @@
 package com.pricealert.dossier.ui.theme
 
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -11,6 +12,7 @@ import com.pricealert.dossier.R
  * Noto Sans Old Turkic. The same TTFs are bundled here (variable fonts,
  * weights selected through FontVariation on API 26+).
  */
+@OptIn(ExperimentalTextApi::class)
 object AppFonts {
     val inter = FontFamily(
         Font(R.font.inter_variable, FontWeight.Normal,

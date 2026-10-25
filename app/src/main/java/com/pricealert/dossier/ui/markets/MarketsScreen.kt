@@ -296,6 +296,7 @@ private fun MarketCard(
 ) {
     val palette = Dossier.colors
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
+    var showTradingView by remember(market.symbol) { mutableStateOf(true) }
     val trendColor = when {
         market.previous == null || market.quote == null -> palette.muted
         market.quote.price > market.previous -> palette.up
@@ -341,7 +342,30 @@ private fun MarketCard(
             )
         }
         Spacer(Modifier.height(12.dp))
-        Sparkline(market.history, trendColor)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MonoLabel(if (showTradingView) "TRADINGVIEW ADVANCED CHART" else "NATIVE PRICE PREVIEW", if (showTradingView) palette.red else palette.dim,
+                Modifier.weight(1f))
+            Text(
+                if (showTradingView) "Native preview" else "TradingView widget",
+                Modifier.clip(RoundedCornerShape(4.dp)).clickable { showTradingView = !showTradingView }
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.sp,
+                color = palette.muted,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        if (showTradingView) {
+            TradingViewChartEmbed(
+                symbol = market.symbol,
+                darkTheme = palette.dark,
+                modifier = Modifier.fillMaxWidth(),
+                height = 330.dp,
+            )
+        } else {
+            Sparkline(market.history, trendColor)
+        }
         Spacer(Modifier.height(12.dp))
         DossierButton(
             text = if (drawOpen) "Cancel draw" else "Draw alert line",

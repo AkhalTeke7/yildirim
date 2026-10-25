@@ -46,7 +46,7 @@ private object Df {
     val dayParser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 }
 
-/** جهت باد ۱۶ Sectionی ترکی (ترك جهت هوا) + فارسی در پرانتز. */
+/** جهت باد هشت‌گانه به فارسی. */
 fun windDirection(deg: Float): String {
     val dirs = listOf(
         "شمال", "شمال شرقی", "شرق", "جنوب شرقی",

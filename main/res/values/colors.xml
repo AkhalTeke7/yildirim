@@ -47,7 +47,7 @@
     <color name="weather_fog">#B8C4C9</color>
     <color name="weather_sleet">#9AA5B1</color>
 
-    <!-- Turkish / Azerbaijan wind chip accents -->
+    <!-- Wind chip accents -->
     <color name="wind_tr_text">#FFFFFF</color>
     <color name="wind_tr_container">#1A8F68</color>
 

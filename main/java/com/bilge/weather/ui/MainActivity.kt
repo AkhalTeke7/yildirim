@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bilge.weather.R
 import com.bilge.weather.WeatherApp
 import com.bilge.weather.data.WeatherRepository
+import com.bilge.weather.data.weatherCondition
 import com.bilge.weather.data.windDirection
 import com.bilge.weather.databinding.ActivityMainBinding
 import com.bilge.weather.ui.weather.WeatherIconView
@@ -190,9 +191,6 @@ class MainActivity : AppCompatActivity() {
     private fun bindData(d: WeatherData) {
         currentCity = d.location.name
         binding.txtCity.text = d.location.name
-        binding.txtTemp.text = "${d.current.temp.roundToInt()}°"
-        binding.txtCondition.text = d.current.conditionText
-        binding.txtFeels.text = getString(R.string.feels_like) + " ${d.current.feelsLike.roundToInt()}°"
         binding.txtUpdated.text = getString(R.string.updated_at) + " " + d.current.updatedAt
         binding.txtHumidity.text = "${d.current.humidity}%"
         binding.txtPressure.text = "${d.current.pressure.toInt()} hPa"
@@ -201,13 +199,10 @@ class MainActivity : AppCompatActivity() {
         binding.txtSunrise.text = d.daily.firstOrNull()?.sunrise ?: "-"
         binding.txtSunset.text = d.daily.firstOrNull()?.sunset ?: "-"
 
-        binding.txtWind.text = windDirection(d.current.windDeg)
-        binding.txtWindSpeed.text = "${d.current.windSpeed.roundToInt()} km/h"
-
         currentIsDay = d.current.isDay
         selectedHourPosition = 0
         selectedDayPosition = -1
-        applyWeatherTheme(d.current.conditionCode, d.current.isDay)
+        bindHeroFromCurrent(d)
 
         hourAdapter.submitList(d.hourly)
         dayAdapter.submitList(d.daily)
@@ -222,6 +217,31 @@ class MainActivity : AppCompatActivity() {
                 timezone = d.location.timezone
             )
         )
+    }
+
+    private fun bindHeroFromCurrent(d: WeatherData) {
+        binding.txtTemp.text = "${d.current.temp.roundToInt()}°"
+        binding.txtCondition.text = d.current.conditionText
+        binding.txtFeels.text = getString(R.string.feels_like) + " ${d.current.feelsLike.roundToInt()}°"
+        binding.txtWind.text = windDirection(d.current.windDeg)
+        binding.txtWindSpeed.text = "${d.current.windSpeed.roundToInt()} km/h"
+        applyWeatherTheme(d.current.conditionCode, d.current.isDay)
+    }
+
+    private fun bindHeroFromHour(item: HourForecast) {
+        binding.txtTemp.text = "${item.temp.roundToInt()}°"
+        binding.txtCondition.text = weatherCondition(item.conditionCode).fa
+        binding.txtFeels.text = item.time
+        applyWeatherTheme(item.conditionCode, item.isDay)
+    }
+
+    private fun bindHeroFromDay(item: DayForecast) {
+        binding.txtTemp.text = "${item.tempMax.roundToInt()}°"
+        binding.txtCondition.text = weatherCondition(item.conditionCode).fa
+        binding.txtFeels.text = "${item.tempMin.roundToInt()}° / ${item.tempMax.roundToInt()}°"
+        binding.txtWind.text = windDirection(item.windDegDominant)
+        binding.txtWindSpeed.text = "${item.windSpeedMax.roundToInt()} km/h"
+        applyWeatherTheme(item.conditionCode, isDay = true)
     }
 
     /** Applies the forecast condition to the animated sky + hero icon. */
@@ -251,13 +271,11 @@ class MainActivity : AppCompatActivity() {
             holder.itemView.setOnClickListener {
                 val previous = selectedHourPosition
                 selectedHourPosition = position
+                selectedDayPosition = -1
                 if (previous in 0 until itemCount) notifyItemChanged(previous)
                 notifyItemChanged(position)
-                applyWeatherTheme(item.conditionCode, item.isDay)
+                bindHeroFromHour(item)
             }
-            holder.itemView.alpha = 0f
-            holder.itemView.animate().alpha(1f).setDuration(400)
-                .setStartDelay((position * 35).toLong()).start()
         }
     }
 
@@ -284,13 +302,8 @@ class MainActivity : AppCompatActivity() {
                 selectedDayPosition = position
                 if (previous in 0 until itemCount) notifyItemChanged(previous)
                 notifyItemChanged(position)
-                applyWeatherTheme(item.conditionCode, currentIsDay)
+                bindHeroFromDay(item)
             }
-            holder.itemView.alpha = 0f
-            holder.itemView.animate().alpha(1f).translationY(20f).setDuration(500)
-                .setStartDelay((position * 60).toLong())
-                .withEndAction { holder.itemView.translationY = 0f }
-                .start()
         }
     }
 

@@ -35,6 +35,8 @@ class WeatherBackgroundView @JvmOverloads constructor(
         set(value) {
             if (field != value) {
                 field = value
+                skyShader = null
+                if (height > 0) rebuildSkyShader(height)
                 invalidate()
             }
         }
@@ -43,13 +45,21 @@ class WeatherBackgroundView @JvmOverloads constructor(
         set(value) {
             if (field != value) {
                 field = value
+                skyShader = null
+                if (height > 0) rebuildSkyShader(height)
                 invalidate()
             }
         }
 
     fun setWeather(condition: WeatherIconCondition, isDay: Boolean) {
+        val changed = this.condition != condition || this.isDay != isDay
         this.condition = condition
         this.isDay = isDay
+        if (changed) {
+            skyShader = null
+            if (height > 0) rebuildSkyShader(height)
+            invalidate()
+        }
     }
 
     private val density = resources.displayMetrics.density
@@ -156,7 +166,7 @@ class WeatherBackgroundView @JvmOverloads constructor(
         val moon = (w * 0.10f).toInt().coerceAtLeast(1)
         if (moon != moonSize || moonPath.isEmpty) {
             moonSize = moon
-            buildMoon(w, h)
+            buildMoon(w.toFloat(), h.toFloat())
         }
     }
 
@@ -326,7 +336,7 @@ class WeatherBackgroundView @JvmOverloads constructor(
     // ── clouds ───────────────────────────────────────────────────────────
 
     private fun drawClouds(canvas: Canvas, w: Float, h: Float, t: Float, strength: Float, stormy: Boolean = false) {
-        val color = if (stormy) Color.argb(0, 90, 102, 120) else Color.argb(0, 245, 249, 255)
+        val color = if (stormy) Color.argb(255, 90, 102, 120) else Color.argb(255, 245, 249, 255)
         clouds.forEach { cloud ->
             val travel = (cloud.x + t * cloud.speed) % 1.5f - 0.25f
             val cx = travel * w

@@ -80,12 +80,12 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
-    val weekLabel: String
+    val rangeLabel: String
         get() {
-            val (mon, end) = weekRange()
-            val fmt = SimpleDateFormat("MMM d", Locale.ENGLISH)
+            val (from, to) = eventRange()
+            val startFmt = SimpleDateFormat("MMM d", Locale.ENGLISH)
             val endFmt = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH)
-            return "${fmt.format(Date(mon))} – ${endFmt.format(Date(end - 86_400_000L))}"
+            return "${startFmt.format(Date(from))} – ${endFmt.format(Date(to - 1L))}"
         }
 
     init {
@@ -95,8 +95,8 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     fun load() = viewModelScope.launch {
         _loading.value = true
         _error.value = null
-        val (from, to) = weekRange()
-        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        val (from, to) = eventRange()
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         try {
@@ -114,15 +114,14 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun weekRange(): Pair<Long, Long> {
-        val cal = Calendar.getInstance().apply {
+    private fun eventRange(): Pair<Long, Long> {
+        val start = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            add(Calendar.DATE, -((get(Calendar.DAY_OF_WEEK) + 6) % 7))
         }
-        val monday = cal.timeInMillis
-        cal.add(Calendar.DATE, 7)
-        return monday to cal.timeInMillis
+        val from = start.timeInMillis
+        start.add(Calendar.DAY_OF_MONTH, 30)
+        return from to start.timeInMillis
     }
 }
 
@@ -159,20 +158,20 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            SectionLabel(rune = "𐱅", text = "Weekly Events")
+            SectionLabel(rune = "𐱅", text = "Economic Events")
             DossierCard(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         MonoLabel("01 // Week")
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "This week",
+                            "Upcoming 30 days",
                             fontFamily = Dossier.fonts.fraunces,
                             fontSize = 22.sp,
                             color = palette.bone,
                         )
                         Text(
-                            viewModel.weekLabel,
+                            viewModel.rangeLabel,
                             fontFamily = Dossier.fonts.jetbrainsMono,
                             fontSize = 10.5.sp,
                             color = palette.muted,
@@ -230,7 +229,7 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
                 }
             }
         } else if (!loading && filtered.isEmpty()) {
-            item { EmptyHint("No events scheduled for the rest of this week.") }
+            item { EmptyHint("No events scheduled in the next 30 days.") }
         }
 
         grouped.forEach { (day, list) ->

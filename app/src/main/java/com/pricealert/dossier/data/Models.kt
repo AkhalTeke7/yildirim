@@ -2,23 +2,51 @@ package com.pricealert.dossier.data
 
 import org.json.JSONObject
 
-/** The six tracked markets, identical to PAIR_META in main.html. */
+/** Markets exposed by the TradingView quote stream and the pair selector. */
 data class PairMeta(
     val pair: String,
     val symbol: String,
     val fixed: Int,
     val step: Double = 0.01,
-    /** Half-range of the drag-line chart overlay, same values as main.html PAIR_META. */
+    /** Half-range for the chart's draggable alert line. */
     val rangePct: Double = 0.015,
 )
 
+private fun fx(base: String, quote: String, fixed: Int = if (quote == "JPY") 3 else 5) =
+    PairMeta("$base / $quote", "FX_IDC:$base$quote", fixed, step = if (fixed == 3) 0.001 else 0.00001, rangePct = 0.008)
+
+private fun crypto(pair: String, symbol: String, fixed: Int = 2) =
+    PairMeta(pair, symbol, fixed, step = if (fixed <= 2) 0.01 else 0.0001, rangePct = 0.02)
+
 val TRACKED_PAIRS = listOf(
     PairMeta("Gold / USD", "OANDA:XAUUSD", 2, step = 0.01, rangePct = 0.015),
-    PairMeta("EUR / USD", "FX_IDC:EURUSD", 5, step = 0.00001, rangePct = 0.008),
-    PairMeta("BTC / USD", "BITSTAMP:BTCUSD", 2, step = 1.0, rangePct = 0.02),
-    PairMeta("GBP / USD", "FX_IDC:GBPUSD", 5, step = 0.00001, rangePct = 0.008),
     PairMeta("NASDAQ / USD", "OANDA:NAS100USD", 2, step = 0.01, rangePct = 0.015),
     PairMeta("S&P 500 / USD", "OANDA:SPX500USD", 2, step = 0.01, rangePct = 0.012),
+    // Major and common cross forex pairs (all symbols are TradingView market IDs).
+    fx("EUR", "USD"), fx("GBP", "USD"), fx("USD", "JPY"), fx("USD", "CHF"),
+    fx("USD", "CAD"), fx("AUD", "USD"), fx("NZD", "USD"), fx("EUR", "GBP"),
+    fx("EUR", "JPY"), fx("EUR", "CHF"), fx("EUR", "CAD"), fx("EUR", "AUD"),
+    fx("EUR", "NZD"), fx("GBP", "JPY"), fx("GBP", "CHF"), fx("GBP", "CAD"),
+    fx("GBP", "AUD"), fx("GBP", "NZD"), fx("AUD", "JPY"), fx("AUD", "CHF"),
+    fx("AUD", "CAD"), fx("AUD", "NZD"), fx("NZD", "JPY"), fx("NZD", "CHF"),
+    fx("NZD", "CAD"), fx("CAD", "JPY"), fx("CAD", "CHF"), fx("CHF", "JPY"),
+    // Spot quotes from TradingView symbols on Coinbase or Bitstamp (no Binance feed).
+    crypto("BTC / USD", "BITSTAMP:BTCUSD"),
+    crypto("ETH / USD", "BITSTAMP:ETHUSD"),
+    crypto("SOL / USD", "COINBASE:SOLUSD"),
+    crypto("XRP / USD", "BITSTAMP:XRPUSD"),
+    crypto("ADA / USD", "COINBASE:ADAUSD"),
+    crypto("DOGE / USD", "COINBASE:DOGEUSD"),
+    crypto("AVAX / USD", "COINBASE:AVAXUSD"),
+    crypto("LINK / USD", "COINBASE:LINKUSD"),
+    crypto("DOT / USD", "COINBASE:DOTUSD"),
+    crypto("LTC / USD", "BITSTAMP:LTCUSD"),
+    crypto("BCH / USD", "BITSTAMP:BCHUSD"),
+    crypto("XLM / USD", "COINBASE:XLMUSD"),
+    crypto("SHIB / USD", "COINBASE:SHIBUSD", 8),
+    crypto("ATOM / USD", "COINBASE:ATOMUSD"),
+    crypto("UNI / USD", "COINBASE:UNIUSD"),
+    crypto("ETC / USD", "COINBASE:ETCUSD"),
 )
 
 data class PriceQuote(val symbol: String, val price: Double, val change: Double, val display: String)
@@ -72,7 +100,7 @@ internal fun parseIsoInstant(iso: String): Long {
     return cal.timeInMillis
 }
 
-/** Persian/Arabic digits and separators -> plain ASCII number string, like normalizeNumberString(). */
+/** Persian/Arabic digits and separators -> plain ASCII number string. */
 fun normalizeNumber(raw: String): String = raw
     .map { ch ->
         when (ch) {

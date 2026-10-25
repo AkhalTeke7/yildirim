@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pricealert.dossier.ui.theme.ThemeMode
@@ -26,9 +25,12 @@ data class ProviderConfig(
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
     val hiddenPairs: List<String> = emptyList(),
-    val pollMinutes: Int = 30,
     val activeProvider: String = "demo",
     val providers: Map<String, ProviderConfig> = emptyMap(),
+    val telegramBotToken: String = "",
+    val telegramChatId: String = "",
+    val baleBotToken: String = "",
+    val baleChatId: String = "",
 )
 
 class SettingsStore(private val context: Context) {
@@ -36,8 +38,11 @@ class SettingsStore(private val context: Context) {
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
         val HIDDEN_PAIRS = stringPreferencesKey("hidden_pairs")
-        val POLL_MINUTES = intPreferencesKey("poll_minutes")
         val ACTIVE_PROVIDER = stringPreferencesKey("active_provider")
+        val TELEGRAM_TOKEN = stringPreferencesKey("telegram_bot_token")
+        val TELEGRAM_CHAT = stringPreferencesKey("telegram_chat_id")
+        val BALE_TOKEN = stringPreferencesKey("bale_bot_token")
+        val BALE_CHAT = stringPreferencesKey("bale_chat_id")
         val PROVIDERS = stringPreferencesKey("ai_providers_json")
     }
 
@@ -48,9 +53,12 @@ class SettingsStore(private val context: Context) {
             }.getOrDefault(ThemeMode.NIGHT),
             hiddenPairs = p[Keys.HIDDEN_PAIRS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
-            pollMinutes = (p[Keys.POLL_MINUTES] ?: 30).coerceIn(15, 180),
             activeProvider = p[Keys.ACTIVE_PROVIDER] ?: "demo",
             providers = decodeProviders(p[Keys.PROVIDERS]),
+            telegramBotToken = p[Keys.TELEGRAM_TOKEN].orEmpty(),
+            telegramChatId = p[Keys.TELEGRAM_CHAT].orEmpty(),
+            baleBotToken = p[Keys.BALE_TOKEN].orEmpty(),
+            baleChatId = p[Keys.BALE_CHAT].orEmpty(),
         )
     }
 
@@ -62,12 +70,22 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.HIDDEN_PAIRS] = pairs.joinToString(",") }
     }
 
-    suspend fun setPollMinutes(minutes: Int) {
-        context.dataStore.edit { it[Keys.POLL_MINUTES] = minutes.coerceIn(15, 180) }
-    }
-
     suspend fun setActiveProvider(id: String) {
         context.dataStore.edit { it[Keys.ACTIVE_PROVIDER] = id }
+    }
+
+    suspend fun saveMessaging(
+        telegramToken: String,
+        telegramChat: String,
+        baleToken: String,
+        baleChat: String,
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.TELEGRAM_TOKEN] = telegramToken.trim()
+            prefs[Keys.TELEGRAM_CHAT] = telegramChat.trim()
+            prefs[Keys.BALE_TOKEN] = baleToken.trim()
+            prefs[Keys.BALE_CHAT] = baleChat.trim()
+        }
     }
 
     suspend fun saveProvider(config: ProviderConfig, makeActive: Boolean) {

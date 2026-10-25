@@ -1,0 +1,70 @@
+package com.pricealert.dossier.data.local
+
+import com.pricealert.dossier.data.SettingsStore
+import com.pricealert.dossier.data.db.TriggeredEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/** Direct Telegram/Bale Bot API sender; bot credentials remain in local DataStore. */
+class BotDeliveryApi(
+    private val http: OkHttpClient,
+    private val settings: SettingsStore,
+) {
+    suspend fun sendConfigured(channel: String, text: String): Result<Unit> {
+        val prefs = settings.settings.first()
+        val isTelegram = channel.equals("Telegram", ignoreCase = true)
+        val token = if (isTelegram) prefs.telegramBotToken else prefs.baleBotToken
+        val chatId = if (isTelegram) prefs.telegramChatId else prefs.baleChatId
+        if (token.isBlank()) return Result.failure(IllegalStateException("Configure the $channel bot token in Settings"))
+        if (chatId.isBlank()) return Result.failure(IllegalStateException("Configure the $channel channel/chat ID in Settings"))
+        val base = if (isTelegram) "https://api.telegram.org" else "https://tapi.bale.ai"
+        return post("$base/bot$token/sendMessage", chatId, text)
+    }
+
+    suspend fun sendTest(channel: String): Result<Unit> =
+        sendConfigured(channel, "Price Alert test message — bot connection is working.")
+
+    suspend fun sendTriggered(channel: String, event: TriggeredEntity): Result<Unit> {
+        val body = buildString {
+            append("Price Alert triggered\n")
+            append("Market: ").append(event.pair).append('\n')
+            append("Target: ").append(event.target)
+            if (event.note.isNotBlank()) append("\nNote: ").append(event.note)
+            append("\nTime: ").append(event.triggeredAt)
+        }
+        return sendConfigured(channel, body)
+    }
+
+    private suspend fun post(url: String, chatId: String, text: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = JSONObject()
+                .put("chat_id", chatId)
+                .put("text", text)
+                .toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            val request = Request.Builder().url(url).post(body).build()
+            http.newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+                .newCall(request).execute().use { response ->
+                val responseText = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("Bot API returned HTTP ${response.code}: ${responseText.take(200)}")
+                }
+                val ok = runCatching { JSONObject(responseText).optBoolean("ok", true) }.getOrDefault(true)
+                if (!ok) {
+                    val description = runCatching { JSONObject(responseText).optString("description") }.getOrNull()
+                    throw IllegalStateException(description?.takeIf { it.isNotBlank() } ?: "Bot API rejected the message")
+                }
+            }
+        }
+    }
+}

@@ -13,8 +13,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,9 +26,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,11 +71,10 @@ import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.PulseDot
 import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.theme.Dossier
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -100,11 +99,38 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     private val _refreshing = MutableStateFlow(false)
     val refreshing = _refreshing.asStateFlow()
 
+    private val _feedStatus = MutableStateFlow("Connecting to TradingView…")
+    val feedStatus = _feedStatus.asStateFlow()
+
+    private val _snapshotError = MutableStateFlow<String?>(null)
+    val snapshotError = _snapshotError.asStateFlow()
+
     init {
+        container.tradingViewFeed.acquire(this)
         viewModelScope.launch {
-            while (isActive) {
-                refresh()
-                delay(10_000)
+            container.tradingViewFeed.quotes.collect { quotes ->
+                _state.value = _state.value.map { ui ->
+                    val quote = quotes[ui.symbol]
+                    if (quote == null) {
+                        ui.copy(online = false)
+                    } else {
+                        val changed = quote != ui.quote
+                        ui.copy(
+                            quote = quote,
+                            previous = if (changed) ui.quote?.price else ui.previous,
+                            history = if (changed) (ui.history + quote.price).takeLast(60) else ui.history,
+                            online = true,
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            container.tradingViewFeed.status.collect { status ->
+                _feedStatus.value = status
+                if (!status.startsWith("Connected")) {
+                    _state.value = _state.value.map { it.copy(online = false) }
+                }
             }
         }
     }
@@ -112,26 +138,30 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         viewModelScope.launch {
             _refreshing.value = true
+            _snapshotError.value = null
             try {
                 val prices = container.priceApi.fetchPrices()
+                if (prices.isEmpty()) throw IllegalStateException("TradingView returned no quotes")
                 _state.value = _state.value.map { ui ->
-                    val quote = prices[ui.symbol]
-                    val history = quote?.let { (ui.history + it.price).takeLast(40) } ?: ui.history
-                    ui.copy(
+                    val quote = prices[ui.symbol] ?: ui.quote
+                    if (quote == ui.quote) ui else ui.copy(
                         quote = quote,
                         previous = ui.quote?.price,
-                        history = history,
-                        online = quote != null,
+                        history = quote?.let { (ui.history + it.price).takeLast(60) } ?: ui.history,
+                        online = ui.online,
                     )
                 }
-                // While the app is open, evaluate local alerts against the fresh feed.
-                runCatching { container.alertEngine.check() }
-            } catch (_: Exception) {
-                _state.value = _state.value.map { it.copy(online = false) }
+            } catch (e: Exception) {
+                _snapshotError.value = e.message ?: "Could not reach TradingView"
             } finally {
                 _refreshing.value = false
             }
         }
+    }
+
+    override fun onCleared() {
+        container.tradingViewFeed.release(this)
+        super.onCleared()
     }
 
     /** Drag-line / manual alert creation straight from a chart card. */
@@ -151,20 +181,19 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MarketsScreen(
-    hiddenPairs: List<String>,
-    onHiddenChange: (List<String>) -> Unit,
-    onOpenSettings: () -> Unit,
-    viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
-) {
+fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val palette = Dossier.colors
     val markets by viewModel.state.collectAsStateCompat()
-    val visible = markets.filter { it.pair !in hiddenPairs }
-    val hidden = markets.filter { it.pair in hiddenPairs }
+    val feedStatus by viewModel.feedStatus.collectAsStateCompat()
+    val snapshotError by viewModel.snapshotError.collectAsStateCompat()
+    val refreshing by viewModel.refreshing.collectAsStateCompat()
+    var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
+    var pairMenuOpen by remember { mutableStateOf(false) }
+    val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
+    val isOnline = selectedMarket?.online == true && feedStatus.startsWith("Connected")
 
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(viewModel) { viewModel.refresh() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -174,75 +203,85 @@ fun MarketsScreen(
             SectionLabel(rune = "𐱅", text = "Markets")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Live tracked instruments",
+                    "Live market chart",
                     fontFamily = Dossier.fonts.fraunces,
                     fontSize = 24.sp,
                     color = palette.bone,
                     modifier = Modifier.weight(1f),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PulseDot(if (visible.any { it.online }) palette.up else palette.red)
+                    PulseDot(if (isOnline) palette.up else palette.red)
                     Spacer(Modifier.size(8.dp))
-                    MonoLabel(
-                        if (visible.any { it.online }) "Online" else "Offline",
-                        if (visible.any { it.online }) palette.up else palette.red,
-                    )
+                    MonoLabel(if (isOnline) "LIVE" else "CONNECTING", if (isOnline) palette.up else palette.red)
                 }
             }
-            if (visible.none { it.online }) {
-                Spacer(Modifier.height(8.dp))
-                Box(
+            Spacer(Modifier.height(12.dp))
+            Box {
+                Row(
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, palette.line, RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenSettings)
-                        .padding(12.dp)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(palette.panel)
+                        .border(1.dp, palette.lineStrong, RoundedCornerShape(5.dp))
+                        .clickable { pairMenuOpen = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "Prices load directly from TradingView — connect to the internet and pull to refresh.",
-                        fontFamily = Dossier.fonts.inter,
-                        fontSize = 12.5.sp,
-                        color = palette.muted,
-                    )
+                    Column(Modifier.weight(1f)) {
+                        MonoLabel("SELECT MARKET", palette.dim)
+                        Spacer(Modifier.height(4.dp))
+                        Text(selectedPair, fontFamily = Dossier.fonts.spaceGrotesk, color = palette.bone, fontSize = 15.sp)
+                    }
+                    Icon(Icons.Filled.ArrowDropDown, "Choose market", tint = palette.muted)
+                }
+                DropdownMenu(expanded = pairMenuOpen, onDismissRequest = { pairMenuOpen = false }) {
+                    TRACKED_PAIRS.forEach { meta ->
+                        DropdownMenuItem(
+                            text = { Text(meta.pair, fontFamily = Dossier.fonts.inter) },
+                            onClick = { selectedPair = meta.pair; pairMenuOpen = false },
+                        )
+                    }
                 }
             }
-        }
-
-        items(visible, key = { it.symbol }) { market ->
-            FadeUp {
-                MarketCard(
-                    market = market,
-                    onHide = { onHiddenChange(hiddenPairs + market.pair) },
-                    onCreate = viewModel::createChartAlert,
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    feedStatus,
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 10.sp,
+                    color = if (feedStatus.startsWith("Connected")) palette.up else palette.muted,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                Text(
+                    if (refreshing) "Refreshing…" else "Retry snapshot",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = !refreshing) { viewModel.refresh() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.5.sp,
+                    color = palette.bone,
+                )
+            }
+            if (snapshotError != null && !isOnline) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    snapshotError.orEmpty(),
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 11.sp,
+                    color = palette.red,
                 )
             }
         }
 
-        if (hidden.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    hidden.forEach { m ->
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
-                                .clickable { onHiddenChange(hiddenPairs - m.pair) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Add, null, tint = palette.muted, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.size(6.dp))
-                                Text(
-                                    m.pair,
-                                    fontFamily = Dossier.fonts.jetbrainsMono,
-                                    fontSize = 10.5.sp,
-                                    color = palette.muted,
-                                )
-                            }
-                        }
-                    }
+        if (selectedMarket != null) {
+            item(key = selectedMarket.symbol) {
+                FadeUp {
+                    MarketCard(
+                        market = selectedMarket.copy(online = isOnline),
+                        onCreate = viewModel::createChartAlert,
+                    )
                 }
             }
         }
@@ -253,7 +292,6 @@ fun MarketsScreen(
 @Composable
 private fun MarketCard(
     market: MarketUi,
-    onHide: () -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
 ) {
     val palette = Dossier.colors
@@ -282,19 +320,7 @@ private fun MarketCard(
                     color = palette.bone,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (market.online) PulseDot(palette.up, 7.dp)
-                Spacer(Modifier.size(10.dp))
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .border(1.dp, palette.line, RoundedCornerShape(999.dp))
-                        .clickable(onClick = onHide)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                ) {
-                    Icon(Icons.Filled.Remove, "Hide chart", tint = palette.dim, modifier = Modifier.size(13.dp))
-                }
-            }
+
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.Bottom) {

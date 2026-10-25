@@ -110,11 +110,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     },
                 ) {
                     composable("markets") {
-                        MarketsScreen(
-                            hiddenPairs = settings.hiddenPairs,
-                            onHiddenChange = appViewModel::setHiddenPairs,
-                            onOpenSettings = { nav.switchTo("settings") },
-                        )
+                        MarketsScreen()
                     }
                     composable("alerts") { AlertScreen() }
                     composable("journal") { JournalScreen() }
@@ -125,7 +121,6 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     }
                 }
             }
-            Footer()
             if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 720) {
                 BottomNav(currentRoute) { route -> nav.switchTo(route) }
             }
@@ -172,13 +167,22 @@ private fun Header(themeMode: ThemeMode, onTheme: (ThemeMode) -> Unit, welcome: 
             Icon(Icons.Filled.Bolt, null, tint = palette.bone, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(10.dp))
-        Text(
-            "Price-Alert",
-            fontFamily = Dossier.fonts.spaceGrotesk,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.bone,
-            fontSize = 16.sp,
-        )
+        Column {
+            Text(
+                "Price-Alert",
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.bone,
+                fontSize = 16.sp,
+            )
+            Text(
+                "𐰀 𐰴 𐰚 𐰀 𐰠 · 𐱅 𐰀 𐰚 𐰀",
+                fontFamily = Dossier.fonts.orkhon,
+                color = palette.dim,
+                fontSize = 8.5.sp,
+                maxLines = 1,
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Box(Modifier.width(1.dp).height(20.dp).background(palette.lineStrong))
         Spacer(Modifier.width(12.dp))
@@ -305,32 +309,5 @@ private fun BottomNav(currentRoute: String, onSelect: (String) -> Unit) {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun Footer() {
-    val palette = Dossier.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(palette.panel)
-            .padding(horizontal = 18.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "Market Pulse / Alerts / Live Data",
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 9.sp,
-            letterSpacing = 1.4.sp,
-            color = palette.dim,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            "𐰀 𐰴 𐰚 𐰀 𐰠 . 𐱅 𐰀 𐰚 𐰀",
-            fontFamily = Dossier.fonts.orkhon,
-            fontSize = 11.sp,
-            color = palette.dim,
-        )
     }
 }

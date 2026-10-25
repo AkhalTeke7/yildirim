@@ -40,7 +40,7 @@ object LocalTools {
         {"tool":"get_prices","args":{}}
         ```
         Available tools (all run locally on the phone, no server):
-        - get_prices {} — live prices of the six tracked instruments.
+        - get_prices {} — latest prices of the tracked markets (47 symbols).
         - list_alerts {} — pending price alerts with pair, target, direction, channel.
         - list_triggered {} — recently triggered alert events.
         - journal_summary {} — trade count, win rate, net P/L and the latest trades.
@@ -112,7 +112,7 @@ class AiTools(private val app: PriceAlertApp) {
         JSONArray(LocalTools.ALL_NAMES.toList()),
     ).put("access", "read-only data tools; draft_alert requires explicit user confirmation")
 
-    private fun getPrices(): JSONObject {
+    private suspend fun getPrices(): JSONObject {
         val prices = JSONObject()
         app.priceApi.fetchPrices().forEach { (symbol, q) ->
             val pair = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.pair ?: symbol
@@ -182,7 +182,7 @@ class AiTools(private val app: PriceAlertApp) {
             .put("recent", recent)
     }
 
-    private fun getEvents(): JSONObject {
+    private suspend fun getEvents(): JSONObject {
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)

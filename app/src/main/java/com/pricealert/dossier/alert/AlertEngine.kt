@@ -13,23 +13,21 @@ import java.util.UUID
 import com.pricealert.dossier.data.PriceQuote
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
- * Local replacement for the Worker's checkAlerts(): pulls the live scanner
- * feed, evaluates every enabled alert, records crossings and rings the alarm.
- * Crossing rule mirrors cloudflare/alertStore.js exactly.
+ * Evaluates incoming TradingView WebSocket quotes against enabled local alerts,
+ * records crossings and delivers the selected Phone/Telegram/Bale notification.
  */
 class AlertEngine(private val app: PriceAlertApp) {
 
     private val evaluationLock = Mutex()
+    private val deliveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Periodic fallback check for all configured markets. */
-    suspend fun check(): Int {
-        val prices = runCatching { app.priceApi.fetchPrices() }.getOrNull() ?: return 0
-        return evaluate(prices)
-    }
-
-    /** Process one streaming quote immediately (used by the BTC WebSocket). */
+    /** Process each direct TradingView streaming quote immediately. */
     suspend fun processQuote(quote: PriceQuote): Int = evaluate(mapOf(quote.symbol to quote))
 
     suspend fun hasEnabledAlerts(): Boolean = app.db.alertDao().enabledOnce().isNotEmpty()
@@ -67,7 +65,18 @@ class AlertEngine(private val app: PriceAlertApp) {
             triggeredDao.insert(event)
             alertDao.delete(alert.id)
         }
-        AlarmPlayer.start(app, crossed.first().second)
+        val phoneAlert = crossed.firstOrNull { it.first.channel == "Phone" }
+        phoneAlert?.let { AlarmPlayer.start(app, it.second) }
+        val fallbackAlarmClaimed = java.util.concurrent.atomic.AtomicBoolean(phoneAlert != null)
+        crossed.filter { it.first.channel == "Telegram" || it.first.channel == "Bale" }
+            .forEach { (alert, event) ->
+                deliveryScope.launch {
+                    val sent = app.botDelivery.sendTriggered(alert.channel, event)
+                    if (sent.isFailure && fallbackAlarmClaimed.compareAndSet(false, true)) {
+                        AlarmPlayer.start(app, event)
+                    }
+                }
+            }
         crossed.size
     }
 

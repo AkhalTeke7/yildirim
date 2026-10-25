@@ -11,9 +11,9 @@ directly to the public upstreams the website used behind its proxy.
 
 | Feature | Website (Cloudflare) | This app (on-device) |
 | --- | --- | --- |
-| Live prices | Worker → TradingView | TradingView scanner snapshots plus an on-device foreground WebSocket quote monitor for enabled alerts (TradingView's internal, undocumented quote protocol) |
-| Economic calendar | Worker proxy | Direct call to `chartevents-reuters.tradingview.com` |
-| Alerts | Durable Object | Local Room database + WorkManager |
+| Live prices | Worker → TradingView | Direct TradingView widgetdata WebSocket; scanner snapshot is a manual fallback |
+| Economic calendar | Worker proxy | Direct call to `chartevents-reuters.tradingview.com`, dispatched on IO |
+| Alerts | Durable Object | Local Room database + per-tick WebSocket evaluation |
 | Alarm | FCM push | Local looping alarm, vibration, full-screen notification |
 | AI keys | Stored server-side | App-private DataStore on the phone |
 | AI chat | Proxied `/api/ai/chat` | Direct provider calls from the device |
@@ -21,14 +21,13 @@ directly to the public upstreams the website used behind its proxy.
 
 ## Screens
 
-- **Markets** — TradingView scanner snapshots for six symbols, 10-second refresh,
-  up/down flash and sparklines. Whenever any alert is enabled, a foreground service
-  subscribes all six markets to TradingView's internal quote WebSocket; the existing
-  WorkManager scanner remains as a fallback. This quote protocol is undocumented and
-  may change without notice; the public widget does not expose a supported data API.
-  Each card has the website's **Draw alert line** overlay: drag or tap a horizontal
-  line on the chart and the target price is read from the line position (the same
-  `rangePct` mapping as main.html), with a synced numeric field, channel and note.
+- **Markets** — one chart at a time, with a market selector covering 47 Forex,
+  crypto, metals, and index symbols. Live quotes come from TradingView's internal,
+  undocumented quote WebSocket; the scanner snapshot is a manual fallback and
+  reports errors without blocking the UI. This protocol may change without notice;
+  TradingView does not expose a supported public data API. The selected chart has
+  the website's **Draw alert line** overlay: drag or tap a horizontal line to set
+  a target, with a synced numeric field, channel, and note.
 - **Alert** — full local CRUD, Persian/Arabic digit normalization, 500-character
   note counter, Phone/Telegram/Bale channels, triggered history, test alarm.
 - **AI Console + local tools** — the model can issue fenced `tool` calls to read
@@ -41,8 +40,8 @@ directly to the public upstreams the website used behind its proxy.
 - **AI Console** — six built-in skills plus custom skills, real SSE streaming
   (OpenAI-compatible, Anthropic, Gemini), ambient animated backdrop, animated
   hero, per-skill local history, and an offline Demo channel.
-- **Settings** — night/day/dawn themes, alert check interval, alarm test,
-  provider key management.
+- **Settings** — night/day/dawn themes, Telegram and Bale bot credentials,
+  bot-message tests, alarm test, and AI provider key management.
 
 ## API keys
 
@@ -53,10 +52,13 @@ built-in Demo channel works without any key or network.
 
 ## Local alert engine
 
-A WorkManager periodic job (15–180 minutes, configurable) fetches the scanner
-feed and applies the same crossing rule as the website. On a crossing it writes
-a triggered event, removes the alert, and plays a looping system alarm with
-vibration and a full-screen STOP activity. The schedule is re-armed after reboot.
+While enabled alerts exist and the foreground monitoring service is running,
+the engine evaluates each incoming TradingView quote tick; there is no polling
+interval. On a crossing it writes a triggered event, removes the alert, and
+sends a Telegram/Bale notification when configured. A failed bot delivery falls
+back to the local looping alarm, vibration, and full-screen STOP activity.
+TradingView's quote protocol is undocumented, so real-world availability must
+be verified on the target device and network.
 
 ## Build
 

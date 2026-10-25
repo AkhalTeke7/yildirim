@@ -4,17 +4,17 @@ import android.app.Application
 import com.pricealert.dossier.alert.AlarmPlayer
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.alert.AlertEngine
-import com.pricealert.dossier.alert.AlertScheduler
 import com.pricealert.dossier.data.SettingsStore
 import com.pricealert.dossier.data.ai.AiEngine
 import com.pricealert.dossier.data.ai.AiTools
 import com.pricealert.dossier.data.db.DossierDatabase
+import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
+import com.pricealert.dossier.data.local.TradingViewQuoteFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -26,7 +26,11 @@ class PriceAlertApp : Application() {
         private set
     lateinit var priceApi: PriceApi
         private set
+    lateinit var tradingViewFeed: TradingViewQuoteFeed
+        private set
     lateinit var eventsApi: EventsApi
+        private set
+    lateinit var botDelivery: BotDeliveryApi
         private set
     lateinit var aiEngine: AiEngine
         private set
@@ -48,7 +52,9 @@ class PriceAlertApp : Application() {
             .retryOnConnectionFailure(true)
             .build()
         settings = SettingsStore(this)
+        botDelivery = BotDeliveryApi(http, settings)
         priceApi = PriceApi(http)
+        tradingViewFeed = TradingViewQuoteFeed(http)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)
@@ -57,8 +63,6 @@ class PriceAlertApp : Application() {
 
         AlarmPlayer.ensureChannel(this)
         appScope.launch {
-            val prefs = settings.settings.first()
-            AlertScheduler.enqueue(this@PriceAlertApp, prefs.pollMinutes)
             TradingViewStreamService.sync(this@PriceAlertApp)
         }
     }

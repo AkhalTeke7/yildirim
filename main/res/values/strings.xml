@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bulut</string>
+    <string name="app_tag">Bulut · هوای ساعتی و هفتگی</string>
+
+    <string name="choose_city">انتخاب شهر</string>
+    <string name="search_city">جستجوی شهر…</string>
+    <string name="current_location">موقعیت من</string>
+    <string name="update_now">به‌روزرسانی</string>
+    <string name="settings">تنظیمات</string>
+    <string name="refresh">بازخوانی</string>
+
+    <!-- Home -->
+    <string name="home_title">آب‌وهوا</string>
+    <string name="updated_at">آخرین به‌روزرسانی</string>
+    <string name="feels_like">احساس‌شده</string>
+    <string name="wind">باد</string>
+    <string name="humidity">رطوبت</string>
+    <string name="pressure">فشار</string>
+    <string name="uv_index">شاخص UV</string>
+    <string name="precipitation">بارش</string>
+    <string name="sunrise">طلوع آفتاب</string>
+    <string name="sunset">غروب آفتاب</string>
+    <string name="hourly">ساعتی</string>
+    <string name="daily">روزانه</string>
+    <string name="weekly">هفتگی</string>
+
+    <!-- Day names (short, Persian) -->
+    <string name="day_sun">یک‌شنبه</string>
+    <string name="day_mon">دوشنبه</string>
+    <string name="day_tue">سه‌شنبه</string>
+    <string name="day_wed">چهارشنبه</string>
+    <string name="day_thu">پنج‌شنبه</string>
+    <string name="day_fri">جمعه</string>
+    <string name="day_sat">شنبه</string>
+    <string name="day_today">امروز</string>
+    <string name="day_tomorrow">فردا</string>
+
+    <!-- Conditions (Persian) -->
+    <string name="cond_clear">صاف</string>
+    <string name="cond_partly_cloudy">کمی ابری</string>
+    <string name="cond_cloudy">ابری</string>
+    <string name="cond_fog">مه‌آلود</string>
+    <string name="cond_rain">باران</string>
+    <string name="cond_sleet">باران و برف</string>
+    <string name="cond_snow">برف</string>
+    <string name="cond_thunder">رعد و برق</string>
+    <string name="cond_unknown">نامشخص</string>
+
+    <!-- Wind directions (Persian) -->
+    <string name="wind_direction">جهت باد</string>
+    <string name="wind_N">شمال</string>
+    <string name="wind_NE">شمال شرقی</string>
+    <string name="wind_E">شرق</string>
+    <string name="wind_SE">جنوب شرقی</string>
+    <string name="wind_S">جنوب</string>
+    <string name="wind_SW">جنوب غربی</string>
+    <string name="wind_W">غرب</string>
+    <string name="wind_NW">شمال غربی</string>
+    <string name="wind_calm">بدون جهت</string>
+
+    <!-- Errors / fallback -->
+    <string name="err_no_network">اتصال اینترنت برقرار نیست.</string>
+    <string name="err_location">استفاده از موقعیت غیرفعال است.</string>
+    <string name="err_source_failed">منبع اولیه پاسخ نداد؛ از منبع جایگزین استفاده می‌شود.</string>
+    <string name="err_iran_filtered">برخی منابع در ایران در دسترس نیستند؛ صفحه پراکسی قابل استفاده است.</string>
+    <string name="proxy_page">صفحه پراکسی GitHub Pages</string>
+    <string name="no_city_found">شهری پیدا نشد</string>
+    <string name="search_failed">خطا در جستجو</string>
+
+    <!-- Widget -->
+    <string name="widget_label">Bulut</string>
+    <string name="widget_cfg_title">تنظیمات ویجت</string>
+    <string name="widget_city">شهر</string>
+    <string name="widget_refresh">به‌روزرسانی خودکار</string>
+    <string name="widget_no_data">داده‌ای نیست</string>
+</resources>

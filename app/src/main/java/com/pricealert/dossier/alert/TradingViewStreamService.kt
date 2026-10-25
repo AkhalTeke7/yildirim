@@ -77,8 +77,9 @@ class TradingViewStreamService : Service() {
         reconnectQueued = false
         quoteSession = "qs_" + UUID.randomUUID().toString().replace("-", "").take(12)
         val request = Request.Builder()
-            .url("wss://data.tradingview.com/socket.io/websocket")
-            .header("Origin", "https://data.tradingview.com")
+            .url(WIDGET_SOCKET_URL)
+            .header("Origin", "https://www.tradingview.com")
+            .header("Referer", "https://www.tradingview.com/widget-docs/widgets/tickers/tickers/?options=%257B%2522hideChart%2522%253Atrue%257D")
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
@@ -242,6 +243,10 @@ class TradingViewStreamService : Service() {
     }
 
     companion object {
+        // Endpoint/context copied from the user's Tickers widget WebSocket URL.
+        // HTML's `&amp;` separators are decoded to ordinary `&` in the request URL.
+        private const val WIDGET_SOCKET_URL =
+            "wss://widgetdata.tradingview.com/socket.io/websocket?api_key=tradingview&ancestor-origin=www.tradingview.com&page-uri=www.tradingview.com%2Fwidget-docs%2Fwidgets%2Ftickers%2Ftickers%2F%3Foptions%3D%25257B%252522hideChart%252522%25253Atrue%25257D"
         private const val CHANNEL_ID = "pa_tv_live_monitor"
         private const val NOTIFICATION_ID = 4430
 

@@ -114,18 +114,41 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun eventRange(): Pair<Long, Long> {
-        val start = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }
-        val from = start.timeInMillis
-        start.add(Calendar.DAY_OF_MONTH, 30)
-        return from to start.timeInMillis
-    }
+    private fun eventRange(): Pair<Long, Long> = currentWeekRange()
 }
 
 private enum class ImpFilter(val label: String) { ALL("All"), HIGH("High"), MEDIUM("Medium+") }
+
+/** Matches the canonical site: Monday 00:00 through the next Monday, in local time. */
+private fun currentWeekRange(): Pair<Long, Long> {
+    val monday = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
+    }
+    val from = monday.timeInMillis
+    monday.add(Calendar.DAY_OF_MONTH, 7)
+    return from to monday.timeInMillis
+}
+
+private fun currentWeekdays(): List<Long> {
+    val (from, _) = currentWeekRange()
+    val day = Calendar.getInstance().apply { timeInMillis = from }
+    return (0 until 5).map {
+        day.timeInMillis.also { day.add(Calendar.DAY_OF_MONTH, 1) }
+    }
+}
+
+private fun dayId(time: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(time))
+
+private fun countryLabel(code: String): String {
+    val normalized = code.uppercase(Locale.ROOT)
+    val flagCode = if (normalized == "ERL") "EU" else normalized
+    val flag = if (flagCode.length == 2 && flagCode.all { it in 'A'..'Z' }) {
+        flagCode.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("")
+    } else ""
+    return listOf(flag, if (normalized == "ERL") "EU" else normalized).filter(String::isNotBlank).joinToString(" ")
+}
 
 @Composable
 fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
@@ -142,30 +165,36 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
     val countries = remember(events) {
         listOf("All") + events.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val minImportance = when (filter) {
-        ImpFilter.ALL -> 0
-        ImpFilter.MEDIUM -> 1
-        ImpFilter.HIGH -> 2
+    val filtered = events.asSequence()
+        .filter { event ->
+            val matchesImportance = when (filter) {
+                ImpFilter.ALL -> true
+                ImpFilter.HIGH -> event.importance >= 1
+                ImpFilter.MEDIUM -> event.importance >= 0
+            }
+            matchesImportance && (country == "All" || event.country == country)
+        }
+        .sortedBy { it.time }
+        .toList()
+    val grouped = filtered.groupBy { dayId(it.time) }
+    val todayKey = remember { dayId(System.currentTimeMillis()) }
+    val weekDays = remember(todayKey) {
+        currentWeekdays().sortedBy { if (dayId(it) == todayKey) 0 else 1 }
     }
-    val filtered = events.filter {
-        it.importance >= minImportance &&
-            (country == "All" || it.country == country)
-    }
-    val grouped = filtered.groupBy { dayKey(it.time) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            SectionLabel(rune = "𐱅", text = "Economic Events")
+            SectionLabel(rune = "𐱅", text = "Weekly Events")
             DossierCard(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         MonoLabel("01 // Week")
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Upcoming 30 days",
+                            "This week",
                             fontFamily = Dossier.fonts.fraunces,
                             fontSize = 22.sp,
                             color = palette.bone,
@@ -175,6 +204,12 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
                             fontFamily = Dossier.fonts.jetbrainsMono,
                             fontSize = 10.5.sp,
                             color = palette.muted,
+                        )
+                        Text(
+                            "${events.size} event${if (events.size == 1) "" else "s"} · times in ${TimeZone.getDefault().id}",
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 9.sp,
+                            color = palette.dim,
                         )
                     }
                     val spin = rememberInfiniteTransition(label = "spin")
@@ -228,18 +263,31 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
                     }
                 }
             }
-        } else if (!loading && filtered.isEmpty()) {
-            item { EmptyHint("No events scheduled in the next 30 days.") }
         }
 
-        grouped.forEach { (day, list) ->
-            item(key = "h$day") {
-                Spacer(Modifier.height(6.dp))
-                MonoLabel(day, palette.red)
-                Box(Modifier.height(1.dp).fillMaxWidth().background(palette.line))
-            }
-            items(list, key = { it.id + it.time }) { event ->
-                FadeUp { EventRow(event) }
+        if (errorMessage == null && (!loading || events.isNotEmpty())) {
+            weekDays.forEachIndexed { index, day ->
+                val key = dayId(day)
+                val label = SimpleDateFormat("EEEE · MMM d", Locale.ENGLISH).format(Date(day)).uppercase(Locale.ROOT)
+                item(key = "h$key") {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MonoLabel("${(index + 1).toString().padStart(2, '0')} // $label", palette.red)
+                        if (key == todayKey) {
+                            Spacer(Modifier.width(8.dp))
+                            MonoLabel("TODAY", palette.bone)
+                        }
+                    }
+                    Box(Modifier.height(1.dp).fillMaxWidth().background(palette.line))
+                }
+                val dayEvents = grouped[key].orEmpty()
+                if (dayEvents.isEmpty()) {
+                    item(key = "empty$key") { EmptyHint(noEventsMessage(filter, country)) }
+                } else {
+                    items(dayEvents, key = { it.id + it.time }) { event ->
+                        FadeUp { EventRow(event) }
+                    }
+                }
             }
         }
         item { Spacer(Modifier.height(12.dp)) }
@@ -285,7 +333,7 @@ private fun CountryChip(selected: String, countries: List<String>, onSelect: (St
                 .padding(horizontal = 14.dp, vertical = 7.dp),
         ) {
             Text(
-                selected,
+                if (selected == "All") selected else countryLabel(selected),
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 10.5.sp,
                 color = palette.bone,
@@ -294,7 +342,7 @@ private fun CountryChip(selected: String, countries: List<String>, onSelect: (St
         androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             countries.forEach { c ->
                 androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(c, fontFamily = Dossier.fonts.inter, fontSize = 13.sp) },
+                    text = { Text(if (c == "All") c else countryLabel(c), fontFamily = Dossier.fonts.inter, fontSize = 13.sp) },
                     onClick = { onSelect(c); expanded = false },
                 )
             }
@@ -309,11 +357,12 @@ private fun EventRow(event: EconEvent) {
     DossierCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                timeFmt.format(Date(event.time)),
+                timeFmt.format(Date(event.time)) + "\n" + utc4(event.time) + " UTC-4",
                 fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 12.sp,
+                fontSize = 9.sp,
                 color = palette.muted,
-                modifier = Modifier.width(48.dp),
+                lineHeight = 12.sp,
+                modifier = Modifier.width(54.dp),
             )
             Box(
                 Modifier
@@ -323,7 +372,7 @@ private fun EventRow(event: EconEvent) {
                     .padding(horizontal = 7.dp, vertical = 4.dp),
             ) {
                 Text(
-                    event.country.ifBlank { "—" },
+                    event.country.takeIf(String::isNotBlank)?.let(::countryLabel) ?: "—",
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 10.sp,
                     color = palette.bone,
@@ -332,8 +381,19 @@ private fun EventRow(event: EconEvent) {
             Spacer(Modifier.size(10.dp))
             ImportanceDots(event.importance)
             Spacer(Modifier.size(10.dp))
+            if (isReleased(event)) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(3.dp)).background(palette.red)
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                ) {
+                    Text("Released", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.bg)
+                }
+            }
             Text(
-                event.title,
+                buildString {
+                    append(event.title)
+                    if (event.period.isNotBlank()) append(" · ${event.period}")
+                },
                 fontFamily = Dossier.fonts.inter,
                 fontWeight = FontWeight.Medium,
                 fontSize = 13.5.sp,
@@ -344,9 +404,9 @@ private fun EventRow(event: EconEvent) {
         if (event.actual.isNotBlank() || event.forecast.isNotBlank() || event.previous.isNotBlank()) {
             Spacer(Modifier.height(9.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Stat("ACT", event.actual, palette.red)
-                Stat("FCT", event.forecast, palette.muted)
-                Stat("PREV", event.previous, palette.dim)
+                Stat("ACT", withUnit(event.actual, event.unit), palette.red)
+                Stat("FCT", withUnit(event.forecast, event.unit), palette.muted)
+                Stat("PREV", withUnit(event.previous, event.unit), palette.dim)
             }
         }
     }
@@ -355,16 +415,43 @@ private fun EventRow(event: EconEvent) {
 @Composable
 private fun ImportanceDots(importance: Int) {
     val palette = Dossier.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        repeat(3) { i ->
-            val filled = i <= importance.coerceIn(0, 2)
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (filled) palette.red else palette.line)
-            )
-        }
+    val color = when {
+        importance >= 1 -> palette.red
+        importance == 0 -> palette.muted
+        else -> palette.dim
+    }
+    Box(
+        Modifier
+            .size(8.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(color)
+    )
+}
+
+private fun utc4(time: Long): String =
+    SimpleDateFormat("HH:mm", Locale.US)
+        .apply { timeZone = TimeZone.getTimeZone("GMT-04:00") }
+        .format(Date(time))
+
+private fun isReleased(event: EconEvent): Boolean {
+    if (event.time > System.currentTimeMillis()) return false
+    val actual = event.actual.trim()
+    return actual.isNotEmpty() && actual != "-" && actual != "—" && !actual.equals("n/a", true)
+}
+
+private fun withUnit(raw: String, unit: String): String {
+    val value = raw.trim()
+    val suffix = unit.trim()
+    if (value.isEmpty() || suffix.isEmpty() || suffix.length > 3 || value.endsWith(suffix, true)) return value
+    return if (value.toDoubleOrNull() != null) "$value$suffix" else value
+}
+
+private fun noEventsMessage(filter: ImpFilter, country: String): String {
+    val suffix = if (country == "All") "" else " in ${if (country == "ERL") "the EU" else country}"
+    return when (filter) {
+        ImpFilter.ALL -> "No events$suffix"
+        ImpFilter.HIGH -> "No high-importance events$suffix"
+        ImpFilter.MEDIUM -> "No mid or high-importance events$suffix"
     }
 }
 
@@ -382,11 +469,6 @@ private fun Stat(label: String, value: String, color: androidx.compose.ui.graphi
             color = color,
         )
     }
-}
-
-private fun dayKey(time: Long): String {
-    val fmt = SimpleDateFormat("EEEE · MMM d", Locale.ENGLISH)
-    return fmt.format(Date(time)).uppercase()
 }
 
 @Composable

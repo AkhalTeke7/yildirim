@@ -61,6 +61,7 @@ data class EconEvent(
     val forecast: String,
     val previous: String,
     val unit: String,
+    val period: String = "",
 ) {
     companion object {
         fun parse(o: JSONObject): EconEvent? {
@@ -76,6 +77,7 @@ data class EconEvent(
                 forecast = o.optString("forecast", o.optString("forecastRaw")).ifNull(),
                 previous = o.optString("previous", o.optString("previousRaw")).ifNull(),
                 unit = o.optString("unit"),
+                period = o.optString("period"),
             )
         }
 

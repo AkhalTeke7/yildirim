@@ -1,6 +1,7 @@
 package com.pricealert.dossier.ui.journal
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -94,6 +95,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.time.YearMonth
@@ -107,32 +109,100 @@ private val JOURNAL_PAIRS = listOf(
 private val DEFAULT_JOURNAL_STRATEGIES = listOf("BOS retest 15m", "Breakout", "Range", "Liquidity sweep")
 
 data class JournalImportResult(val added: Int, val skipped: Int, val strategiesAdded: Int)
-/** Decode local, data-URL, or remote journal images without loading full-resolution charts. */
+
+/** Decode local, data-URL, remote image URLs, and common share pages used as image links. */
 internal fun decodeJournalImage(src: String): Bitmap? = runCatching {
     fun options(width: Int, height: Int): BitmapFactory.Options {
         var sample = 1
         val maxDim = maxOf(width, height)
         while (maxDim / sample > 1280) sample *= 2
-        return BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
     }
+
+    fun bitmapFromBytes(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options(bounds.outWidth, bounds.outHeight))
+    }
+
+    fun readRemote(urlText: String): Pair<ByteArray, String?>? {
+        val connection = (URL(urlText).openConnection() as? HttpURLConnection) ?: return null
+        return try {
+            connection.instanceFollowRedirects = true
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 20_000
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
+            connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/png,image/jpeg,image/gif,image/*,*/*;q=0.8")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val host = URL(urlText).host.lowercase(Locale.ROOT)
+            if (host == "tradingview.com" || host.endsWith(".tradingview.com")) {
+                connection.setRequestProperty("Referer", "https://www.tradingview.com/")
+            }
+            if (connection.responseCode !in 200..299) return null
+            val bytes = connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 20 * 1024 * 1024) return null
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            bytes to connection.contentType
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun openGraphImage(html: String, pageUrl: String): String? {
+        val tags = Regex("(?is)<meta\\b[^>]*>").findAll(html)
+        for (tag in tags) {
+            val markup = tag.value
+            val property = Regex("(?is)(?:property|name)\\s*=\\s*['\"]([^'\"]+)['\"]").find(markup)
+                ?.groupValues?.get(1)?.lowercase(Locale.ROOT) ?: continue
+            if (property !in setOf("og:image", "og:image:url", "twitter:image", "twitter:image:src")) continue
+            val raw = Regex("(?is)content\\s*=\\s*['\"]([^'\"]+)['\"]").find(markup)
+                ?.groupValues?.get(1)?.replace("&amp;", "&") ?: continue
+            return runCatching { URL(URL(pageUrl), raw).toString() }.getOrNull()
+        }
+        return null
+    }
+
+    fun remoteBitmap(url: String, depth: Int = 0): Bitmap? {
+        val (bytes, contentType) = readRemote(url) ?: return null
+        bitmapFromBytes(bytes)?.let { return it }
+        val htmlBody = contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT) in setOf("text/html", "application/xhtml+xml") ||
+            String(bytes, Charsets.UTF_8).take(512).contains("<html", ignoreCase = true)
+        if (depth >= 1 || !htmlBody) return null
+        val html = String(bytes, Charsets.UTF_8)
+        val imageUrl = openGraphImage(html, url) ?: return null
+        if (imageUrl == url) return null
+        return remoteBitmap(imageUrl, depth + 1)
+    }
+
     when {
-        src.startsWith("data:image/") -> {
+        src.startsWith("data:image/", ignoreCase = true) -> {
             val bytes = Base64.decode(src.substringAfter(',', ""), Base64.DEFAULT)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options(bounds.outWidth, bounds.outHeight))
+            bitmapFromBytes(bytes)
         }
-        src.startsWith("http://") || src.startsWith("https://") -> {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            URL(src).openConnection().apply { connectTimeout = 10_000; readTimeout = 10_000 }
-                .getInputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
-            URL(src).openConnection().apply { connectTimeout = 10_000; readTimeout = 10_000 }
-                .getInputStream().use { BitmapFactory.decodeStream(it, null, options(bounds.outWidth, bounds.outHeight)) }
-        }
+        src.startsWith("http://", ignoreCase = true) || src.startsWith("https://", ignoreCase = true) -> remoteBitmap(src)
         else -> {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(src, bounds)
-            BitmapFactory.decodeFile(src, options(bounds.outWidth, bounds.outHeight))
+            val file = File(src)
+            if (!file.isFile) null else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(src, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
+                else BitmapFactory.decodeFile(src, options(bounds.outWidth, bounds.outHeight))
+            }
         }
     }
 }.getOrNull()
@@ -282,12 +352,11 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
         val tradesArray = JSONArray()
         rows.forEach { trade ->
             val images = JSONArray()
-            journalImages(trade).take(6).forEach { image ->
-                if (image == null) images.put(JSONObject.NULL)
-                else {
-                    val src = compressedDataUrl(image.src) ?: image.src
-                    images.put(JSONObject().put("src", src).put("cap", image.caption))
-                }
+            journalImages(trade).filterNotNull().take(6).forEach { image ->
+                val src = compressedDataUrl(image.src) ?: image.src
+                val item = JSONObject().put("src", src).put("cap", image.caption)
+                image.slot?.let { item.put("slot", it) }
+                images.put(item)
             }
             val strats = journalStrategies(trade)
             tradesArray.put(JSONObject()
@@ -375,14 +444,12 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
             obj.optJSONArray("images")?.let { array ->
                 for (imageIndex in 0 until minOf(array.length(), 6)) {
                     val item = array.optJSONObject(imageIndex)
-                    if (item == null) {
-                        images += null
-                        continue
-                    }
+                    if (item == null) continue
                     var src = item.optString("src")
                     if (src.startsWith("data:image/")) src = runCatching { storeImageDataUrl(src) }.getOrNull() ?: src
+                    val slot = item.optInt("slot", imageIndex.takeIf { it < 3 } ?: -1).takeIf { it >= 0 }
                     images += src.takeIf(String::isNotBlank)?.let {
-                        JournalImageRef(it, item.optString("cap", item.optString("caption")))
+                        JournalImageRef(it, item.optString("cap", item.optString("caption")), slot)
                     }
                 }
             }
@@ -643,7 +710,15 @@ fun JournalScreen(
         )
     }
     lightboxSrc?.let { src ->
-        ImageLightbox(src = src, onDismiss = { lightboxSrc = null })
+        ImageLightbox(
+            src = src,
+            onDismiss = { lightboxSrc = null },
+            onOpenSource = {
+                if (src.startsWith("http://", true) || src.startsWith("https://", true)) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src))) }
+                }
+            },
+        )
     }
     shareTrade?.let { trade ->
         JournalShareDialog(
@@ -660,6 +735,7 @@ fun JournalAnalysisScreen(
     onBack: () -> Unit,
 ) {
     val palette = Dossier.colors
+    val context = LocalContext.current
     val trades by viewModel.trades.collectAsState()
     val strategyEntities by viewModel.strategies.collectAsState()
     val strategies = remember(strategyEntities) { strategyEntities.map { it.name } }
@@ -734,7 +810,17 @@ fun JournalAnalysisScreen(
             dismissButton = { TextButton(onClick = { deleteTrade = null }) { Text("Cancel") } },
         )
     }
-    lightboxSrc?.let { src -> ImageLightbox(src = src, onDismiss = { lightboxSrc = null }) }
+    lightboxSrc?.let { src ->
+        ImageLightbox(
+            src = src,
+            onDismiss = { lightboxSrc = null },
+            onOpenSource = {
+                if (src.startsWith("http://", true) || src.startsWith("https://", true)) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src))) }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1228,7 +1314,7 @@ private fun JournalTradeForm(
     onSave: (TradeEntity) -> Unit,
 ) {
     val palette = Dossier.colors
-    val initialImages = remember(initial?.id) { journalImages(initial ?: emptyTrade()).toMutableList() }
+    val initialImages = remember(initial?.id) { journalImageSlots(initial ?: emptyTrade()) }
     val overflowImages = remember(initial?.id) { initialImages.drop(3) }
     var pair by remember(initial?.id) { mutableStateOf(initial?.pair ?: JOURNAL_PAIRS.first()) }
     var tradeDate by remember(initial?.id) { mutableStateOf(initial?.let(::journalTradeDate) ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
@@ -1242,9 +1328,9 @@ private fun JournalTradeForm(
     var pairExpanded by remember { mutableStateOf(false) }
     var quickStrategyError by remember { mutableStateOf("") }
     val images = remember(initial?.id) { mutableStateListOf<JournalImageRef?>().apply {
-        addAll((initialImages + List((3 - initialImages.size).coerceAtLeast(0)) { null }).take(3))
+        addAll((initialImages.take(3) + List((3 - initialImages.size).coerceAtLeast(0)) { null }))
     } }
-    val imageUrls = remember(initial?.id) { mutableStateListOf<String>().apply { addAll(images.map { image -> image?.src?.takeIf { it.startsWith("http://") || it.startsWith("https://") }.orEmpty() }) } }
+    val imageUrls = remember(initial?.id) { mutableStateListOf<String>().apply { addAll(images.map { image -> image?.src?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty() }) } }
     val captions = remember(initial?.id) { mutableStateListOf<String>().apply { addAll(images.map { it?.caption.orEmpty() }) } }
     var activeImageSlot by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -1253,7 +1339,7 @@ private fun JournalTradeForm(
     ) { uri ->
         if (uri != null) scope.launch {
             onStoreImage(uri)?.let { path ->
-                images[activeImageSlot] = JournalImageRef(path, captions[activeImageSlot])
+                images[activeImageSlot] = JournalImageRef(path, captions[activeImageSlot], activeImageSlot)
                 imageUrls[activeImageSlot] = ""
             }
         }
@@ -1333,7 +1419,7 @@ private fun JournalTradeForm(
                     Spacer(Modifier.height(6.dp))
                     DossierTextField(imageUrls[index], { url ->
                         imageUrls[index] = url.trim()
-                        images[index] = if (url.trim().startsWith("http://") || url.trim().startsWith("https://")) JournalImageRef(url.trim(), captions[index]) else null
+                        images[index] = if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) JournalImageRef(url.trim(), captions[index], index) else null
                     }, "Or paste image link", placeholder = "https://…")
                     Spacer(Modifier.height(5.dp))
                     DossierTextField(captions[index], { cap ->
@@ -1367,11 +1453,12 @@ private fun JournalTradeForm(
                         val withCaption = image?.copy(caption = captions[index].take(120))
                         val typedUrl = imageUrls[index].trim()
                         when {
-                            typedUrl.startsWith("http://") || typedUrl.startsWith("https://") -> JournalImageRef(typedUrl, captions[index].take(120))
-                            else -> withCaption
+                            typedUrl.startsWith("http://", true) || typedUrl.startsWith("https://", true) -> JournalImageRef(typedUrl, captions[index].take(120), index)
+                            withCaption != null -> withCaption.copy(slot = index)
+                            else -> null
                         }
                     }
-                    val compactImages = (finalImages + overflowImages).filterNotNull()
+                    val savedImages = finalImages + overflowImages
                     onSave(
                         (initial ?: emptyTrade()).copy(
                             id = initial?.id ?: 0,
@@ -1381,13 +1468,13 @@ private fun JournalTradeForm(
                             pnl = pnl.trim(),
                             result = outcome,
                             note = notes.trim(),
-                            imagePath = compactImages.firstOrNull()?.src?.takeIf { it.startsWith("/") },
+                            imagePath = savedImages.filterNotNull().firstOrNull()?.src?.takeIf { it.startsWith("/") },
                             createdAt = initial?.createdAt ?: System.currentTimeMillis(),
                             externalId = initial?.externalId?.ifBlank { UUID.randomUUID().toString() } ?: UUID.randomUUID().toString(),
                             journalDate = cleanDate,
                             strategiesJson = encodeJournalStrategies(selected),
                             tags = tags.trim(),
-                            imagesJson = encodeJournalImages(compactImages),
+                            imagesJson = encodeJournalImages(savedImages),
                         )
                     )
                 }
@@ -1424,7 +1511,7 @@ private fun JournalTradeCard(
     val outcome = journalOutcome(trade)
     val pnl = journalPnl(trade.pnl)
     val strategies = journalStrategies(trade)
-    val images = journalImages(trade).take(3)
+    val images = journalImageSlots(trade).take(3)
     DossierCard(Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${trade.externalId.takeLast(5).uppercase(Locale.ROOT)} //", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.dim)
@@ -1495,21 +1582,37 @@ private fun DataPill(value: String, color: androidx.compose.ui.graphics.Color) {
 @Composable
 private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val bitmap = remember(src) { mutableStateOf<Bitmap?>(null) }
+    var finished by remember(src) { mutableStateOf(false) }
     LaunchedEffect(src) {
         bitmap.value = withContext(Dispatchers.IO) { decodeJournalImage(src) }
+        finished = true
     }
     Box(modifier.clip(RoundedCornerShape(4.dp)).background(Dossier.colors.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         bitmap.value?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            ?: Text("load failed / no image", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = Dossier.colors.dim)
+            ?: Text(
+                when {
+                    !finished -> "LOADING IMAGE…"
+                    src.startsWith("/api/", true) -> "SITE-LOCAL IMAGE LINK · NEEDS SITE ADDRESS"
+                    else -> "IMAGE UNAVAILABLE · TAP TO OPEN LINK"
+                },
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 8.sp,
+                color = if (finished) Dossier.colors.dim else Dossier.colors.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(8.dp),
+            )
     }
 }
 
 @Composable
-private fun ImageLightbox(src: String, onDismiss: () -> Unit) {
+private fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .92f)), contentAlignment = Alignment.Center) {
             JournalImagePreview(src, Modifier.fillMaxWidth().padding(16.dp).heightIn(max = 720.dp)) { }
             DossierButton("Close", onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(20.dp), variant = ButtonVariant.GHOST)
+            if (src.startsWith("http://", true) || src.startsWith("https://", true)) {
+                DossierButton("Open link", onOpenSource, modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp), variant = ButtonVariant.GHOST)
+            }
         }
     }
 }

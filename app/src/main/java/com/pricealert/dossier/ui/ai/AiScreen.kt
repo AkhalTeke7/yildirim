@@ -921,7 +921,7 @@ private fun Composer(
         Modifier
             .fillMaxWidth()
             .background(palette.panel.copy(alpha = 0.92f))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -964,7 +964,7 @@ private fun Composer(
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             TextField(
                 value = value,
@@ -1010,7 +1010,5 @@ private fun Composer(
                 )
             }
         }
-        Spacer(Modifier.height(5.dp))
-        MonoLabel("Enter send · keys stay on this device", palette.dim)
     }
 }

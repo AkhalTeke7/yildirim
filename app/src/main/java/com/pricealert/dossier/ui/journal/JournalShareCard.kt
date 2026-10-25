@@ -152,7 +152,13 @@ fun JournalShareDialog(
                                 .clickable { selectedImage = image.src }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                         ) {
-                            Text("Journal image ${index + 1}", color = if (selected) palette.bone else palette.muted,
+                            val slotLabel = when (image.slot ?: index) {
+                                0 -> "01 — 1MIN CHART"
+                                1 -> "02 — 15MIN CHART"
+                                2 -> "03 — 1H CHART"
+                                else -> "JOURNAL IMAGE ${index + 1}"
+                            }
+                            Text(slotLabel, color = if (selected) palette.bone else palette.muted,
                                 fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1)
                         }
                     }

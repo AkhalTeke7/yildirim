@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** Same image shape used by Public/journal.html and its JSON backup. */
-data class JournalImageRef(val src: String, val caption: String = "")
+data class JournalImageRef(val src: String, val caption: String = "", val slot: Int? = null)
 
 data class JournalFilters(
     val pair: String = "",
@@ -103,19 +103,34 @@ fun journalImages(trade: TradeEntity): List<JournalImageRef?> {
         (0 until array.length()).map { index ->
             val item = array.optJSONObject(index) ?: return@map null
             item.optString("src").takeIf(String::isNotBlank)?.let {
-                JournalImageRef(it, item.optString("cap", item.optString("caption")))
+                JournalImageRef(it, item.optString("cap", item.optString("caption")), item.optInt("slot", -1).takeIf { slot -> slot >= 0 })
             }
         }
     }.getOrDefault(emptyList())
     if (fromJson.isNotEmpty()) return fromJson.take(6)
-    return trade.imagePath?.takeIf(String::isNotBlank)?.let { listOf(JournalImageRef(it)) } ?: emptyList()
+    return trade.imagePath?.takeIf(String::isNotBlank)?.let { listOf(JournalImageRef(it, slot = 0)) } ?: emptyList()
+}
+
+/** Arrange linked/local images into the same 1m / 15m / 1h slots as the website form. */
+fun journalImageSlots(trade: TradeEntity): List<JournalImageRef?> {
+    val refs = journalImages(trade)
+    val slots = MutableList<JournalImageRef?>(3) { null }
+    val overflow = mutableListOf<JournalImageRef?>()
+    refs.forEachIndexed { index, image ->
+        if (image == null) return@forEachIndexed
+        val slot = image.slot ?: index
+        if (slot in 0..2 && slots[slot] == null) slots[slot] = image.copy(slot = slot)
+        else overflow += image
+    }
+    return slots + overflow
 }
 
 fun encodeJournalImages(images: List<JournalImageRef?>): String {
     val array = JSONArray()
-    images.take(6).forEach { image ->
-        if (image == null) array.put(JSONObject.NULL)
-        else array.put(JSONObject().put("src", image.src).put("cap", image.caption.take(120)))
+    images.filterNotNull().take(6).forEach { image ->
+        val obj = JSONObject().put("src", image.src).put("cap", image.caption.take(120))
+        image.slot?.let { obj.put("slot", it) }
+        array.put(obj)
     }
     return array.toString()
 }

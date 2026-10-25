@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Evaluates incoming TradingView WebSocket quotes against enabled local alerts,
@@ -47,14 +48,27 @@ class AlertEngine(private val app: PriceAlertApp) {
                 else -> compared >= alert.target
             }
             if (!isCrossed) continue
+            val eventId = UUID.randomUUID().toString()
+            val chartImagePath = withContext(Dispatchers.IO) {
+                AlertChartRenderer.render(
+                    context = app,
+                    eventId = eventId,
+                    pair = alert.pair,
+                    symbol = alert.symbol,
+                    target = alert.target,
+                    livePrice = quote.price,
+                    history = app.tradingViewFeed.historyFor(alert.symbol),
+                )
+            }
             val event = TriggeredEntity(
-                id = UUID.randomUUID().toString(),
+                id = eventId,
                 pair = alert.pair,
                 target = alert.targetInputValue.ifBlank { alert.target.toString() },
                 note = alert.note,
                 channel = alert.channel,
                 source = "crossing",
                 triggeredAt = iso,
+                chartImagePath = chartImagePath,
             )
             crossed += alert to event
         }

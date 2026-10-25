@@ -29,6 +29,7 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
     private var quoteSession = ""
     private var retryMs = 1_000L
     private val lastPrices = mutableMapOf<String, Double>()
+    private val priceHistory = mutableMapOf<String, MutableList<Double>>()
 
     private val _quotes = MutableStateFlow<Map<String, PriceQuote>>(emptyMap())
     val quotes = _quotes.asStateFlow()
@@ -38,6 +39,9 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
 
     private val _status = MutableStateFlow("Disconnected")
     val status = _status.asStateFlow()
+
+    @Synchronized
+    fun historyFor(symbol: String): List<Double> = priceHistory[symbol]?.toList().orEmpty()
 
     @Synchronized
     fun acquire(owner: Any) {
@@ -54,6 +58,8 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
             socket?.close(1000, "No active quote consumers")
             socket = null
             _quotes.value = emptyMap()
+            priceHistory.clear()
+            lastPrices.clear()
             _status.value = "Disconnected"
         }
     }
@@ -119,6 +125,7 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
         })
     }
 
+    @Synchronized
     private fun handlePacket(packet: JSONObject) {
         if (packet.optString("m") != "qsd") return
         val args = packet.optJSONArray("p") ?: return
@@ -131,6 +138,9 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
         val price = values.optDouble("lp", Double.NaN)
         if (!price.isFinite() || price <= 0 || lastPrices[symbol] == price) return
         lastPrices[symbol] = price
+        val history = priceHistory.getOrPut(symbol) { mutableListOf() }
+        history += price
+        if (history.size > 60) history.removeAt(0)
         val meta = TRACKED_PAIRS.firstOrNull { it.symbol == symbol } ?: return
         val quote = PriceQuote(
             symbol = symbol,

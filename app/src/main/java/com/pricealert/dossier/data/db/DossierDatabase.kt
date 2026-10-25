@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.Index
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
@@ -18,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** Journal trades — the website keeps these in localStorage; on device Room owns them. */
-@Entity(tableName = "trades")
+@Entity(tableName = "trades", indices = [Index(value = ["externalId"], unique = true)])
 data class TradeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val pair: String,
@@ -37,6 +38,11 @@ data class TradeEntity(
     @ColumnInfo(defaultValue = "''") val exitReason: String = "",
     @ColumnInfo(defaultValue = "''") val emotion: String = "",
     @ColumnInfo(defaultValue = "''") val mistake: String = "",
+    @ColumnInfo(defaultValue = "''") val externalId: String = "",
+    @ColumnInfo(defaultValue = "''") val journalDate: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val strategiesJson: String = "[]",
+    @ColumnInfo(defaultValue = "''") val tags: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val imagesJson: String = "[]",
 )
 
 @Dao
@@ -49,6 +55,9 @@ interface TradeDao {
 
     @Query("SELECT * FROM trades WHERE id = :id LIMIT 1")
     suspend fun byId(id: Long): TradeEntity?
+
+    @Query("SELECT * FROM trades WHERE externalId = :externalId LIMIT 1")
+    suspend fun byExternalId(externalId: String): TradeEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(trade: TradeEntity): Long
@@ -79,10 +88,10 @@ data class JournalStrategyEntity(
 
 @Dao
 interface JournalStrategyDao {
-    @Query("SELECT * FROM journal_strategies ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM journal_strategies ORDER BY createdAt ASC, name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<JournalStrategyEntity>>
 
-    @Query("SELECT * FROM journal_strategies ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM journal_strategies ORDER BY createdAt ASC, name COLLATE NOCASE ASC")
     suspend fun allOnce(): List<JournalStrategyEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -140,6 +149,7 @@ data class TriggeredEntity(
     val channel: String,
     val source: String,
     val triggeredAt: String,
+    val chartImagePath: String? = null,
 )
 
 @Dao
@@ -219,7 +229,7 @@ interface AiMessageDao {
         AiMessageEntity::class,
         JournalStrategyEntity::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -250,6 +260,25 @@ abstract class DossierDatabase : RoomDatabase() {
                 )
             }
         }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN externalId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN journalDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN strategiesJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE trades ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trades ADD COLUMN imagesJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("UPDATE trades SET externalId = 'legacy-' || id WHERE externalId = ''")
+                db.execSQL("UPDATE trades SET journalDate = strftime('%Y-%m-%d', createdAt / 1000, 'unixepoch', 'localtime') WHERE journalDate = ''")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_trades_externalId ON trades(externalId)")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE triggered_events ADD COLUMN chartImagePath TEXT")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -258,7 +287,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     context.applicationContext,
                     DossierDatabase::class.java,
                     "price_alert_dossier.db",
-                ).addMigrations(MIGRATION_2_3)
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

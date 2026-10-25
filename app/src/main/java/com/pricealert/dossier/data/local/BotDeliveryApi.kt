@@ -8,8 +8,11 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** Direct Telegram/Bale Bot API sender; bot credentials remain in local DataStore. */
@@ -39,8 +42,45 @@ class BotDeliveryApi(
             if (event.note.isNotBlank()) append("\nNote: ").append(event.note)
             append("\nTime: ").append(event.triggeredAt)
         }
-        return sendConfigured(channel, body)
+        val image = event.chartImagePath?.let(::File)?.takeIf { it.isFile }
+            ?: return sendConfigured(channel, body)
+        val prefs = settings.settings.first()
+        val isTelegram = channel.equals("Telegram", ignoreCase = true)
+        val token = if (isTelegram) prefs.telegramBotToken else prefs.baleBotToken
+        val chatId = if (isTelegram) prefs.telegramChatId else prefs.baleChatId
+        if (token.isBlank()) return Result.failure(IllegalStateException("Configure the $channel bot token in Settings"))
+        if (chatId.isBlank()) return Result.failure(IllegalStateException("Configure the $channel channel/chat ID in Settings"))
+        val base = if (isTelegram) "https://api.telegram.org" else "https://tapi.bale.ai"
+        return postPhoto("$base/bot$token/sendPhoto", chatId, body, image)
     }
+
+    private suspend fun postPhoto(url: String, chatId: String, caption: String, image: File): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val body = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("chat_id", chatId)
+                    .addFormDataPart("caption", caption.take(1024))
+                    .addFormDataPart("photo", image.name, image.asRequestBody("image/jpeg".toMediaType()))
+                    .build()
+                val request = Request.Builder().url(url).post(body).build()
+                http.newBuilder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .writeTimeout(30, TimeUnit.SECONDS)
+                    .build()
+                    .newCall(request).execute().use { response ->
+                        val responseText = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            throw IllegalStateException("Bot photo API returned HTTP ${response.code}: ${responseText.take(200)}")
+                        }
+                        val payload = runCatching { JSONObject(responseText) }.getOrNull()
+                        if (payload != null && !payload.optBoolean("ok", true)) {
+                            throw IllegalStateException(payload.optString("description").ifBlank { "Bot API rejected the photo" })
+                        }
+                    }
+            }
+        }
 
     private suspend fun post(url: String, chatId: String, text: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {

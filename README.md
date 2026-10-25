@@ -29,15 +29,21 @@ directly to the public upstreams the website used behind its proxy.
   the website's **Draw alert line** overlay: drag or tap a horizontal line to set
   a target, with a synced numeric field, channel, and note.
 - **Alert** — full local CRUD, Persian/Arabic digit normalization, 500-character
-  note counter, Phone/Telegram/Bale channels, triggered history, test alarm.
+  note counter, Phone/Telegram/Bale channels, triggered history, and test alarm.
+  On a crossing the app renders a chart image from recent live quotes with the
+  target line: Phone shows it on the alarm screen/expanded notification, while
+  Telegram and Bale receive it as a photo captioned with the alert details.
 - **AI Console + local tools** — the model can issue fenced `tool` calls to read
   on-device data: live prices, pending alerts, triggered history, journal summary
   and the weekly calendar. A `draft_alert` call renders a confirmation card; the
   alert is only saved when you press Save — the AI can never create one itself.
-- **Journal** — an on-device trade workspace with overview/equity curve, searchable
-  trade ledger, saved strategy playbooks, and analysis by date range, strategy,
-  market, and emotion. Captures risk, timeframe, entry/exit thesis, lessons, images,
-  expectancy, profit factor, average R, and drawdown; JSON backup includes strategies.
+- **Journal** — native Room-backed trade dossiers following the website Journal's
+  fields and local-only workflow: pair, date, Long/Short, WIN/LOSS/BE, multiple
+  strategies, USD PnL, tags, notes, and up to three chart images with captions.
+  Includes pair/outcome/strategy/search filters; Overview, Strategy Lab, and
+  Calendar & Equity analysis; and JSON v2 import/export. Imports merge strategy
+  names and add only unseen trade IDs. Export embeds compressed JPEG data URLs for
+  local images; imported data URLs are stored in app-private files.
 - **News** — weekly economic calendar with importance and country filters.
 - **AI Console** — six built-in skills plus custom skills, real SSE streaming
   (OpenAI-compatible, Anthropic, Gemini), ambient animated backdrop, animated

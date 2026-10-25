@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -92,6 +93,7 @@ object AlarmPlayer {
             putExtra(AlertAlarmActivity.EXTRA_PAIR, event.pair)
             putExtra(AlertAlarmActivity.EXTRA_TARGET, event.target)
             putExtra(AlertAlarmActivity.EXTRA_NOTE, event.note)
+            putExtra(AlertAlarmActivity.EXTRA_CHART_IMAGE, event.chartImagePath)
         }
         val fullScreenPi = PendingIntent.getActivity(
             context, 0, fullScreen,
@@ -110,6 +112,7 @@ object AlarmPlayer {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val chartBitmap = event.chartImagePath?.let { path -> BitmapFactory.decodeFile(path) }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(event.pair.ifBlank { "Price Alert" })
@@ -117,7 +120,14 @@ object AlarmPlayer {
                 listOf(event.target, event.note.ifBlank { "target reached" })
                     .filter { it.isNotBlank() }.joinToString(" — ")
             )
-            .setStyle(NotificationCompat.BigTextStyle().bigText(event.note))
+            .setStyle(
+                chartBitmap?.let {
+                    NotificationCompat.BigPictureStyle()
+                        .bigPicture(it)
+                        .setBigContentTitle(event.pair)
+                        .setSummaryText("Target ${event.target} · ${event.note}")
+                } ?: NotificationCompat.BigTextStyle().bigText(event.note),
+            )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)

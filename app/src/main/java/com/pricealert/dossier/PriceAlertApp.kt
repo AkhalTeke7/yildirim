@@ -1,0 +1,65 @@
+package com.pricealert.dossier
+
+import android.app.Application
+import com.pricealert.dossier.alert.AlarmPlayer
+import com.pricealert.dossier.alert.TradingViewStreamService
+import com.pricealert.dossier.alert.AlertEngine
+import com.pricealert.dossier.alert.AlertScheduler
+import com.pricealert.dossier.data.SettingsStore
+import com.pricealert.dossier.data.ai.AiEngine
+import com.pricealert.dossier.data.ai.AiTools
+import com.pricealert.dossier.data.db.DossierDatabase
+import com.pricealert.dossier.data.local.EventsApi
+import com.pricealert.dossier.data.local.PriceApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+/** Tiny manual service locator — every feature runs locally on the device. */
+class PriceAlertApp : Application() {
+
+    lateinit var settings: SettingsStore
+        private set
+    lateinit var priceApi: PriceApi
+        private set
+    lateinit var eventsApi: EventsApi
+        private set
+    lateinit var aiEngine: AiEngine
+        private set
+    lateinit var aiTools: AiTools
+        private set
+    lateinit var db: DossierDatabase
+        private set
+    lateinit var alertEngine: AlertEngine
+        private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        val http = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+        settings = SettingsStore(this)
+        priceApi = PriceApi(http)
+        eventsApi = EventsApi(http)
+        aiEngine = AiEngine(http)
+        db = DossierDatabase.get(this)
+        aiTools = AiTools(this)
+        alertEngine = AlertEngine(this)
+
+        AlarmPlayer.ensureChannel(this)
+        appScope.launch {
+            val prefs = settings.settings.first()
+            AlertScheduler.enqueue(this@PriceAlertApp, prefs.pollMinutes)
+            TradingViewStreamService.sync(this@PriceAlertApp)
+        }
+    }
+}

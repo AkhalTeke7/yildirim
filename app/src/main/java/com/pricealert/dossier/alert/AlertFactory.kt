@@ -1,0 +1,75 @@
+package com.pricealert.dossier.alert
+
+import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.db.AlertEntity
+import com.pricealert.dossier.data.normalizeNumber
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+
+/**
+ * Single source of truth for creating alerts — shared by the Alert form,
+ * the Markets drag-line chart and AI-confirmed proposals. Mirrors the
+ * website's getAlertInput()/makeAlert() validation and state decision.
+ */
+object AlertFactory {
+
+    val CHANNELS = listOf("Phone", "Telegram", "Bale")
+
+    suspend fun create(
+        app: PriceAlertApp,
+        pair: String,
+        targetRaw: String,
+        note: String,
+        channel: String,
+        editingId: String? = null,
+    ): Result<AlertEntity> {
+        val normalized = normalizeNumber(targetRaw)
+        val target = normalized.toDoubleOrNull()
+        val meta = TRACKED_PAIRS.firstOrNull { it.pair == pair }
+        when {
+            meta == null -> return Result.failure(IllegalArgumentException("Unknown pair: $pair"))
+            target == null || target <= 0 ->
+                return Result.failure(IllegalArgumentException("Enter a valid target price (e.g. 4168 or 1.2334)"))
+            note.length > 500 ->
+                return Result.failure(IllegalArgumentException("Note is limited to 500 characters"))
+        }
+        val safeChannel = channel.ifBlank { CHANNELS.first() }.let { c ->
+            if (c in CHANNELS) c else CHANNELS.first()
+        }
+        return try {
+            val precision = (normalized.split('.').getOrNull(1) ?: "").length
+            val livePrice = runCatching {
+                app.priceApi.fetchPrices()[meta!!.symbol]?.price
+            }.getOrNull()
+            val state = if (livePrice == null || livePrice < target) "up" else "down"
+            val entity = AlertEntity(
+                id = editingId ?: UUID.randomUUID().toString(),
+                pair = pair,
+                target = target,
+                targetInputValue = normalized,
+                targetPrecision = precision,
+                note = note.trim(),
+                channel = safeChannel,
+                symbol = meta.symbol,
+                state = state,
+                currentPrice = livePrice,
+                enabled = 1,
+                createdAt = isoNow(),
+            )
+            app.db.alertDao().upsert(entity)
+            Result.success(entity)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun isoNow(): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("UTC")
+        return fmt.format(Date())
+    }
+}

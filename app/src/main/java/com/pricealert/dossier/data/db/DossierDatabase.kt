@@ -35,6 +35,9 @@ interface TradeDao {
     @Query("SELECT * FROM trades ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<TradeEntity>>
 
+    @Query("SELECT * FROM trades ORDER BY createdAt DESC")
+    suspend fun allOnce(): List<TradeEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(trade: TradeEntity): Long
 
@@ -48,7 +51,7 @@ interface TradeDao {
     suspend fun clear()
 }
 
-/** Locally-stored price alerts — the local replacement for the Worker's /api/alerts. */
+/** Locally-stored price alerts — owned entirely by the on-device Room database. */
 @Entity(tableName = "alerts")
 data class AlertEntity(
     @PrimaryKey val id: String,
@@ -102,6 +105,9 @@ data class TriggeredEntity(
 interface TriggeredDao {
     @Query("SELECT * FROM triggered_events ORDER BY triggeredAt DESC")
     fun observeAll(): Flow<List<TriggeredEntity>>
+
+    @Query("SELECT * FROM triggered_events ORDER BY triggeredAt DESC")
+    suspend fun allOnce(): List<TriggeredEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(event: TriggeredEntity)

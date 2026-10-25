@@ -67,14 +67,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.ProviderConfig
+import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.ai.ChatStreamEvent
+import com.pricealert.dossier.data.ai.LocalTools
 import com.pricealert.dossier.data.ai.Skill
 import com.pricealert.dossier.data.ai.mergeSkills
 import com.pricealert.dossier.data.ai.providerById
 import com.pricealert.dossier.data.db.AiMessageEntity
 import com.pricealert.dossier.data.db.SkillEntity
+import com.pricealert.dossier.data.normalizeNumber
+import com.pricealert.dossier.ui.components.ButtonVariant
+import com.pricealert.dossier.ui.components.DossierButton
+import com.pricealert.dossier.ui.components.DossierCard
 import com.pricealert.dossier.ui.components.AmbientBackground
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
@@ -99,6 +106,17 @@ private data class StreamUi(
     val text: String = "",
     val sending: Boolean = false,
     val error: String? = null,
+    val tool: String? = null,
+)
+
+/** An AI-drafted alert waiting for the user's explicit Save. */
+data class AlertProposal(
+    val id: String,
+    val pair: String,
+    val level: String,
+    val direction: String,
+    val note: String,
+    val channel: String,
 )
 
 class AiViewModel(app: Application) : AndroidViewModel(app) {
@@ -117,6 +135,35 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _stream = MutableStateFlow(StreamUi())
     val stream: StateFlow<StreamUi> = _stream.asStateFlow()
+
+    private val _proposals = MutableStateFlow<List<AlertProposal>>(emptyList())
+    val proposals: StateFlow<List<AlertProposal>> = _proposals.asStateFlow()
+
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    fun clearNotice() { _notice.value = null }
+
+    fun discardProposal(id: String) {
+        _proposals.value = _proposals.value.filterNot { it.id == id }
+    }
+
+    fun saveProposal(id: String) = viewModelScope.launch {
+        val proposal = _proposals.value.firstOrNull { it.id == id } ?: return@launch
+        val result = AlertFactory.create(
+            app = container,
+            pair = proposal.pair,
+            targetRaw = proposal.level,
+            note = proposal.note,
+            channel = proposal.channel,
+        )
+        result.onSuccess {
+            _proposals.value = _proposals.value.filterNot { it.id == id }
+            _notice.value = "Alert saved for ${proposal.pair} @ ${proposal.level} — engine armed"
+        }.onFailure {
+            _notice.value = it.message ?: "Could not save the proposed alert"
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -175,46 +222,124 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
         val skillId = _skillId.value
         if (text.isBlank() || skillId.isBlank() || _stream.value.sending) return@launch
         val skill = skills.value.firstOrNull { it.id == skillId } ?: return@launch
-        val settings = settings.value
         val dao = container.db.aiMessageDao()
         val now = SimpleDateFormat("HH:mm", Locale.US).format(Date())
 
         dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = text, time = now))
-        val history = dao.threadOnce(skillId).map { it.role to it.content }
 
-        val activeId = settings.activeProvider.ifBlank { "demo" }
-        val catalog = providerById(activeId) ?: providerById("demo")!!
-        val config: ProviderConfig? = settings.providers[catalog.id]
-        _stream.value = StreamUi(sending = true)
-        val builder = StringBuilder()
+        val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
+        var rounds = 0
 
-        withContext(Dispatchers.IO) {
-            container.aiEngine.streamChat(catalog, config, skill.systemPrompt, history) { event ->
-                when (event) {
-                    is ChatStreamEvent.Delta -> {
-                        builder.append(event.text)
-                        _stream.value = _stream.value.copy(text = builder.toString())
-                    }
-                    is ChatStreamEvent.Done -> {
-                        val finalText = builder.toString()
-                        if (finalText.isNotBlank()) {
-                            dao.insert(
-                                AiMessageEntity(
-                                    skillId = skillId,
-                                    role = "assistant",
-                                    content = finalText,
-                                    time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                                )
-                            )
+        while (rounds < 3) {
+            val settings = settings.value
+            val activeId = settings.activeProvider.ifBlank { "demo" }
+            val catalog = providerById(activeId) ?: providerById("demo")!!
+            val config: ProviderConfig? = settings.providers[catalog.id]
+            val history = dao.threadOnce(skillId).map {
+                // Internal tool traffic is replayed to the provider as user context.
+                val role = if (it.role == "tool") "user" else it.role
+                role to it.content
+            }
+
+            _stream.value = StreamUi(sending = true)
+            val builder = StringBuilder()
+            var failure: String? = null
+
+            withContext(Dispatchers.IO) {
+                container.aiEngine.streamChat(catalog, config, systemPrompt, history) { event ->
+                    when (event) {
+                        is ChatStreamEvent.Delta -> {
+                            builder.append(event.text)
+                            _stream.value = _stream.value.copy(text = builder.toString())
                         }
-                        _stream.value = StreamUi()
-                    }
-                    is ChatStreamEvent.Failed -> {
-                        _stream.value = StreamUi(error = event.message)
+                        is ChatStreamEvent.Done -> Unit
+                        is ChatStreamEvent.Failed -> { failure = event.message }
                     }
                 }
             }
+            if (failure != null) {
+                _stream.value = StreamUi(error = failure)
+                return@launch
+            }
+
+            val full = builder.toString()
+            val call = LocalTools.parse(full)
+            val cleanText = LocalTools.stripToolFence(full)
+            if (cleanText.isNotBlank()) {
+                dao.insert(
+                    AiMessageEntity(
+                        skillId = skillId,
+                        role = "assistant",
+                        content = cleanText,
+                        time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
+                    )
+                )
+            }
+            if (call == null || rounds == 2) {
+                _stream.value = StreamUi()
+                return@launch
+            }
+            rounds++
+
+            if (call.name == "draft_alert") {
+                val proposal = buildProposal(call)
+                if (proposal == null) {
+                    dao.insert(
+                        AiMessageEntity(
+                            skillId = skillId,
+                            role = "tool",
+                            content = "Tool error: draft_alert needs a valid tracked pair and a numeric level. " +
+                                "Fix the call (pair must match the tracked list exactly) or answer normally.",
+                            time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
+                        )
+                    )
+                    continue
+                }
+                _proposals.value = _proposals.value + proposal
+                dao.insert(
+                    AiMessageEntity(
+                        skillId = skillId,
+                        role = "tool",
+                        content = "draft_alert received — proposal shown to the user with Save / Discard.",
+                        time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
+                    )
+                )
+                continue
+            }
+
+            _stream.value = StreamUi(sending = true, tool = call.name)
+            val result = withContext(Dispatchers.IO) { container.aiTools.execute(call) }
+            dao.insert(
+                AiMessageEntity(
+                    skillId = skillId,
+                    role = "tool",
+                    content = "${call.name}: ${result.toString().take(6_000)}",
+                    time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
+                )
+            )
         }
+        _stream.value = StreamUi()
+    }
+
+    private fun buildProposal(call: com.pricealert.dossier.data.ai.ToolCall): AlertProposal? {
+        val args = call.args
+        val pair = args.optString("pair").trim()
+        if (pair !in TRACKED_PAIRS.map { it.pair }) return null
+        val levelRaw = args.optString("level").ifBlank { args.optString("target") }.trim()
+        val level = normalizeNumber(levelRaw)
+        if (level.toDoubleOrNull() == null || level.toDouble() <= 0) return null
+        val channel = args.optString("channel").ifBlank { "Phone" }
+            .let { if (it in AlertFactory.CHANNELS) it else "Phone" }
+        val note = args.optString("note").trim().take(500)
+        val direction = args.optString("direction").trim().ifBlank { "target" }
+        return AlertProposal(
+            id = UUID.randomUUID().toString(),
+            pair = pair,
+            level = level,
+            direction = direction,
+            note = note,
+            channel = channel,
+        )
     }
 }
 
@@ -230,14 +355,23 @@ fun AiScreen(
     val skillId by viewModel.skillId.collectAsState()
     val messages by viewModel.thread.collectAsState()
     val stream by viewModel.stream.collectAsState()
+    val proposals by viewModel.proposals.collectAsState()
+    val notice by viewModel.notice.collectAsState()
     val wide = LocalConfiguration.current.screenWidthDp >= 720
     val listState = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { viewModel.bindThread() }
 
-    LaunchedEffect(messages.size, stream.text, stream.sending) {
-        val total = messages.size + if (stream.sending) 1 else 0
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            kotlinx.coroutines.delay(4_000)
+            viewModel.clearNotice()
+        }
+    }
+
+    LaunchedEffect(messages.size, stream.text, stream.sending, proposals.size) {
+        val total = messages.size + proposals.size + if (stream.sending) 1 else 0
         if (total > 0) listState.animateScrollToItem((total - 1).coerceAtLeast(0))
     }
 
@@ -265,8 +399,36 @@ fun AiScreen(
                         items(messages, key = { it.id }) { msg ->
                             FadeUp { MessageBubble(msg) }
                         }
+                        items(proposals, key = { it.id }) { proposal ->
+                            FadeUp {
+                                ProposalCard(
+                                    proposal = proposal,
+                                    onSave = { viewModel.saveProposal(proposal.id) },
+                                    onDiscard = { viewModel.discardProposal(proposal.id) },
+                                )
+                            }
+                        }
                         if (stream.sending) {
                             item { StreamingBubble(stream) }
+                        }
+                        notice?.let { msg ->
+                            item {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(palette.up.copy(alpha = 0.12f))
+                                        .border(1.dp, palette.up.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                        .padding(12.dp)
+                                        .fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        msg,
+                                        fontFamily = Dossier.fonts.jetbrainsMono,
+                                        fontSize = 11.sp,
+                                        color = palette.bone,
+                                    )
+                                }
+                            }
                         }
                         stream.error?.let { err ->
                             item {
@@ -565,6 +727,25 @@ private fun SuggestionCard(s: Suggestion, onClick: (String) -> Unit) {
 @Composable
 private fun MessageBubble(msg: AiMessageEntity) {
     val palette = Dossier.colors
+    if (msg.role == "tool") {
+        // Internal tool traffic — a compact mono chip, not a chat bubble.
+        val label = msg.content.substringBefore(":").take(28)
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.panel2)
+                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+            Text(
+                "▸ tool · $label",
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.5.sp,
+                color = palette.dim,
+            )
+        }
+        return
+    }
     val isUser = msg.role == "user"
     Column(
         Modifier.fillMaxWidth(),
@@ -594,6 +775,65 @@ private fun MessageBubble(msg: AiMessageEntity) {
                 fontSize = 13.5.sp,
                 lineHeight = 20.sp,
                 color = if (isUser) palette.bg else palette.bone,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProposalCard(
+    proposal: AlertProposal,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val palette = Dossier.colors
+    DossierCard(Modifier.fillMaxWidth()) {
+        MonoLabel("AI draft · confirm to arm", palette.red)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                proposal.pair,
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                color = palette.bone,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                proposal.level,
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontWeight = FontWeight.Medium,
+                fontSize = 17.sp,
+                color = palette.bone,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row {
+            MonoLabel(proposal.direction, palette.dim)
+            Spacer(Modifier.weight(1f))
+            MonoLabel(proposal.channel, palette.dim)
+        }
+        if (proposal.note.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                proposal.note,
+                fontFamily = Dossier.fonts.inter,
+                fontSize = 12.5.sp,
+                color = palette.muted,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DossierButton(
+                text = "Save alert",
+                onClick = onSave,
+                modifier = Modifier.weight(1f),
+            )
+            DossierButton(
+                text = "Discard",
+                onClick = onDiscard,
+                variant = ButtonVariant.GHOST,
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -638,7 +878,7 @@ private fun StreamingBubble(stream: StreamUi) {
                     Icon(Icons.Filled.Circle, null, tint = palette.red, modifier = Modifier.size(8.dp))
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        "thinking…",
+                        stream.tool?.let { "running $it…" } ?: "thinking…",
                         fontFamily = Dossier.fonts.jetbrainsMono,
                         fontSize = 11.sp,
                         color = palette.muted,

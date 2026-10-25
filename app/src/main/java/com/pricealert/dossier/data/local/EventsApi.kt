@@ -8,8 +8,8 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * Direct TradingView Reuters economic-calendar feed — the same upstream the
- * Worker proxied at /api/events.
+ * Direct TradingView Reuters economic-calendar feed — fetched from the device,
+ * with no proxy in between.
  */
 class EventsApi(private val http: OkHttpClient) {
 

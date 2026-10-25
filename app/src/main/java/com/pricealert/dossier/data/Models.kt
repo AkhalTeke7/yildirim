@@ -7,15 +7,18 @@ data class PairMeta(
     val pair: String,
     val symbol: String,
     val fixed: Int,
+    val step: Double = 0.01,
+    /** Half-range of the drag-line chart overlay, same values as main.html PAIR_META. */
+    val rangePct: Double = 0.015,
 )
 
 val TRACKED_PAIRS = listOf(
-    PairMeta("Gold / USD", "OANDA:XAUUSD", 2),
-    PairMeta("EUR / USD", "FX_IDC:EURUSD", 5),
-    PairMeta("BTC / USD", "BITSTAMP:BTCUSD", 2),
-    PairMeta("GBP / USD", "FX_IDC:GBPUSD", 5),
-    PairMeta("NASDAQ / USD", "OANDA:NAS100USD", 2),
-    PairMeta("S&P 500 / USD", "OANDA:SPX500USD", 2),
+    PairMeta("Gold / USD", "OANDA:XAUUSD", 2, step = 0.01, rangePct = 0.015),
+    PairMeta("EUR / USD", "FX_IDC:EURUSD", 5, step = 0.00001, rangePct = 0.008),
+    PairMeta("BTC / USD", "BITSTAMP:BTCUSD", 2, step = 1.0, rangePct = 0.02),
+    PairMeta("GBP / USD", "FX_IDC:GBPUSD", 5, step = 0.00001, rangePct = 0.008),
+    PairMeta("NASDAQ / USD", "OANDA:NAS100USD", 2, step = 0.01, rangePct = 0.015),
+    PairMeta("S&P 500 / USD", "OANDA:SPX500USD", 2, step = 0.01, rangePct = 0.012),
 )
 
 data class PriceQuote(val symbol: String, val price: Double, val change: Double, val display: String)

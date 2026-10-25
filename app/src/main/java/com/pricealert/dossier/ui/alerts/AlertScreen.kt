@@ -55,10 +55,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.TriggeredEntity
-import com.pricealert.dossier.data.normalizeNumber
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
@@ -73,11 +73,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
-import java.util.UUID
 
 private val CHANNELS = listOf("Phone", "Telegram", "Bale")
 
@@ -106,46 +101,15 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
         channel: String,
         onDone: () -> Unit,
     ) = viewModelScope.launch {
-        val normalized = normalizeNumber(targetRaw)
-        val target = normalized.toDoubleOrNull()
-        if (pair.isBlank() || target == null || target <= 0) {
-            _message.value = "Enter a valid target price (e.g. 4168 or 1.2334)"
-            return@launch
-        }
-        if (note.length > 500) {
-            _message.value = "Note is limited to 500 characters"
-            return@launch
-        }
         _busy.value = true
-        try {
-            val meta = TRACKED_PAIRS.first { it.pair == pair }
-            val precision = (normalized.split('.').getOrNull(1) ?: "").length
-            val livePrice = runCatching {
-                container.priceApi.fetchPrices()[meta.symbol]?.price
-            }.getOrNull()
-            val state = if (livePrice == null || livePrice < target) "up" else "down"
-            val entity = AlertEntity(
-                id = editingId ?: UUID.randomUUID().toString(),
-                pair = pair,
-                target = target,
-                targetInputValue = normalized,
-                targetPrecision = precision,
-                note = note.trim(),
-                channel = channel,
-                symbol = meta.symbol,
-                state = state,
-                currentPrice = livePrice,
-                enabled = 1,
-                createdAt = isoNow(),
-            )
-            container.db.alertDao().upsert(entity)
+        val result = AlertFactory.create(container, pair, targetRaw, note, channel, editingId)
+        result.onSuccess {
             _message.value = if (editingId == null) "Alert saved — engine armed" else "Alert updated"
             onDone()
-        } catch (e: Exception) {
-            _message.value = e.message ?: "Could not save alert"
-        } finally {
-            _busy.value = false
+        }.onFailure {
+            _message.value = it.message ?: "Could not save alert"
         }
+        _busy.value = false
     }
 
     fun delete(id: String) = viewModelScope.launch {
@@ -166,12 +130,6 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() { _message.value = null }
-
-    private fun isoNow(): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        fmt.timeZone = TimeZone.getTimeZone("UTC")
-        return fmt.format(Date())
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

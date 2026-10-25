@@ -23,8 +23,15 @@ directly to the public upstreams the website used behind its proxy.
 
 - **Markets** — live prices for the six tracked symbols, 10-second polling,
   up/down flash, sparklines, hide/show cards; every refresh also evaluates alerts.
+  Each card has the website's **Draw alert line** overlay: drag or tap a horizontal
+  line on the chart and the target price is read from the line position (the same
+  `rangePct` mapping as main.html), with a synced numeric field, channel and note.
 - **Alert** — full local CRUD, Persian/Arabic digit normalization, 500-character
   note counter, Phone/Telegram/Bale channels, triggered history, test alarm.
+- **AI Console + local tools** — the model can issue fenced `tool` calls to read
+  on-device data: live prices, pending alerts, triggered history, journal summary
+  and the weekly calendar. A `draft_alert` call renders a confirmation card; the
+  alert is only saved when you press Save — the AI can never create one itself.
 - **Journal** — on-device ledger with win-rate / P/L stats, compressed images,
   JSON export/import.
 - **News** — weekly economic calendar with importance and country filters.

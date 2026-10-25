@@ -6,6 +6,7 @@ import com.pricealert.dossier.alert.AlertEngine
 import com.pricealert.dossier.alert.AlertScheduler
 import com.pricealert.dossier.data.SettingsStore
 import com.pricealert.dossier.data.ai.AiEngine
+import com.pricealert.dossier.data.ai.AiTools
 import com.pricealert.dossier.data.db.DossierDatabase
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
@@ -28,6 +29,8 @@ class PriceAlertApp : Application() {
         private set
     lateinit var aiEngine: AiEngine
         private set
+    lateinit var aiTools: AiTools
+        private set
     lateinit var db: DossierDatabase
         private set
     lateinit var alertEngine: AlertEngine
@@ -48,6 +51,7 @@ class PriceAlertApp : Application() {
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)
+        aiTools = AiTools(this)
         alertEngine = AlertEngine(this)
 
         AlarmPlayer.ensureChannel(this)

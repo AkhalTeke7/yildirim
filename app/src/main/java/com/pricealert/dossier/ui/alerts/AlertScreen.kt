@@ -114,6 +114,7 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(id: String) = viewModelScope.launch {
         container.db.alertDao().delete(id)
+        com.pricealert.dossier.alert.BitcoinStreamService.sync(container)
         _message.value = "Alert deleted"
     }
 
@@ -206,7 +207,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "The on-device engine watches live prices and rings when the target is reached.",
+                    "Bitcoin alerts use a live Binance WebSocket while armed. Other markets use periodic TradingView scanner checks; the TradingView widget itself does not expose a data socket to apps.",
                     fontFamily = Dossier.fonts.inter,
                     fontSize = 12.5.sp,
                     color = palette.muted,

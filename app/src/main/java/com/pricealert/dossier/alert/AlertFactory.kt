@@ -61,6 +61,7 @@ object AlertFactory {
                 createdAt = isoNow(),
             )
             app.db.alertDao().upsert(entity)
+            BitcoinStreamService.sync(app)
             Result.success(entity)
         } catch (e: Exception) {
             Result.failure(e)

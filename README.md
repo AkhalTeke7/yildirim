@@ -11,7 +11,7 @@ directly to the public upstreams the website used behind its proxy.
 
 | Feature | Website (Cloudflare) | This app (on-device) |
 | --- | --- | --- |
-| Live prices | Worker → TradingView | Direct call to `scanner.tradingview.com` |
+| Live prices | Worker → TradingView | TradingView scanner snapshots; a user-visible foreground WebSocket monitor for enabled BTC alerts (public Binance BTC/USDT feed) |
 | Economic calendar | Worker proxy | Direct call to `chartevents-reuters.tradingview.com` |
 | Alerts | Durable Object | Local Room database + WorkManager |
 | Alarm | FCM push | Local looping alarm, vibration, full-screen notification |
@@ -21,8 +21,11 @@ directly to the public upstreams the website used behind its proxy.
 
 ## Screens
 
-- **Markets** — live prices for the six tracked symbols, 10-second polling,
-  up/down flash, sparklines, hide/show cards; every refresh also evaluates alerts.
+- **Markets** — TradingView scanner snapshots for the six tracked symbols, 10-second
+  refresh, up/down flash, sparklines, hide/show cards. Enabled BTC alerts additionally
+  keep a foreground WebSocket monitor connected to Binance; other symbols use the
+  configured WorkManager check interval. The TradingView widget is a display embed,
+  not a public data/WebSocket API.
   Each card has the website's **Draw alert line** overlay: drag or tap a horizontal
   line on the chart and the target price is read from the line position (the same
   `rangePct` mapping as main.html), with a synced numeric field, channel and note.

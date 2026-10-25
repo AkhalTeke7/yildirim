@@ -10,6 +10,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import com.pricealert.dossier.data.PriceQuote
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Local replacement for the Worker's checkAlerts(): pulls the live scanner
@@ -18,17 +21,28 @@ import java.util.UUID
  */
 class AlertEngine(private val app: PriceAlertApp) {
 
-    /** Runs one check pass. Returns the number of alerts that crossed. */
+    private val evaluationLock = Mutex()
+
+    /** Periodic fallback check for all configured markets. */
     suspend fun check(): Int {
+        val prices = runCatching { app.priceApi.fetchPrices() }.getOrNull() ?: return 0
+        return evaluate(prices)
+    }
+
+    /** Process one streaming quote immediately (used by the BTC WebSocket). */
+    suspend fun processQuote(quote: PriceQuote): Int = evaluate(mapOf(quote.symbol to quote))
+
+    suspend fun hasEnabledBitcoinAlerts(): Boolean = app.db.alertDao().enabledOnce()
+        .any { it.symbol == "BITSTAMP:BTCUSD" }
+
+    private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
         val alertDao = app.db.alertDao()
         val alerts = alertDao.enabledOnce()
-        if (alerts.isEmpty()) return 0
+        if (alerts.isEmpty()) return@withLock 0
 
-        val prices = runCatching { app.priceApi.fetchPrices() }.getOrNull() ?: return 0
-        val iso = isoNow()
         val crossed = mutableListOf<Pair<AlertEntity, TriggeredEntity>>()
-
-        for (alert in alerts.take(5)) {
+        val iso = isoNow()
+        for (alert in alerts) {
             val quote = prices[alert.symbol] ?: continue
             val compared = truncateToPrecision(quote.price, alert.targetPrecision)
             val isCrossed = when (alert.state) {
@@ -48,14 +62,14 @@ class AlertEngine(private val app: PriceAlertApp) {
             crossed += alert to event
         }
 
-        if (crossed.isEmpty()) return 0
+        if (crossed.isEmpty()) return@withLock 0
         val triggeredDao = app.db.triggeredDao()
         crossed.forEach { (alert, event) ->
             triggeredDao.insert(event)
             alertDao.delete(alert.id)
         }
         AlarmPlayer.start(app, crossed.first().second)
-        return crossed.size
+        crossed.size
     }
 
     /** "Test phone sound" — queues a local triggered event and rings immediately. */

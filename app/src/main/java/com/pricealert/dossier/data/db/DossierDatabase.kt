@@ -74,7 +74,7 @@ interface AlertDao {
     fun observeAll(): Flow<List<AlertEntity>>
 
     @Query("SELECT * FROM alerts ORDER BY createdAt DESC")
-    suspend fun allOnce(): List<AlertEntity>>
+    suspend fun allOnce(): List<AlertEntity>
 
     @Query("SELECT * FROM alerts WHERE enabled = 1")
     suspend fun enabledOnce(): List<AlertEntity>

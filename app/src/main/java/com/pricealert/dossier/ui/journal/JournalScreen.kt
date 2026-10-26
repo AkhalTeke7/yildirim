@@ -1,11 +1,13 @@
 package com.pricealert.dossier.ui.journal
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -102,6 +104,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.time.YearMonth
 import java.util.Date
@@ -115,8 +118,23 @@ private val DEFAULT_JOURNAL_STRATEGIES = listOf("BOS retest 15m", "Breakout", "R
 
 data class JournalImportResult(val added: Int, val skipped: Int, val strategiesAdded: Int)
 
+private const val MAX_JOURNAL_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024
+private const val MAX_JOURNAL_IMAGE_CACHE_BYTES = 128L * 1024L * 1024L
+
+private val journalImageMemoryCache = object : LruCache<String, Bitmap>(24 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+}
+
+/** A bounded memory + disk cache for journal previews; remote images are reused across visits. */
+internal fun loadCachedJournalImage(context: Context, src: String): Bitmap? {
+    journalImageMemoryCache.get(src)?.takeUnless { it.isRecycled }?.let { return it }
+    val bitmap = decodeJournalImage(src, File(context.cacheDir, "journal_remote_images")) ?: return null
+    if (!bitmap.isRecycled) journalImageMemoryCache.put(src, bitmap)
+    return bitmap
+}
+
 /** Decode local, data-URL, remote image URLs, and common share pages used as image links. */
-internal fun decodeJournalImage(src: String): Bitmap? = runCatching {
+internal fun decodeJournalImage(src: String, remoteCacheDir: File? = null): Bitmap? = runCatching {
     fun options(width: Int, height: Int): BitmapFactory.Options {
         var sample = 1
         val maxDim = maxOf(width, height)
@@ -132,6 +150,42 @@ internal fun decodeJournalImage(src: String): Bitmap? = runCatching {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options(bounds.outWidth, bounds.outHeight))
+    }
+
+    fun bitmapFromFile(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return BitmapFactory.decodeFile(file.absolutePath, options(bounds.outWidth, bounds.outHeight))
+    }
+
+    fun cacheFile(urlText: String): File? {
+        val dir = remoteCacheDir ?: return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(urlText.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { byte -> "%02x".format(Locale.ROOT, byte) } + ".bin"
+        return File(dir, name)
+    }
+
+    fun writeCache(file: File?, bytes: ByteArray) {
+        if (file == null) return
+        runCatching {
+            file.parentFile?.mkdirs()
+            val temp = File(file.parentFile, "${file.name}.tmp")
+            temp.writeBytes(bytes)
+            if (!temp.renameTo(file)) {
+                file.writeBytes(bytes)
+                temp.delete()
+            }
+            val files = file.parentFile?.listFiles()?.filter { it.extension == "bin" }.orEmpty()
+            var total = files.sumOf { it.length() }
+            if (total > MAX_JOURNAL_IMAGE_CACHE_BYTES) {
+                files.sortedBy { it.lastModified() }.forEach { cached ->
+                    if (total <= MAX_JOURNAL_IMAGE_CACHE_BYTES) return@forEach
+                    total -= cached.length()
+                    cached.delete()
+                }
+            }
+        }
     }
 
     fun readRemote(urlText: String): Pair<ByteArray, String?>? {
@@ -157,7 +211,7 @@ internal fun decodeJournalImage(src: String): Bitmap? = runCatching {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > 20 * 1024 * 1024) return null
+                    if (total > MAX_JOURNAL_REMOTE_IMAGE_BYTES) return null
                     output.write(buffer, 0, count)
                 }
                 output.toByteArray()
@@ -182,15 +236,22 @@ internal fun decodeJournalImage(src: String): Bitmap? = runCatching {
         return null
     }
 
-    fun remoteBitmap(url: String, depth: Int = 0): Bitmap? {
-        val (bytes, contentType) = readRemote(url) ?: return null
-        bitmapFromBytes(bytes)?.let { return it }
+    fun remoteBitmap(urlText: String, depth: Int = 0): Bitmap? {
+        val cached = cacheFile(urlText)
+        val savedBytes = cached?.takeIf { it.isFile && it.length() in 1L..MAX_JOURNAL_REMOTE_IMAGE_BYTES.toLong() }
+            ?.let { runCatching { it.readBytes() }.getOrNull() }
+        val response = if (savedBytes != null) savedBytes to null else readRemote(urlText) ?: return null
+        val (bytes, contentType) = response
+        bitmapFromBytes(bytes)?.let { bitmap ->
+            if (savedBytes == null) writeCache(cached, bytes)
+            return bitmap
+        }
+        if (savedBytes != null) cached?.delete()
         val htmlBody = contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT) in setOf("text/html", "application/xhtml+xml") ||
             String(bytes, Charsets.UTF_8).take(512).contains("<html", ignoreCase = true)
         if (depth >= 1 || !htmlBody) return null
-        val html = String(bytes, Charsets.UTF_8)
-        val imageUrl = openGraphImage(html, url) ?: return null
-        if (imageUrl == url) return null
+        val imageUrl = openGraphImage(String(bytes, Charsets.UTF_8), urlText) ?: return null
+        if (imageUrl == urlText) return null
         return remoteBitmap(imageUrl, depth + 1)
     }
 
@@ -202,12 +263,7 @@ internal fun decodeJournalImage(src: String): Bitmap? = runCatching {
         src.startsWith("http://", ignoreCase = true) || src.startsWith("https://", ignoreCase = true) -> remoteBitmap(src)
         else -> {
             val file = File(src)
-            if (!file.isFile) null else {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(src, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
-                else BitmapFactory.decodeFile(src, options(bounds.outWidth, bounds.outHeight))
-            }
+            if (!file.isFile) null else bitmapFromFile(file)
         }
     }
 }.getOrNull()
@@ -1662,14 +1718,15 @@ private fun DataPill(value: String, color: androidx.compose.ui.graphics.Color) {
 
 @Composable
 private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val context = LocalContext.current
     val bitmap = remember(src) { mutableStateOf<Bitmap?>(null) }
     var finished by remember(src) { mutableStateOf(false) }
-    LaunchedEffect(src) {
-        bitmap.value = withContext(Dispatchers.IO) { decodeJournalImage(src) }
+    LaunchedEffect(src, context) {
+        bitmap.value = withContext(Dispatchers.IO) { loadCachedJournalImage(context, src) }
         finished = true
     }
     Box(modifier.clip(RoundedCornerShape(4.dp)).background(Dossier.colors.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        bitmap.value?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        bitmap.value?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
             ?: Text(
                 when {
                     !finished -> "LOADING IMAGE…"

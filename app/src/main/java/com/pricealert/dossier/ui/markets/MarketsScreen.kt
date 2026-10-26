@@ -46,9 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +84,6 @@ data class MarketUi(
     val fixed: Int,
     val quote: PriceQuote?,
     val previous: Double?,
-    val history: List<Double>,
     val online: Boolean,
 )
 
@@ -94,7 +91,7 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as PriceAlertApp
 
     private val _state = MutableStateFlow<List<MarketUi>>(
-        TRACKED_PAIRS.map { MarketUi(it.pair, it.symbol, it.fixed, null, null, emptyList(), false) }
+        TRACKED_PAIRS.map { MarketUi(it.pair, it.symbol, it.fixed, null, null, false) }
     )
     val state: StateFlow<List<MarketUi>> = _state.asStateFlow()
 
@@ -120,7 +117,6 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
                         ui.copy(
                             quote = quote,
                             previous = if (changed) ui.quote?.price else ui.previous,
-                            history = if (changed) (ui.history + quote.price).takeLast(60) else ui.history,
                             online = true,
                         )
                     }
@@ -149,7 +145,6 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
                     if (quote == ui.quote) ui else ui.copy(
                         quote = quote,
                         previous = ui.quote?.price,
-                        history = quote?.let { (ui.history + it.price).takeLast(60) } ?: ui.history,
                         online = ui.online,
                     )
                 }
@@ -297,7 +292,8 @@ private fun MarketCard(
 ) {
     val palette = Dossier.colors
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
-    var showTradingView by remember(market.symbol) { mutableStateOf(true) }
+    var chartAvailable by remember(market.symbol) { mutableStateOf<Boolean?>(null) }
+    var chartReloadKey by remember(market.symbol) { mutableStateOf(0) }
     var targetText by remember(market.symbol) { mutableStateOf("") }
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val trendColor = when {
@@ -346,51 +342,76 @@ private fun MarketCard(
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MonoLabel(if (showTradingView) "TRADINGVIEW ADVANCED CHART" else "NATIVE PRICE PREVIEW", if (showTradingView) palette.red else palette.dim,
-                Modifier.weight(1f))
-            Text(
-                if (showTradingView) "Native preview" else "TradingView widget",
-                Modifier.clip(RoundedCornerShape(4.dp)).clickable { showTradingView = !showTradingView }
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.sp,
-                color = palette.muted,
-                maxLines = 1,
-            )
+            MonoLabel("TRADINGVIEW ADVANCED CHART", palette.red, Modifier.weight(1f))
+            when (chartAvailable) {
+                null -> MonoLabel("LOADING", palette.muted)
+                true -> MonoLabel("READY", palette.up)
+                false -> Text(
+                    "RETRY",
+                    Modifier.clip(RoundedCornerShape(4.dp)).clickable {
+                        chartAvailable = null
+                        chartReloadKey++
+                    }.padding(horizontal = 7.dp, vertical = 5.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.sp,
+                    color = palette.red,
+                )
+            }
         }
         Spacer(Modifier.height(7.dp))
-        if (showTradingView) {
-            Box(Modifier.fillMaxWidth()) {
-                TradingViewChartEmbed(
-                    symbol = market.symbol,
-                    darkTheme = palette.dark,
-                    modifier = Modifier.fillMaxWidth(),
-                    height = 330.dp,
+        Box(Modifier.fillMaxWidth()) {
+            TradingViewChartEmbed(
+                symbol = market.symbol,
+                darkTheme = palette.dark,
+                modifier = Modifier.fillMaxWidth(),
+                height = 330.dp,
+                reloadKey = chartReloadKey,
+                onAvailability = { available -> chartAvailable = available },
+            )
+            if (chartAvailable == null) {
+                Text(
+                    "Loading TradingView chart…",
+                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(3.dp))
+                        .background(palette.panel.copy(alpha = 0.92f)).padding(8.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.sp,
+                    color = palette.muted,
                 )
-                if (drawOpen) {
-                    AlertPriceOverlay(
-                        modifier = Modifier.fillMaxWidth().height(306.dp),
-                        livePrice = market.quote?.price,
-                        rangePct = marketMeta.rangePct,
-                        fixed = marketMeta.fixed,
-                        targetText = targetText,
-                        onTarget = { targetText = it },
+            }
+            if (chartAvailable == false) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(16.dp)
+                        .clip(RoundedCornerShape(5.dp)).background(palette.bg.copy(alpha = 0.96f))
+                        .border(1.dp, palette.lineStrong, RoundedCornerShape(5.dp)).padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MonoLabel("TRADINGVIEW CHART UNAVAILABLE", palette.red)
+                    Text(
+                        "TradingView could not load. Check the connection and retry.",
+                        fontFamily = Dossier.fonts.inter,
+                        fontSize = 11.sp,
+                        color = palette.muted,
+                    )
+                    DossierButton(
+                        "Retry TradingView",
+                        onClick = {
+                            chartAvailable = null
+                            chartReloadKey++
+                        },
+                        variant = ButtonVariant.GHOST,
                     )
                 }
             }
-        } else {
-            Box(Modifier.fillMaxWidth().height(150.dp)) {
-                Sparkline(market.history, trendColor)
-                if (drawOpen) {
-                    AlertPriceOverlay(
-                        modifier = Modifier.fillMaxSize(),
-                        livePrice = market.quote?.price,
-                        rangePct = marketMeta.rangePct,
-                        fixed = marketMeta.fixed,
-                        targetText = targetText,
-                        onTarget = { targetText = it },
-                    )
-                }
+            if (drawOpen && chartAvailable != false) {
+                AlertPriceOverlay(
+                    modifier = Modifier.fillMaxWidth().height(306.dp),
+                    livePrice = market.quote?.price,
+                    rangePct = marketMeta.rangePct,
+                    fixed = marketMeta.fixed,
+                    targetText = targetText,
+                    onTarget = { targetText = it },
+                )
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -604,57 +625,6 @@ private fun AlertDrawPanel(
             MonoLabel(if (statusOk) "✓ $msg" else "✕ $msg", if (statusOk) palette.up else palette.red)
         }
     }
-}
-
-@Composable
-private fun Sparkline(values: List<Double>, tint: Color, modifier: Modifier = Modifier) {
-    val palette = Dossier.colors
-    Canvas(
-        modifier.fillMaxWidth().height(150.dp)
-    ) {
-        drawSparkline(values, tint, palette.lineFaint)
-    }
-}
-
-/** Shared sparkline path math used by both the collapsed card and the drag overlay. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSparkline(
-    values: List<Double>,
-    tint: Color,
-    faint: Color,
-) {
-    if (values.size < 2) {
-        drawLine(faint, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1f)
-        return
-    }
-    val min = values.min()
-    val max = values.max()
-    val range = (max - min).takeIf { it > 0 } ?: 1.0
-    val stepX = size.width / (values.size - 1)
-    val line = Path()
-    val fill = Path()
-    values.forEachIndexed { i, v ->
-        val x = i * stepX
-        val y = size.height - ((v - min) / range).toFloat() * (size.height - 6f) - 3f
-        if (i == 0) {
-            line.moveTo(x, y)
-            fill.moveTo(x, size.height)
-            fill.lineTo(x, y)
-        } else {
-            line.lineTo(x, y)
-            fill.lineTo(x, y)
-        }
-        if (i == values.lastIndex) {
-            fill.lineTo(x, size.height)
-            fill.close()
-        }
-    }
-    drawPath(
-        fill,
-        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-            listOf(tint.copy(alpha = 0.22f), Color.Transparent)
-        ),
-    )
-    drawPath(line, color = tint, style = Stroke(width = 2f))
 }
 
 @Composable

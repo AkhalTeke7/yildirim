@@ -9,13 +9,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** Loads TradingView's official embeddable Advanced Chart inside the native Markets page. */
@@ -25,11 +31,25 @@ internal fun TradingViewChartEmbed(
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
     height: Dp = 320.dp,
+    reloadKey: Int = 0,
+    onAvailability: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val palette = com.pricealert.dossier.ui.theme.Dossier.colors
     val html = remember(symbol, darkTheme) { widgetHtml(symbol, darkTheme) }
-    val chartKey = "$symbol|$darkTheme"
+    val chartKey = "$symbol|$darkTheme|$reloadKey"
+    var availabilityReported by remember(chartKey) { mutableStateOf(false) }
+    val reportAvailability = rememberUpdatedState<(Boolean) -> Unit> { available ->
+        if (!availabilityReported) {
+            availabilityReported = true
+            onAvailability(available)
+        }
+    }
+
+    LaunchedEffect(chartKey) {
+        delay(18_000)
+        reportAvailability.value(false)
+    }
 
     AndroidView(
         modifier = modifier.fillMaxWidth().height(height)
@@ -50,8 +70,27 @@ internal fun TradingViewChartEmbed(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.loadsImagesAutomatically = true
-                webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        error: android.webkit.WebResourceError,
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request.isForMainFrame) reportAvailability.value(false)
+                    }
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onReceivedTitle(view: WebView, title: String?) {
+                        super.onReceivedTitle(view, title)
+                        val available = when (title) {
+                            "pricealert-chart-ready" -> true
+                            "pricealert-chart-failed" -> false
+                            else -> return
+                        }
+                        reportAvailability.value(available)
+                    }
+                }
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 loadDataWithBaseURL(
                     "https://www.tradingview.com/",
@@ -115,6 +154,30 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
               <div class="tradingview-widget-container__widget"></div>
               <div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView chart</a></div>
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async>$config</script>
+              <script>
+                (function() {
+                  var startedAt = Date.now();
+                  var seenFrame = false;
+                  var readyTimer = null;
+                  var check = setInterval(function() {
+                    var frame = document.querySelector('.tradingview-widget-container__widget iframe');
+                    if (frame && !seenFrame) {
+                      seenFrame = true;
+                      readyTimer = setTimeout(function() {
+                        document.title = 'pricealert-chart-ready';
+                      }, 2500);
+                    }
+                    if (Date.now() - startedAt > 18000) {
+                      clearInterval(check);
+                      if (!seenFrame) document.title = 'pricealert-chart-failed';
+                    }
+                  }, 350);
+                  window.addEventListener('pagehide', function() {
+                    clearInterval(check);
+                    if (readyTimer) clearTimeout(readyTimer);
+                  });
+                })();
+              </script>
             </div>
           </body>
         </html>

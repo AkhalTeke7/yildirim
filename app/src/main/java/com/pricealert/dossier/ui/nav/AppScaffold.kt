@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
@@ -60,7 +59,6 @@ import com.pricealert.dossier.ui.markets.MarketsScreen
 import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
-import com.pricealert.dossier.ui.theme.ThemeMode
 
 private data class Dest(val route: String, val label: String, val icon: ImageVector)
 
@@ -85,11 +83,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
 
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         Column(Modifier.fillMaxSize()) {
-            Header(
-                themeMode = settings.themeMode,
-                onTheme = appViewModel::setTheme,
-                welcome = welcomeFor(currentRoute),
-            )
+            Header(welcome = welcomeFor(currentRoute))
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 // Rail on wide screens — the website's left sidebar.
                 if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720) {
@@ -158,7 +152,7 @@ private fun welcomeFor(route: String): String = when {
 }
 
 @Composable
-private fun Header(themeMode: ThemeMode, onTheme: (ThemeMode) -> Unit, welcome: String) {
+private fun Header(welcome: String) {
     val palette = Dossier.colors
     Row(
         Modifier
@@ -205,38 +199,6 @@ private fun Header(themeMode: ThemeMode, onTheme: (ThemeMode) -> Unit, welcome: 
             modifier = Modifier.weight(1f),
             maxLines = 1,
         )
-        ThemeSwitch(themeMode, onTheme)
-    }
-}
-
-@Composable
-private fun ThemeSwitch(mode: ThemeMode, onMode: (ThemeMode) -> Unit) {
-    val palette = Dossier.colors
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(palette.panel)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        ThemeMode.entries.forEach { m ->
-            val active = m == mode
-            Box(
-                Modifier
-                    .clip(CircleShape)
-                    .background(if (active) palette.bone else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { onMode(m) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    m.name.lowercase().replaceFirstChar { it.uppercase() },
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.5.sp,
-                    letterSpacing = 1.sp,
-                    color = if (active) palette.bg else palette.muted,
-                )
-            }
-        }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.pricealert.dossier.ui.news
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
@@ -66,6 +67,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -77,6 +80,7 @@ private const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,T
 
 class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as PriceAlertApp
+    private val cache = app.getSharedPreferences("news_events_cache", Context.MODE_PRIVATE)
 
     private val _events = MutableStateFlow<List<EconEvent>>(emptyList())
     val events: StateFlow<List<EconEvent>> = _events.asStateFlow()
@@ -96,7 +100,49 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     init {
+        _events.value = readCachedEvents()
         load()
+    }
+
+    private fun cacheKey(): String = "week_${eventRange().first}"
+
+    private fun readCachedEvents(): List<EconEvent> = runCatching {
+        val rows = JSONArray(cache.getString(cacheKey(), null) ?: "[]")
+        (0 until rows.length()).mapNotNull { index ->
+            runCatching {
+                val row = rows.getJSONObject(index)
+                EconEvent(
+                    id = row.optString("id"),
+                    title = row.optString("title"),
+                    country = row.optString("country"),
+                    time = row.optLong("time"),
+                    importance = row.optInt("importance"),
+                    actual = row.optString("actual"),
+                    forecast = row.optString("forecast"),
+                    previous = row.optString("previous"),
+                    unit = row.optString("unit"),
+                    period = row.optString("period"),
+                )
+            }.getOrNull()
+        }.sortedBy { it.time }
+    }.getOrDefault(emptyList())
+
+    private fun saveCachedEvents(events: List<EconEvent>) {
+        val rows = JSONArray()
+        events.forEach { event ->
+            rows.put(JSONObject()
+                .put("id", event.id)
+                .put("title", event.title)
+                .put("country", event.country)
+                .put("time", event.time)
+                .put("importance", event.importance)
+                .put("actual", event.actual)
+                .put("forecast", event.forecast)
+                .put("previous", event.previous)
+                .put("unit", event.unit)
+                .put("period", event.period))
+        }
+        cache.edit().putString(cacheKey(), rows.toString()).apply()
     }
 
     fun load() = viewModelScope.launch {
@@ -107,15 +153,18 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         try {
-            _events.value = container.eventsApi.fetchEvents(
+            val freshEvents = container.eventsApi.fetchEvents(
                 iso.format(Date(from)), iso.format(Date(to)), COUNTRIES,
             )
+            _events.value = freshEvents
+            saveCachedEvents(freshEvents)
         } catch (e: Exception) {
-            _error.value = if (e is SocketTimeoutException) {
+            val reason = if (e is SocketTimeoutException) {
                 "TradingView's economic calendar timed out. Check the device network/proxy and retry, or open the TradingView calendar below."
             } else {
                 e.message ?: "Could not load events — check your connection"
             }
+            _error.value = if (_events.value.isNotEmpty()) "$reason Showing saved events below." else reason
         } finally {
             _loading.value = false
         }
@@ -213,7 +262,7 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
                             color = palette.muted,
                         )
                         Text(
-                            "${events.size} event${if (events.size == 1) "" else "s"} · times in ${TimeZone.getDefault().id}",
+                            "${events.size} event${if (events.size == 1) "" else "s"} · times in ${TimeZone.getDefault().id}${if (errorMessage != null && events.isNotEmpty()) " · SAVED COPY" else ""}",
                             fontFamily = Dossier.fonts.jetbrainsMono,
                             fontSize = 9.sp,
                             color = palette.dim,
@@ -255,7 +304,10 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
         if (errorMessage != null) {
             item {
                 DossierCard(Modifier.fillMaxWidth()) {
-                    MonoLabel("TRADINGVIEW EVENT FEED UNAVAILABLE", palette.red)
+                    MonoLabel(
+                        if (events.isNotEmpty()) "REFRESH FAILED · SHOWING SAVED EVENTS" else "TRADINGVIEW EVENT FEED UNAVAILABLE",
+                        palette.red,
+                    )
                     Spacer(Modifier.height(7.dp))
                     Text(errorMessage, fontFamily = Dossier.fonts.inter, fontSize = 12.sp, color = palette.muted)
                     Spacer(Modifier.height(10.dp))
@@ -272,7 +324,7 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
             }
         }
 
-        if (errorMessage == null && (!loading || events.isNotEmpty())) {
+        if ((!loading || events.isNotEmpty()) && (errorMessage == null || events.isNotEmpty())) {
             weekDays.forEachIndexed { index, day ->
                 val key = dayId(day)
                 val label = SimpleDateFormat("EEEE · MMM d", Locale.ENGLISH).format(Date(day)).uppercase(Locale.ROOT)

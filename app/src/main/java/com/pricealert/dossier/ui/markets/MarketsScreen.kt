@@ -298,6 +298,7 @@ private fun MarketCard(
     val palette = Dossier.colors
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
     var showTradingView by remember(market.symbol) { mutableStateOf(true) }
+    var chartAvailable by remember(market.symbol) { mutableStateOf<Boolean?>(null) }
     var targetText by remember(market.symbol) { mutableStateOf("") }
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val trendColor = when {
@@ -346,11 +347,21 @@ private fun MarketCard(
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MonoLabel(if (showTradingView) "TRADINGVIEW ADVANCED CHART" else "NATIVE PRICE PREVIEW", if (showTradingView) palette.red else palette.dim,
-                Modifier.weight(1f))
+            MonoLabel(
+                when {
+                    showTradingView -> "TRADINGVIEW ADVANCED CHART"
+                    chartAvailable == false -> "WIDGET UNAVAILABLE · NATIVE PREVIEW"
+                    else -> "NATIVE PRICE PREVIEW"
+                },
+                if (showTradingView) palette.red else if (chartAvailable == false) palette.red else palette.dim,
+                Modifier.weight(1f),
+            )
             Text(
                 if (showTradingView) "Native preview" else "TradingView widget",
-                Modifier.clip(RoundedCornerShape(4.dp)).clickable { showTradingView = !showTradingView }
+                Modifier.clip(RoundedCornerShape(4.dp)).clickable {
+                    if (!showTradingView) chartAvailable = null
+                    showTradingView = !showTradingView
+                }
                     .padding(horizontal = 7.dp, vertical = 5.dp),
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 9.sp,
@@ -366,7 +377,21 @@ private fun MarketCard(
                     darkTheme = palette.dark,
                     modifier = Modifier.fillMaxWidth(),
                     height = 330.dp,
+                    onAvailability = { available ->
+                        chartAvailable = available
+                        if (!available) showTradingView = false
+                    },
                 )
+                if (chartAvailable == null) {
+                    Text(
+                        "Loading TradingView chart…",
+                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(3.dp))
+                            .background(palette.panel.copy(alpha = 0.92f)).padding(8.dp),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 9.sp,
+                        color = palette.muted,
+                    )
+                }
                 if (drawOpen) {
                     AlertPriceOverlay(
                         modifier = Modifier.fillMaxWidth().height(306.dp),
@@ -379,7 +404,7 @@ private fun MarketCard(
                 }
             }
         } else {
-            Box(Modifier.fillMaxWidth().height(150.dp)) {
+            Box(Modifier.fillMaxWidth().height(220.dp)) {
                 Sparkline(market.history, trendColor)
                 if (drawOpen) {
                     AlertPriceOverlay(
@@ -610,7 +635,7 @@ private fun AlertDrawPanel(
 private fun Sparkline(values: List<Double>, tint: Color, modifier: Modifier = Modifier) {
     val palette = Dossier.colors
     Canvas(
-        modifier.fillMaxWidth().height(150.dp)
+        modifier.fillMaxWidth().height(220.dp)
     ) {
         drawSparkline(values, tint, palette.lineFaint)
     }

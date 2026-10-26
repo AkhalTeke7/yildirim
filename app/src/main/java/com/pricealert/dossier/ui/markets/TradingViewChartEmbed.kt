@@ -31,21 +31,24 @@ internal fun TradingViewChartEmbed(
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
     height: Dp = 320.dp,
+    reloadKey: Int = 0,
     onAvailability: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val palette = com.pricealert.dossier.ui.theme.Dossier.colors
     val html = remember(symbol, darkTheme) { widgetHtml(symbol, darkTheme) }
-    val chartKey = "$symbol|$darkTheme"
-    val currentOnAvailability by rememberUpdatedState(onAvailability)
+    val chartKey = "$symbol|$darkTheme|$reloadKey"
     var availabilityReported by remember(chartKey) { mutableStateOf(false) }
+    val reportAvailability = rememberUpdatedState<(Boolean) -> Unit> { available ->
+        if (!availabilityReported) {
+            availabilityReported = true
+            onAvailability(available)
+        }
+    }
 
     LaunchedEffect(chartKey) {
         delay(18_000)
-        if (!availabilityReported) {
-            availabilityReported = true
-            currentOnAvailability(false)
-        }
+        reportAvailability.value(false)
     }
 
     AndroidView(
@@ -74,10 +77,7 @@ internal fun TradingViewChartEmbed(
                         error: android.webkit.WebResourceError,
                     ) {
                         super.onReceivedError(view, request, error)
-                        if (request.isForMainFrame && !availabilityReported) {
-                            availabilityReported = true
-                            currentOnAvailability(false)
-                        }
+                        if (request.isForMainFrame) reportAvailability.value(false)
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
@@ -88,10 +88,7 @@ internal fun TradingViewChartEmbed(
                             "pricealert-chart-failed" -> false
                             else -> return
                         }
-                        if (!availabilityReported) {
-                            availabilityReported = true
-                            currentOnAvailability(available)
-                        }
+                        reportAvailability.value(available)
                     }
                 }
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)

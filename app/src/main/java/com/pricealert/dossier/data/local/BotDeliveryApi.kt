@@ -32,11 +32,11 @@ class BotDeliveryApi(
     }
 
     suspend fun sendTest(channel: String): Result<Unit> =
-        sendConfigured(channel, "Price Alert test message — bot connection is working.")
+        sendConfigured(channel, "Yildirim test message — bot connection is working.")
 
     suspend fun sendTriggered(channel: String, event: TriggeredEntity): Result<Unit> {
         val body = buildString {
-            append("Price Alert triggered\n")
+            append("Yildirim alert triggered\n")
             append("Market: ").append(event.pair).append('\n')
             append("Target: ").append(event.target)
             if (event.note.isNotBlank()) append("\nNote: ").append(event.note)

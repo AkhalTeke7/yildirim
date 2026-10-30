@@ -651,7 +651,7 @@ private fun TriggeredRow(e: TriggeredEntity) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    e.pair.ifBlank { "Price Alert" },
+                    e.pair.ifBlank { "Yildirim alert" },
                     fontFamily = Dossier.fonts.spaceGrotesk,
                     fontSize = 13.5.sp,
                     color = palette.bone,

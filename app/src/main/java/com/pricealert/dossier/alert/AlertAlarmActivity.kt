@@ -67,7 +67,7 @@ class AlertAlarmActivity : ComponentActivity() {
             return
         }
 
-        val pair = intent.getStringExtra(EXTRA_PAIR).orEmpty().ifBlank { "Price Alert" }
+        val pair = intent.getStringExtra(EXTRA_PAIR).orEmpty().ifBlank { "Yildirim alert" }
         val target = intent.getStringExtra(EXTRA_TARGET).orEmpty()
         val note = intent.getStringExtra(EXTRA_NOTE).orEmpty()
         val chartImage = intent.getStringExtra(EXTRA_CHART_IMAGE)

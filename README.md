@@ -1,6 +1,6 @@
-# Price-Alert Dossier — Fully Local Native Android App (Kotlin)
+# Yildirim — Fully Local Native Android App (Kotlin)
 
-A native Jetpack Compose rebuild of the Price-Alert experience that runs
+Yildirim is a native Jetpack Compose rebuild of the Price-Alert website that runs
 **entirely on the phone — no Cloudflare Worker, no server, no Firebase**. It
 keeps the same "dossier" design language, fonts and animations, and talks
 directly to the public upstreams the website used behind its proxy.

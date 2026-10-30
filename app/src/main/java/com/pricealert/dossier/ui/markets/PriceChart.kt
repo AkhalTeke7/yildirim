@@ -644,7 +644,9 @@ internal fun PriceChart(
         }
 
         // Volume lane: candle-coloured columns at 18%, scaled to the window peak.
-        if (hasVolume && volumeLane > 0f) {
+        // It occupies everything between the candle band and the indicator pane.
+        val volumeLane = if (hasVolume) (indBottom - priceBottom).coerceAtLeast(1f) else 0f
+        if (volumeLane > 0f) {
             val peak = window.maxOf { it.volume }
             if (peak > 0.0) {
                 val barWidth = (slot * 0.66f).coerceAtLeast(1.6f)

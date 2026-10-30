@@ -483,7 +483,12 @@ private fun MarketCard(
         // Timeframes sit directly above the plot, as in the terminal's toolbar.
         Row(verticalAlignment = Alignment.CenterVertically) {
             CHART_INTERVALS.forEach { option ->
-                IntervalChip(option.second, option.first == interval) { onInterval(option.first) }
+                IntervalChip(
+                    skin = OpenChartSkin.of(settings.chartSkin),
+                    text = option.second,
+                    active = option.first == interval,
+                    onClick = { onInterval(option.first) },
+                )
                 Spacer(Modifier.width(5.dp))
             }
             Spacer(Modifier.weight(1f))
@@ -867,7 +872,12 @@ private fun FullscreenChartDialog(
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CHART_INTERVALS.forEach { option ->
-                    IntervalChip(option.second, option.first == interval) { onInterval(option.first) }
+                    IntervalChip(
+                        skin = OpenChartSkin.of(settings.chartSkin),
+                        text = option.second,
+                        active = option.first == interval,
+                        onClick = { onInterval(option.first) },
+                    )
                     Spacer(Modifier.width(5.dp))
                 }
             }
@@ -1022,18 +1032,23 @@ private fun intervalMillis(interval: String): Long = when (interval.uppercase())
  * teal chip with near-black text, the rest are quiet mono labels.
  */
 @Composable
-private fun IntervalChip(text: String, active: Boolean, onClick: () -> Unit) {
+private fun IntervalChip(
+    skin: ChartSkinColors,
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
     Text(
         text,
         Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (active) OpenChartSkin.accent else Color.Transparent)
+            .background(if (active) skin.accent else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp),
         fontFamily = Dossier.fonts.jetbrainsMono,
         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
         fontSize = 10.sp,
         letterSpacing = 0.4.sp,
-        color = if (active) OpenChartSkin.background else OpenChartSkin.axisText,
+        color = if (active) skin.onAccent else skin.axisText,
     )
 }

@@ -1,0 +1,116 @@
+package com.pricealert.dossier.data
+
+import org.json.JSONObject
+
+/** Markets exposed by the TradingView quote stream and the pair selector. */
+data class PairMeta(
+    val pair: String,
+    val symbol: String,
+    val fixed: Int,
+    val step: Double = 0.01,
+    /** Half-range for the chart's draggable alert line. */
+    val rangePct: Double = 0.015,
+)
+
+private fun fx(base: String, quote: String, fixed: Int = if (quote == "JPY") 3 else 5) =
+    PairMeta("$base / $quote", "FX_IDC:$base$quote", fixed, step = if (fixed == 3) 0.001 else 0.00001, rangePct = 0.008)
+
+private fun crypto(pair: String, symbol: String, fixed: Int = 2) =
+    PairMeta(pair, symbol, fixed, step = if (fixed <= 2) 0.01 else 0.0001, rangePct = 0.02)
+
+val TRACKED_PAIRS = listOf(
+    PairMeta("Gold / USD", "OANDA:XAUUSD", 2, step = 0.01, rangePct = 0.015),
+    PairMeta("NASDAQ / USD", "OANDA:NAS100USD", 2, step = 0.01, rangePct = 0.015),
+    PairMeta("S&P 500 / USD", "OANDA:SPX500USD", 2, step = 0.01, rangePct = 0.012),
+    // Major and common cross forex pairs (all symbols are TradingView market IDs).
+    fx("EUR", "USD"), fx("GBP", "USD"), fx("USD", "JPY"), fx("USD", "CHF"),
+    fx("USD", "CAD"), fx("AUD", "USD"), fx("NZD", "USD"), fx("EUR", "GBP"),
+    fx("EUR", "JPY"), fx("EUR", "CHF"), fx("EUR", "CAD"), fx("EUR", "AUD"),
+    fx("EUR", "NZD"), fx("GBP", "JPY"), fx("GBP", "CHF"), fx("GBP", "CAD"),
+    fx("GBP", "AUD"), fx("GBP", "NZD"), fx("AUD", "JPY"), fx("AUD", "CHF"),
+    fx("AUD", "CAD"), fx("AUD", "NZD"), fx("NZD", "JPY"), fx("NZD", "CHF"),
+    fx("NZD", "CAD"), fx("CAD", "JPY"), fx("CAD", "CHF"), fx("CHF", "JPY"),
+    // Spot quotes from TradingView symbols on Coinbase or Bitstamp (no Binance feed).
+    crypto("BTC / USD", "BITSTAMP:BTCUSD"),
+    crypto("ETH / USD", "BITSTAMP:ETHUSD"),
+    crypto("SOL / USD", "COINBASE:SOLUSD"),
+    crypto("XRP / USD", "BITSTAMP:XRPUSD"),
+    crypto("ADA / USD", "COINBASE:ADAUSD"),
+    crypto("DOGE / USD", "COINBASE:DOGEUSD"),
+    crypto("AVAX / USD", "COINBASE:AVAXUSD"),
+    crypto("LINK / USD", "COINBASE:LINKUSD"),
+    crypto("DOT / USD", "COINBASE:DOTUSD"),
+    crypto("LTC / USD", "BITSTAMP:LTCUSD"),
+    crypto("BCH / USD", "BITSTAMP:BCHUSD"),
+    crypto("XLM / USD", "COINBASE:XLMUSD"),
+    crypto("SHIB / USD", "COINBASE:SHIBUSD", 8),
+    crypto("ATOM / USD", "COINBASE:ATOMUSD"),
+    crypto("UNI / USD", "COINBASE:UNIUSD"),
+    crypto("ETC / USD", "COINBASE:ETCUSD"),
+)
+
+data class PriceQuote(val symbol: String, val price: Double, val change: Double, val display: String)
+
+data class EconEvent(
+    val id: String,
+    val title: String,
+    val country: String,
+    val time: Long,
+    val importance: Int,
+    val actual: String,
+    val forecast: String,
+    val previous: String,
+    val unit: String,
+    val period: String = "",
+) {
+    companion object {
+        fun parse(o: JSONObject): EconEvent? {
+            val dateStr = o.optString("date")
+            val time = runCatching { parseIsoInstant(dateStr) }.getOrNull() ?: return null
+            return EconEvent(
+                id = o.optString("id", dateStr + o.optString("title")),
+                title = o.optString("title", o.optString("indicator", "Event")),
+                country = o.optString("country"),
+                time = time,
+                importance = o.optInt("importance", 0),
+                actual = o.optString("actual", o.optString("actualRaw")).ifNull(),
+                forecast = o.optString("forecast", o.optString("forecastRaw")).ifNull(),
+                previous = o.optString("previous", o.optString("previousRaw")).ifNull(),
+                unit = o.optString("unit"),
+                period = o.optString("period"),
+            )
+        }
+
+        private fun String.ifNull(): String = if (this == "null") "" else this
+    }
+}
+
+/** ISO-8601 parser without java.time Instant (kept explicit for API 26 parity). */
+internal fun parseIsoInstant(iso: String): Long {
+    val clean = iso.replace("Z", "+00:00")
+    val noZone = clean.substringBefore('+')
+    val datePart = noZone.substringBefore('T')
+    val timePart = noZone.substringAfter('T', "00:00:00").substringBefore('.')
+    val (y, mo, d) = datePart.split("-").map { it.toInt() }
+    val parts = timePart.split(":")
+    val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
+    val mi = parts.getOrNull(1)?.toIntOrNull() ?: 0
+    val s = parts.getOrNull(2)?.toIntOrNull() ?: 0
+    val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+    cal.clear()
+    cal.set(y, mo - 1, d, h, mi, s)
+    return cal.timeInMillis
+}
+
+/** Persian/Arabic digits and separators -> plain ASCII number string. */
+fun normalizeNumber(raw: String): String = raw
+    .map { ch ->
+        when (ch) {
+            in '۰'..'۹' -> ('0' + (ch - '۰'))
+            in '٠'..'٩' -> ('0' + (ch - '٠'))
+            '٫' -> '.'
+            ',', '٬', ' ' -> ""
+            else -> ch
+        }
+    }
+    .joinToString("")

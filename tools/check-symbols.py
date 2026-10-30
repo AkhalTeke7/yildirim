@@ -209,9 +209,29 @@ for path, text in sources.items():
                 f" (expected `import {canonical}`)"
             )
 
+
+# ------------------------------------------------- 6. OpenChartSkin members
+# The chart palette moved into `OpenChartSkin` (an object of skins) after the
+# colours used to live there directly. Referencing a field that moved onto the
+# palette (`OpenChartSkin.accent`) compiles only in a real Gradle build, so the
+# members are checked here instead.
+skin_object_members = {
+    "steel", "night", "all", "of",
+    "VOLUME_ALPHA", "TOP_MARGIN", "VOLUME_LANE", "BOTTOM_MARGIN",
+}
+for path, text in sources.items():
+    for match in re.finditer(r"\bOpenChartSkin\.(\w+)", text):
+        member = match.group(1)
+        if member not in skin_object_members:
+            problems.append(
+                f"{rel(path)}:{line_of(text, match.start())}: OpenChartSkin has no member "
+                f"'{member}' (it moved onto ChartSkinColors; use `skin.{member}` "
+                f"via OpenChartSkin.of(id))"
+            )
+
 if problems:
     print(f"{len(problems)} problem(s):")
     for problem in problems:
         print("  " + problem)
     sys.exit(1)
-print("check-symbols: OK (icons, fonts, palette fields and R.* references all resolve)")
+print("check-symbols: OK (icons, fonts, palette fields, chart skins and R.* references all resolve)")

@@ -128,6 +128,8 @@ data class ChartSkinColors(
     val legendLabel: Color,
     val watermark: Color,
     val accent: Color,
+    /** Text colour that reads on top of [accent]. */
+    val onAccent: Color,
     /** Candle colours applied when this skin is picked. */
     val bull: Long,
     val bear: Long,
@@ -148,6 +150,7 @@ object OpenChartSkin {
         legendLabel = Color(0xFF4A4F53),
         watermark = Color(0x14000000),
         accent = Color(0xFF12A150),
+        onAccent = Color(0xFFFFFFFF),
         bull = 0xFF0AB312,
         bear = 0xFF0F0F0F,
     )
@@ -165,6 +168,7 @@ object OpenChartSkin {
         legendLabel = Color(0xFF6E7683),
         watermark = Color(0x0DFFFFFF),
         accent = Color(0xFF19DDB5),
+        onAccent = Color(0xFF0B0E14),
         bull = 0xFF0ECB81,
         bear = 0xFFF6465D,
     )

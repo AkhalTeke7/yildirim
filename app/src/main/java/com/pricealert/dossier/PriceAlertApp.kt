@@ -8,6 +8,7 @@ import com.pricealert.dossier.data.SettingsStore
 import com.pricealert.dossier.data.ai.AiEngine
 import com.pricealert.dossier.data.ai.AiTools
 import com.pricealert.dossier.data.db.DossierDatabase
+import com.pricealert.dossier.data.indicators.IndicatorStore
 import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
@@ -44,6 +45,9 @@ class PriceAlertApp : Application() {
         private set
     lateinit var alertEngine: AlertEngine
         private set
+    /** Pine indicator library + per-chart attachments. */
+    lateinit var indicators: IndicatorStore
+        private set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -65,6 +69,7 @@ class PriceAlertApp : Application() {
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)
+        indicators = IndicatorStore(this, db.indicatorScriptDao(), db.chartIndicatorDao())
         aiTools = AiTools(this)
         alertEngine = AlertEngine(this)
 

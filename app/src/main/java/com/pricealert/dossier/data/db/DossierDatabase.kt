@@ -228,8 +228,10 @@ interface AiMessageDao {
         SkillEntity::class,
         AiMessageEntity::class,
         JournalStrategyEntity::class,
+    IndicatorScriptEntity::class,
+    ChartIndicatorEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -239,6 +241,8 @@ abstract class DossierDatabase : RoomDatabase() {
     abstract fun skillDao(): SkillDao
     abstract fun aiMessageDao(): AiMessageDao
     abstract fun journalStrategyDao(): JournalStrategyDao
+    abstract fun indicatorScriptDao(): IndicatorScriptDao
+    abstract fun chartIndicatorDao(): ChartIndicatorDao
 
     companion object {
         private val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -279,6 +283,43 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the indicator platform: a saved Pine library plus per-chart
+         * attachments (independent tables on purpose, see IndicatorEntities.kt).
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS indicator_scripts (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "name TEXT NOT NULL, " +
+                        "code TEXT NOT NULL, " +
+                        "version INTEGER NOT NULL, " +
+                        "builtIn INTEGER NOT NULL, " +
+                        "createdAt INTEGER NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS chart_indicators (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "scriptId TEXT, " +
+                        "symbol TEXT NOT NULL, " +
+                        "interval TEXT NOT NULL, " +
+                        "title TEXT NOT NULL, " +
+                        "code TEXT NOT NULL, " +
+                        "settingsJson TEXT NOT NULL, " +
+                        "visible INTEGER NOT NULL, " +
+                        "overlay INTEGER NOT NULL, " +
+                        "sortOrder INTEGER NOT NULL, " +
+                        "createdAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_chart_indicators_symbol_interval " +
+                        "ON chart_indicators(symbol, interval)"
+                )
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -287,7 +328,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     context.applicationContext,
                     DossierDatabase::class.java,
                     "price_alert_dossier.db",
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

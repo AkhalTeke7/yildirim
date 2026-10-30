@@ -71,6 +71,9 @@ import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.PulseDot
 import com.pricealert.dossier.ui.components.SectionLabel
+import com.pricealert.dossier.ui.indicators.IndicatorLayer
+import com.pricealert.dossier.ui.indicators.IndicatorsPanel
+import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -211,6 +214,13 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var interval by remember { mutableStateOf(DEFAULT_CHART_INTERVAL) }
     var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var pairMenuOpen by remember { mutableStateOf(false) }
+    val indicatorsVm: IndicatorsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val attachedIndicators by indicatorsVm.attached.collectAsStateCompat()
+    val indicatorRuntimes by indicatorsVm.runtimes.collectAsStateCompat()
+    var indicatorsOpen by remember { mutableStateOf(false) }
+    val indicatorLayers = remember(indicatorRuntimes) {
+        indicatorRuntimes.filter { it.attachment.visible }.map { it.asLayer() }
+    }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
     val isOnline = selectedMarket?.online == true
 
@@ -218,7 +228,14 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     LaunchedEffect(selectedMarket?.symbol, interval) {
         selectedMarket?.let { viewModel.selectChart(it.symbol, interval) }
     }
+    LaunchedEffect(selectedMarket?.symbol, interval) {
+        selectedMarket?.let { indicatorsVm.bindChart(it.symbol, interval) }
+    }
+    LaunchedEffect(chart.candles.size, chart.candles.lastOrNull()?.time) {
+        indicatorsVm.setCandles(chart.candles)
+    }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -309,13 +326,25 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         market = selectedMarket.copy(online = isOnline),
                         chart = chart,
                         interval = interval,
+                        indicators = indicatorLayers,
+                        indicatorCount = attachedIndicators.size,
                         onInterval = { interval = it },
+                        onIndicators = { indicatorsOpen = true },
                         onCreate = viewModel::createChartAlert,
                     )
                 }
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+        if (indicatorsOpen) {
+            IndicatorsPanel(
+                viewModel = indicatorsVm,
+                symbol = selectedMarket?.symbol.orEmpty(),
+                interval = interval,
+                onClose = { indicatorsOpen = false },
+            )
+        }
     }
 }
 
@@ -324,7 +353,10 @@ private fun MarketCard(
     market: MarketUi,
     chart: ChartSnapshot,
     interval: String,
+    indicators: List<IndicatorLayer>,
+    indicatorCount: Int,
     onInterval: (String) -> Unit,
+    onIndicators: () -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
 ) {
     val palette = Dossier.colors
@@ -392,6 +424,15 @@ private fun MarketCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
             Text(
+                "INDICATORS" + if (indicatorCount > 0) " · $indicatorCount" else "",
+                Modifier.clip(RoundedCornerShape(3.dp)).clickable { onIndicators() }
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.sp,
+                letterSpacing = 1.sp,
+                color = if (indicatorCount > 0) palette.bone else palette.muted,
+            )
+            Text(
                 if (useEmbed) "WIDGET" else "NATIVE",
                 Modifier.clip(RoundedCornerShape(3.dp)).clickable { useEmbed = !useEmbed }
                     .padding(horizontal = 7.dp, vertical = 5.dp),
@@ -409,6 +450,8 @@ private fun MarketCard(
                 candles = chart.candles,
                 precision = marketMeta.fixed,
                 modifier = Modifier.fillMaxWidth().height(330.dp),
+                layers = indicators,
+                resetKey = market.symbol + interval,
             )
             if (chart.candles.isEmpty()) {
                 Text(
@@ -496,7 +539,8 @@ private fun MarketCard(
                     false -> "unavailable — switch to NATIVE"
                     else -> "loading…"
                 }
-                chart.candles.isNotEmpty() -> chart.status + " · PINCH TO ZOOM, DRAG TO PAN, DOUBLE-TAP TO RESET"
+                chart.candles.isNotEmpty() -> chart.status +
+                    " · DRAG BODY TO PAN · PINCH FOR TIME · RIGHT AXIS = PRICE · BOTTOM AXIS = WIDTH"
                 else -> chart.status + " · waiting for candles"
             },
             fontFamily = Dossier.fonts.jetbrainsMono,

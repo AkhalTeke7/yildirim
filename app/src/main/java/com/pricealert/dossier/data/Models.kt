@@ -66,7 +66,9 @@ data class EconEvent(
     companion object {
         fun parse(o: JSONObject): EconEvent? {
             val dateStr = o.optString("date")
-            val time = runCatching { parseIsoInstant(dateStr) }.getOrNull() ?: return null
+            val time = runCatching { parseIsoInstant(dateStr) }.getOrNull()
+                ?: dateStr.toLongOrNull()?.let { if (it < 100_000_000_000L) it * 1000L else it }
+                ?: return null
             return EconEvent(
                 id = o.optString("id", dateStr + o.optString("title")),
                 title = o.optString("title", o.optString("indicator", "Event")),
@@ -85,21 +87,63 @@ data class EconEvent(
     }
 }
 
-/** ISO-8601 parser without java.time Instant (kept explicit for API 26 parity). */
+/**
+ * ISO-8601 parser without java.time Instant (kept explicit for API 26 parity).
+ *
+ * It honours every suffix the calendar feeds actually return — `Z`, `+02:00`,
+ * `-0400`, or no offset at all — so an event can never drift into the wrong
+ * day because a numeric offset was silently ignored. Fractional seconds are
+ * accepted with any number of digits.
+ */
 internal fun parseIsoInstant(iso: String): Long {
-    val clean = iso.replace("Z", "+00:00")
-    val noZone = clean.substringBefore('+')
-    val datePart = noZone.substringBefore('T')
-    val timePart = noZone.substringAfter('T', "00:00:00").substringBefore('.')
+    val text = iso.trim()
+    require(text.length >= 10) { "Not an ISO-8601 timestamp: $iso" }
+    val datePart = text.substring(0, 10)
+    var rest = text.substring(10)
+    if (rest.startsWith("T") || rest.startsWith("t") || rest.startsWith(" ")) rest = rest.substring(1)
+
+    // Split the clock from its zone suffix ("Z", "+03:30", "-0400", "").
+    var clock = rest
+    var zone = ""
+    val zAt = rest.indexOfFirst { it == 'Z' || it == 'z' }
+    if (zAt >= 0) {
+        clock = rest.substring(0, zAt)
+        zone = "Z"
+    } else {
+        val plusAt = rest.indexOf('+')
+        val minusAt = rest.lastIndexOf('-')
+        val at = if (plusAt >= 0) plusAt else minusAt
+        if (at >= 0) {
+            clock = rest.substring(0, at)
+            zone = rest.substring(at)
+        }
+    }
+
     val (y, mo, d) = datePart.split("-").map { it.toInt() }
-    val parts = timePart.split(":")
-    val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
-    val mi = parts.getOrNull(1)?.toIntOrNull() ?: 0
-    val s = parts.getOrNull(2)?.toIntOrNull() ?: 0
+    val clockParts = clock.substringBefore('.').split(":")
+    val h = clockParts.getOrNull(0)?.toIntOrNull() ?: 0
+    val mi = clockParts.getOrNull(1)?.toIntOrNull() ?: 0
+    val s = clockParts.getOrNull(2)?.toIntOrNull() ?: 0
+    val millis = clock.substringAfter('.', "").take(3).padEnd(3, '0').toIntOrNull() ?: 0
+
     val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
     cal.clear()
     cal.set(y, mo - 1, d, h, mi, s)
-    return cal.timeInMillis
+    cal.set(java.util.Calendar.MILLISECOND, millis)
+    // Local time = UTC + offset, therefore UTC = local - offset.
+    return cal.timeInMillis - zoneOffsetMillis(zone)
+}
+
+/** "+03:30" / "-0400" / "Z" / "" -> offset in milliseconds. */
+private fun zoneOffsetMillis(zone: String): Long {
+    val trimmed = zone.trim()
+    if (trimmed.isEmpty() || trimmed.equals("Z", true)) return 0L
+    val sign = if (trimmed.startsWith("-")) -1 else 1
+    val digits = trimmed.dropWhile { it == '+' || it == '-' }.filter { it.isDigit() }
+    if (digits.length < 2) return 0L
+    val hours = digits.take(2).toIntOrNull() ?: 0
+    val minutes = digits.drop(2).take(2).toIntOrNull() ?: 0
+    return sign * (hours * 60L + minutes) * 60_000L
 }
 
 /** Persian/Arabic digits and separators -> plain ASCII number string. */

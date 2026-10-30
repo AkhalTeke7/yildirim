@@ -25,6 +25,12 @@ class MainActivity : ComponentActivity() {
         // letting the app die again into a black window.
         val previousCrash = CrashReport.read(this)
 
+        // Everything below draws the first frame; if that throws, this callback never
+        // runs and the crash recorded by CrashReport stays "fresh" for the next launch.
+        android.view.Choreographer.getInstance().postFrameCallback {
+            CrashReport.markHealthy(this)
+        }
+
         setContent {
             var crash by remember { mutableStateOf(previousCrash) }
             val report = crash

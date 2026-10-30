@@ -28,6 +28,7 @@ object CrashReport {
 
     private const val TAG = "Yildirim"
     private const val FILE_NAME = "last_crash.txt"
+    private const val HEALTH_FILE = "last_start_ok.txt"
     private const val MAX_BYTES = 60_000
 
     @Volatile private var installed = false
@@ -71,10 +72,32 @@ object CrashReport {
         Log.e(TAG, clipped)
     }
 
-    /** The crash captured by the previous run, or null when there is none. */
+    /**
+     * Marks the moment the app reached its first drawn frame.
+     *
+     * A saved crash older than this is from a build that has since started fine
+     * (typically: the user installed the fix), so it must not block the launch —
+     * only a crash that happened *after* the last healthy start is surfaced.
+     */
+    fun markHealthy(context: Context) {
+        runCatching {
+            File(context.filesDir, HEALTH_FILE).writeText(System.currentTimeMillis().toString())
+        }
+    }
+
+    private fun lastHealthyStart(context: Context): Long = runCatching {
+        File(context.filesDir, HEALTH_FILE).readText().trim().toLong()
+    }.getOrDefault(0L)
+
+    /** The crash captured by the previous run, or null when there is none (or it is stale). */
     fun read(context: Context): String? = runCatching {
         val file = File(context.filesDir, FILE_NAME)
         if (!file.exists()) return@runCatching null
+        if (file.lastModified() <= lastHealthyStart(context)) {
+            // Already superseded by a successful launch: keep the phone quiet.
+            file.delete()
+            return@runCatching null
+        }
         val text = file.readText().trim()
         if (text.isEmpty()) null else text
     }.getOrNull()

@@ -231,7 +231,7 @@ interface AiMessageDao {
     IndicatorScriptEntity::class,
     ChartIndicatorEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -320,6 +320,27 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Repairs databases that were created before the `(symbol, interval)` index
+         * was part of [ChartIndicatorEntity].
+         *
+         * Two shapes exist in the wild at version 6:
+         *  - upgraded from 5 -> 6: MIGRATION_5_6 created the index (the entity used to
+         *    disagree with it, which is what crashed startup with
+         *    "Migration didn't properly handle: chart_indicators"),
+         *  - created fresh at 6 by Room from the old entity: the table has no index.
+         *
+         * `IF NOT EXISTS` makes the migration a no-op for the first shape.
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_chart_indicators_symbol_interval " +
+                        "ON chart_indicators(symbol, interval)"
+                )
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -328,7 +349,13 @@ abstract class DossierDatabase : RoomDatabase() {
                     context.applicationContext,
                     DossierDatabase::class.java,
                     "price_alert_dossier.db",
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

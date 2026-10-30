@@ -134,3 +134,18 @@ Fix the checkout instead of editing around it. Any of these works:
 Option 1 is the least destructive: it repairs only the broken files and leaves
 the rest of your working copy alone. Back up uncommitted work before option 2.
 
+### Repair it from the build
+
+You do not need to do the above by hand — let Gradle restore the files from git:
+
+```bash
+./gradlew repairSources
+```
+
+It lists what is broken, copies each file it is about to replace into
+`build/source-backup/<timestamp>/`, restores exactly those files from
+`origin/main` (falling back to `main`, then `HEAD`), re-scans, and only then
+declares success. Healthy files are never touched, and a second run is a no-op.
+In a folder that is not a git checkout it refuses to guess and tells you to
+extract the archive into an empty folder instead.
+

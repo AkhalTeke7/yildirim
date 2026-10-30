@@ -8,8 +8,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,23 +50,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -504,6 +495,15 @@ private fun MarketCard(
                 symbol = market.symbol,
                 timeframeLabel = intervalLabel(interval),
                 intervalMs = intervalMillis(interval),
+                // While the alert line is armed the chart places it on its own
+                // price scale; nothing is drawn in a separate overlay layer, so
+                // the line and the alert value always agree.
+                alertLine = if (drawOpen) targetText.toDoubleOrNull() else null,
+                onPlaceAlert = if (drawOpen) {
+                    { price -> targetText = String.format(Locale.US, "%.${marketMeta.fixed}f", price) }
+                } else {
+                    null
+                },
             )
             if (chart.candles.isEmpty()) {
                 Text(
@@ -513,16 +513,6 @@ private fun MarketCard(
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 9.sp,
                     color = palette.muted,
-                )
-            }
-            if (drawOpen) {
-                AlertPriceOverlay(
-                    modifier = Modifier.fillMaxWidth().height(chartHeight - 24.dp),
-                    livePrice = market.quote?.price,
-                    rangePct = marketMeta.rangePct,
-                    fixed = marketMeta.fixed,
-                    targetText = targetText,
-                    onTarget = { targetText = it },
                 )
             }
         }
@@ -816,98 +806,13 @@ private fun FullscreenChartDialog(
 }
 
 /**
- * The website's pa-overlay: a draggable horizontal line over the chart.
- * Y <-> price mapping around the live price uses the same formulas as main.html:
- *   ratio  = 0.5 - y/h
- *   price  = live * (1 + ratio * 2 * rangePct)
+ * The "draw alert line" panel.
+ *
+ * The line itself is not drawn here: it lives inside [com.pricealert.dossier.ui.markets.PriceChart],
+ * on the chart's own price scale, and a tap or drag on the plot writes the price
+ * under the finger back into [targetText]. Keeping one transform means the line,
+ * its chip and this field can never show three different numbers.
  */
-@Composable
-private fun AlertPriceOverlay(
-    modifier: Modifier,
-    livePrice: Double?,
-    rangePct: Double,
-    fixed: Int,
-    targetText: String,
-    onTarget: (String) -> Unit,
-) {
-    val palette = Dossier.colors
-    var heightPx by remember { mutableStateOf(0f) }
-    val live = livePrice?.takeIf { it.isFinite() && it > 0.0 }
-    val currentLive by rememberUpdatedState(live)
-    val currentOnTarget by rememberUpdatedState(onTarget)
-    val target = targetText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
-    val lineY = if (target != null && live != null && heightPx > 8f) {
-        val ratio = (target / live - 1.0) / (2.0 * rangePct)
-        (heightPx * (0.5 - ratio)).toFloat().coerceIn(4f, heightPx - 4f)
-    } else null
-    val lineColor = when {
-        target == null || live == null -> palette.bone
-        target >= live -> palette.up
-        else -> palette.red
-    }
-
-    fun yToPrice(y: Float): String? {
-        val current = currentLive ?: return null
-        val h = heightPx
-        if (h <= 8f) return null
-        val ratio = 0.5 - y.coerceIn(4f, h - 4f) / h
-        val price = current * (1.0 + ratio * 2.0 * rangePct)
-        return String.format(Locale.US, "%.${fixed}f", price)
-    }
-
-    Box(modifier.onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }) {
-        Canvas(Modifier.fillMaxSize()) {
-            lineY?.let { y ->
-                drawLine(
-                    color = lineColor,
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 2.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14.dp.toPx(), 9.dp.toPx()), 0f),
-                )
-            }
-        }
-        if (live != null) {
-            Box(
-                Modifier.fillMaxSize()
-                    .pointerInput(rangePct, fixed, heightPx) {
-                        detectTapGestures { offset -> yToPrice(offset.y)?.let(currentOnTarget) }
-                    }
-                    .pointerInput(rangePct, fixed, heightPx) {
-                        detectDragGestures(
-                            onDragStart = { offset -> yToPrice(offset.y)?.let(currentOnTarget) },
-                        ) { change, _ ->
-                            yToPrice(change.position.y)?.let(currentOnTarget)
-                            change.consume()
-                        }
-                    },
-            )
-        } else {
-            Text(
-                "Waiting for a TradingView quote",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.sp,
-                color = palette.muted,
-                modifier = Modifier.align(Alignment.Center).padding(8.dp),
-            )
-        }
-        lineY?.let { y ->
-            Box(
-                Modifier.align(Alignment.TopStart)
-                    .offset {
-                        val top = (y.roundToInt() - 25.dp.roundToPx()).coerceIn(0, (heightPx - 24.dp.toPx()).roundToInt().coerceAtLeast(0))
-                        IntOffset(12.dp.roundToPx(), top)
-                    }
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(lineColor)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Text(targetText, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, color = Color.White)
-            }
-        }
-    }
-}
-
 @Composable
 private fun AlertDrawPanel(
     market: MarketUi,
@@ -943,6 +848,12 @@ private fun AlertDrawPanel(
             onValueChange = { onTargetText(normalizeNumber(it)) },
             label = "Alert price",
             placeholder = "e.g. ${market.quote?.display ?: "—"}",
+        )
+        Text(
+            "Tap or drag on the chart to place the line.",
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 10.5.sp,
+            color = palette.muted,
         )
         Spacer(Modifier.height(10.dp))
         MonoLabel("Channel", palette.dim)

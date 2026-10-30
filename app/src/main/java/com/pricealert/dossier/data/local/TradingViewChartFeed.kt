@@ -75,6 +75,14 @@ class TradingViewChartFeed(http: OkHttpClient) {
     private var retryMs = 1_000L
     private var attempts = 0
 
+    /**
+     * Which of [TradingViewEndpoints.CHART] is being tried. A refused or silent
+     * endpoint rotates to the next one; the one that worked is remembered so later
+     * symbol changes start there instead of re-discovering the dead host.
+     */
+    private var endpointIndex = 0
+    private var workingEndpoint: Int? = null
+
     /** Last bars per symbol|interval, so returning to the chart is instant. */
     private val cache = HashMap<String, List<Candle>>()
 
@@ -89,6 +97,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
         this.interval = interval
         attached = true
         retryMs = 1_000L
+        endpointIndex = workingEndpoint ?: endpointIndex
         retryTask?.cancel(false)
         retryTask = null
         watchdog?.cancel(false)
@@ -122,11 +131,14 @@ class TradingViewChartFeed(http: OkHttpClient) {
 
     private fun connect() {
         session = "cs_" + UUID.randomUUID().toString().replace("-", "").take(12)
+        val endpoint = TradingViewEndpoints.CHART[endpointIndex % TradingViewEndpoints.CHART.size]
         val request = Request.Builder()
-            .url(CHART_SOCKET_URL)
-            .header("Origin", "https://data.tradingview.com")
-            .header("Referer", "https://www.tradingview.com/")
-            .header("User-Agent", USER_AGENT)
+            .url(endpoint.url)
+            .header("Origin", endpoint.origin)
+            .header("Referer", endpoint.referer)
+            .header("User-Agent", TradingViewEndpoints.USER_AGENT)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Cache-Control", "no-cache")
             .build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -192,6 +204,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
         watchdog = null
         attempts = 0
         retryMs = 1_000L
+        workingEndpoint = endpointIndex % TradingViewEndpoints.CHART.size
         cache["$symbol|$interval"] = candles
         _state.value = ChartSnapshot(
             symbol = symbol,
@@ -275,8 +288,12 @@ class TradingViewChartFeed(http: OkHttpClient) {
                         requestSeries()
                         startWatchdog(RETRY_WATCHDOG_SECONDS)
                     } else {
+                        endpointIndex++
+                        val label = TradingViewEndpoints.CHART[
+                            endpointIndex % TradingViewEndpoints.CHART.size
+                        ].label
                         _state.value = _state.value.copy(
-                            status = "TradingView sent no candles · reconnecting",
+                            status = "TradingView sent no candles · reconnecting over $label",
                             loading = true,
                             failed = true,
                         )
@@ -298,8 +315,11 @@ class TradingViewChartFeed(http: OkHttpClient) {
         watchdog?.cancel(false)
         watchdog = null
         if (!attached) return
+        // Nothing to draw yet: this endpoint is not working, try the next one.
+        if (_state.value.candles.isEmpty()) endpointIndex++
+        val label = TradingViewEndpoints.CHART[endpointIndex % TradingViewEndpoints.CHART.size].label
         _state.value = _state.value.copy(
-            status = "$message · retrying",
+            status = "$message · retrying over $label",
             loading = false,
             failed = _state.value.candles.isEmpty(),
         )
@@ -354,8 +374,5 @@ class TradingViewChartFeed(http: OkHttpClient) {
         const val MAX_BARS = 320
         const val FIRST_WATCHDOG_SECONDS = 6L
         const val RETRY_WATCHDOG_SECONDS = 6L
-        const val CHART_SOCKET_URL = "wss://data.tradingview.com/socket.io/websocket"
-        const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     }
 }

@@ -24,9 +24,18 @@ class PriceApi(private val http: OkHttpClient) {
     suspend fun fetchPrices(): Map<String, PriceQuote> = withContext(Dispatchers.IO) { fetchBlocking() }
 
     private fun fetchBlocking(): Map<String, PriceQuote> {
-        val batch = runCatching { fetchBatch(TRACKED_PAIRS.map { it.symbol }) }.getOrDefault(emptyMap())
+        val symbols = TRACKED_PAIRS.map { it.symbol }
+        val batch = runCatching { fetchBatch(TradingViewEndpoints.SCANNER_BATCH, symbols) }.getOrDefault(emptyMap())
         if (batch.size >= TRACKED_PAIRS.size) return batch
-        val missing = TRACKED_PAIRS.map { it.symbol }.filter { it !in batch }
+        // Second path when the global scanner is blocked or partial: one call per
+        // TradingView market segment (forex / crypto / america).
+        val perMarket = runCatching { fetchByMarket(symbols - batch.keys) }.getOrDefault(emptyMap())
+        if (perMarket.isNotEmpty()) {
+            val merged = LinkedHashMap(batch)
+            merged.putAll(perMarket)
+            if (merged.size >= TRACKED_PAIRS.size) return merged
+        }
+        val missing = symbols.filter { it !in batch }
         val recovered = LinkedHashMap(batch)
         // Only worth the extra round trips when the batch came back nearly empty;
         // one or two missing symbols are usually delisted, not a network problem.
@@ -43,15 +52,42 @@ class PriceApi(private val http: OkHttpClient) {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private fun fetchBatch(symbols: List<String>): Map<String, PriceQuote> {
+    /** Market segment of a TradingView ticker (`OANDA:XAUUSD` -> `forex`). */
+    private fun marketOf(symbol: String): String? {
+        val exchange = symbol.substringBefore(':', "").uppercase(Locale.US)
+        return when {
+            exchange.isEmpty() -> null
+            exchange.startsWith("FX") || exchange == "OANDA" || exchange == "SAXO" ||
+                exchange == "FX_IDC" || exchange == "TVC" -> "forex"
+            exchange == "BITSTAMP" || exchange == "COINBASE" || exchange == "BINANCE" ||
+                exchange == "KRAKEN" || exchange == "BITFINEX" -> "crypto"
+            exchange == "NASDAQ" || exchange == "NYSE" || exchange == "AMEX" -> "america"
+            else -> null
+        }
+    }
+
+    /** One scanner call per market segment, for whatever the global batch dropped. */
+    private fun fetchByMarket(symbols: List<String>): Map<String, PriceQuote> {
+        val grouped = symbols.groupBy { marketOf(it) }.filterKeys { it != null }
+        val out = LinkedHashMap<String, PriceQuote>()
+        grouped.forEach { (market, group) ->
+            runCatching {
+                fetchBatch("${TradingViewEndpoints.SCANNER_ROOT}/$market/scan", group)
+            }.getOrNull()?.let { out.putAll(it) }
+        }
+        return out
+    }
+
+    private fun fetchBatch(url: String, symbols: List<String>): Map<String, PriceQuote> {
+        if (symbols.isEmpty()) return emptyMap()
         val tickers = symbols.joinToString(",") { "\"$it\"" }
         val payload = """{"symbols":{"tickers":[$tickers]},"columns":["close","change"]}"""
         val request = Request.Builder()
-            .url("https://scanner.tradingview.com/global/scan")
+            .url(url)
             .header("Content-Type", "application/json")
             .header("Origin", "https://www.tradingview.com")
             .header("Referer", "https://www.tradingview.com/")
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", TradingViewEndpoints.USER_AGENT)
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
         client().newCall(request).execute().use { response ->
@@ -73,10 +109,10 @@ class PriceApi(private val http: OkHttpClient) {
     private fun fetchSingle(symbol: String): PriceQuote? {
         val encoded = java.net.URLEncoder.encode(symbol, "UTF-8")
         val request = Request.Builder()
-            .url("https://scanner.tradingview.com/symbol?symbol=$encoded&fields=close,change&no_404=true")
+            .url("${TradingViewEndpoints.SCANNER_SINGLE}?symbol=$encoded&fields=close,change&no_404=true")
             .header("Origin", "https://www.tradingview.com")
             .header("Referer", "https://www.tradingview.com/")
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", TradingViewEndpoints.USER_AGENT)
             .get()
             .build()
         client().newCall(request).execute().use { response ->
@@ -101,8 +137,4 @@ class PriceApi(private val http: OkHttpClient) {
         )
     }
 
-    companion object {
-        private const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
-    }
 }

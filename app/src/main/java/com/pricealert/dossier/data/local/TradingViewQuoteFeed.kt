@@ -49,6 +49,12 @@ class TradingViewQuoteFeed(
     private var socket: WebSocket? = null
     private var quoteSession = ""
     private var retryMs = 1_000L
+
+    /** Which [TradingViewEndpoints.QUOTE] entry is in use; advances when one is dead. */
+    private var endpointIndex = 0
+
+    /** Ticks received since the current endpoint was opened (0 = it never worked). */
+    private var ticksOnEndpoint = 0
     private var connected = false
     private var lastStreamAt = 0L
     private var lastPollAt = 0L
@@ -144,6 +150,7 @@ class TradingViewQuoteFeed(
 
     /** Stores a price and bumps the tick history; caller holds the lock. */
     private fun recordLocked(quote: PriceQuote) {
+        ticksOnEndpoint++
         lastPrices[quote.symbol] = quote.price
         lastStreamAt = System.currentTimeMillis()
         val history = priceHistory.getOrPut(quote.symbol) { mutableListOf() }
@@ -163,12 +170,14 @@ class TradingViewQuoteFeed(
         retryTask = null
         connected = false
         quoteSession = "qs_" + UUID.randomUUID().toString().replace("-", "").take(12)
+        ticksOnEndpoint = 0
         _status.value = "Connecting to TradingView…"
+        val endpoint = TradingViewEndpoints.QUOTE[endpointIndex % TradingViewEndpoints.QUOTE.size]
         val request = Request.Builder()
-            .url(WIDGET_SOCKET_URL)
-            .header("Origin", "https://www.tradingview.com")
-            .header("Referer", WIDGET_REFERER)
-            .header("User-Agent", USER_AGENT)
+            .url(endpoint.url)
+            .header("Origin", endpoint.origin)
+            .header("Referer", endpoint.referer)
+            .header("User-Agent", TradingViewEndpoints.USER_AGENT)
             .build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -245,13 +254,20 @@ class TradingViewQuoteFeed(
     @Synchronized
     private fun socketEnded(endedSocket: WebSocket, message: String) {
         if (socket !== endedSocket) return
+        // Try the next endpoint in the list when this one never produced a tick.
+        if (ticksOnEndpoint == 0) endpointIndex++
+        socketEndedLocked(message)
+    }
+
+    private fun socketEndedLocked(message: String) {
         socket = null
         connected = false
         if (owners.isEmpty()) {
             _status.value = "Disconnected"
             return
         }
-        _status.value = "$message · REST fallback active, retrying socket"
+        val label = TradingViewEndpoints.QUOTE[endpointIndex % TradingViewEndpoints.QUOTE.size].label
+        _status.value = "$message · REST fallback active, retrying over $label"
         if (retryTask != null) return
         val wait = retryMs
         retryMs = min(retryMs * 2, 60_000L)
@@ -310,11 +326,5 @@ class TradingViewQuoteFeed(
         /** REST fallback cadence while the socket is down. */
         private const val POLL_MS = 12_000L
 
-        private const val WIDGET_SOCKET_URL =
-            "wss://widgetdata.tradingview.com/socket.io/websocket?api_key=tradingview&ancestor-origin=www.tradingview.com&page-uri=www.tradingview.com%2Fwidget-docs%2Fwidgets%2Ftickers%2Ftickers%2F%3Foptions%3D%25257B%252522hideChart%252522%25253Atrue%25257D"
-        private const val WIDGET_REFERER =
-            "https://www.tradingview.com/widget-docs/widgets/tickers/tickers/?options=%257B%2522hideChart%2522%253Atrue%257D"
-        private const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
     }
 }

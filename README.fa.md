@@ -368,3 +368,32 @@ DataStore) و در فضای داده (زمان کندل + قیمت) لنگر م�
 ```bash
 python3 tools/check-symbols.py        # با کد خروجی ۱، file:line هر مشکل را چاپ می‌کند
 ```
+
+## مسیرهای جایگزین سوکت (پروتکل TradingView-API)
+
+فید بازار با سوکت‌های خود TradingView کار می‌کند و حالا هر سوکت چند مسیر
+جایگزین دارد به‌جای یک آدرس ثابت. شکل این مسیرها از کتابخانه‌ی Node
+[Mathieu2301/TradingView-API](https://github.com/Mathieu2301/TradingView-API)
+(MIT) گرفته شده — `src/client/client.ts`، `src/chart/chart-session.ts`،
+`src/quote/quote-session.ts` — که مرجع کوئری `?from=chart&type=chart`،
+اوریجین `www.tradingview.com` و تقسیم سرورها به `data` / `prodata` /
+`widgetdata` است. آن کتابخانه فقط روی Node اجرا می‌شود و روی اندروید قابل
+استفاده نیست؛ چیزی که اینجا اضافه می‌کند دانشِ همین مسیرهاست که در کلاینت
+بومی خود برنامه پیاده شده (`data/local/TradingViewEndpoints.kt`).
+
+| داده | ترتیب امتحان |
+| --- | --- |
+| کندل | `data` → `widgetdata` → `prodata` → آدرس قدیمی `data` |
+| قیمت لحظه‌ای | `widgetdata` (api_key عمومی) → `data` → `prodata` |
+| اسنپ‌شات REST | `scanner.tradingview.com/global/scan` → یک تماس برای هر بخش بازار (`forex`، `crypto`، `america`) → نماد به نماد `scanner.tradingview.com/symbol` |
+
+قواعد چرخش:
+
+* سوکتی که بسته شود، هندشیک را رد کند یا وصل شود ولی هیچ کندل/تیکی ندهد،
+  ایندکس را به مسیر بعدی می‌برد (با همان backoff قبلی)؛
+* مسیری که کار کرد به خاطر سپرده می‌شود، پس تغییر نماد یا تایم‌فریم از همان
+  مسیر شروع می‌شود؛
+* متن خطا نام مسیر در حال تلاش را می‌گوید (`… · retrying over widgetdata`).
+
+خط وضعیت فقط وقتی چیزی خراب است نشان داده می‌شود؛ یعنی وقتی همه‌چیز سالم است
+این جایگزین‌ها دیده نمی‌شوند.

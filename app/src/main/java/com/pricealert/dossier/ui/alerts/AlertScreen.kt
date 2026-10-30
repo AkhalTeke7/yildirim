@@ -138,6 +138,25 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() { _message.value = null }
+
+    /**
+     * Opening the alert screen keeps the live feed warm and re-checks every armed
+     * target once, so a target that was crossed while the app was asleep fires as
+     * soon as the list is opened.
+     */
+    fun startMonitoring() = viewModelScope.launch {
+        container.tradingViewFeed.acquire(this@AlertViewModel)
+        runCatching { container.alertEngine.evaluateSnapshot() }
+    }
+
+    fun checkNow() = viewModelScope.launch {
+        runCatching { container.alertEngine.evaluateSnapshot() }
+    }
+
+    override fun onCleared() {
+        container.tradingViewFeed.release(this)
+        super.onCleared()
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -176,6 +195,14 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
         if (message != null) {
             kotlinx.coroutines.delay(3_200)
             viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.startMonitoring()
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            viewModel.checkNow()
         }
     }
 

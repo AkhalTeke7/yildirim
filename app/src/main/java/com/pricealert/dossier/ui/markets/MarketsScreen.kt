@@ -147,7 +147,10 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             container.tradingViewFeed.status.collect { status ->
                 _feedStatus.value = status
-                if (!status.startsWith("Connected")) {
+                // A REST fallback is still a live feed: only a full disconnect
+                // clears the online flags, otherwise prices would blink offline
+                // on every socket retry.
+                if (status == "Disconnected") {
                     _state.value = _state.value.map { it.copy(online = false) }
                 }
             }
@@ -213,7 +216,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var pairMenuOpen by remember { mutableStateOf(false) }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
-    val isOnline = selectedMarket?.online == true && feedStatus.startsWith("Connected")
+    val isOnline = selectedMarket?.online == true
 
     LaunchedEffect(viewModel) { viewModel.refresh() }
     LaunchedEffect(selectedMarket?.symbol, interval) {
@@ -273,7 +276,11 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                     feedStatus,
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 10.sp,
-                    color = if (feedStatus.startsWith("Connected")) palette.up else palette.muted,
+                    color = when {
+                        feedStatus.startsWith("Connected") -> palette.up
+                        feedStatus.contains("REST fallback") -> palette.bone
+                        else -> palette.muted
+                    },
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )
@@ -328,9 +335,15 @@ private fun MarketCard(
 ) {
     val palette = Dossier.colors
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
-    var useEmbed by remember(market.symbol) { mutableStateOf(false) }
+    var useEmbed by remember(market.symbol) { mutableStateOf(true) }
     var chartAvailable by remember(market.symbol) { mutableStateOf<Boolean?>(null) }
     var chartReloadKey by remember(market.symbol) { mutableStateOf(0) }
+    // The TradingView widget is the full-featured chart (quality, pinch zoom,
+    // panning, tools). If it cannot load on this network we drop straight to the
+    // native renderer instead of leaving an empty rectangle behind.
+    LaunchedEffect(chartAvailable) {
+        if (chartAvailable == false) useEmbed = false
+    }
     var targetText by remember(market.symbol) { mutableStateOf("") }
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val trendColor = when {
@@ -485,7 +498,7 @@ private fun MarketCard(
                     false -> "unavailable"
                 }
             } else {
-                chart.status
+                chart.status + " · PINCH TO ZOOM, DRAG TO PAN, DOUBLE-TAP TO RESET"
             },
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 9.sp,

@@ -42,9 +42,10 @@ object AlertFactory {
         }
         return try {
             val precision = (normalized.split('.').getOrNull(1) ?: "").length
-            val livePrice = runCatching {
-                app.priceApi.fetchPrices()[meta!!.symbol]?.price
-            }.getOrNull()
+            // Prefer the already-streaming price (instant, no network round trip),
+            // then the REST snapshot. Only when both fail is the direction guessed.
+            val livePrice = app.tradingViewFeed.quotes.value[meta!!.symbol]?.price
+                ?: runCatching { app.priceApi.fetchPrices()[meta.symbol]?.price }.getOrNull()
             val state = if (livePrice == null || livePrice < target) "up" else "down"
             val entity = AlertEntity(
                 id = editingId ?: UUID.randomUUID().toString(),

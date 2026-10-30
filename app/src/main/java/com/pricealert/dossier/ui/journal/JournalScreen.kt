@@ -14,6 +14,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +68,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1744,13 +1750,87 @@ private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, onCl
 
 @Composable
 private fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () -> Unit) {
+    val palette = Dossier.colors
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .92f)), contentAlignment = Alignment.Center) {
-            JournalImagePreview(src, Modifier.fillMaxWidth().padding(16.dp).heightIn(max = 720.dp)) { }
+            ZoomableImage(src, Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 56.dp))
+            Text(
+                "PINCH TO ZOOM · DRAG TO MOVE · DOUBLE-TAP TO RESET",
+                Modifier.align(Alignment.BottomStart).padding(20.dp),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.sp,
+                letterSpacing = 1.sp,
+                color = palette.muted,
+            )
             DossierButton("Close", onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(20.dp), variant = ButtonVariant.GHOST)
             if (src.startsWith("http://", true) || src.startsWith("https://", true)) {
-                DossierButton("Open link", onOpenSource, modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp), variant = ButtonVariant.GHOST)
+                DossierButton("Open link", onOpenSource, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp), variant = ButtonVariant.GHOST)
             }
+        }
+    }
+}
+
+/**
+ * Journal image with real two-finger zoom and one-finger panning, clamped so the
+ * picture can never be dragged out of view. Double-tap toggles fit / 2.5x.
+ */
+@Composable
+private fun ZoomableImage(src: String, modifier: Modifier = Modifier) {
+    var scale by remember(src) { mutableFloatStateOf(1f) }
+    var offset by remember(src) { mutableStateOf(Offset.Zero) }
+
+    fun clamp(nextScale: Float, next: Offset, width: Float, height: Float): Offset {
+        val maxX = (width * (nextScale - 1f) / 2f).coerceAtLeast(0f)
+        val maxY = (height * (nextScale - 1f) / 2f).coerceAtLeast(0f)
+        return Offset(next.x.coerceIn(-maxX, maxX), next.y.coerceIn(-maxY, maxY))
+    }
+
+    Box(
+        modifier
+            .pointerInput(src) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val next = (scale * zoom).coerceIn(1f, 6f)
+                    scale = next
+                    offset = if (next <= 1.001f) {
+                        Offset.Zero
+                    } else {
+                        clamp(next, offset + pan, size.width.toFloat(), size.height.toFloat())
+                    }
+                }
+            }
+            .pointerInput(src) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.01f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.5f
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        JournalImagePreview(
+            src,
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+        ) { }
+        if (scale > 1.01f) {
+            Text(
+                String.format(Locale.US, "%.1f×", scale),
+                Modifier.align(Alignment.TopStart).padding(10.dp),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 10.sp,
+                color = Dossier.colors.bone,
+            )
         }
     }
 }

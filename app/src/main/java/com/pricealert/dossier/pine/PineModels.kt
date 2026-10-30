@@ -139,7 +139,7 @@ object PineCompatibility {
         "Control flow: if / else if / else, for (to, by, break, continue), while, switch",
         "Operators: + - * / %, comparisons, and/or/not, ?: ternary, history `[]` on series and vars",
         "Namespaces: math.*, ta.atr/pivothigh/pivotlow/sma/ema/rsi/highest/lowest/change/crossover/crossunder",
-        "input.bool / int / float / string / color / timeframe / source",
+        "input.bool / int / float / string / color / timeframe (with `options` pickers)",
         "Drawing: plot, plotshape, plotchar, bgcolor, hline, fill(basic), line.new, box.new, label.new, table.new",
         "Colours and enums: color.new, #hex literals, position.*, extend.*, size.*, line.style_*, label.style_*",
         "Arrays: array.new/push/get/set/size/remove/shift/pop/clear/from",
@@ -155,5 +155,6 @@ object PineCompatibility {
         "Loop-based `for ... in` over collections other than arrays",
         "alert() / alertcondition() delivery (they are recorded, not fired)",
         "max_bars_back beyond the candles the chart already loaded",
+        "input.source picker — a source input always uses the series written in the script",
     )
 }

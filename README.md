@@ -308,3 +308,28 @@ chart renders what the script actually produced.
 * **Sandboxed**: the interpreter can only see the bars it is handed. It has no
   file, network, reflection or system access, loops are capped at 100,000
   iterations and every run at 3,000,000 operations.
+
+## Bundled ICT Order Block study
+
+The exact **ICT Order Block v1.0.0** Pine Script v6 study ships in
+`app/src/main/assets/pine/ict_order_block.pine` and is attached to the chart
+automatically the first time a chart is opened — every timeframe, until you
+remove it once (then it stays gone). Open `INDICATORS → ON CHART → SETTINGS` to
+edit its 25 inputs (calculation, filters, appearance, dashboard), `EDIT CODE` to
+change the source, or the switch to hide it without deleting it.
+
+It exercises the interpreter end to end: user-defined `type OrderBlock` with 16
+fields, `array<OrderBlock>`, `switch`, descending `for` loops with `break`/`continue`,
+`ta.pivothigh/pivotlow/atr`, history on variables (`s_bosUp[i]`, `bullishDisplacement[1]`),
+`box.new/delete/set_bgcolor/set_border_color/set_border_style/set_extend/set_right`,
+`label.new/delete/set_text/set_textcolor`, a `table.new` dashboard and six
+`alertcondition` calls.
+
+## Journal image lightbox
+
+The Close / Open-link controls moved out of the window corners into proper rows
+inside `WindowInsets.safeDrawing`, with 44dp touch targets. On phones with a
+notch, status bar or gesture bar the buttons used to be pushed outside the
+visible area (only a sliver was reachable); the picture now sits in its own
+weighted region between a top bar and a bottom bar and can never cover the
+controls.

@@ -34,9 +34,11 @@ class IndicatorStore(
     suspend fun chartOnce(symbol: String, interval: String): List<ChartIndicatorEntity> =
         attachDao.listFor(symbol, interval)
 
-    /** Ships the bundled samples the first time the app runs. */
+    /**
+     * Ships the bundled samples. Idempotent per asset id, so a new sample apppears
+     * after an update without ever overwriting a script the user edited.
+     */
     suspend fun seedBuiltIns() = withContext(Dispatchers.IO) {
-        if (scriptDao.count() > 0) return@withContext
         val now = System.currentTimeMillis()
         val files = runCatching { context.assets.list("pine")?.toList() ?: emptyList() }
             .getOrDefault(emptyList())
@@ -53,9 +55,11 @@ class IndicatorStore(
                 ?.substringBefore('"')
                 ?.takeIf { it.isNotBlank() }
                 ?: file.removeSuffix(".pine").replace('_', ' ')
+            val id = "builtin-${file.removeSuffix(".pine")}"
+            if (scriptDao.byId(id) != null) return@forEachIndexed
             scriptDao.upsert(
                 IndicatorScriptEntity(
-                    id = "builtin-${file.removeSuffix(".pine")}",
+                    id = id,
                     name = name,
                     code = code,
                     version = PineEngine.detectVersion(code),
@@ -67,16 +71,40 @@ class IndicatorStore(
         }
     }
 
+    /**
+     * Puts the bundled ICT Order Block study on the chart the first time the app
+     * runs. A preference flag makes this a one-shot: removing it from the chart
+     * is a user decision and it never comes back on its own.
+     */
+    suspend fun ensureDefaultOn(symbol: String, interval: String) {
+        if (symbol.isBlank()) return
+        val prefs = context.getSharedPreferences("price_alert_settings", Context.MODE_PRIVATE)
+        // Removing the bundled study is a decision: it never comes back on its own.
+        if (prefs.getBoolean(KEY_DEFAULT_REMOVED, false)) return
+        if (attachDao.listFor(symbol, interval).isNotEmpty()) return
+        val script = scriptDao.byId(DEFAULT_SCRIPT_ID) ?: return
+        attach(script, symbol, interval)
+    }
+
+    /** Called when the user removes an indicator so the default can step aside. */
+    fun noteDetached(scriptId: String?) {
+        if (scriptId != DEFAULT_SCRIPT_ID) return
+        context.getSharedPreferences("price_alert_settings", Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_DEFAULT_REMOVED, true).apply()
+    }
+
     suspend fun saveScript(name: String, code: String, id: String? = null): IndicatorScriptEntity {
         val now = System.currentTimeMillis()
         val existing = id?.let { scriptDao.byId(it) }
+        // Editing a bundled sample creates a copy instead of overwriting the original.
+        val editable = existing?.takeIf { !it.builtIn }
         val entity = IndicatorScriptEntity(
-            id = existing?.id ?: UUID.randomUUID().toString(),
+            id = editable?.id ?: UUID.randomUUID().toString(),
             name = name.ifBlank { "Untitled indicator" },
             code = code,
             version = PineEngine.detectVersion(code),
-            builtIn = existing?.builtIn ?: false,
-            createdAt = existing?.createdAt ?: now,
+            builtIn = false,
+            createdAt = editable?.createdAt ?: now,
             updatedAt = now,
         )
         scriptDao.upsert(entity)
@@ -144,6 +172,11 @@ class IndicatorStore(
     suspend fun updateAttachmentCodeById(id: String, code: String) {
         val item = attachDao.byId(id) ?: return
         attachDao.update(item.copy(code = code, title = titleOf(code, item.title)))
+    }
+
+    companion object {
+        private const val KEY_DEFAULT_REMOVED = "indicator_default_removed"
+        private const val DEFAULT_SCRIPT_ID = "builtin-ict_order_block"
     }
 
     private fun titleOf(code: String, fallback: String): String {

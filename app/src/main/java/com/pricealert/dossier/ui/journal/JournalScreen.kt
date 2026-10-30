@@ -22,13 +22,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -69,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
@@ -1748,23 +1752,86 @@ private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, onCl
     }
 }
 
+/**
+ * Full-screen image lightbox.
+ *
+ * The controls live inside the safe-area insets and inside their own rows: the
+ * previous version aligned the "Close" and "Open link" buttons straight to the
+ * window edges, so on a device with a notch, status bar or gesture bar they were
+ * pushed outside the visible area and only a sliver of them could be tapped.
+ */
 @Composable
 private fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () -> Unit) {
     val palette = Dossier.colors
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .92f)), contentAlignment = Alignment.Center) {
-            ZoomableImage(src, Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 56.dp))
-            Text(
-                "PINCH TO ZOOM · DRAG TO MOVE · DOUBLE-TAP TO RESET",
-                Modifier.align(Alignment.BottomStart).padding(20.dp),
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.sp,
-                letterSpacing = 1.sp,
-                color = palette.muted,
-            )
-            DossierButton("Close", onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(20.dp), variant = ButtonVariant.GHOST)
-            if (src.startsWith("http://", true) || src.startsWith("https://", true)) {
-                DossierButton("Open link", onOpenSource, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp), variant = ButtonVariant.GHOST)
+    val isRemote = src.startsWith("http://", true) || src.startsWith("https://", true)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.97f))) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MonoLabel("JOURNAL IMAGE", palette.muted, Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.panel2)
+                            .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                            .clickable { onDismiss() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close image", tint = palette.bone)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ZoomableImage(src, Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "PINCH TO ZOOM · DRAG TO MOVE · DOUBLE-TAP TO RESET",
+                        Modifier.weight(1f),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 8.5.sp,
+                        letterSpacing = 0.6.sp,
+                        lineHeight = 12.sp,
+                        color = palette.muted,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    DossierButton(
+                        text = "Close",
+                        onClick = onDismiss,
+                        variant = ButtonVariant.GHOST,
+                    )
+                    if (isRemote) {
+                        Spacer(Modifier.width(8.dp))
+                        DossierButton(
+                            text = "Open link",
+                            onClick = onOpenSource,
+                            variant = ButtonVariant.GHOST,
+                        )
+                    }
+                }
             }
         }
     }

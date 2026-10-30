@@ -40,7 +40,7 @@ data class IndicatorRuntime(
 ) {
     val hasError: Boolean get() = errorMessage.isNotBlank()
 
-    fun asLayer(): IndicatorLayer = IndicatorLayer(
+    internal fun asLayer(): IndicatorLayer = IndicatorLayer(
         id = attachment.id,
         title = title.ifBlank { attachment.title },
         overlay = overlay,
@@ -88,6 +88,11 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         collectJob?.cancel()
         cache.clear()
         collectJob = viewModelScope.launch {
+            // Seed first so the bundled ICT study exists before we look for it.
+            withContext(Dispatchers.IO) {
+                runCatching { store.seedBuiltIns() }
+                runCatching { store.ensureDefaultOn(symbol, interval) }
+            }
             store.observeChart(symbol, interval).collect { items ->
                 _attached.value = items
                 scheduleRecompute()
@@ -202,7 +207,10 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun detach(item: ChartIndicatorEntity) = viewModelScope.launch {
-        withContext(Dispatchers.IO) { store.detach(item.id) }
+        withContext(Dispatchers.IO) {
+            store.noteDetached(item.scriptId)
+            store.detach(item.id)
+        }
         cache.remove(item.id)
         _status.value = "${item.title} removed from chart"
     }

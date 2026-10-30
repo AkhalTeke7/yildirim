@@ -2,6 +2,7 @@ package com.pricealert.dossier.data.db
 
 import androidx.room.Dao
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -30,8 +31,18 @@ data class IndicatorScriptEntity(
     val updatedAt: Long,
 )
 
-/** One indicator attached to a chart (symbol + timeframe). */
-@Entity(tableName = "chart_indicators")
+/**
+ * One indicator attached to a chart (symbol + timeframe).
+ *
+ * The `(symbol, interval)` index is declared here because [DossierDatabase]'s
+ * 5 -> 6 migration already creates it: Room validates the live table against this
+ * declaration, so the two must agree or every open fails with "Migration didn't
+ * properly handle: chart_indicators".
+ */
+@Entity(
+    tableName = "chart_indicators",
+    indices = [Index(value = ["symbol", "interval"])],
+)
 data class ChartIndicatorEntity(
     @PrimaryKey val id: String,
     /** Null when the library entry was deleted after attaching. */

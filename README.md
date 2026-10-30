@@ -249,3 +249,62 @@ one snapshot immediately and then once a minute while it is visible.
   **Medium+**, which is exactly what the reference site requests
   (`minImportance=0`); `Low` is there when you want the low-importance noise.
 * No fade-in animation on the cards: the tab renders instantly.
+
+## Chart interaction (touch, TradingView-style)
+
+The native chart now behaves like a real chart instead of a zoomable picture.
+Three hit regions, each with a generous touch band, and the gesture type is
+locked the moment a finger lands — it cannot change until every finger is up:
+
+| Where you touch | What it does |
+| --- | --- |
+| Plot body, one finger | Pans. Horizontal moves walk through history, vertical moves the visible price band. Neither scale changes. |
+| Plot body, two fingers | Pinch zooms the **time axis only**. The bar under your fingers stays under your fingers; price scale untouched. |
+| Right-hand price axis (`PRICE ↕`) | Vertical drag rescales **price only** — candles get taller or shorter, the candle width and time scale do not move. |
+| Bottom time axis (`TIME ↔`) | Horizontal drag changes **candle width only** — bars get wider or narrower, price scale does not move. |
+
+* **No auto-lock, no snap-back.** Releasing a gesture leaves the chart exactly
+  where you left it; nothing pulls the view back to the newest candle.
+* **New candles never reset your view.** The candle count, the offset and the
+  price scale live in Compose state that is keyed to the symbol/timeframe, not
+  to the data list, so an incoming bar is simply appended.
+* **Auto-scale steps aside.** While you have not touched the price axis the
+  range follows the visible bars (TradingView's default). The first vertical
+  drag on the axis or on the body switches to `MANUAL SCALE`, and from then on
+  auto-fit never overrides you. Double-tap returns to `AUTO SCALE`.
+* Drags are incremental (per-event deltas, never absolute positions), so there
+  is no jump when a second finger arrives and no inverted movement on Android
+  or iOS — the handler only uses pointer deltas and the canvas geometry.
+
+## Pine Script indicators
+
+`PRICE CHART → INDICATORS` opens the indicator platform. It is a real
+interpreter, not an editor shell: `pine/` contains a lexer, a recursive-descent
+parser and a bar-by-bar tree-walking interpreter with a step budget, and the
+chart renders what the script actually produced.
+
+* **Add**: paste code, load a `.pine`/`.txt` file, or pick a saved script from
+  the library (two samples ship with the app: *ICT Order Blocks* v6 and
+  *Momentum Suite* v5).
+* **Per chart**: every attachment belongs to one symbol + timeframe, keeps its
+  own code snapshot and its own `input.*` values, and can be hidden, removed,
+  re-opened in the editor or re-attached later — removing it from the chart
+  never deletes the library entry, and deleting a library entry never breaks a
+  chart that already uses it.
+* **Settings**: `input.bool/int/float/string/color/timeframe/source` become
+  native controls (switch, stepper, text field, swatch row, timeframe chips)
+  grouped exactly like the script's `group=` strings.
+* **Outputs**: `plot`, `plotshape`, `plotchar`, `bgcolor`, `hline`, `line.new`,
+  `box.new`, `label.new`, `table.new` are drawn at real price/time coordinates,
+  so they stay pinned while panning, zooming or switching timeframe. Scripts
+  with `overlay = false` get their own auto-scaled pane under the candles.
+* **Errors** never crash the app: the panel shows the line, column, message and
+  a hint (for example `request.* is not supported`), and the chart simply keeps
+  drawing everything else.
+* **Honest scope**: v5 and v6 syntax for the documented subset. `strategy.*`,
+  `request.security()`, `import`/library code, maps and matrices are reported as
+  unsupported rather than silently ignored. The full supported/unsupported list
+  is in the panel under *Compatibility*.
+* **Sandboxed**: the interpreter can only see the bars it is handed. It has no
+  file, network, reflection or system access, loops are capped at 100,000
+  iterations and every run at 3,000,000 operations.

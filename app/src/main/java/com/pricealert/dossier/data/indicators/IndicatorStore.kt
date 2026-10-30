@@ -1,0 +1,230 @@
+package com.pricealert.dossier.data.indicators
+
+import android.content.Context
+import com.pricealert.dossier.data.db.ChartIndicatorDao
+import com.pricealert.dossier.data.db.ChartIndicatorEntity
+import com.pricealert.dossier.data.db.IndicatorScriptDao
+import com.pricealert.dossier.data.db.IndicatorScriptEntity
+import com.pricealert.dossier.pine.PineEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/**
+ * Library + per-chart attachment storage for the Pine platform.
+ *
+ * Two independent tables by design (see `IndicatorEntities.kt`):
+ *  - removing an indicator from a chart only deletes the attachment;
+ *  - deleting a library script keeps the attachments alive with their snapshot.
+ */
+class IndicatorStore(
+    private val context: Context,
+    private val scriptDao: IndicatorScriptDao,
+    private val attachDao: ChartIndicatorDao,
+) {
+
+    fun observeLibrary(): Flow<List<IndicatorScriptEntity>> = scriptDao.observeAll()
+
+    fun observeChart(symbol: String, interval: String): Flow<List<ChartIndicatorEntity>> =
+        attachDao.observeFor(symbol, interval)
+
+    suspend fun libraryOnce(): List<IndicatorScriptEntity> = scriptDao.allOnce()
+
+    suspend fun chartOnce(symbol: String, interval: String): List<ChartIndicatorEntity> =
+        attachDao.listFor(symbol, interval)
+
+    /** Ships the bundled samples the first time the app runs. */
+    suspend fun seedBuiltIns() = withContext(Dispatchers.IO) {
+        if (scriptDao.count() > 0) return@withContext
+        val now = System.currentTimeMillis()
+        val files = runCatching { context.assets.list("pine")?.toList() ?: emptyList() }
+            .getOrDefault(emptyList())
+            .filter { it.endsWith(".pine") || it.endsWith(".txt") }
+            .sorted()
+        files.forEachIndexed { index, file ->
+            val code = runCatching {
+                context.assets.open("pine/$file").bufferedReader().use { it.readText() }
+            }.getOrNull() ?: return@forEachIndexed
+            val name = code.lineSequence()
+                .firstOrNull { it.contains("indicator(") }
+                ?.substringAfter("indicator(")
+                ?.substringAfter('"', "")
+                ?.substringBefore('"')
+                ?.takeIf { it.isNotBlank() }
+                ?: file.removeSuffix(".pine").replace('_', ' ')
+            scriptDao.upsert(
+                IndicatorScriptEntity(
+                    id = "builtin-${file.removeSuffix(".pine")}",
+                    name = name,
+                    code = code,
+                    version = PineEngine.detectVersion(code),
+                    builtIn = true,
+                    createdAt = now + index,
+                    updatedAt = now + index,
+                ),
+            )
+        }
+    }
+
+    suspend fun saveScript(name: String, code: String, id: String? = null): IndicatorScriptEntity {
+        val now = System.currentTimeMillis()
+        val existing = id?.let { scriptDao.byId(it) }
+        val entity = IndicatorScriptEntity(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            name = name.ifBlank { "Untitled indicator" },
+            code = code,
+            version = PineEngine.detectVersion(code),
+            builtIn = existing?.builtIn ?: false,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+        )
+        scriptDao.upsert(entity)
+        return entity
+    }
+
+    suspend fun deleteScript(id: String) {
+        // Attachments keep their own code snapshot, so they survive this.
+        scriptDao.delete(id)
+    }
+
+    suspend fun renameScript(id: String, name: String) {
+        val existing = scriptDao.byId(id) ?: return
+        scriptDao.update(existing.copy(name = name, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun attach(
+        script: IndicatorScriptEntity,
+        symbol: String,
+        interval: String,
+        settings: Map<String, String> = emptyMap(),
+    ): ChartIndicatorEntity = attachCode(
+        code = script.code,
+        title = script.name,
+        scriptId = script.id,
+        symbol = symbol,
+        interval = interval,
+        settings = settings,
+    )
+
+    suspend fun attachCode(
+        code: String,
+        title: String,
+        scriptId: String?,
+        symbol: String,
+        interval: String,
+        settings: Map<String, String> = emptyMap(),
+    ): ChartIndicatorEntity {
+        val existing = attachDao.listFor(symbol, interval)
+        val entity = ChartIndicatorEntity(
+            id = UUID.randomUUID().toString(),
+            scriptId = scriptId,
+            symbol = symbol,
+            interval = interval,
+            title = title,
+            code = code,
+            settingsJson = IndicatorSettings.encode(settings),
+            visible = true,
+            overlay = true,
+            sortOrder = (existing.maxOfOrNull { it.sortOrder } ?: 0) + 1,
+            createdAt = System.currentTimeMillis(),
+        )
+        attachDao.upsert(entity)
+        return entity
+    }
+
+    suspend fun detach(id: String) = attachDao.delete(id)
+
+    suspend fun setVisible(item: ChartIndicatorEntity, visible: Boolean) =
+        attachDao.update(item.copy(visible = visible))
+
+    suspend fun updateSettings(item: ChartIndicatorEntity, settings: Map<String, String>) =
+        attachDao.update(item.copy(settingsJson = IndicatorSettings.encode(settings)))
+
+    suspend fun updateAttachmentCodeById(id: String, code: String) {
+        val item = attachDao.byId(id) ?: return
+        attachDao.update(item.copy(code = code, title = titleOf(code, item.title)))
+    }
+
+    private fun titleOf(code: String, fallback: String): String {
+        val name = code.lineSequence()
+            .firstOrNull { it.contains("indicator(") }
+            ?.substringAfter("indicator(")
+            ?.substringAfter('"', "")
+            ?.substringBefore('"')
+            ?.takeIf { it.isNotBlank() }
+        return name ?: fallback
+    }
+
+    suspend fun updateAttachmentCode(item: ChartIndicatorEntity, code: String) =
+        attachDao.update(item.copy(code = code, title = item.title))
+
+    suspend fun updateOverlay(item: ChartIndicatorEntity, overlay: Boolean) =
+        attachDao.update(item.copy(overlay = overlay))
+
+    /** Everything attached to a symbol, regardless of timeframe (used by alerts-free tools). */
+    suspend fun allAttachments(): List<ChartIndicatorEntity> = attachDao.allOnce()
+}
+
+/**
+ * Minimal JSON object codec for `Map<String, String>` settings — the app has no
+ * serialization dependency and this never sees untrusted nesting.
+ */
+object IndicatorSettings {
+
+    fun encode(values: Map<String, String>): String {
+        if (values.isEmpty()) return "{}"
+        return values.entries.joinToString(prefix = "{", postfix = "}", separator = ",") { (k, v) ->
+            "\"${escape(k)}\":\"${escape(v)}\""
+        }
+    }
+
+    fun decode(json: String): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        var i = 0
+        while (i < json.length) {
+            if (json[i] != '"') { i++; continue }
+            val key = StringBuilder()
+            i++
+            while (i < json.length && json[i] != '"') {
+                if (json[i] == '\\' && i + 1 < json.length) {
+                    key.append(unescape(json[i + 1]))
+                    i += 2
+                    continue
+                }
+                key.append(json[i]); i++
+            }
+            i++
+            while (i < json.length && (json[i] == ' ' || json[i] == ':' || json[i] == ',')) i++
+            if (i >= json.length || json[i] != '"') {
+                if (i < json.length && json[i] == '{') { i++; continue }
+                break
+            }
+            val value = StringBuilder()
+            i++
+            while (i < json.length && json[i] != '"') {
+                if (json[i] == '\\' && i + 1 < json.length) {
+                    value.append(unescape(json[i + 1]))
+                    i += 2
+                    continue
+                }
+                value.append(json[i]); i++
+            }
+            i++
+            result[key.toString()] = value.toString()
+        }
+        return result
+    }
+
+    private fun unescape(c: Char): Char = when (c) {
+        'n' -> '\n'
+        't' -> '\t'
+        else -> c
+    }
+
+    private fun escape(text: String): String = text
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "")
+}

@@ -46,8 +46,14 @@ internal fun TradingViewChartEmbed(
         }
     }
 
+<<<<<<< HEAD
     LaunchedEffect(chartKey) {
         delay(18_000)
+=======
+    // Only a safety net: the page signals failure itself far earlier.
+    LaunchedEffect(chartKey) {
+        delay(30_000)
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
         reportAvailability.value(false)
     }
 
@@ -70,6 +76,10 @@ internal fun TradingViewChartEmbed(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.loadsImagesAutomatically = true
+<<<<<<< HEAD
+=======
+                settings.setGeolocationEnabled(false)
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
                 webViewClient = object : WebViewClient() {
                     override fun onReceivedError(
                         view: WebView,
@@ -153,6 +163,7 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView chart</a></div>
+<<<<<<< HEAD
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async>$config</script>
               <script>
                 (function() {
@@ -176,6 +187,37 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
                     clearInterval(check);
                     if (readyTimer) clearTimeout(readyTimer);
                   });
+=======
+              <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async onerror="document.title='pricealert-chart-failed'">$config</script>
+              <script>
+                (function() {
+                  var startedAt = Date.now();
+                  var reported = false;
+                  function report(ok) {
+                    if (reported) return;
+                    reported = true;
+                    document.title = ok ? 'pricealert-chart-ready' : 'pricealert-chart-failed';
+                  }
+                  // TradingView swaps its iframe in where .tradingview-widget-container__widget
+                  // used to be, so the frame is a direct child of the container: never look
+                  // for it *inside* __widget.
+                  function hasFrame() {
+                    return !!document.querySelector('.tradingview-widget-container iframe') ||
+                           !!document.querySelector('iframe');
+                  }
+                  var check = setInterval(function() {
+                    if (hasFrame()) { report(true); clearInterval(check); return; }
+                    if (Date.now() - startedAt > 22000) { report(false); clearInterval(check); }
+                  }, 400);
+                  // The widget announces itself with postMessage from tradingview-widget.com.
+                  window.addEventListener('message', function(event) {
+                    var name = event && event.data && event.data.name;
+                    if (name === 'tv-widget-ready' || name === 'tv-widget-load') report(true);
+                  });
+                  window.addEventListener('error', function() {
+                    if (!hasFrame()) report(false);
+                  }, true);
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
                 })();
               </script>
             </div>

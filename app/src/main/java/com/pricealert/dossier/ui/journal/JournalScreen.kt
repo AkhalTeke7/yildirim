@@ -605,7 +605,11 @@ fun JournalScreen(
                 }
                 val images = trades.sumOf { journalImages(it).count { image -> image != null } }
                 exportMeta = "${trades.size} trades · $images images"
+<<<<<<< HEAD
                 message = "Exported price-alert-journal.json ✓"
+=======
+                message = "Exported yildirim-journal.json ✓"
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
             }.onFailure { message = "Export failed: ${it.message ?: "unknown error"}" }
         }
     }
@@ -682,7 +686,11 @@ fun JournalScreen(
                                 text = { Text("Export JSON") },
                                 onClick = {
                                     journalMenuExpanded = false
+<<<<<<< HEAD
                                     createDocument.launch("price-alert-journal.json")
+=======
+                                    createDocument.launch("yildirim-journal.json")
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
                                 },
                             )
                             DropdownMenuItem(

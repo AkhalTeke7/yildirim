@@ -1,0 +1,316 @@
+package com.pricealert.dossier.data.local
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.TreeMap
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import kotlin.math.min
+
+/** Default chart timeframe: 15 minutes, the same one the site opens with. */
+const val DEFAULT_CHART_INTERVAL = "15"
+
+/** One OHLC bar. [time] is the bar's open time in epoch milliseconds (UTC). */
+data class Candle(
+    val time: Long,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+)
+
+data class ChartSnapshot(
+    val symbol: String = "",
+    val interval: String = DEFAULT_CHART_INTERVAL,
+    val candles: List<Candle> = emptyList(),
+    val status: String = "Idle",
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/**
+ * Native OHLC feed for the Markets chart.
+ *
+ * The embeddable TradingView widget iframe is served from
+ * `tradingview-widget.com`, which is unreachable or degraded on plenty of
+ * networks (and inside a WebView), which is why the chart could report itself
+ * "offline" while live quotes kept working. Instead of depending on that
+ * iframe, the app talks to the same TradingView chart socket the real chart
+ * uses and draws the candles itself:
+ *
+ *   set_auth_token -> chart_create_session -> resolve_symbol -> create_series
+ *   <- timescale_update / du   (bars arrive as [time, open, high, low, close, ...])
+ *
+ * Quotes already reach `widgetdata.tradingview.com`, so this host lives in the
+ * same reachable neighbourhood. Anything that goes wrong leaves the UI on the
+ * live tick chart instead of an empty box.
+ */
+class TradingViewChartFeed(http: OkHttpClient) {
+
+    private val client: OkHttpClient = http.newBuilder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+    private var retryTask: ScheduledFuture<*>? = null
+    private var watchdog: ScheduledFuture<*>? = null
+
+    private var socket: WebSocket? = null
+    private var session = ""
+    private var symbol = ""
+    private var interval = DEFAULT_CHART_INTERVAL
+    private var attached = false
+    private var retryMs = 1_000L
+
+    private val _state = MutableStateFlow(ChartSnapshot())
+    val state: StateFlow<ChartSnapshot> = _state.asStateFlow()
+
+    /** Attach the chart to a symbol/timeframe, reconnecting only when it changed. */
+    @Synchronized
+    fun open(symbol: String, interval: String) {
+        if (attached && this.symbol == symbol && this.interval == interval) return
+        this.symbol = symbol
+        this.interval = interval
+        attached = true
+        retryMs = 1_000L
+        retryTask?.cancel(false)
+        retryTask = null
+        watchdog?.cancel(false)
+        watchdog = null
+        socket?.close(1000, "Chart reload")
+        socket = null
+        _state.value = ChartSnapshot(
+            symbol = symbol,
+            interval = interval,
+            status = "Requesting candles…",
+            loading = true,
+        )
+        connect()
+    }
+
+    @Synchronized
+    fun close() {
+        attached = false
+        retryTask?.cancel(false)
+        retryTask = null
+        watchdog?.cancel(false)
+        watchdog = null
+        socket?.close(1000, "Chart closed")
+        socket = null
+        _state.value = ChartSnapshot()
+    }
+
+    private fun connect() {
+        session = "cs_" + UUID.randomUUID().toString().replace("-", "").take(12)
+        val request = Request.Builder()
+            .url(CHART_SOCKET_URL)
+            .header("Origin", "https://data.tradingview.com")
+            .header("Referer", "https://www.tradingview.com/")
+            .header("User-Agent", USER_AGENT)
+            .build()
+        socket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                synchronized(this@TradingViewChartFeed) {
+                    if (socket !== webSocket || !attached) {
+                        webSocket.close(1000, "Chart closed")
+                        return
+                    }
+                    retryMs = 1_000L
+                }
+                send("set_auth_token", JSONArray().put("unauthorized_user_token"))
+                send("set_locale", JSONArray().put("en").put("US"))
+                send("chart_create_session", JSONArray().put(session).put(""))
+                val resolvedSymbol = JSONObject()
+                    .put("symbol", symbol)
+                    .put("adjustment", "splits")
+                    .put("session", "regular")
+                    .toString()
+                send(
+                    "resolve_symbol",
+                    JSONArray().put(session).put(SERIES_SYMBOL).put("=$resolvedSymbol"),
+                )
+                send(
+                    "create_series",
+                    JSONArray().put(session).put(SERIES_ID).put(SERIES_NAME)
+                        .put(SERIES_SYMBOL).put(interval).put(BARS),
+                )
+                startWatchdog()
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                unpack(text).forEach { frame ->
+                    if (frame.startsWith("~h~")) sendRaw(frame)
+                    else runCatching { JSONObject(frame) }.getOrNull()?.let(::handlePacket)
+                }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                socketEnded(webSocket, "TradingView closed the chart connection ($code)")
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                val detail = response?.code?.let { "HTTP $it" } ?: (t.message ?: "network error")
+                socketEnded(webSocket, "Chart connection failed · $detail")
+            }
+        })
+    }
+
+    @Synchronized
+    private fun handlePacket(packet: JSONObject) {
+        when (packet.optString("m")) {
+            "timescale_update", "du", "series_timeframe" -> mergeBars(packet)
+            "series_completed", "symbol_resolved", "series_loading" -> Unit
+            "symbol_error", "series_error", "critical_error", "protocol_error", "error" -> {
+                val method = packet.optString("m").replace('_', ' ')
+                _state.value = _state.value.copy(
+                    status = "TradingView chart: $method",
+                    loading = false,
+                    failed = _state.value.candles.isEmpty(),
+                )
+            }
+        }
+    }
+
+    @Synchronized
+    private fun mergeBars(packet: JSONObject) {
+        val fresh = parseBars(packet)
+        if (fresh.isEmpty()) return
+
+        val merged = TreeMap<Long, Candle>()
+        _state.value.candles.forEach { merged[it.time] = it }
+        fresh.forEach { merged[it.time] = it }
+        val candles = merged.values.toList().takeLast(MAX_BARS)
+
+        watchdog?.cancel(false)
+        watchdog = null
+        _state.value = ChartSnapshot(
+            symbol = symbol,
+            interval = interval,
+            candles = candles,
+            status = "Live · ${candles.size} bars",
+            loading = false,
+            failed = false,
+        )
+    }
+
+    /**
+     * Every bar a TradingView chart packet carries, whatever the series is
+     * called. Bars look like `{"i":0,"v":[seconds, open, high, low, close, volume]}`.
+     */
+    internal fun parseBars(packet: JSONObject): List<Candle> {
+        val payload = packet.optJSONArray("p") ?: return emptyList()
+        if (payload.length() < 2) return emptyList()
+        val body = payload.optJSONObject(1) ?: return emptyList()
+        val bars = ArrayList<Candle>()
+        val keys = body.keys()
+        while (keys.hasNext()) {
+            val series = body.optJSONObject(keys.next()) ?: continue
+            val rows = series.optJSONArray("s") ?: continue
+            for (index in 0 until rows.length()) {
+                val bar = rows.optJSONObject(index) ?: continue
+                val values = bar.optJSONArray("v") ?: continue
+                if (values.length() < 5) continue
+                val seconds = values.optLong(0, 0L)
+                if (seconds <= 0L) continue
+                val open = values.optDouble(1, Double.NaN)
+                val high = values.optDouble(2, Double.NaN)
+                val low = values.optDouble(3, Double.NaN)
+                val close = values.optDouble(4, Double.NaN)
+                if (!open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
+                bars += Candle(seconds * 1000L, open, high, low, close)
+            }
+        }
+        return bars
+    }
+
+    private fun startWatchdog() {
+        watchdog?.cancel(false)
+        watchdog = scheduler.schedule({
+            synchronized(this) {
+                if (attached && _state.value.candles.isEmpty()) {
+                    _state.value = _state.value.copy(
+                        status = "TradingView sent no candles — showing live ticks",
+                        loading = false,
+                        failed = true,
+                    )
+                }
+            }
+        }, 20, TimeUnit.SECONDS)
+    }
+
+    @Synchronized
+    private fun socketEnded(ended: WebSocket, message: String) {
+        if (socket !== ended) return
+        socket = null
+        watchdog?.cancel(false)
+        watchdog = null
+        if (!attached) return
+        _state.value = _state.value.copy(
+            status = "$message · retrying",
+            loading = false,
+            failed = _state.value.candles.isEmpty(),
+        )
+        if (retryTask != null) return
+        val wait = retryMs
+        retryMs = min(retryMs * 2, 60_000L)
+        retryTask = scheduler.schedule({
+            synchronized(this) {
+                retryTask = null
+                if (attached && socket == null) connect()
+            }
+        }, wait, TimeUnit.MILLISECONDS)
+    }
+
+    private fun send(method: String, params: JSONArray) {
+        sendRaw(JSONObject().put("m", method).put("p", params).toString())
+    }
+
+    private fun sendRaw(payload: String) {
+        socket?.send("~m~${payload.length}~m~$payload")
+    }
+
+    private fun unpack(raw: String): List<String> {
+        val packets = mutableListOf<String>()
+        var cursor = 0
+        while (cursor < raw.length) {
+            if (!raw.startsWith("~m~", cursor)) {
+                val heartbeatAt = raw.indexOf("~h~", cursor)
+                if (heartbeatAt < 0) break
+                val end = raw.indexOf('~', heartbeatAt + 3).let { if (it < 0) raw.length else it }
+                packets += raw.substring(heartbeatAt, end)
+                cursor = end
+                continue
+            }
+            val separator = raw.indexOf("~m~", cursor + 3)
+            if (separator < 0) break
+            val length = raw.substring(cursor + 3, separator).toIntOrNull() ?: break
+            val start = separator + 3
+            val end = start + length
+            if (end > raw.length) break
+            packets += raw.substring(start, end)
+            cursor = end
+        }
+        return packets
+    }
+
+    private companion object {
+        const val SERIES_SYMBOL = "symbol_1"
+        const val SERIES_ID = "s1"
+        const val SERIES_NAME = "s1"
+        const val BARS = 300
+        const val MAX_BARS = 320
+        const val CHART_SOCKET_URL = "wss://data.tradingview.com/socket.io/websocket"
+        const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+    }
+}

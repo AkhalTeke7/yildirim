@@ -71,7 +71,11 @@ private val destinations = listOf(
     Dest("settings", "Settings", Icons.Filled.Settings),
 )
 
+<<<<<<< HEAD
 private const val WELCOME = "Welcome to Alerting System"
+=======
+private const val WELCOME = "Welcome to Yildirim"
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 
 @Composable
 fun AppScaffold(appViewModel: AppViewModel) {
@@ -174,7 +178,11 @@ private fun Header(welcome: String) {
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
+<<<<<<< HEAD
                 "Price-Alert",
+=======
+                "Yildirim",
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
                 fontFamily = Dossier.fonts.spaceGrotesk,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.bone,

@@ -1,6 +1,12 @@
+<<<<<<< HEAD
 # Price-Alert Dossier — Fully Local Native Android App (Kotlin)
 
 A native Jetpack Compose rebuild of the Price-Alert experience that runs
+=======
+# Yildirim — Fully Local Native Android App (Kotlin)
+
+Yildirim is a native Jetpack Compose rebuild of the Price-Alert website that runs
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 **entirely on the phone — no Cloudflare Worker, no server, no Firebase**. It
 keeps the same "dossier" design language, fonts and animations, and talks
 directly to the public upstreams the website used behind its proxy.
@@ -12,6 +18,10 @@ directly to the public upstreams the website used behind its proxy.
 | Feature | Website (Cloudflare) | This app (on-device) |
 | --- | --- | --- |
 | Live prices | Worker → TradingView | Direct TradingView widgetdata WebSocket; scanner snapshot is a manual fallback |
+<<<<<<< HEAD
+=======
+| Chart candles | TradingView embed iframe | Native chart drawn by the app from TradingView's chart socket (`data.tradingview.com`); the embed iframe stays available as an optional view |
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 | Economic calendar | Worker proxy | Direct call to `chartevents-reuters.tradingview.com`, dispatched on IO |
 | Alerts | Durable Object | Local Room database + per-tick WebSocket evaluation |
 | Alarm | FCM push | Local looping alarm, vibration, full-screen notification |
@@ -25,9 +35,21 @@ directly to the public upstreams the website used behind its proxy.
   crypto, metals, and index symbols. Live quotes come from TradingView's internal,
   undocumented quote WebSocket; the scanner snapshot is a manual fallback and
   reports errors without blocking the UI. This protocol may change without notice;
+<<<<<<< HEAD
   TradingView does not expose a supported public data API. The selected chart has
   the website's **Draw alert line** overlay: drag or tap a horizontal line to set
   a target, with a synced numeric field, channel, and note.
+=======
+  TradingView does not expose a supported public data API.
+  The chart itself is drawn **natively** from TradingView's chart socket
+  (`chart_create_session → resolve_symbol → create_series`), so it no longer
+  depends on the embeddable widget iframe that fails to load on many networks:
+  candles, 5m/15m/1h/4h/1d timeframes, price axis, last-price tag, and a live tick
+  line as the fallback when no candles arrive. A `NATIVE / EMBED` toggle still
+  offers the official TradingView widget when the iframe is reachable.
+  The card keeps the website's **Draw alert line** overlay: drag or tap a
+  horizontal line to set a target, with a synced numeric field, channel, and note.
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 - **Alert** — full local CRUD, Persian/Arabic digit normalization, 500-character
   note counter, Phone/Telegram/Bale channels, triggered history, and test alarm.
   On a crossing the app renders a chart image from recent live quotes with the
@@ -44,7 +66,19 @@ directly to the public upstreams the website used behind its proxy.
   Calendar & Equity analysis; and JSON v2 import/export. Imports merge strategy
   names and add only unseen trade IDs. Export embeds compressed JPEG data URLs for
   local images; imported data URLs are stored in app-private files.
+<<<<<<< HEAD
 - **News** — weekly economic calendar with importance and country filters.
+=======
+- **News** — weekly economic calendar rebuilt to match `news.html`: the
+  `01 // WEEK` toolbar card with the range in Fraunces, `All / High / Medium+`
+  chips with the inset red rule, a country selector, and one bordered day card
+  per weekday (`02 // MON` …) with corner brackets, the `TODAY` badge, and event
+  rows that show the local clock plus `UTC-4`, importance dot, country flag,
+  `RELEASED` pill, and Actual/Forecast/Previous columns. Days are always listed
+  Monday → Friday in chronological order, times parse every ISO-8601 offset, and
+  the day grouping uses the device's local timezone, so an event can no longer
+  drift into the wrong day or appear out of order.
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 - **AI Console** — six built-in skills plus custom skills, real SSE streaming
   (OpenAI-compatible, Anthropic, Gemini), ambient animated backdrop, animated
   hero, per-skill local history, and an offline Demo channel.
@@ -73,7 +107,26 @@ be verified on the target device and network.
 Android Studio Hedgehog+ and JDK 17. `minSdk 26`, `targetSdk 34`.
 
 ```bash
+<<<<<<< HEAD
 ./gradlew assembleDebug
 ```
 
 No backend, no Firebase, no `google-services.json` required.
+=======
+./gradlew assembleDebug        # debug APK
+./gradlew assembleRelease      # release APK (lint is not part of this task)
+```
+
+No backend, no Firebase, no `google-services.json` required.
+
+Release builds do **not** run lint as part of assembling the APK
+(`checkReleaseBuilds = false` in `app/build.gradle.kts`). The release-only lint
+pass pulls `com.android.tools.lint:lint-gradle` at build time; on networks or
+mirrors where that artifact is unreachable the whole release build fails with
+`Could not find com.android.tools.lint:lint-gradle:<version>` even though the
+code compiled. Run static analysis explicitly when you want it:
+
+```bash
+./gradlew :app:lintRelease
+```
+>>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb

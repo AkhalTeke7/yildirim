@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pricealert.dossier.ui.theme.ThemeMode
@@ -31,6 +32,11 @@ data class AppSettings(
     val telegramChatId: String = "",
     val baleBotToken: String = "",
     val baleChatId: String = "",
+    /** ARGB colour of an up candle / a down candle, chosen in the chart toolbar. */
+    val candleBull: Long = 0xFF2FB86B,
+    val candleBear: Long = 0xFFD13B2F,
+    /** User drawings per "SYMBOL|INTERVAL" as one JSON object. */
+    val chartDrawings: String = "{}",
 )
 
 class SettingsStore(private val context: Context) {
@@ -44,6 +50,9 @@ class SettingsStore(private val context: Context) {
         val BALE_TOKEN = stringPreferencesKey("bale_bot_token")
         val BALE_CHAT = stringPreferencesKey("bale_chat_id")
         val PROVIDERS = stringPreferencesKey("ai_providers_json")
+        val CANDLE_BULL = longPreferencesKey("candle_bull_color")
+        val CANDLE_BEAR = longPreferencesKey("candle_bear_color")
+        val CHART_DRAWINGS = stringPreferencesKey("chart_drawings_json")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -59,11 +68,26 @@ class SettingsStore(private val context: Context) {
             telegramChatId = p[Keys.TELEGRAM_CHAT].orEmpty(),
             baleBotToken = p[Keys.BALE_TOKEN].orEmpty(),
             baleChatId = p[Keys.BALE_CHAT].orEmpty(),
+            candleBull = p[Keys.CANDLE_BULL] ?: 0xFF2FB86B,
+            candleBear = p[Keys.CANDLE_BEAR] ?: 0xFFD13B2F,
+            chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
         )
     }
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    suspend fun setCandleColors(bull: Long, bear: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CANDLE_BULL] = bull
+            prefs[Keys.CANDLE_BEAR] = bear
+        }
+    }
+
+    /** Stores the whole drawing map (one JSON object keyed by symbol + interval). */
+    suspend fun setChartDrawings(json: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.CHART_DRAWINGS] = json }
     }
 
     suspend fun setHiddenPairs(pairs: List<String>) {

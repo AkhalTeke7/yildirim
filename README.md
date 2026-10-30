@@ -333,3 +333,34 @@ notch, status bar or gesture bar the buttons used to be pushed outside the
 visible area (only a sliver was reachable); the picture now sits in its own
 weighted region between a top bar and a bottom bar and can never cover the
 controls.
+
+## Chart toolbar, candle colours and drawings
+
+The candle chart is rebuilt around four icons in its header, and every decorative
+label is gone (no `LIVE`, `NATIVE`, `AUTO SCALE · N BARS`, `PRICE ↕` / `TIME ↔`,
+no connection line while the feed is healthy):
+
+| icon | what it does |
+| --- | --- |
+| sliders | opens the indicator panel, with the attached count as a badge |
+| palette | picks a bull/bear colour pair (`CANDLE_THEMES`), stored in settings |
+| pencil | opens the drawing strip: trend line, horizontal, vertical, box, eraser, clear |
+| frame | full-screen chart — maximum plotting area, landscape included |
+
+* **Nothing escapes the plot** anymore: the canvas is `clipToBounds()` and the
+  candles, indicator overlays, script backgrounds, drawings and labels are drawn
+  inside an explicit `clipRect` of the plot area; price labels are right-aligned
+  when they would overflow the axis strip.
+* **The chart follows the finger.** A one-finger drag moves the candles in the
+  same direction the finger moves (the sign of the vertical pan was inverted), the
+  price axis stretches when dragged down, and the time axis zooms when dragged
+  sideways.
+* **9 empty bars of headroom** are reserved at the right edge, so the live candle
+  is never glued to the price axis. The gap melts away when you scroll back.
+* **Rotation no longer restarts the app**: `MainActivity` declares
+  `configChanges="orientation|screenSize|..."`, so landscape simply gives the
+  chart more width instead of rebuilding the activity and its chart state.
+
+Drawings are stored per symbol + timeframe (`{"XAUUSD|15":[…]}` in DataStore) and
+anchored in data space (bar time + price), so they stay glued to the chart while
+you pan, zoom or receive new candles.

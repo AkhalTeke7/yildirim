@@ -16,6 +16,7 @@ import com.pricealert.dossier.data.local.TradingViewQuoteFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -57,7 +58,9 @@ class PriceAlertApp : Application() {
         settings = SettingsStore(this)
         botDelivery = BotDeliveryApi(http, settings)
         priceApi = PriceApi(http)
-        tradingViewFeed = TradingViewQuoteFeed(http)
+        // The feed polls the REST snapshot whenever the socket goes quiet, so the
+        // app never ends up with "no quote" and armed alerts keep being evaluated.
+        tradingViewFeed = TradingViewQuoteFeed(http) { priceApi.fetchPrices() }
         chartFeed = TradingViewChartFeed(http)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
@@ -68,6 +71,14 @@ class PriceAlertApp : Application() {
         AlarmPlayer.ensureChannel(this)
         appScope.launch {
             TradingViewStreamService.sync(this@PriceAlertApp)
+        }
+        // Safety net: alerts are evaluated in-process even when the foreground
+        // service could not be started (battery saver, notification permission,
+        // OEM task killers). The engine is mutex-guarded, so both paths are safe.
+        appScope.launch {
+            tradingViewFeed.ticks.collect { quote ->
+                runCatching { alertEngine.processQuote(quote) }
+            }
         }
     }
 }

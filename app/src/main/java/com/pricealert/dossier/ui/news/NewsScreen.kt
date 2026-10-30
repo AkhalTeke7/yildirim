@@ -74,6 +74,7 @@ import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -105,25 +106,48 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
+    /** 0 = the week we are living in, -1 = last week, +1 = next week. */
+    private val _weekOffset = MutableStateFlow(0)
+    val weekOffset: StateFlow<Int> = _weekOffset.asStateFlow()
+
+    /** Week actually stored in [events], so a rollover on Sunday night is detected. */
+    private var loadedRange: Pair<Long, Long>? = null
+    private var loadedAt = 0L
+
     val timeZoneLabel: String get() = TimeZone.getDefault().id
 
-    val rangeLabel: String
-        get() {
-            val (from, to) = currentWeekRange()
-            val startFmt = SimpleDateFormat("MMM d", Locale.ENGLISH)
-            val endFmt = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH)
-            return "${startFmt.format(Date(from))} – ${endFmt.format(Date(to - 1L))}"
-        }
+    fun rangeLabel(offset: Int = 0): String {
+        val (from, to) = currentWeekRange(offset)
+        val startFmt = SimpleDateFormat("MMM d", Locale.ENGLISH)
+        val endFmt = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH)
+        return "${startFmt.format(Date(from))} – ${endFmt.format(Date(to - 1L))}"
+    }
+
+    fun isCurrentWeek(offset: Int = 0): Boolean = offset == 0
 
     init {
-        _events.value = readCachedEvents()
+        _events.value = readCachedEvents(0)
         load()
     }
 
-    private fun cacheKey(): String = "${CACHE_VERSION}_week_${currentWeekRange().first}"
+    /** Moves the whole screen to another week and reloads that week's calendar. */
+    fun goToWeek(offset: Int) {
+        val target = offset.coerceIn(-52, 8)
+        if (target == _weekOffset.value) {
+            load()
+            return
+        }
+        _weekOffset.value = target
+        _events.value = readCachedEvents(target)
+        _error.value = null
+        load()
+    }
 
-    private fun readCachedEvents(): List<EconEvent> = runCatching {
-        val rows = JSONArray(cache.getString(cacheKey(), null) ?: "[]")
+    fun cacheKey(offset: Int = 0): String =
+        "${CACHE_VERSION}_week_${currentWeekRange(offset).first}"
+
+    private fun readCachedEvents(offset: Int): List<EconEvent> = runCatching {
+        val rows = JSONArray(cache.getString(cacheKey(offset), null) ?: "[]")
         (0 until rows.length()).mapNotNull { index ->
             runCatching {
                 val row = rows.getJSONObject(index)
@@ -143,7 +167,7 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         }.sortedBy { it.time }
     }.getOrDefault(emptyList())
 
-    private fun saveCachedEvents(events: List<EconEvent>) {
+    private fun saveCachedEvents(offset: Int, events: List<EconEvent>) {
         val rows = JSONArray()
         events.forEach { event ->
             rows.put(JSONObject()
@@ -158,27 +182,43 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
                 .put("unit", event.unit)
                 .put("period", event.period))
         }
-        cache.edit().putString(cacheKey(), rows.toString()).apply()
+        cache.edit().putString(cacheKey(offset), rows.toString()).apply()
     }
 
     fun load() = viewModelScope.launch {
+        val offset = _weekOffset.value
+        val (from, to) = currentWeekRange(offset)
         _loading.value = true
         _error.value = null
-        val (from, to) = currentWeekRange()
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         try {
-            val freshEvents = container.eventsApi.fetchEvents(
-                iso.format(Date(from)), iso.format(Date(to)), COUNTRIES,
-            )
+            // minImportance = -1 keeps low-importance rows too, so the High /
+            // Medium+ chips filter the local list instead of silently matching
+            // everything the server already trimmed away. If that level is ever
+            // rejected the request falls back to the previous default.
+            val fromIso = iso.format(Date(from))
+            val toIso = iso.format(Date(to))
+            val freshEvents = try {
+                container.eventsApi.fetchEvents(fromIso, toIso, COUNTRIES, -1)
+            } catch (e: Exception) {
+                val httpRejected = e !is SocketTimeoutException &&
+                    e.message?.contains("HTTP") == true
+                if (!httpRejected) throw e
+                container.eventsApi.fetchEvents(fromIso, toIso, COUNTRIES, 0)
+            }
+            if (_weekOffset.value != offset) return@launch
             // Calendar feeds are rarely perfectly ordered — own the ordering here.
             val ordered = freshEvents
                 .filter { it.time in from until to }
                 .sortedBy { it.time }
             _events.value = ordered
-            saveCachedEvents(ordered)
+            saveCachedEvents(offset, ordered)
+            loadedRange = from to to
+            loadedAt = System.currentTimeMillis()
         } catch (e: Exception) {
+            if (_weekOffset.value != offset) return@launch
             val reason = if (e is SocketTimeoutException) {
                 "TradingView's economic calendar timed out. Check the device network/proxy and retry, or open the TradingView calendar below."
             } else {
@@ -186,28 +226,44 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
             }
             _error.value = if (_events.value.isNotEmpty()) "$reason Showing saved events below." else reason
         } finally {
-            _loading.value = false
+            if (_weekOffset.value == offset) _loading.value = false
         }
+    }
+
+    /**
+     * Called when the screen is opened and every minute afterwards: a calendar
+     * week that rolled over (or a list older than five minutes) reloads itself,
+     * so the screen can never keep showing last week's events.
+     */
+    fun refreshIfStale() {
+        val offset = _weekOffset.value
+        val (from, to) = currentWeekRange(offset)
+        val weekChanged = loadedRange != (from to to)
+        val age = System.currentTimeMillis() - loadedAt
+        if (weekChanged || age > 5 * 60_000L) load()
     }
 }
 
 enum class ImpFilter(val label: String) { ALL("All"), HIGH("High"), MEDIUM("Medium+") }
 
-/** Matches the canonical site: Monday 00:00 through the next Monday, in local time. */
-private fun currentWeekRange(): Pair<Long, Long> {
+/**
+ * Matches the canonical site: Monday 00:00 through the next Monday, in local
+ * time. [offsetWeeks] shifts the whole window (0 = the week we are in).
+ */
+private fun currentWeekRange(offsetWeeks: Int = 0): Pair<Long, Long> {
     val monday = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
+        add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7) + offsetWeeks * 7)
     }
     val from = monday.timeInMillis
     monday.add(Calendar.DAY_OF_MONTH, 7)
     return from to monday.timeInMillis
 }
 
-/** Monday..Friday local midnights of the current week, strictly in calendar order. */
-private fun weekdayMidnights(): List<Long> {
-    val (from, _) = currentWeekRange()
+/** Monday..Friday local midnights of the requested week, strictly in calendar order. */
+private fun weekdayMidnights(offsetWeeks: Int = 0): List<Long> {
+    val (from, _) = currentWeekRange(offsetWeeks)
     val day = Calendar.getInstance().apply { timeInMillis = from }
     val days = ArrayList<Long>(5)
     repeat(5) {
@@ -217,6 +273,12 @@ private fun weekdayMidnights(): List<Long> {
     return days
 }
 
+/** Weekday ordinal used by the site's "NN // DAY" head tag: Monday = 01. */
+private fun weekdayNumber(midnight: Long): Int {
+    val weekday = Calendar.getInstance().apply { timeInMillis = midnight }.get(Calendar.DAY_OF_WEEK)
+    return ((weekday + 5) % 7) + 1
+}
+
 /** Local-time yyyy-MM-dd bucket key, so a weekday never crosses over at UTC midnight. */
 private fun localDayId(time: Long): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(time))
@@ -224,22 +286,38 @@ private fun localDayId(time: Long): String =
 private data class NewsDay(
     val key: String,
     val midnight: Long,
+    val number: Int,
     val isToday: Boolean,
+    val isPast: Boolean,
     val events: List<EconEvent>,
 )
 
-private fun buildDays(events: List<EconEvent>): List<NewsDay> {
+/**
+ * Every weekday of the requested week gets a card, like the site. Today's card
+ * comes first: on a Friday the screen opens on Friday instead of scrolling past
+ * four days that have already happened.
+ */
+private fun buildDays(events: List<EconEvent>, offsetWeeks: Int = 0): List<NewsDay> {
     val grouped = events.groupBy { localDayId(it.time) }
     val todayKey = localDayId(System.currentTimeMillis())
-    return weekdayMidnights().map { midnight ->
+    val todayStart = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val cards = weekdayMidnights(offsetWeeks).map { midnight ->
         val key = localDayId(midnight)
         NewsDay(
             key = key,
             midnight = midnight,
+            number = weekdayNumber(midnight),
             isToday = key == todayKey,
+            isPast = midnight < todayStart,
             events = grouped[key].orEmpty().sortedBy { it.time },
         )
     }
+    val todayIndex = cards.indexOfFirst { it.isToday }
+    if (todayIndex <= 0) return cards
+    return listOf(cards[todayIndex]) + cards.filterIndexed { index, _ -> index != todayIndex }
 }
 
 private fun countryLabel(code: String): String {
@@ -260,23 +338,46 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
     val loading by viewModel.loading.collectAsState()
     val error by viewModel.error.collectAsState()
 
+    val weekOffset by viewModel.weekOffset.collectAsState()
+
     var filter by remember { mutableStateOf(ImpFilter.ALL) }
     var country by remember { mutableStateOf("All") }
+
+    // The screen owns the clock: a rollover into the next week or a stale list
+    // reloads itself instead of freezing on the week the app was first opened in.
+    LaunchedEffect(Unit) {
+        viewModel.refreshIfStale()
+        while (true) {
+            delay(60_000)
+            viewModel.refreshIfStale()
+        }
+    }
 
     val countries = remember(events) {
         listOf("All") + events.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val filtered = remember(events, filter, country) {
-        events.filter { event ->
-            val matchesImportance = when (filter) {
-                ImpFilter.ALL -> true
-                ImpFilter.HIGH -> event.importance >= 1
-                ImpFilter.MEDIUM -> event.importance >= 0
-            }
-            matchesImportance && (country == "All" || event.country == country)
-        }.sortedBy { it.time }
+    // The feed's importance scale is not guaranteed to be 1/0/-1, so the High
+    // chip follows the highest level actually present. That keeps every chip
+    // able to change the list instead of quietly matching everything.
+    val topImportance = remember(events) { events.maxOfOrNull { it.importance } ?: 1 }
+    val highThreshold = maxOf(1, topImportance)
+    fun matchesImportance(importance: Int, option: ImpFilter): Boolean = when (option) {
+        ImpFilter.ALL -> true
+        ImpFilter.HIGH -> importance >= highThreshold
+        ImpFilter.MEDIUM -> importance >= 0
     }
-    val days = remember(filtered) { buildDays(filtered) }
+    val byCountry = remember(events, country) {
+        events.filter { country == "All" || it.country == country }
+    }
+    val counts = remember(byCountry, highThreshold) {
+        ImpFilter.entries.associateWith { option ->
+            byCountry.count { matchesImportance(it.importance, option) }
+        }
+    }
+    val filtered = remember(byCountry, filter) {
+        byCountry.filter { matchesImportance(it.importance, filter) }.sortedBy { it.time }
+    }
+    val days = remember(filtered, weekOffset) { buildDays(filtered, weekOffset) }
     // Like the site: drop a country filter whose code vanished from the payload.
     LaunchedEffect(countries) {
         if (country != "All" && country !in countries) country = "All"
@@ -285,6 +386,8 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
     val subtitle = "$eventCount event${if (eventCount == 1) "" else "s"}" +
         " · times in ${viewModel.timeZoneLabel}" +
         if (error != null && events.isNotEmpty()) " · saved copy" else ""
+
+    val isCurrentWeek = viewModel.isCurrentWeek(weekOffset)
 
     val statusText = when {
         loading -> "Loading events…"
@@ -303,15 +406,20 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
 
         item(key = "toolbar") {
             WeekToolbar(
-                rangeLabel = viewModel.rangeLabel,
+                rangeLabel = viewModel.rangeLabel(weekOffset),
                 subtitle = subtitle,
                 filter = filter,
                 onFilter = { filter = it },
+                counts = counts,
                 country = country,
                 countries = countries,
                 onCountry = { country = it },
                 loading = loading,
                 onReload = { viewModel.load() },
+                isCurrentWeek = isCurrentWeek,
+                onPreviousWeek = { viewModel.goToWeek(weekOffset - 1) },
+                onNextWeek = { viewModel.goToWeek(weekOffset + 1) },
+                onThisWeek = { if (!isCurrentWeek) viewModel.goToWeek(0) },
             )
         }
 
@@ -332,8 +440,8 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
             }
         }
 
-        itemsIndexed(days, key = { _, day -> "day-${day.key}" }) { index, day ->
-            FadeUp { DayCard(number = index + 2, day = day, filter = filter, country = country) }
+        items(days, key = { day -> "day-${day.key}" }) { day ->
+            FadeUp { DayCard(day = day, filter = filter, country = country) }
         }
 
         item(key = "tail") { Spacer(Modifier.height(10.dp)) }
@@ -406,21 +514,33 @@ private fun WeekToolbar(
     subtitle: String,
     filter: ImpFilter,
     onFilter: (ImpFilter) -> Unit,
+    counts: Map<ImpFilter, Int>,
     country: String,
     countries: List<String>,
     onCountry: (String) -> Unit,
     loading: Boolean,
     onReload: () -> Unit,
+    isCurrentWeek: Boolean,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onThisWeek: () -> Unit,
 ) {
     val palette = Dossier.colors
     NewsCard(headTag = "01 // WEEK", glyph = "𐰀") {
-        Text(
-            rangeLabel,
-            fontFamily = Dossier.fonts.fraunces,
-            fontSize = 30.sp,
-            lineHeight = 32.sp,
-            color = palette.bone,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                rangeLabel,
+                Modifier.weight(1f),
+                fontFamily = Dossier.fonts.fraunces,
+                fontSize = 30.sp,
+                lineHeight = 32.sp,
+                color = palette.bone,
+                maxLines = 1,
+            )
+            WeekArrow("‹", onPreviousWeek)
+            Spacer(Modifier.width(5.dp))
+            WeekArrow("›", onNextWeek)
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             subtitle,
@@ -433,10 +553,24 @@ private fun WeekToolbar(
         Spacer(Modifier.height(15.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             ImpFilter.entries.forEach { option ->
-                SiteChip(option.label, option == filter) { onFilter(option) }
+                SiteChip(option.label, option == filter, counts[option] ?: 0) { onFilter(option) }
                 Spacer(Modifier.width(6.dp))
             }
             Spacer(Modifier.weight(1f))
+            if (!isCurrentWeek) {
+                Text(
+                    "THIS WEEK",
+                    Modifier
+                        .border(1.dp, palette.up.copy(alpha = 0.7f))
+                        .clickable(onClick = onThisWeek)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 1.1.sp,
+                    color = palette.up,
+                )
+                Spacer(Modifier.width(6.dp))
+            }
             ReloadChip(loading = loading, onReload = onReload)
         }
         Spacer(Modifier.height(9.dp))
@@ -444,24 +578,53 @@ private fun WeekToolbar(
     }
 }
 
+/** Square ‹ › control that walks the calendar one week at a time. */
+@Composable
+private fun WeekArrow(glyph: String, onClick: () -> Unit) {
+    val palette = Dossier.colors
+    Text(
+        glyph,
+        Modifier
+            .background(palette.bg)
+            .border(1.dp, palette.line)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        fontFamily = Dossier.fonts.jetbrainsMono,
+        fontSize = 16.sp,
+        lineHeight = 18.sp,
+        color = palette.bone,
+    )
+}
+
 /** The site's `.chip` — square border with an inset red rule when active. */
 @Composable
-private fun SiteChip(text: String, active: Boolean, onClick: () -> Unit) {
+private fun SiteChip(text: String, active: Boolean, count: Int, onClick: () -> Unit) {
     val palette = Dossier.colors
     Column(
         Modifier
-            .background(palette.bg)
+            .background(if (active) palette.panel2 else palette.bg)
             .border(1.dp, if (active) palette.lineStrong else palette.line)
             .clickable(onClick = onClick),
     ) {
-        Text(
-            text.uppercase(Locale.ROOT),
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 10.5.sp,
-            letterSpacing = 1.2.sp,
-            color = if (active) palette.bone else palette.muted,
-        )
+        Row(
+            Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text.uppercase(Locale.ROOT),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 10.5.sp,
+                letterSpacing = 1.1.sp,
+                color = if (active) palette.bone else palette.muted,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                count.toString(),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.sp,
+                color = if (active) palette.red else palette.dim,
+            )
+        }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -675,15 +838,15 @@ private fun ActionTag(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DayCard(number: Int, day: NewsDay, filter: ImpFilter, country: String) {
+private fun DayCard(day: NewsDay, filter: ImpFilter, country: String) {
     val palette = Dossier.colors
     val label = SimpleDateFormat("EEEE, MMM d", Locale.ENGLISH).format(Date(day.midnight))
     val weekday = SimpleDateFormat("EEE", Locale.ENGLISH).format(Date(day.midnight)).uppercase(Locale.ROOT)
 
     NewsCard(
-        headTag = "${number.toString().padStart(2, '0')} // $weekday",
+        headTag = "${day.number.toString().padStart(2, '0')} // $weekday",
         glyph = "𐰇",
-        glyphColor = if (day.isToday) palette.red else palette.dim,
+        glyphColor = if (day.isToday) palette.red else if (day.isPast) palette.dim else palette.lineStrong,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

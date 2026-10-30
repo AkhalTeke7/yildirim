@@ -184,3 +184,33 @@ mistaken for arguments), ignores comments and string literals, and skips any
 function that is declared more than once — overrides and overloads are never
 reported. To silence a genuine exception, run the build with
 `-x checkNamedArguments`.
+
+## Live data: what each screen does when TradingView is unhappy
+
+**Markets / chart.** The card uses TradingView's own Advanced Chart widget
+(high-resolution candles, pinch-zoom, panning, crosshair). If the widget cannot
+load on the current network it switches itself to the native renderer, which now
+supports the same gestures: pinch to zoom, drag sideways to walk through history,
+double-tap to snap back to the latest bars.
+
+**Quotes.** Live prices come from TradingView's widget socket. When that socket
+is down — blocked network, proxy, sleeping radio — the feed falls back to the
+REST scanner snapshot every ~12 s and publishes those prices through exactly the
+same streams. The market card therefore keeps a price instead of "NO QUOTE YET",
+and the status line says which path is in use.
+
+**Alerts.** Crossings are evaluated by the foreground monitor *and* inside the
+app process, against both socket ticks and the REST fallback, so an armed target
+still fires when the socket died hours ago. Opening the Alerts screen re-checks
+one snapshot immediately and then once a minute while it is visible.
+
+## News and the economic calendar
+
+* The calendar always follows the device clock: if a week rolls over while the
+  app is in memory the list reloads itself instead of freezing on the old week.
+* The card for **today** is drawn first (the site does the same), so on a Friday
+  the screen opens on Friday rather than on Monday.
+* `‹` / `›` walk to the previous or next week and `THIS WEEK` jumps back; each
+  week is cached separately.
+* The All / High / Medium+ chips show how many events they match, and the feed
+  is requested with `minImportance=-1` so the chips filter the *complete* list.

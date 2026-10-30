@@ -33,6 +33,18 @@ class AlertEngine(private val app: PriceAlertApp) {
 
     suspend fun hasEnabledAlerts(): Boolean = app.db.alertDao().enabledOnce().isNotEmpty()
 
+    /**
+     * Pulls one REST snapshot and evaluates it. This is the safety net for the
+     * case the user actually hit: alerts must not depend on a single socket that
+     * may have been dead for hours.
+     */
+    suspend fun evaluateSnapshot(): Int {
+        if (!hasEnabledAlerts()) return 0
+        val prices = runCatching { app.priceApi.fetchPrices() }.getOrNull().orEmpty()
+        if (prices.isEmpty()) return 0
+        return evaluate(prices)
+    }
+
     private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
         val alertDao = app.db.alertDao()
         val alerts = alertDao.enabledOnce()
@@ -109,8 +121,12 @@ class AlertEngine(private val app: PriceAlertApp) {
         AlarmPlayer.start(app, event)
     }
 
+    /**
+     * Compares at the precision the user typed without rounding a price *down*
+     * to the previous step: 4,199.999 is 4,200.00 for a target of 4,200.00.
+     */
     private fun truncateToPrecision(value: Double, precision: Int): Double =
-        BigDecimal(value).setScale(precision.coerceAtLeast(0), RoundingMode.FLOOR).toDouble()
+        BigDecimal.valueOf(value).setScale(precision.coerceIn(0, 8), RoundingMode.HALF_UP).toDouble()
 
     private fun isoNow(): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)

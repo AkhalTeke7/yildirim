@@ -409,10 +409,19 @@ no connection line while the feed is healthy):
 * **Rotation no longer restarts the app**: `MainActivity` declares
   `configChanges="orientation|screenSize|..."`, so landscape simply gives the
   chart more width instead of rebuilding the activity and its chart state.
+* **Landscape *is* full screen.** Turning the phone sideways opens the chart
+  edge to edge — no sheet margins, no insets cutting into the plot, and the
+  status/navigation bars are hidden (a swipe from the edge brings them back
+  temporarily). Only the toolbar keeps the display-cutout padding, so a notch
+  can never cover the close button. Rotating back to portrait restores the
+  normal screen and the bars.
 
 Drawings are stored per symbol + timeframe (`{"XAUUSD|15":[…]}` in DataStore) and
 anchored in data space (bar time + price), so they stay glued to the chart while
-you pan, zoom or receive new candles.
+you pan, zoom or receive new candles. The drawing tool **stays armed**: draw as
+many shapes as you like, one after another — each new stroke is added to the
+existing list instead of replacing it. The strip's cursor (✕) and the pencil
+icon in the header switch back to panning.
 
 ## Symbol check before building
 

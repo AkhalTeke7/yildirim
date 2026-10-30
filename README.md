@@ -278,6 +278,11 @@ What you now get on the chart itself:
 * **Volume ladder** — real volume from the TradingView packets, tinted per candle.
 * **Last price** — dashed guide plus a rounded chip in the up/down colour, and the
   scale label under it is hidden to avoid a double print.
+* **Alert line** — `Draw alert line` arms the plot: a tap or drag reports the price
+  under the finger and the line is drawn at that price with the chart's own
+  transform (`priceBand`), so the chip on the scale, the line and the field in the
+  panel are always the same number. It used to be a separate overlay with its own
+  ±1.5% scale, which is why the line never matched the axis.
 * **Time scale** — labels are actually visible now (they used to be drawn below
   the clip rectangle): tick text is centred per bar and skipped where it would
   collide with the edge.

@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -83,6 +84,13 @@ internal fun PriceChart(
     timeframeLabel: String = "",
     /** Length of one bar in ms; 0 disables the bar-close countdown. */
     intervalMs: Long = 0L,
+    /**
+     * Price of the alert line being placed. Drawn with the chart's own price
+     * transform, so the chip value and the pixel row can never disagree.
+     */
+    alertLine: Double? = null,
+    /** When set, tap/drag on the plot reports the price under the finger. */
+    onPlaceAlert: ((Double) -> Unit)? = null,
 ) {
     val palette = Dossier.colors
     val density = LocalDensity.current
@@ -162,6 +170,26 @@ internal fun PriceChart(
     /** Visible price range as (low, span). */
     fun activeRange(): Pair<Double, Double> =
         effectiveRange(currentFitted(), userSpan, userMid)
+
+    val hasPanes = layers.any { it.visible && !it.overlay }
+    val hasVolume = candles.any { it.volume > 0.0 }
+    // The armed/cancelled alert placement must be visible to the long-lived
+    // gesture coroutines, which are keyed, not restarted on every recomposition.
+    val placeAlertState by rememberUpdatedState(onPlaceAlert)
+
+    /**
+     * Screen row → price, using the same band the candles are drawn in. Every
+     * hit test, drawing anchor and the alert line go through this, so a line is
+     * always exactly where its value says it is.
+     */
+    fun priceAt(box: ChartBox, y: Float): Double? {
+        val band = priceBand(box, hasPanes, hasVolume)
+        val extent = band.bottom - band.top
+        if (extent < 2f) return null
+        val (low, span) = activeRange()
+        val clamped = y.coerceIn(band.top, band.bottom)
+        return low + ((band.bottom - clamped) / extent).toDouble() * span
+    }
 
     fun resetView() {
         barsVisible = minOf(candles.size, 70).toFloat().coerceAtLeast(4f)
@@ -249,9 +277,10 @@ internal fun PriceChart(
         val slot = slotOf(box, count)
         val index = start + ((position.x - box.left) / slot) - 0.5f
         val barIndex = index.roundToInt().coerceIn(0, total - 1)
+        val band = priceBand(box, hasPanes, hasVolume)
         val (low, span) = activeRange()
-        val y = position.y.coerceIn(box.top, box.priceBottom)
-        val price = low + ((box.priceBottom - y) / box.priceHeight).toDouble() * span
+        val y = position.y.coerceIn(band.top, band.bottom)
+        val price = low + ((band.bottom - y) / (band.bottom - band.top)).toDouble() * span
         return candles[barIndex].time to price
     }
 
@@ -275,10 +304,10 @@ internal fun PriceChart(
         if (count < 2) return null
         val slot = slotOf(box, count)
         val (low, span) = activeRange()
-        val priceBottom = box.priceBottom
+        val band = priceBand(box, hasPanes, hasVolume)
         fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time) - start + 0.5f)
         fun yOf(price: Double): Float =
-            priceBottom - (((price - low) / span).toFloat() * box.priceHeight)
+            band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
 
         val threshold = with(density) { 20.dp.toPx() }
         var best: ChartDrawing? = null
@@ -407,7 +436,7 @@ internal fun PriceChart(
             // Nothing may escape the card: drawings, labels and indicator tables are
             // all clipped to this canvas.
             .clipToBounds()
-            .pointerInput(resetKey, tool) {
+            .pointerInput(resetKey, tool, onPlaceAlert != null) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val box = boxOf(size.width.toFloat(), size.height.toFloat())
@@ -441,6 +470,22 @@ internal fun PriceChart(
                     // gesture in this chart, the way TradingView's mobile app
                     // treats it (tap = inspect, drag = pan).
                     crosshair = null
+
+                    // Placing an alert line: the finger reports the price under
+                    // itself on the chart's own scale, so the line, the chip and
+                    // the field in the panel always agree.
+                    val placeAlert = placeAlertState
+                    if (placeAlert != null && mode == GESTURE_BODY) {
+                        priceAt(box, down.position.y)?.let(placeAlert)
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.firstOrNull { it.pressed }?.let { change ->
+                                priceAt(box, change.position.y)?.let(placeAlert)
+                            }
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                        return@awaitEachGesture
+                    }
 
                     var pinching = false
                     var lastSpan = -1f
@@ -489,8 +534,8 @@ internal fun PriceChart(
                     }
                 }
             }
-            .pointerInput(resetKey, tool) {
-                if (tool == DrawingTool.NONE) {
+            .pointerInput(resetKey, tool, onPlaceAlert != null) {
+                if (tool == DrawingTool.NONE && onPlaceAlert == null) {
                     detectTapGestures(
                         // Tap the plot to drop the crosshair there (and to read
                         // that bar's OHLC in the legend); tap again to dismiss.
@@ -529,14 +574,11 @@ internal fun PriceChart(
         val paneHeight = if (paneLayers.isNotEmpty()) frameHeight * 0.26f else 0f
         val indBottom = plotBottom - paneHeight
 
-        // Terminal price-scale margins: a sliver of air above, and the volume lane
-        // along the bottom (lightweight-charts: scaleMargins 0.06 / 0.18).
-        val priceAreaHeight = (indBottom - plotTop).coerceAtLeast(1f)
-        val hasVolume = candles.any { it.volume > 0.0 }
-        val volumeLane = if (hasVolume) priceAreaHeight * OpenChartSkin.VOLUME_LANE else 0f
-        val priceTop = plotTop + priceAreaHeight * OpenChartSkin.TOP_MARGIN
-        val priceBottom = (indBottom - volumeLane - priceAreaHeight * OpenChartSkin.BOTTOM_MARGIN)
-            .coerceAtLeast(priceTop + 1f)
+        // Terminal price-scale margins come from the one shared helper the
+        // gestures use too (air above, volume lane below).
+        val band = priceBand(box, paneLayers.isNotEmpty(), hasVolume)
+        val priceTop = band.top
+        val priceBottom = band.bottom
         val priceHeight = (priceBottom - priceTop).coerceAtLeast(1f)
 
         val plotWidth = box.plotWidth
@@ -731,6 +773,43 @@ internal fun PriceChart(
             val width = axisPaint.measureText(text)
             if (x - width / 2f < plotLeft || x + width / 2f > plotRight) continue
             nativeCanvas.drawText(text, x - width / 2f, plotBottom + 12.dp.toPx(), axisPaint)
+        }
+
+        // ── Alert line (placed from the panel or by dragging) ─────────────────
+        // Only draw it while the value is inside the visible price window; a
+        // chip pinned to the edge would claim a price that is not on screen.
+        val alertY = alertLine
+            ?.takeIf { it.isFinite() && it >= low && it <= high }
+            ?.let { yOf(it) }
+        if (alertY != null && alertLine != null) {
+            val alertColor = OpenChartSkin.accent
+            drawLine(
+                color = alertColor,
+                start = Offset(plotLeft, alertY),
+                end = Offset(plotRight, alertY),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(
+                    floatArrayOf(with(density) { 10.dp.toPx() }, with(density) { 6.dp.toPx() }),
+                    0f,
+                ),
+            )
+            // The value is printed from the price that produced this row, so the
+            // chip cannot disagree with the line.
+            val alertText = formatPrice(alertLine, precision)
+            val alertChipTop = (alertY - chipHeight / 2f)
+                .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
+            drawRoundRect(
+                alertColor,
+                Offset(plotRight + 2.dp.toPx(), alertChipTop),
+                Size((axisWidthPx - 4.dp.toPx()).coerceAtLeast(1f), chipHeight),
+                cornerRadius = chipRadius,
+            )
+            nativeCanvas.drawText(
+                alertText,
+                fitTextX(chipPaint, alertText, start = plotRight + 6.dp.toPx(), width = size.width),
+                alertChipTop + chipHeight * 0.72f,
+                chipPaint,
+            )
         }
 
         // ── Crosshair ────────────────────────────────────────────────────────
@@ -982,6 +1061,27 @@ private class ChartBox(
     val plotWidth: Float = (plotRight - left).coerceAtLeast(1f)
     val priceBottom: Float = plotBottom
     val priceHeight: Float = (plotBottom - top).coerceAtLeast(1f)
+}
+
+/**
+ * The vertical band the candles are actually drawn in, after the terminal-style
+ * scale margins (air above, the volume lane and an indicator pane below).
+ *
+ * Rendering and every gesture that converts a screen row to a price go through
+ * this, so a line's label and its pixel row can never drift apart.
+ */
+private class PriceBand(val top: Float, val bottom: Float)
+
+private fun priceBand(box: ChartBox, hasPanes: Boolean, hasVolume: Boolean): PriceBand {
+    val frameHeight = (box.plotBottom - box.top).coerceAtLeast(1f)
+    val paneHeight = if (hasPanes) frameHeight * 0.26f else 0f
+    val indBottom = box.plotBottom - paneHeight
+    val area = (indBottom - box.top).coerceAtLeast(1f)
+    val volumeLane = if (hasVolume) area * OpenChartSkin.VOLUME_LANE else 0f
+    val top = box.top + area * OpenChartSkin.TOP_MARGIN
+    val bottom = (indBottom - volumeLane - area * OpenChartSkin.BOTTOM_MARGIN)
+        .coerceAtLeast(top + 1f)
+    return PriceBand(top, bottom)
 }
 
 /** Bars that fit in the plot, clamped to the data set. */

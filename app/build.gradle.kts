@@ -62,46 +62,189 @@ android {
 }
 
 /**
- * Fails fast when the working copy got corrupted instead of letting Kotlin print
- * hundreds of "Expecting a top level declaration" errors spread over the file.
+ * Fails fast when the working copy is corrupted instead of letting Kotlin print
+ * hundreds of "Expecting a top level declaration" errors spread over a file.
  *
- * That log shape means a source file either kept `<<<<<<<` / `>>>>>>>` merge
- * markers, or the same file was written twice (old copy + new copy appended),
- * which happens when a zip is re-extracted over an old folder or a conflicted
- * merge is committed by hand. The compiler itself is fine — the file on disk is
- * not.
+ * That log shape means a file on disk either still holds git merge markers
+ * ("<<<<<<<" / ">>>>>>>") or contains the same content twice, which is what
+ * happens when a merge/diff tool is left unresolved or an archive is extracted
+ * over an older copy. The compiler and the sources in the repository are fine.
+ *
+ * `./gradlew repairSources` restores the broken files from git (keeping a copy of
+ * every file it touches under build/source-backup/), so the fix can be done from
+ * the repo instead of by hand.
  */
-val sourceRoot = file("src")
+
+/** Every source file that still contains merge markers or duplicated content. */
+fun scanCorruptedSources(): List<Pair<String, String>> {
+    val root = rootProject.projectDir
+    val found = mutableListOf<Pair<String, String>>()
+    file("src").takeIf { it.exists() }?.walkTopDown()
+        ?.filter { it.isFile && it.extension in setOf("kt", "kts", "xml") }
+        ?.sortedBy { it.path }
+        ?.forEach { source ->
+            val lines = source.readLines()
+            val markerLines = lines.withIndex()
+                .filter { (_, line) -> line.startsWith("<<<<<<<") || line.startsWith(">>>>>>>") }
+                .map { it.index + 1 }
+            val duplicated = source.extension == "kt" &&
+                lines.count { it.trimStart().startsWith("package ") } > 1
+            if (markerLines.isNotEmpty() || duplicated) {
+                // Repo-root relative, so commands printed for the user work from the root.
+                val relative = source.relativeTo(root).invariantSeparatorsPath
+                val reason = when {
+                    markerLines.isNotEmpty() && duplicated ->
+                        "${markerLines.size} merge markers (first at line ${markerLines.first()}) + duplicated content"
+                    markerLines.isNotEmpty() ->
+                        "${markerLines.size} merge markers (first at line ${markerLines.first()})"
+                    else -> "the file was written twice (more than one 'package' line)"
+                }
+                found += relative to reason
+            }
+        }
+    return found
+}
+
+/** Runs git in [dir] and returns (exit code, combined output). */
+fun runGit(dir: File, vararg args: String): Pair<Int, String> = try {
+    val process = ProcessBuilder(listOf("git") + args)
+        .directory(dir)
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }
+    process.waitFor() to output
+} catch (e: Exception) {
+    -1 to (e.message ?: e.toString())
+}
 
 val checkSourceIntegrity = tasks.register("checkSourceIntegrity") {
     group = "verification"
     description = "Detects merge-conflict markers and duplicated content in source files."
     doLast {
-        val problems = mutableListOf<String>()
-        sourceRoot.takeIf { it.exists() }?.walkTopDown()
-            ?.filter { it.isFile && it.extension in setOf("kt", "kts", "xml") }
-            ?.forEach { source ->
-                val lines = source.readLines()
-                if (lines.any { it.startsWith("<<<<<<<") } || lines.any { it.startsWith(">>>>>>>") }) {
-                    problems += "${source.path}: git merge-conflict markers left in the file"
-                }
-                if (source.extension == "kt" && lines.count { it.trimStart().startsWith("package ") } > 1) {
-                    problems += "${source.path}: more than one 'package' line (file was concatenated)"
-                }
-            }
-        if (problems.isNotEmpty()) {
+        val corrupted = scanCorruptedSources()
+        if (corrupted.isNotEmpty()) {
+            val paths = corrupted.map { it.first }
             throw GradleException(
                 buildString {
-                    append("Corrupted source files in this working copy:\n  ")
-                    append(problems.joinToString("\n  "))
-                    append("\n\nFix the checkout instead of editing around it, e.g.\n")
-                    append("  git fetch origin && git reset --hard origin/main\n")
-                    append("or delete the folder and extract/clone it again. ")
-                    append("If you have uncommitted work, back it up first.\n")
+                    append("Corrupted source files in this working copy (")
+                    append(corrupted.size)
+                    append("):\n  ")
+                    append(corrupted.joinToString("\n  ") { "${it.first} - ${it.second}" })
+                    append("\n\nLet the build repair them from the repository (keeps a backup):\n")
+                    append("     ./gradlew repairSources\n")
+                    append("\nOr do it by hand, any of these works:\n")
+                    append("  1) Restore only the files listed above, from the main branch:\n")
+                    append("     git checkout origin/main -- ")
+                    append(paths.joinToString(" "))
+                    append("\n  2) Re-sync the whole tree (drops uncommitted edits):\n")
+                    append("     git fetch origin && git reset --hard origin/main\n")
+                    append("  3) Not a git checkout? Extract/clone into an EMPTY folder instead of\n")
+                    append("     over the existing one, or overwrite exactly the files listed above\n")
+                    append("     with the copies from the archive.\n\n")
                     append("To build anyway (not recommended): ./gradlew assembleDebug -x checkSourceIntegrity")
                 }
             )
         }
+    }
+}
+
+/**
+ * Restores every corrupted source file from git, without touching healthy files.
+ *
+ * Uses `git show <ref>:<path>` so nothing else in the working tree changes, backs
+ * up each replaced file under build/source-backup/<timestamp>/, then re-scans and
+ * fails if anything is still broken.
+ */
+val repairSources = tasks.register("repairSources") {
+    group = "help"
+    description = "Restores source files with merge markers / duplicated content from the main branch."
+    doLast {
+        val repoRoot = rootProject.projectDir
+        val corrupted = scanCorruptedSources()
+        if (corrupted.isEmpty()) {
+            println("repairSources: nothing to repair, every source file looks clean.")
+            return@doLast
+        }
+        if (!File(repoRoot, ".git").exists()) {
+            throw GradleException(
+                buildString {
+                    append("repairSources needs a git checkout, but ")
+                    append(repoRoot.path)
+                    append(" is not one (no .git directory).\n")
+                    append("Corrupted files:\n  ")
+                    append(corrupted.joinToString("\n  ") { "${it.first} - ${it.second}" })
+                    append("\n\nEither re-extract/clone the project into an EMPTY folder, or overwrite\n")
+                    append("only those files with the copies from the archive.")
+                }
+            )
+        }
+
+        // Only restore from refs that actually exist, so `git show` cannot fail late.
+        val refCandidates = mutableListOf("origin/main", "main", "HEAD")
+        val available = refCandidates.filter { ref ->
+            runGit(repoRoot, "rev-parse", "--verify", "--quiet", "$ref^{commit}").first == 0
+        }.toMutableList()
+        if (available.isEmpty()) {
+            println("repairSources: fetching origin…")
+            runGit(repoRoot, "fetch", "origin", "--quiet")
+            available += refCandidates.filter { ref ->
+                runGit(repoRoot, "rev-parse", "--verify", "--quiet", "$ref^{commit}").first == 0
+            }
+        }
+        if (available.isEmpty()) {
+            throw GradleException(
+                "No git ref (origin/main, main, HEAD) could be read in ${repoRoot.path}. " +
+                    "Is the repository complete? Otherwise restore the listed files from the project archive."
+            )
+        }
+        println("repairSources: restoring from ${available.first()}")
+
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val backupDir = File(repoRoot, "build/source-backup/$stamp")
+
+        val restored = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        corrupted.forEach { (relative, _) ->
+            val target = File(repoRoot, relative)
+            var written = false
+            for (ref in available) {
+                val (code, output) = runGit(repoRoot, "show", "$ref:$relative")
+                if (code == 0 && output.isNotBlank()) {
+                    runCatching {
+                        backupDir.resolve(relative).apply { parentFile?.mkdirs() }
+                            .writeBytes(target.readBytes())
+                    }
+                    target.parentFile?.mkdirs()
+                    target.writeText(output)
+                    restored += relative
+                    written = true
+                    break
+                }
+            }
+            if (!written) failed += relative
+        }
+
+        if (restored.isNotEmpty()) {
+            println("repairSources: restored ${restored.size} file(s), originals in ${backupDir.path}:")
+            restored.forEach { println("  - $it") }
+        }
+        if (failed.isNotEmpty()) {
+            throw GradleException(
+                "Could not restore these files from git (they may be new/renamed):\n  " +
+                    failed.joinToString("\n  ") +
+                    "\nCopy them from the project archive or from origin/main."
+            )
+        }
+
+        val remaining = scanCorruptedSources()
+        if (remaining.isNotEmpty()) {
+            throw GradleException(
+                "Still corrupted after repair:\n  " +
+                    remaining.joinToString("\n  ") { "${it.first} - ${it.second}" }
+            )
+        }
+        println("repairSources: all source files are clean now - run ./gradlew assembleDebug")
     }
 }
 

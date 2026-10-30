@@ -714,9 +714,9 @@ private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateCompat() =
 private val CHART_INTERVALS = listOf(
     "5" to "5M",
     "15" to "15M",
-    "60" to "1H",
-    "240" to "4H",
-    "D" to "1D",
+    "1H" to "1H",
+    "4H" to "4H",
+    "1D" to "1D",
 )
 
 private fun intervalLabel(interval: String): String =

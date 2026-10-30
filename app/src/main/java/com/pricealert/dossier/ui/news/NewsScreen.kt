@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -276,6 +277,10 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
         }.sortedBy { it.time }
     }
     val days = remember(filtered) { buildDays(filtered) }
+    // Like the site: drop a country filter whose code vanished from the payload.
+    LaunchedEffect(countries) {
+        if (country != "All" && country !in countries) country = "All"
+    }
     val eventCount = filtered.size
     val subtitle = "$eventCount event${if (eventCount == 1) "" else "s"}" +
         " · times in ${viewModel.timeZoneLabel}" +
@@ -766,31 +771,34 @@ private fun EventRow(event: EconEvent) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            buildAnnotatedString {
-                append(event.title)
-                if (event.period.isNotBlank()) {
-                    withStyle(
-                        SpanStyle(
-                            fontFamily = Dossier.fonts.fraunces,
-                            fontStyle = FontStyle.Italic,
-                            color = palette.muted,
-                        )
-                    ) {
-                        append("  ")
-                        append(event.period)
+        Row(verticalAlignment = Alignment.Top) {
+            if (released) {
+                ReleasedPill()
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(
+                buildAnnotatedString {
+                    append(event.title)
+                    if (event.period.isNotBlank()) {
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = Dossier.fonts.fraunces,
+                                fontStyle = FontStyle.Italic,
+                                color = palette.muted,
+                            )
+                        ) {
+                            append("  ")
+                            append(event.period)
+                        }
                     }
-                }
-            },
-            fontFamily = Dossier.fonts.inter,
-            fontWeight = FontWeight.Medium,
-            fontSize = 13.5.sp,
-            lineHeight = 18.sp,
-            color = if (released) palette.muted else palette.bone,
-        )
-        if (released) {
-            Spacer(Modifier.height(6.dp))
-            ReleasedPill()
+                },
+                modifier = Modifier.weight(1f),
+                fontFamily = Dossier.fonts.inter,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
+                color = if (released) palette.muted else palette.bone,
+            )
         }
         if (hasStats) {
             Spacer(Modifier.height(9.dp))

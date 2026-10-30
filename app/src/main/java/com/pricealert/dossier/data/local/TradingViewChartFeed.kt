@@ -183,35 +183,12 @@ class TradingViewChartFeed(http: OkHttpClient) {
 
     @Synchronized
     private fun mergeBars(packet: JSONObject) {
-        val payload = packet.optJSONArray("p") ?: return
-        if (payload.length() < 2) return
-        val body = payload.optJSONObject(1) ?: return
-        val fresh = TreeMap<Long, Candle>()
-        val keys = body.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val series = body.optJSONObject(key) ?: continue
-            val bars = series.optJSONArray("s") ?: continue
-            for (index in 0 until bars.length()) {
-                val bar = bars.optJSONObject(index) ?: continue
-                val values = bar.optJSONArray("v") ?: continue
-                if (values.length() < 5) continue
-                val seconds = values.optLong(0, 0L)
-                if (seconds <= 0L) continue
-                val open = values.optDouble(1, Double.NaN)
-                val high = values.optDouble(2, Double.NaN)
-                val low = values.optDouble(3, Double.NaN)
-                val close = values.optDouble(4, Double.NaN)
-                if (!open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
-                val time = seconds * 1000L
-                fresh[time] = Candle(time, open, high, low, close)
-            }
-        }
+        val fresh = parseBars(packet)
         if (fresh.isEmpty()) return
 
         val merged = TreeMap<Long, Candle>()
         _state.value.candles.forEach { merged[it.time] = it }
-        merged.putAll(fresh)
+        fresh.forEach { merged[it.time] = it }
         val candles = merged.values.toList().takeLast(MAX_BARS)
 
         watchdog?.cancel(false)
@@ -224,6 +201,36 @@ class TradingViewChartFeed(http: OkHttpClient) {
             loading = false,
             failed = false,
         )
+    }
+
+    /**
+     * Every bar a TradingView chart packet carries, whatever the series is
+     * called. Bars look like `{"i":0,"v":[seconds, open, high, low, close, volume]}`.
+     */
+    internal fun parseBars(packet: JSONObject): List<Candle> {
+        val payload = packet.optJSONArray("p") ?: return emptyList()
+        if (payload.length() < 2) return emptyList()
+        val body = payload.optJSONObject(1) ?: return emptyList()
+        val bars = ArrayList<Candle>()
+        val keys = body.keys()
+        while (keys.hasNext()) {
+            val series = body.optJSONObject(keys.next()) ?: continue
+            val rows = series.optJSONArray("s") ?: continue
+            for (index in 0 until rows.length()) {
+                val bar = rows.optJSONObject(index) ?: continue
+                val values = bar.optJSONArray("v") ?: continue
+                if (values.length() < 5) continue
+                val seconds = values.optLong(0, 0L)
+                if (seconds <= 0L) continue
+                val open = values.optDouble(1, Double.NaN)
+                val high = values.optDouble(2, Double.NaN)
+                val low = values.optDouble(3, Double.NaN)
+                val close = values.optDouble(4, Double.NaN)
+                if (!open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
+                bars += Candle(seconds * 1000L, open, high, low, close)
+            }
+        }
+        return bars
     }
 
     private fun startWatchdog() {

@@ -1,0 +1,30 @@
+/**
+ * Sizing only — the terminal ships its own scoped stylesheet.
+ *
+ * The provider renders `.opencharts` around the tree; inside the WebView that
+ * element is the whole viewport, and it has to be allowed to scroll on a phone
+ * instead of being clipped (the terminal's own mobile layout handles the rest).
+ */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+.oc-terminal {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  overflow: hidden;
+}
+
+/* Safe areas: the Android WebView is edge-to-edge, so keep content clear of the
+   notch and the gesture bar. */
+.oc-terminal > * {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}

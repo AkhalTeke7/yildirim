@@ -10,6 +10,7 @@ import com.pricealert.dossier.data.ai.AiTools
 import com.pricealert.dossier.data.db.DossierDatabase
 import com.pricealert.dossier.data.indicators.IndicatorStore
 import com.pricealert.dossier.data.local.BotDeliveryApi
+import com.pricealert.dossier.data.local.ChartHistory
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
 import com.pricealert.dossier.data.local.TradingViewChartFeed
@@ -34,6 +35,9 @@ class PriceAlertApp : Application() {
     lateinit var tradingViewFeed: TradingViewQuoteFeed
         private set
     lateinit var chartFeed: TradingViewChartFeed
+        private set
+    /** Request-driven OHLC history for the on-device terminal. */
+    lateinit var chartHistory: ChartHistory
         private set
     lateinit var eventsApi: EventsApi
         private set
@@ -80,6 +84,7 @@ class PriceAlertApp : Application() {
         // app never ends up with "no quote" and armed alerts keep being evaluated.
         tradingViewFeed = TradingViewQuoteFeed(http) { priceApi.fetchPrices() }
         chartFeed = TradingViewChartFeed(http)
+        chartHistory = ChartHistory(http)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
@@ -760,7 +761,7 @@ private fun FullscreenChartDialog(
                     MonoLabel(market.symbol, palette.red)
                     Text(
                         market.quote?.display ?: "— — —",
-                        fontFamily = Dossier.fonts.jetBrainsMono,
+                        fontFamily = Dossier.fonts.jetbrainsMono,
                         fontSize = 19.sp,
                         color = palette.bone,
                     )

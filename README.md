@@ -364,3 +364,18 @@ no connection line while the feed is healthy):
 Drawings are stored per symbol + timeframe (`{"XAUUSD|15":[…]}` in DataStore) and
 anchored in data space (bar time + price), so they stay glued to the chart while
 you pan, zoom or receive new candles.
+
+## Symbol check before building
+
+`tools/check-symbols.py` runs in about a second with no Android SDK and catches the
+class of mistake that a plain `kotlinc` pass cannot see because the missing
+dependencies drown it in noise:
+
+* an `Icons.Filled.X` whose import is missing,
+* a `Dossier.fonts.X` / `palette.X` that does not exist,
+* an `R.font.X` / `R.drawable.X` / `R.mipmap.X` with no such file in `res/`,
+* a Compose modifier or constructor used without its import.
+
+```bash
+python3 tools/check-symbols.py        # exit code 1 lists file:line for each problem
+```

@@ -58,7 +58,9 @@ internal fun TradingViewChartEmbed(
         factory = {
             WebView(context).apply {
                 tag = chartKey
-                setBackgroundColor(if (darkTheme) android.graphics.Color.rgb(16, 16, 16) else android.graphics.Color.WHITE)
+                // Transparent until the widget paints, so the native candle chart
+                // behind it stays visible while the iframe loads.
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = WebView.OVER_SCROLL_NEVER
@@ -144,7 +146,7 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
             <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
             <meta charset="utf-8">
             <style>
-              html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:${if (darkTheme) "#101010" else "#ffffff"}; }
+              html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; }
               .tradingview-widget-container { width:100%; height:100%; }
               .tradingview-widget-container__widget { width:100%; height:calc(100% - 24px); }
               .tradingview-widget-copyright { height:24px; line-height:24px; text-align:right; padding-right:8px; box-sizing:border-box; font:10px Arial,sans-serif; color:#888; }

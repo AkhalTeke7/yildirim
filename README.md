@@ -187,11 +187,14 @@ reported. To silence a genuine exception, run the build with
 
 ## Live data: what each screen does when TradingView is unhappy
 
-**Markets / chart.** The card uses TradingView's own Advanced Chart widget
-(high-resolution candles, pinch-zoom, panning, crosshair). If the widget cannot
-load on the current network it switches itself to the native renderer, which now
-supports the same gestures: pinch to zoom, drag sideways to walk through history,
-double-tap to snap back to the latest bars.
+**Markets / chart.** The card draws the native renderer by default, so it never
+ends up as an empty rectangle: candles from TradingView's chart socket, or the
+live price line (seeded with the last known quote) when only quotes are
+available. It supports pinch to zoom, drag sideways to walk through history and
+double-tap to snap back. The `WIDGET` chip swaps in TradingView's own Advanced
+Chart embed (full quality, crosshair, tools) and returns to native automatically
+if that iframe cannot load — on filtered networks it used to render as a blank
+box, which is why it is no longer the default.
 
 **Quotes.** Live prices come from TradingView's widget socket. When that socket
 is down — blocked network, proxy, sleeping radio — the feed falls back to the
@@ -212,5 +215,7 @@ one snapshot immediately and then once a minute while it is visible.
   the screen opens on Friday rather than on Monday.
 * `‹` / `›` walk to the previous or next week and `THIS WEEK` jumps back; each
   week is cached separately.
-* The All / High / Medium+ chips show how many events they match, and the feed
-  is requested with `minImportance=-1` so the chips filter the *complete* list.
+* The All / High / Medium / Low chips are exact importance levels (>=1, 0, <0,
+  the same buckets the reference site uses) and each shows how many events it
+  matches. The feed is requested with `minImportance=-1`, so `All` really is
+  everything — including low-importance news the server used to trim away.

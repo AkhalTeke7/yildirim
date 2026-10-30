@@ -250,42 +250,36 @@ one snapshot immediately and then once a minute while it is visible.
   (`minImportance=0`); `Low` is there when you want the low-importance noise.
 * No fade-in animation on the cards: the tab renders instantly.
 
-## Chart look (terminal skin)
+## Chart look (two surfaces)
 
-The chart is drawn by the app itself (`ui/markets/PriceChart.kt`) and styled after
-the OpenCharts terminal — only the *look* is borrowed, nothing is bundled or run.
-`ui/markets/ChartStyle.kt` holds the skin in one place (`OpenChartSkin`):
+The chart is the app's own Compose canvas (`ui/markets/PriceChart.kt`) and it is
+painted from one palette object, `OpenChartSkin` in `ui/markets/ChartStyle.kt`.
+`PRICE CHART → palette` switches surface (and the candle pair that goes with it):
 
-| element | value |
-| --- | --- |
-| plot surface | `#0B0E14` — its own near-black panel inside the card |
-| grid | `#151923`, dotted (`1,4`) verticals and horizontals |
-| up / down candles | `#0ECB81` / `#F6465D` (also the new default candle theme) |
-| volume lane | bottom 16% of the plot, candle-coloured at 18% opacity |
-| price / time scales | `#9298A5` in the bundled JetBrains Mono, 9.5sp, `#151923` borders |
-| crosshair | `#555C68` dashed, grey `#363A45` chips on both scales |
-| accent | `#19DDB5` for the active timeframe pill |
-| watermark | the ticker, centred in the plot at 5% white |
+| surface | plot | grid | candles | for |
+| --- | --- | --- | --- | --- |
+| **Steel** (default) | `#B9BCBF` grey | dotted black at 28% | `#0AB312` / `#0F0F0F` | the crisp TradingView look: green against ink, maximum contrast |
+| Night | `#0B0E14` | dotted `#151923` | `#0ECB81` / `#F6465D` | dark app, terminal skin |
 
-What you now get on the chart itself:
+What the canvas draws, in both surfaces:
 
-* **Legend, top-left** — symbol, timeframe, `O H L C` (labels muted, values in the
-  candle colour, `C` bold), change in %, volume, and a bar-close countdown on the
+* **Horizontal dotted grid** only (no vertical lines — the vertical belongs to the
+  crosshair), a sliver of air above the candles and a volume lane under them.
+* **Legend, top-left** — symbol, timeframe, `O H L C` (muted labels, values in the
+  candle colour, `C` bold), change %, volume, and a bar-close countdown on the
   right (`−04:32`; daily and weekly bars have none).
-* **Tap the plot** — a crosshair with a dashed vertical/horizontal pair, a price
-  chip on the price scale and a time chip on the time scale; the legend switches
-  to that bar. Tap again to dismiss. A drag still pans, so the two never fight.
-* **Volume ladder** — real volume from the TradingView packets, tinted per candle.
-* **Last price** — dashed guide plus a rounded chip in the up/down colour, and the
-  scale label under it is hidden to avoid a double print.
+* **Tap the plot** — full-bleed dashed crosshair: the lines run edge to edge like
+  the reference, in black on Steel and slate on Night, with a price chip on the
+  price scale and a time chip on the time scale. The legend follows that bar.
+  Tap again to dismiss; a drag pans; a double tap resets the scale.
+* **Last price** — a dotted line in the candle colour plus a rounded chip on the
+  scale (the scale label under it is suppressed so it is not printed twice).
 * **Alert line** — `Draw alert line` arms the plot: a tap or drag reports the price
   under the finger and the line is drawn at that price with the chart's own
-  transform (`priceBand`), so the chip on the scale, the line and the field in the
-  panel are always the same number. It used to be a separate overlay with its own
-  ±1.5% scale, which is why the line never matched the axis.
-* **Time scale** — labels are actually visible now (they used to be drawn below
-  the clip rectangle): tick text is centred per bar and skipped where it would
-  collide with the edge.
+  transform (`priceBand`), so the chip, the line and the field in the panel are
+  always the same number.
+* **Time scale** — tick text is centred per bar and skipped where it would collide
+  with the edge.
 
 ## Chart interaction (touch, TradingView-style)
 

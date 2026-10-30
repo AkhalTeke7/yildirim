@@ -33,8 +33,10 @@ data class AppSettings(
     val baleBotToken: String = "",
     val baleChatId: String = "",
     /** ARGB colour of an up candle / a down candle, chosen in the chart toolbar. */
-    val candleBull: Long = 0xFF0ECB81,
-    val candleBear: Long = 0xFFF6465D,
+    val candleBull: Long = 0xFF0AB312,
+    val candleBear: Long = 0xFF0F0F0F,
+    /** Chart surface: `steel` (light grey) or `night` (dark). */
+    val chartSkin: String = "steel",
     /** User drawings per "SYMBOL|INTERVAL" as one JSON object. */
     val chartDrawings: String = "{}",
 )
@@ -53,6 +55,7 @@ class SettingsStore(private val context: Context) {
         val CANDLE_BULL = longPreferencesKey("candle_bull_color")
         val CANDLE_BEAR = longPreferencesKey("candle_bear_color")
         val CHART_DRAWINGS = stringPreferencesKey("chart_drawings_json")
+        val CHART_SKIN = stringPreferencesKey("chart_skin")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -68,14 +71,24 @@ class SettingsStore(private val context: Context) {
             telegramChatId = p[Keys.TELEGRAM_CHAT].orEmpty(),
             baleBotToken = p[Keys.BALE_TOKEN].orEmpty(),
             baleChatId = p[Keys.BALE_CHAT].orEmpty(),
-            candleBull = p[Keys.CANDLE_BULL] ?: 0xFF0ECB81,
-            candleBear = p[Keys.CANDLE_BEAR] ?: 0xFFF6465D,
+            candleBull = p[Keys.CANDLE_BULL] ?: 0xFF0AB312,
+            candleBear = p[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F,
+            chartSkin = p[Keys.CHART_SKIN] ?: "steel",
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
         )
     }
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    /** Chart skin plus the candle pair that goes with it, in one write. */
+    suspend fun setChartSkin(id: String, bull: Long, bear: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CHART_SKIN] = id
+            prefs[Keys.CANDLE_BULL] = bull
+            prefs[Keys.CANDLE_BEAR] = bear
+        }
     }
 
     suspend fun setCandleColors(bull: Long, bear: Long) {

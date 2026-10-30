@@ -71,6 +71,10 @@ class TradingViewChartFeed(http: OkHttpClient) {
     private var interval = DEFAULT_CHART_INTERVAL
     private var attached = false
     private var retryMs = 1_000L
+    private var attempts = 0
+
+    /** Last bars per symbol|interval, so returning to the chart is instant. */
+    private val cache = HashMap<String, List<Candle>>()
 
     private val _state = MutableStateFlow(ChartSnapshot())
     val state: StateFlow<ChartSnapshot> = _state.asStateFlow()
@@ -89,10 +93,13 @@ class TradingViewChartFeed(http: OkHttpClient) {
         watchdog = null
         socket?.close(1000, "Chart reload")
         socket = null
+        attempts = 0
+        val cached = cache["$symbol|$interval"].orEmpty()
         _state.value = ChartSnapshot(
             symbol = symbol,
             interval = interval,
-            status = "Requesting candles…",
+            candles = cached,
+            status = if (cached.isEmpty()) "Requesting candles…" else "Cached · refreshing…",
             loading = true,
         )
         connect()
@@ -101,6 +108,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
     @Synchronized
     fun close() {
         attached = false
+        attempts = 0
         retryTask?.cancel(false)
         retryTask = null
         watchdog?.cancel(false)
@@ -130,21 +138,8 @@ class TradingViewChartFeed(http: OkHttpClient) {
                 send("set_auth_token", JSONArray().put("unauthorized_user_token"))
                 send("set_locale", JSONArray().put("en").put("US"))
                 send("chart_create_session", JSONArray().put(session).put(""))
-                val resolvedSymbol = JSONObject()
-                    .put("symbol", symbol)
-                    .put("adjustment", "splits")
-                    .put("session", "regular")
-                    .toString()
-                send(
-                    "resolve_symbol",
-                    JSONArray().put(session).put(SERIES_SYMBOL).put("=$resolvedSymbol"),
-                )
-                send(
-                    "create_series",
-                    JSONArray().put(session).put(SERIES_ID).put(SERIES_NAME)
-                        .put(SERIES_SYMBOL).put(interval).put(BARS),
-                )
-                startWatchdog()
+                requestSeries()
+                startWatchdog(FIRST_WATCHDOG_SECONDS)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -193,6 +188,9 @@ class TradingViewChartFeed(http: OkHttpClient) {
 
         watchdog?.cancel(false)
         watchdog = null
+        attempts = 0
+        retryMs = 1_000L
+        cache["$symbol|$interval"] = candles
         _state.value = ChartSnapshot(
             symbol = symbol,
             interval = interval,
@@ -233,19 +231,54 @@ class TradingViewChartFeed(http: OkHttpClient) {
         return bars
     }
 
-    private fun startWatchdog() {
+    /** resolve_symbol + create_series for the current symbol/timeframe. */
+    private fun requestSeries() {
+        val resolvedSymbol = JSONObject()
+            .put("symbol", symbol)
+            .put("adjustment", "splits")
+            .put("session", "regular")
+            .toString()
+        send(
+            "resolve_symbol",
+            JSONArray().put(session).put(SERIES_SYMBOL).put("=$resolvedSymbol"),
+        )
+        send(
+            "create_series",
+            JSONArray().put(session).put(SERIES_ID).put(SERIES_NAME)
+                .put(SERIES_SYMBOL).put(interval).put(BARS),
+        )
+    }
+
+    /**
+     * A socket that connects but never answers used to leave the chart empty
+     * until the user switched symbols. Now: ask again shortly, then reconnect
+     * with a fresh session, then keep retrying on a short backoff.
+     */
+    private fun startWatchdog(delaySeconds: Long) {
         watchdog?.cancel(false)
         watchdog = scheduler.schedule({
             synchronized(this) {
                 if (attached && _state.value.candles.isEmpty()) {
-                    _state.value = _state.value.copy(
-                        status = "TradingView sent no candles — showing live ticks",
-                        loading = false,
-                        failed = true,
-                    )
+                    attempts++
+                    if (attempts <= 2 && socket != null) {
+                        _state.value = _state.value.copy(status = "Re-requesting candles…")
+                        requestSeries()
+                        startWatchdog(RETRY_WATCHDOG_SECONDS)
+                    } else {
+                        _state.value = _state.value.copy(
+                            status = "TradingView sent no candles · reconnecting",
+                            loading = true,
+                            failed = true,
+                        )
+                        retryTask?.cancel(false)
+                        retryTask = null
+                        socket?.cancel()
+                        socket = null
+                        connect()
+                    }
                 }
             }
-        }, 20, TimeUnit.SECONDS)
+        }, delaySeconds, TimeUnit.SECONDS)
     }
 
     @Synchronized
@@ -262,7 +295,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
         )
         if (retryTask != null) return
         val wait = retryMs
-        retryMs = min(retryMs * 2, 60_000L)
+        retryMs = min(retryMs * 2, 15_000L)
         retryTask = scheduler.schedule({
             synchronized(this) {
                 retryTask = null
@@ -309,6 +342,8 @@ class TradingViewChartFeed(http: OkHttpClient) {
         const val SERIES_NAME = "s1"
         const val BARS = 300
         const val MAX_BARS = 320
+        const val FIRST_WATCHDOG_SECONDS = 6L
+        const val RETRY_WATCHDOG_SECONDS = 6L
         const val CHART_SOCKET_URL = "wss://data.tradingview.com/socket.io/websocket"
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"

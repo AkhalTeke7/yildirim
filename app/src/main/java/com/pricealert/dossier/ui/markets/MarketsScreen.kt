@@ -109,9 +109,6 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     /** Native OHLC chart state, drawn by [PriceChart] from TradingView's chart socket. */
     val chartState: StateFlow<ChartSnapshot> = container.chartFeed.state
 
-    private val _tickHistory = MutableStateFlow<List<Double>>(emptyList())
-    val tickHistory: StateFlow<List<Double>> = _tickHistory.asStateFlow()
-
     private var chartSymbol: String? = null
     private var chartInterval: String = DEFAULT_CHART_INTERVAL
 
@@ -120,19 +117,7 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         if (chartSymbol == symbol && chartInterval == interval) return
         chartSymbol = symbol
         chartInterval = interval
-        _tickHistory.value = liveLineFor(symbol)
         container.chartFeed.open(symbol, interval)
-    }
-
-    /**
-     * Tick history for the price line, seeded with the last known quote so the
-     * chart never renders an empty box while it waits for the second tick.
-     */
-    private fun liveLineFor(symbol: String): List<Double> {
-        val history = container.tradingViewFeed.historyFor(symbol)
-        if (history.isNotEmpty()) return history
-        val known = container.tradingViewFeed.quotes.value[symbol]?.price ?: return emptyList()
-        return listOf(known)
     }
 
     init {
@@ -152,7 +137,6 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
-                chartSymbol?.let { watched -> _tickHistory.value = liveLineFor(watched) }
             }
         }
         viewModelScope.launch {
@@ -192,7 +176,9 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        container.chartFeed.close()
+        // The chart feed stays attached on purpose: its last bars are cached, so
+        // coming back to this screen shows the chart immediately instead of
+        // waiting for a fresh 300-bar download every single time.
         container.tradingViewFeed.release(this)
         super.onCleared()
     }
@@ -222,7 +208,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     val snapshotError by viewModel.snapshotError.collectAsStateCompat()
     val refreshing by viewModel.refreshing.collectAsStateCompat()
     val chart by viewModel.chartState.collectAsStateCompat()
-    val tickHistory by viewModel.tickHistory.collectAsStateCompat()
     var interval by remember { mutableStateOf(DEFAULT_CHART_INTERVAL) }
     var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var pairMenuOpen by remember { mutableStateOf(false) }
@@ -323,7 +308,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                     MarketCard(
                         market = selectedMarket.copy(online = isOnline),
                         chart = chart,
-                        tickHistory = tickHistory,
                         interval = interval,
                         onInterval = { interval = it },
                         onCreate = viewModel::createChartAlert,
@@ -339,7 +323,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
 private fun MarketCard(
     market: MarketUi,
     chart: ChartSnapshot,
-    tickHistory: List<Double>,
     interval: String,
     onInterval: (String) -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
@@ -424,13 +407,12 @@ private fun MarketCard(
             // rectangle: the widget, when enabled and alive, simply covers it.
             PriceChart(
                 candles = chart.candles,
-                liveSeries = tickHistory,
                 precision = marketMeta.fixed,
                 modifier = Modifier.fillMaxWidth().height(330.dp),
             )
-            if (chart.candles.isEmpty() && tickHistory.isEmpty()) {
+            if (chart.candles.isEmpty()) {
                 Text(
-                    "Requesting TradingView candles…",
+                    if (chart.failed) "No candles from TradingView yet — retrying…" else "Requesting TradingView candles…",
                     Modifier.align(Alignment.Center).clip(RoundedCornerShape(3.dp))
                         .background(palette.panel.copy(alpha = 0.92f)).padding(8.dp),
                     fontFamily = Dossier.fonts.jetbrainsMono,
@@ -512,9 +494,10 @@ private fun MarketCard(
                     null -> "loading…"
                     true -> "ready"
                     false -> "unavailable — switch to NATIVE"
+                    else -> "loading…"
                 }
                 chart.candles.isNotEmpty() -> chart.status + " · PINCH TO ZOOM, DRAG TO PAN, DOUBLE-TAP TO RESET"
-                else -> chart.status + " · drawing the live price line until candles arrive"
+                else -> chart.status + " · waiting for candles"
             },
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 9.sp,

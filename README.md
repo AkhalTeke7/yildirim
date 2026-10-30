@@ -105,6 +105,14 @@ code compiled. Run static analysis explicitly when you want it:
 ./gradlew :app:lintRelease
 ```
 
+### Editing `app/build.gradle.kts`
+
+Inside a Gradle Kotlin DSL script the bare name `java` resolves to Gradle's
+`java { }` extension, so fully qualified names such as `java.text.SimpleDateFormat`
+or `java.util.Date` fail with `Unresolved reference: text / util`. Import those
+classes at the top of the file and use the simple names instead — that is what
+`repairSources` does.
+
 ### "Expecting a top level declaration" sprayed over one file
 
 That log shape is not a compiler problem — it means the file on disk is

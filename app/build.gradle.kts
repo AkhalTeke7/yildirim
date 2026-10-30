@@ -1,3 +1,10 @@
+// Imported explicitly: inside a Gradle Kotlin DSL script the bare name `java`
+// refers to Gradle's `java { }` extension, so fully qualified names such as
+// `java.text.SimpleDateFormat` / `java.util.Date` fail to resolve in this file.
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -75,11 +82,16 @@ android {
  * the repo instead of by hand.
  */
 
-/** Every source file that still contains merge markers or duplicated content. */
-fun scanCorruptedSources(): List<Pair<String, String>> {
-    val root = rootProject.projectDir
+/**
+ * Every source file that still contains merge markers or duplicated content.
+ *
+ * [sourceDir] and [repoRoot] are passed in instead of calling the project API, so
+ * the scan stays a plain function (no reliance on the script's implicit receiver).
+ */
+fun scanCorruptedSources(sourceDir: File, repoRoot: File): List<Pair<String, String>> {
+    val root = repoRoot
     val found = mutableListOf<Pair<String, String>>()
-    file("src").takeIf { it.exists() }?.walkTopDown()
+    sourceDir.takeIf { it.exists() }?.walkTopDown()
         ?.filter { it.isFile && it.extension in setOf("kt", "kts", "xml") }
         ?.sortedBy { it.path }
         ?.forEach { source ->
@@ -117,11 +129,14 @@ fun runGit(dir: File, vararg args: String): Pair<Int, String> = try {
     -1 to (e.message ?: e.toString())
 }
 
+val sourceDir: File = file("src")
+val repoRootDir: File = rootProject.projectDir
+
 val checkSourceIntegrity = tasks.register("checkSourceIntegrity") {
     group = "verification"
     description = "Detects merge-conflict markers and duplicated content in source files."
     doLast {
-        val corrupted = scanCorruptedSources()
+        val corrupted = scanCorruptedSources(sourceDir, repoRootDir)
         if (corrupted.isNotEmpty()) {
             val paths = corrupted.map { it.first }
             throw GradleException(
@@ -159,8 +174,8 @@ val repairSources = tasks.register("repairSources") {
     group = "help"
     description = "Restores source files with merge markers / duplicated content from the main branch."
     doLast {
-        val repoRoot = rootProject.projectDir
-        val corrupted = scanCorruptedSources()
+        val repoRoot = repoRootDir
+        val corrupted = scanCorruptedSources(sourceDir, repoRoot)
         if (corrupted.isEmpty()) {
             println("repairSources: nothing to repair, every source file looks clean.")
             return@doLast
@@ -199,8 +214,7 @@ val repairSources = tasks.register("repairSources") {
         }
         println("repairSources: restoring from ${available.first()}")
 
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
-            .format(java.util.Date())
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val backupDir = File(repoRoot, "build/source-backup/$stamp")
 
         val restored = mutableListOf<String>()
@@ -237,7 +251,7 @@ val repairSources = tasks.register("repairSources") {
             )
         }
 
-        val remaining = scanCorruptedSources()
+        val remaining = scanCorruptedSources(sourceDir, repoRoot)
         if (remaining.isNotEmpty()) {
             throw GradleException(
                 "Still corrupted after repair:\n  " +

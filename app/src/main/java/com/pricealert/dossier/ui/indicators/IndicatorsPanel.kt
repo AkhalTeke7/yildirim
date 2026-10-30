@@ -733,7 +733,29 @@ private fun InputControl(spec: PineInputSpec, value: String, onChange: (String) 
             }
             PineInputKind.STRING, PineInputKind.SOURCE -> {
                 Spacer(Modifier.height(4.dp))
-                DossierTextField(value = value, onValueChange = onChange, label = spec.title)
+                if (spec.options.isNotEmpty()) {
+                    // `input.string(..., options = [...])` is a picker in Pine, so it
+                    // is a picker here too instead of a free-text field.
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        spec.options.forEach { option ->
+                            val selected = value == option
+                            Text(
+                                option,
+                                Modifier.padding(end = 6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(if (selected) palette.bone else palette.panel2)
+                                    .border(1.dp, if (selected) palette.bone else palette.line, RoundedCornerShape(3.dp))
+                                    .clickable { onChange(option) }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                                fontSize = 9.sp,
+                                color = if (selected) palette.bg else palette.muted,
+                            )
+                        }
+                    }
+                } else {
+                    DossierTextField(value = value, onValueChange = onChange, label = spec.title)
+                }
             }
             PineInputKind.INT, PineInputKind.FLOAT -> {
                 Spacer(Modifier.height(4.dp))

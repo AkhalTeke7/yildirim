@@ -276,6 +276,71 @@ locked the moment a finger lands — it cannot change until every finger is up:
   is no jump when a second finger arrives and no inverted movement on Android
   or iOS — the handler only uses pointer deltas and the canvas geometry.
 
+## Trading terminal (OpenCharts)
+
+`MARKETS → Open terminal` opens the full charting section: the
+[OpenCharts](https://github.com/dylanpersonguy/OpenCharts) terminal, running
+offline from `app/src/main/assets/opencharts/` inside a WebView. It is the same
+application as upstream, with every feature switched on:
+
+* candlesticks with volume, OHLC legend, bid/ask lines and a bar countdown
+* timeframes 1m / 5m / 15m / 30m / 1h / 4h / 1d / 1w, infinite history
+  scroll-back (each swipe back asks TradingView for older bars)
+* indicators SMA, EMA, RSI, MACD, Bollinger Bands, ATR, Stochastic, VWAP
+* the full drawing suite (trend/ray/extended/horizontal/vertical lines,
+  parallel channel, Fib retracement and extension, rectangle/ellipse/triangle/
+  arrow, long/short position, measure, text) with magnet mode, 45° snapping,
+  multi-select, an object tree, per-symbol persistence and line-cross alerts
+* chart settings dialog, context menu, templates, watchlist, DOM ladder, order
+  ticket, trade journal and session replay (play/pause, 0.5×–10×, seek)
+* a paper account ($100k, 100× leverage) that marks positions against the same
+  live prices the chart draws
+
+### How it is wired
+
+```
+WebView (assets/opencharts)          Kotlin
+───────────────────────────          ──────────────────────────────────────────
+YildirimNative.request(json)  ───▶   OpenChartsBridge
+   ├─ symbols                  ◀──   TRACKED_PAIRS (46 TradingView symbols)
+   ├─ candles {symbol,tf,       ◀──   ChartHistory — own chart socket, cache
+   │   limit, fromMs}                  per SYMBOL|INTERVAL, request_more_data
+   └─ connect / disconnect            shared TradingViewQuoteFeed
+YildirimBridge.onTick         ◀──   quote feed ticks (shared with alerts)
+YildirimBridge.onConnection   ◀──   feed status
+YildirimBridge.onResponse     ◀──   {id, ok, result | error}
+```
+
+* The page is served from a virtual `https://appassets.local/` origin by a
+  `WebViewClient.shouldInterceptRequest` that reads **only** `assets/opencharts/`.
+  A `file://` origin was not an option: ES modules are blocked by CORS there, and
+  `localStorage` (drawings, templates, journal) would be wiped with it.
+* Nothing outside that bridge is exposed to the page — no files, no credentials,
+  no arbitrary Kotlin calls, no navigation away from the bundle.
+* Prices are the app's own TradingView feed, so an armed alert and the terminal
+  can never disagree. Ticks are pushed only while the terminal is on screen.
+* Candles come from `ChartHistory`, a request-driven chart socket with a bar
+  cache, endpoint rotation and `request_more_data` pagination — the native
+  `PriceChart` keeps using the long-lived `TradingViewChartFeed`.
+
+### Rebuilding the bundle
+
+```bash
+cd web/opencharts
+npm install --ignore-scripts --no-audit --no-fund
+npx tsc --noEmit
+npm run build
+node scripts/copy-to-assets.mjs   # dist/ → app/src/main/assets/opencharts/
+```
+
+`npm run vendor:opencharts` re-clones OpenCharts at the pinned commit
+`d3fc63cc002e6e651801be6e952e7514e58fa5fe` (v0.3.0 — it is not on npm), builds
+its library and rewrites `vendor/dylanpersonguy-opencharts-0.3.0.tgz`.
+
+Licences: OpenCharts is MIT, and the charts are TradingView Lightweight
+Charts™ (Apache-2.0). **Both notices ship and the TradingView attribution logo
+stays visible** — see [`third_party/README.md`](third_party/README.md).
+
 ## Pine Script indicators
 
 `PRICE CHART → INDICATORS` opens the indicator platform. It is a real

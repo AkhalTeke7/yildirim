@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
@@ -240,7 +241,10 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
+fun MarketsScreen(
+    onOpenTerminal: () -> Unit = {},
+    viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+) {
     val palette = Dossier.colors
     val markets by viewModel.state.collectAsStateCompat()
     val feedStatus by viewModel.feedStatus.collectAsStateCompat()
@@ -290,6 +294,13 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                 PulseDot(if (isOnline) palette.up else palette.red)
             }
             Spacer(Modifier.height(12.dp))
+            DossierButton(
+                text = "Open terminal",
+                onClick = onOpenTerminal,
+                leadingIcon = Icons.Filled.ShowChart,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
             Box {
                 Row(
                     Modifier

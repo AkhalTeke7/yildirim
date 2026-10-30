@@ -279,6 +279,66 @@ Advanced Chart را جای آن می‌گذارد و اگر iframe روی شبک
   یا بدنه آن را به `MANUAL SCALE` می‌برد و بعد از آن Auto-Fit کاری به کار تو
   ندارد. دو ضربه برمی‌گردد به `AUTO SCALE`.
 
+## ترمینال چارت (OpenCharts)
+
+دکمه‌ی `MARKETS → Open terminal` کل بخش چارت را باز می‌کند: ترمینال
+[OpenCharts](https://github.com/dylanpersonguy/OpenCharts) که به‌صورت آفلاین از
+`app/src/main/assets/opencharts/` داخل یک WebView اجرا می‌شود — همان اپ upstream،
+با همه‌ی قابلیت‌ها:
+
+* کندل + حجم، لِجند OHLC، خطوط bid/ask و شمارش معکوس کندل جاری
+* تایم‌فریم‌های ۱m/۵m/۱۵m/۳۰m/۱h/۴h/۱D/۱W و تاریخچه‌ی بی‌پایان (هر بار که به
+  عقب اسکرول کنید، کندل‌های قدیمی‌تر از TradingView گرفته می‌شود)
+* اندیکاتورهای SMA، EMA، RSI، MACD، Bollinger، ATR، Stochastic، VWAP
+* مجموعه‌ی کامل ابزارهای رسم: خط روند/شعاع/امتداد/افقی/عمودی، کانال موازی،
+  فیبوناچی retracement و extension، مستطیل/بیضی/مثلث/فلش، پوزیشن long/short،
+  ابزار measure و متن — با magnet، قفل ۴۵ درجه، انتخاب چندتایی، درخت آبجکت‌ها،
+  ذخیره‌سازی per-symbol و هشدار عبور خط
+* دیالوگ تنظیمات چارت، منوی راست‌کلیک، تمپلیت‌ها، واچ‌لیست، نردبان DOM،
+  تیکت سفارش، ژورنال معاملات و session replay (پخش/توقف، سرعت ۰.۵ تا ۱۰×، seek)
+* حساب پیپر (۱۰۰ هزار دلار، لوریج ۱۰۰×) که پوزیشن‌ها را با همان قیمت زنده‌ی چارت mark می‌کند
+
+### اتصال به اپ
+
+```
+WebView (assets/opencharts)          Kotlin
+YildirimNative.request(json)  ───▶   OpenChartsBridge
+   ├─ symbols                  ◀──   ۴۶ نماد TRACKED_PAIRS
+   ├─ candles {symbol,tf,
+   │   limit, fromMs}          ◀──   ChartHistory (سوکت چارت اختصاصی + کش + صفحه‌بندی)
+   └─ connect / disconnect            TradingViewQuoteFeed مشترک با هشدارها
+YildirimBridge.onTick         ◀──   تیک‌های همان فید قیمت اپ
+YildirimBridge.onConnection   ◀──   وضعیت فید
+YildirimBridge.onResponse     ◀──   {id, ok, result | error}
+```
+
+* صفحه از یک origin مجازی `https://appassets.local/` سرو می‌شود و
+  `shouldInterceptRequest` فقط فایل‌های `assets/opencharts/` را برمی‌گرداند؛
+  `file://` گزینه نبود، چون ES module روی آن با CORS بلاک می‌شود و `localStorage`
+  (رسم‌ها، تمپلیت‌ها، ژورنال) هم با آن پاک می‌شد.
+* هیچ چیز دیگری به صفحه باز نیست: نه فایل، نه کلید، نه فراخوانی دلخواه Kotlin،
+  نه ناوبری به بیرون از باندل.
+* قیمت‌ها همان فید TradingView خود اپ است، پس هشدار و ترمینال هرگز دو عدد
+  متفاوت نشان نمی‌دهند. تیک فقط وقتی ترمینال روی صفحه است push می‌شود.
+
+### ساخت دوباره‌ی باندل
+
+```bash
+cd web/opencharts
+npm install --ignore-scripts --no-audit --no-fund
+npx tsc --noEmit
+npm run build
+node scripts/copy-to-assets.mjs
+```
+
+`npm run vendor:opencharts` مخزن OpenCharts را روی کامیت پین‌شده
+`d3fc63cc002e6e651801be6e952e7514e58fa5fe` (نسخه ۰.۳.۰ — روی npm نیست) می‌آورد،
+لایبرری را بیلد می‌کند و `vendor/dylanpersonguy-opencharts-0.3.0.tgz` را بازمی‌سازد.
+
+مجوزها: OpenCharts با MIT و خود چارت‌ها با TradingView Lightweight Charts™
+(Apache-2.0). **هر دو notice در پروژه هست و لوگوی attribution تریدینگ‌ویو روی
+صفحه می‌ماند** — [`third_party/README.md`](third_party/README.md).
+
 ## پلتفرم اندیکاتور Pine Script
 
 دکمه‌ی `INDICATORS` روی نمودار پنل اندیکاتورها را باز می‌کند. این یک ادیتور

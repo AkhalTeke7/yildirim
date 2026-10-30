@@ -10,3 +10,8 @@
 app/build/
 *.keystore
 *.jks
+
+# OpenCharts host app build artefacts (the compiled copy in
+# app/src/main/assets/opencharts/ is committed, node_modules and dist are not).
+web/opencharts/node_modules/
+web/opencharts/dist/

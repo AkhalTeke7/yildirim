@@ -56,6 +56,7 @@ import com.pricealert.dossier.ui.journal.JournalScreen
 import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.markets.MarketsScreen
+import com.pricealert.dossier.ui.terminal.TerminalScreen
 import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
@@ -107,7 +108,12 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     },
                 ) {
                     composable("markets") {
-                        MarketsScreen()
+                        MarketsScreen(onOpenTerminal = { nav.navigate("terminal") })
+                    }
+                    // The OpenCharts terminal is a full-screen surface, opened
+                    // from the markets screen rather than the bottom bar.
+                    composable("terminal") {
+                        TerminalScreen(onBack = { nav.popBackStack() })
                     }
                     composable("alerts") { AlertScreen() }
                     composable("journal") { entry ->
@@ -148,6 +154,7 @@ private fun welcomeFor(route: String): String = when {
     route == "alerts" -> "Create & Track Alerts"
     route == "news" -> "Weekly Economic Pulse"
     route == "settings" -> "Settings & API Keys"
+    route == "terminal" -> "Trading Terminal"
     else -> WELCOME
 }
 

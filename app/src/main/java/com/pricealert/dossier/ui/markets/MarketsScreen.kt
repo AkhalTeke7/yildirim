@@ -1,6 +1,9 @@
 package com.pricealert.dossier.ui.markets
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -14,6 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
@@ -48,6 +53,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,11 +66,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
@@ -412,6 +422,16 @@ private fun MarketCard(
         onDrawings(drawingKey, drawings.filterNot { it.id == removed.id })
     }
 
+    // Rotating the phone is a request for the chart, whole screen. The activity
+    // keeps its state across the rotation (configChanges), so opening the dialog
+    // here costs nothing and the chart keeps its pan, zoom and drawings.
+    LaunchedEffect(landscape) {
+        if (landscape) fullscreen = true
+    }
+    // While that full-screen chart is up, the status and navigation bars have
+    // nothing to say: hide them and let a swipe from the edge bring them back.
+    ImmersiveSystemBars(fullscreen)
+
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val trendColor = when {
         market.previous == null || market.quote == null -> palette.muted
@@ -584,6 +604,7 @@ private fun MarketCard(
         FullscreenChartDialog(
             market = market,
             chart = chart,
+            landscape = landscape,
             precision = marketMeta.fixed,
             interval = interval,
             indicators = indicators,
@@ -642,12 +663,54 @@ private fun ChartAction(
     }
 }
 
+/** The Activity behind a Context, unwrapping the theme wrappers Compose uses. */
+private fun Context.findActivity(): Activity? {
+    var context: Context? = this
+    while (context is ContextWrapper) {
+        if (context is Activity) return context
+        context = context.baseContext
+    }
+    return null
+}
+
+/**
+ * Hides the status and navigation bars while [enabled], and always brings them
+ * back when the effect leaves the composition - otherwise a rotation or a
+ * dismissed dialog would leave the phone without its bars.
+ *
+ * A swipe from the edge shows them again temporarily (transient bars), so this
+ * is immersive, not kiosk.
+ */
+@Composable
+private fun ImmersiveSystemBars(enabled: Boolean) {
+    val view = LocalView.current
+    val window = remember(view) { view.context.findActivity()?.window }
+    DisposableEffect(window, enabled) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            if (enabled) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            window?.let {
+                WindowCompat.getInsetsController(it, view).show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+}
+
 /** Trend / horizontal / vertical / box / eraser, plus a clear-all action. */
 @Composable
 private fun DrawingToolStrip(
     tool: DrawingTool,
     onTool: (DrawingTool) -> Unit,
     onClear: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = Dossier.colors
     val tools = listOf(
@@ -659,7 +722,7 @@ private fun DrawingToolStrip(
         DrawingTool.ERASER to Icons.Filled.Delete,
     )
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.panel2)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.panel2)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -797,6 +860,7 @@ private fun ChartLookDialog(
 private fun FullscreenChartDialog(
     market: MarketUi,
     chart: ChartSnapshot,
+    landscape: Boolean,
     precision: Int,
     interval: String,
     indicators: List<IndicatorLayer>,
@@ -814,22 +878,57 @@ private fun FullscreenChartDialog(
     var localTool by remember(tool) { mutableStateOf(tool) }
     LaunchedEffect(localTool) { onTool(localTool) }
 
+    // Landscape is a real full-screen mode, not a stretched card: no sheet
+    // margins, no insets carved out of the plot, system bars hidden. Only the
+    // controls keep the display-cutout padding so the notch cannot cover them.
+    val frameModifier = if (landscape) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+    }
+    val sideInsets = if (landscape) {
+        Modifier.windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+        )
+    } else {
+        Modifier
+    }
+    val bottomInsets = if (landscape) {
+        Modifier.windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        )
+    } else {
+        Modifier
+    }
+    val headerPadding = if (landscape) {
+        Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
+    } else {
+        Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+    }
+
     Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        // `decorFitsSystemWindows = false` is what makes the dialog own the whole
+        // window: with the default the window pads itself for the system bars and
+        // the chart stops at an invisible inset even when the bars are hidden.
+        // The paddings this screen needs are applied by hand below (safeDrawing in
+        // portrait, cutout-only around the controls in landscape).
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Column(
-            Modifier.fillMaxSize().background(palette.bg)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(frameModifier.background(palette.bg)) {
+            Row(
+                Modifier.fillMaxWidth().then(sideInsets).then(headerPadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     MonoLabel(market.symbol, palette.red)
                     Text(
                         market.quote?.display ?: "— — —",
                         fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 19.sp,
+                        fontSize = if (landscape) 15.sp else 19.sp,
                         color = palette.bone,
                     )
                 }
@@ -845,7 +944,6 @@ private fun FullscreenChartDialog(
                     onClick = onClose,
                 )
             }
-            Spacer(Modifier.height(6.dp))
             PriceChart(
                 candles = chart.candles,
                 precision = precision,
@@ -863,14 +961,17 @@ private fun FullscreenChartDialog(
                 intervalMs = intervalMillis(interval),
                 skinId = settings.chartSkin,
             )
-            Spacer(Modifier.height(6.dp))
             DrawingToolStrip(
                 tool = localTool,
                 onTool = { localTool = it },
                 onClear = { drawings.forEach(onRemoveDrawing) },
+                modifier = Modifier.then(bottomInsets).padding(horizontal = 6.dp, vertical = 4.dp),
             )
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().then(bottomInsets)
+                    .padding(horizontal = 8.dp, vertical = if (landscape) 2.dp else 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 CHART_INTERVALS.forEach { option ->
                     IntervalChip(
                         skin = OpenChartSkin.of(settings.chartSkin),

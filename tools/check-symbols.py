@@ -264,9 +264,35 @@ if os.path.exists(retired_file):
                 f"(a removed feature is back — delete it or drop the entry)"
             )
 
+
+# ------------------------------------------- 8. drawing callbacks go through state
+# `PriceChart` handles drawing inside a `pointerInput` that is only restarted for
+# the tool and the reset key. Calling the composable's `onAddDrawing` parameter
+# directly there captures the drawing list of the composition that created the
+# block, so every new stroke rebuilds that stale list plus itself and silently
+# drops the previous drawing ("I can only draw once"). The callbacks must come
+# from `rememberUpdatedState`.
+price_chart_file = os.path.join(SRC, "com", "pricealert", "dossier", "ui", "markets", "PriceChart.kt")
+if os.path.exists(price_chart_file):
+    pc = read(price_chart_file)
+    for param in ("onAddDrawing", "onRemoveDrawing"):
+        if f"rememberUpdatedState({param})" not in pc:
+            problems.append(
+                f"{rel(price_chart_file)}: {param} is not read through rememberUpdatedState; "
+                f"the gesture block would keep a stale callback"
+            )
+        for match in re.finditer(rf"(?<![.\w]){param}\(", pc):
+            problems.append(
+                f"{rel(price_chart_file)}:{line_of(pc, match.start())}: {param}() is called directly "
+                f"inside the pointerInput; use the rememberUpdatedState value instead"
+            )
+
 if problems:
     print(f"{len(problems)} problem(s):")
     for problem in problems:
         print("  " + problem)
     sys.exit(1)
-print("check-symbols: OK (icons, fonts, palette fields, chart skins, R.* and retired sources all resolve)")
+print(
+    "check-symbols: OK (icons, fonts, palette fields, chart skins, R.*, retired sources "
+    "and drawing callbacks all resolve)"
+)

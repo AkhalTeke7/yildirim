@@ -179,6 +179,14 @@ internal fun PriceChart(
     // The armed/cancelled alert placement must be visible to the long-lived
     // gesture coroutines, which are keyed, not restarted on every recomposition.
     val placeAlertState by rememberUpdatedState(onPlaceAlert)
+    // The drawing gesture below lives in a `pointerInput` that is only restarted
+    // for the tool and the reset key, so it must read the callbacks through state.
+    // A lambda captured at composition closes over the drawing list of that
+    // moment: every new stroke would then rebuild that old list plus itself and
+    // silently replace the previous drawing. That is why only one shape could be
+    // drawn; reading the latest callback keeps appending instead.
+    val addDrawingState by rememberUpdatedState(onAddDrawing)
+    val removeDrawingState by rememberUpdatedState(onRemoveDrawing)
 
     /**
      * Screen row → price, using the same band the candles are drawn in. Every
@@ -458,7 +466,10 @@ internal fun PriceChart(
                             change.consume()
                         } while (event.changes.any { it.pressed })
                         draft = null
-                        onAddDrawing(current)
+                        addDrawingState(current)
+                        // The tool stays armed on purpose: drawing several shapes
+                        // in a row is the normal case, and the strip has its own
+                        // way to switch back to cursor mode.
                         return@awaitEachGesture
                     }
 
@@ -533,7 +544,7 @@ internal fun PriceChart(
                 if (tool == DrawingTool.ERASER) {
                     detectTapGestures { position ->
                         val box = boxOf(size.width.toFloat(), size.height.toFloat())
-                        hitTest(position, box)?.let(onRemoveDrawing)
+                        hitTest(position, box)?.let { removeDrawingState(it) }
                     }
                 }
             }

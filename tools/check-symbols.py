@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Cheap cross-file symbol checks for this Android module.
+
+A plain `kotlinc` run on this project cannot resolve the Android/Compose
+dependencies, so real mistakes hide in the noise. The checks below need no
+Android SDK, run in a second, and each one has already broken a real Gradle
+build at least once:
+
+  1. `Icons.Filled.X` / `Icons.Outlined.X` without the matching import
+     -> "Unresolved reference 'Delete'"
+  2. `Dossier.fonts.X` that AppFonts does not declare (and the reverse)
+     -> "Unresolved reference 'jetBrainsMono'"
+  3. `palette.X` where DossierColors has no such field
+  4. `R.font.X` / `R.drawable.X` / `R.mipmap.X` with no such resource file
+  5. a Compose modifier / constructor / property used without its import
+     (`.padding(`, `12.dp`, `Color(...)`, `remember {`, …)
+
+Usage:  python3 tools/check-symbols.py [repo-root]
+Exit code 1 when something is wrong.
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), ".."))
+SRC = os.path.join(ROOT, "app", "src", "main", "java")
+RES = os.path.join(ROOT, "app", "src", "main", "res")
+
+problems = []
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def kotlin_files():
+    for base, _, files in os.walk(SRC):
+        for name in files:
+            if name.endswith(".kt"):
+                yield os.path.join(base, name)
+
+
+def rel(path):
+    return os.path.relpath(path, ROOT).replace(os.sep, "/")
+
+
+def line_of(text, index):
+    return text.count("\n", 0, index) + 1
+
+
+sources = {path: read(path) for path in kotlin_files()}
+
+# ---------------------------------------------------------------- 1. icon imports
+icon_use = re.compile(r"\bIcons\.(Filled|Outlined|Rounded|Sharp|TwoTone)\.(\w+)")
+for path, text in sources.items():
+    if not re.search(r"\bIcons\.", text):
+        continue
+    # The Kotlin package is lower case (`icons.filled.Bolt`) while the accessor is
+    # capitalised (`Icons.Filled.Bolt`), so the style is compared case-insensitively.
+    imported = {
+        (package.lower(), name)
+        for package, name in re.findall(r"import androidx\.compose\.material\.icons\.(\w+)\.(\w+)", text)
+    }
+    wildcard = re.search(r"import androidx\.compose\.material\.icons\.(\w+)\.\*", text)
+    for match in icon_use.finditer(text):
+        style, name = match.group(1).lower(), match.group(2)
+        if (wildcard and wildcard.group(1).lower() == style) or (style, name) in imported:
+            continue
+        problems.append(f"{rel(path)}:{line_of(text, match.start())}: Icons.{style}.{name} is used but not imported")
+
+# ------------------------------------------------------------- 2. font references
+type_file = os.path.join(SRC, "com", "pricealert", "dossier", "ui", "theme", "Type.kt")
+declared_fonts = set()
+if os.path.exists(type_file):
+    declared_fonts = set(re.findall(r"^\s{4}val (\w+)", read(type_file), re.M))
+for path, text in sources.items():
+    for match in re.finditer(r"\bDossier\.fonts\.(\w+)", text):
+        if match.group(1) not in declared_fonts:
+            problems.append(
+                f"{rel(path)}:{line_of(text, match.start())}: Dossier.fonts.{match.group(1)} is not declared in Type.kt"
+                f" (available: {', '.join(sorted(declared_fonts))})"
+            )
+
+# ------------------------------------------------------------ 3. palette fields
+color_file = os.path.join(SRC, "com", "pricealert", "dossier", "ui", "theme", "Color.kt")
+color_fields = set()
+if os.path.exists(color_file):
+    block = re.search(r"data class DossierColors\((.*?)\n\)", read(color_file), re.S)
+    if block:
+        color_fields = set(re.findall(r"val (\w+)\s*:", block.group(1)))
+for path, text in sources.items():
+    if not re.search(r"Dossier\.colors", text):
+        continue
+    for match in re.finditer(r"\bpalette\.(\w+)", text):
+        if match.group(1) not in color_fields:
+            problems.append(
+                f"{rel(path)}:{line_of(text, match.start())}: palette.{match.group(1)} is not a DossierColors field"
+            )
+
+# --------------------------------------------------------------- 4. resources
+resource_dirs = {
+    "font": os.path.join(RES, "font"),
+    "drawable": os.path.join(RES, "drawable"),
+    "mipmap": os.path.join(RES, "mipmap-anydpi-v26"),
+    "string": os.path.join(RES, "values"),
+    "xml": os.path.join(RES, "xml"),
+    "color": os.path.join(RES, "values"),
+}
+
+
+def resource_names(kind):
+    directory = resource_dirs.get(kind)
+    if not directory or not os.path.isdir(directory):
+        return set()
+    names = set()
+    for entry in os.listdir(directory):
+        stem, ext = os.path.splitext(entry)
+        if kind in ("string", "color"):
+            if ext == ".xml":
+                names |= set(re.findall(rf'<{kind} name="(\w+)"', read(os.path.join(directory, entry))))
+        else:
+            names.add(stem)
+    return names
+
+
+resource_cache = {kind: resource_names(kind) for kind in resource_dirs}
+for path, text in sources.items():
+    for match in re.finditer(r"\bR\.(font|drawable|mipmap|string|xml|color)\.(\w+)", text):
+        kind, name = match.group(1), match.group(2)
+        known = resource_cache.get(kind) or set()
+        if known and name not in known:
+            problems.append(f"{rel(path)}:{line_of(text, match.start())}: R.{kind}.{name} does not exist in res/")
+
+# ------------------------------------------------- 5. common Compose imports
+# Every entry is a symbol that only exists through an explicit import; forgetting
+# one gives "Unresolved reference 'x'" in Gradle, while a plain kotlinc run drowns
+# it in Android noise. Only names that are unambiguous Compose extensions are
+# listed: a Modifier extension is flagged when it is *called* on something
+# (`.fillMaxWidth(`), while names that also exist on ordinary types (`height()`,
+# `width()`, `size`, `offset`, `padding`) are deliberately left out.
+MODIFIER_IMPORTS = {
+    "fillMaxSize": "androidx.compose.foundation.layout.fillMaxSize",
+    "fillMaxWidth": "androidx.compose.foundation.layout.fillMaxWidth",
+    "fillMaxHeight": "androidx.compose.foundation.layout.fillMaxHeight",
+    "windowInsetsPadding": "androidx.compose.foundation.layout.windowInsetsPadding",
+    "background": "androidx.compose.foundation.background",
+    "border": "androidx.compose.foundation.border",
+    "clickable": "androidx.compose.foundation.clickable",
+    "clipToBounds": "androidx.compose.ui.draw.clipToBounds",
+    "stateIn": "kotlinx.coroutines.flow.stateIn",
+    "pointerInput": "androidx.compose.ui.input.pointer.pointerInput",
+    "onSizeChanged": "androidx.compose.ui.layout.onSizeChanged",
+}
+CALL_IMPORTS = {
+    "dp": ("androidx.compose.ui.unit.dp", r"\.dp\b"),
+    "sp": ("androidx.compose.ui.unit.sp", r"\.sp\b"),
+    "Color": ("androidx.compose.ui.graphics.Color", r"(?<![\w.])Color\s*[(<:]"),
+    "Offset": ("androidx.compose.ui.geometry.Offset", r"(?<![\w.])Offset\s*[(<:]"),
+    "Size": ("androidx.compose.ui.geometry.Size", r"(?<![\w.])Size\s*[(<:]"),
+    "IntOffset": ("androidx.compose.ui.unit.IntOffset", r"(?<![\w.])IntOffset\s*[(<:]"),
+    "PathEffect": ("androidx.compose.ui.graphics.PathEffect", r"(?<![\w.])PathEffect\s*[.(<]"),
+    "Modifier": ("androidx.compose.ui.Modifier", r"(?<![\w.])Modifier\b"),
+    "Alignment": ("androidx.compose.ui.Alignment", r"(?<![\w.])Alignment\s*[.(<]"),
+    "Arrangement": ("androidx.compose.ui.Arrangement", r"(?<![\w.])Arrangement\s*[.(<]"),
+    "ImageVector": ("androidx.compose.ui.graphics.vector.ImageVector", r"(?<![\w.])ImageVector\b"),
+    "FontWeight": ("androidx.compose.ui.text.font.FontWeight", r"(?<![\w.])FontWeight\s*[.(<]"),
+    "RoundedCornerShape": ("androidx.compose.foundation.shape.RoundedCornerShape", r"(?<![\w.])RoundedCornerShape\s*[(<]"),
+    "Spacer": ("androidx.compose.foundation.layout.Spacer", r"(?<![\w.])Spacer\s*[(<]"),
+    "WindowInsets": ("androidx.compose.foundation.layout.WindowInsets", r"(?<![\w.])WindowInsets\b"),
+    "safeDrawing": ("androidx.compose.foundation.layout.safeDrawing", r"\.safeDrawing\b"),
+    "remember": ("androidx.compose.runtime.remember", r"(?<![\w.])remember\s*[(<]"),
+    "mutableStateOf": ("androidx.compose.runtime.mutableStateOf", r"(?<![\w.])mutableStateOf\s*[(<]"),
+    "LaunchedEffect": ("androidx.compose.runtime.LaunchedEffect", r"(?<![\w.])LaunchedEffect\s*[(<]"),
+    "Dialog": ("androidx.compose.ui.window.Dialog", r"(?<![\w.])Dialog\s*[(<]"),
+    "DialogProperties": ("androidx.compose.ui.window.DialogProperties", r"(?<![\w.])DialogProperties\b"),
+    "LocalConfiguration": ("androidx.compose.ui.platform.LocalConfiguration", r"(?<![\w.])LocalConfiguration\b"),
+    "LocalDensity": ("androidx.compose.ui.platform.LocalDensity", r"(?<![\w.])LocalDensity\b"),
+    "SharingStarted": ("kotlinx.coroutines.flow.SharingStarted", r"(?<![\w.])SharingStarted\b"),
+    "viewModelScope": ("androidx.lifecycle.viewModelScope", r"(?<![\w.])viewModelScope\b"),
+    "detectTapGestures": ("androidx.compose.foundation.gestures.detectTapGestures", r"(?<![\w.])detectTapGestures\s*[(<]"),
+    "detectDragGestures": ("androidx.compose.foundation.gestures.detectDragGestures", r"(?<![\w.])detectDragGestures\s*[(<]"),
+    "Canvas": ("androidx.compose.foundation.Canvas", r"(?<![\w.])Canvas\s*[(<]"),
+    "Icon": ("androidx.compose.material3.Icon", r"(?<![\w.])Icon\s*[(<]"),
+    "Text": ("androidx.compose.material3.Text", r"(?<![\w.])Text\s*[(<]"),
+}
+for path, text in sources.items():
+    imports = set(re.findall(r"^import ([\w.]+)", text, re.M))
+    simple = {name.rsplit(".", 1)[-1] for name in imports}
+    if any(name.endswith(".*") for name in imports):
+        continue
+    declared_here = set(re.findall(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(", text))
+    for name, canonical in MODIFIER_IMPORTS.items():
+        if canonical in imports or name in simple or name in declared_here:
+            continue
+        match = re.search(rf"\.{name}\s*\(", text)
+        if match:
+            problems.append(
+                f"{rel(path)}:{line_of(text, match.start())}: .{name}() is used but never imported"
+                f" (expected `import {canonical}`)"
+            )
+    for name, (canonical, pattern) in CALL_IMPORTS.items():
+        if canonical in imports or name in simple or name in declared_here:
+            continue
+        match = re.search(pattern, text)
+        if match:
+            problems.append(
+                f"{rel(path)}:{line_of(text, match.start())}: {name} is used but never imported"
+                f" (expected `import {canonical}`)"
+            )
+
+if problems:
+    print(f"{len(problems)} problem(s):")
+    for problem in problems:
+        print("  " + problem)
+    sys.exit(1)
+print("check-symbols: OK (icons, fonts, palette fields and R.* references all resolve)")

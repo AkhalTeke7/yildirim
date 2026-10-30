@@ -379,3 +379,33 @@ dependencies drown it in noise:
 ```bash
 python3 tools/check-symbols.py        # exit code 1 lists file:line for each problem
 ```
+
+## Socket fallbacks (TradingView-API protocol)
+
+The market feed talks to TradingView's own sockets, and every socket now has a
+list of endpoint variants instead of one hard-coded URL. The shapes come from the
+community Node client
+[Mathieu2301/TradingView-API](https://github.com/Mathieu2301/TradingView-API)
+(MIT) — `src/client/client.ts`, `src/chart/chart-session.ts`,
+`src/quote/quote-session.ts` — which is the reference for the `?from=chart&type=chart`
+query, the `www.tradingview.com` origin and the `data` / `prodata` / `widgetdata`
+server split. The library is Node-only and cannot run on Android; what it
+contributes here is the endpoint knowledge, applied to the app's own native
+client (`data/local/TradingViewEndpoints.kt`).
+
+| data | order tried |
+| --- | --- |
+| candles | `data` → `widgetdata` → `prodata` → legacy bare `data` URL |
+| quotes | widget `widgetdata` (anonymous api_key) → `data` → `prodata` |
+| REST snapshot | `scanner.tradingview.com/global/scan` → one call per market segment (`forex`, `crypto`, `america`) → per-symbol `scanner.tradingview.com/symbol` |
+
+Rotation rules:
+
+* a socket that closes, fails its handshake or connects but never delivers a bar /
+  tick moves the index to the next endpoint, with the existing backoff;
+* the endpoint that did work is remembered, so switching symbol or timeframe starts
+  there instead of re-discovering a blocked host;
+* the failure status names the endpoint being tried (`… · retrying over widgetdata`).
+
+The live status line only appears while something is wrong, so a healthy feed stays
+silent — the fallbacks are invisible when they are not needed.

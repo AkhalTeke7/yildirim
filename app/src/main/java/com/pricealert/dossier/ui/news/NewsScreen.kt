@@ -440,7 +440,7 @@ private fun WeekToolbar(
             ReloadChip(loading = loading, onReload = onReload)
         }
         Spacer(Modifier.height(9.dp))
-        CountrySelector(country = country, countries = countries, onSelect = onCountry)
+        CountrySelector(selected = country, countries = countries, onSelect = onCountry)
     }
 }
 

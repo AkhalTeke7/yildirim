@@ -157,3 +157,30 @@ declares success. Healthy files are never touched, and a second run is a no-op.
 In a folder that is not a git checkout it refuses to guess and tells you to
 extract the archive into an empty folder instead.
 
+
+### `checkNamedArguments` — catch renamed parameters before the compiler
+
+Renaming a composable parameter (say `country` → `selected` on `CountrySelector`)
+leaves the call sites behind, and the compiler then prints the paired errors
+`No parameter with name 'country' found` and `No value passed for parameter
+'selected'` — usually only after Gradle has already pulled the whole Android and
+Compose toolchain. `checkNamedArguments` runs on every `preBuild` and needs no
+Android SDK at all, so it fails in seconds instead:
+
+```
+> Task :app:checkNamedArguments FAILED
+Call sites do not match their declarations (1):
+  app/src/main/java/.../NewsScreen.kt:443 - CountrySelector() has no parameter 'country' — declared as (selected, countries, onSelect)
+
+Fix the call site (or rename the parameter). This check needs no
+Android SDK, so it also catches the mistake behind
+'no parameter with name' / 'no value passed for parameter'.
+To skip it: ./gradlew assembleDebug -x checkNamedArguments
+```
+
+It compares named arguments against the declaration in the same file, splits
+arguments with bracket awareness (so trailing lambdas and default values are not
+mistaken for arguments), ignores comments and string literals, and skips any
+function that is declared more than once — overrides and overloads are never
+reported. To silence a genuine exception, run the build with
+`-x checkNamedArguments`.

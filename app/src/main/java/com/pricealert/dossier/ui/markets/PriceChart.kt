@@ -165,7 +165,7 @@ internal fun PriceChart(
             val count = (end - start).coerceAtLeast(1)
             val barWidth = (box.plotWidth / count).coerceAtLeast(1f)
             offsetBars = (offsetBars + dx / barWidth)
-                .coerceIn(0f, (total - count).coerceAtLeast(0f))
+                .coerceIn(0f, (total - count).toFloat().coerceAtLeast(0f))
         }
         if (dy != 0f) {
             val (low, span) = activeRange()

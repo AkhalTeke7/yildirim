@@ -27,6 +27,8 @@ data class Candle(
     val high: Double,
     val low: Double,
     val close: Double,
+    /** Bar volume when TradingView sent it, otherwise 0. Used by Pine scripts. */
+    val volume: Double = 0.0,
 )
 
 data class ChartSnapshot(
@@ -225,7 +227,15 @@ class TradingViewChartFeed(http: OkHttpClient) {
                 val low = values.optDouble(3, Double.NaN)
                 val close = values.optDouble(4, Double.NaN)
                 if (!open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
-                bars += Candle(seconds * 1000L, open, high, low, close)
+                val volume = if (values.length() > 5) values.optDouble(5, 0.0) else 0.0
+                bars += Candle(
+                    time = seconds * 1000L,
+                    open = open,
+                    high = high,
+                    low = low,
+                    close = close,
+                    volume = if (volume.isFinite()) volume else 0.0,
+                )
             }
         }
         return bars

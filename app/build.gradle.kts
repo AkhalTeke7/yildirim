@@ -61,6 +61,52 @@ android {
     }
 }
 
+/**
+ * Fails fast when the working copy got corrupted instead of letting Kotlin print
+ * hundreds of "Expecting a top level declaration" errors spread over the file.
+ *
+ * That log shape means a source file either kept `<<<<<<<` / `>>>>>>>` merge
+ * markers, or the same file was written twice (old copy + new copy appended),
+ * which happens when a zip is re-extracted over an old folder or a conflicted
+ * merge is committed by hand. The compiler itself is fine — the file on disk is
+ * not.
+ */
+val sourceRoot = file("src")
+
+val checkSourceIntegrity = tasks.register("checkSourceIntegrity") {
+    group = "verification"
+    description = "Detects merge-conflict markers and duplicated content in source files."
+    doLast {
+        val problems = mutableListOf<String>()
+        sourceRoot.takeIf { it.exists() }?.walkTopDown()
+            ?.filter { it.isFile && it.extension in setOf("kt", "kts", "xml") }
+            ?.forEach { source ->
+                val lines = source.readLines()
+                if (lines.any { it.startsWith("<<<<<<<") } || lines.any { it.startsWith(">>>>>>>") }) {
+                    problems += "${source.path}: git merge-conflict markers left in the file"
+                }
+                if (source.extension == "kt" && lines.count { it.trimStart().startsWith("package ") } > 1) {
+                    problems += "${source.path}: more than one 'package' line (file was concatenated)"
+                }
+            }
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                buildString {
+                    append("Corrupted source files in this working copy:\n  ")
+                    append(problems.joinToString("\n  "))
+                    append("\n\nFix the checkout instead of editing around it, e.g.\n")
+                    append("  git fetch origin && git reset --hard origin/main\n")
+                    append("or delete the folder and extract/clone it again. ")
+                    append("If you have uncommitted work, back it up first.\n")
+                    append("To build anyway (not recommended): ./gradlew assembleDebug -x checkSourceIntegrity")
+                }
+            )
+        }
+    }
+}
+
+tasks.named("preBuild").configure { dependsOn(checkSourceIntegrity) }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)

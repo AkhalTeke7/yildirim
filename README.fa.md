@@ -107,6 +107,30 @@
 ./gradlew :app:lintRelease
 ```
 
+### اگر یک فایل صدها خطای «Expecting a top level declaration» داد
+
+این خطا مربوط به کامپایلر نیست؛ فایل روی دیسک خراب شده است: یا نشانه‌های
+مرج گیت (`<<<<<<<` / `>>>>>>>`) در فایل مانده‌اند، یا نسخه‌ی قدیمی فایل و نسخه‌ی
+جدید پشت‌سرهم نوشته شده‌اند (استخراج دوباره‌ی یک zip روی پوشه‌ی موجود دقیقاً همین
+کار را می‌کند و حجم فایل دو برابر می‌شود).
+
+تسک `checkSourceIntegrity` قبل از هر بیلد اجرا می‌شود و نام فایل خراب را نشان
+می‌دهد، به‌جای صدها خطای گمراه‌کننده:
+
+```
+Corrupted source files in this working copy:
+  app/src/main/java/.../NewsScreen.kt: more than one 'package' line (file was concatenated)
+```
+
+کل checkout را درست کن، نه فایل را دستی:
+
+```bash
+git fetch origin && git reset --hard origin/main
+```
+
+یا پوشه را پاک کن و از نو کلون/استخراج کن (اول از تغییرات commit‌نشده بکاپ بگیر).
+
+
 ## معماری
 
 ```

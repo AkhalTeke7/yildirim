@@ -104,3 +104,27 @@ code compiled. Run static analysis explicitly when you want it:
 ```bash
 ./gradlew :app:lintRelease
 ```
+
+### "Expecting a top level declaration" sprayed over one file
+
+That log shape is not a compiler problem — it means the file on disk is
+corrupted: either git merge markers (`<<<<<<<` / `>>>>>>>`) survived a conflict,
+or an old copy of the file is followed by a new one (re-extracting a zip over an
+existing folder does exactly this, and the file ends up twice as long).
+
+`checkSourceIntegrity` runs before every build and names the offending files
+instead of letting Kotlin print hundreds of errors:
+
+```
+Corrupted source files in this working copy:
+  app/src/main/java/.../NewsScreen.kt: more than one 'package' line (file was concatenated)
+```
+
+Repair the checkout, don't edit around it:
+
+```bash
+git fetch origin && git reset --hard origin/main
+```
+
+or delete the folder and re-extract/clone it (back up uncommitted work first).
+

@@ -6,7 +6,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,9 +38,10 @@ import kotlin.math.roundToInt
  * makes the Markets card work on networks where the embeddable widget iframe
  * never loads.
  *
- * The candle view is interactive the way a real chart is: pinch to zoom between
- * "the whole series" and six candles, drag sideways to pan through history, and
- * double-tap to snap back to the latest bars.
+ * The candle view is interactive the way a real chart is: a sideways pinch zooms
+ * the time axis (whole series .. six candles), an up/down pinch zooms the price
+ * axis on its own, dragging walks through history or the price band, and a
+ * double-tap snaps everything back to the latest bars.
  */
 @Composable
 internal fun PriceChart(
@@ -53,10 +53,14 @@ internal fun PriceChart(
     val palette = Dossier.colors
     val density = LocalDensity.current
 
-    // zoom = 1 shows every bar; higher values show a narrower window.
-    var zoom by remember { mutableFloatStateOf(1f) }
+    // Horizontal zoom: 1 shows every bar, higher values show a narrower time window.
+    var zoomX by remember { mutableFloatStateOf(1f) }
     // How many bars are pushed off the right edge (0 = latest bar is visible).
     var offsetBars by remember { mutableFloatStateOf(0f) }
+    // Vertical zoom on the price axis: 1 fits the window, >1 zooms into the range.
+    var zoomY by remember { mutableFloatStateOf(1f) }
+    // Vertical pan, expressed as a fraction of the fitted price span.
+    var priceShift by remember { mutableFloatStateOf(0f) }
 
     val labelPaint = remember(precision, palette.dim, density) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -82,12 +86,16 @@ internal fun PriceChart(
     }
 
     fun resetView() {
-        zoom = 1f
+        zoomX = 1f
         offsetBars = 0f
+        zoomY = 1f
+        priceShift = 0f
     }
 
     val total = candles.size
-    val visibleCount = if (total > 0) ceil(total / zoom).toInt().coerceIn(6.coerceAtMost(total), total) else 0
+    val visibleCount = if (total > 0) {
+        ceil(total / zoomX).toInt().coerceIn(6.coerceAtMost(total), total)
+    } else 0
 
     Canvas(
         modifier
@@ -95,37 +103,75 @@ internal fun PriceChart(
                 if (total < 2) return@pointerInput
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var zooming = false
-                    var panning = false
+                    var pinching = false
+                    // Which axis a one-finger drag is moving: 1 = time, -1 = price.
+                    var axis = 0
+                    // Finger separation from the previous event, used to tell a
+                    // horizontal pinch from a vertical one.
+                    var lastSpanX = -1f
+                    var lastSpanY = -1f
                     do {
                         val event = awaitPointerEvent()
-                        val pressed = event.changes.count { it.pressed }
-                        // Read the live zoom state: the gesture block is only
-                        // restarted when the series length changes.
-                        val visNow = ceil(total / zoom).toInt()
-                            .coerceIn(6.coerceAtMost(total), total)
-                        val maxOff = (total - visNow).coerceAtLeast(0).toFloat()
-                        if (pressed >= 2) {
-                            zooming = true
-                            val pinch = event.calculateZoom()
-                            if (pinch.isFinite() && pinch != 1f) {
-                                val nextZoom = (zoom * pinch).coerceIn(1f, (total / 6f).coerceAtLeast(1f))
-                                val nextVis = ceil(total / nextZoom).toInt()
+                        val pointers = event.changes.filter { it.pressed }
+                        if (pointers.size >= 2) {
+                            pinching = true
+                            val first = pointers[0].position
+                            val second = pointers[1].position
+                            val spanX = abs(first.x - second.x)
+                            val spanY = abs(first.y - second.y)
+                            if (lastSpanX > 1f && lastSpanY > 1f) {
+                                val ratioX = spanX / lastSpanX
+                                val ratioY = spanY / lastSpanY
+                                val moveX = abs(ratioX - 1f)
+                                val moveY = abs(ratioY - 1f)
+                                // Like TradingView: fingers spreading sideways zoom
+                                // time only, spreading vertically zoom the price
+                                // scale only, and a diagonal pinch goes to the
+                                // axis that moved more.
+                                if (moveX > 0.004f || moveY > 0.004f) {
+                                    if (moveX >= moveY && ratioX.isFinite() && ratioX > 0f) {
+                                        zoomX = (zoomX * ratioX)
+                                            .coerceIn(1f, (total / 6f).coerceAtLeast(1f))
+                                    } else if (ratioY.isFinite() && ratioY > 0f) {
+                                        zoomY = (zoomY * ratioY).coerceIn(0.35f, 12f)
+                                    }
+                                }
+                            }
+                            lastSpanX = spanX
+                            lastSpanY = spanY
+                            // Two-finger drag pans both axes, exactly like the
+                            // widget's own chart.
+                            val pan = event.calculatePan()
+                            if (pan.x != 0f) {
+                                val visNow = ceil(total / zoomX).toInt()
                                     .coerceIn(6.coerceAtMost(total), total)
-                                val perBar = size.width.toFloat() / nextVis.coerceAtLeast(1)
-                                zoom = nextZoom
-                                offsetBars = (offsetBars + event.calculatePan().x / perBar)
-                                    .coerceIn(0f, (total - nextVis).coerceAtLeast(0).toFloat())
+                                val perBar = size.width.toFloat() / visNow.coerceAtLeast(1)
+                                val maxOff = (total - visNow).coerceAtLeast(0).toFloat()
+                                offsetBars = (offsetBars + pan.x / perBar).coerceIn(0f, maxOff)
+                            }
+                            if (pan.y != 0f) {
+                                priceShift = (priceShift + pan.y / size.height.coerceAtLeast(1))
+                                    .coerceIn(-4f, 4f)
                             }
                             event.changes.forEach { it.consume() }
-                        } else if (!zooming) {
+                        } else if (!pinching) {
                             val change = event.changes.firstOrNull() ?: break
                             val dx = change.position.x - change.previousPosition.x
                             val dy = change.position.y - change.previousPosition.y
-                            if (!panning && abs(dx) > 6f && abs(dx) > abs(dy) * 1.4f) panning = true
-                            if (panning && dx != 0f) {
+                            if (axis == 0) {
+                                if (abs(dx) > 6f && abs(dx) > abs(dy) * 1.2f) axis = 1
+                                else if (abs(dy) > 6f && abs(dy) > abs(dx) * 1.2f) axis = -1
+                            }
+                            if (axis == 1 && dx != 0f) {
+                                val visNow = ceil(total / zoomX).toInt()
+                                    .coerceIn(6.coerceAtMost(total), total)
                                 val perBar = size.width.toFloat() / visNow.coerceAtLeast(1)
+                                val maxOff = (total - visNow).coerceAtLeast(0).toFloat()
                                 offsetBars = (offsetBars + dx / perBar).coerceIn(0f, maxOff)
+                                change.consume()
+                            } else if (axis == -1 && dy != 0f) {
+                                priceShift = (priceShift + dy / size.height.coerceAtLeast(1))
+                                    .coerceIn(-4f, 4f)
                                 change.consume()
                             }
                         }
@@ -182,7 +228,12 @@ internal fun PriceChart(
         val margin = (high - low) * 0.09
         low -= margin
         high += margin
-        val span = high - low
+        val fittedSpan = high - low
+        val center = (low + high) / 2.0
+        // Vertical zoom narrows or widens the visible price band; the shift pans it.
+        val span = (fittedSpan / zoomY).coerceAtLeast(1e-12)
+        low = center - span / 2.0 + priceShift * fittedSpan
+        high = low + span
         fun yOf(value: Double): Float =
             plotBottom - (((value - low) / span).toFloat() * plotHeight)
 
@@ -305,9 +356,15 @@ internal fun PriceChart(
 
         if (useCandles) {
             val badge = when {
-                offsetBars > 0.5f -> "${(total.toFloat() / visibleCount).coerceAtLeast(1f).let { String.format(Locale.US, "%.1f", it) }}× · ${window.size} bars · panned"
-                zoom > 1.01f -> String.format(Locale.US, "%.1f× · %d bars", total.toFloat() / visibleCount, window.size)
-                else -> "PINCH TO ZOOM · DRAG TO PAN"
+                zoomX > 1.01f || zoomY > 1.01f || offsetBars > 0.5f || priceShift != 0f ->
+                    String.format(
+                        Locale.US,
+                        "X %.1f× · Y %.1f× · %d bars · DOUBLE-TAP TO RESET",
+                        total.toFloat() / visibleCount,
+                        zoomY,
+                        window.size,
+                    )
+                else -> "PINCH SIDEWAYS TO ZOOM TIME · UP/DOWN FOR PRICE"
             }
             drawContext.canvas.nativeCanvas.drawText(
                 badge,

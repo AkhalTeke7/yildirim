@@ -317,9 +317,13 @@ private fun buildDays(events: List<EconEvent>, offsetWeeks: Int = 0): List<NewsD
             events = grouped[key].orEmpty().sortedBy { it.time },
         )
     }
-    val todayIndex = cards.indexOfFirst { it.isToday }
-    if (todayIndex <= 0) return cards
-    return listOf(cards[todayIndex]) + cards.filterIndexed { index, _ -> index != todayIndex }
+    // Days that are already over are not shown for the week we are living in:
+    // on Friday the screen shows Friday, not Friday followed by last Monday.
+    val upcoming = if (offsetWeeks == 0) cards.filterNot { it.isPast } else cards
+    val visible = upcoming.ifEmpty { cards.takeLast(1) }
+    val todayIndex = visible.indexOfFirst { it.isToday }
+    if (todayIndex <= 0) return visible
+    return listOf(visible[todayIndex]) + visible.filterIndexed { index, _ -> index != todayIndex }
 }
 
 private fun countryLabel(code: String): String {

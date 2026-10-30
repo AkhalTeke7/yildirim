@@ -219,3 +219,18 @@ one snapshot immediately and then once a minute while it is visible.
   the same buckets the reference site uses) and each shows how many events it
   matches. The feed is requested with `minImportance=-1`, so `All` really is
   everything — including low-importance news the server used to trim away.
+
+### Interaction notes (latest pass)
+
+* **News weeks** — days that are already over are not rendered for the week you
+  are in: on a Friday you see Friday (and the weekend's absence), not Thursday
+  and Monday behind it. `‹` / `›` still shows exactly one other week at a time.
+* **Chart** — horizontal and vertical zoom are independent: a sideways pinch
+  zooms the time axis, an up/down pinch zooms the price axis, one-finger drags
+  pan whichever axis they started on, and a double-tap resets both.
+* **Journal images** — the lightbox zooms from 1x to 6x with two fingers, pans
+  with one, and a double-tap toggles fit / 2.5x.
+* **Settings** — the page is an index of five collapsed panes (Appearance, Live
+  alert engine, Telegram & Bale, AI provider keys, Custom skills). Tapping one
+  opens it and closes the previous, so the page stays short and you only see the
+  group you asked for.

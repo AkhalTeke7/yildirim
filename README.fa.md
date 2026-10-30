@@ -107,6 +107,13 @@
 ./gradlew :app:lintRelease
 ```
 
+### ویرایش `app/build.gradle.kts`
+
+داخل اسکریپت Gradle Kotlin DSL، نام `java` به اکستنشن `java { }` گریدل اشاره می‌کند؛
+پس نام‌های کامل مثل `java.text.SimpleDateFormat` یا `java.util.Date` با خطای
+`Unresolved reference: text / util` رد می‌شوند. این کلاس‌ها را در بالای فایل
+import کن و از نام کوتاه استفاده کن — `repairSources` همین کار را می‌کند.
+
 ### اگر یک فایل صدها خطای «Expecting a top level declaration» داد
 
 این خطا مربوط به کامپایلر نیست؛ فایل روی دیسک خراب شده است: یا نشانه‌های

@@ -14,6 +14,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -244,7 +246,14 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-enum class ImpFilter(val label: String) { ALL("All"), HIGH("High"), MEDIUM("Medium+") }
+/** Importance buckets: the site classifies `>=1` high, `0` mid, below that low. */
+enum class ImpFilter(val label: String) { ALL("All"), HIGH("High"), MEDIUM("Medium"), LOW("Low") }
+
+private fun importanceBucket(importance: Int): ImpFilter = when {
+    importance >= 1 -> ImpFilter.HIGH
+    importance >= 0 -> ImpFilter.MEDIUM
+    else -> ImpFilter.LOW
+}
 
 /**
  * Matches the canonical site: Monday 00:00 through the next Monday, in local
@@ -273,11 +282,6 @@ private fun weekdayMidnights(offsetWeeks: Int = 0): List<Long> {
     return days
 }
 
-/** Weekday ordinal used by the site's "NN // DAY" head tag: Monday = 01. */
-private fun weekdayNumber(midnight: Long): Int {
-    val weekday = Calendar.getInstance().apply { timeInMillis = midnight }.get(Calendar.DAY_OF_WEEK)
-    return ((weekday + 5) % 7) + 1
-}
 
 /** Local-time yyyy-MM-dd bucket key, so a weekday never crosses over at UTC midnight. */
 private fun localDayId(time: Long): String =
@@ -286,7 +290,6 @@ private fun localDayId(time: Long): String =
 private data class NewsDay(
     val key: String,
     val midnight: Long,
-    val number: Int,
     val isToday: Boolean,
     val isPast: Boolean,
     val events: List<EconEvent>,
@@ -309,7 +312,6 @@ private fun buildDays(events: List<EconEvent>, offsetWeeks: Int = 0): List<NewsD
         NewsDay(
             key = key,
             midnight = midnight,
-            number = weekdayNumber(midnight),
             isToday = key == todayKey,
             isPast = midnight < todayStart,
             events = grouped[key].orEmpty().sortedBy { it.time },
@@ -356,26 +358,20 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
     val countries = remember(events) {
         listOf("All") + events.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    // The feed's importance scale is not guaranteed to be 1/0/-1, so the High
-    // chip follows the highest level actually present. That keeps every chip
-    // able to change the list instead of quietly matching everything.
-    val topImportance = remember(events) { events.maxOfOrNull { it.importance } ?: 1 }
-    val highThreshold = maxOf(1, topImportance)
-    fun matchesImportance(importance: Int, option: ImpFilter): Boolean = when (option) {
-        ImpFilter.ALL -> true
-        ImpFilter.HIGH -> importance >= highThreshold
-        ImpFilter.MEDIUM -> importance >= 0
-    }
+    // High / Medium / Low are the three levels the calendar actually publishes
+    // (>=1, 0, <0). Each chip is exact, so "Low" really means low-importance
+    // news instead of quietly matching everything.
     val byCountry = remember(events, country) {
         events.filter { country == "All" || it.country == country }
     }
-    val counts = remember(byCountry, highThreshold) {
+    val counts = remember(byCountry) {
         ImpFilter.entries.associateWith { option ->
-            byCountry.count { matchesImportance(it.importance, option) }
+            byCountry.count { option == ImpFilter.ALL || importanceBucket(it.importance) == option }
         }
     }
     val filtered = remember(byCountry, filter) {
-        byCountry.filter { matchesImportance(it.importance, filter) }.sortedBy { it.time }
+        byCountry.filter { filter == ImpFilter.ALL || importanceBucket(it.importance) == filter }
+            .sortedBy { it.time }
     }
     val days = remember(filtered, weekOffset) { buildDays(filtered, weekOffset) }
     // Like the site: drop a country filter whose code vanished from the payload.
@@ -440,8 +436,9 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
             }
         }
 
-        items(days, key = { day -> "day-${day.key}" }) { day ->
-            FadeUp { DayCard(day = day, filter = filter, country = country) }
+        // Site parity: cards are numbered in render order, starting at 02.
+        itemsIndexed(days, key = { _, day -> "day-${day.key}" }) { index, day ->
+            FadeUp { DayCard(number = index + 2, day = day, filter = filter, country = country) }
         }
 
         item(key = "tail") { Spacer(Modifier.height(10.dp)) }
@@ -541,6 +538,20 @@ private fun WeekToolbar(
             Spacer(Modifier.width(5.dp))
             WeekArrow("›", onNextWeek)
         }
+        if (!isCurrentWeek) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "THIS WEEK",
+                Modifier
+                    .border(1.dp, palette.up.copy(alpha = 0.7f))
+                    .clickable(onClick = onThisWeek)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.5.sp,
+                letterSpacing = 1.1.sp,
+                color = palette.up,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             subtitle,
@@ -552,25 +563,15 @@ private fun WeekToolbar(
         )
         Spacer(Modifier.height(15.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ImpFilter.entries.forEach { option ->
-                SiteChip(option.label, option == filter, counts[option] ?: 0) { onFilter(option) }
-                Spacer(Modifier.width(6.dp))
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ImpFilter.entries.forEach { option ->
+                    SiteChip(option.label, option == filter, counts[option] ?: 0) { onFilter(option) }
+                }
             }
-            Spacer(Modifier.weight(1f))
-            if (!isCurrentWeek) {
-                Text(
-                    "THIS WEEK",
-                    Modifier
-                        .border(1.dp, palette.up.copy(alpha = 0.7f))
-                        .clickable(onClick = onThisWeek)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.5.sp,
-                    letterSpacing = 1.1.sp,
-                    color = palette.up,
-                )
-                Spacer(Modifier.width(6.dp))
-            }
+            Spacer(Modifier.width(6.dp))
             ReloadChip(loading = loading, onReload = onReload)
         }
         Spacer(Modifier.height(9.dp))
@@ -838,13 +839,13 @@ private fun ActionTag(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DayCard(day: NewsDay, filter: ImpFilter, country: String) {
+private fun DayCard(number: Int, day: NewsDay, filter: ImpFilter, country: String) {
     val palette = Dossier.colors
     val label = SimpleDateFormat("EEEE, MMM d", Locale.ENGLISH).format(Date(day.midnight))
     val weekday = SimpleDateFormat("EEE", Locale.ENGLISH).format(Date(day.midnight)).uppercase(Locale.ROOT)
 
     NewsCard(
-        headTag = "${day.number.toString().padStart(2, '0')} // $weekday",
+        headTag = "${number.toString().padStart(2, '0')} // $weekday",
         glyph = "𐰇",
         glyphColor = if (day.isToday) palette.red else if (day.isPast) palette.dim else palette.lineStrong,
     ) {
@@ -1059,6 +1060,7 @@ private fun noEventsMessage(filter: ImpFilter, country: String): String {
     return when (filter) {
         ImpFilter.ALL -> "No events$suffix"
         ImpFilter.HIGH -> "No high-importance events$suffix"
-        ImpFilter.MEDIUM -> "No mid or high-importance events$suffix"
+        ImpFilter.MEDIUM -> "No medium-importance events$suffix"
+        ImpFilter.LOW -> "No low-importance events$suffix"
     }
 }

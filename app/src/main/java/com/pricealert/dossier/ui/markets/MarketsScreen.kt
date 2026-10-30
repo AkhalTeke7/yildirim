@@ -120,8 +120,19 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         if (chartSymbol == symbol && chartInterval == interval) return
         chartSymbol = symbol
         chartInterval = interval
-        _tickHistory.value = container.tradingViewFeed.historyFor(symbol)
+        _tickHistory.value = liveLineFor(symbol)
         container.chartFeed.open(symbol, interval)
+    }
+
+    /**
+     * Tick history for the price line, seeded with the last known quote so the
+     * chart never renders an empty box while it waits for the second tick.
+     */
+    private fun liveLineFor(symbol: String): List<Double> {
+        val history = container.tradingViewFeed.historyFor(symbol)
+        if (history.isNotEmpty()) return history
+        val known = container.tradingViewFeed.quotes.value[symbol]?.price ?: return emptyList()
+        return listOf(known)
     }
 
     init {
@@ -141,7 +152,7 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
-                chartSymbol?.let { watched -> _tickHistory.value = container.tradingViewFeed.historyFor(watched) }
+                chartSymbol?.let { watched -> _tickHistory.value = liveLineFor(watched) }
             }
         }
         viewModelScope.launch {
@@ -335,7 +346,11 @@ private fun MarketCard(
 ) {
     val palette = Dossier.colors
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
-    var useEmbed by remember(market.symbol) { mutableStateOf(true) }
+    // The native renderer is the default because it always has something to
+    // draw. The TradingView widget is opt-in (and stays one tap away): on
+    // networks where tradingview-widget.com is blocked the iframe is simply
+    // blank, which looked like "the chart section is there but shows nothing".
+    var useEmbed by remember(market.symbol) { mutableStateOf(false) }
     var chartAvailable by remember(market.symbol) { mutableStateOf<Boolean?>(null) }
     var chartReloadKey by remember(market.symbol) { mutableStateOf(0) }
     // The TradingView widget is the full-featured chart (quality, pinch zoom,
@@ -394,7 +409,7 @@ private fun MarketCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
             Text(
-                if (useEmbed) "EMBED" else "NATIVE",
+                if (useEmbed) "WIDGET" else "NATIVE",
                 Modifier.clip(RoundedCornerShape(3.dp)).clickable { useEmbed = !useEmbed }
                     .padding(horizontal = 7.dp, vertical = 5.dp),
                 fontFamily = Dossier.fonts.jetbrainsMono,
@@ -405,6 +420,24 @@ private fun MarketCard(
         }
         Spacer(Modifier.height(7.dp))
         Box(Modifier.fillMaxWidth().height(330.dp)) {
+            // The native chart is always drawn, so the card can never be an empty
+            // rectangle: the widget, when enabled and alive, simply covers it.
+            PriceChart(
+                candles = chart.candles,
+                liveSeries = tickHistory,
+                precision = marketMeta.fixed,
+                modifier = Modifier.fillMaxWidth().height(330.dp),
+            )
+            if (chart.candles.isEmpty() && tickHistory.isEmpty()) {
+                Text(
+                    "Requesting TradingView candles…",
+                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(3.dp))
+                        .background(palette.panel.copy(alpha = 0.92f)).padding(8.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.sp,
+                    color = palette.muted,
+                )
+            }
             if (useEmbed) {
                 TradingViewChartEmbed(
                     symbol = market.symbol,
@@ -452,23 +485,6 @@ private fun MarketCard(
                         }
                     }
                 }
-            } else {
-                PriceChart(
-                    candles = chart.candles,
-                    liveSeries = tickHistory,
-                    precision = marketMeta.fixed,
-                    modifier = Modifier.fillMaxWidth().height(330.dp),
-                )
-                if (chart.candles.isEmpty() && tickHistory.size < 2) {
-                    Text(
-                        "Requesting TradingView candles…",
-                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(3.dp))
-                            .background(palette.panel.copy(alpha = 0.92f)).padding(8.dp),
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 9.sp,
-                        color = palette.muted,
-                    )
-                }
             }
             if (drawOpen) {
                 AlertPriceOverlay(
@@ -491,14 +507,14 @@ private fun MarketCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            if (useEmbed) {
-                "Embed dedicated widget · " + when (chartAvailable) {
+            when {
+                useEmbed -> "TradingView widget · " + when (chartAvailable) {
                     null -> "loading…"
                     true -> "ready"
-                    false -> "unavailable"
+                    false -> "unavailable — switch to NATIVE"
                 }
-            } else {
-                chart.status + " · PINCH TO ZOOM, DRAG TO PAN, DOUBLE-TAP TO RESET"
+                chart.candles.isNotEmpty() -> chart.status + " · PINCH TO ZOOM, DRAG TO PAN, DOUBLE-TAP TO RESET"
+                else -> chart.status + " · drawing the live price line until candles arrive"
             },
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 9.sp,

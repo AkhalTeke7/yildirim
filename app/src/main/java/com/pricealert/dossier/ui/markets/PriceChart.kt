@@ -147,7 +147,7 @@ internal fun PriceChart(
 
         val useCandles = candles.size >= 2
 
-        if (!useCandles && liveSeries.size < 2) {
+        if (!useCandles && liveSeries.isEmpty()) {
             drawContext.canvas.nativeCanvas.drawText(
                 "WAITING FOR TRADINGVIEW DATA…",
                 size.width / 2f,
@@ -167,7 +167,7 @@ internal fun PriceChart(
             window = emptyList()
         }
         val closes = if (useCandles) window.map { it.close } else liveSeries
-        if (closes.size < 2) return@Canvas
+        if (closes.isEmpty()) return@Canvas
 
         val highs = if (useCandles) window.map { it.high } else liveSeries
         val lows = if (useCandles) window.map { it.low } else liveSeries
@@ -244,6 +244,24 @@ internal fun PriceChart(
                     Size(bodyWidth, (bottom - top).coerceAtLeast(1.4.dp.toPx())),
                 )
             }
+        } else if (liveSeries.size == 1) {
+            // A single price still gets a line, so the card shows the level it
+            // knows instead of an empty plot.
+            val y = yOf(liveSeries.first())
+            drawLine(palette.up.copy(alpha = 0.75f), Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = 1.8.dp.toPx())
+            drawCircle(palette.up, radius = 2.6.dp.toPx(), center = Offset(plotRight, y))
+            drawContext.canvas.nativeCanvas.drawText(
+                "LIVE PRICE · WAITING FOR A SECOND TICK",
+                plotLeft + 4.dp.toPx(),
+                plotTop + 11.dp.toPx(),
+                labelPaint,
+            )
+            drawContext.canvas.nativeCanvas.drawText(
+                formatPrice(liveSeries.first(), precision),
+                plotLeft + plotWidth / 2f,
+                y - 5.dp.toPx(),
+                labelPaint,
+            )
         } else {
             val path = Path()
             val fill = Path()

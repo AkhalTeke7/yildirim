@@ -45,29 +45,14 @@ class MainActivity : ComponentActivity() {
                 val appViewModel: AppViewModel = viewModel()
                 val settings by appViewModel.settings.collectAsState()
                 PriceAlertTheme(mode = settings.themeMode) {
-                    // Catches a throw from the very first composition so the user
-                    // gets the message on screen instead of an empty window.
-                    try {
-                        AppScaffold(appViewModel)
-                    } catch (error: Throwable) {
-                        CrashReport.writeNow(this@MainActivity, error)
-                        crash = formatThrowable(error)
-                    }
+                    // NOTE: no try/catch here on purpose. The Compose compiler
+                    // rejects "try catch around composable function invocations",
+                    // so a composition failure cannot be caught at this level. The
+                    // global handler in CrashReport persists it instead, and the
+                    // next launch renders the trace above.
+                    AppScaffold(appViewModel)
                 }
             }
         }
     }
 }
-
-private fun formatThrowable(error: Throwable): String =
-    buildString {
-        appendLine("YILDIRIM RUNTIME ERROR")
-        appendLine("====================")
-        appendLine("screen    : first composition")
-        appendLine()
-        append(
-            java.io.StringWriter().also { writer ->
-                java.io.PrintWriter(writer).use { error.printStackTrace(it) }
-            }.toString(),
-        )
-    }

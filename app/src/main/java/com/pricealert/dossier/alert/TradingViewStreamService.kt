@@ -24,16 +24,28 @@ class TradingViewStreamService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        createChannel()
-        val notification = buildNotification("Connecting to TradingView live quotes…")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        // Android 12+/14 throws when the OS refuses the foreground promotion
+        // (battery saver, background start, revoked notification permission).
+        // Letting that escape onCreate would kill the process behind a black screen
+        // even though the in-process alert engine keeps working without the service.
+        val promoted = runCatching {
+            createChannel()
+            val notification = buildNotification("Connecting to TradingView live quotes…")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            android.util.Log.e("Yildirim", "foreground monitor could not start", it)
+        }.isSuccess
+        if (!promoted) {
+            stopSelf()
+            return
         }
 
         val app = application as? PriceAlertApp ?: return
-        app.tradingViewFeed.acquire(this)
+        runCatching { app.tradingViewFeed.acquire(this) }
         scope.launch {
             app.tradingViewFeed.status.collect { status ->
                 updateNotification(status)
@@ -41,8 +53,10 @@ class TradingViewStreamService : Service() {
         }
         scope.launch {
             app.tradingViewFeed.ticks.collect { quote ->
-                val triggered = app.alertEngine.processQuote(quote)
-                if (triggered > 0 && !app.alertEngine.hasEnabledAlerts()) stopSelf()
+                runCatching {
+                    val triggered = app.alertEngine.processQuote(quote)
+                    if (triggered > 0 && !app.alertEngine.hasEnabledAlerts()) stopSelf()
+                }
             }
         }
     }

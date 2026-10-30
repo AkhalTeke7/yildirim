@@ -124,7 +124,9 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        container.tradingViewFeed.acquire(this)
+        // A feed that refuses to start must not take the screen down with it: the
+        // UI shows its own "offline" state and the watchdog retries.
+        runCatching { container.tradingViewFeed.acquire(this) }
         viewModelScope.launch {
             container.tradingViewFeed.quotes.collect { quotes ->
                 _state.value = _state.value.map { ui ->

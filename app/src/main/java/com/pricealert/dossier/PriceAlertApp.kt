@@ -14,11 +14,13 @@ import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
 import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.local.TradingViewQuoteFeed
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import android.util.Log
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -49,10 +51,22 @@ class PriceAlertApp : Application() {
     lateinit var indicators: IndicatorStore
         private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * A failure in one background job (a dead socket, a foreground-service start
+     * blocked by the OS, a malformed feed frame) must never take the whole process
+     * down before the first screen is drawn — that is exactly what a "black screen
+     * then it closes" looks like. Jobs are isolated and every miss is logged.
+     */
+    private val crashGuard = CoroutineExceptionHandler { _, error ->
+        Log.e("Yildirim", "background task failed", error)
+        CrashReport.writeNow(this, error)
+    }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + crashGuard)
 
     override fun onCreate() {
         super.onCreate()
+        CrashReport.install(this)
         val http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
@@ -73,9 +87,11 @@ class PriceAlertApp : Application() {
         aiTools = AiTools(this)
         alertEngine = AlertEngine(this)
 
-        AlarmPlayer.ensureChannel(this)
+        runCatching { AlarmPlayer.ensureChannel(this) }
+            .onFailure { Log.e("Yildirim", "notification channel setup failed", it) }
         appScope.launch {
-            TradingViewStreamService.sync(this@PriceAlertApp)
+            runCatching { TradingViewStreamService.sync(this@PriceAlertApp) }
+                .onFailure { Log.e("Yildirim", "foreground monitor sync failed", it) }
         }
         // Safety net: alerts are evaluated in-process even when the foreground
         // service could not be started (battery saver, notification permission,

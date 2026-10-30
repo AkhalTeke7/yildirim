@@ -88,7 +88,19 @@ be verified on the target device and network.
 Android Studio Hedgehog+ and JDK 17. `minSdk 26`, `targetSdk 34`.
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleDebug        # debug APK
+./gradlew assembleRelease      # release APK (lint is not part of this task)
 ```
 
 No backend, no Firebase, no `google-services.json` required.
+
+Release builds do **not** run lint as part of assembling the APK
+(`checkReleaseBuilds = false` in `app/build.gradle.kts`). The release-only lint
+pass pulls `com.android.tools.lint:lint-gradle` at build time; on networks or
+mirrors where that artifact is unreachable the whole release build fails with
+`Could not find com.android.tools.lint:lint-gradle:<version>` even though the
+code compiled. Run static analysis explicitly when you want it:
+
+```bash
+./gradlew :app:lintRelease
+```

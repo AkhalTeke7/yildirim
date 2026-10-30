@@ -91,6 +91,20 @@
 ```bash
 ./gradlew assembleDebug
 # خروجی: app/build/outputs/apk/debug/app-debug.apk
+
+./gradlew assembleRelease
+# خروجی: app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+بیلد ریلیز دیگر lint را به‌عنوان بخشی از ساخت APK اجرا نمی‌کند
+(`checkReleaseBuilds = false` در `app/build.gradle.kts`). پاس lint مخصوص ریلیز،
+هنگام بیلد آرتیفکت `com.android.tools.lint:lint-gradle` را جداگانه دانلود می‌کند و
+روی شبکه‌ها/میرورهایی که این آرتیفکت در دسترس نیست، کل بیلد ریلیز با خطای
+`Could not find com.android.tools.lint:lint-gradle:<version>` شکست می‌خورد، در حالی
+که کد کامپایل شده است. اگر تحلیل استاتیک می‌خواهی، جداگانه اجرا کن:
+
+```bash
+./gradlew :app:lintRelease
 ```
 
 ## معماری

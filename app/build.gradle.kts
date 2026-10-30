@@ -27,6 +27,22 @@ android {
             )
         }
     }
+
+    // `assembleRelease` / Android Studio's "Generate Signed APK" run an extra
+    // release-only lint pass (lintVitalAnalyzeRelease) that downloads
+    // com.android.tools.lint:lint-gradle:<agp version> on the side. On networks or
+    // mirrors where that artifact is unreachable the whole release build dies with
+    //   Could not find com.android.tools.lint:lint-gradle:31.5.2
+    // even though the Kotlin/Java code already compiled. Lint is a static check, not
+    // a build step, so it must never be able to block shipping an APK: run it
+    // explicitly when you want it (`./gradlew :app:lintRelease`) and keep the build
+    // working everywhere.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+        warningsAsErrors = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

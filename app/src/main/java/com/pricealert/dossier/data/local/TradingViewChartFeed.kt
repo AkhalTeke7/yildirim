@@ -216,8 +216,43 @@ class TradingViewChartFeed(http: OkHttpClient) {
         )
     }
 
-    /** Bars in a chart packet; the framing-side parser is shared with [ChartHistory]. */
-    internal fun parseBars(packet: JSONObject): List<Candle> = parseTvBars(packet)
+    /**
+     * Every bar a TradingView chart packet carries, whatever the series is
+     * called. Bars look like `{"i":0,"v":[seconds, open, high, low, close, volume]}`.
+     */
+    internal fun parseBars(packet: JSONObject): List<Candle> {
+        val payload = packet.optJSONArray("p") ?: return emptyList()
+        if (payload.length() < 2) return emptyList()
+        val body = payload.optJSONObject(1) ?: return emptyList()
+        val bars = ArrayList<Candle>()
+        val keys = body.keys()
+        while (keys.hasNext()) {
+            val series = body.optJSONObject(keys.next()) ?: continue
+            val rows = series.optJSONArray("s") ?: continue
+            for (index in 0 until rows.length()) {
+                val bar = rows.optJSONObject(index) ?: continue
+                val values = bar.optJSONArray("v") ?: continue
+                if (values.length() < 5) continue
+                val seconds = values.optLong(0, 0L)
+                if (seconds <= 0L) continue
+                val open = values.optDouble(1, Double.NaN)
+                val high = values.optDouble(2, Double.NaN)
+                val low = values.optDouble(3, Double.NaN)
+                val close = values.optDouble(4, Double.NaN)
+                if (!open.isFinite() || !high.isFinite() || !low.isFinite() || !close.isFinite()) continue
+                val volume = if (values.length() > 5) values.optDouble(5, 0.0) else 0.0
+                bars += Candle(
+                    time = seconds * 1000L,
+                    open = open,
+                    high = high,
+                    low = low,
+                    close = close,
+                    volume = if (volume.isFinite()) volume else 0.0,
+                )
+            }
+        }
+        return bars
+    }
 
     /** resolve_symbol + create_series for the current symbol/timeframe. */
     private fun requestSeries() {

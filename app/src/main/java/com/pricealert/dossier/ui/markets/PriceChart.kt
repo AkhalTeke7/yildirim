@@ -15,16 +15,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
+import com.pricealert.dossier.R
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.indicators.IndicatorLayer
 import com.pricealert.dossier.ui.indicators.PlotGeometry
@@ -72,9 +77,23 @@ internal fun PriceChart(
     tool: DrawingTool = DrawingTool.NONE,
     onAddDrawing: (ChartDrawing) -> Unit = {},
     onRemoveDrawing: (ChartDrawing) -> Unit = {},
+    /** Shown in the chart watermark and the top-left legend (`OANDA:XAUUSD`). */
+    symbol: String = "",
+    /** Timeframe shortcode for the legend (`15M`, `1H`…). */
+    timeframeLabel: String = "",
+    /** Length of one bar in ms; 0 disables the bar-close countdown. */
+    intervalMs: Long = 0L,
 ) {
     val palette = Dossier.colors
     val density = LocalDensity.current
+    val context = LocalContext.current
+    // The terminal's scales and legend are set in JetBrains Mono; the app ships
+    // the variable font, so the canvas can use the real thing, not `monospace`.
+    val mono = remember(context) {
+        runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_variable) }
+            .getOrNull() ?: Typeface.MONOSPACE
+    }
+    val monoBold = remember(mono) { Typeface.create(mono, Typeface.BOLD) }
     val bull = bullColor?.let { Color(it) } ?: palette.up
     val bear = bearColor?.let { Color(it) } ?: palette.red
 
@@ -88,6 +107,19 @@ internal fun PriceChart(
     var userMid by remember(resetKey) { mutableStateOf<Double?>(null) }
     // In-progress drawing while the finger is down.
     var draft by remember(resetKey) { mutableStateOf<ChartDrawing?>(null) }
+    // Crosshair (long-press), exactly like the terminal: dashed lines, a chewed
+    // price chip on the axis and a time chip on the time scale.
+    var crosshair by remember(resetKey) { mutableStateOf<Offset?>(null) }
+    // Wall clock, only while a countdown is on screen.
+    var nowTick by remember(resetKey) { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(intervalMs) {
+        if (intervalMs <= 0L) return@LaunchedEffect
+        while (true) {
+            nowTick = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000L)
+        }
+    }
 
     val total = candles.size
 
@@ -286,33 +318,86 @@ internal fun PriceChart(
         return best
     }
 
-    val labelPaint = remember(precision, palette.dim, density) {
+    // Axis / legend typography follows the terminal: JetBrains Mono everywhere,
+    // 9.5sp on the scales and 10–12sp in the legend.
+    val axisPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.dim.toArgb()
-            textSize = with(density) { 9.sp.toPx() }
-            typeface = Typeface.create("monospace", Typeface.NORMAL)
-        }
-    }
-    val priceTagPaint = remember(palette.bg, density) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.bg.toArgb()
-            textSize = with(density) { 9.sp.toPx() }
-            typeface = Typeface.create("monospace", Typeface.BOLD)
-        }
-    }
-    val emptyPaint = remember(palette.muted, density) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.muted.toArgb()
+            color = OpenChartSkin.axisText.toArgb()
             textSize = with(density) { 9.5.sp.toPx() }
-            typeface = Typeface.create("monospace", Typeface.NORMAL)
+            typeface = mono
+        }
+    }
+    val axisPaintRight = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.axisText.toArgb()
+            textSize = with(density) { 9.5.sp.toPx() }
+            typeface = mono
+            textAlign = Paint.Align.RIGHT
+        }
+    }
+    val chipPaint = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.chipText.toArgb()
+            textSize = with(density) { 9.sp.toPx() }
+            typeface = monoBold
+        }
+    }
+    val chipPaintCenter = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.chipText.toArgb()
+            textSize = with(density) { 9.sp.toPx() }
+            typeface = monoBold
             textAlign = Paint.Align.CENTER
         }
     }
-    val overlayPaint = remember(density) {
+    val watermarkPaint = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.watermark.toArgb()
+            textSize = with(density) { 30.sp.toPx() }
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val legendTitlePaint = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.legendTitle.toArgb()
+            textSize = with(density) { 12.sp.toPx() }
+            typeface = monoBold
+        }
+    }
+    val legendTfPaint = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.axisText.toArgb()
+            textSize = with(density) { 10.sp.toPx() }
+            typeface = mono
+        }
+    }
+    val legendLabelPaint = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.legendLabel.toArgb()
+            textSize = with(density) { 9.5.sp.toPx() }
+            typeface = mono
+        }
+    }
+    val legendValuePaint = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = with(density) { 9.5.sp.toPx() }
+            typeface = monoBold
+        }
+    }
+    val emptyPaint = remember(density, mono, monoBold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = OpenChartSkin.axisText.toArgb()
+            textSize = with(density) { 9.5.sp.toPx() }
+            typeface = mono
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val overlayPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFE8E4DA.toInt()
             textSize = with(density) { 9.sp.toPx() }
-            typeface = Typeface.create("monospace", Typeface.NORMAL)
+            typeface = mono
         }
     }
     val overlayBgPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
@@ -352,6 +437,11 @@ internal fun PriceChart(
                         down.position.y > box.plotBottom -> GESTURE_TIME_AXIS
                         else -> GESTURE_BODY
                     }
+                    // Any drag or pinch puts the crosshair away: it is a tap
+                    // gesture in this chart, the way TradingView's mobile app
+                    // treats it (tap = inspect, drag = pan).
+                    crosshair = null
+
                     var pinching = false
                     var lastSpan = -1f
                     do {
@@ -401,7 +491,16 @@ internal fun PriceChart(
             }
             .pointerInput(resetKey, tool) {
                 if (tool == DrawingTool.NONE) {
-                    detectTapGestures(onDoubleTap = { resetView() })
+                    detectTapGestures(
+                        // Tap the plot to drop the crosshair there (and to read
+                        // that bar's OHLC in the legend); tap again to dismiss.
+                        onTap = { position ->
+                            val box = boxOf(size.width.toFloat(), size.height.toFloat())
+                            val inside = position.x < box.plotRight && position.y < box.plotBottom
+                            crosshair = if (crosshair == null && inside) position else null
+                        },
+                        onDoubleTap = { resetView() },
+                    )
                 }
             },
     ) {
@@ -410,6 +509,10 @@ internal fun PriceChart(
         val plotTop = box.top
         val plotRight = box.plotRight
         val plotBottom = box.plotBottom
+
+        // The plot is its own surface (the terminal's near-black panel), so it is
+        // painted even before the first candle arrives.
+        drawRect(OpenChartSkin.background)
 
         if (candles.size < 2) {
             drawContext.canvas.nativeCanvas.drawText(
@@ -422,11 +525,21 @@ internal fun PriceChart(
         }
 
         val paneLayers = layers.filter { it.visible && !it.overlay }
-        val paneHeight = if (paneLayers.isNotEmpty()) (plotBottom - plotTop) * 0.26f else 0f
-        val priceBottom = plotBottom - paneHeight
-        val priceHeight = (priceBottom - plotTop).coerceAtLeast(1f)
-        val plotWidth = box.plotWidth
+        val frameHeight = (plotBottom - plotTop).coerceAtLeast(1f)
+        val paneHeight = if (paneLayers.isNotEmpty()) frameHeight * 0.26f else 0f
+        val indBottom = plotBottom - paneHeight
 
+        // Terminal price-scale margins: a sliver of air above, and the volume lane
+        // along the bottom (lightweight-charts: scaleMargins 0.06 / 0.18).
+        val priceAreaHeight = (indBottom - plotTop).coerceAtLeast(1f)
+        val hasVolume = candles.any { it.volume > 0.0 }
+        val volumeLane = if (hasVolume) priceAreaHeight * OpenChartSkin.VOLUME_LANE else 0f
+        val priceTop = plotTop + priceAreaHeight * OpenChartSkin.TOP_MARGIN
+        val priceBottom = (indBottom - volumeLane - priceAreaHeight * OpenChartSkin.BOTTOM_MARGIN)
+            .coerceAtLeast(priceTop + 1f)
+        val priceHeight = (priceBottom - priceTop).coerceAtLeast(1f)
+
+        val plotWidth = box.plotWidth
         val count = visibleCount(total, barsVisible)
         val (start, end) = windowRange(total, count, offsetBars)
         if (end - start < 2) return@Canvas
@@ -442,7 +555,7 @@ internal fun PriceChart(
         val slot = plotWidth / (window.size + gapBars())
         val geometry = PlotGeometry(
             left = plotLeft,
-            top = plotTop,
+            top = priceTop,
             right = plotRight,
             bottom = priceBottom,
             startIndex = start.toFloat(),
@@ -451,51 +564,70 @@ internal fun PriceChart(
             yOfPrice = { value -> yOf(value) },
         )
 
+        val nativeCanvas = drawContext.canvas.nativeCanvas
+        val dotted = PathEffect.dashPathEffect(floatArrayOf(1f, 4f), 0f)
+        val dashed = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f)
+        val axisWidthPx = with(density) { AXIS_WIDTH.toPx() }
+        val chipHeight = with(density) { 15.dp.toPx() }
+        val chipRadius = CornerRadius(with(density) { 3.dp.toPx() })
+
+        // Grid: dotted, low contrast, exactly like the terminal.
+        for (row in 0..4) {
+            val y = priceTop + priceHeight * row / 4
+            drawLine(
+                OpenChartSkin.grid,
+                Offset(plotLeft, y),
+                Offset(plotRight, y),
+                strokeWidth = 1f,
+                pathEffect = dotted,
+            )
+        }
+        for (column in 0..3) {
+            val x = plotLeft + plotWidth * column / 3
+            drawLine(
+                OpenChartSkin.grid,
+                Offset(x, priceTop),
+                Offset(x, indBottom),
+                strokeWidth = 1f,
+                pathEffect = dotted,
+            )
+        }
+
         // Script backgrounds first (behind the candles), exactly like bgcolor().
-        clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = plotBottom) {
+        clipRect(left = plotLeft, top = priceTop, right = plotRight, bottom = priceBottom) {
             drawPineBackgrounds(layers, geometry)
         }
 
-        for (row in 0..4) {
-            val y = plotTop + priceHeight * row / 4
-            drawLine(palette.line, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = 1f)
-        }
-        for (column in 0..2) {
-            val x = plotLeft + plotWidth * column / 3
-            drawLine(palette.lineFaint, Offset(x, plotTop), Offset(x, priceBottom), strokeWidth = 1f)
-        }
-
-        // Price labels sit in the axis strip; keep them inside the canvas.
-        for (row in 0..4) {
-            val y = plotTop + priceHeight * row / 4
-            val text = formatPrice(high - span * row / 4, precision)
-            drawContext.canvas.nativeCanvas.drawText(
-                text,
-                fitTextX(labelPaint, text, plotRight + 6.dp.toPx(), size.width),
-                y + 3.dp.toPx(),
-                labelPaint,
+        // Symbol watermark, centred in the price area and barely there.
+        if (symbol.isNotBlank()) {
+            nativeCanvas.drawText(
+                symbol.substringAfter(':'),
+                (plotLeft + plotRight) / 2f,
+                (priceTop + priceBottom) / 2f + with(density) { 8.dp.toPx() },
+                watermarkPaint,
             )
         }
 
-        clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = plotBottom) {
-            val timeFormat = SimpleDateFormat(
-                if (window.last().time - window.first().time > 3L * 86_400_000L) "MMM d" else "HH:mm",
-                Locale.US,
-            )
-            val labelEvery = (window.size / 3).coerceAtLeast(1)
-            for (index in window.indices.reversed() step labelEvery) {
-                val bar = window[index]
-                val x = plotLeft + slot * (index + 0.5f)
-                val text = timeFormat.format(Date(bar.time))
-                val width = labelPaint.measureText(text)
-                drawContext.canvas.nativeCanvas.drawText(
-                    text,
-                    (x - width / 2f).coerceIn(plotLeft, plotRight - width),
-                    plotBottom + 11.dp.toPx(),
-                    labelPaint,
-                )
+        // Volume lane: candle-coloured columns at 18%, scaled to the window peak.
+        if (hasVolume && volumeLane > 0f) {
+            val peak = window.maxOf { it.volume }
+            if (peak > 0.0) {
+                val barWidth = (slot * 0.66f).coerceAtLeast(1.6f)
+                window.forEachIndexed { index, candle ->
+                    val height = (candle.volume / peak * volumeLane * 0.88).toFloat()
+                    if (height <= 0f) return@forEachIndexed
+                    val cx = plotLeft + slot * (index + 0.5f)
+                    val tint = if (candle.close >= candle.open) bull else bear
+                    drawRect(
+                        tint.copy(alpha = OpenChartSkin.VOLUME_ALPHA),
+                        Offset(cx - barWidth / 2f, indBottom - height),
+                        Size(barWidth, height),
+                    )
+                }
             }
+        }
 
+        clipRect(left = plotLeft, top = priceTop, right = plotRight, bottom = priceBottom) {
             val bodyWidth = (slot * 0.66f).coerceAtLeast(1.6f)
             val wick = if (slot > 6f) 1.4.dp.toPx() else 1.dp.toPx()
             window.forEachIndexed { index, candle ->
@@ -524,7 +656,7 @@ internal fun PriceChart(
                     slot = slot,
                     plotLeft = plotLeft,
                     plotRight = plotRight,
-                    plotTop = plotTop,
+                    plotTop = priceTop,
                     plotBottom = priceBottom,
                     color = palette.bone,
                     yOf = { value -> yOf(value) },
@@ -533,28 +665,172 @@ internal fun PriceChart(
             }
         }
 
-        val lastPrice = window.last().close
-        val lastY = yOf(lastPrice).coerceIn(plotTop, priceBottom)
-        val tagColor = if (window.last().close < window.last().open) bear else bull
+        // Last price: a dashed guide plus the price chip on the axis.
+        val last = window.last()
+        val lastPrice = last.close
+        val lastY = yOf(lastPrice).coerceIn(priceTop, priceBottom)
+        val tagColor = if (last.close < last.open) bear else bull
         drawLine(
-            tagColor.copy(alpha = 0.35f),
+            tagColor.copy(alpha = 0.4f),
             Offset(plotLeft, lastY),
             Offset(plotRight, lastY),
             strokeWidth = 1f,
+            pathEffect = dashed,
         )
-        val axisWidth = with(density) { AXIS_WIDTH.toPx() }
-        drawRect(
+        val chipTop = (lastY - chipHeight / 2f)
+            .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
+        drawRoundRect(
             tagColor,
-            Offset(plotRight + 2.dp.toPx(), lastY - 8.dp.toPx()),
-            Size((axisWidth - 4.dp.toPx()).coerceAtLeast(1f), 16.dp.toPx()),
+            Offset(plotRight + 2.dp.toPx(), chipTop),
+            Size((axisWidthPx - 4.dp.toPx()).coerceAtLeast(1f), chipHeight),
+            cornerRadius = chipRadius,
         )
         val tagText = formatPrice(lastPrice, precision)
-        drawContext.canvas.nativeCanvas.drawText(
+        nativeCanvas.drawText(
             tagText,
-            fitTextX(priceTagPaint, tagText, start = plotRight + 6.dp.toPx(), width = size.width),
-            lastY + 3.dp.toPx(),
-            priceTagPaint,
+            fitTextX(chipPaint, tagText, start = plotRight + 6.dp.toPx(), width = size.width),
+            chipTop + chipHeight * 0.72f,
+            chipPaint,
         )
+
+        // Right price scale.
+        drawLine(
+            OpenChartSkin.grid,
+            Offset(plotRight, plotTop),
+            Offset(plotRight, plotBottom),
+            strokeWidth = 1f,
+        )
+        for (row in 0..4) {
+            val y = priceTop + priceHeight * row / 4
+            if (abs(y - lastY) < chipHeight * 0.8f) continue
+            val text = formatPrice(high - span * row / 4, precision)
+            nativeCanvas.drawText(
+                text,
+                fitTextX(axisPaint, text, plotRight + 6.dp.toPx(), size.width),
+                y + 3.dp.toPx(),
+                axisPaint,
+            )
+        }
+
+        // Time scale.
+        drawLine(
+            OpenChartSkin.grid,
+            Offset(plotLeft, plotBottom),
+            Offset(plotRight, plotBottom),
+            strokeWidth = 1f,
+        )
+        val timeFormat = SimpleDateFormat(
+            if (window.last().time - window.first().time > 3L * 86_400_000L) "MMM d" else "HH:mm",
+            Locale.US,
+        )
+        val labelEvery = (window.size / 4).coerceAtLeast(1)
+        for (index in window.indices.reversed() step labelEvery) {
+            val bar = window[index]
+            val x = plotLeft + slot * (index + 0.5f)
+            val text = timeFormat.format(Date(bar.time))
+            val width = axisPaint.measureText(text)
+            if (x - width / 2f < plotLeft || x + width / 2f > plotRight) continue
+            nativeCanvas.drawText(text, x - width / 2f, plotBottom + 12.dp.toPx(), axisPaint)
+        }
+
+        // ── Crosshair ────────────────────────────────────────────────────────
+        val crossPoint = crosshair
+        val crossIndex = crossPoint?.let { point ->
+            val index = ((point.x - plotLeft) / slot).toInt()
+            if (index in window.indices) index else null
+        }
+        if (crossPoint != null && crossIndex != null) {
+            val cx = plotLeft + slot * (crossIndex + 0.5f)
+            val cy = crossPoint.y.coerceIn(priceTop, priceBottom)
+            drawLine(OpenChartSkin.crosshair, Offset(cx, plotTop), Offset(cx, plotBottom), 1f, pathEffect = dashed)
+            drawLine(OpenChartSkin.crosshair, Offset(plotLeft, cy), Offset(plotRight, cy), 1f, pathEffect = dashed)
+
+            val crossPrice = low + ((priceBottom - cy) / priceHeight).toDouble() * span
+            val priceText = formatPrice(crossPrice, precision)
+            val chipY = (cy - chipHeight / 2f)
+                .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
+            drawRoundRect(
+                OpenChartSkin.crosshairChip,
+                Offset(plotRight + 2.dp.toPx(), chipY),
+                Size((axisWidthPx - 4.dp.toPx()).coerceAtLeast(1f), chipHeight),
+                cornerRadius = chipRadius,
+            )
+            nativeCanvas.drawText(
+                priceText,
+                fitTextX(chipPaint, priceText, start = plotRight + 6.dp.toPx(), width = size.width),
+                chipY + chipHeight * 0.72f,
+                chipPaint,
+            )
+
+            val timeText = timeFormat.format(Date(window[crossIndex].time))
+            val timeWidth = chipPaintCenter.measureText(timeText) + 12.dp.toPx()
+            val chipLeft = (cx - timeWidth / 2f).coerceIn(plotLeft, plotRight - timeWidth)
+            drawRoundRect(
+                OpenChartSkin.crosshairChip,
+                Offset(chipLeft, plotBottom + 1.dp.toPx()),
+                Size(timeWidth, chipHeight),
+                cornerRadius = chipRadius,
+            )
+            nativeCanvas.drawText(
+                timeText,
+                chipLeft + timeWidth / 2f,
+                plotBottom + 1.dp.toPx() + chipHeight * 0.72f,
+                chipPaintCenter,
+            )
+        }
+
+        // ── Legend: symbol · timeframe · O H L C · change · volume ────────────
+        val legendBarIndex = crossIndex ?: (window.size - 1)
+        val legendBar = window[legendBarIndex.coerceIn(window.indices)]
+        val legendUp = legendBar.close >= legendBar.open
+        val legendColor = if (legendUp) bull else bear
+        var lx = plotLeft + 7.dp.toPx()
+        val ly = priceTop + 12.dp.toPx()
+        fun legendCell(paint: Paint, text: String, gap: Float = 8f): Boolean {
+            val width = paint.measureText(text)
+            if (lx + width > plotRight - 2.dp.toPx()) return false
+            nativeCanvas.drawText(text, lx, ly, paint)
+            lx += width + gap
+            return true
+        }
+        if (symbol.isNotBlank()) {
+            legendCell(legendTitlePaint, symbol.substringAfter(':'))
+        }
+        if (timeframeLabel.isNotBlank()) {
+            legendCell(legendTfPaint, timeframeLabel, gap = 8.dp.toPx())
+        }
+        val cells = listOf(
+            "O" to legendBar.open,
+            "H" to legendBar.high,
+            "L" to legendBar.low,
+            "C" to legendBar.close,
+        )
+        legendValuePaint.color = legendColor.toArgb()
+        for (cell in cells) {
+            if (!legendCell(legendLabelPaint, cell.first, gap = 3.dp.toPx())) break
+            if (!legendCell(legendValuePaint, formatPrice(cell.second, precision))) break
+        }
+        val previousClose = window.getOrNull(legendBarIndex - 1)?.close ?: legendBar.open
+        val changePct = if (previousClose != 0.0) (legendBar.close - previousClose) / previousClose * 100.0 else 0.0
+        legendValuePaint.color = (if (changePct >= 0) bull else bear).toArgb()
+        legendCell(
+            legendValuePaint,
+            (if (changePct >= 0) "+" else "") + String.format(Locale.US, "%.2f", changePct) + "%",
+            gap = 7.dp.toPx(),
+        )
+        if (legendBar.volume > 0.0) {
+            legendCell(legendLabelPaint, "V", gap = 3.dp.toPx())
+            legendValuePaint.color = OpenChartSkin.axisText.toArgb()
+            legendCell(legendValuePaint, compactVolume(legendBar.volume))
+        }
+
+        // Bar-close countdown, top-right, like the terminal's clock chip.
+        if (intervalMs > 0L) {
+            val elapsed = (nowTick - legendBar.time).coerceAtLeast(0L)
+            val remaining = (intervalMs - elapsed).coerceAtLeast(0L)
+            val text = "−" + formatCountdown(remaining)
+            nativeCanvas.drawText(text, plotRight - 6.dp.toPx(), ly, axisPaintRight)
+        }
 
         // Indicators with `overlay = false` get their own auto-scaled pane.
         if (paneLayers.isNotEmpty()) {
@@ -586,7 +862,7 @@ internal fun PriceChart(
                     }
                 }
             }
-            drawLine(palette.lineStrong, Offset(plotLeft, paneTop), Offset(plotRight, paneTop), strokeWidth = 1f)
+            drawLine(OpenChartSkin.grid, Offset(plotLeft, paneTop), Offset(plotRight, paneTop), strokeWidth = 1f)
         }
     }
 }
@@ -755,3 +1031,25 @@ private fun effectiveRange(
 
 private fun formatPrice(value: Double, precision: Int): String =
     String.format(Locale.US, "%.${precision}f", value)
+
+/** Volume in the terminal's short form: 12.4K, 3.1M, 1.2B. */
+private fun compactVolume(value: Double): String = when {
+    !value.isFinite() || value <= 0.0 -> "0"
+    value >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", value / 1_000_000_000)
+    value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000)
+    value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000)
+    else -> String.format(Locale.US, "%.0f", value)
+}
+
+/** `mm:ss` (or `h:mm:ss`) left in the current bar. */
+private fun formatCountdown(remainingMs: Long): String {
+    val totalSeconds = (remainingMs / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}

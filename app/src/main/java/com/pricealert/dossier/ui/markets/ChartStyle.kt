@@ -17,7 +17,8 @@ data class CandleTheme(
  * persisted in DataStore without pulling Compose into the settings layer.
  */
 val CANDLE_THEMES: List<CandleTheme> = listOf(
-    // First and default: the pair the terminal look uses.
+    // First and default: the reference pair — vivid green against ink black.
+    CandleTheme("ink", "Green / Ink", 0xFF0AB312, 0xFF0F0F0F),
     CandleTheme("terminal", "Terminal Green / Red", 0xFF0ECB81, 0xFFF6465D),
     CandleTheme("classic", "Green / Red", 0xFF2FB86B, 0xFFD13B2F),
     CandleTheme("teal", "Teal / Coral", 0xFF17B3B0, 0xFFF2683C),
@@ -107,32 +108,75 @@ object ChartDrawings {
 }
 
 /**
- * The chart skin of OpenCharts (the React terminal this section's look is
- * modelled on): a near-black plot, a dotted grid, dashed crosshair with a grey
- * label chip, and the green/red candle pair every crypto chart uses.
+ * One chart surface: colours for the plot, grid, scales and crosshair, plus the
+ * candle pair that belongs with it.
  *
- * Only the *appearance* is borrowed — nothing from that project is bundled or
- * executed; the drawing code is this app's own Compose canvas.
+ * `steel` is the reference look — light grey canvas, vivid green against ink
+ * black candles, dotted grid, black dashed crosshair. `night` is the dark
+ * terminal skin. Both are drawn by the same code; only the palette changes.
  */
-object OpenChartSkin {
-    val background = Color(0xFF0B0E14)
-    val grid = Color(0xFF151923)
-    val axisText = Color(0xFF9298A5)
-    val crosshair = Color(0xFF555C68)
-    val crosshairChip = Color(0xFF363A45)
-    val chipText = Color(0xFFF2F4F8)
-    val legendTitle = Color(0xFFE9ECF2)
-    val legendLabel = Color(0xFF6E7683)
-    /** The terminal's accent (its `--primary`): active tabs and timeframes. */
-    val accent = Color(0xFF19DDB5)
-    val up = Color(0xFF0ECB81)
-    val down = Color(0xFFF6465D)
-    val watermark = Color(0x0DFFFFFF)
+data class ChartSkinColors(
+    val id: String,
+    val label: String,
+    val background: Color,
+    val grid: Color,
+    val axisText: Color,
+    val crosshair: Color,
+    val crosshairChip: Color,
+    val chipText: Color,
+    val legendTitle: Color,
+    val legendLabel: Color,
+    val watermark: Color,
+    val accent: Color,
+    /** Candle colours applied when this skin is picked. */
+    val bull: Long,
+    val bear: Long,
+)
 
-    /** Volume columns are the candle colour at 18% opacity. */
+object OpenChartSkin {
+
+    val steel = ChartSkinColors(
+        id = "steel",
+        label = "Steel \u00b7 green & ink",
+        background = Color(0xFFB9BCBF),
+        grid = Color(0x48000000),
+        axisText = Color(0xFF4A4E52),
+        crosshair = Color(0xAA101010),
+        crosshairChip = Color(0xFF2B2E31),
+        chipText = Color(0xFFF7F8F9),
+        legendTitle = Color(0xFF15181A),
+        legendLabel = Color(0xFF4A4F53),
+        watermark = Color(0x14000000),
+        accent = Color(0xFF12A150),
+        bull = 0xFF0AB312,
+        bear = 0xFF0F0F0F,
+    )
+
+    val night = ChartSkinColors(
+        id = "night",
+        label = "Night \u00b7 green & red",
+        background = Color(0xFF0B0E14),
+        grid = Color(0xFF151923),
+        axisText = Color(0xFF9298A5),
+        crosshair = Color(0xFF555C68),
+        crosshairChip = Color(0xFF363A45),
+        chipText = Color(0xFFF2F4F8),
+        legendTitle = Color(0xFFE9ECF2),
+        legendLabel = Color(0xFF6E7683),
+        watermark = Color(0x0DFFFFFF),
+        accent = Color(0xFF19DDB5),
+        bull = 0xFF0ECB81,
+        bear = 0xFFF6465D,
+    )
+
+    val all: List<ChartSkinColors> = listOf(steel, night)
+
+    fun of(id: String?): ChartSkinColors = all.firstOrNull { it.id == id } ?: steel
+
+    /** Volume columns are the candle colour at this opacity. */
     const val VOLUME_ALPHA = 0.18f
 
-    /** lwc `scaleMargins: { top: 0.06, bottom: 0.18 }` — air above, volume below. */
+    /** lwc `scaleMargins: { top: 0.06, bottom: 0.18 }` - air above, volume below. */
     const val TOP_MARGIN = 0.06f
     const val VOLUME_LANE = 0.16f
     const val BOTTOM_MARGIN = 0.04f

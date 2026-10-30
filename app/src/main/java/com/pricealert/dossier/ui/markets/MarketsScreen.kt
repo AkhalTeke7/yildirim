@@ -19,13 +19,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -129,6 +132,11 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCandleColors(bull: Long, bear: Long) = viewModelScope.launch {
         container.settings.setCandleColors(bull, bear)
+    }
+
+    /** Switches the chart surface and the candle pair that belongs with it. */
+    fun setChartSkin(skin: ChartSkinColors) = viewModelScope.launch {
+        container.settings.setChartSkin(skin.id, skin.bull, skin.bear)
     }
 
     /** Replaces the drawing list for one chart ("SYMBOL|INTERVAL"). */
@@ -347,6 +355,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         onInterval = { interval = it },
                         onIndicators = { indicatorsOpen = true },
                         onCandleColors = viewModel::setCandleColors,
+                        onSkin = viewModel::setChartSkin,
                         onDrawings = viewModel::setDrawings,
                         onCreate = viewModel::createChartAlert,
                     )
@@ -377,6 +386,7 @@ private fun MarketCard(
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
     onCandleColors: (Long, Long) -> Unit,
+    onSkin: (ChartSkinColors) -> Unit,
     onDrawings: (String, List<ChartDrawing>) -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
 ) {
@@ -451,7 +461,7 @@ private fun MarketCard(
             )
             ChartAction(
                 icon = Icons.Filled.Palette,
-                contentDescription = "Candle colours",
+                contentDescription = "Chart look",
                 onClick = { colorSheet = true },
             )
             ChartAction(
@@ -495,6 +505,7 @@ private fun MarketCard(
                 symbol = market.symbol,
                 timeframeLabel = intervalLabel(interval),
                 intervalMs = intervalMillis(interval),
+                skinId = settings.chartSkin,
                 // While the alert line is armed the chart places it on its own
                 // price scale; nothing is drawn in a separate overlay layer, so
                 // the line and the alert value always agree.
@@ -548,9 +559,14 @@ private fun MarketCard(
     }
 
     if (colorSheet) {
-        CandleColorDialog(
+        ChartLookDialog(
+            skinId = settings.chartSkin,
             bull = settings.candleBull,
             bear = settings.candleBear,
+            onPickSkin = { skin ->
+                onSkin(skin)
+                colorSheet = false
+            },
             onPick = { nextBull, nextBear ->
                 onCandleColors(nextBull, nextBear)
                 colorSheet = false
@@ -674,18 +690,71 @@ private fun DrawingToolStrip(
 
 /** Palette of bull/bear colour pairs; the pick is stored in settings. */
 @Composable
-private fun CandleColorDialog(
+private fun ChartLookDialog(
+    skinId: String,
     bull: Long,
     bear: Long,
+    onPickSkin: (ChartSkinColors) -> Unit,
     onPick: (Long, Long) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = Dossier.colors
     Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier.clip(RoundedCornerShape(10.dp)).background(palette.panel)
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.panel)
+                .heightIn(max = 430.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
+            MonoLabel("CHART SURFACE")
+            Spacer(Modifier.height(8.dp))
+            OpenChartSkin.all.forEach { skin ->
+                val selected = skin.id == skinId
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (selected) palette.panel2 else Color.Transparent)
+                        .clickable { onPickSkin(skin) }
+                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // A miniature of the surface: its own background with the two
+                    // candle colours on top.
+                    Box(
+                        Modifier
+                            .size(width = 30.dp, height = 18.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(skin.background),
+                    ) {
+                        Box(
+                            Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
+                                .size(width = 5.dp, height = 11.dp)
+                                .background(Color(skin.bull)),
+                        )
+                        Box(
+                            Modifier.align(Alignment.CenterEnd).padding(end = 5.dp)
+                                .size(width = 5.dp, height = 7.dp)
+                                .background(
+                                    Color(skin.bear),
+                                ),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        skin.label,
+                        fontFamily = Dossier.fonts.inter,
+                        fontSize = 13.sp,
+                        color = palette.bone,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Icon(Icons.Filled.Check, null, tint = palette.red, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             MonoLabel("CANDLE COLOURS")
             Spacer(Modifier.height(8.dp))
             CANDLE_THEMES.forEach { theme ->
@@ -787,6 +856,7 @@ private fun FullscreenChartDialog(
                 symbol = market.symbol,
                 timeframeLabel = intervalLabel(interval),
                 intervalMs = intervalMillis(interval),
+                skinId = settings.chartSkin,
             )
             Spacer(Modifier.height(6.dp))
             DrawingToolStrip(

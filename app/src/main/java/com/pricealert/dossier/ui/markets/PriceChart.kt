@@ -84,6 +84,8 @@ internal fun PriceChart(
     timeframeLabel: String = "",
     /** Length of one bar in ms; 0 disables the bar-close countdown. */
     intervalMs: Long = 0L,
+    /** Which surface to paint: `steel` (light) or `night` (dark). */
+    skinId: String = "steel",
     /**
      * Price of the alert line being placed. Drawn with the chart's own price
      * transform, so the chip value and the pixel row can never disagree.
@@ -102,8 +104,9 @@ internal fun PriceChart(
             .getOrNull() ?: Typeface.MONOSPACE
     }
     val monoBold = remember(mono) { Typeface.create(mono, Typeface.BOLD) }
-    val bull = bullColor?.let { Color(it) } ?: palette.up
-    val bear = bearColor?.let { Color(it) } ?: palette.red
+    val skin = OpenChartSkin.of(skinId)
+    val bull = bullColor?.let { Color(it) } ?: skin.bull.let { Color(it) }
+    val bear = bearColor?.let { Color(it) } ?: skin.bear.let { Color(it) }
 
     // Candle width expressed as "how many bars fill the plot". Held in state so
     // new candles never change the width the user picked.
@@ -351,14 +354,14 @@ internal fun PriceChart(
     // 9.5sp on the scales and 10–12sp in the legend.
     val axisPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.axisText.toArgb()
+            color = skin.axisText.toArgb()
             textSize = with(density) { 9.5.sp.toPx() }
             typeface = mono
         }
     }
     val axisPaintRight = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.axisText.toArgb()
+            color = skin.axisText.toArgb()
             textSize = with(density) { 9.5.sp.toPx() }
             typeface = mono
             textAlign = Paint.Align.RIGHT
@@ -366,14 +369,14 @@ internal fun PriceChart(
     }
     val chipPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.chipText.toArgb()
+            color = skin.chipText.toArgb()
             textSize = with(density) { 9.sp.toPx() }
             typeface = monoBold
         }
     }
     val chipPaintCenter = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.chipText.toArgb()
+            color = skin.chipText.toArgb()
             textSize = with(density) { 9.sp.toPx() }
             typeface = monoBold
             textAlign = Paint.Align.CENTER
@@ -381,7 +384,7 @@ internal fun PriceChart(
     }
     val watermarkPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.watermark.toArgb()
+            color = skin.watermark.toArgb()
             textSize = with(density) { 30.sp.toPx() }
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -389,21 +392,21 @@ internal fun PriceChart(
     }
     val legendTitlePaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.legendTitle.toArgb()
+            color = skin.legendTitle.toArgb()
             textSize = with(density) { 12.sp.toPx() }
             typeface = monoBold
         }
     }
     val legendTfPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.axisText.toArgb()
+            color = skin.axisText.toArgb()
             textSize = with(density) { 10.sp.toPx() }
             typeface = mono
         }
     }
     val legendLabelPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.legendLabel.toArgb()
+            color = skin.legendLabel.toArgb()
             textSize = with(density) { 9.5.sp.toPx() }
             typeface = mono
         }
@@ -416,7 +419,7 @@ internal fun PriceChart(
     }
     val emptyPaint = remember(density, mono, monoBold) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = OpenChartSkin.axisText.toArgb()
+            color = skin.axisText.toArgb()
             textSize = with(density) { 9.5.sp.toPx() }
             typeface = mono
             textAlign = Paint.Align.CENTER
@@ -557,7 +560,7 @@ internal fun PriceChart(
 
         // The plot is its own surface (the terminal's near-black panel), so it is
         // painted even before the first candle arrives.
-        drawRect(OpenChartSkin.background)
+        drawRect(skin.background)
 
         if (candles.size < 2) {
             drawContext.canvas.nativeCanvas.drawText(
@@ -617,19 +620,9 @@ internal fun PriceChart(
         for (row in 0..4) {
             val y = priceTop + priceHeight * row / 4
             drawLine(
-                OpenChartSkin.grid,
+                skin.grid,
                 Offset(plotLeft, y),
                 Offset(plotRight, y),
-                strokeWidth = 1f,
-                pathEffect = dotted,
-            )
-        }
-        for (column in 0..3) {
-            val x = plotLeft + plotWidth * column / 3
-            drawLine(
-                OpenChartSkin.grid,
-                Offset(x, priceTop),
-                Offset(x, indBottom),
                 strokeWidth = 1f,
                 pathEffect = dotted,
             )
@@ -713,11 +706,11 @@ internal fun PriceChart(
         val lastY = yOf(lastPrice).coerceIn(priceTop, priceBottom)
         val tagColor = if (last.close < last.open) bear else bull
         drawLine(
-            tagColor.copy(alpha = 0.4f),
+            tagColor.copy(alpha = 0.85f),
             Offset(plotLeft, lastY),
             Offset(plotRight, lastY),
             strokeWidth = 1f,
-            pathEffect = dashed,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f, 3f), 0f),
         )
         val chipTop = (lastY - chipHeight / 2f)
             .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
@@ -737,7 +730,7 @@ internal fun PriceChart(
 
         // Right price scale.
         drawLine(
-            OpenChartSkin.grid,
+            skin.grid,
             Offset(plotRight, plotTop),
             Offset(plotRight, plotBottom),
             strokeWidth = 1f,
@@ -756,7 +749,7 @@ internal fun PriceChart(
 
         // Time scale.
         drawLine(
-            OpenChartSkin.grid,
+            skin.grid,
             Offset(plotLeft, plotBottom),
             Offset(plotRight, plotBottom),
             strokeWidth = 1f,
@@ -782,7 +775,7 @@ internal fun PriceChart(
             ?.takeIf { it.isFinite() && it >= low && it <= high }
             ?.let { yOf(it) }
         if (alertY != null && alertLine != null) {
-            val alertColor = OpenChartSkin.accent
+            val alertColor = skin.accent
             drawLine(
                 color = alertColor,
                 start = Offset(plotLeft, alertY),
@@ -821,15 +814,17 @@ internal fun PriceChart(
         if (crossPoint != null && crossIndex != null) {
             val cx = plotLeft + slot * (crossIndex + 0.5f)
             val cy = crossPoint.y.coerceIn(priceTop, priceBottom)
-            drawLine(OpenChartSkin.crosshair, Offset(cx, plotTop), Offset(cx, plotBottom), 1f, pathEffect = dashed)
-            drawLine(OpenChartSkin.crosshair, Offset(plotLeft, cy), Offset(plotRight, cy), 1f, pathEffect = dashed)
+            // Full-bleed, the way the reference chart draws it: the dashed lines
+            // run edge to edge across the whole surface, not just the plot.
+            drawLine(skin.crosshair, Offset(cx, 0f), Offset(cx, size.height), 1f, pathEffect = dashed)
+            drawLine(skin.crosshair, Offset(0f, cy), Offset(size.width, cy), 1f, pathEffect = dashed)
 
             val crossPrice = low + ((priceBottom - cy) / priceHeight).toDouble() * span
             val priceText = formatPrice(crossPrice, precision)
             val chipY = (cy - chipHeight / 2f)
                 .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
             drawRoundRect(
-                OpenChartSkin.crosshairChip,
+                skin.crosshairChip,
                 Offset(plotRight + 2.dp.toPx(), chipY),
                 Size((axisWidthPx - 4.dp.toPx()).coerceAtLeast(1f), chipHeight),
                 cornerRadius = chipRadius,
@@ -845,7 +840,7 @@ internal fun PriceChart(
             val timeWidth = chipPaintCenter.measureText(timeText) + 12.dp.toPx()
             val chipLeft = (cx - timeWidth / 2f).coerceIn(plotLeft, plotRight - timeWidth)
             drawRoundRect(
-                OpenChartSkin.crosshairChip,
+                skin.crosshairChip,
                 Offset(chipLeft, plotBottom + 1.dp.toPx()),
                 Size(timeWidth, chipHeight),
                 cornerRadius = chipRadius,
@@ -899,7 +894,7 @@ internal fun PriceChart(
         )
         if (legendBar.volume > 0.0) {
             legendCell(legendLabelPaint, "V", gap = 3.dp.toPx())
-            legendValuePaint.color = OpenChartSkin.axisText.toArgb()
+            legendValuePaint.color = skin.axisText.toArgb()
             legendCell(legendValuePaint, compactVolume(legendBar.volume))
         }
 
@@ -941,7 +936,7 @@ internal fun PriceChart(
                     }
                 }
             }
-            drawLine(OpenChartSkin.grid, Offset(plotLeft, paneTop), Offset(plotRight, paneTop), strokeWidth = 1f)
+            drawLine(skin.grid, Offset(plotLeft, paneTop), Offset(plotRight, paneTop), strokeWidth = 1f)
         }
     }
 }

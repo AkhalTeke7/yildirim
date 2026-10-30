@@ -15,8 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,7 +44,6 @@ import kotlin.math.roundToInt
 @Composable
 internal fun PriceChart(
     candles: List<Candle>,
-    liveSeries: List<Double>,
     precision: Int,
     modifier: Modifier = Modifier,
 ) {
@@ -191,11 +188,9 @@ internal fun PriceChart(
         val plotWidth = plotRight - plotLeft
         val plotHeight = plotBottom - plotTop
 
-        val useCandles = candles.size >= 2
-
-        if (!useCandles && liveSeries.isEmpty()) {
+        if (candles.size < 2) {
             drawContext.canvas.nativeCanvas.drawText(
-                "WAITING FOR TRADINGVIEW DATA…",
+                "WAITING FOR TRADINGVIEW CANDLES…",
                 size.width / 2f,
                 size.height / 2f,
                 centerPaint,
@@ -204,19 +199,14 @@ internal fun PriceChart(
         }
 
         // The visible candle window follows the zoom/pan state.
-        val window: List<Candle>
-        if (useCandles) {
-            val count = visibleCount.coerceAtMost(candles.size)
-            val end = (candles.size - offsetBars.roundToInt()).coerceIn(count, candles.size)
-            window = candles.subList(end - count, end)
-        } else {
-            window = emptyList()
-        }
-        val closes = if (useCandles) window.map { it.close } else liveSeries
+        val count = visibleCount.coerceAtMost(candles.size)
+        val end = (candles.size - offsetBars.roundToInt()).coerceIn(count, candles.size)
+        val window: List<Candle> = candles.subList(end - count, end)
+        val closes = window.map { it.close }
         if (closes.isEmpty()) return@Canvas
 
-        val highs = if (useCandles) window.map { it.high } else liveSeries
-        val lows = if (useCandles) window.map { it.low } else liveSeries
+        val highs = window.map { it.high }
+        val lows = window.map { it.low }
         var low = lows.minOrNull() ?: return@Canvas
         var high = highs.maxOrNull() ?: return@Canvas
         if (!low.isFinite() || !high.isFinite()) return@Canvas
@@ -254,10 +244,10 @@ internal fun PriceChart(
         }
 
         val timeFormat = SimpleDateFormat(
-            if (useCandles && window.last().time - window.first().time > 3L * 86_400_000L) "MMM d" else "HH:mm",
+            if (window.last().time - window.first().time > 3L * 86_400_000L) "MMM d" else "HH:mm",
             Locale.US,
         )
-        val labelled = if (useCandles) window else emptyList()
+        val labelled = window
         if (labelled.isNotEmpty()) {
             val labelEvery = (labelled.size / 3).coerceAtLeast(1)
             for (index in labelled.indices.reversed() step labelEvery) {
@@ -274,7 +264,7 @@ internal fun PriceChart(
             }
         }
 
-        if (useCandles) {
+        run {
             val slot = plotWidth / window.size
             val bodyWidth = (slot * 0.66f).coerceAtLeast(1.6f)
             val wick = if (slot > 6f) 1.4.dp.toPx() else 1.dp.toPx()
@@ -295,52 +285,11 @@ internal fun PriceChart(
                     Size(bodyWidth, (bottom - top).coerceAtLeast(1.4.dp.toPx())),
                 )
             }
-        } else if (liveSeries.size == 1) {
-            // A single price still gets a line, so the card shows the level it
-            // knows instead of an empty plot.
-            val y = yOf(liveSeries.first())
-            drawLine(palette.up.copy(alpha = 0.75f), Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = 1.8.dp.toPx())
-            drawCircle(palette.up, radius = 2.6.dp.toPx(), center = Offset(plotRight, y))
-            drawContext.canvas.nativeCanvas.drawText(
-                "LIVE PRICE · WAITING FOR A SECOND TICK",
-                plotLeft + 4.dp.toPx(),
-                plotTop + 11.dp.toPx(),
-                labelPaint,
-            )
-            drawContext.canvas.nativeCanvas.drawText(
-                formatPrice(liveSeries.first(), precision),
-                plotLeft + plotWidth / 2f,
-                y - 5.dp.toPx(),
-                labelPaint,
-            )
-        } else {
-            val path = Path()
-            val fill = Path()
-            val step = plotWidth / (liveSeries.size - 1).coerceAtLeast(1)
-            liveSeries.forEachIndexed { index, value ->
-                val x = plotLeft + step * index
-                val y = yOf(value)
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            fill.addPath(path)
-            fill.lineTo(plotRight, plotBottom)
-            fill.lineTo(plotLeft, plotBottom)
-            fill.close()
-            drawPath(fill, palette.up.copy(alpha = 0.10f))
-            drawPath(path, palette.bone, style = Stroke(width = 1.8.dp.toPx()))
-            val lastY = yOf(liveSeries.last())
-            drawCircle(palette.up, radius = 2.6.dp.toPx(), center = Offset(plotRight, lastY))
-            drawContext.canvas.nativeCanvas.drawText(
-                "TICK CHART · NO CANDLES",
-                plotLeft + 4.dp.toPx(),
-                plotTop + 11.dp.toPx(),
-                labelPaint,
-            )
         }
 
         val lastPrice = closes.last()
         val lastY = yOf(lastPrice).coerceIn(plotTop, plotBottom)
-        val tagColor = if (useCandles && window.last().close < window.last().open) palette.red else palette.up
+        val tagColor = if (window.last().close < window.last().open) palette.red else palette.up
         drawLine(tagColor.copy(alpha = 0.55f), Offset(plotLeft, lastY), Offset(plotRight, lastY), strokeWidth = 1f)
         drawRect(
             tagColor,
@@ -354,7 +303,7 @@ internal fun PriceChart(
             priceTagPaint,
         )
 
-        if (useCandles) {
+        run {
             val badge = when {
                 zoomX > 1.01f || zoomY > 1.01f || offsetBars > 0.5f || priceShift != 0f ->
                     String.format(

@@ -234,3 +234,18 @@ one snapshot immediately and then once a minute while it is visible.
   alert engine, Telegram & Bale, AI provider keys, Custom skills). Tapping one
   opens it and closes the previous, so the page stays short and you only see the
   group you asked for.
+
+### News behaviour, final shape
+
+* The screen follows the calendar on its own: while the current week still has
+  weekdays left it shows that week, and on Saturday/Sunday (or after a rollover
+  while the app is open) it moves to the next week. There is no "next week"
+  arrow — only `‹` to look back, plus `THIS WEEK` to drop a manual week again.
+* Days that are already over are not rendered, so a Friday screen is Friday.
+* Every number is counted over the days that are actually on screen, so the
+  header and the filter counts always match the cards.
+* The importance filter is a single expandable row (same pattern as the country
+  picker) offering All / High / Medium+ / Medium / Low. The default is
+  **Medium+**, which is exactly what the reference site requests
+  (`minImportance=0`); `Low` is there when you want the low-importance noise.
+* No fade-in animation on the cards: the tab renders instantly.

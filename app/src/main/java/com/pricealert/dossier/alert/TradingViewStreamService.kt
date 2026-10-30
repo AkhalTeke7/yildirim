@@ -60,7 +60,7 @@ class TradingViewStreamService : Service() {
     private fun buildNotification(message: String): Notification =
         androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.pricealert.dossier.R.drawable.ic_launcher_foreground)
-            .setContentTitle("Price Alert · TradingView")
+            .setContentTitle("Yildirim · TradingView")
             .setContentText(message)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)

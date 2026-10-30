@@ -11,6 +11,7 @@ import com.pricealert.dossier.data.db.DossierDatabase
 import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
+import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.local.TradingViewQuoteFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,8 @@ class PriceAlertApp : Application() {
     lateinit var priceApi: PriceApi
         private set
     lateinit var tradingViewFeed: TradingViewQuoteFeed
+        private set
+    lateinit var chartFeed: TradingViewChartFeed
         private set
     lateinit var eventsApi: EventsApi
         private set
@@ -55,6 +58,7 @@ class PriceAlertApp : Application() {
         botDelivery = BotDeliveryApi(http, settings)
         priceApi = PriceApi(http)
         tradingViewFeed = TradingViewQuoteFeed(http)
+        chartFeed = TradingViewChartFeed(http)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)

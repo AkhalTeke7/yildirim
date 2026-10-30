@@ -46,8 +46,9 @@ internal fun TradingViewChartEmbed(
         }
     }
 
+    // Only a safety net: the page signals failure itself far earlier.
     LaunchedEffect(chartKey) {
-        delay(18_000)
+        delay(30_000)
         reportAvailability.value(false)
     }
 
@@ -70,6 +71,7 @@ internal fun TradingViewChartEmbed(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.loadsImagesAutomatically = true
+                settings.setGeolocationEnabled(false)
                 webViewClient = object : WebViewClient() {
                     override fun onReceivedError(
                         view: WebView,
@@ -153,29 +155,35 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView chart</a></div>
-              <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async>$config</script>
+              <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async onerror="document.title='pricealert-chart-failed'">$config</script>
               <script>
                 (function() {
                   var startedAt = Date.now();
-                  var seenFrame = false;
-                  var readyTimer = null;
+                  var reported = false;
+                  function report(ok) {
+                    if (reported) return;
+                    reported = true;
+                    document.title = ok ? 'pricealert-chart-ready' : 'pricealert-chart-failed';
+                  }
+                  // TradingView swaps its iframe in where .tradingview-widget-container__widget
+                  // used to be, so the frame is a direct child of the container: never look
+                  // for it *inside* __widget.
+                  function hasFrame() {
+                    return !!document.querySelector('.tradingview-widget-container iframe') ||
+                           !!document.querySelector('iframe');
+                  }
                   var check = setInterval(function() {
-                    var frame = document.querySelector('.tradingview-widget-container__widget iframe');
-                    if (frame && !seenFrame) {
-                      seenFrame = true;
-                      readyTimer = setTimeout(function() {
-                        document.title = 'pricealert-chart-ready';
-                      }, 2500);
-                    }
-                    if (Date.now() - startedAt > 18000) {
-                      clearInterval(check);
-                      if (!seenFrame) document.title = 'pricealert-chart-failed';
-                    }
-                  }, 350);
-                  window.addEventListener('pagehide', function() {
-                    clearInterval(check);
-                    if (readyTimer) clearTimeout(readyTimer);
+                    if (hasFrame()) { report(true); clearInterval(check); return; }
+                    if (Date.now() - startedAt > 22000) { report(false); clearInterval(check); }
+                  }, 400);
+                  // The widget announces itself with postMessage from tradingview-widget.com.
+                  window.addEventListener('message', function(event) {
+                    var name = event && event.data && event.data.name;
+                    if (name === 'tv-widget-ready' || name === 'tv-widget-load') report(true);
                   });
+                  window.addEventListener('error', function() {
+                    if (!hasFrame()) report(false);
+                  }, true);
                 })();
               </script>
             </div>

@@ -299,7 +299,7 @@ private fun renderJournalShareImage(trade: TradeEntity, name: String, imageSrc: 
     if (note.isNotBlank()) text(fit(note, width - 116f, 22f), 58f, 1163f, 22f, muted)
     val handle = name.trim()
     text(fit(handle, 600f, 27f, true), 58f, 1286f, 27f, white, bold = true)
-    text("TRADE DOSSIER  ·  PRICE-ALERT", width - 58f, 1286f, 17f, muted, align = Paint.Align.RIGHT)
+    text("TRADE DOSSIER  ·  YILDIRIM", width - 58f, 1286f, 17f, muted, align = Paint.Align.RIGHT)
     return bitmap
 }
 

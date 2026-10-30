@@ -35,7 +35,7 @@ object AlarmPlayer {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Price alerts",
+            "Yildirim alerts",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Full-screen alarm when a tracked price crosses its target"
@@ -115,7 +115,7 @@ object AlarmPlayer {
         val chartBitmap = event.chartImagePath?.let { path -> BitmapFactory.decodeFile(path) }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(event.pair.ifBlank { "Price Alert" })
+            .setContentTitle(event.pair.ifBlank { "Yildirim alert" })
             .setContentText(
                 listOf(event.target, event.note.ifBlank { "target reached" })
                     .filter { it.isNotBlank() }.joinToString(" — ")

@@ -117,7 +117,7 @@ object AlertChartRenderer {
         val liveLabel = "LIVE  ${String.format(Locale.US, "%,.${precision}f", livePrice)}"
         canvas.drawText(liveLabel, plot.left + 8f, (liveY - 14f).coerceAtLeast(plot.top + 22f), subPaint)
 
-        val footer = "PRICE ALERT  ·  ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())}"
+        val footer = "YILDIRIM  ·  ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())}"
         canvas.drawText(footer, 64f, HEIGHT - 48f, subPaint)
         val imageFile = File(File(context.filesDir, "alert-charts").apply { mkdirs() }, "alert_${eventId}.jpg")
         imageFile.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }

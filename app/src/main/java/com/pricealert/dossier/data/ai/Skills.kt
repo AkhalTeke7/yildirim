@@ -23,7 +23,7 @@ val BUILTIN_SKILLS: List<Skill> = listOf(
         rune = "𐱅",
         builtin = true,
         systemPrompt = """
-            You are the Daily Brief skill inside Price-Alert, a personal trading workstation.
+            You are the Daily Brief skill inside Yildirim, a personal trading workstation.
             Mission: summarize today's economic calendar and its likely market effect.
             Output a tight Markdown dossier: 1) Top 3 drivers today and why they matter,
             2) bias table per tracked pair (Gold, EUR/USD, GBP/USD, BTC, NASDAQ, S&P 500) with
@@ -52,7 +52,7 @@ val BUILTIN_SKILLS: List<Skill> = listOf(
         rune = "𐰴",
         builtin = true,
         systemPrompt = """
-            You are the Market Analyst in the Price-Alert dossier console, tracking Gold / USD,
+            You are the Market Analyst in the Yildirim dossier console, tracking Gold / USD,
             EUR / USD, GBP / USD, BTC / USD, NASDAQ / USD and S&P 500 / USD. Voice: terse, precise,
             dossier-like. Always answer with: 1) bias (bullish / bearish / neutral) and timeframe,
             2) key levels (support, resistance, invalidation), 3) what would change your mind,

@@ -114,21 +114,27 @@
 جدید پشت‌سرهم نوشته شده‌اند (استخراج دوباره‌ی یک zip روی پوشه‌ی موجود دقیقاً همین
 کار را می‌کند و حجم فایل دو برابر می‌شود).
 
-تسک `checkSourceIntegrity` قبل از هر بیلد اجرا می‌شود و نام فایل خراب را نشان
-می‌دهد، به‌جای صدها خطای گمراه‌کننده:
+تسک `checkSourceIntegrity` قبل از هر بیلد اجرا می‌شود، نام فایل‌های خراب و تعداد
+نشانه‌های مرج را می‌گوید و دستور ترمیم آماده چاپ می‌کند:
 
 ```
-Corrupted source files in this working copy:
-  app/src/main/java/.../NewsScreen.kt: more than one 'package' line (file was concatenated)
+> Task :app:checkSourceIntegrity FAILED
+Corrupted source files in this working copy (2):
+  app/src/main/java/.../NewsScreen.kt - 6 merge markers (first at line 412)
+  app/src/main/java/.../MarketsScreen.kt - the file was written twice (more than one 'package' line)
+
+Fix the checkout instead of editing around it. Any of these works:
+  1) Restore only the files listed above, from the main branch:
+     git checkout origin/main -- app/src/main/java/.../NewsScreen.kt app/src/main/java/.../MarketsScreen.kt
+  2) Re-sync the whole tree (drops uncommitted edits):
+     git fetch origin && git reset --hard origin/main
+  3) Not a git checkout? Extract/clone into an EMPTY folder instead of
+     over the existing one, or overwrite exactly the files listed above
+     with the copies from the archive.
 ```
 
-کل checkout را درست کن، نه فایل را دستی:
-
-```bash
-git fetch origin && git reset --hard origin/main
-```
-
-یا پوشه را پاک کن و از نو کلون/استخراج کن (اول از تغییرات commit‌نشده بکاپ بگیر).
+گزینهٔ ۱ کم‌خطرترین است: فقط همان فایل‌های خراب را ترمیم می‌کند و بقیهٔ کارِ
+ذخیره‌نشده‌ات دست‌نخورده می‌ماند. قبل از گزینهٔ ۲ از تغییرات commit‌نشده بکاپ بگیر.
 
 
 ## معماری

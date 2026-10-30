@@ -62,14 +62,16 @@ android {
 }
 
 /**
- * Fails fast when the working copy got corrupted instead of letting Kotlin print
- * hundreds of "Expecting a top level declaration" errors spread over the file.
+ * Fails fast when the working copy is corrupted instead of letting Kotlin print
+ * hundreds of "Expecting a top level declaration" errors spread over a file.
  *
- * That log shape means a source file either kept `<<<<<<<` / `>>>>>>>` merge
- * markers, or the same file was written twice (old copy + new copy appended),
- * which happens when a zip is re-extracted over an old folder or a conflicted
- * merge is committed by hand. The compiler itself is fine — the file on disk is
- * not.
+ * That log shape means a file on disk either still holds git merge markers
+ * ("<<<<<<<" / ">>>>>>>") or contains the same content twice, which is what
+ * happens when a merge/diff tool is left unresolved or an archive is extracted
+ * over an older copy. The compiler and the sources in the repository are fine.
+ *
+ * Besides naming the files, the failure prints a ready-to-run command that
+ * restores exactly those files from `origin/main`.
  */
 val sourceRoot = file("src")
 
@@ -77,27 +79,49 @@ val checkSourceIntegrity = tasks.register("checkSourceIntegrity") {
     group = "verification"
     description = "Detects merge-conflict markers and duplicated content in source files."
     doLast {
-        val problems = mutableListOf<String>()
+        val conflicted = mutableListOf<String>()   // paths, relative to the app module
+        val report = mutableListOf<String>()
         sourceRoot.takeIf { it.exists() }?.walkTopDown()
             ?.filter { it.isFile && it.extension in setOf("kt", "kts", "xml") }
+            ?.sortedBy { it.path }
             ?.forEach { source ->
                 val lines = source.readLines()
-                if (lines.any { it.startsWith("<<<<<<<") } || lines.any { it.startsWith(">>>>>>>") }) {
-                    problems += "${source.path}: git merge-conflict markers left in the file"
-                }
-                if (source.extension == "kt" && lines.count { it.trimStart().startsWith("package ") } > 1) {
-                    problems += "${source.path}: more than one 'package' line (file was concatenated)"
+                val markerLines = lines.withIndex()
+                    .filter { (_, line) -> line.startsWith("<<<<<<<") || line.startsWith(">>>>>>>") }
+                    .map { it.index + 1 }
+                val duplicated = source.extension == "kt" &&
+                    lines.count { it.trimStart().startsWith("package ") } > 1
+                if (markerLines.isNotEmpty() || duplicated) {
+                    // Repo-root relative, so the printed `git checkout` command works from the root.
+                    val relative = source.relativeTo(rootProject.projectDir).invariantSeparatorsPath
+                    conflicted += relative
+                    val reason = when {
+                        markerLines.isNotEmpty() && duplicated ->
+                            "${markerLines.size} merge markers (first at line ${markerLines.first()}) + duplicated content"
+                        markerLines.isNotEmpty() ->
+                            "${markerLines.size} merge markers (first at line ${markerLines.first()})"
+                        else -> "the file was written twice (more than one 'package' line)"
+                    }
+                    report += "$relative - $reason"
                 }
             }
-        if (problems.isNotEmpty()) {
+
+        if (conflicted.isNotEmpty()) {
             throw GradleException(
                 buildString {
-                    append("Corrupted source files in this working copy:\n  ")
-                    append(problems.joinToString("\n  "))
-                    append("\n\nFix the checkout instead of editing around it, e.g.\n")
-                    append("  git fetch origin && git reset --hard origin/main\n")
-                    append("or delete the folder and extract/clone it again. ")
-                    append("If you have uncommitted work, back it up first.\n")
+                    append("Corrupted source files in this working copy (")
+                    append(conflicted.size)
+                    append("):\n  ")
+                    append(report.joinToString("\n  "))
+                    append("\n\nFix the checkout instead of editing around it. Any of these works:\n")
+                    append("  1) Restore only the files listed above, from the main branch:\n")
+                    append("     git checkout origin/main -- ")
+                    append(conflicted.joinToString(" "))
+                    append("\n  2) Re-sync the whole tree (drops uncommitted edits):\n")
+                    append("     git fetch origin && git reset --hard origin/main\n")
+                    append("  3) Not a git checkout? Extract/clone into an EMPTY folder instead of\n")
+                    append("     over the existing one, or overwrite exactly the files listed above\n")
+                    append("     with the copies from the archive.\n\n")
                     append("To build anyway (not recommended): ./gradlew assembleDebug -x checkSourceIntegrity")
                 }
             )

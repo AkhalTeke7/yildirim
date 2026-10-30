@@ -112,19 +112,25 @@ corrupted: either git merge markers (`<<<<<<<` / `>>>>>>>`) survived a conflict,
 or an old copy of the file is followed by a new one (re-extracting a zip over an
 existing folder does exactly this, and the file ends up twice as long).
 
-`checkSourceIntegrity` runs before every build and names the offending files
-instead of letting Kotlin print hundreds of errors:
+`checkSourceIntegrity` runs before every build, names the offending files with
+their marker count, and prints a ready-to-run repair command:
 
 ```
-Corrupted source files in this working copy:
-  app/src/main/java/.../NewsScreen.kt: more than one 'package' line (file was concatenated)
+> Task :app:checkSourceIntegrity FAILED
+Corrupted source files in this working copy (2):
+  app/src/main/java/.../NewsScreen.kt - 6 merge markers (first at line 412)
+  app/src/main/java/.../MarketsScreen.kt - the file was written twice (more than one 'package' line)
+
+Fix the checkout instead of editing around it. Any of these works:
+  1) Restore only the files listed above, from the main branch:
+     git checkout origin/main -- app/src/main/java/.../NewsScreen.kt app/src/main/java/.../MarketsScreen.kt
+  2) Re-sync the whole tree (drops uncommitted edits):
+     git fetch origin && git reset --hard origin/main
+  3) Not a git checkout? Extract/clone into an EMPTY folder instead of
+     over the existing one, or overwrite exactly the files listed above
+     with the copies from the archive.
 ```
 
-Repair the checkout, don't edit around it:
-
-```bash
-git fetch origin && git reset --hard origin/main
-```
-
-or delete the folder and re-extract/clone it (back up uncommitted work first).
+Option 1 is the least destructive: it repairs only the broken files and leaves
+the rest of your working copy alone. Back up uncommitted work before option 2.
 

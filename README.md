@@ -113,6 +113,24 @@ or `java.util.Date` fail with `Unresolved reference: text / util`. Import those
 classes at the top of the file and use the simple names instead — that is what
 `repairSources` does.
 
+### Files from an older version (`Unresolved reference 'chartHistory'`)
+
+Extracting a new archive over an old folder never deletes anything, so code from a
+feature that has since been removed stays behind and is still compiled. That is
+how a healthy tree suddenly failed on `ui/terminal/OpenChartsBridge.kt`.
+
+`./gradlew purgeRetiredSources` runs as part of `preBuild` and fixes it: every path
+listed in [`tools/retired-sources.txt`](tools/retired-sources.txt) is **moved** to
+`build/stale-sources/<timestamp>/` (never deleted) and the build continues. The
+list is kept up to date with everything the project has removed, and
+`tools/check-symbols.py` fails if one of those paths is ever shipped again.
+
+Run it on its own at any time:
+
+```bash
+./gradlew purgeRetiredSources
+```
+
 ### "Expecting a top level declaration" sprayed over one file
 
 That log shape is not a compiler problem — it means the file on disk is

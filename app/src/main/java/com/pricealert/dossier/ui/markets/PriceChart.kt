@@ -773,10 +773,9 @@ internal fun PriceChart(
         // ── Alert line (placed from the panel or by dragging) ─────────────────
         // Only draw it while the value is inside the visible price window; a
         // chip pinned to the edge would claim a price that is not on screen.
-        val alertY = alertLine
-            ?.takeIf { it.isFinite() && it >= low && it <= high }
-            ?.let { yOf(it) }
-        if (alertY != null && alertLine != null) {
+        val alertValue = alertLine?.takeIf { it.isFinite() && it >= low && it <= high }
+        if (alertValue != null) {
+            val alertY = yOf(alertValue)
             val alertColor = skin.accent
             drawLine(
                 color = alertColor,
@@ -790,7 +789,7 @@ internal fun PriceChart(
             )
             // The value is printed from the price that produced this row, so the
             // chip cannot disagree with the line.
-            val alertText = formatPrice(alertLine, precision)
+            val alertText = formatPrice(alertValue, precision)
             val alertChipTop = (alertY - chipHeight / 2f)
                 .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
             drawRoundRect(

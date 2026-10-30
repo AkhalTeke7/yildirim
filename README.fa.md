@@ -114,6 +114,18 @@
 `Unresolved reference: text / util` رد می‌شوند. این کلاس‌ها را در بالای فایل
 import کن و از نام کوتاه استفاده کن — `repairSources` همین کار را می‌کند.
 
+### فایل‌های به‌جامانده از نسخه‌ی قبلی (`Unresolved reference 'chartHistory'`)
+
+وقتی آرشیو جدید را روی پوشه‌ی قبلی باز می‌کنید، ویندوز فایل‌های قدیمی را پاک نمی‌کند؛
+پس کدِ قابلیتی که حذف شده در درخت می‌ماند و همچنان کامپایل می‌شود. دقیقاً همین باعث شد
+`ui/terminal/OpenChartsBridge.kt` بیلد را بشکند.
+
+`./gradlew purgeRetiredSources` به‌صورت خودکار داخل `preBuild` اجرا می‌شود و هر مسیری که در
+[`tools/retired-sources.txt`](tools/retired-sources.txt) آمده باشد را به
+`build/stale-sources/<timestamp>/` **منتقل** می‌کند (پاک نمی‌کند) و بیلد ادامه می‌یابد.
+این لیست با هر حذف به‌روز نگه داشته می‌شود و `tools/check-symbols.py` اگر یکی از آن
+مسیرها دوباره در پروژه ظاهر شود خطا می‌دهد.
+
 ### اگر یک فایل صدها خطای «Expecting a top level declaration» داد
 
 این خطا مربوط به کامپایلر نیست؛ فایل روی دیسک خراب شده است: یا نشانه‌های

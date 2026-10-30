@@ -40,7 +40,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
@@ -547,7 +547,7 @@ private fun MarketCard(
             text = if (drawOpen) "Cancel draw" else "Draw alert line",
             onClick = { drawOpen = !drawOpen },
             variant = ButtonVariant.GHOST,
-            leadingIcon = Icons.Filled.ShowChart,
+            leadingIcon = Icons.AutoMirrored.Filled.ShowChart,
             modifier = Modifier.fillMaxWidth(),
         )
         AnimatedVisibility(visible = drawOpen) {

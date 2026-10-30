@@ -52,7 +52,9 @@ def line_of(text, index):
 sources = {path: read(path) for path in kotlin_files()}
 
 # ---------------------------------------------------------------- 1. icon imports
-icon_use = re.compile(r"\bIcons\.(Filled|Outlined|Rounded|Sharp|TwoTone)\.(\w+)")
+# `Icons.AutoMirrored.Filled.X` is the modern form of the deprecated directional
+# icons; the import lives under `icons.automirrored.filled`.
+icon_use = re.compile(r"\bIcons\.(?:(AutoMirrored)\.)?(Filled|Outlined|Rounded|Sharp|TwoTone)\.(\w+)")
 for path, text in sources.items():
     if not re.search(r"\bIcons\.", text):
         continue
@@ -62,9 +64,24 @@ for path, text in sources.items():
         (package.lower(), name)
         for package, name in re.findall(r"import androidx\.compose\.material\.icons\.(\w+)\.(\w+)", text)
     }
+    imported_mirrored = {
+        (package.lower(), name)
+        for package, name in re.findall(
+            r"import androidx\.compose\.material\.icons\.automirrored\.(\w+)\.(\w+)", text
+        )
+    }
     wildcard = re.search(r"import androidx\.compose\.material\.icons\.(\w+)\.\*", text)
+    wildcard_mirrored = re.search(r"import androidx\.compose\.material\.icons\.automirrored\.(\w+)\.\*", text)
     for match in icon_use.finditer(text):
-        style, name = match.group(1).lower(), match.group(2)
+        mirrored, style, name = match.group(1), match.group(2).lower(), match.group(3)
+        if mirrored:
+            if (wildcard_mirrored and wildcard_mirrored.group(1).lower() == style) or (style, name) in imported_mirrored:
+                continue
+            problems.append(
+                f"{rel(path)}:{line_of(text, match.start())}: Icons.AutoMirrored.{style}.{name} is used but not imported"
+                f" (expected `import androidx.compose.material.icons.automirrored.{style}.{name}`)"
+            )
+            continue
         if (wildcard and wildcard.group(1).lower() == style) or (style, name) in imported:
             continue
         problems.append(f"{rel(path)}:{line_of(text, match.start())}: Icons.{style}.{name} is used but not imported")
@@ -229,9 +246,27 @@ for path, text in sources.items():
                 f"via OpenChartSkin.of(id))"
             )
 
+
+# ------------------------------------------------ 7. no retired sources shipped
+# `tools/retired-sources.txt` lists files older versions shipped and this one no
+# longer has. If any of them is back in the tree, the archive is about to
+# resurrect the exact compile error the Gradle task `purgeRetiredSources` exists
+# to clean up.
+retired_file = os.path.join(ROOT, "tools", "retired-sources.txt")
+if os.path.exists(retired_file):
+    for raw in read(retired_file).splitlines():
+        entry = raw.split("#", 1)[0].strip().rstrip("/")
+        if not entry:
+            continue
+        if os.path.exists(os.path.join(ROOT, entry)):
+            problems.append(
+                f"{entry}: is listed in tools/retired-sources.txt but exists in the tree "
+                f"(a removed feature is back — delete it or drop the entry)"
+            )
+
 if problems:
     print(f"{len(problems)} problem(s):")
     for problem in problems:
         print("  " + problem)
     sys.exit(1)
-print("check-symbols: OK (icons, fonts, palette fields, chart skins and R.* references all resolve)")
+print("check-symbols: OK (icons, fonts, palette fields, chart skins, R.* and retired sources all resolve)")

@@ -264,6 +264,77 @@ val repairSources = tasks.register("repairSources") {
 
 
 /**
+ * Removes files that an older version of this project shipped.
+ *
+ * Extracting a new archive over an old folder never deletes anything, so files
+ * from a removed feature (the WebView terminal, its assets, ...) stay behind and
+ * are still compiled. That is how a clean project suddenly failed with
+ * "Unresolved reference 'chartHistory'" in `ui/terminal/`.
+ *
+ * Everything listed in `tools/retired-sources.txt` is *moved* to
+ * `build/stale-sources/<timestamp>/` - nothing is deleted, so a wrong entry can
+ * always be recovered - and the build then continues with the current tree.
+ */
+val retiredSourcesFile = File(repoRootDir, "tools/retired-sources.txt")
+
+val purgeRetiredSources = tasks.register("purgeRetiredSources") {
+    group = "help"
+    description = "Moves files left behind by an older version out of the source tree."
+    doLast {
+        if (!retiredSourcesFile.exists()) {
+            println("purgeRetiredSources: tools/retired-sources.txt is missing, nothing to check.")
+            return@doLast
+        }
+        val retired = retiredSourcesFile.readLines()
+            .map { it.substringBefore('#').trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.removeSuffix("/") }
+        val present = retired.mapNotNull { path ->
+            val file = File(repoRootDir, path)
+            if (file.exists()) path to file else null
+        }
+        if (present.isEmpty()) {
+            println("purgeRetiredSources: no leftovers from older versions.")
+            return@doLast
+        }
+
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val bin = File(repoRootDir, "build/stale-sources/$stamp")
+        val moved = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        present.forEach { (path, file) ->
+            val target = File(bin, path)
+            val copied = runCatching {
+                target.parentFile?.mkdirs()
+                if (file.isDirectory) {
+                    file.copyRecursively(target, overwrite = true)
+                } else {
+                    file.copyTo(target, overwrite = true)
+                    true
+                }
+            }.getOrDefault(false)
+            val removed = copied && runCatching { file.deleteRecursively() }.getOrDefault(false)
+            if (removed) moved += path else failed += path
+        }
+
+        if (moved.isNotEmpty()) {
+            println(
+                "purgeRetiredSources: moved ${moved.size} leftover(s) from an older version " +
+                    "out of the project - the Kotlin compiler would have failed on them. " +
+                    "Backup: ${bin.path}"
+            )
+            moved.forEach { println("  - $it") }
+        }
+        if (failed.isNotEmpty()) {
+            println(
+                "purgeRetiredSources: could not move these (close the IDE / file locks and retry):\n  " +
+                    failed.joinToString("\n  ")
+            )
+        }
+    }
+}
+
+/**
  * Catches "no parameter with name 'x' found" / "no value passed for parameter 'y'"
  * before the Kotlin compiler does — those errors come from a call site drifting
  * away from the signature of a composable declared in this module, and they are
@@ -457,7 +528,9 @@ val checkNamedArguments = tasks.register("checkNamedArguments") {
     }
 }
 
-tasks.named("preBuild").configure { dependsOn(checkSourceIntegrity, checkNamedArguments) }
+tasks.named("preBuild").configure {
+    dependsOn(checkSourceIntegrity, checkNamedArguments, purgeRetiredSources)
+}
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")

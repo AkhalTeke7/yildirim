@@ -262,7 +262,202 @@ val repairSources = tasks.register("repairSources") {
     }
 }
 
-tasks.named("preBuild").configure { dependsOn(checkSourceIntegrity) }
+
+/**
+ * Catches "no parameter with name 'x' found" / "no value passed for parameter 'y'"
+ * before the Kotlin compiler does — those errors come from a call site drifting
+ * away from the signature of a composable declared in this module, and they are
+ * the easiest mistake to make when a screen is rewritten.
+ *
+ * It is deliberately conservative: only functions declared exactly once in the
+ * module are judged, arguments are split with bracket awareness (so lambdas and
+ * nested calls cannot confuse it), and comments/strings are stripped first. That
+ * keeps it free of false positives, so it can fail the build safely.
+ */
+
+/** Removes line/block comments and string literals, keeping offsets intact. */
+fun stripCommentsAndStrings(src: String): String {
+    val out = StringBuilder(src.length)
+    var i = 0
+    while (i < src.length) {
+        val c = src[i]
+        when {
+            c == '/' && i + 1 < src.length && src[i + 1] == '/' -> {
+                while (i < src.length && src[i] != '\n') i++
+            }
+            c == '/' && i + 1 < src.length && src[i + 1] == '*' -> {
+                i += 2
+                while (i + 1 < src.length && !(src[i] == '*' && src[i + 1] == '/')) i++
+                i += 2
+            }
+            c == '"' && i + 2 < src.length && src.startsWith("\"\"\"", i) -> {
+                i += 3
+                while (i + 2 < src.length && !src.startsWith("\"\"\"", i)) i++
+                i += 3
+            }
+            c == '"' -> {
+                i++
+                while (i < src.length && src[i] != '"') {
+                    if (src[i] == '\\') i++
+                    i++
+                }
+                i++
+            }
+            else -> {
+                out.append(c)
+                i++
+            }
+        }
+    }
+    return out.toString()
+}
+
+/** Splits on commas that are not nested in (), [], {} or <>. */
+fun splitTopLevelArguments(text: String): List<String> {
+    val parts = mutableListOf<String>()
+    val current = StringBuilder()
+    var round = 0
+    var square = 0
+    var curly = 0
+    var angle = 0
+    for (ch in text) {
+        when (ch) {
+            '(' -> round++
+            ')' -> round--
+            '[' -> square++
+            ']' -> square--
+            '{' -> curly++
+            '}' -> curly--
+            '<' -> if (round == 0 && curly == 0) angle++
+            '>' -> if (round == 0 && curly == 0 && angle > 0) angle--
+        }
+        if (ch == ',' && round == 0 && square == 0 && curly == 0 && angle == 0) {
+            parts += current.toString()
+            current.clear()
+        } else {
+            current.append(ch)
+        }
+    }
+    if (current.isNotBlank()) parts += current.toString()
+    return parts
+}
+
+/** Text between the parenthesis at [openIndex] and its matching one. */
+fun balancedParenthesisBody(src: String, openIndex: Int): String? {
+    var depth = 0
+    for (i in openIndex until src.length) {
+        when (src[i]) {
+            '(' -> depth++
+            ')' -> {
+                depth--
+                if (depth == 0) return src.substring(openIndex + 1, i)
+            }
+        }
+    }
+    return null
+}
+
+/** Parameter names of a declaration body, annotations and `vararg` removed. */
+fun declaredParameterNames(paramsSource: String): List<String> {
+    val names = mutableListOf<String>()
+    for (part in splitTopLevelArguments(paramsSource)) {
+        var text = part.trim()
+        if (text.isEmpty()) continue
+        while (text.startsWith("@")) {
+            val end = text.indexOfFirst { it == ' ' || it == '\n' }
+            if (end < 0) break
+            text = text.substring(end).trim()
+        }
+        text = text.removePrefix("vararg ").trim()
+        val name = text.takeWhile { it.isLetterOrDigit() || it == '_' }
+        if (name.isEmpty()) continue
+        if (!text.substring(name.length).trimStart().startsWith(":")) continue
+        names += name
+    }
+    return names
+}
+
+data class NamedArgProblem(val file: String, val line: Int, val message: String)
+
+/** Every call whose named arguments do not exist on the (unique) declaration. */
+fun scanNamedArguments(sourceDir: File, repoRoot: File): List<NamedArgProblem> {
+    val files = sourceDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+    val sources = files.associateWith { stripCommentsAndStrings(it.readText()) }
+    val funPattern = Regex("""\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(""")
+
+    val declarations = LinkedHashMap<String, MutableList<Pair<File, List<String>>>>()
+    for ((file, src) in sources) {
+        for (match in funPattern.findAll(src)) {
+            val body = balancedParenthesisBody(src, match.range.last) ?: continue
+            val params = declaredParameterNames(body)
+            declarations.getOrPut(match.groupValues[1]) { mutableListOf() } += file to params
+        }
+    }
+
+    val problems = mutableListOf<NamedArgProblem>()
+    for ((file, src) in sources) {
+        for ((name, decls) in declarations) {
+            // Ambiguous names (overloads, several files) are skipped instead of guessed.
+            if (decls.size != 1) continue
+            val (declFile, params) = decls.first()
+            if (declFile != file || params.isEmpty()) continue
+            val callPattern = Regex("""\b""" + Regex.escape(name) + """\s*\(""")
+            for (call in callPattern.findAll(src)) {
+                val before = src.substring(maxOf(0, call.range.first - 12), call.range.first)
+                if (before.contains("fun ")) continue
+                val argsSource = balancedParenthesisBody(src, call.range.last) ?: continue
+                if (argsSource.isBlank()) continue
+                val named = mutableListOf<String>()
+                for (arg in splitTopLevelArguments(argsSource)) {
+                    val trimmed = arg.trim()
+                    if (trimmed.isEmpty() || trimmed.startsWith("{")) continue
+                    val m = Regex("""^(@\w+(?:\([^)]*\))?\s+)*(\w+)\s*=(?!=)""").find(trimmed) ?: continue
+                    named += m.groupValues[2]
+                }
+                if (named.isEmpty()) continue
+                val unknown = named.filter { it !in params }
+                if (unknown.isEmpty()) continue
+                val line = src.substring(0, call.range.first).count { it == '\n' } + 1
+                problems += NamedArgProblem(
+                    file.relativeTo(repoRoot).invariantSeparatorsPath,
+                    line,
+                    "$name() has no parameter " +
+                        unknown.joinToString(", ") { "'$it'" } +
+                        " — declared as (${
+                            params.joinToString(", ")
+                        })",
+                )
+            }
+        }
+    }
+    return problems
+        .distinctBy { listOf(it.file, it.line.toString(), it.message) }
+        .sortedWith(compareBy({ it.file }, { it.line }))
+}
+
+val checkNamedArguments = tasks.register("checkNamedArguments") {
+    group = "verification"
+    description = "Fails when a call passes a named argument the declaration does not have."
+    doLast {
+        val problems = scanNamedArguments(sourceDir, repoRootDir)
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                buildString {
+                    append("Call sites do not match their declarations (")
+                    append(problems.size)
+                    append("):\n")
+                    problems.forEach { append("  ${it.file}:${it.line} - ${it.message}\n") }
+                    append("\nFix the call site (or rename the parameter). This check needs no\n")
+                    append("Android SDK, so it also catches the mistake behind\n")
+                    append("'no parameter with name' / 'no value passed for parameter'.\n")
+                    append("To skip it: ./gradlew assembleDebug -x checkNamedArguments")
+                }
+            )
+        }
+    }
+}
+
+tasks.named("preBuild").configure { dependsOn(checkSourceIntegrity, checkNamedArguments) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")

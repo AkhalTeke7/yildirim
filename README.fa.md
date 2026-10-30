@@ -174,3 +174,29 @@ app/src/main/java/com/pricealert/dossier
 ├── alert/                       # پایش WebSocket، AlarmPlayer، صفحه‌ی توقف
 └── ui/                          # Compose: theme، کامپوننت‌های داسیه و شش صفحه
 ```
+
+### تسک `checkNamedArguments` — پارامتر تغییرنام‌داده‌شده را قبل از کامپایلر بگیر
+
+اگر نام یک پارامتر کامپوزبل عوض شود (مثلاً `country` به `selected` در
+`CountrySelector`) و فراخوانی‌ها به‌روز نشوند، کامپایلر دو خطای جفتی
+`No parameter with name 'country' found` و `No value passed for parameter
+'selected'` را نشان می‌دهد — معمولاً بعد از آن‌که Gradle تمام زنجیرهٔ Android و
+Compose را دانلود کرد. تسک `checkNamedArguments` در هر `preBuild` اجرا می‌شود و
+هیچ نیازی به Android SDK ندارد، پس در چند ثانیه شکست می‌خورد:
+
+```
+> Task :app:checkNamedArguments FAILED
+Call sites do not match their declarations (1):
+  app/src/main/java/.../NewsScreen.kt:443 - CountrySelector() has no parameter 'country' — declared as (selected, countries, onSelect)
+
+Fix the call site (or rename the parameter). This check needs no
+Android SDK, so it also catches the mistake behind
+'no parameter with name' / 'no value passed for parameter'.
+To skip it: ./gradlew assembleDebug -x checkNamedArguments
+```
+
+این تسک آرگومان‌های نام‌دار را با تعریف همان تابع در همان فایل مقایسه می‌کند،
+آرگومان‌ها را با در نظر گرفتن براکت‌ها جدا می‌کند (پس لامبدای انتهایی و مقدار
+پیش‌فرض به‌اشتباه آرگومان شمرده نمی‌شوند)، کامنت‌ها و رشته‌ها را نادیده می‌گیرد و
+هر تابعی که بیش از یک‌بار تعریف شده باشد را رد می‌کند — یعنی override و overload
+هرگز گزارش نمی‌شوند. برای نادیده گرفتن در یک بیلد: `-x checkNamedArguments`.

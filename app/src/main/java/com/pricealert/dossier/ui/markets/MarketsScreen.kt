@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
@@ -241,10 +240,7 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun MarketsScreen(
-    onOpenTerminal: () -> Unit = {},
-    viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
-) {
+fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val palette = Dossier.colors
     val markets by viewModel.state.collectAsStateCompat()
     val feedStatus by viewModel.feedStatus.collectAsStateCompat()
@@ -294,13 +290,6 @@ fun MarketsScreen(
                 PulseDot(if (isOnline) palette.up else palette.red)
             }
             Spacer(Modifier.height(12.dp))
-            DossierButton(
-                text = "Open terminal",
-                onClick = onOpenTerminal,
-                leadingIcon = Icons.Filled.ShowChart,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
             Box {
                 Row(
                     Modifier
@@ -489,6 +478,15 @@ private fun MarketCard(
             )
         }
 
+        Spacer(Modifier.height(8.dp))
+        // Timeframes sit directly above the plot, as in the terminal's toolbar.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CHART_INTERVALS.forEach { option ->
+                IntervalChip(option.second, option.first == interval) { onInterval(option.first) }
+                Spacer(Modifier.width(5.dp))
+            }
+            Spacer(Modifier.weight(1f))
+        }
         Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().height(chartHeight)) {
             PriceChart(
@@ -503,6 +501,9 @@ private fun MarketCard(
                 tool = tool,
                 onAddDrawing = addDrawing,
                 onRemoveDrawing = removeDrawing,
+                symbol = market.symbol,
+                timeframeLabel = intervalLabel(interval),
+                intervalMs = intervalMillis(interval),
             )
             if (chart.candles.isEmpty()) {
                 Text(
@@ -533,15 +534,6 @@ private fun MarketCard(
                 onTool = { tool = it },
                 onClear = { onDrawings(drawingKey, emptyList()) },
             )
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CHART_INTERVALS.forEach { option ->
-                IntervalChip(option.second, option.first == interval) { onInterval(option.first) }
-                Spacer(Modifier.width(5.dp))
-            }
-            Spacer(Modifier.weight(1f))
         }
 
         Spacer(Modifier.height(10.dp))
@@ -802,6 +794,9 @@ private fun FullscreenChartDialog(
                 tool = localTool,
                 onAddDrawing = onAddDrawing,
                 onRemoveDrawing = onRemoveDrawing,
+                symbol = market.symbol,
+                timeframeLabel = intervalLabel(interval),
+                intervalMs = intervalMillis(interval),
             )
             Spacer(Modifier.height(6.dp))
             DrawingToolStrip(
@@ -1027,20 +1022,37 @@ private val CHART_INTERVALS = listOf(
 private fun intervalLabel(interval: String): String =
     CHART_INTERVALS.firstOrNull { it.first == interval }?.second ?: interval
 
+/**
+ * Length of one bar, used by the chart's bar-close countdown. Daily and weekly
+ * bars get 0: a countdown there is noise, not information.
+ */
+private fun intervalMillis(interval: String): Long = when (interval.uppercase()) {
+    "1" -> 60_000L
+    "5" -> 300_000L
+    "15" -> 900_000L
+    "30" -> 1_800_000L
+    "1H" -> 3_600_000L
+    "4H" -> 14_400_000L
+    else -> 0L
+}
+
+/**
+ * Timeframe pill, styled after the terminal's toolbar: the active one is a solid
+ * teal chip with near-black text, the rest are quiet mono labels.
+ */
 @Composable
 private fun IntervalChip(text: String, active: Boolean, onClick: () -> Unit) {
-    val palette = Dossier.colors
     Text(
         text,
         Modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(if (active) palette.bone else Color.Transparent)
-            .border(1.dp, if (active) palette.bone else palette.line, RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) OpenChartSkin.accent else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp),
         fontFamily = Dossier.fonts.jetbrainsMono,
-        fontSize = 9.sp,
-        letterSpacing = 0.8.sp,
-        color = if (active) palette.bg else palette.muted,
+        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+        fontSize = 10.sp,
+        letterSpacing = 0.4.sp,
+        color = if (active) OpenChartSkin.background else OpenChartSkin.axisText,
     )
 }

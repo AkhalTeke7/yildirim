@@ -250,6 +250,38 @@ one snapshot immediately and then once a minute while it is visible.
   (`minImportance=0`); `Low` is there when you want the low-importance noise.
 * No fade-in animation on the cards: the tab renders instantly.
 
+## Chart look (terminal skin)
+
+The chart is drawn by the app itself (`ui/markets/PriceChart.kt`) and styled after
+the OpenCharts terminal — only the *look* is borrowed, nothing is bundled or run.
+`ui/markets/ChartStyle.kt` holds the skin in one place (`OpenChartSkin`):
+
+| element | value |
+| --- | --- |
+| plot surface | `#0B0E14` — its own near-black panel inside the card |
+| grid | `#151923`, dotted (`1,4`) verticals and horizontals |
+| up / down candles | `#0ECB81` / `#F6465D` (also the new default candle theme) |
+| volume lane | bottom 16% of the plot, candle-coloured at 18% opacity |
+| price / time scales | `#9298A5` in the bundled JetBrains Mono, 9.5sp, `#151923` borders |
+| crosshair | `#555C68` dashed, grey `#363A45` chips on both scales |
+| accent | `#19DDB5` for the active timeframe pill |
+| watermark | the ticker, centred in the plot at 5% white |
+
+What you now get on the chart itself:
+
+* **Legend, top-left** — symbol, timeframe, `O H L C` (labels muted, values in the
+  candle colour, `C` bold), change in %, volume, and a bar-close countdown on the
+  right (`−04:32`; daily and weekly bars have none).
+* **Tap the plot** — a crosshair with a dashed vertical/horizontal pair, a price
+  chip on the price scale and a time chip on the time scale; the legend switches
+  to that bar. Tap again to dismiss. A drag still pans, so the two never fight.
+* **Volume ladder** — real volume from the TradingView packets, tinted per candle.
+* **Last price** — dashed guide plus a rounded chip in the up/down colour, and the
+  scale label under it is hidden to avoid a double print.
+* **Time scale** — labels are actually visible now (they used to be drawn below
+  the clip rectangle): tick text is centred per bar and skipped where it would
+  collide with the edge.
+
 ## Chart interaction (touch, TradingView-style)
 
 The native chart now behaves like a real chart instead of a zoomable picture.
@@ -275,71 +307,6 @@ locked the moment a finger lands — it cannot change until every finger is up:
 * Drags are incremental (per-event deltas, never absolute positions), so there
   is no jump when a second finger arrives and no inverted movement on Android
   or iOS — the handler only uses pointer deltas and the canvas geometry.
-
-## Trading terminal (OpenCharts)
-
-`MARKETS → Open terminal` opens the full charting section: the
-[OpenCharts](https://github.com/dylanpersonguy/OpenCharts) terminal, running
-offline from `app/src/main/assets/opencharts/` inside a WebView. It is the same
-application as upstream, with every feature switched on:
-
-* candlesticks with volume, OHLC legend, bid/ask lines and a bar countdown
-* timeframes 1m / 5m / 15m / 30m / 1h / 4h / 1d / 1w, infinite history
-  scroll-back (each swipe back asks TradingView for older bars)
-* indicators SMA, EMA, RSI, MACD, Bollinger Bands, ATR, Stochastic, VWAP
-* the full drawing suite (trend/ray/extended/horizontal/vertical lines,
-  parallel channel, Fib retracement and extension, rectangle/ellipse/triangle/
-  arrow, long/short position, measure, text) with magnet mode, 45° snapping,
-  multi-select, an object tree, per-symbol persistence and line-cross alerts
-* chart settings dialog, context menu, templates, watchlist, DOM ladder, order
-  ticket, trade journal and session replay (play/pause, 0.5×–10×, seek)
-* a paper account ($100k, 100× leverage) that marks positions against the same
-  live prices the chart draws
-
-### How it is wired
-
-```
-WebView (assets/opencharts)          Kotlin
-───────────────────────────          ──────────────────────────────────────────
-YildirimNative.request(json)  ───▶   OpenChartsBridge
-   ├─ symbols                  ◀──   TRACKED_PAIRS (46 TradingView symbols)
-   ├─ candles {symbol,tf,       ◀──   ChartHistory — own chart socket, cache
-   │   limit, fromMs}                  per SYMBOL|INTERVAL, request_more_data
-   └─ connect / disconnect            shared TradingViewQuoteFeed
-YildirimBridge.onTick         ◀──   quote feed ticks (shared with alerts)
-YildirimBridge.onConnection   ◀──   feed status
-YildirimBridge.onResponse     ◀──   {id, ok, result | error}
-```
-
-* The page is served from a virtual `https://appassets.local/` origin by a
-  `WebViewClient.shouldInterceptRequest` that reads **only** `assets/opencharts/`.
-  A `file://` origin was not an option: ES modules are blocked by CORS there, and
-  `localStorage` (drawings, templates, journal) would be wiped with it.
-* Nothing outside that bridge is exposed to the page — no files, no credentials,
-  no arbitrary Kotlin calls, no navigation away from the bundle.
-* Prices are the app's own TradingView feed, so an armed alert and the terminal
-  can never disagree. Ticks are pushed only while the terminal is on screen.
-* Candles come from `ChartHistory`, a request-driven chart socket with a bar
-  cache, endpoint rotation and `request_more_data` pagination — the native
-  `PriceChart` keeps using the long-lived `TradingViewChartFeed`.
-
-### Rebuilding the bundle
-
-```bash
-cd web/opencharts
-npm install --ignore-scripts --no-audit --no-fund
-npx tsc --noEmit
-npm run build
-node scripts/copy-to-assets.mjs   # dist/ → app/src/main/assets/opencharts/
-```
-
-`npm run vendor:opencharts` re-clones OpenCharts at the pinned commit
-`d3fc63cc002e6e651801be6e952e7514e58fa5fe` (v0.3.0 — it is not on npm), builds
-its library and rewrites `vendor/dylanpersonguy-opencharts-0.3.0.tgz`.
-
-Licences: OpenCharts is MIT, and the charts are TradingView Lightweight
-Charts™ (Apache-2.0). **Both notices ship and the TradingView attribution logo
-stays visible** — see [`third_party/README.md`](third_party/README.md).
 
 ## Pine Script indicators
 

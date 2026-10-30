@@ -33,8 +33,8 @@ data class AppSettings(
     val baleBotToken: String = "",
     val baleChatId: String = "",
     /** ARGB colour of an up candle / a down candle, chosen in the chart toolbar. */
-    val candleBull: Long = 0xFF2FB86B,
-    val candleBear: Long = 0xFFD13B2F,
+    val candleBull: Long = 0xFF0ECB81,
+    val candleBear: Long = 0xFFF6465D,
     /** User drawings per "SYMBOL|INTERVAL" as one JSON object. */
     val chartDrawings: String = "{}",
 )
@@ -68,8 +68,8 @@ class SettingsStore(private val context: Context) {
             telegramChatId = p[Keys.TELEGRAM_CHAT].orEmpty(),
             baleBotToken = p[Keys.BALE_TOKEN].orEmpty(),
             baleChatId = p[Keys.BALE_CHAT].orEmpty(),
-            candleBull = p[Keys.CANDLE_BULL] ?: 0xFF2FB86B,
-            candleBear = p[Keys.CANDLE_BEAR] ?: 0xFFD13B2F,
+            candleBull = p[Keys.CANDLE_BULL] ?: 0xFF0ECB81,
+            candleBear = p[Keys.CANDLE_BEAR] ?: 0xFFF6465D,
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
         )
     }

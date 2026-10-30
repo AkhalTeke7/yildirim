@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -27,8 +30,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -46,6 +58,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -58,6 +74,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.alert.AlertFactory
+import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.PriceQuote
 import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
@@ -76,7 +93,9 @@ import com.pricealert.dossier.ui.indicators.IndicatorsPanel
 import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
@@ -111,6 +130,20 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Native OHLC chart state, drawn by [PriceChart] from TradingView's chart socket. */
     val chartState: StateFlow<ChartSnapshot> = container.chartFeed.state
+
+    /** Candle colours and saved drawings, shared with the chart toolbar. */
+    val settings: StateFlow<AppSettings> = container.settings.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    fun setCandleColors(bull: Long, bear: Long) = viewModelScope.launch {
+        container.settings.setCandleColors(bull, bear)
+    }
+
+    /** Replaces the drawing list for one chart ("SYMBOL|INTERVAL"). */
+    fun setDrawings(key: String, drawings: List<ChartDrawing>) = viewModelScope.launch {
+        val merged = ChartDrawings.encode(settings.value.chartDrawings, key, drawings)
+        container.settings.setChartDrawings(merged)
+    }
 
     private var chartSymbol: String? = null
     private var chartInterval: String = DEFAULT_CHART_INTERVAL
@@ -213,6 +246,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     val snapshotError by viewModel.snapshotError.collectAsStateCompat()
     val refreshing by viewModel.refreshing.collectAsStateCompat()
     val chart by viewModel.chartState.collectAsStateCompat()
+    val settings by viewModel.settings.collectAsStateCompat()
     var interval by remember { mutableStateOf(DEFAULT_CHART_INTERVAL) }
     var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var pairMenuOpen by remember { mutableStateOf(false) }
@@ -252,11 +286,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                     color = palette.bone,
                     modifier = Modifier.weight(1f),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PulseDot(if (isOnline) palette.up else palette.red)
-                    Spacer(Modifier.size(8.dp))
-                    MonoLabel(if (isOnline) "LIVE" else "CONNECTING", if (isOnline) palette.up else palette.red)
-                }
+                PulseDot(if (isOnline) palette.up else palette.red)
             }
             Spacer(Modifier.height(12.dp))
             Box {
@@ -285,39 +315,30 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    feedStatus,
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 10.sp,
-                    color = when {
-                        feedStatus.startsWith("Connected") -> palette.up
-                        feedStatus.contains("REST fallback") -> palette.bone
-                        else -> palette.muted
-                    },
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                )
-                Text(
-                    if (refreshing) "Refreshing…" else "Retry snapshot",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable(enabled = !refreshing) { viewModel.refresh() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.5.sp,
-                    color = palette.bone,
-                )
-            }
-            if (snapshotError != null && !isOnline) {
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    snapshotError.orEmpty(),
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 11.sp,
-                    color = palette.red,
-                )
+            // A live feed needs no label: the status line only appears when
+            // something is actually wrong, so the screen stays quiet.
+            if (!isOnline) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (snapshotError != null) snapshotError.orEmpty() else feedStatus,
+                        fontFamily = Dossier.fonts.inter,
+                        fontSize = 11.sp,
+                        color = palette.red,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                    )
+                    Text(
+                        if (refreshing) "Refreshing…" else "Retry",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(enabled = !refreshing) { viewModel.refresh() }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 9.5.sp,
+                        color = palette.bone,
+                    )
+                }
             }
         }
 
@@ -330,8 +351,11 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         interval = interval,
                         indicators = indicatorLayers,
                         indicatorCount = attachedIndicators.size,
+                        settings = settings,
                         onInterval = { interval = it },
                         onIndicators = { indicatorsOpen = true },
+                        onCandleColors = viewModel::setCandleColors,
+                        onDrawings = viewModel::setDrawings,
                         onCreate = viewModel::createChartAlert,
                     )
                 }
@@ -357,26 +381,35 @@ private fun MarketCard(
     interval: String,
     indicators: List<IndicatorLayer>,
     indicatorCount: Int,
+    settings: AppSettings,
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
+    onCandleColors: (Long, Long) -> Unit,
+    onDrawings: (String, List<ChartDrawing>) -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
 ) {
     val palette = Dossier.colors
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val chartHeight = if (landscape) 300.dp else 336.dp
+
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
-    // The native renderer is the default because it always has something to
-    // draw. The TradingView widget is opt-in (and stays one tap away): on
-    // networks where tradingview-widget.com is blocked the iframe is simply
-    // blank, which looked like "the chart section is there but shows nothing".
-    var useEmbed by remember(market.symbol) { mutableStateOf(false) }
-    var chartAvailable by remember(market.symbol) { mutableStateOf<Boolean?>(null) }
-    var chartReloadKey by remember(market.symbol) { mutableStateOf(0) }
-    // The TradingView widget is the full-featured chart (quality, pinch zoom,
-    // panning, tools). If it cannot load on this network we drop straight to the
-    // native renderer instead of leaving an empty rectangle behind.
-    LaunchedEffect(chartAvailable) {
-        if (chartAvailable == false) useEmbed = false
-    }
     var targetText by remember(market.symbol) { mutableStateOf("") }
+    var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
+    var colorSheet by remember(market.symbol) { mutableStateOf(false) }
+    var fullscreen by remember(market.symbol) { mutableStateOf(false) }
+
+    val drawingKey = ChartDrawings.key(market.symbol, interval)
+    val drawings = remember(settings.chartDrawings, drawingKey) {
+        ChartDrawings.decode(settings.chartDrawings, drawingKey)
+    }
+    val addDrawing: (ChartDrawing) -> Unit = { added ->
+        onDrawings(drawingKey, drawings + added)
+    }
+    val removeDrawing: (ChartDrawing) -> Unit = { removed ->
+        onDrawings(drawingKey, drawings.filterNot { it.id == removed.id })
+    }
+
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
     val trendColor = when {
         market.previous == null || market.quote == null -> palette.muted
@@ -389,6 +422,7 @@ private fun MarketCard(
         animationSpec = tween(700),
         label = "flash",
     )
+
     DossierCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -402,120 +436,75 @@ private fun MarketCard(
                     color = palette.bone,
                 )
             }
+            PulseDot(if (market.online) palette.up else palette.red)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            market.quote?.display ?: "— — —",
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontWeight = FontWeight.Medium,
+            fontSize = 30.sp,
+            color = if (flash > 0.01f) trendColor.copy(alpha = 0.55f + flash * 0.45f) else palette.bone,
+        )
 
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                market.quote?.display ?: "— — —",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontWeight = FontWeight.Medium,
-                fontSize = 30.sp,
-                color = if (flash > 0.01f) trendColor.copy(alpha = 0.55f + flash * 0.45f) else palette.bone,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                if (market.online) "LIVE" else "OFFLINE",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.sp,
-                letterSpacing = 1.6.sp,
-                color = if (market.online) palette.up else palette.red,
-            )
-        }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
-            Text(
-                "INDICATORS" + if (indicatorCount > 0) " · $indicatorCount" else "",
-                Modifier.clip(RoundedCornerShape(3.dp)).clickable { onIndicators() }
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.sp,
-                letterSpacing = 1.sp,
-                color = if (indicatorCount > 0) palette.bone else palette.muted,
+            ChartAction(
+                icon = Icons.Filled.Tune,
+                badge = if (indicatorCount > 0) indicatorCount.toString() else null,
+                active = indicatorCount > 0,
+                contentDescription = "Indicators",
+                onClick = onIndicators,
             )
-            Text(
-                if (useEmbed) "WIDGET" else "NATIVE",
-                Modifier.clip(RoundedCornerShape(3.dp)).clickable { useEmbed = !useEmbed }
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.sp,
-                letterSpacing = 1.sp,
-                color = if (useEmbed) palette.red else palette.muted,
+            ChartAction(
+                icon = Icons.Filled.Palette,
+                contentDescription = "Candle colours",
+                onClick = { colorSheet = true },
+            )
+            ChartAction(
+                icon = Icons.Filled.Timeline,
+                active = tool != DrawingTool.NONE,
+                contentDescription = "Draw",
+                onClick = {
+                    tool = if (tool == DrawingTool.NONE) DrawingTool.TREND else DrawingTool.NONE
+                },
+            )
+            ChartAction(
+                icon = Icons.Filled.Fullscreen,
+                contentDescription = "Full screen chart",
+                onClick = { fullscreen = true },
             )
         }
-        Spacer(Modifier.height(7.dp))
-        Box(Modifier.fillMaxWidth().height(330.dp)) {
-            // The native chart is always drawn, so the card can never be an empty
-            // rectangle: the widget, when enabled and alive, simply covers it.
+
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.fillMaxWidth().height(chartHeight)) {
             PriceChart(
                 candles = chart.candles,
                 precision = marketMeta.fixed,
-                modifier = Modifier.fillMaxWidth().height(330.dp),
+                modifier = Modifier.fillMaxWidth().height(chartHeight),
                 layers = indicators,
                 resetKey = market.symbol + interval,
+                bullColor = settings.candleBull,
+                bearColor = settings.candleBear,
+                drawings = drawings,
+                tool = tool,
+                onAddDrawing = addDrawing,
+                onRemoveDrawing = removeDrawing,
             )
             if (chart.candles.isEmpty()) {
                 Text(
-                    if (chart.failed) "No candles from TradingView yet — retrying…" else "Requesting TradingView candles…",
-                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(3.dp))
-                        .background(palette.panel.copy(alpha = 0.92f)).padding(8.dp),
+                    if (chart.failed) "Reconnecting to the candle feed…" else "Loading candles…",
+                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(4.dp))
+                        .background(palette.panel.copy(alpha = 0.92f)).padding(horizontal = 10.dp, vertical = 6.dp),
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontSize = 9.sp,
                     color = palette.muted,
                 )
             }
-            if (useEmbed) {
-                TradingViewChartEmbed(
-                    symbol = market.symbol,
-                    darkTheme = palette.dark,
-                    modifier = Modifier.fillMaxWidth(),
-                    height = 330.dp,
-                    reloadKey = chartReloadKey,
-                    onAvailability = { available -> chartAvailable = available },
-                )
-                if (chartAvailable == null) {
-                    Text(
-                        "Loading TradingView widget…",
-                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(3.dp))
-                            .background(palette.panel.copy(alpha = 0.92f)).padding(8.dp),
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 9.sp,
-                        color = palette.muted,
-                    )
-                }
-                if (chartAvailable == false) {
-                    Column(
-                        Modifier.align(Alignment.Center).padding(16.dp)
-                            .clip(RoundedCornerShape(5.dp)).background(palette.bg.copy(alpha = 0.96f))
-                            .border(1.dp, palette.lineStrong, RoundedCornerShape(5.dp)).padding(14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        MonoLabel("WIDGET UNAVAILABLE", palette.red)
-                        Text(
-                            "The TradingView iframe could not load on this network. The native chart draws the same candles.",
-                            fontFamily = Dossier.fonts.inter,
-                            fontSize = 11.sp,
-                            color = palette.muted,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DossierButton(
-                                "Retry",
-                                onClick = {
-                                    chartAvailable = null
-                                    chartReloadKey++
-                                },
-                                variant = ButtonVariant.GHOST,
-                            )
-                            DossierButton("Use native", onClick = { useEmbed = false }, variant = ButtonVariant.GHOST)
-                        }
-                    }
-                }
-            }
             if (drawOpen) {
                 AlertPriceOverlay(
-                    modifier = Modifier.fillMaxWidth().height(306.dp),
+                    modifier = Modifier.fillMaxWidth().height(chartHeight - 24.dp),
                     livePrice = market.quote?.price,
                     rangePct = marketMeta.rangePct,
                     fixed = marketMeta.fixed,
@@ -524,7 +513,17 @@ private fun MarketCard(
                 )
             }
         }
-        Spacer(Modifier.height(9.dp))
+
+        if (tool != DrawingTool.NONE) {
+            Spacer(Modifier.height(8.dp))
+            DrawingToolStrip(
+                tool = tool,
+                onTool = { tool = it },
+                onClear = { onDrawings(drawingKey, emptyList()) },
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             CHART_INTERVALS.forEach { option ->
                 IntervalChip(option.second, option.first == interval) { onInterval(option.first) }
@@ -532,26 +531,8 @@ private fun MarketCard(
             }
             Spacer(Modifier.weight(1f))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            when {
-                useEmbed -> "TradingView widget · " + when (chartAvailable) {
-                    null -> "loading…"
-                    true -> "ready"
-                    false -> "unavailable — switch to NATIVE"
-                    else -> "loading…"
-                }
-                chart.candles.isNotEmpty() -> chart.status +
-                    " · DRAG BODY TO PAN · PINCH FOR TIME · RIGHT AXIS = PRICE · BOTTOM AXIS = WIDTH"
-                else -> chart.status + " · waiting for candles"
-            },
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
-            color = palette.dim,
-            maxLines = 2,
-        )
-        Spacer(Modifier.height(12.dp))
+
+        Spacer(Modifier.height(10.dp))
         DossierButton(
             text = if (drawOpen) "Cancel draw" else "Draw alert line",
             onClick = { drawOpen = !drawOpen },
@@ -569,6 +550,260 @@ private fun MarketCard(
                     onCreate(market.pair, target, note, channel, cb)
                 },
             )
+        }
+    }
+
+    if (colorSheet) {
+        CandleColorDialog(
+            bull = settings.candleBull,
+            bear = settings.candleBear,
+            onPick = { nextBull, nextBear ->
+                onCandleColors(nextBull, nextBear)
+                colorSheet = false
+            },
+            onClose = { colorSheet = false },
+        )
+    }
+
+    if (fullscreen) {
+        FullscreenChartDialog(
+            market = market,
+            chart = chart,
+            precision = marketMeta.fixed,
+            interval = interval,
+            indicators = indicators,
+            settings = settings,
+            drawings = drawings,
+            tool = tool,
+            onTool = { tool = it },
+            onInterval = onInterval,
+            onAddDrawing = addDrawing,
+            onRemoveDrawing = removeDrawing,
+            // The indicator panel lives on the markets screen, so leave full screen
+            // first — otherwise it would open behind the dialog.
+            onOpenIndicators = {
+                fullscreen = false
+                onIndicators()
+            },
+            onClose = { fullscreen = false },
+        )
+    }
+}
+
+/** Compact icon button used by the chart toolbar. */
+@Composable
+private fun ChartAction(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean = false,
+    badge: String? = null,
+    onClick: () -> Unit,
+) {
+    val palette = Dossier.colors
+    Box(
+        Modifier
+            .padding(start = 2.dp)
+            .size(34.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) palette.panel2 else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (active) palette.red else palette.muted,
+            modifier = Modifier.size(18.dp),
+        )
+        if (!badge.isNullOrBlank()) {
+            Text(
+                badge,
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 8.sp,
+                color = palette.red,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 3.dp),
+            )
+        }
+    }
+}
+
+/** Trend / horizontal / vertical / box / eraser, plus a clear-all action. */
+@Composable
+private fun DrawingToolStrip(
+    tool: DrawingTool,
+    onTool: (DrawingTool) -> Unit,
+    onClear: () -> Unit,
+) {
+    val palette = Dossier.colors
+    val tools = listOf(
+        DrawingTool.NONE to Icons.Filled.Close,
+        DrawingTool.TREND to Icons.Filled.Timeline,
+        DrawingTool.HLINE to Icons.Filled.Remove,
+        DrawingTool.VLINE to Icons.Filled.MoreVert,
+        DrawingTool.RECT to Icons.Filled.CropSquare,
+        DrawingTool.ERASER to Icons.Filled.Delete,
+    )
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.panel2)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tools.forEach { (kind, icon) ->
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (tool == kind) palette.bone else Color.Transparent)
+                    .clickable { onTool(kind) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = kind.label,
+                    tint = if (tool == kind) palette.bg else palette.muted,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            "CLEAR",
+            Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClear)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 9.sp,
+            letterSpacing = 1.sp,
+            color = palette.dim,
+        )
+    }
+}
+
+/** Palette of bull/bear colour pairs; the pick is stored in settings. */
+@Composable
+private fun CandleColorDialog(
+    bull: Long,
+    bear: Long,
+    onPick: (Long, Long) -> Unit,
+    onClose: () -> Unit,
+) {
+    val palette = Dossier.colors
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.clip(RoundedCornerShape(10.dp)).background(palette.panel)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            MonoLabel("CANDLE COLOURS")
+            Spacer(Modifier.height(8.dp))
+            CANDLE_THEMES.forEach { theme ->
+                val selected = theme.bull == bull && theme.bear == bear
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (selected) palette.panel2 else Color.Transparent)
+                        .clickable { onPick(theme.bull, theme.bear) }
+                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(Color(theme.bull)))
+                    Spacer(Modifier.width(4.dp))
+                    Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(Color(theme.bear)))
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        theme.label,
+                        fontFamily = Dossier.fonts.inter,
+                        fontSize = 13.sp,
+                        color = palette.bone,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Icon(Icons.Filled.Check, null, tint = palette.red, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Chart on a full screen: maximum space, works in landscape too. */
+@Composable
+private fun FullscreenChartDialog(
+    market: MarketUi,
+    chart: ChartSnapshot,
+    precision: Int,
+    interval: String,
+    indicators: List<IndicatorLayer>,
+    settings: AppSettings,
+    drawings: List<ChartDrawing>,
+    tool: DrawingTool,
+    onTool: (DrawingTool) -> Unit,
+    onInterval: (String) -> Unit,
+    onAddDrawing: (ChartDrawing) -> Unit,
+    onRemoveDrawing: (ChartDrawing) -> Unit,
+    onOpenIndicators: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val palette = Dossier.colors
+    var localTool by remember(tool) { mutableStateOf(tool) }
+    LaunchedEffect(localTool) { onTool(localTool) }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(palette.bg)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    MonoLabel(market.symbol, palette.red)
+                    Text(
+                        market.quote?.display ?: "— — —",
+                        fontFamily = Dossier.fonts.jetBrainsMono,
+                        fontSize = 19.sp,
+                        color = palette.bone,
+                    )
+                }
+                ChartAction(
+                    icon = Icons.Filled.Tune,
+                    active = indicators.isNotEmpty(),
+                    contentDescription = "Indicators",
+                    onClick = onOpenIndicators,
+                )
+                ChartAction(
+                    icon = Icons.Filled.Close,
+                    contentDescription = "Close",
+                    onClick = onClose,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            PriceChart(
+                candles = chart.candles,
+                precision = precision,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                layers = indicators,
+                resetKey = market.symbol + interval + "full",
+                bullColor = settings.candleBull,
+                bearColor = settings.candleBear,
+                drawings = drawings,
+                tool = localTool,
+                onAddDrawing = onAddDrawing,
+                onRemoveDrawing = onRemoveDrawing,
+            )
+            Spacer(Modifier.height(6.dp))
+            DrawingToolStrip(
+                tool = localTool,
+                onTool = { localTool = it },
+                onClear = { drawings.forEach(onRemoveDrawing) },
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CHART_INTERVALS.forEach { option ->
+                    IntervalChip(option.second, option.first == interval) { onInterval(option.first) }
+                    Spacer(Modifier.width(5.dp))
+                }
+            }
         }
     }
 }

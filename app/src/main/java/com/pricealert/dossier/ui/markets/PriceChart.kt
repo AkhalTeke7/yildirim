@@ -14,8 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,12 +50,14 @@ import kotlin.math.roundToInt
  *
  *  - right-hand price axis → vertical drag rescales the price only
  *  - bottom time axis      → horizontal drag changes the candle width only
- *  - plot body             → one-finger drag pans without changing either scale;
+ *  - plot body             → one-finger drag pans the chart with the finger;
  *                            two-finger pinch zooms the time axis only
  *
- * Indicators are painted with the very same price/time transform as the candles,
- * so their boxes, labels and lines stay pinned while the user pans, zooms or
- * switches timeframe.
+ * Everything is clipped to the plot rectangle, and the newest candle keeps a
+ * configurable gap from the right edge so it is never hidden behind the axis.
+ *
+ * Drawing tools ([DrawingTool]) turn a drag into a trend line, horizontal line,
+ * vertical line or box; the eraser removes the nearest one.
  */
 @Composable
 internal fun PriceChart(
@@ -61,9 +66,17 @@ internal fun PriceChart(
     modifier: Modifier = Modifier,
     layers: List<IndicatorLayer> = emptyList(),
     resetKey: Any? = null,
+    bullColor: Long? = null,
+    bearColor: Long? = null,
+    drawings: List<ChartDrawing> = emptyList(),
+    tool: DrawingTool = DrawingTool.NONE,
+    onAddDrawing: (ChartDrawing) -> Unit = {},
+    onRemoveDrawing: (ChartDrawing) -> Unit = {},
 ) {
     val palette = Dossier.colors
     val density = LocalDensity.current
+    val bull = bullColor?.let { Color(it) } ?: palette.up
+    val bear = bearColor?.let { Color(it) } ?: palette.red
 
     // Candle width expressed as "how many bars fill the plot". Held in state so
     // new candles never change the width the user picked.
@@ -73,6 +86,8 @@ internal fun PriceChart(
     // Explicit price scale. null = auto-fit to the visible bars.
     var userSpan by remember(resetKey) { mutableStateOf<Double?>(null) }
     var userMid by remember(resetKey) { mutableStateOf<Double?>(null) }
+    // In-progress drawing while the finger is down.
+    var draft by remember(resetKey) { mutableStateOf<ChartDrawing?>(null) }
 
     val total = candles.size
 
@@ -85,7 +100,7 @@ internal fun PriceChart(
     fun boxOf(width: Float, height: Float): ChartBox = ChartBox(
         width = width,
         height = height,
-        left = with(density) { 4.dp.toPx() },
+        left = with(density) { 6.dp.toPx() },
         top = with(density) { 8.dp.toPx() },
         axis = with(density) { AXIS_WIDTH.toPx() },
         time = with(density) { TIME_BAND.toPx() },
@@ -96,13 +111,25 @@ internal fun PriceChart(
         return windowRange(total, count, offsetBars)
     }
 
+    /**
+     * Empty slots reserved at the right edge so the live candle is not glued to
+     * the price axis. It melts away as soon as the user scrolls back in time.
+     */
+    fun gapBars(): Float =
+        RIGHT_GAP_BARS * (1f - (offsetBars / RIGHT_GAP_BARS).coerceIn(0f, 1f))
+
+    fun slotOf(box: ChartBox, count: Int): Float =
+        (box.plotWidth / (count.coerceAtLeast(1) + gapBars())).coerceAtLeast(0.5f)
+
     fun currentFitted(): Pair<Double, Double> {
         val (start, end) = currentWindow()
         val slice = if (end <= start) emptyList() else candles.subList(start, end.coerceAtMost(candles.size))
         return fittedRange(slice) ?: (0.0 to 1.0)
     }
 
-    fun activeRange(): Pair<Double, Double> = effectiveRange(currentFitted(), userSpan, userMid)
+    /** Visible price range as (low, span). */
+    fun activeRange(): Pair<Double, Double> =
+        effectiveRange(currentFitted(), userSpan, userMid)
 
     fun resetView() {
         barsVisible = minOf(candles.size, 70).toFloat().coerceAtLeast(4f)
@@ -146,11 +173,15 @@ internal fun PriceChart(
         applyTimeScale(count * factor, anchorBar, fraction)
     }
 
+    /**
+     * Dragging the price axis down stretches the chart vertically (zoom in), the
+     * same direction TradingView uses.
+     */
     fun scalePrice(dyPixels: Float, pivotY: Float, box: ChartBox) {
         if (dyPixels == 0f) return
         val (low, span) = activeRange()
         val fittedSpan = abs(currentFitted().second - currentFitted().first).coerceAtLeast(1e-9)
-        val factor = exp(dyPixels * 0.006f)
+        val factor = exp(-dyPixels * 0.006f)
         val newSpan = (span * factor).coerceIn(fittedSpan * 0.02, fittedSpan * 40.0)
         val pivotFraction = ((box.priceBottom - pivotY) / box.priceHeight).coerceIn(0f, 1f)
         val pivotPrice = low + pivotFraction * span
@@ -159,21 +190,100 @@ internal fun PriceChart(
         userMid = newLow + newSpan / 2.0
     }
 
+    /** The chart follows the finger: drag down and the candles move down too. */
     fun pan(dx: Float, dy: Float, box: ChartBox) {
         if (dx != 0f) {
             val (start, end) = currentWindow()
             val count = (end - start).coerceAtLeast(1)
-            val barWidth = (box.plotWidth / count).coerceAtLeast(1f)
+            val barWidth = slotOf(box, count)
             offsetBars = (offsetBars + dx / barWidth)
                 .coerceIn(0f, (total - count).toFloat().coerceAtLeast(0f))
         }
         if (dy != 0f) {
             val (low, span) = activeRange()
             // Vertical panning sets an explicit window; auto-fit stops fighting.
-            val newLow = low - dy * span / box.priceHeight
+            val newLow = low + dy * span / box.priceHeight
             userSpan = span
             userMid = newLow + span / 2.0
         }
+    }
+
+    /** Screen point → (bar time, price). Null when there is nothing to map onto. */
+    fun pointOf(position: Offset, box: ChartBox): Pair<Long, Double>? {
+        if (total < 2) return null
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return null
+        val slot = slotOf(box, count)
+        val index = start + ((position.x - box.left) / slot) - 0.5f
+        val barIndex = index.roundToInt().coerceIn(0, total - 1)
+        val (low, span) = activeRange()
+        val y = position.y.coerceIn(box.top, box.priceBottom)
+        val price = low + ((box.priceBottom - y) / box.priceHeight).toDouble() * span
+        return candles[barIndex].time to price
+    }
+
+    fun buildDrawing(kind: DrawingTool, a: Pair<Long, Double>, b: Pair<Long, Double>): ChartDrawing =
+        when (kind) {
+            DrawingTool.HLINE -> ChartDrawing(
+                id = drawingId(), tool = kind, t1 = a.first, p1 = b.second, t2 = a.first, p2 = b.second,
+            )
+            DrawingTool.VLINE -> ChartDrawing(
+                id = drawingId(), tool = kind, t1 = b.first, p1 = a.second, t2 = b.first, p2 = a.second,
+            )
+            else -> ChartDrawing(
+                id = drawingId(), tool = kind, t1 = a.first, p1 = a.second, t2 = b.first, p2 = b.second,
+            )
+        }
+
+    /** Nearest drawing under a tap, within a thumb-sized radius. */
+    fun hitTest(position: Offset, box: ChartBox): ChartDrawing? {
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return null
+        val slot = slotOf(box, count)
+        val (low, span) = activeRange()
+        val priceBottom = box.priceBottom
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time) - start + 0.5f)
+        fun yOf(price: Double): Float =
+            priceBottom - (((price - low) / span).toFloat() * box.priceHeight)
+
+        val threshold = with(density) { 20.dp.toPx() }
+        var best: ChartDrawing? = null
+        var bestDistance = Float.MAX_VALUE
+        drawings.forEach { d ->
+            val distance = when (d.tool) {
+                DrawingTool.HLINE -> abs(position.y - yOf(d.p1))
+                DrawingTool.VLINE -> abs(position.x - xOf(d.t1))
+                DrawingTool.TREND -> distanceToSegment(
+                    position,
+                    Offset(xOf(d.t1), yOf(d.p1)),
+                    Offset(xOf(d.t2), yOf(d.p2)),
+                )
+                DrawingTool.RECT -> {
+                    val x1 = minOf(xOf(d.t1), xOf(d.t2))
+                    val x2 = maxOf(xOf(d.t1), xOf(d.t2))
+                    val y1 = minOf(yOf(d.p1), yOf(d.p2))
+                    val y2 = maxOf(yOf(d.p1), yOf(d.p2))
+                    minOf(
+                        minOf(
+                            distanceToSegment(position, Offset(x1, y1), Offset(x2, y1)),
+                            distanceToSegment(position, Offset(x1, y2), Offset(x2, y2)),
+                        ),
+                        minOf(
+                            distanceToSegment(position, Offset(x1, y1), Offset(x1, y2)),
+                            distanceToSegment(position, Offset(x2, y1), Offset(x2, y2)),
+                        ),
+                    )
+                }
+                else -> Float.MAX_VALUE
+            }
+            if (distance < threshold && distance < bestDistance) {
+                bestDistance = distance
+                best = d
+            }
+        }
+        return best
     }
 
     val labelPaint = remember(precision, palette.dim, density) {
@@ -190,7 +300,7 @@ internal fun PriceChart(
             typeface = Typeface.create("monospace", Typeface.BOLD)
         }
     }
-    val centerPaint = remember(palette.muted, density) {
+    val emptyPaint = remember(palette.muted, density) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.muted.toArgb()
             textSize = with(density) { 9.5.sp.toPx() }
@@ -209,10 +319,32 @@ internal fun PriceChart(
 
     Canvas(
         modifier
-            .pointerInput(resetKey) {
+            // Nothing may escape the card: drawings, labels and indicator tables are
+            // all clipped to this canvas.
+            .clipToBounds()
+            .pointerInput(resetKey, tool) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val box = boxOf(size.width.toFloat(), size.height.toFloat())
+
+                    if (tool != DrawingTool.NONE && tool != DrawingTool.ERASER) {
+                        val anchor = pointOf(down.position, box) ?: return@awaitEachGesture
+                        var current = buildDrawing(tool, anchor, anchor)
+                        draft = current
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.pressed } ?: event.changes.first()
+                            pointOf(change.position, box)?.let { point ->
+                                current = buildDrawing(tool, anchor, point)
+                                draft = current
+                            }
+                            change.consume()
+                        } while (event.changes.any { it.pressed })
+                        draft = null
+                        onAddDrawing(current)
+                        return@awaitEachGesture
+                    }
+
                     // The interaction type is decided once, on the first touch, and
                     // held until the gesture ends.
                     val mode = when {
@@ -259,8 +391,18 @@ internal fun PriceChart(
                     } while (event.changes.any { it.pressed })
                 }
             }
-            .pointerInput(resetKey) {
-                detectTapGestures(onDoubleTap = { resetView() })
+            .pointerInput(resetKey, tool, drawings) {
+                if (tool == DrawingTool.ERASER) {
+                    detectTapGestures { position ->
+                        val box = boxOf(size.width.toFloat(), size.height.toFloat())
+                        hitTest(position, box)?.let(onRemoveDrawing)
+                    }
+                }
+            }
+            .pointerInput(resetKey, tool) {
+                if (tool == DrawingTool.NONE) {
+                    detectTapGestures(onDoubleTap = { resetView() })
+                }
             },
     ) {
         val box = boxOf(size.width, size.height)
@@ -271,10 +413,10 @@ internal fun PriceChart(
 
         if (candles.size < 2) {
             drawContext.canvas.nativeCanvas.drawText(
-                "WAITING FOR TRADINGVIEW CANDLES…",
+                "WAITING FOR CANDLES…",
                 size.width / 2f,
                 size.height / 2f,
-                centerPaint,
+                emptyPaint,
             )
             return@Canvas
         }
@@ -297,84 +439,119 @@ internal fun PriceChart(
         fun yOf(value: Double): Float =
             priceBottom - (((value - low) / span).toFloat() * priceHeight)
 
+        val slot = plotWidth / (window.size + gapBars())
         val geometry = PlotGeometry(
             left = plotLeft,
             top = plotTop,
             right = plotRight,
             bottom = priceBottom,
             startIndex = start.toFloat(),
-            barWidth = plotWidth / window.size,
+            barWidth = slot,
             candles = candles,
             yOfPrice = { value -> yOf(value) },
         )
 
         // Script backgrounds first (behind the candles), exactly like bgcolor().
-        drawPineBackgrounds(layers, geometry)
+        clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = plotBottom) {
+            drawPineBackgrounds(layers, geometry)
+        }
 
         for (row in 0..4) {
             val y = plotTop + priceHeight * row / 4
             drawLine(palette.line, Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = 1f)
-            drawContext.canvas.nativeCanvas.drawText(
-                formatPrice(high - span * row / 4, precision),
-                plotRight + 7.dp.toPx(),
-                y + 3.dp.toPx(),
-                labelPaint,
-            )
         }
         for (column in 0..2) {
             val x = plotLeft + plotWidth * column / 3
             drawLine(palette.lineFaint, Offset(x, plotTop), Offset(x, priceBottom), strokeWidth = 1f)
         }
 
-        val timeFormat = SimpleDateFormat(
-            if (window.last().time - window.first().time > 3L * 86_400_000L) "MMM d" else "HH:mm",
-            Locale.US,
-        )
-        val labelEvery = (window.size / 3).coerceAtLeast(1)
-        for (index in window.indices.reversed() step labelEvery) {
-            val bar = window[index]
-            val x = plotLeft + plotWidth * (index + 0.5f) / window.size
-            val text = timeFormat.format(Date(bar.time))
-            val width = labelPaint.measureText(text)
+        // Price labels sit in the axis strip; keep them inside the canvas.
+        for (row in 0..4) {
+            val y = plotTop + priceHeight * row / 4
+            val text = formatPrice(high - span * row / 4, precision)
             drawContext.canvas.nativeCanvas.drawText(
                 text,
-                (x - width / 2f).coerceIn(plotLeft, plotRight - width),
-                plotBottom + 11.dp.toPx(),
+                fitTextX(labelPaint, text, plotRight + 6.dp.toPx(), size.width),
+                y + 3.dp.toPx(),
                 labelPaint,
             )
         }
 
-        val slot = plotWidth / window.size
-        val bodyWidth = (slot * 0.66f).coerceAtLeast(1.6f)
-        val wick = if (slot > 6f) 1.4.dp.toPx() else 1.dp.toPx()
-        window.forEachIndexed { index, candle ->
-            val cx = plotLeft + slot * (index + 0.5f)
-            val color = if (candle.close >= candle.open) palette.up else palette.red
-            drawLine(color, Offset(cx, yOf(candle.high)), Offset(cx, yOf(candle.low)), strokeWidth = wick)
-            val top = minOf(yOf(candle.open), yOf(candle.close))
-            val bottom = maxOf(yOf(candle.open), yOf(candle.close))
-            drawRect(
-                color,
-                Offset(cx - bodyWidth / 2f, top),
-                Size(bodyWidth, (bottom - top).coerceAtLeast(1.4.dp.toPx())),
+        clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = plotBottom) {
+            val timeFormat = SimpleDateFormat(
+                if (window.last().time - window.first().time > 3L * 86_400_000L) "MMM d" else "HH:mm",
+                Locale.US,
             )
-        }
+            val labelEvery = (window.size / 3).coerceAtLeast(1)
+            for (index in window.indices.reversed() step labelEvery) {
+                val bar = window[index]
+                val x = plotLeft + slot * (index + 0.5f)
+                val text = timeFormat.format(Date(bar.time))
+                val width = labelPaint.measureText(text)
+                drawContext.canvas.nativeCanvas.drawText(
+                    text,
+                    (x - width / 2f).coerceIn(plotLeft, plotRight - width),
+                    plotBottom + 11.dp.toPx(),
+                    labelPaint,
+                )
+            }
 
-        // Overlays use the same transform as the candles.
-        drawIndicatorOverlay(layers, geometry, overlayPaint, overlayBgPaint)
+            val bodyWidth = (slot * 0.66f).coerceAtLeast(1.6f)
+            val wick = if (slot > 6f) 1.4.dp.toPx() else 1.dp.toPx()
+            window.forEachIndexed { index, candle ->
+                val cx = plotLeft + slot * (index + 0.5f)
+                val color = if (candle.close >= candle.open) bull else bear
+                drawLine(color, Offset(cx, yOf(candle.high)), Offset(cx, yOf(candle.low)), strokeWidth = wick)
+                val top = minOf(yOf(candle.open), yOf(candle.close))
+                val bottom = maxOf(yOf(candle.open), yOf(candle.close))
+                drawRect(
+                    color,
+                    Offset(cx - bodyWidth / 2f, top),
+                    Size(bodyWidth, (bottom - top).coerceAtLeast(1.4.dp.toPx())),
+                )
+            }
+
+            // Overlays use the same transform as the candles.
+            drawIndicatorOverlay(layers, geometry, overlayPaint, overlayBgPaint)
+
+            // User drawings, including the one being dragged right now.
+            val visibleDrawings = if (draft != null) drawings + draft!! else drawings
+            visibleDrawings.forEach { drawing ->
+                drawOneDrawing(
+                    drawing = drawing,
+                    candles = candles,
+                    start = start,
+                    slot = slot,
+                    plotLeft = plotLeft,
+                    plotRight = plotRight,
+                    plotTop = plotTop,
+                    plotBottom = priceBottom,
+                    color = palette.bone,
+                    yOf = { value -> yOf(value) },
+                    thin = false,
+                )
+            }
+        }
 
         val lastPrice = window.last().close
         val lastY = yOf(lastPrice).coerceIn(plotTop, priceBottom)
-        val tagColor = if (window.last().close < window.last().open) palette.red else palette.up
-        drawLine(tagColor.copy(alpha = 0.55f), Offset(plotLeft, lastY), Offset(plotRight, lastY), strokeWidth = 1f)
+        val tagColor = if (window.last().close < window.last().open) bear else bull
+        drawLine(
+            tagColor.copy(alpha = 0.35f),
+            Offset(plotLeft, lastY),
+            Offset(plotRight, lastY),
+            strokeWidth = 1f,
+        )
+        val axisWidth = with(density) { AXIS_WIDTH.toPx() }
         drawRect(
             tagColor,
             Offset(plotRight + 2.dp.toPx(), lastY - 8.dp.toPx()),
-            Size(with(density) { AXIS_WIDTH.toPx() } - 4.dp.toPx(), 16.dp.toPx()),
+            Size((axisWidth - 4.dp.toPx()).coerceAtLeast(1f), 16.dp.toPx()),
         )
+        val tagText = formatPrice(lastPrice, precision)
         drawContext.canvas.nativeCanvas.drawText(
-            formatPrice(lastPrice, precision),
-            plotRight + 6.dp.toPx(),
+            tagText,
+            fitTextX(priceTagPaint, tagText, start = plotRight + 6.dp.toPx(), width = size.width),
             lastY + 3.dp.toPx(),
             priceTagPaint,
         )
@@ -382,84 +559,138 @@ internal fun PriceChart(
         // Indicators with `overlay = false` get their own auto-scaled pane.
         if (paneLayers.isNotEmpty()) {
             val paneTop = plotBottom - paneHeight + 2.dp.toPx()
-            drawLine(palette.lineStrong, Offset(plotLeft, paneTop), Offset(plotRight, paneTop), strokeWidth = 1f)
             val paneExtent = (plotBottom - paneTop).coerceAtLeast(1f)
-            val paneBounds = paneRange(paneLayers)
-            if (paneBounds != null) {
-                var paneLow = paneBounds.first
-                var paneHigh = paneBounds.second
-                val pad = (paneHigh - paneLow) * 0.08
-                paneLow -= pad
-                paneHigh += pad
-                val paneSpan = (paneHigh - paneLow).coerceAtLeast(1e-9)
-                val paneGeometry = PlotGeometry(
-                    left = plotLeft,
-                    top = paneTop,
-                    right = plotRight,
-                    bottom = plotBottom,
-                    startIndex = start.toFloat(),
-                    barWidth = plotWidth / window.size,
-                    candles = candles,
-                    yOfPrice = { value ->
-                        plotBottom - (((value - paneLow) / paneSpan).toFloat() * paneExtent)
-                    },
-                )
-                paneLayers.forEach { layer ->
-                    drawLayerBody(layer.drawings, paneGeometry, overlayPaint, overlayBgPaint, paneMode = true)
+            clipRect(left = plotLeft, top = paneTop, right = plotRight, bottom = plotBottom) {
+                val paneBounds = paneRange(paneLayers)
+                if (paneBounds != null) {
+                    var paneLow = paneBounds.first
+                    var paneHigh = paneBounds.second
+                    val pad = (paneHigh - paneLow) * 0.08
+                    paneLow -= pad
+                    paneHigh += pad
+                    val paneSpan = (paneHigh - paneLow).coerceAtLeast(1e-9)
+                    val paneGeometry = PlotGeometry(
+                        left = plotLeft,
+                        top = paneTop,
+                        right = plotRight,
+                        bottom = plotBottom,
+                        startIndex = start.toFloat(),
+                        barWidth = slot,
+                        candles = candles,
+                        yOfPrice = { value ->
+                            plotBottom - (((value - paneLow) / paneSpan).toFloat() * paneExtent)
+                        },
+                    )
+                    paneLayers.forEach { layer ->
+                        drawLayerBody(layer.drawings, paneGeometry, overlayPaint, overlayBgPaint, paneMode = true)
+                    }
                 }
-                drawContext.canvas.nativeCanvas.drawText(
-                    paneLayers.joinToString(" · ") { it.title }.uppercase(Locale.US),
-                    plotLeft + 3.dp.toPx(),
-                    paneTop + 10.dp.toPx(),
-                    labelPaint,
-                )
             }
+            drawLine(palette.lineStrong, Offset(plotLeft, paneTop), Offset(plotRight, paneTop), strokeWidth = 1f)
         }
-
-        drawContext.canvas.nativeCanvas.drawText(
-            if (userSpan != null) {
-                String.format(Locale.US, "MANUAL SCALE · %d BARS · DOUBLE-TAP TO RESET", window.size)
-            } else {
-                String.format(Locale.US, "AUTO SCALE · %d BARS · DRAG AN AXIS TO SCALE", window.size)
-            },
-            plotLeft + 4.dp.toPx(),
-            plotTop + 11.dp.toPx(),
-            labelPaint,
-        )
-        // Region boundaries, so the three hit areas are discoverable.
-        drawLine(
-            palette.lineFaint,
-            Offset(plotRight, plotTop),
-            Offset(plotRight, size.height),
-            strokeWidth = 1f,
-        )
-        drawLine(
-            palette.lineFaint,
-            Offset(plotLeft, plotBottom),
-            Offset(size.width, plotBottom),
-            strokeWidth = 1f,
-        )
-        drawContext.canvas.nativeCanvas.drawText(
-            "PRICE ↕",
-            plotRight + 5.dp.toPx(),
-            plotTop + 24.dp.toPx(),
-            labelPaint,
-        )
-        drawContext.canvas.nativeCanvas.drawText(
-            "TIME ↔",
-            plotLeft + 6.dp.toPx(),
-            size.height - box.time / 3.2f,
-            labelPaint,
-        )
     }
+}
+
+/** Keeps the right-hand label inside the canvas by right-aligning when it would overflow. */
+private fun fitTextX(paint: Paint, text: String, start: Float, width: Float): Float {
+    val measured = paint.measureText(text)
+    return if (start + measured <= width - 2f) start else (width - 2f - measured).coerceAtLeast(start - 24f)
+}
+
+private fun drawingId(): String = "d" + System.nanoTime().toString().takeLast(9)
+
+/** Index of the first candle at or after [time]; used to place drawings. */
+private fun indexOfTime(candles: List<Candle>, time: Long): Float {
+    if (candles.isEmpty()) return 0f
+    var lo = 0
+    var hi = candles.size - 1
+    while (lo < hi) {
+        val mid = (lo + hi) / 2
+        if (candles[mid].time < time) lo = mid + 1 else hi = mid
+    }
+    return lo.toFloat()
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
+    drawing: ChartDrawing,
+    candles: List<Candle>,
+    start: Int,
+    slot: Float,
+    plotLeft: Float,
+    plotRight: Float,
+    plotTop: Float,
+    plotBottom: Float,
+    color: Color,
+    yOf: (Double) -> Float,
+    thin: Boolean,
+) {
+    fun xOf(time: Long): Float =
+        plotLeft + slot * (indexOfTime(candles, time) - start + 0.5f)
+
+    val stroke = if (thin) 1.5.dp.toPx() else 2.dp.toPx()
+    when (drawing.tool) {
+        DrawingTool.HLINE -> {
+            val y = yOf(drawing.p1)
+            drawLine(color.copy(alpha = 0.9f), Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = stroke)
+        }
+        DrawingTool.VLINE -> {
+            val x = xOf(drawing.t1)
+            drawLine(
+                color.copy(alpha = 0.9f),
+                Offset(x, plotTop),
+                Offset(x, plotBottom),
+                strokeWidth = stroke,
+            )
+        }
+        DrawingTool.TREND -> {
+            drawLine(
+                color.copy(alpha = 0.9f),
+                Offset(xOf(drawing.t1), yOf(drawing.p1)),
+                Offset(xOf(drawing.t2), yOf(drawing.p2)),
+                strokeWidth = stroke,
+            )
+        }
+        DrawingTool.RECT -> {
+            val x1 = minOf(xOf(drawing.t1), xOf(drawing.t2))
+            val x2 = maxOf(xOf(drawing.t1), xOf(drawing.t2))
+            val y1 = minOf(yOf(drawing.p1), yOf(drawing.p2))
+            val y2 = maxOf(yOf(drawing.p1), yOf(drawing.p2))
+            drawRect(
+                color.copy(alpha = 0.10f),
+                Offset(x1, y1),
+                Size((x2 - x1).coerceAtLeast(1f), (y2 - y1).coerceAtLeast(1f)),
+            )
+            drawRect(
+                color.copy(alpha = 0.85f),
+                Offset(x1, y1),
+                Size((x2 - x1).coerceAtLeast(1f), (y2 - y1).coerceAtLeast(1f)),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+            )
+        }
+        else -> Unit
+    }
+}
+
+/** Distance from a tap to a line segment, in pixels. */
+private fun distanceToSegment(point: Offset, a: Offset, b: Offset): Float {
+    val abx = b.x - a.x
+    val aby = b.y - a.y
+    val lengthSquared = abx * abx + aby * aby
+    if (lengthSquared <= 1e-4f) return (point - a).getDistance()
+    val t = (((point.x - a.x) * abx + (point.y - a.y) * aby) / lengthSquared).coerceIn(0f, 1f)
+    val projection = Offset(a.x + abx * t, a.y + aby * t)
+    return (point - projection).getDistance()
 }
 
 private const val GESTURE_BODY = 0
 private const val GESTURE_PRICE_AXIS = 1
 private const val GESTURE_TIME_AXIS = 2
 
-private val AXIS_WIDTH = 58.dp
-private val TIME_BAND = 26.dp
+private val AXIS_WIDTH = 56.dp
+private val TIME_BAND = 24.dp
+
+/** Empty bars reserved on the right so the live candle is never under the axis. */
+private const val RIGHT_GAP_BARS = 9f
 
 /** Pixel geometry shared by the gesture handlers and the renderer. */
 private class ChartBox(

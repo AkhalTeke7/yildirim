@@ -154,6 +154,22 @@ private fun welcomeFor(route: String): String = when {
 @Composable
 private fun Header(welcome: String) {
     val palette = Dossier.colors
+    if (welcome == "AI Console · Dossier Mode" || welcome == "Settings & API Keys") {
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.systemBars).height(68.dp)
+            .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(palette.red), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Bolt, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Yildirim", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
+                    fontSize = 21.sp, color = palette.bone)
+                Text(welcome.uppercase(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp,
+                    letterSpacing = 1.sp, color = palette.muted, maxLines = 1)
+            }
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()

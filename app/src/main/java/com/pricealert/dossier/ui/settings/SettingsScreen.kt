@@ -20,6 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
@@ -256,17 +262,26 @@ fun SettingsScreen(
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         item(key = "header") {
-            SectionLabel(rune = "𐰠", text = "Settings")
+            SectionLabel(rune = "—", text = "Preferences & keys")
+            Spacer(Modifier.height(10.dp))
+            Text("Settings", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
+                fontSize = 36.sp, color = palette.bone)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Tap a section to open it. Only one stays open, so this page stays short.",
-                fontFamily = Dossier.fonts.inter,
-                fontSize = 11.5.sp,
+                "Tap a section to open it. Only one stays open at a time.",
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 11.sp,
                 color = palette.dim,
             )
+        }
+
+        item(key = "group-appearance") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("PREFERENCES", palette.muted)
+            Spacer(Modifier.height(10.dp))
         }
 
         item(key = "appearance") {
@@ -276,17 +291,19 @@ fun SettingsScreen(
                 summary = themeMode.name.lowercase().replaceFirstChar { it.uppercase() },
                 onToggle = { openPane = if (openPane == SettingsPane.APPEARANCE) null else SettingsPane.APPEARANCE },
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MonoLabel("THEME", palette.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.clip(RoundedCornerShape(14.dp)).background(palette.panel2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ThemeMode.entries.forEach { m ->
                         val active = m == themeMode
                         Box(
                             Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (active) palette.bone else palette.panel2)
+                                .background(if (active) palette.panel else palette.panel2)
                                 .border(
                                     1.dp,
-                                    if (active) palette.bone else palette.lineStrong,
+                                    if (active) palette.lineStrong else palette.panel2,
                                     RoundedCornerShape(999.dp),
                                 )
                                 .clickable { onTheme(m) }
@@ -297,12 +314,18 @@ fun SettingsScreen(
                                 m.name.lowercase().replaceFirstChar { it.uppercase() },
                                 fontFamily = Dossier.fonts.jetbrainsMono,
                                 fontSize = 10.5.sp,
-                                color = if (active) palette.bg else palette.muted,
+                                color = if (active) palette.bone else palette.muted,
                             )
                         }
                     }
                 }
             }
+        }
+
+        item(key = "group-engine") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("ALERTS & MESSAGING", palette.muted)
+            Spacer(Modifier.height(10.dp))
         }
 
         item(key = "engine") {
@@ -387,6 +410,12 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "group-providers") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("AI", palette.muted)
+            Spacer(Modifier.height(10.dp))
+        }
+
         item(key = "providers") {
             val savedCount = settings.providers.values.count { it.apiKey.isNotBlank() }
             SettingsPaneCard(
@@ -456,6 +485,12 @@ fun SettingsScreen(
                 if (skills.isNotEmpty()) Spacer(Modifier.height(10.dp))
                 SkillCreator(onCreate = viewModel::createSkill, busy = busy)
             }
+        }
+
+        item(key = "group-remote") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("CONNECTION", palette.muted)
+            Spacer(Modifier.height(10.dp))
         }
 
         item(key = "remote") {
@@ -528,64 +563,44 @@ private fun SettingsPaneCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = Dossier.colors
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(palette.panel)
-            .border(1.dp, if (open) palette.lineStrong else palette.line),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                pane.tag,
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.sp,
-                color = if (open) palette.red else palette.dim,
-            )
-            Spacer(Modifier.width(10.dp))
+    val shape = when (pane) {
+        SettingsPane.ENGINE, SettingsPane.PROVIDERS -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        SettingsPane.BOTS, SettingsPane.SKILLS -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+        else -> RoundedCornerShape(20.dp)
+    }
+    val symbol = when (pane) {
+        SettingsPane.APPEARANCE -> Icons.Filled.LightMode
+        SettingsPane.ENGINE -> Icons.Filled.ShowChart
+        SettingsPane.BOTS -> Icons.Filled.Send
+        SettingsPane.PROVIDERS -> Icons.Filled.Key
+        SettingsPane.SKILLS -> Icons.Filled.AutoAwesome
+        SettingsPane.REMOTE -> Icons.Filled.Wifi
+    }
+    Column(Modifier.fillMaxWidth().clip(shape).background(palette.panel).border(1.dp, palette.line, shape)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
+                .background(if (open) palette.bone else palette.panel2), contentAlignment = Alignment.Center) {
+                Icon(symbol, null, tint = if (open) palette.bg else palette.bone, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    pane.title,
-                    fontFamily = Dossier.fonts.spaceGrotesk,
-                    fontSize = 14.5.sp,
-                    color = palette.bone,
-                )
+                Text(pane.title, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.SemiBold,
+                    fontSize = 19.sp, color = palette.bone)
                 if (summary.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        summary,
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 9.sp,
-                        letterSpacing = 0.5.sp,
-                        color = palette.dim,
-                        maxLines = 1,
-                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(summary, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                        color = palette.muted, maxLines = 2)
                 }
             }
-            Text(
-                pane.rune,
-                fontFamily = Dossier.fonts.orkhon,
-                fontSize = 15.sp,
-                color = if (open) palette.red else palette.lineMid,
-            )
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                if (open) "Collapse" else "Expand",
-                tint = palette.muted,
-                modifier = Modifier.size(18.dp),
-            )
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                if (open) "Collapse" else "Expand", tint = palette.muted, modifier = Modifier.size(18.dp))
         }
         AnimatedVisibility(visible = open) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 content = content,
             )
         }

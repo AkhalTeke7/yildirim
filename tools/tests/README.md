@@ -23,3 +23,8 @@ Additional regression coverage: failed news requests stay visible when filters
 change; Markdown tables, notes, code and unsafe input; selectable chart-history
 sizes; normal chart panning does not create alerts, but an explicit alert-line
 gesture emits a target price for human review before saving.
+
+The PDF settings/console redesign tests also check that exactly one settings
+section stays open, session/watchlist and remote access remain reachable,
+suggested prompts populate (but do not submit) the composer, and consecutive
+streaming chunks continue rendering safe Markdown.

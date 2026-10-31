@@ -89,7 +89,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-private const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL"
+/**
+ * Calendar countries the app follows. `internal` because the Remote Access
+ * server fetches the same week through the same [EventsApi] call and must not
+ * invent its own country list.
+ */
+internal const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL"
 
 /** Cache schema version — bumped so previously stored rows with bad dates are dropped. */
 private const val CACHE_VERSION = "v2"
@@ -311,7 +316,8 @@ private fun ImpFilter.matches(importance: Int): Boolean = when (this) {
  * Matches the canonical site: Monday 00:00 through the next Monday, in local
  * time. [offsetWeeks] shifts the whole window (0 = the week we are in).
  */
-private fun currentWeekRange(offsetWeeks: Int = 0): Pair<Long, Long> {
+/** Shared with the Remote Access calendar endpoint: one Monday-to-Monday window. */
+internal fun currentWeekRange(offsetWeeks: Int = 0): Pair<Long, Long> {
     val monday = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)

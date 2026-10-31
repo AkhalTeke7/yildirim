@@ -1,0 +1,426 @@
+/**
+ * The component kit — the browser twin of `ui/components/DossierComponents.kt`.
+ *
+ * Same pieces, same names, same shapes: `DossierCard` -> `card`, `DossierButton`
+ * -> `button` with `BONE | GHOST | RED`, `SectionLabel(rune, text)`,
+ * `MonoLabel`, `PulseDot`. Views are built out of these and nothing else, so the
+ * dashboard cannot drift away from the app's visual language.
+ *
+ * No framework: `el()` creates real nodes, and a view that re-renders replaces
+ * the children of its own container. That is enough for tables of a few hundred
+ * rows, which is the scale this app has.
+ */
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+const ICONS = {
+  copy: ['M9 9h11v11H9z', 'M4 15V4h11'],
+  trash: ['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'],
+  play: ['M7 4l13 8-13 8z'],
+  stop: ['M6 6h12v12H6z'],
+  refresh: ['M20 12a8 8 0 1 1-2.6-5.9', 'M20 4v5h-5'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  check: ['M4 12l6 6L20 6'],
+  close: ['M6 6l12 12', 'M18 6L6 18'],
+  download: ['M12 3v12', 'M7 11l5 5 5-5', 'M4 21h16'],
+  upload: ['M12 21V9', 'M7 13l5-5 5 5', 'M4 3h16'],
+  chevron: ['M9 6l6 6-6 6'],
+  send: ['M4 12l16-8-6 16-2.5-7.5z'],
+  alert: ['M12 4l9 16H3z', 'M12 10v4', 'M12 17.5v.5'],
+  chart: ['M4 20V8', 'M10 20V4', 'M16 20v-8', 'M22 20H2'],
+  link: ['M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 1 0-5.7-5.7L11 7.3', 'M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 1 0 5.7 5.7l1.2-1.2'],
+  device: ['M4 5h11v11H4z', 'M18 8h2v9h-6v-2', 'M7 19h5'],
+  eye: ['M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z', 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'],
+  book: ['M4 5h7v15H4z', 'M13 5h7v15h-7z'],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
+  bolt: ['M13 3L5 14h6l-1 7 8-11h-6z'],
+};
+
+const FILLED = new Set(['play', 'stop', 'bolt']);
+
+export function icon(name, size = 15) {
+  const paths = ICONS[name] || ICONS.link;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', FILLED.has(name) ? 'currentColor' : 'none');
+  svg.setAttribute('stroke', FILLED.has(name) ? 'none' : 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  paths.forEach((d) => {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  });
+  return svg;
+}
+
+/** Creates an element: `el('div', {class: 'card', onClick}, child, child)`. */
+export function el(tag, props = null, ...children) {
+  const node = document.createElement(tag);
+  Object.entries(props || {}).forEach(([key, value]) => {
+    if (value === null || value === undefined || value === false) return;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'html') node.innerHTML = value;
+    else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
+    else if (key.startsWith('on') && typeof value === 'function') {
+      node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (key === 'dataset') Object.assign(node.dataset, value);
+    else node.setAttribute(key, value === true ? '' : String(value));
+  });
+  append(node, children);
+  return node;
+}
+
+export function append(parent, children) {
+  children.flat(Infinity).forEach((child) => {
+    if (child === null || child === undefined || child === false) return;
+    parent.appendChild(typeof child === 'object' ? child : document.createTextNode(String(child)));
+  });
+  return parent;
+}
+
+export function clear(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+  return node;
+}
+
+/** Replaces a container's content in one step. */
+export function render(node, ...children) {
+  return append(clear(node), children);
+}
+
+// -------------------------------------------------------------------- pieces
+
+export function sectionLabel(rune, text, action = null) {
+  return el('div', { class: 'section-label' },
+    rune ? el('span', { class: 'section-label__rune', text: rune }) : null,
+    el('span', { class: 'section-label__text', text }),
+    el('span', { class: 'section-label__rule' }),
+    action);
+}
+
+export function mono(text, tone = '') {
+  return el('span', { class: `mono${tone ? ` mono--${tone}` : ''}`, text: String(text ?? '') });
+}
+
+export function pulse(tone = 'live') {
+  const map = { live: '', idle: 'pulse--idle', alert: 'pulse--alert', busy: 'pulse--busy' };
+  return el('span', { class: `pulse ${map[tone] ?? ''}`.trim() });
+}
+
+export function chip(label, { active = false, onClick = null, tone = '', title = '' } = {}) {
+  const classes = ['chip'];
+  if (onClick) classes.push('chip--button');
+  if (active) classes.push('chip--active');
+  if (tone) classes.push(`chip--${tone}`);
+  return el(onClick ? 'button' : 'span', {
+    class: classes.join(' '),
+    type: onClick ? 'button' : null,
+    'aria-pressed': onClick ? String(active) : null,
+    title: title || null,
+    onClick,
+    text: String(label),
+  });
+}
+
+export function pill(text, tone = '') {
+  return el('span', { class: `pill${tone ? ` ${tone}` : ''}`, text: String(text ?? '') });
+}
+
+export function button(label, {
+  variant = 'bone',
+  icon: iconName = null,
+  onClick = null,
+  disabled = false,
+  title = null,
+  type = 'button',
+} = {}) {
+  const variants = { bone: '', ghost: 'button--ghost', red: 'button--red', quiet: 'button--quiet' };
+  return el('button', {
+    class: `button ${variants[variant] ?? ''}`.trim(),
+    type,
+    disabled,
+    title,
+    onClick,
+  }, iconName ? icon(iconName) : null, label ? el('span', { text: label }) : null);
+}
+
+export function iconButton(iconName, { onClick = null, title = '', danger = false } = {}) {
+  return el('button', {
+    class: 'button button--icon',
+    type: 'button',
+    title,
+    'aria-label': title,
+    onClick,
+    style: danger ? { color: 'var(--red)' } : null,
+  }, icon(iconName));
+}
+
+export function card({ title = null, rune = null, actions = null, flush = false, raised = false } = {}, ...children) {
+  const classes = ['card'];
+  if (flush) classes.push('card--flush');
+  if (raised) classes.push('card--raised');
+  return el('div', { class: classes.join(' ') },
+    title ? sectionLabel(rune, title, actions) : null,
+    ...children);
+}
+
+export function field({
+  label,
+  value = '',
+  placeholder = '',
+  type = 'text',
+  rows = 0,
+  options = null,
+  onInput = null,
+  onChange = null,
+  invalid = false,
+  disabled = false,
+  spellcheck = false,
+}) {
+  let input;
+  if (options) {
+    input = el('select', {
+      disabled,
+      onChange: (event) => {
+        onInput?.(event.target.value);
+        onChange?.(event.target.value);
+      },
+    }, options.map((option) => {
+      const [optionValue, optionLabel] = Array.isArray(option) ? option : [option, option];
+      return el('option', { value: optionValue, text: optionLabel, selected: String(optionValue) === String(value) });
+    }));
+    if (value) input.value = String(value);
+  } else if (rows) {
+    input = el('textarea', {
+      rows: String(rows), placeholder, disabled, spellcheck: String(spellcheck),
+      onInput: (event) => onInput?.(event.target.value),
+      onChange: (event) => onChange?.(event.target.value),
+    });
+    input.value = value ?? '';
+  } else {
+    input = el('input', {
+      type, placeholder, disabled, spellcheck: String(spellcheck),
+      onInput: (event) => onInput?.(event.target.value),
+      onChange: (event) => onChange?.(event.target.value),
+    });
+    input.value = value ?? '';
+  }
+  const node = el('label', { class: `field${invalid ? ' field--invalid' : ''}` },
+    label ? el('span', { class: 'field__label', text: label }) : null,
+    input);
+  node.input = input;
+  return node;
+}
+
+export function kv(key, value) {
+  return el('div', { class: 'kv' },
+    el('span', { class: 'kv__k', text: key }),
+    el('span', { class: 'kv__v', text: String(value ?? '—') }));
+}
+
+export function stat(label, value, tone = '') {
+  return el('div', { class: 'stat' },
+    el('span', { class: 'mono', text: label }),
+    el('span', { class: `stat__value${tone ? ` ${tone}` : ''}`, text: String(value ?? '—') }));
+}
+
+export function meter(ratio, tone = '') {
+  const pct = Math.max(0, Math.min(1, Number(ratio) || 0)) * 100;
+  return el('div', { class: 'meter' },
+    el('div', {
+      class: `meter__fill${tone ? ` meter__fill--${tone}` : ''}`,
+      style: { width: `${pct}%` },
+    }));
+}
+
+/**
+ * A table. `columns` are `{key, label, numeric}`; `render(row, index)` returns the
+ * cells, so a view controls markup per column.
+ */
+export function table({ columns, rows, render, onRowClick = null, empty = null }) {
+  if (!rows || rows.length === 0) return empty || state({ title: 'Nothing here yet', text: '' });
+  const head = el('tr', null, columns.map((column) =>
+    el('th', { class: column.numeric ? 'num' : null, text: column.label })));
+  const body = el('tbody', null, rows.map((row, index) => {
+    const cells = render(row, index);
+    return el('tr', {
+      onClick: onRowClick ? () => onRowClick(row, index) : null,
+      style: onRowClick ? { cursor: 'pointer' } : null,
+    }, columns.map((column, position) => {
+      const cell = Array.isArray(cells) ? cells[position] : cells[column.key];
+      if (cell && cell.nodeType) return el('td', { class: column.numeric ? 'num' : null }, cell);
+      return el('td', { class: column.numeric ? 'num mono-cell' : null, text: String(cell ?? '—') });
+    }));
+  }));
+  return el('div', { class: 'table-wrap' },
+    el('table', { class: 'dossier' }, el('thead', null, head), body));
+}
+
+/** Loading / empty / error block — one shape for all three. */
+export function state({ title, text = '', tone = '', action = null, spin = false }) {
+  return el('div', { class: `state${tone === 'error' ? ' state--error' : ''}` },
+    spin ? el('div', { class: 'spinner' }) : null,
+    el('div', { class: 'state__title', text: title }),
+    text ? el('div', { class: 'state__text', text }) : null,
+    action);
+}
+
+export function skeletonRow(count = 4) {
+  const box = el('div', { class: 'stack', style: { gap: '8px', padding: '4px 0' } });
+  for (let index = 0; index < count; index += 1) {
+    box.appendChild(el('div', { class: 'skeleton', style: { width: `${60 + ((index * 17) % 40)}%` } }));
+  }
+  return box;
+}
+
+// -------------------------------------------------------------------- overlays
+
+let toastRoot = null;
+
+export function installToasts() {
+  if (toastRoot) return toastRoot;
+  toastRoot = el('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+  document.body.appendChild(toastRoot);
+  return toastRoot;
+}
+
+export function toast(message, { tone = '', title = '', timeout = 4200 } = {}) {
+  const root = installToasts();
+  const node = el('div', { class: `toast${tone ? ` toast--${tone}` : ''}` },
+    title ? el('div', { class: 'toast__title', text: title }) : null,
+    el('div', { text: String(message ?? '') }));
+  root.appendChild(node);
+  window.setTimeout(() => node.remove(), timeout);
+  while (root.children.length > 4) root.firstChild.remove();
+  return node;
+}
+
+export function modal({ title, rune = null, body, actions = null, onClose = null }) {
+  const backdrop = el('div', {
+    class: 'modal-backdrop',
+    onClick: (event) => {
+      if (event.target === backdrop) close();
+    },
+  });
+  const panel = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
+    el('div', { class: 'modal__head' },
+      sectionLabel(rune, title, iconButton('close', { onClick: () => close(), title: 'Close' }))),
+    el('div', { class: 'stack' }, body),
+    actions ? el('div', { class: 'row row--wrap', style: { justifyContent: 'flex-end', marginTop: '6px' } }, actions) : null);
+  backdrop.appendChild(panel);
+  document.body.appendChild(backdrop);
+
+  function close() {
+    backdrop.remove();
+    document.removeEventListener('keydown', onKey);
+    onClose?.();
+  }
+
+  function onKey(event) {
+    if (event.key === 'Escape') close();
+  }
+
+  document.addEventListener('keydown', onKey);
+  return { node: backdrop, close };
+}
+
+// ------------------------------------------------------------------- formatting
+
+const NUMBER = new Intl.NumberFormat('en-US');
+
+export const fmt = {
+  /** Price with the instrument's own precision. */
+  price(value, fixed = 2) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return '—';
+    return number.toLocaleString('en-US', {
+      minimumFractionDigits: fixed,
+      maximumFractionDigits: Math.max(fixed, 2),
+    });
+  },
+  number(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? NUMBER.format(number) : '—';
+  },
+  signed(value, fixed = 2) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return '—';
+    const sign = number > 0 ? '+' : '';
+    return `${sign}${fmt.price(number, fixed)}`;
+  },
+  percent(value, fixed = 2) {
+    const number = Number(value);
+    return Number.isFinite(number) ? `${number > 0 ? '+' : ''}${number.toFixed(fixed)}%` : '—';
+  },
+  clock(millis) {
+    if (!millis) return '—';
+    return new Date(millis).toLocaleTimeString('en-GB', { hour12: false });
+  },
+  dateTime(millis) {
+    if (!millis) return '—';
+    return new Date(millis).toLocaleString('en-GB', {
+      month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    });
+  },
+  date(millis) {
+    if (!millis) return '—';
+    return new Date(millis).toLocaleDateString('en-GB', { month: 'short', day: '2-digit' });
+  },
+  relative(millis) {
+    if (!millis) return 'never';
+    const seconds = Math.round((Date.now() - millis) / 1000);
+    if (seconds < 5) return 'just now';
+    if (seconds < 60) return `${seconds}s ago`;
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.round(hours / 24)}d ago`;
+  },
+  duration(millis) {
+    const seconds = Math.floor((millis || 0) / 1000);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    if (hours) return `${hours}h ${minutes}m`;
+    if (minutes) return `${minutes}m ${seconds % 60}s`;
+    return `${seconds}s`;
+  },
+};
+
+/** Tone class for a change value, matching the app's up/red pair. */
+export function toneOf(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number === 0) return '';
+  return number > 0 ? 'up' : 'down';
+}
+
+export function download(filename, text, mime = 'application/json') {
+  const blob = new Blob([text], { type: `${mime};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const link = el('a', { href: url, download: filename });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps a scroll container pinned to the bottom while the user is already there. */
+export function stickToBottom(node) {
+  const near = node.scrollHeight - node.scrollTop - node.clientHeight < 60;
+  if (near) node.scrollTop = node.scrollHeight;
+}

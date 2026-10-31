@@ -1,0 +1,381 @@
+/**
+ * Markets — live quotes, the shared candle chart and chart appearance.
+ *
+ * Everything on this page is the phone's own state: the watchlist rows are
+ * `TRACKED_PAIRS` with the quotes the TradingView feed holds, the chart is the
+ * *shared* chart feed (opening a symbol here moves the phone's chart too), and the
+ * skin/candle/hidden/drawing writes go through the same settings store. Updates
+ * arrive over the WebSocket; the page never polls.
+ */
+
+import { api } from '../api.js';
+import {
+  button, card, chip, clear, el, fmt, mono, pill, render, sectionLabel, state, table, toast, toneOf,
+} from '../ui.js';
+import { createChart } from '../chart.js';
+
+export default async function marketsView(ctx, container, feature) {
+  const { bus } = ctx;
+  const off = [];
+
+  const pairsRoot = el('div');
+  const chartRoot = el('div', { class: 'chart' });
+  const chartLegend = el('div', { class: 'chart__legend' });
+  const chartCrosshair = el('div', { class: 'chart__crosshair' });
+  const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
+    el('div', { class: 'spinner' }), el('span', { text: 'requesting candles' }));
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy);
+
+  const intervalRow = el('div', { class: 'row row--wrap' });
+  const chartActions = el('div', { class: 'row row--wrap' });
+  const appearanceRoot = el('div', { class: 'stack' });
+  const drawingRow = el('div', { class: 'row row--wrap' });
+
+  let pairs = [];
+  let quotes = new Map();
+  let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle', loading: false };
+  let intervals = [];
+  let skins = [];
+  let themes = [];
+  let activeSkin = '';
+  let candleColors = { bull: '', bear: '' };
+  let hidden = [];
+
+  const chart = createChart(chartRoot, {
+    onHover: (hover) => {
+      if (!hover) {
+        render(chartCrosshair, '');
+        return;
+      }
+      const { candle, price } = hover;
+      render(chartCrosshair,
+        el('div', { text: new Date(candle.t).toLocaleString('en-GB', { hour12: false }) }),
+        el('div', { text: `O ${candle.o} · H ${candle.h}` }),
+        el('div', { text: `L ${candle.l} · C ${candle.c}` }),
+        el('div', { text: `cursor ${price.toFixed(5)}` }));
+    },
+  });
+
+  render(container,
+    header(feature),
+    card({ title: 'Candle chart', rune: '𐱅', actions: chartActions },
+      intervalRow,
+      chartRoot,
+      drawingRow),
+    el('div', { class: 'grid grid--2' },
+      card({ title: 'Watchlist', rune: '𐱅', actions: refreshButton() }, pairsRoot),
+      card({ title: 'Appearance', rune: '𐱅' }, appearanceRoot)));
+
+  // ------------------------------------------------------------------ loading
+
+  async function loadAll() {
+    showPairsLoading();
+    try {
+      const [pairsPayload, chartPayload, skinsPayload, themesPayload] = await Promise.all([
+        api.get('/api/markets/pairs'),
+        api.get('/api/markets/chart'),
+        api.get('/api/markets/skins'),
+        api.get('/api/markets/candle-themes'),
+      ]);
+      pairs = pairsPayload.pairs || [];
+      hidden = pairs.filter((pair) => pair.hidden).map((pair) => pair.pair);
+      pairs.forEach((pair) => {
+        if (pair.price !== null && pair.price !== undefined) {
+          quotes.set(pair.symbol, { price: pair.price, change: pair.change, display: pair.display });
+        }
+      });
+      intervals = chartPayload.intervals || [];
+      applyChart(chartPayload);
+      skins = skinsPayload.skins || [];
+      activeSkin = skinsPayload.active || 'steel';
+      themes = themesPayload.themes || [];
+      candleColors = {
+        bull: chartPayload.candleColors?.bull || themesPayload.bull,
+        bear: chartPayload.candleColors?.bear || themesPayload.bear,
+      };
+      paintChartStyle();
+      renderPairs();
+      renderIntervals();
+      renderAppearance();
+      renderDrawings(chartPayload.drawings || []);
+    } catch (error) {
+      render(pairsRoot, state({ title: 'Could not load the watchlist', text: error.message, tone: 'error' }));
+    }
+  }
+
+  function refreshButton() {
+    return button('Refresh prices', {
+      variant: 'ghost',
+      icon: 'refresh',
+      onClick: async (event) => {
+        const target = event.currentTarget;
+        target.disabled = true;
+        try {
+          const result = await api.post('/api/markets/refresh');
+          (result.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));
+          renderPairs();
+          toast(result.message || `Snapshot pulled · ${result.count} markets`, { tone: 'ok' });
+        } catch (error) {
+          toast(error.message, { tone: 'error', title: 'Refresh failed' });
+        } finally {
+          target.disabled = false;
+        }
+      },
+    });
+  }
+
+  function showPairsLoading() {
+    render(pairsRoot, state({ title: 'Loading instruments', spin: true }));
+  }
+
+  // ------------------------------------------------------------------- tables
+
+  function renderPairs() {
+    const rows = pairs.map((pair) => ({ ...pair, quote: quotes.get(pair.symbol) }));
+    render(pairsRoot,
+      mono(`${rows.length} tracked · feed ${(pairs.feed || '').toString() || 'unknown'}`),
+      table({
+        columns: [
+          { key: 'pair', label: 'Instrument' },
+          { key: 'price', label: 'Price', numeric: true },
+          { key: 'change', label: 'Change', numeric: true },
+          { key: 'actions', label: '', numeric: true },
+        ],
+        rows,
+        render: (row) => ({
+          pair: el('span', { class: 'pair', text: row.pair }),
+          price: row.quote ? fmt.price(row.quote.price, row.fixed) : '—',
+          change: row.quote
+            ? el('span', { class: toneOf(row.quote.change), text: fmt.signed(row.quote.change, row.fixed) })
+            : '—',
+          actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
+            chip('chart', {
+              active: row.symbol === snapshot.symbol,
+              onClick: () => openChart(row),
+            }),
+            chip(row.hidden ? 'hidden' : 'hide', {
+              onClick: () => toggleHidden(row),
+            })),
+        }),
+      }));
+  }
+
+  function renderIntervals() {
+    render(intervalRow,
+      mono('interval'),
+      intervals.map((entry) => chip(entry.label, {
+        active: entry.value === snapshot.interval,
+        onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
+      })),
+      snapshot.symbol ? pill(`${snapshot.symbol} · ${snapshot.status || ''}`) : null);
+  }
+
+  function renderChartActions() {
+    clear(chartActions);
+    chartActions.append(
+      mono(snapshot.candles?.length ? `${snapshot.candles.length} bars` : 'no bars'),
+      button('Reload candles', {
+        variant: 'quiet',
+        icon: 'refresh',
+        onClick: () => openChart({ symbol: snapshot.symbol }, snapshot.interval),
+        disabled: !snapshot.symbol,
+      }));
+  }
+
+  function renderDrawings(drawings) {
+    clear(drawingRow);
+    drawingRow.append(
+      mono(`drawings · ${drawings.length}`),
+      drawings.slice(0, 6).map((drawing) => pill(`${drawing.label || drawing.tool} ${fmt.dateTime(drawing.t1)}`)),
+      drawings.length
+        ? button('Clear drawings', {
+          variant: 'quiet',
+          icon: 'trash',
+          onClick: async () => {
+            try {
+              await api.put('/api/markets/drawings', {
+                symbol: snapshot.symbol,
+                interval: snapshot.interval,
+                drawings: [],
+              });
+              toast('Drawings cleared for this chart', { tone: 'ok' });
+            } catch (error) {
+              toast(error.message, { tone: 'error' });
+            }
+          },
+        })
+        : null);
+  }
+
+  function renderAppearance() {
+    render(appearanceRoot,
+      sectionLabel('', 'Chart skin'),
+      el('div', { class: 'row row--wrap' }, skins.map((skin) => chip(skin.label, {
+        active: skin.id === activeSkin,
+        onClick: () => applySkin(skin),
+      }))),
+      sectionLabel('', 'Candle colours'),
+      el('div', { class: 'row row--wrap' }, themes.map((theme) => {
+        const active = theme.bull === candleColors.bull && theme.bear === candleColors.bear;
+        return el('button', {
+          class: `chip chip--button${active ? ' chip--active' : ''}`,
+          type: 'button',
+          title: `${theme.bull} / ${theme.bear}`,
+          onClick: () => applyCandles(theme),
+        },
+        el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bull } }),
+        el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bear } }),
+        el('span', { text: theme.label }));
+      })),
+      sectionLabel('', 'Hidden instruments'),
+      el('div', { class: 'row' },
+        mono(`${hidden.length} hidden`),
+        button(hidden.length ? 'Show all' : 'Nothing hidden', {
+          variant: 'quiet',
+          onClick: () => setHidden([]),
+          disabled: hidden.length === 0,
+        })),
+      el('div', { class: 'hint hint--dim' },
+        'A skin also sets its own candle pair, exactly like picking it on the phone. ',
+        'Hidden instruments stay in the tracked list — they are only folded away.'));
+  }
+
+  // ------------------------------------------------------------------- actions
+
+  async function openChart(row, interval) {
+    const symbol = row?.symbol || snapshot.symbol;
+    if (!symbol) {
+      toast('Pick an instrument first', { tone: 'error' });
+      return;
+    }
+    chartBusy.style.display = 'flex';
+    try {
+      const result = await api.post('/api/markets/chart/open', {
+        symbol,
+        interval: interval || snapshot.interval || '15',
+      });
+      applyChart(result);
+      toast(`${symbol} · ${result.interval} — the phone follows this chart`, { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Chart' });
+    } finally {
+      chartBusy.style.display = 'none';
+    }
+  }
+
+  async function toggleHidden(row) {
+    const next = row.hidden ? hidden.filter((pair) => pair !== row.pair) : [...hidden, row.pair];
+    await setHidden(next);
+  }
+
+  async function setHidden(list) {
+    try {
+      const result = await api.put('/api/markets/hidden', { pairs: list });
+      hidden = result.hidden || list;
+      pairs = pairs.map((pair) => ({ ...pair, hidden: hidden.includes(pair.pair) }));
+      renderPairs();
+      renderAppearance();
+      toast(`${hidden.length} instrument(s) hidden`, { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  async function applySkin(skin) {
+    try {
+      const result = await api.put('/api/markets/skin', { id: skin.id });
+      activeSkin = skin.id;
+      if (result.skin) {
+        candleColors = { bull: result.skin.bull, bear: result.skin.bear };
+      }
+      paintChartStyle();
+      renderAppearance();
+      toast(`Skin '${skin.label}' applied on the phone too`, { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  async function applyCandles(theme) {
+    try {
+      const result = await api.put('/api/markets/candles', { theme: theme.id });
+      candleColors = { bull: result.bull, bear: result.bear };
+      paintChartStyle();
+      renderAppearance();
+      toast('Candle colours updated everywhere', { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  function paintChartStyle() {
+    const skin = skins.find((entry) => entry.id === activeSkin) || skins[0] || {};
+    chart.setStyle({
+      background: skin.background || '#101010',
+      grid: skin.grid || 'rgba(233,228,214,0.08)',
+      axisText: skin.axisText || '#8b877b',
+      crosshair: skin.crosshair || 'rgba(233,228,214,0.4)',
+      crosshairChip: skin.crosshairChip || '#2b2e31',
+      chipText: skin.chipText || '#f7f8f9',
+      legendTitle: skin.legendTitle || '#e9e4d6',
+      legendLabel: skin.legendLabel || '#8b877b',
+      accent: skin.accent || '#3bc47a',
+      bull: candleColors.bull || skin.bull || '#0ab312',
+      bear: candleColors.bear || skin.bear || '#0f0f0f',
+    });
+    chart.redraw();
+  }
+
+  function applyChart(payload) {
+    snapshot = { ...snapshot, ...payload };
+    chart.update(snapshot);
+    chart.setDrawings(payload.drawings || []);
+    renderIntervals();
+    renderChartActions();
+    renderDrawings(payload.drawings || []);
+    renderPairs();
+  }
+
+  // ---------------------------------------------------------------- live events
+
+  off.push(bus.on('quotes.update', (data) => {
+    (data?.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));
+    renderPairs();
+  }));
+
+  off.push(bus.on('chart.update', (data) => {
+    if (!data) return;
+    snapshot = { ...snapshot, ...data };
+    chart.update(snapshot);
+    renderIntervals();
+    renderChartActions();
+    renderPairs();
+  }));
+
+  off.push(bus.on('settings.changed', (data) => {
+    if (!data) return;
+    activeSkin = data.chartSkin || activeSkin;
+    candleColors = { bull: data.candleBull || candleColors.bull, bear: data.candleBear || candleColors.bear };
+    hidden = data.hiddenPairs || hidden;
+    pairs = pairs.map((pair) => ({ ...pair, hidden: hidden.includes(pair.pair) }));
+    paintChartStyle();
+    renderPairs();
+    renderAppearance();
+  }));
+
+  await loadAll();
+  if (snapshot.symbol) chart.update(snapshot);
+
+  return () => {
+    off.forEach((dispose) => dispose());
+    chart.destroy();
+  };
+}
+
+function header(feature) {
+  return el('div', { class: 'stack', style: { gap: '4px' } },
+    sectionLabel(feature.rune || '𐱅', feature.title || 'Markets'),
+    el('div', { class: 'row row--wrap' },
+      el('span', { class: 'hint grow', text: feature.summary || '' }),
+      pill(`mirrors ${feature.screen || 'MarketsScreen'}`)));
+}

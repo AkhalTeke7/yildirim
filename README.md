@@ -19,6 +19,7 @@ directly to the public upstreams the website used behind its proxy.
 | AI keys | Stored server-side | App-private DataStore on the phone |
 | AI chat | Proxied `/api/ai/chat` | Direct provider calls from the device |
 | Journal | Browser localStorage | Local Room database |
+| Browser dashboard | The hosted website | Served by the phone itself — Ktor + CIO on the local network, paired per device |
 
 ## Screens
 
@@ -64,7 +65,9 @@ directly to the public upstreams the website used behind its proxy.
   (OpenAI-compatible, Anthropic, Gemini), ambient animated backdrop, animated
   hero, per-skill local history, and an offline Demo channel.
 - **Settings** — night/day/dawn themes, Telegram and Bale bot credentials,
-  bot-message tests, alarm test, and AI provider key management.
+  bot-message tests, alarm test, AI provider key management, and a **Remote
+  access** pane that starts/stops the local server, shows the address and a
+  pairing QR, sets the port and lists or revokes paired devices.
 
 ## API keys
 
@@ -423,6 +426,160 @@ many shapes as you like, one after another — each new stroke is added to the
 existing list instead of replacing it. The strip's cursor (✕) and the pencil
 icon in the header switch back to panning.
 
+## Remote Access — the phone as a local web server
+
+The app can host its own dashboard: a Ktor server (CIO engine) binds a port on the
+phone's local address and serves a plain HTML/CSS/JS client to any browser on the
+same Wi‑Fi or hotspot — `http://192.168.1.10:8080`. There is no VPS, no tunnel,
+no Cloudflare Worker and no third party in the path; the phone is the server and
+the PC is the client. It is **off by default** and only runs while the foreground
+service is alive.
+
+| | |
+| --- | --- |
+| Engine | Ktor `2.3.12`, `ktor-server-cio` (no Netty, no extra services) |
+| Bind | `0.0.0.0`, default port `8080`, configurable `1024…65535`, up to five fallback probes when the port is taken |
+| Client | `app/src/main/assets/remote/` — 15 ES modules, one stylesheet, no framework, no Tailwind, no CDN, no build step |
+| Live channel | `GET /ws` (WebSocket), 25 s ping, up to 8 concurrent browsers |
+| Registry | `remote/RemoteFeatures.kt` — 8 feature groups, 83 operations, served by `GET /api/features` |
+
+### Starting and stopping it
+
+`MainActivity` never touches the server. `PriceAlertApp` owns a
+`ServerManager` (`by lazy`), and the only thing that binds a port is
+`remote/ServerService.kt` — a foreground service (`foregroundServiceType="dataSync"`,
+channel `pa_remote_access`, notification `4431`) with a persistent notification
+showing the address and a **Stop** action. `onDestroy` calls
+`ServerManager.shutdown()`, which stops the engine on the manager's own scope, so
+teardown still runs when the service scope is already cancelled. Because the
+existing `BootReceiver` constructs the application class, an enabled server also
+comes back after a reboot or a process death: `onCreate` ends with
+`server.resumeIfEnabled(this)`.
+
+Start, stop, port, auto-start, QR and the device list live in
+**Settings → Remote access** (pane `06`), built with the app's own dossier
+components (`ui/remote/RemoteAccessPane.kt` + `RemoteAccessViewModel.kt`).
+
+### Security
+
+* **Pairing, not passwords.** The phone mints a one-time 6-digit code (five-minute
+  TTL, single use). A browser posts it to `POST /api/auth/pair {code, name}` and
+  receives a 256-bit token; five wrong attempts burn the code, and repeated
+  failures block the source address for a while. The QR the phone shows encodes
+  `http://<ip>:<port>/#pair=<code>`, so a new device lands on the gate with the
+  code already filled in.
+* **Tokens are stored hashed** (SHA-256) in the `remote_access` DataStore, never
+  in Room and never in the response to a list call. The browser keeps its token in
+  `localStorage`. Accepted as `Authorization: Bearer …`, `X-Yildirim-Token`, or
+  `?token=` (the last one only exists so `<img src>` and the WebSocket can
+  authenticate).
+* **Local network only.** Before routing, every request must come from a local
+  peer (`LocalNetwork.isLocalClient`) and, when an `Origin` header is present, its
+  authority must equal the `Host` header. CORS is treated as a nuisance guard, not
+  as authentication: every protected route still requires a valid token.
+* **Rate limited** per source address, and revoking a device closes its sockets
+  immediately. Up to 24 pairings.
+* **No new permissions.** Addresses come from `NetworkInterface` enumeration
+  (IPv4 + unique-local IPv6 only, `fe80::` skipped) instead of `WifiManager`, and
+  the QR is drawn with `com.google.zxing:core`. The only manifest addition is the
+  service itself, `exported="false"`.
+* There is deliberately **no TLS**: the token crosses the LAN in clear. That is the
+  trade-off for a dependency-free local server — use it on a network you trust.
+
+### One implementation, two interfaces
+
+The routes call the same singletons the screens call — `app.db`, `app.settings`,
+`app.indicators`, `app.alertEngine`, `app.priceApi`, `app.eventsApi`,
+`app.aiEngine`, `app.aiChat`, `app.journal`, `app.chartFeed`,
+`app.tradingViewFeed`, `AlertFactory`, `PineEngine`. There is no second database
+and no parallel business logic. Two pieces were lifted out of the UI so both
+interfaces share one copy:
+
+* `data/journal/JournalRepository.kt` — trade CRUD, image handling, stats,
+  strategies, JSON v2 import/export (was inside `JournalScreen`/its ViewModel);
+* `data/ai/AiChatRunner.kt` — provider calls, tool rounds, `draft_alert`
+  proposals, thread persistence (was inside `AiScreen`/its ViewModel).
+
+A trade saved from a browser appears in the phone's Journal immediately, and the
+reverse: `remote/RemoteSync.kt` collects the app's own flows and broadcasts
+coalesced events (`quotes.update`, `chart.update`, `alerts.changed`,
+`triggered.changed`, `journal.changed`, `strategies.changed`, `skills.changed`,
+`messages.changed`, `indicators.changed`, `settings.changed`, `devices.changed`,
+`server.status`) over `/ws`. Quote bursts are coalesced at 700 ms, chart candles at
+300 ms, everything else at 250 ms — the dashboard never polls.
+
+### What the browser can actually do
+
+Every page is full control, not a read-only mirror:
+
+* **Markets** — switch the shared chart to any of the 47 tracked instruments,
+  change timeframe, refresh quotes, pick chart skin and candle colours, hide or
+  unhide instruments, add/move/delete trend, horizontal, vertical and rectangle
+  drawings (the same DataStore entries the phone's chart reads), and watch candles
+  arrive live on a canvas chart that mirrors `OpenChartSkin`'s layout.
+* **Alerts** — arm, edit, arm/disarm, delete one or all; check every target now;
+  ring the phone's alarm; read the engine state and the crossing history, including
+  the chart image a crossing produced.
+* **Journal** — add, edit, duplicate and delete trades with every field the phone
+  stores (multiple strategies, USD PnL, timeframe, risk, entry/exit reasons,
+  emotion, mistake, tags, up to three captioned images, image upload), manage
+  strategies, read the performance stats and equity curve, export and import the
+  JSON v2 backup.
+* **News** — walk the economic calendar ±8 weeks, filter by the same importance
+  buckets the News screen uses and by country.
+* **AI Console** — pick a skill (six built-ins plus custom skills stored in Room),
+  watch the answer stream token by token over the WebSocket with its tool calls and
+  rounds, save or dismiss `draft_alert` proposals (the model still cannot create an
+  alert by itself), and manage provider keys — masked on the way out, blank to keep,
+  the literal word `clear` to remove.
+* **Indicators** — read/edit the Pine Script library, rename and delete scripts,
+  attach one to the open chart, toggle visibility and overlay, edit inputs, replace
+  the attachment's code snapshot, and run a script over the loaded candles to see
+  its plots, lines, boxes, labels, table cells and warnings — or the interpreter's
+  own error with line, column and hint.
+* **Settings** — theme, chart skin, watchlist, Telegram/Bale credentials with real
+  delivery tests, and the active AI provider.
+* **Remote Access** — server state, uptime, addresses, QR pairing, paired devices
+  and live sessions, and stopping the server.
+
+A ninth page, **Every endpoint**, prints the registry itself: capability, operation,
+method, path and note for all 83 operations, generated on the phone. A feature
+group with no dedicated page renders that table instead of a stub, so the dashboard
+can never advertise an endpoint that does not exist.
+
+### Files
+
+| Path | Role |
+| --- | --- |
+| `remote/LocalServer.kt` | builds the engine: WebSockets, StatusPages, the guard, the routes, the asset handler |
+| `remote/ServerManager.kt` | lifecycle, port probing, status flow, notification text, QR/pairing URL |
+| `remote/ServerService.kt` | the foreground service that owns the running engine |
+| `remote/ServerRoutes.kt` | status/info/features/settings/devices/auth/QR + `ApplicationCall.json/fail/ok/require`, limits, JSON helpers |
+| `remote/FeatureRoutes.kt` | the 69 feature endpoints (markets 13, alerts 12, journal 15, news 2, ai 11, indicators 11, settings 5) |
+| `remote/AuthManager.kt` | pairing codes, tokens, device list, per-address rate limiting |
+| `remote/WebSocketManager.kt` | sessions, topics, broadcast/sendTo/closeAll, the incoming-frame vocabulary |
+| `remote/RemoteSync.kt` | flow collectors → coalesced WebSocket events |
+| `remote/RemoteFeatures.kt` | the registry `GET /api/features` serves and the nav is built from |
+| `remote/RemoteJson.kt` | the single encoder for every entity that crosses the wire |
+| `remote/RemoteStore.kt` | DataStore: port, auto-start, paired devices, pairing TTL |
+| `remote/LocalNetwork.kt`, `remote/QrCode.kt` | interface enumeration; ZXing QR bitmap/PNG |
+| `ui/remote/RemoteAccessPane.kt`, `ui/remote/RemoteAccessViewModel.kt` | the Settings pane |
+| `assets/remote/` | `index.html`, `styles/dossier.css`, `js/*.js`, `js/views/*.js` |
+
+### Checking it without an Android SDK
+
+```bash
+python3 tools/check-symbols.py            # icons, fonts, palette, R.*, retired sources
+python3 tools/check-remote-endpoints.py   # every declared operation has a route
+python3 tools/check-dashboard.py          # dashboard imports, icons, asset references
+```
+
+`check-remote-endpoints.py` fails the build check when `RemoteFeatures.kt` declares
+an operation no route serves (a button that would 404) and reports the reverse case
+(a route the browser cannot discover). `check-dashboard.py` fails when a module
+imports a name another module does not export, when an icon name is missing from
+the icon map, or when `index.html` points at an asset that is not there.
+
 ## Symbol check before building
 
 `tools/check-symbols.py` runs in about a second with no Android SDK and catches the
@@ -437,6 +594,12 @@ dependencies drown it in noise:
 ```bash
 python3 tools/check-symbols.py        # exit code 1 lists file:line for each problem
 ```
+
+Two more checks cover the Remote Access module and cost about a second each:
+`tools/check-remote-endpoints.py` (registry ↔ routes, see that section) and
+`tools/check-dashboard.py` (the web client's module graph, icon names and asset
+references — the dashboard has no bundler, so a typo would otherwise only show up
+as a blank page in a browser).
 
 ## Socket fallbacks (TradingView-API protocol)
 

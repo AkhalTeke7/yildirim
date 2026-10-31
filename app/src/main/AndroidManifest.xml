@@ -39,6 +39,19 @@
             android:foregroundServiceType="dataSync" />
 
         <!--
+            Embedded web server for Remote Access. `exported="false"` keeps it
+            unreachable from other apps; the HTTP listener itself is bound by the
+            service and only accepts clients on the local network (see
+            remote/AuthManager.kt). dataSync is the same type the live quote
+            monitor already uses, so no extra FOREGROUND_SERVICE_* permission is
+            needed on Android 14.
+        -->
+        <service
+            android:name=".remote.ServerService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!--
             configChanges keeps the activity (and therefore the live chart state,
             feed and drawing tools) alive when the phone is rotated into landscape:
             the chart gains the extra width instead of the app restarting.

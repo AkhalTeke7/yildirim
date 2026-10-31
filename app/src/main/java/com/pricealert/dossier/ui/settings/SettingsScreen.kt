@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +57,7 @@ import com.pricealert.dossier.data.ai.ProviderCatalog
 import com.pricealert.dossier.data.ai.maskKey
 import com.pricealert.dossier.data.ai.validateKey
 import com.pricealert.dossier.data.db.SkillEntity
+import com.pricealert.dossier.remote.ServerStatus
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
@@ -64,6 +66,7 @@ import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.PulseDot
 import com.pricealert.dossier.ui.components.SectionLabel
+import com.pricealert.dossier.ui.remote.RemoteAccessPane
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -455,6 +458,30 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "remote") {
+            // The summary line follows the server itself, so the row says "serving
+            // on http://…" the moment the foreground service binds the port.
+            val remoteStatusFlow = remember {
+                (LocalContext.current.applicationContext as? PriceAlertApp)?.server?.status
+                    ?: MutableStateFlow(ServerStatus())
+            }
+            val remoteStatus by remoteStatusFlow.collectAsState()
+            SettingsPaneCard(
+                pane = SettingsPane.REMOTE,
+                open = openPane == SettingsPane.REMOTE,
+                summary = when {
+                    remoteStatus.running -> remoteStatus.url ?: "port ${remoteStatus.boundPort}"
+                    remoteStatus.error != null -> "failed to bind"
+                    else -> "stopped"
+                },
+                onToggle = {
+                    openPane = if (openPane == SettingsPane.REMOTE) null else SettingsPane.REMOTE
+                },
+            ) {
+                RemoteAccessPane()
+            }
+        }
+
         if (flash != null) {
             item(key = "flash") {
                 Box(
@@ -478,13 +505,14 @@ fun SettingsScreen(
     }
 }
 
-/** The five settings groups, in the order they are listed. */
+/** The six settings groups, in the order they are listed. */
 private enum class SettingsPane(val tag: String, val title: String, val rune: String) {
     APPEARANCE("01", "Appearance", "𐰀"),
     ENGINE("02", "Live alert engine", "𐰚"),
     BOTS("03", "Telegram & Bale bots", "𐰉"),
     PROVIDERS("04", "AI provider keys", "𐰇"),
     SKILLS("05", "Custom skills", "𐰉"),
+    REMOTE("06", "Remote access", "𐱅"),
 }
 
 /**

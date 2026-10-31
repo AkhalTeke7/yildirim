@@ -1,0 +1,1908 @@
+package com.pricealert.dossier.remote
+
+import android.util.Log
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.alert.AlertFactory
+import com.pricealert.dossier.alert.TradingViewStreamService
+import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.ai.AlertProposal
+import com.pricealert.dossier.data.ai.AiTurnEvent
+import com.pricealert.dossier.data.ai.BUILTIN_SKILLS
+import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
+import com.pricealert.dossier.data.ai.ProviderConfig
+import com.pricealert.dossier.data.ai.maskKey
+import com.pricealert.dossier.data.ai.mergeSkills
+import com.pricealert.dossier.data.ai.providerById
+import com.pricealert.dossier.data.ai.validateKey
+import com.pricealert.dossier.data.db.JournalStrategyEntity
+import com.pricealert.dossier.data.db.SkillEntity
+import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.data.indicators.IndicatorSettings
+import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
+import com.pricealert.dossier.pine.PineBar
+import com.pricealert.dossier.pine.PineCompatibility
+import com.pricealert.dossier.pine.PineEngine
+import com.pricealert.dossier.ui.journal.JOURNAL_PAIRS
+import com.pricealert.dossier.ui.journal.JournalImageRef
+import com.pricealert.dossier.ui.journal.encodeJournalImages
+import com.pricealert.dossier.ui.journal.encodeJournalStrategies
+import com.pricealert.dossier.ui.journal.journalImages
+import com.pricealert.dossier.ui.journal.journalStrategies
+import com.pricealert.dossier.ui.journal.parseJournalDate
+import com.pricealert.dossier.ui.markets.CANDLE_THEMES
+import com.pricealert.dossier.ui.markets.ChartDrawing
+import com.pricealert.dossier.ui.markets.ChartDrawings
+import com.pricealert.dossier.ui.markets.ChartSkinColors
+import com.pricealert.dossier.ui.markets.DrawingTool
+import com.pricealert.dossier.ui.markets.OpenChartSkin
+import com.pricealert.dossier.ui.news.COUNTRIES
+import com.pricealert.dossier.ui.news.currentWeekRange
+import com.pricealert.dossier.ui.theme.ThemeMode
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
+import io.ktor.server.routing.route
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.SocketTimeoutException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+
+/**
+ * Every feature endpoint the Remote Access API exposes, grouped the way the app
+ * itself is grouped.
+ *
+ * The rule these routes follow is the one the whole module is built on: **no
+ * business logic of their own**. A request is validated, handed to the very same
+ * object the matching Android screen uses — `app.journal`, `app.indicators`,
+ * `app.alertEngine`, `AlertFactory`, `app.settings`, `app.chartFeed`,
+ * `app.aiChat`, `PineEngine` — and the result is encoded with [RemoteJson]. So a
+ * trade saved from a browser lands in the same `trades` table, fires the same
+ * image writer and shows up on the phone, and an alert created on the phone is
+ * served here without a second copy of anything.
+ *
+ * The paths below are exactly the ones [RemoteFeatures] declares; the build's
+ * endpoint inventory check compares the two lists.
+ */
+internal fun Route.featureRoutes(deps: ServerDeps) {
+    marketsRoutes(deps)
+    alertsRoutes(deps)
+    journalRoutes(deps)
+    newsRoutes(deps)
+    aiRoutes(deps)
+    indicatorRoutes(deps)
+    settingsRoutes(deps)
+}
+
+private const val TAG = "Yildirim.Remote"
+
+/** Timeframes the chart feed speaks — the same list the phone's chart offers. */
+private val REMOTE_CHART_INTERVALS = listOf(
+    "5" to "5M",
+    "15" to "15M",
+    "1H" to "1H",
+    "4H" to "4H",
+    "1D" to "1D",
+)
+
+// ======================================================================= markets
+
+private fun Route.marketsRoutes(deps: ServerDeps) {
+    route("/api/markets") {
+
+        /** The watchlist: metadata, live price and the hidden flag in one row. */
+        get("pairs") {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            val quotes = deps.app.tradingViewFeed.quotes.value
+            val pairs = JSONArray()
+            TRACKED_PAIRS.forEach { meta ->
+                val quote = quotes[meta.symbol]
+                pairs.put(
+                    RemoteJson.pair(meta)
+                        .put("hidden", settings.hiddenPairs.contains(meta.pair))
+                        .num("price", quote?.price)
+                        .num("change", quote?.change)
+                        .put("display", quote?.display ?: ""),
+                )
+            }
+            call.json(
+                JSONObject()
+                    .put("count", TRACKED_PAIRS.size)
+                    .put("feed", deps.app.tradingViewFeed.status.value)
+                    .put("pairs", pairs),
+            )
+        }
+
+        get("quotes") {
+            call.require(deps) ?: return@get
+            val quotes = deps.app.tradingViewFeed.quotes.value
+            val tracked = TRACKED_PAIRS.mapNotNull { meta -> quotes[meta.symbol] }
+            val extras = quotes.values.filter { quote -> TRACKED_PAIRS.none { it.symbol == quote.symbol } }
+            call.json(
+                JSONObject()
+                    .put("feed", deps.app.tradingViewFeed.status.value)
+                    .put("count", tracked.size + extras.size)
+                    .put("at", System.currentTimeMillis())
+                    .put("quotes", jsonArray(tracked + extras, RemoteJson::quote)),
+            )
+        }
+
+        /**
+         * "Refresh now" — runs the feed's own REST fallback immediately instead of
+         * waiting for the watchdog. Same snapshot code, same `_quotes`, same ticks.
+         */
+        post("refresh") {
+            call.require(deps) ?: return@post
+            runCatching { deps.app.tradingViewFeed.refreshNow() }
+                .onFailure { error ->
+                    Log.w(TAG, "remote snapshot refresh failed", error)
+                    call.fail(
+                        HttpStatusCode.BadGateway,
+                        "Snapshot failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                    )
+                    return@post
+                }
+            val quotes = deps.app.tradingViewFeed.quotes.value
+            call.ok("Snapshot pulled from the REST fallback") {
+                put("feed", deps.app.tradingViewFeed.status.value)
+                put("count", quotes.size)
+                put("quotes", jsonArray(TRACKED_PAIRS.mapNotNull { meta -> quotes[meta.symbol] }, RemoteJson::quote))
+            }
+        }
+
+        /** Whatever the shared chart feed holds right now — the phone's own chart. */
+        get("chart") {
+            call.require(deps) ?: return@get
+            val snapshot = deps.app.chartFeed.state.value
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                RemoteJson.chart(snapshot)
+                    .put("intervals", intervalsJson(snapshot.interval))
+                    .put("skin", skinJson(OpenChartSkin.of(settings.chartSkin)))
+                    // Not "candles": RemoteJson.chart() already uses that key for the
+                    // bar array, and JSONObject.put would replace it with the colours.
+                    .put(
+                        "candleColors",
+                        JSONObject()
+                            .put("bull", color(settings.candleBull))
+                            .put("bear", color(settings.candleBear)),
+                    )
+                    .put("drawings", drawingsJson(settings.chartDrawings, snapshot.symbol, snapshot.interval)),
+            )
+        }
+
+        /**
+         * Points the *shared* chart feed at an instrument. This is not a second
+         * chart for the browser: the phone's MarketsScreen follows it, and every
+         * client gets the candles over `/ws` as `chart.update`.
+         */
+        post("chart/open") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val wanted = body.text("symbol", Limits.NAME).ifBlank { body.text("pair", Limits.NAME) }
+            val meta = TRACKED_PAIRS.firstOrNull { candidate ->
+                candidate.symbol.equals(wanted, ignoreCase = true) || candidate.pair.equals(wanted, ignoreCase = true)
+            }
+            if (meta == null) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Unknown instrument '$wanted' — GET /api/markets/pairs lists the ${TRACKED_PAIRS.size} tracked ones",
+                )
+                return@post
+            }
+            val requested = body.text("interval", 8).ifBlank { DEFAULT_CHART_INTERVAL }
+            val interval = REMOTE_CHART_INTERVALS
+                .firstOrNull { it.first.equals(requested, ignoreCase = true) }?.first
+            if (interval == null) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Unknown interval '$requested' — use ${REMOTE_CHART_INTERVALS.joinToString { it.first }}",
+                )
+                return@post
+            }
+            // Only claim the feed when nobody else is using it, so stopping the
+            // server later cannot close a chart the phone itself opened.
+            val wasIdle = deps.app.chartFeed.state.value.symbol.isBlank()
+            deps.app.chartFeed.open(meta.symbol, interval)
+            if (wasIdle) deps.manager.sync.noteChartOpen(meta.symbol, interval)
+            call.json(
+                RemoteJson.chart(deps.app.chartFeed.state.value)
+                    .put("opened", true)
+                    .put("note", "Candles stream over /ws as chart.update"),
+            )
+        }
+
+        get("skins") {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                JSONObject()
+                    .put("active", settings.chartSkin)
+                    .put("skins", jsonArray(OpenChartSkin.all, ::skinJson)),
+            )
+        }
+
+        /** A skin carries its own candle pair, exactly like picking it on the phone. */
+        put("skin") {
+            call.require(deps) ?: return@put
+            val body = call.bodyObject()
+            val id = body.text("id", Limits.NAME).ifBlank { body.text("skin", Limits.NAME) }
+            val skin = OpenChartSkin.all.firstOrNull { it.id == id }
+            if (skin == null) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Unknown skin '$id' — available: ${OpenChartSkin.all.joinToString { it.id }}",
+                )
+                return@put
+            }
+            deps.app.settings.setChartSkin(skin.id, skin.bull, skin.bear)
+            call.ok("Chart skin '${skin.label}' applied") { put("skin", skinJson(skin)) }
+        }
+
+        get("candle-themes") {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                JSONObject()
+                    .put("bull", color(settings.candleBull))
+                    .put("bear", color(settings.candleBear))
+                    .put(
+                        "themes",
+                        jsonArray(CANDLE_THEMES) { theme ->
+                            JSONObject()
+                                .put("id", theme.id)
+                                .put("label", theme.label)
+                                .put("bull", color(theme.bull))
+                                .put("bear", color(theme.bear))
+                                .put("active", theme.bull == settings.candleBull && theme.bear == settings.candleBear)
+                        },
+                    ),
+            )
+        }
+
+        /** Either a theme id or two literal colours (`#rgb`, `#rrggbb`, `#aarrggbb`). */
+        put("candles") {
+            call.require(deps) ?: return@put
+            val body = call.bodyObject()
+            val settings = deps.app.settings.settings.first()
+            val themeId = body.text("theme", Limits.NAME).ifBlank { body.text("id", Limits.NAME) }
+            val theme = CANDLE_THEMES.firstOrNull { it.id == themeId }
+            if (themeId.isNotBlank() && theme == null) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Unknown candle theme '$themeId' — available: ${CANDLE_THEMES.joinToString { it.id }}",
+                )
+                return@put
+            }
+            val bull = theme?.bull ?: parseArgb(body.text("bull", 12), settings.candleBull)
+            val bear = theme?.bear ?: parseArgb(body.text("bear", 12), settings.candleBear)
+            deps.app.settings.setCandleColors(bull, bear)
+            call.ok("Candle colours updated") {
+                put("bull", color(bull))
+                put("bear", color(bear))
+                put("theme", theme?.id ?: "custom")
+            }
+        }
+
+        get("hidden") {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                JSONObject()
+                    .put("hidden", JSONArray(settings.hiddenPairs))
+                    .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair })),
+            )
+        }
+
+        /** `{"pairs":[…]}` replaces the list; `{"pair":"…","hidden":true}` toggles one. */
+        put("hidden") {
+            call.require(deps) ?: return@put
+            val body = call.bodyObject()
+            val settings = deps.app.settings.settings.first()
+            val known = TRACKED_PAIRS.map { it.pair }
+            val next = if (body.has("pairs")) {
+                body.stringList("pairs", Limits.ITEMS, Limits.NAME).filter { it in known }
+            } else {
+                val pair = body.text("pair", Limits.NAME)
+                if (pair !in known) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown instrument '$pair'")
+                    return@put
+                }
+                val hide = body.bool("hidden", true)
+                if (hide) settings.hiddenPairs + pair else settings.hiddenPairs - pair
+            }
+            deps.app.settings.setHiddenPairs(next.distinct())
+            call.ok("${next.size} instrument(s) hidden") { put("hidden", JSONArray(next.distinct())) }
+        }
+
+        get("drawings") {
+            call.require(deps) ?: return@get
+            val snapshot = deps.app.chartFeed.state.value
+            val symbol = call.query("symbol")?.take(Limits.NAME) ?: snapshot.symbol
+            val interval = call.query("interval")?.take(8) ?: snapshot.interval.ifBlank { DEFAULT_CHART_INTERVAL }
+            if (symbol.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "No chart is open — pass ?symbol=OANDA:XAUUSD")
+                return@get
+            }
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                JSONObject()
+                    .put("symbol", symbol)
+                    .put("interval", interval)
+                    .put("key", ChartDrawings.key(symbol, interval))
+                    .put("drawings", drawingsJson(settings.chartDrawings, symbol, interval))
+                    .put("tools", JSONArray(DrawingTool.entries.map { it.id })),
+            )
+        }
+
+        /** Replaces the drawings of one `symbol|interval` key, leaving other keys alone. */
+        put("drawings") {
+            call.require(deps) ?: return@put
+            val body = call.bodyObject()
+            val snapshot = deps.app.chartFeed.state.value
+            val symbol = body.text("symbol", Limits.NAME).ifBlank { snapshot.symbol }
+            val interval = body.text("interval", 8)
+                .ifBlank { snapshot.interval.ifBlank { DEFAULT_CHART_INTERVAL } }
+            if (symbol.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'symbol' is required while no chart is open")
+                return@put
+            }
+            val array = body.optJSONArray("drawings") ?: JSONArray()
+            val drawings = mutableListOf<ChartDrawing>()
+            for (index in 0 until minOf(array.length(), Limits.ITEMS)) {
+                val item = array.optJSONObject(index) ?: continue
+                val tool = DrawingTool.of(item.optString("tool"))
+                if (tool == DrawingTool.NONE || tool == DrawingTool.ERASER) continue
+                val t1 = item.optLong("t1")
+                val p1 = item.optDouble("p1")
+                val t2 = if (item.isNull("t2")) t1 else item.optLong("t2")
+                val p2 = if (item.isNull("p2")) p1 else item.optDouble("p2")
+                if (t1 <= 0L || !p1.isFinite() || !p2.isFinite()) continue
+                drawings += ChartDrawing(
+                    id = item.optString("id").trim().ifBlank { UUID.randomUUID().toString() },
+                    tool = tool,
+                    t1 = t1,
+                    p1 = p1,
+                    t2 = t2,
+                    p2 = p2,
+                )
+            }
+            val settings = deps.app.settings.settings.first()
+            val key = ChartDrawings.key(symbol, interval)
+            deps.app.settings.setChartDrawings(
+                ChartDrawings.encode(settings.chartDrawings, key, drawings),
+            )
+            call.ok("${drawings.size} drawing(s) stored for $symbol · $interval") {
+                put("key", key)
+                put("drawings", drawingsJson(settings.chartDrawings, symbol, interval))
+            }
+        }
+    }
+}
+
+private fun intervalsJson(active: String): JSONArray {
+    val array = JSONArray()
+    REMOTE_CHART_INTERVALS.forEach { entry ->
+        array.put(
+            JSONObject()
+                .put("value", entry.first)
+                .put("label", entry.second)
+                .put("active", entry.first == active),
+        )
+    }
+    return array
+}
+
+private fun skinJson(skin: ChartSkinColors): JSONObject = JSONObject()
+    .put("id", skin.id)
+    .put("label", skin.label)
+    .put("background", argbHex(skin.background))
+    .put("grid", argbHex(skin.grid))
+    .put("axisText", argbHex(skin.axisText))
+    .put("crosshair", argbHex(skin.crosshair))
+    .put("crosshairChip", argbHex(skin.crosshairChip))
+    .put("chipText", argbHex(skin.chipText))
+    .put("legendTitle", argbHex(skin.legendTitle))
+    .put("legendLabel", argbHex(skin.legendLabel))
+    .put("watermark", argbHex(skin.watermark))
+    .put("accent", argbHex(skin.accent))
+    .put("onAccent", argbHex(skin.onAccent))
+    .put("bull", color(skin.bull))
+    .put("bear", color(skin.bear))
+
+/** Compose `Color` -> `#aarrggbb`, because chart skins carry alpha in the grid. */
+private fun argbHex(value: Color): String =
+    java.lang.String.format(Locale.US, "#%08x", value.toArgb().toLong() and 0xFFFFFFFFL)
+
+/**
+ * Parses a CSS colour the way the phone's colour picker does. Anything that does
+ * not parse falls back to the stored value instead of failing the request.
+ */
+private fun parseArgb(raw: String, fallback: Long): Long {
+    val text = raw.trim()
+    if (text.isBlank()) return fallback
+    return runCatching { android.graphics.Color.parseColor(text).toLong() and 0xFFFFFFFFL }
+        .getOrDefault(fallback)
+}
+
+private fun drawingsJson(all: String, symbol: String, interval: String): JSONArray =
+    jsonArray(ChartDrawings.decode(all, ChartDrawings.key(symbol, interval))) { drawing ->
+        JSONObject()
+            .put("id", drawing.id)
+            .put("tool", drawing.tool.id)
+            .put("label", drawing.tool.label)
+            .put("t1", drawing.t1)
+            .num("p1", drawing.p1)
+            .put("t2", drawing.t2)
+            .num("p2", drawing.p2)
+    }
+
+// ======================================================================== alerts
+
+private fun Route.alertsRoutes(deps: ServerDeps) {
+    route("/api/alerts") {
+
+        get {
+            call.require(deps) ?: return@get
+            val alerts = deps.app.db.alertDao().allOnce()
+            val quotes = deps.app.tradingViewFeed.quotes.value
+            call.json(
+                JSONObject()
+                    .put("count", alerts.size)
+                    .put("enabled", alerts.count { it.enabled == 1 })
+                    .put("channels", JSONArray(AlertFactory.CHANNELS))
+                    .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair }))
+                    .put(
+                        "alerts",
+                        jsonArray(alerts) { alert ->
+                            RemoteJson.alert(alert).num("livePrice", quotes[alert.symbol]?.price)
+                        },
+                    ),
+            )
+        }
+
+        /** Creation goes through [AlertFactory] — the same validation the form runs. */
+        post {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val pair = body.text("pair", Limits.NAME)
+            val target = body.text("target", 40).ifBlank { body.text("targetInput", 40) }
+            if (pair.isBlank() || target.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "Both 'pair' and 'target' are required")
+                return@post
+            }
+            AlertFactory.create(
+                deps.app,
+                pair,
+                target,
+                body.text("note", Limits.NOTE),
+                body.text("channel", Limits.NAME),
+                body.text("id", 64).ifBlank { null },
+            ).fold(
+                onSuccess = { alert ->
+                    syncMonitor(deps.app)
+                    call.json(RemoteJson.alert(alert).put("saved", true))
+                },
+                onFailure = { error ->
+                    call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Alert rejected")
+                },
+            )
+        }
+
+        put("{id}") {
+            call.require(deps) ?: return@put
+            val id = call.parameters["id"].orEmpty()
+            val existing = deps.app.db.alertDao().allOnce().firstOrNull { it.id == id }
+            if (existing == null) {
+                call.fail(HttpStatusCode.NotFound, "No alert with id '$id'")
+                return@put
+            }
+            val body = call.bodyObject()
+            val result = AlertFactory.create(
+                deps.app,
+                body.text("pair", Limits.NAME).ifBlank { existing.pair },
+                body.text("target", 40)
+                    .ifBlank { body.text("targetInput", 40).ifBlank { existing.targetInputValue } },
+                if (body.has("note")) body.text("note", Limits.NOTE) else existing.note,
+                if (body.has("channel")) body.text("channel", Limits.NAME) else existing.channel,
+                editingId = id,
+            )
+            val updated = result.getOrElse { error ->
+                call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Alert rejected")
+                return@put
+            }
+            // Arm/disarm is a flag the factory does not own, so it goes straight
+            // to the DAO — and the foreground monitor is re-synced either way.
+            val stored = if (body.has("enabled")) {
+                updated.copy(enabled = if (body.bool("enabled", true)) 1 else 0)
+                    .also { deps.app.db.alertDao().upsert(it) }
+            } else updated
+            syncMonitor(deps.app)
+            call.json(RemoteJson.alert(stored).put("saved", true))
+        }
+
+        delete("{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"].orEmpty()
+            val dao = deps.app.db.alertDao()
+            if (dao.allOnce().none { it.id == id }) {
+                call.fail(HttpStatusCode.NotFound, "No alert with id '$id'")
+                return@delete
+            }
+            dao.delete(id)
+            syncMonitor(deps.app)
+            call.ok("Alert deleted")
+        }
+
+        delete {
+            call.require(deps) ?: return@delete
+            val count = deps.app.db.alertDao().allOnce().size
+            deps.app.db.alertDao().clear()
+            syncMonitor(deps.app)
+            call.ok("$count alert(s) deleted")
+        }
+
+        get("channels") {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                JSONObject().put(
+                    "channels",
+                    jsonArray(AlertFactory.CHANNELS) { channel ->
+                        val configured = when (channel) {
+                            "Telegram" -> settings.telegramBotToken.isNotBlank() && settings.telegramChatId.isNotBlank()
+                            "Bale" -> settings.baleBotToken.isNotBlank() && settings.baleChatId.isNotBlank()
+                            else -> true
+                        }
+                        JSONObject()
+                            .put("id", channel)
+                            .put("label", channel)
+                            .put("configured", configured)
+                    },
+                ),
+            )
+        }
+
+        /** Pulls one REST snapshot and evaluates every armed alert against it. */
+        post("check") {
+            call.require(deps) ?: return@post
+            val fired = runCatching { deps.app.alertEngine.evaluateSnapshot() }
+                .getOrElse { error ->
+                    Log.w(TAG, "remote alert check failed", error)
+                    call.fail(
+                        HttpStatusCode.BadGateway,
+                        "Evaluation failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                    )
+                    return@post
+                }
+            val recent = deps.app.db.triggeredDao().allOnce().take(20)
+            call.ok(if (fired == 0) "No target crossed" else "$fired alert(s) fired") {
+                put("fired", fired)
+                put("triggered", jsonArray(recent, RemoteJson::triggered))
+            }
+        }
+
+        post("test-sound") {
+            call.require(deps) ?: return@post
+            val pair = call.bodyObject().text("pair", Limits.NAME).ifBlank { "Gold / USD" }
+            runCatching { deps.app.alertEngine.testSound(pair) }
+                .onFailure { error ->
+                    call.fail(
+                        HttpStatusCode.InternalServerError,
+                        "Alarm could not play: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                    )
+                    return@post
+                }
+            call.ok("Alarm played on the phone") { put("pair", pair) }
+        }
+
+        get("engine") {
+            call.require(deps) ?: return@get
+            val alerts = deps.app.db.alertDao().allOnce()
+            call.json(
+                JSONObject()
+                    .put("total", alerts.size)
+                    .put("enabled", alerts.count { it.enabled == 1 })
+                    .put("feed", deps.app.tradingViewFeed.status.value)
+                    .put("quotes", deps.app.tradingViewFeed.quotes.value.size)
+                    .put("triggeredCount", deps.app.db.triggeredDao().count())
+                    .put("channels", JSONArray(AlertFactory.CHANNELS)),
+            )
+        }
+
+        get("triggered") {
+            call.require(deps) ?: return@get
+            val limit = call.query("limit")?.toIntOrNull()?.coerceIn(1, 200) ?: 100
+            val events = deps.app.db.triggeredDao().allOnce().take(limit)
+            call.json(
+                JSONObject()
+                    .put("count", events.size)
+                    .put("events", jsonArray(events, RemoteJson::triggered)),
+            )
+        }
+
+        delete("triggered") {
+            call.require(deps) ?: return@delete
+            val count = deps.app.db.triggeredDao().count()
+            deps.app.db.triggeredDao().clear()
+            call.ok("$count triggered event(s) cleared")
+        }
+
+        /** The chart image the engine rendered at the crossing, served as JPEG. */
+        get("triggered/{id}/chart.jpg") {
+            call.require(deps) ?: return@get
+            val id = call.parameters["id"].orEmpty()
+            val event = deps.app.db.triggeredDao().allOnce().firstOrNull { it.id == id }
+            if (event == null) {
+                call.fail(HttpStatusCode.NotFound, "No triggered event with id '$id'")
+                return@get
+            }
+            val path = event.chartImagePath
+            if (path.isNullOrBlank()) {
+                call.fail(HttpStatusCode.NotFound, "That crossing has no chart image")
+                return@get
+            }
+            val bytes = runCatching { File(path).takeIf { it.isFile }?.readBytes() }.getOrNull()
+            if (bytes == null) {
+                call.fail(HttpStatusCode.NotFound, "Chart image is no longer on the device")
+                return@get
+            }
+            call.respondBytes(bytes, ContentType.Image.JPEG)
+        }
+    }
+}
+
+/**
+ * Arms or disarms the foreground monitor after the alert set changed, exactly
+ * like the phone does. A refusal here (battery saver, missing permission) must
+ * not fail the request: the alerts are stored, and `AlertEngine` also evaluates
+ * them in-process.
+ */
+private suspend fun syncMonitor(app: PriceAlertApp) {
+    runCatching { TradingViewStreamService.sync(app) }
+        .onFailure { Log.w(TAG, "foreground monitor sync failed", it) }
+}
+
+// ======================================================================= journal
+
+private fun Route.journalRoutes(deps: ServerDeps) {
+    route("/api/journal") {
+
+        get("trades") {
+            call.require(deps) ?: return@get
+            val trades = deps.app.journal.tradesOnce()
+            val pair = call.query("pair")
+            val result = if (pair.isNullOrBlank()) trades else trades.filter { it.pair == pair }
+            call.json(
+                JSONObject()
+                    .put("count", result.size)
+                    .put("pairs", JSONArray(JOURNAL_PAIRS))
+                    .put("trades", jsonArray(result, RemoteJson::trade)),
+            )
+        }
+
+        post("trades") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val trade = runCatching { tradeFromBody(deps.app, body, null) }
+                .getOrElse { error ->
+                    call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Trade rejected")
+                    return@post
+                }
+            call.json(RemoteJson.trade(deps.app.journal.saveTrade(trade)).put("saved", true))
+        }
+
+        get("trades/{id}") {
+            call.require(deps) ?: return@get
+            val trade = tradeOr404(deps) ?: return@get
+            call.json(RemoteJson.trade(trade))
+        }
+
+        put("trades/{id}") {
+            call.require(deps) ?: return@put
+            val trade = tradeOr404(deps) ?: return@put
+            val updated = runCatching { tradeFromBody(deps.app, call.bodyObject(), trade) }
+                .getOrElse { error ->
+                    call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Trade rejected")
+                    return@put
+                }
+            call.json(RemoteJson.trade(deps.app.journal.saveTrade(updated)).put("saved", true))
+        }
+
+        delete("trades/{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"]?.toLongOrNull()
+            if (id == null) {
+                call.fail(HttpStatusCode.BadRequest, "Trade id must be a number")
+                return@delete
+            }
+            if (!deps.app.journal.deleteTradeById(id)) {
+                call.fail(HttpStatusCode.NotFound, "No trade with id $id")
+                return@delete
+            }
+            call.ok("Trade deleted")
+        }
+
+        post("trades/{id}/duplicate") {
+            call.require(deps) ?: return@post
+            val trade = tradeOr404(deps) ?: return@post
+            call.json(RemoteJson.trade(deps.app.journal.duplicateTrade(trade)).put("duplicated", true))
+        }
+
+        delete("trades") {
+            call.require(deps) ?: return@delete
+            val count = deps.app.journal.tradesOnce().size
+            deps.app.journal.clearAll()
+            call.ok("$count trade(s) deleted")
+        }
+
+        /** The picker the trade form offers, plus the strategies behind it. */
+        get("pairs") {
+            call.require(deps) ?: return@get
+            call.json(
+                JSONObject()
+                    .put("pairs", JSONArray(JOURNAL_PAIRS))
+                    .put("strategies", JSONArray(deps.app.journal.strategiesOnce().map { it.name })),
+            )
+        }
+
+        get("images/{name}") {
+            call.require(deps) ?: return@get
+            val bytes = journalImageBytes(deps, call.parameters["name"].orEmpty())
+            if (bytes == null) {
+                call.fail(HttpStatusCode.NotFound, "No such journal image")
+                return@get
+            }
+            call.respondBytes(bytes, ContentType.Image.JPEG)
+        }
+
+        get("strategies") {
+            call.require(deps) ?: return@get
+            val strategies = deps.app.journal.strategiesOnce()
+            call.json(
+                JSONObject()
+                    .put("count", strategies.size)
+                    .put("strategies", jsonArray(strategies, RemoteJson::strategy)),
+            )
+        }
+
+        /** A bare `{"name":…}` adds a strategy; rules fields save the full row. */
+        post("strategies") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val name = body.text("name", Limits.NAME)
+            if (name.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'name' is required")
+                return@post
+            }
+            val detailed = body.has("description") || body.has("entryRules") || body.has("exitRules")
+            val stored = if (!detailed) {
+                deps.app.journal.addStrategy(name)
+                deps.app.journal.strategiesOnce().firstOrNull { it.name == name }
+            } else {
+                val existing = deps.app.journal.strategiesOnce()
+                    .firstOrNull { it.id == body.text("id", 64) || it.name == name }
+                val entity = JournalStrategyEntity(
+                    id = existing?.id ?: body.text("id", 64).ifBlank { "web-strategy-${UUID.randomUUID()}" },
+                    name = name,
+                    description = body.text("description", Limits.NOTE),
+                    entryRules = body.text("entryRules", Limits.TEXT),
+                    exitRules = body.text("exitRules", Limits.TEXT),
+                    createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                )
+                deps.app.journal.saveStrategy(entity)
+                entity
+            }
+            if (stored == null) {
+                call.fail(HttpStatusCode.Conflict, "A strategy named '$name' already exists")
+                return@post
+            }
+            call.json(RemoteJson.strategy(stored).put("saved", true))
+        }
+
+        delete("strategies/{name}") {
+            call.require(deps) ?: return@delete
+            val name = call.parameters["name"].orEmpty()
+            if (name.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "Strategy name is required")
+                return@delete
+            }
+            val known = deps.app.journal.strategiesOnce().any { it.name == name }
+            if (!known) {
+                call.fail(HttpStatusCode.NotFound, "No strategy named '$name'")
+                return@delete
+            }
+            deps.app.journal.deleteStrategy(name)
+            call.ok("Strategy '$name' deleted") {
+                put("note", "Trades keep the strategy name they were filed under")
+            }
+        }
+
+        /** The Analyze numbers, computed by the same `analyzeJournal` the app uses. */
+        get("stats") {
+            call.require(deps) ?: return@get
+            call.json(RemoteJson.stats(deps.app.journal.stats()))
+        }
+
+        get("export") {
+            call.require(deps) ?: return@get
+            val backup = runCatching { deps.app.journal.exportJson() }
+                .getOrElse { error ->
+                    call.fail(
+                        HttpStatusCode.InternalServerError,
+                        "Export failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                    )
+                    return@get
+                }
+            call.respondText(backup, ContentType.Application.Json)
+        }
+
+        /**
+         * Accepts the exact shape `export` produced — a `{"trades":[…],
+         * "strategies":[…]}` object, a bare array, or `{"backup":"…"}` wrapping
+         * either. Images ride along as data URLs and are written by the repository.
+         */
+        post("import") {
+            call.require(deps) ?: return@post
+            val raw = runCatching { call.receiveText() }.getOrDefault("")
+            if (raw.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "Empty body — send the exported JSON")
+                return@post
+            }
+            if (raw.length > Limits.BACKUP) {
+                call.fail(HttpStatusCode.PayloadTooLarge, "Backup is larger than ${Limits.BACKUP / 1_000_000} MB")
+                return@post
+            }
+            val text = runCatching { JSONObject(raw) }.getOrNull()
+                ?.let { root -> if (root.has("backup")) root.optString("backup") else raw }
+                ?: raw
+            val result = runCatching { deps.app.journal.importJson(text) }
+                .getOrElse { error ->
+                    call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Backup rejected")
+                    return@post
+                }
+            call.ok("Imported ${result.added} trade(s)") {
+                put("added", result.added)
+                put("skipped", result.skipped)
+                put("strategiesAdded", result.strategiesAdded)
+            }
+        }
+    }
+}
+
+/** Resolves `/api/journal/trades/{id}` or answers 400/404 and returns null. */
+private suspend fun ApplicationCall.tradeOr404(deps: ServerDeps): TradeEntity? {
+    val id = parameters["id"]?.toLongOrNull()
+    if (id == null) {
+        fail(HttpStatusCode.BadRequest, "Trade id must be a number")
+        return null
+    }
+    val trade = deps.app.journal.tradeById(id)
+    if (trade == null) {
+        fail(HttpStatusCode.NotFound, "No trade with id $id")
+        return null
+    }
+    return trade
+}
+
+/** Reads one file from the journal image folder, refusing anything outside it. */
+private fun journalImageBytes(deps: ServerDeps, name: String): ByteArray? {
+    if (!SAFE_FILE_NAME.matches(name)) return null
+    val dir = deps.app.journal.imageDir()
+    val root = runCatching { dir.canonicalFile }.getOrNull() ?: return null
+    val file = runCatching { File(dir, name).canonicalFile }.getOrNull() ?: return null
+    if (!file.path.startsWith(root.path + File.separator)) return null
+    if (!file.isFile) return null
+    return runCatching { file.readBytes() }.getOrNull()
+}
+
+private val SAFE_FILE_NAME = Regex("^[A-Za-z0-9._-]+$")
+
+/**
+ * Request body -> [TradeEntity], mirroring the phone's trade sheet field by field:
+ * `Long`/`Short`, `WIN`/`LOSS`/`BE`, up to six image slots, `journalDate` as
+ * `yyyy-MM-dd`. Keys that are absent keep the stored value, so a partial `PUT`
+ * never blanks a field the browser did not send.
+ */
+private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial: TradeEntity?): TradeEntity {
+
+    fun field(key: String, current: String, max: Int): String =
+        if (body.has(key) && !body.isNull(key)) body.text(key, max) else current
+
+    val pair = field("pair", initial?.pair ?: JOURNAL_PAIRS.first(), Limits.NAME)
+    val direction = when (field("direction", initial?.direction ?: "Long", 8).lowercase(Locale.ROOT)) {
+        "short", "sell", "s" -> "Short"
+        else -> "Long"
+    }
+    val result = when (field("result", initial?.result ?: "BE", 8).uppercase(Locale.ROOT)) {
+        "WIN", "W", "PROFIT" -> "WIN"
+        "LOSS", "L", "LOSE" -> "LOSS"
+        else -> "BE"
+    }
+    val strategies = when {
+        body.has("strategies") -> body.stringList("strategies", Limits.ITEMS, Limits.NAME)
+        body.has("strategy") -> body.text("strategy", Limits.TEXT)
+            .split(',').map { it.trim() }.filter { it.isNotBlank() }
+        initial != null -> journalStrategies(initial)
+        else -> emptyList()
+    }
+
+    val images = mutableListOf<JournalImageRef?>()
+    if (body.has("images")) {
+        val array = body.optJSONArray("images") ?: JSONArray()
+        for (index in 0 until minOf(array.length(), 6)) {
+            val item = array.optJSONObject(index) ?: continue
+            val src = item.optString("src").ifBlank { item.optString("url") }.trim().take(Limits.TEXT)
+            if (src.isBlank()) continue
+            val slot = if (item.isNull("slot")) null else item.optInt("slot", -1).takeIf { it >= 0 }
+            images += JournalImageRef(src, item.optString("caption").trim().take(120), slot)
+        }
+    } else if (initial != null) {
+        images += journalImages(initial)
+    }
+
+    // An uploaded picture is downscaled and re-encoded by the repository — the
+    // same writer the phone's picker uses — so the folder and the cleanup rule
+    // stay identical no matter which interface saved the trade.
+    val uploaded = body.rawText("imageDataUrl", Limits.IMAGE)
+    if (uploaded.isNotBlank()) {
+        val stored = withContext(Dispatchers.IO) { app.journal.storeImageDataUrl(uploaded) }
+            ?: throw IllegalArgumentException("imageDataUrl is not a decodable image")
+        if (images.none { it?.src == stored }) images.add(0, JournalImageRef(stored, "", 0))
+    }
+
+    val journalDate = field("journalDate", initial?.journalDate ?: todayStamp(), 10)
+    val createdAt = when (val raw = if (body.has("createdAt")) body.opt("createdAt") else null) {
+        is Number -> raw.toLong()
+        is String -> raw.trim().toLongOrNull()
+            ?: parseJournalDate(journalDate, initial?.createdAt ?: System.currentTimeMillis())
+        else -> initial?.createdAt ?: parseJournalDate(journalDate)
+    }
+    val localImage = images.filterNotNull().firstOrNull { it.src.startsWith("/") }?.src
+    val imagePath = if (body.has("images") || uploaded.isNotBlank()) localImage else initial?.imagePath
+
+    return (initial ?: tradeShell(pair)).copy(
+        id = initial?.id ?: 0L,
+        pair = pair,
+        direction = direction,
+        strategy = strategies.joinToString(", "),
+        entry = field("entry", initial?.entry ?: "", 40),
+        exit = field("exit", initial?.exit ?: "", 40),
+        pnl = field("pnl", initial?.pnl ?: "", 40),
+        result = result,
+        note = field("note", initial?.note ?: "", Limits.TEXT),
+        imagePath = imagePath,
+        createdAt = createdAt,
+        externalId = initial?.externalId?.ifBlank { UUID.randomUUID().toString() }
+            ?: UUID.randomUUID().toString(),
+        journalDate = journalDate,
+        strategiesJson = encodeJournalStrategies(strategies),
+        tags = field("tags", initial?.tags ?: "", Limits.NOTE),
+        imagesJson = encodeJournalImages(images),
+        timeframe = field("timeframe", initial?.timeframe ?: "", Limits.NAME),
+        risk = field("risk", initial?.risk ?: "", Limits.NAME),
+        entryReason = field("entryReason", initial?.entryReason ?: "", Limits.TEXT),
+        exitReason = field("exitReason", initial?.exitReason ?: "", Limits.TEXT),
+        emotion = field("emotion", initial?.emotion ?: "", Limits.NAME),
+        mistake = field("mistake", initial?.mistake ?: "", Limits.TEXT),
+    )
+}
+
+/** The blank row the phone's sheet starts from, for `POST /api/journal/trades`. */
+private fun tradeShell(pair: String) = TradeEntity(
+    pair = pair,
+    direction = "Long",
+    strategy = "",
+    entry = "",
+    exit = "",
+    pnl = "",
+    result = "BE",
+    note = "",
+    imagePath = null,
+    createdAt = System.currentTimeMillis(),
+    externalId = UUID.randomUUID().toString(),
+    journalDate = todayStamp(),
+)
+
+private fun todayStamp(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+// ========================================================================= news
+
+private fun Route.newsRoutes(deps: ServerDeps) {
+    route("/api/news") {
+
+        /**
+         * One Monday-to-Monday calendar week through the same [EventsApi] call the
+         * News screen makes, including its `minImportance=-1` request and the
+         * fallback to `0` when the feed rejects that level.
+         */
+        get("events") {
+            call.require(deps) ?: return@get
+            val offset = call.query("week")?.toIntOrNull()?.coerceIn(-8, 8) ?: 0
+            val countries = call.query("countries")?.take(200)?.ifBlank { COUNTRIES } ?: COUNTRIES
+            val range = currentWeekRange(offset)
+            val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val fromIso = iso.format(Date(range.first))
+            val toIso = iso.format(Date(range.second))
+            val fetched = try {
+                fetchWeek(deps, fromIso, toIso, countries)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                Log.w(TAG, "remote calendar fetch failed", error)
+                call.fail(
+                    HttpStatusCode.BadGateway,
+                    "Calendar fetch failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                )
+                return@get
+            }
+            val ordered = fetched.filter { it.time in range.first until range.second }.sortedBy { it.time }
+            call.json(
+                JSONObject()
+                    .put("weekOffset", offset)
+                    .put("from", range.first)
+                    .put("to", range.second)
+                    .put("countries", countries)
+                    .put("count", ordered.size)
+                    .put("events", jsonArray(ordered, RemoteJson::event)),
+            )
+        }
+
+        get("countries") {
+            call.require(deps) ?: return@get
+            call.json(
+                JSONObject()
+                    .put("default", COUNTRIES)
+                    .put("countries", JSONArray(COUNTRIES.split(","))),
+            )
+        }
+    }
+}
+
+private suspend fun fetchWeek(
+    deps: ServerDeps,
+    fromIso: String,
+    toIso: String,
+    countries: String,
+): List<com.pricealert.dossier.data.EconEvent> = try {
+    deps.app.eventsApi.fetchEvents(fromIso, toIso, countries, -1)
+} catch (error: Exception) {
+    val httpRejected = error !is SocketTimeoutException && error.message?.contains("HTTP") == true
+    if (!httpRejected) throw error
+    deps.app.eventsApi.fetchEvents(fromIso, toIso, countries, 0)
+}
+
+// =========================================================================== ai
+
+private fun Route.aiRoutes(deps: ServerDeps) {
+    route("/api/ai") {
+
+        get("skills") {
+            call.require(deps) ?: return@get
+            val custom = deps.app.db.skillDao().allOnce()
+            val skills = mergeSkills(custom)
+            call.json(
+                JSONObject()
+                    .put("count", skills.size)
+                    .put("builtIn", BUILTIN_SKILLS.size)
+                    .put("skills", jsonArray(skills, RemoteJson::skill)),
+            )
+        }
+
+        post("skills") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val name = body.text("name", Limits.NAME)
+            val prompt = body.rawText("systemPrompt", Limits.TEXT)
+            if (name.isBlank() || prompt.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'name' and 'systemPrompt' are required")
+                return@post
+            }
+            val id = body.text("id", 64).ifBlank { UUID.randomUUID().toString() }
+            if (BUILTIN_SKILLS.any { it.id == id }) {
+                call.fail(HttpStatusCode.BadRequest, "Built-in skill ids cannot be reused — leave 'id' out")
+                return@post
+            }
+            val entity = SkillEntity(
+                id = id,
+                name = name,
+                tagline = body.text("tagline", Limits.NOTE),
+                rune = body.text("rune", 8).ifBlank { "𐰀" },
+                systemPrompt = prompt,
+            )
+            deps.app.db.skillDao().upsert(entity)
+            call.json(RemoteJson.skill(entity).put("saved", true))
+        }
+
+        delete("skills/{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"].orEmpty()
+            if (BUILTIN_SKILLS.any { it.id == id }) {
+                call.fail(HttpStatusCode.BadRequest, "'$id' is a built-in skill and cannot be deleted")
+                return@delete
+            }
+            val known = deps.app.db.skillDao().allOnce().any { it.id == id }
+            if (!known) {
+                call.fail(HttpStatusCode.NotFound, "No custom skill with id '$id'")
+                return@delete
+            }
+            deps.app.db.skillDao().delete(id)
+            call.ok("Skill deleted")
+        }
+
+        get("threads/{skillId}") {
+            call.require(deps) ?: return@get
+            val skillId = call.parameters["skillId"].orEmpty()
+            val messages = deps.app.db.aiMessageDao().threadOnce(skillId)
+            call.json(
+                JSONObject()
+                    .put("skillId", skillId)
+                    .put("count", messages.size)
+                    .put("messages", jsonArray(messages, RemoteJson::message)),
+            )
+        }
+
+        delete("threads/{skillId}") {
+            call.require(deps) ?: return@delete
+            val skillId = call.parameters["skillId"].orEmpty()
+            val count = deps.app.db.aiMessageDao().threadOnce(skillId).size
+            deps.app.db.aiMessageDao().clearThread(skillId)
+            call.ok("$count message(s) cleared") { put("skillId", skillId) }
+        }
+
+        /**
+         * One full chat turn — the same [com.pricealert.dossier.data.ai.AiChatRunner]
+         * the AI screen runs, so the provider selection, the three-round tool budget
+         * and the `draft_alert` rule ("the model proposes, a human saves") are
+         * identical. Streamed chunks are broadcast over `/ws` while the request is
+         * in flight, and the finished turn is written to `ai_messages`: a
+         * conversation started in a browser appears in the app's thread.
+         */
+        post("chat") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val skillId = body.text("skillId", Limits.NAME).ifBlank { body.text("skill", Limits.NAME) }
+            val message = body.text("message", Limits.PROMPT).ifBlank { body.text("prompt", Limits.PROMPT) }
+            if (message.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'message' is required")
+                return@post
+            }
+            val skills = mergeSkills(deps.app.db.skillDao().allOnce())
+            val skill = skills.firstOrNull { it.id == skillId }
+            if (skill == null) {
+                call.fail(
+                    HttpStatusCode.NotFound,
+                    "No skill '$skillId' — GET /api/ai/skills lists the ${skills.size} available ones",
+                )
+                return@post
+            }
+            val runId = UUID.randomUUID().toString().take(8)
+            val turn = runCatching {
+                deps.app.aiChat.run(skill, message) { event ->
+                    deps.sockets.broadcast(aiEventType(event), aiEventPayload(runId, skill.id, event), topic = "ai")
+                }
+            }
+            val result = turn.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                Log.w(TAG, "remote ai turn failed", error)
+                call.fail(
+                    HttpStatusCode.BadGateway,
+                    "AI turn failed: ${error.message?.take(300) ?: error::class.java.simpleName}",
+                )
+                return@post
+            }
+            val thread = deps.app.db.aiMessageDao().threadOnce(skill.id)
+            deps.sockets.broadcast(
+                "messages.changed",
+                JSONObject()
+                    .put("skillId", skill.id)
+                    .put("messages", jsonArray(thread, RemoteJson::message)),
+                topic = "ai",
+            )
+            call.json(
+                JSONObject()
+                    .put("runId", runId)
+                    .put("skillId", result.skillId)
+                    .put("text", result.text)
+                    .put("error", result.error ?: JSONObject.NULL)
+                    .put("proposals", jsonArray(result.proposals, ::proposalJson))
+                    .put("messages", jsonArray(thread, RemoteJson::message)),
+            )
+        }
+
+        get("providers") {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                JSONObject()
+                    .put("active", settings.activeProvider)
+                    .put(
+                        "providers",
+                        jsonArray(PROVIDER_CATALOG) { catalog ->
+                            val saved = settings.providers[catalog.id]
+                            JSONObject()
+                                .put("id", catalog.id)
+                                .put("name", catalog.name)
+                                .put("hint", catalog.hint)
+                                .put("kind", catalog.kind)
+                                .put("baseUrl", catalog.baseUrl)
+                                .put("keyless", catalog.keyless)
+                                .put("requiresBaseUrl", catalog.requiresBaseUrl)
+                                .put("models", JSONArray(catalog.models))
+                                .put("defaultModel", catalog.defaultModel)
+                                .put("saved", saved != null)
+                                .put("hasKey", saved?.apiKey?.isNotBlank() == true)
+                                // Only ever the masked form — a stored key never
+                                // leaves the device, not even for a paired browser.
+                                .put("apiKey", maskKey(saved?.apiKey ?: "") ?: "")
+                                .put("model", saved?.model ?: "")
+                                .put("customBaseUrl", saved?.baseUrl ?: "")
+                                .put("active", settings.activeProvider == catalog.id)
+                        },
+                    ),
+            )
+        }
+
+        /**
+         * Saves a key. Blank means "keep what is stored", the literal `clear`
+         * removes it — the same rule the Settings screen uses, so a masked value
+         * echoed back by a browser can never overwrite the real key.
+         */
+        post("providers") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val id = body.text("id", Limits.NAME)
+            val catalog = providerById(id)
+            if (catalog == null) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Unknown provider '$id' — GET /api/ai/providers lists the catalogue",
+                )
+                return@post
+            }
+            val settings = deps.app.settings.settings.first()
+            val stored = settings.providers[id]
+            val submitted = body.rawText("apiKey", 400)
+            val key = when {
+                submitted.isBlank() -> stored?.apiKey ?: ""
+                submitted.equals("clear", ignoreCase = true) -> ""
+                else -> submitted
+            }
+            if (key.isNotBlank()) {
+                val problem = validateKey(key)
+                if (problem != null) {
+                    call.fail(HttpStatusCode.BadRequest, problem)
+                    return@post
+                }
+            }
+            val model = if (body.has("model")) body.text("model", 120)
+            else stored?.model?.ifBlank { catalog.defaultModel } ?: catalog.defaultModel
+            val baseUrl = if (body.has("baseUrl")) body.text("baseUrl", 300)
+            else stored?.baseUrl?.ifBlank { catalog.baseUrl } ?: catalog.baseUrl
+            val makeActive = body.bool("makeActive", false)
+            deps.app.settings.saveProvider(
+                ProviderConfig(id = id, apiKey = key, model = model, baseUrl = baseUrl, active = makeActive),
+                makeActive,
+            )
+            call.ok(if (key.isBlank()) "Provider '$id' cleared" else "Provider '$id' saved") {
+                put("id", id)
+                put("hasKey", key.isNotBlank())
+                put("apiKey", maskKey(key) ?: "")
+                put("model", model)
+                put("active", makeActive)
+            }
+        }
+
+        post("providers/activate") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val id = body.text("id", Limits.NAME).ifBlank { body.text("provider", Limits.NAME) }
+            if (providerById(id) == null) {
+                call.fail(HttpStatusCode.BadRequest, "Unknown provider '$id'")
+                return@post
+            }
+            deps.app.settings.setActiveProvider(id)
+            call.ok("Active provider is now '$id'") { put("active", id) }
+        }
+
+        delete("providers/{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"].orEmpty()
+            val settings = deps.app.settings.settings.first()
+            if (settings.providers[id] == null) {
+                call.fail(HttpStatusCode.NotFound, "No stored key for provider '$id'")
+                return@delete
+            }
+            deps.app.settings.removeProvider(id)
+            call.ok("Provider '$id' removed")
+        }
+
+        post("providers/test") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val settings = deps.app.settings.settings.first()
+            val id = body.text("id", Limits.NAME).ifBlank { settings.activeProvider }
+            val catalog = providerById(id)
+            if (catalog == null) {
+                call.fail(HttpStatusCode.BadRequest, "Unknown provider '$id'")
+                return@post
+            }
+            val outcome = runCatching { deps.app.aiEngine.testKey(catalog, settings.providers[id]) }
+                .getOrElse { error ->
+                    call.fail(
+                        HttpStatusCode.BadGateway,
+                        "Key test failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                    )
+                    return@post
+                }
+            outcome.fold(
+                onSuccess = { answer -> call.ok("Provider '$id' answered") { put("reply", answer.take(400)) } },
+                onFailure = { error ->
+                    call.fail(
+                        HttpStatusCode.BadGateway,
+                        error.message?.take(300) ?: "Provider '$id' refused the key",
+                    )
+                },
+            )
+        }
+    }
+}
+
+private fun aiEventType(event: AiTurnEvent): String = when (event) {
+    AiTurnEvent.Round -> "ai.round"
+    is AiTurnEvent.Delta -> "ai.delta"
+    is AiTurnEvent.Tool -> "ai.tool"
+    is AiTurnEvent.Proposal -> "ai.proposal"
+}
+
+private fun aiEventPayload(runId: String, skillId: String, event: AiTurnEvent): JSONObject =
+    JSONObject()
+        .put("runId", runId)
+        .put("skillId", skillId)
+        .put("at", System.currentTimeMillis())
+        .apply {
+            when (event) {
+                AiTurnEvent.Round -> Unit
+                is AiTurnEvent.Delta -> put("text", event.text)
+                is AiTurnEvent.Tool -> put("tool", event.name)
+                is AiTurnEvent.Proposal -> put("proposal", proposalJson(event.proposal))
+            }
+        }
+
+/** A `draft_alert` result: a proposal only — saving it is a human decision. */
+private fun proposalJson(proposal: AlertProposal): JSONObject = JSONObject()
+    .put("id", proposal.id)
+    .put("pair", proposal.pair)
+    .put("level", proposal.level)
+    .put("direction", proposal.direction)
+    .put("note", proposal.note)
+    .put("channel", proposal.channel)
+
+// =================================================================== indicators
+
+private fun Route.indicatorRoutes(deps: ServerDeps) {
+    route("/api/indicators") {
+
+        get("library") {
+            call.require(deps) ?: return@get
+            runCatching { deps.app.indicators.seedBuiltIns() }
+                .onFailure { Log.w(TAG, "seeding built-in indicators failed", it) }
+            val scripts = deps.app.indicators.libraryOnce()
+            call.json(
+                JSONObject()
+                    .put("count", scripts.size)
+                    .put("builtIn", scripts.count { it.builtIn })
+                    .put("engine", PineEngine.ENGINE_VERSION)
+                    .put("versions", JSONArray(PineEngine.SUPPORTED_VERSIONS))
+                    // Code stays out of the list; GET /library/{id} returns it.
+                    .put("scripts", jsonArray(scripts) { script -> RemoteJson.script(script, false) }),
+            )
+        }
+
+        get("library/{id}") {
+            call.require(deps) ?: return@get
+            val id = call.parameters["id"].orEmpty()
+            val script = deps.app.db.indicatorScriptDao().byId(id)
+            if (script == null) {
+                call.fail(HttpStatusCode.NotFound, "No script with id '$id'")
+                return@get
+            }
+            call.json(RemoteJson.script(script))
+        }
+
+        /** Saving a bundled sample creates a copy — the store's own rule. */
+        post("library") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val code = body.rawText("code", Limits.CODE)
+            if (code.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'code' is required")
+                return@post
+            }
+            val name = body.text("name", Limits.NAME)
+            val id = body.text("id", 64).ifBlank { null }
+            val saved = runCatching { deps.app.indicators.saveScript(name, code, id) }
+                .getOrElse { error ->
+                    call.fail(
+                        HttpStatusCode.InternalServerError,
+                        "Save failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                    )
+                    return@post
+                }
+            call.json(
+                RemoteJson.script(saved).put("saved", true)
+                    .put("copied", id != null && saved.id != id),
+            )
+        }
+
+        put("library/{id}") {
+            call.require(deps) ?: return@put
+            val id = call.parameters["id"].orEmpty()
+            val existing = deps.app.db.indicatorScriptDao().byId(id)
+            if (existing == null) {
+                call.fail(HttpStatusCode.NotFound, "No script with id '$id'")
+                return@put
+            }
+            val body = call.bodyObject()
+            val name = body.text("name", Limits.NAME)
+            if (name.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'name' is required")
+                return@put
+            }
+            deps.app.indicators.renameScript(id, name)
+            val renamed = deps.app.db.indicatorScriptDao().byId(id) ?: existing.copy(name = name)
+            call.json(RemoteJson.script(renamed, false).put("renamed", true))
+        }
+
+        delete("library/{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"].orEmpty()
+            val existing = deps.app.db.indicatorScriptDao().byId(id)
+            if (existing == null) {
+                call.fail(HttpStatusCode.NotFound, "No script with id '$id'")
+                return@delete
+            }
+            deps.app.indicators.deleteScript(id)
+            call.ok("Script '${existing.name}' deleted") {
+                put("note", "Charts that already attached it keep their own code snapshot")
+            }
+        }
+
+        get("chart") {
+            call.require(deps) ?: return@get
+            val snapshot = deps.app.chartFeed.state.value
+            val symbol = call.query("symbol")?.take(Limits.NAME)?.ifBlank { snapshot.symbol } ?: snapshot.symbol
+            val interval = call.query("interval")?.take(8)?.ifBlank { snapshot.interval }
+                ?: snapshot.interval.ifBlank { DEFAULT_CHART_INTERVAL }
+            if (symbol.isBlank()) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "No chart is open — pass ?symbol=OANDA:XAUUSD&interval=15 or POST /api/markets/chart/open",
+                )
+                return@get
+            }
+            runCatching {
+                deps.app.indicators.seedBuiltIns()
+                deps.app.indicators.ensureDefaultOn(symbol, interval)
+            }.onFailure { Log.w(TAG, "indicator defaults for $symbol failed", it) }
+            val items = deps.app.indicators.chartOnce(symbol, interval)
+            call.json(
+                JSONObject()
+                    .put("symbol", symbol)
+                    .put("interval", interval)
+                    .put("count", items.size)
+                    .put("attached", jsonArray(items) { item -> RemoteJson.attachment(item, false) })
+                    .put("library", jsonArray(deps.app.indicators.libraryOnce()) { script ->
+                        RemoteJson.script(script, false)
+                    }),
+            )
+        }
+
+        /** Attaches a library script, or a one-off script supplied inline. */
+        post("chart") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val snapshot = deps.app.chartFeed.state.value
+            val symbol = body.text("symbol", Limits.NAME).ifBlank { snapshot.symbol }
+            val interval = body.text("interval", 8)
+                .ifBlank { snapshot.interval.ifBlank { DEFAULT_CHART_INTERVAL } }
+            if (symbol.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'symbol' is required while no chart is open")
+                return@post
+            }
+            val scriptId = body.text("scriptId", 64)
+            val settings = body.stringMap("settings", 40)
+            val attached = if (scriptId.isNotBlank()) {
+                val script = deps.app.db.indicatorScriptDao().byId(scriptId)
+                if (script == null) {
+                    call.fail(HttpStatusCode.NotFound, "No script with id '$scriptId'")
+                    return@post
+                }
+                deps.app.indicators.attach(script, symbol, interval, settings)
+            } else {
+                val code = body.rawText("code", Limits.CODE)
+                if (code.isBlank()) {
+                    call.fail(HttpStatusCode.BadRequest, "Either 'scriptId' or 'code' is required")
+                    return@post
+                }
+                deps.app.indicators.attachCode(
+                    code = code,
+                    title = body.text("title", Limits.NAME).ifBlank { "Custom indicator" },
+                    scriptId = null,
+                    symbol = symbol,
+                    interval = interval,
+                    settings = settings,
+                )
+            }
+            broadcastAttachments(deps, symbol, interval)
+            call.json(RemoteJson.attachment(attached).put("attached", true))
+        }
+
+        put("chart/{id}") {
+            call.require(deps) ?: return@put
+            val id = call.parameters["id"].orEmpty()
+            val dao = deps.app.db.chartIndicatorDao()
+            val item = dao.byId(id)
+            if (item == null) {
+                call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$id'")
+                return@put
+            }
+            val body = call.bodyObject()
+            var current = item
+            if (body.has("visible")) {
+                deps.app.indicators.setVisible(current, body.bool("visible", true))
+                current = current.copy(visible = body.bool("visible", true))
+            }
+            if (body.has("overlay")) {
+                deps.app.indicators.updateOverlay(current, body.bool("overlay", true))
+                current = current.copy(overlay = body.bool("overlay", true))
+            }
+            if (body.has("settings")) {
+                val settings = body.stringMap("settings", 40)
+                deps.app.indicators.updateSettings(current, settings)
+                current = current.copy(settingsJson = IndicatorSettings.encode(settings))
+            }
+            if (body.has("code")) {
+                val code = body.rawText("code", Limits.CODE)
+                if (code.isBlank()) {
+                    call.fail(HttpStatusCode.BadRequest, "'code' cannot be empty")
+                    return@put
+                }
+                deps.app.indicators.updateAttachmentCode(current, code)
+                current = current.copy(code = code)
+            }
+            broadcastAttachments(deps, current.symbol, current.interval)
+            call.json(RemoteJson.attachment(current).put("saved", true))
+        }
+
+        delete("chart/{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"].orEmpty()
+            val item = deps.app.db.chartIndicatorDao().byId(id)
+            if (item == null) {
+                call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$id'")
+                return@delete
+            }
+            // Same pair of calls the panel makes, in the same order.
+            deps.app.indicators.noteDetached(item.scriptId)
+            deps.app.indicators.detach(id)
+            broadcastAttachments(deps, item.symbol, item.interval)
+            call.ok("'${item.title}' removed from ${item.symbol} · ${item.interval}")
+        }
+
+        /**
+         * Runs a script over the candles the shared chart feed already loaded, with
+         * the on-device interpreter. No candles means no run — the answer says so
+         * instead of inventing a series.
+         */
+        post("run") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val snapshot = deps.app.chartFeed.state.value
+            if (snapshot.candles.isEmpty()) {
+                call.fail(
+                    HttpStatusCode.Conflict,
+                    "No candles loaded — POST /api/markets/chart/open first",
+                )
+                return@post
+            }
+            val symbol = body.text("symbol", Limits.NAME).ifBlank { snapshot.symbol }
+            if (!symbol.equals(snapshot.symbol, ignoreCase = true)) {
+                call.fail(
+                    HttpStatusCode.Conflict,
+                    "The chart feed is on ${snapshot.symbol}; open $symbol before running a script on it",
+                )
+                return@post
+            }
+            val interval = body.text("interval", 8).ifBlank { snapshot.interval }
+            val scriptId = body.text("scriptId", 64)
+            val code = if (scriptId.isNotBlank()) {
+                val script = deps.app.db.indicatorScriptDao().byId(scriptId)
+                if (script == null) {
+                    call.fail(HttpStatusCode.NotFound, "No script with id '$scriptId'")
+                    return@post
+                }
+                script.code
+            } else body.rawText("code", Limits.CODE)
+            if (code.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "Either 'scriptId' or 'code' is required")
+                return@post
+            }
+            val bars = snapshot.candles.map { candle ->
+                PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume)
+            }
+            val outcome = withContext(Dispatchers.Default) {
+                PineEngine.execute(code, bars, body.stringMap("settings", 40), interval, symbol)
+            }
+            call.json(
+                JSONObject()
+                    .put("symbol", symbol)
+                    .put("interval", interval)
+                    .put("bars", bars.size)
+                    .put("version", outcome.version)
+                    .put("inputs", jsonArray(outcome.inputSpecs, RemoteJson::input))
+                    .put("result", outcome.result?.let(RemoteJson::runResult) ?: JSONObject.NULL)
+                    .put("error", outcome.error?.let(RemoteJson::error) ?: JSONObject.NULL),
+            )
+        }
+
+        get("compatibility") {
+            call.require(deps) ?: return@get
+            call.json(
+                JSONObject()
+                    .put("engine", PineEngine.ENGINE_VERSION)
+                    .put("versions", JSONArray(PineEngine.SUPPORTED_VERSIONS))
+                    .put("supported", JSONArray(PineCompatibility.SUPPORTED))
+                    .put("notSupported", JSONArray(PineCompatibility.NOT_SUPPORTED)),
+            )
+        }
+    }
+}
+
+/** Attachment rows have no observable "all" query, so writers push the change. */
+private suspend fun broadcastAttachments(deps: ServerDeps, symbol: String, interval: String) {
+    val items = runCatching { deps.app.indicators.chartOnce(symbol, interval) }.getOrDefault(emptyList())
+    deps.sockets.broadcast(
+        "indicators.changed",
+        JSONObject()
+            .put("symbol", symbol)
+            .put("interval", interval)
+            .put("attached", jsonArray(items) { item -> RemoteJson.attachment(item, false) }),
+        topic = "indicators",
+    )
+}
+
+// ====================================================================== settings
+
+private fun Route.settingsRoutes(deps: ServerDeps) {
+    route("/api/settings") {
+
+        get {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                RemoteJson.settings(settings)
+                    .put("themes", themesJson(settings.themeMode.name))
+                    .put("skins", jsonArray(OpenChartSkin.all, ::skinJson))
+                    .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair })),
+            )
+        }
+
+        /**
+         * Applies only the keys the body actually carries, through the same
+         * [com.pricealert.dossier.data.SettingsStore] writers the Settings screen
+         * calls. Masked secrets are never written back: a blank token means "keep".
+         */
+        put {
+            call.require(deps) ?: return@put
+            val body = call.bodyObject()
+            val settings = deps.app.settings.settings.first()
+            val applied = JSONArray()
+
+            if (body.has("themeMode")) {
+                val wanted = body.text("themeMode", 12).uppercase(Locale.ROOT)
+                val mode = ThemeMode.entries.firstOrNull { it.name == wanted }
+                if (mode == null) {
+                    call.fail(
+                        HttpStatusCode.BadRequest,
+                        "Unknown theme '$wanted' — use ${ThemeMode.entries.joinToString { it.name }}",
+                    )
+                    return@put
+                }
+                deps.app.settings.setTheme(mode)
+                applied.put("themeMode")
+            }
+
+            if (body.has("hiddenPairs")) {
+                val known = TRACKED_PAIRS.map { it.pair }
+                val hidden = body.stringList("hiddenPairs", Limits.ITEMS, Limits.NAME)
+                    .filter { it in known }.distinct()
+                deps.app.settings.setHiddenPairs(hidden)
+                applied.put("hiddenPairs")
+            }
+
+            if (body.has("chartSkin")) {
+                val skin = OpenChartSkin.all.firstOrNull { it.id == body.text("chartSkin", Limits.NAME) }
+                if (skin == null) {
+                    call.fail(
+                        HttpStatusCode.BadRequest,
+                        "Unknown skin — available: ${OpenChartSkin.all.joinToString { it.id }}",
+                    )
+                    return@put
+                }
+                deps.app.settings.setChartSkin(skin.id, skin.bull, skin.bear)
+                applied.put("chartSkin")
+            }
+
+            if (body.has("candleBull") || body.has("candleBear")) {
+                val current = deps.app.settings.settings.first()
+                val bull = parseArgb(body.text("candleBull", 12), current.candleBull)
+                val bear = parseArgb(body.text("candleBear", 12), current.candleBear)
+                deps.app.settings.setCandleColors(bull, bear)
+                applied.put("candleColors")
+            }
+
+            if (body.has("telegramBotToken") || body.has("telegramChatId") ||
+                body.has("baleBotToken") || body.has("baleChatId")
+            ) {
+                applyMessaging(deps, body, applied)
+            }
+
+            if (body.has("activeProvider")) {
+                val id = body.text("activeProvider", Limits.NAME)
+                if (providerById(id) == null) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown provider '$id'")
+                    return@put
+                }
+                deps.app.settings.setActiveProvider(id)
+                applied.put("activeProvider")
+            }
+
+            if (applied.length() == 0) {
+                call.fail(HttpStatusCode.BadRequest, "Nothing to apply — send at least one known setting")
+                return@put
+            }
+            val fresh = deps.app.settings.settings.first()
+            call.ok("Settings updated") {
+                put("applied", applied)
+                put("settings", RemoteJson.settings(fresh))
+            }
+        }
+
+        get("themes") {
+            call.require(deps) ?: return@get
+            val settings = deps.app.settings.settings.first()
+            call.json(
+                JSONObject()
+                    .put("active", settings.themeMode.name)
+                    .put("themes", themesJson(settings.themeMode.name)),
+            )
+        }
+
+        put("messaging") {
+            call.require(deps) ?: return@put
+            val applied = JSONArray()
+            applyMessaging(deps, call.bodyObject(), applied)
+            if (applied.length() == 0) {
+                call.fail(HttpStatusCode.BadRequest, "Send at least one of telegram/bale token or chat id")
+                return@put
+            }
+            val fresh = deps.app.settings.settings.first()
+            call.ok("Messaging credentials stored") {
+                put("applied", applied)
+                put("telegramConfigured", fresh.telegramBotToken.isNotBlank() && fresh.telegramChatId.isNotBlank())
+                put("baleConfigured", fresh.baleBotToken.isNotBlank() && fresh.baleChatId.isNotBlank())
+            }
+        }
+
+        /** Sends a real message through the configured bot, not a simulated one. */
+        post("messaging/test") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val channel = body.text("channel", Limits.NAME).ifBlank { "Telegram" }
+            if (channel !in AlertFactory.CHANNELS) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Unknown channel '$channel' — use ${AlertFactory.CHANNELS.joinToString()}",
+                )
+                return@post
+            }
+            if (channel == "Phone") {
+                runCatching { deps.app.alertEngine.testSound() }
+                    .onFailure { error ->
+                        call.fail(
+                            HttpStatusCode.InternalServerError,
+                            "Alarm could not play: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                        )
+                        return@post
+                    }
+                call.ok("Alarm played on the phone") { put("channel", channel) }
+                return@post
+            }
+            val outcome = runCatching { deps.app.botDelivery.sendTest(channel) }
+                .getOrElse { error ->
+                    call.fail(
+                        HttpStatusCode.BadGateway,
+                        "Delivery failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
+                    )
+                    return@post
+                }
+            outcome.fold(
+                onSuccess = { call.ok("Test message sent over $channel") { put("channel", channel) } },
+                onFailure = { error ->
+                    call.fail(
+                        HttpStatusCode.BadGateway,
+                        error.message?.take(300) ?: "$channel refused the test message",
+                    )
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Writes bot credentials with the app's own keep/clear rule: a blank field keeps
+ * the stored secret (so a masked value coming back from a browser changes
+ * nothing), the literal `clear` removes it.
+ */
+private suspend fun applyMessaging(deps: ServerDeps, body: JSONObject, applied: JSONArray) {
+    val settings = deps.app.settings.settings.first()
+
+    fun secret(key: String, current: String): String {
+        if (!body.has(key)) return current
+        val submitted = body.rawText(key, 300).trim()
+        return when {
+            submitted.isBlank() -> current
+            submitted.equals("clear", ignoreCase = true) -> ""
+            else -> submitted
+        }
+    }
+
+    val telegramToken = secret("telegramBotToken", settings.telegramBotToken)
+    val telegramChat = if (body.has("telegramChatId")) body.text("telegramChatId", 64) else settings.telegramChatId
+    val baleToken = secret("baleBotToken", settings.baleBotToken)
+    val baleChat = if (body.has("baleChatId")) body.text("baleChatId", 64) else settings.baleChatId
+
+    val changed = telegramToken != settings.telegramBotToken || telegramChat != settings.telegramChatId ||
+        baleToken != settings.baleBotToken || baleChat != settings.baleChatId
+    if (!changed) return
+
+    deps.app.settings.saveMessaging(telegramToken, telegramChat, baleToken, baleChat)
+    if (telegramToken != settings.telegramBotToken || telegramChat != settings.telegramChatId) {
+        applied.put("telegram")
+    }
+    if (baleToken != settings.baleBotToken || baleChat != settings.baleChatId) applied.put("bale")
+}
+
+private fun themesJson(active: String): JSONArray {
+    val array = JSONArray()
+    ThemeMode.entries.forEach { mode ->
+        array.put(
+            JSONObject()
+                .put("id", mode.name)
+                .put("label", mode.name.lowercase(Locale.ROOT).replaceFirstChar { it.uppercaseChar() })
+                .put("active", mode.name == active),
+        )
+    }
+    return array
+}

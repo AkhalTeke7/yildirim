@@ -713,13 +713,13 @@ private fun Route.journalRoutes(deps: ServerDeps) {
 
         get("trades/{id}") {
             call.require(deps) ?: return@get
-            val trade = tradeOr404(deps) ?: return@get
+            val trade = call.tradeOr404(deps) ?: return@get
             call.json(RemoteJson.trade(trade))
         }
 
         put("trades/{id}") {
             call.require(deps) ?: return@put
-            val trade = tradeOr404(deps) ?: return@put
+            val trade = call.tradeOr404(deps) ?: return@put
             val updated = runCatching { tradeFromBody(deps.app, call.bodyObject(), trade) }
                 .getOrElse { error ->
                     call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Trade rejected")
@@ -744,7 +744,7 @@ private fun Route.journalRoutes(deps: ServerDeps) {
 
         post("trades/{id}/duplicate") {
             call.require(deps) ?: return@post
-            val trade = tradeOr404(deps) ?: return@post
+            val trade = call.tradeOr404(deps) ?: return@post
             call.json(RemoteJson.trade(deps.app.journal.duplicateTrade(trade)).put("duplicated", true))
         }
 

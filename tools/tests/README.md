@@ -59,3 +59,16 @@ from the untouched 1024px original, rather than relying on runtime bitmap
 downsampling; no additional source detail is invented. Android
 small notification icons intentionally keep the existing monochrome vector;
 the OS treats those as alpha masks, not full-colour brand images.
+
+Run `python3 tools/tests/check-native-layout.py` for source-level guards on the
+responsive calendar summary and edge-to-edge IME handling. This is not a Compose
+layout test. On-device checks still required:
+- On a narrow phone, Calendar summary has two columns/two rows and `+25.00`
+  stays on one line. On wider content it uses four columns. Repeat with larger
+  system font sizes and a large negative net value (single-line ellipsis rather
+  than wrapping when a value cannot fit).
+- Focus AI input with Persian/English keyboards, type multiline text and send;
+  the composer should stay above the keyboard, with conversation space shrinking.
+  Bottom navigation hides while the keyboard is present and returns on dismissal.
+  Check keyboard opening/closing in portrait and landscape and with gesture/3-button
+  navigation; hardware keyboards must leave bottom navigation visible.

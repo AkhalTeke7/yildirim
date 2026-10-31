@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -1349,11 +1350,30 @@ private fun CalendarAnalysis(
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
             }
             val monthDays = dailyStats.values.filter { it.date.startsWith(month.toString()) }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.feature).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("NET" to String.format(Locale.US, "%+.2f", monthDays.sumOf { it.pnl }),
-                    "GREEN" to monthDays.count { it.pnl > 0 }.toString(), "RED" to monthDays.count { it.pnl < 0 }.toString(),
-                    "BEST DAY" to (monthDays.maxByOrNull { it.pnl }?.date?.takeLast(2) ?: "—")).forEach { (label, value) ->
-                    Column(Modifier.weight(1f)) { Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, color = palette.onFeature.copy(alpha = .75f)); Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = palette.onFeature) }
+            BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.feature).padding(14.dp)) {
+                // Four equal columns leave NET too narrow on phones. Keep values on
+                // one line and use two columns when width/font scaling needs more room.
+                val columns = if (maxWidth / androidx.compose.ui.platform.LocalDensity.current.fontScale < 360.dp) 2 else 4
+                val metrics = listOf(
+                    "NET" to String.format(Locale.US, "%+.2f", monthDays.sumOf { it.pnl }),
+                    "GREEN" to monthDays.count { it.pnl > 0 }.toString(),
+                    "RED" to monthDays.count { it.pnl < 0 }.toString(),
+                    "BEST DAY" to (monthDays.maxByOrNull { it.pnl }?.date?.takeLast(2) ?: "—"),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    metrics.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { (label, value) ->
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp,
+                                        color = palette.onFeature.copy(alpha = .75f), maxLines = 1)
+                                    Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
+                                        fontSize = 20.sp, color = palette.onFeature, maxLines = 1,
+                                        softWrap = false, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))

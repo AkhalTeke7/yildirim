@@ -44,3 +44,10 @@ surface-token parity and WCAG AA contrast checks for filled button text,
 performance card text, profit/loss figures, alpha-composited secondary labels,
 and danger buttons. Card and filled-control surfaces are independent of body
 text (`bone`), so theme switching does not merely swap black and white.
+
+Run `python3 tools/tests/check-brand-assets.py` with Pillow installed for the
+supplied logo's byte-identical foreground, exact white-background compositing,
+favicon sizes and adaptive launcher wiring. No AI-generated/retraced artwork is
+used. Adaptive foreground has a small safety inset for launcher masks. Android
+small notification icons intentionally keep the existing monochrome vector;
+the OS treats those as alpha masks, not full-colour brand images.

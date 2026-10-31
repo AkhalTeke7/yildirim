@@ -177,7 +177,7 @@ function mountShell(status) {
 
   const brandSub = el('span', { class: 'brand__sub', text: status.url || location.origin });
   const brand = el('div', { class: 'brand' },
-    el('span', { class: 'brand__rune', text: '𐰘' }),
+    el('img', { class: 'brand__logo', src: '/images/app-icon.png', alt: 'Yildirim', width: '40', height: '40' }),
     el('span', { class: 'brand__name', text: 'Yildirim' }),
     brandSub);
 

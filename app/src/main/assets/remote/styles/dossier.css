@@ -1391,3 +1391,6 @@ td.mono-cell {
 .button--red { color: var(--on-danger); }
 
 .settings-pane__body .chip--active { background: var(--filled); color: var(--on-filled); }
+
+/* Brand artwork stays white-backed and untinted in every theme. */
+.brand__logo { display: block; width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; background: #fff; object-fit: contain; }

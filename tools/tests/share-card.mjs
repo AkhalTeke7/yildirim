@@ -23,11 +23,11 @@ URL.revokeObjectURL = (url) => revoked.push(url);
 globalThis.File = window.File;
 const { drawShareCard, openShareCard } = await import('../../app/src/main/assets/remote/js/share-card.js');
 const trade = { id: 19, pair: 'EUR / USD', journalDate: '2026-11-01', outcome: 'LOSS', direction: 'Short',
-  pnlValue: -37.5, pnl: '-37.5', entry: '1.17', exit: '1.18', strategies: ['Retest'], note: 'A real note', images: [] };
+  pnlValue: -37.5, pnl: '-37.5', entry: '1.17', exit: '1.18', strategies: ['Retest'], note: 'A real note', images: [{ src: '/phone/chart.png', url: '/api/journal/images/chart.png', caption: 'My chart' }] };
 const unchanged = JSON.stringify(trade);
 for (const theme of presets.themes) {
   const canvas = drawShareCard(document.createElement('canvas'), trade, 'Trader', theme, null);
-  assert.equal(canvas.width, 1080); assert.equal(canvas.height, 1440);
+  assert.equal(canvas.width, 1440); assert.equal(canvas.height, 960);
   assert(texts.includes('-37.50 USD')); assert(texts.includes('LOSS')); assert(texts.includes('EUR / USD'));
   assert(texts.includes('SHORT · Retest')); assert(texts.includes('Trader')); assert(texts.includes('A real note'));
 }
@@ -36,7 +36,10 @@ drawShareCard(document.createElement('canvas'), { ...trade, pnlValue: null, pnl:
 assert(texts.includes('— USD')); assert(!texts.includes('0.00 USD'), 'Do not fabricate missing PnL or R-multiple');
 const dialog = await openShareCard(trade);
 assert(dialog.node.querySelector('canvas'));
-assert.equal(dialog.node.querySelectorAll('.share-card-photo').length, 3);
+assert.equal(dialog.node.querySelectorAll('.share-card-photos:not(.share-card-characters) .share-card-photo').length, 3);
+assert.equal(dialog.node.querySelectorAll('.share-card-characters .share-card-photo').length, 9);
+assert(urls.some((url) => url.startsWith('/api/journal/images/chart.png?token=')));
+assert(urls.includes('/images/share/characters/rocket.png'));
 assert.equal(dialog.node.querySelectorAll('.chip').length, 5);
 assert(urls.includes('/images/share/alpine.jpg'));
 assert.deepEqual(calls, ['/share-presets.json'], 'No API mutation needed for sharing');
@@ -46,6 +49,11 @@ const input = dialog.node.querySelector('input:not([type="file"])');
 input.value = 'Trader'; input.dispatchEvent(new window.Event('input'));
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 await tick(); assert(!button('Save PNG').disabled);
+button('Your anime artwork').click(); await tick();
+assert(urls.includes('/images/share/characters/supplied-anime.png'));
+const chartSelect = dialog.node.querySelector('select');
+assert(chartSelect.closest('label').textContent.includes('Small journal chart'));
+chartSelect.value = ''; chartSelect.dispatchEvent(new window.Event('change')); await tick();
 button('Navy').click(); await tick();
 assert(button('Navy').classList.contains('chip--active'));
 button('Color only').click(); await tick(); assert(!button('Share PNG').disabled);

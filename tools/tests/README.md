@@ -186,13 +186,13 @@ requires browser verification; DOM/source checks do not validate pixel fidelity.
 
 The user-supplied `trade_card_share.html` is the design reference, not a source
 of demo trade values or its example artwork. Both platforms now use the same
-bundled `remote/share-presets.json` (1080×1440 export, five named color palettes)
+bundled `remote/share-presets.json` (1440×960 landscape export, five named color palettes)
 and three original AI-generated nature backgrounds: alpine lake, misty forest,
 and warm coast. These JPG assets are bundled locally, need no external host,
 and are not pictures copied from the reference HTML.
 
 Native keeps its existing FileProvider/ACTION_SEND PNG flow. The card uses a
-rounded photo frame, real date/pair/direction/outcome, realized PnL, entry/exit/
+rounded card, real date/pair/direction/outcome, realized PnL, entry/exit/
 strategy, journal note and entered display name. Name is required for export;
 no result/PnL override or fabricated R-multiple is offered. Nature presets,
 existing journal images, a custom photo and a color-only frame are available.
@@ -219,3 +219,38 @@ palettes/backgrounds, enter long/Persian names and negative/missing PnL, test lo
 HTTP download and secure-browser file sharing, custom-photo/CORS failure cases,
 and Android share target permissions. No Android build or real share intent has
 been exercised in the sandbox.
+
+
+#### Landscape structure with independent artwork and uploaded chart
+
+The user's confirmed choice is character on the RIGHT, trading data on the LEFT.
+The export is now 1440×960 while retaining the serif/mono typography and five
+existing palettes. Background images cover the full card under a readability tint;
+character art is independently selected, contained without cropping on the right.
+A separate small chart inset at bottom-left uses the actual trade image (first
+image by default), with No chart and per-image selection. Missing charts never
+become a generated/nature picture or fabricated graph. Background, color palette,
+character and chart selections do not overwrite one another or the saved trade.
+
+Nine offline character presets: eight original generated illustrations (rocket,
+samurai, astronaut, mage, cyber hero, noir detective, dragon, mecha) plus the user's
+`image-25.png` artwork. The supplied image is copied byte-for-byte; its original
+opaque background is intentionally retained, rather than silently altering it.
+Generated illustrations are resized/matted to real transparent RGBA PNGs; none
+of the supplied OKX branding, QR code, leverage or example return figures is used.
+Palette, background and character catalogs live in the same manifest on both
+platforms. PNG download/native share behavior is unchanged.
+
+Optional real canvas raster tests (not Android or a browser engine):
+
+```sh
+npm install --no-save --package-lock=false @napi-rs/canvas
+node --experimental-default-type=module tools/tests/share-card-raster.mjs
+```
+
+This renders/encodes all 45 palette/character combinations using bundled fonts
+and a test-only chart, without writing output unless an explicit path is supplied.
+DOM tests additionally verify the supplied-art option, independent small-chart
+selector, real trade values and export fallback. Asset guards check the supplied
+image hash and actual RGBA format of generated art. Actual Android compilation,
+share intents and browser screenshot parity still require on-device checks.

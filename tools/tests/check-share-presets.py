@@ -5,7 +5,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 assets = root / 'app/src/main/assets/remote'
 data = json.loads((assets / 'share-presets.json').read_text())
-assert (data['width'], data['height']) == (1080, 1440)
+assert (data['width'], data['height']) == (1440, 960)
 assert len(data['images']) >= 3 and len(data['themes']) >= 5
 for image in data['images']:
     assert image['src'].startswith('/images/share/')
@@ -23,11 +23,28 @@ native = (root / 'app/src/main/java/com/pricealert/dossier/ui/journal/JournalSha
 web = (assets / 'js/share-card.js').read_text()
 assert 'remote/share-presets.json' in native and "fetch('/share-presets.json')" in web
 assert 'asset://remote' in native
-assert 'themeIndex' in native and 'val height = 1440' in native
+assert 'themeIndex' in native and 'Bitmap.createBitmap(1440, 960' in native
 assert 'Intent.ACTION_SEND' in native and 'image/png' in native
 assert 'selectedImage.isNotBlank() && rendered' not in native
 assert 'navigator.canShare' in web and 'navigator.share' in web and 'toBlob' in web
 assert 'api.post(' not in web and 'api.put(' not in web
 journal = (assets / 'js/views/journal.js').read_text()
 assert journal.count('onClick: () => openShareCard(trade)') == 2
-print('OK — shared nature assets, five contrast-safe palettes, real-data native/web share wiring and no browser trade writes')
+
+import hashlib
+assert len(data['characters']) == 9
+for character in data['characters']:
+    assert (assets / character['src'].lstrip('/')).read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+assert 'selectedCharacter' in native and 'selectedChart' in native
+assert 'characterSrc' in native and 'chartSrc' in native
+assert 'selectedCharacter' in web and 'selectedChart' in web
+assert 'RectF(860f, 150f, 1350f, 790f)' in native
+assert '300, 155, true' in web
+
+supplied = assets / 'images/share/characters/supplied-anime.png'
+assert hashlib.sha256(supplied.read_bytes()).hexdigest() == '3d98e7ceef628e614bd0f3ed1a9fd8065f15d0a0e42894d71227ecb912b003cb'
+for character in data['characters']:
+    content = (assets / character['src'].lstrip('/')).read_bytes()
+    if character['id'] != 'supplied-anime':
+        assert content[25] == 6, 'Generated artwork must be actual RGBA, not a baked checkerboard RGB image'
+print('OK — landscape share layout, nine characters, unchanged supplied image, shared palettes/assets and independent chart/art wiring')

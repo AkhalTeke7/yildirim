@@ -85,6 +85,9 @@ fun JournalShareDialog(
     val presets = remember(context) { org.json.JSONObject(context.assets.open("remote/share-presets.json").bufferedReader().use { it.readText() }) }
     val themes = presets.getJSONArray("themes")
     val photos = presets.getJSONArray("images")
+    val characters = presets.getJSONArray("characters")
+    var selectedCharacter by remember(trade.id) { mutableStateOf("asset://remote" + characters.getJSONObject(0).getString("src")) }
+    var selectedChart by remember(trade.id) { mutableStateOf(sources.firstOrNull()?.src.orEmpty()) }
     var themeIndex by remember(trade.id) { mutableStateOf(0) }
     var selectedImage by remember(trade.id) { mutableStateOf("asset://remote" + photos.getJSONObject(0).getString("src")) }
     var displayName by remember(trade.id) { mutableStateOf("") }
@@ -101,12 +104,12 @@ fun JournalShareDialog(
         }
     }
 
-    LaunchedEffect(trade, selectedImage, displayName, themeIndex) {
+    LaunchedEffect(trade, selectedImage, displayName, themeIndex, selectedCharacter, selectedChart) {
         rendered = null
         error = null
         kotlinx.coroutines.delay(100) // Coalesce typing before decoding/drawing a new preview.
         try {
-            rendered = withContext(Dispatchers.IO) { renderJournalShareImage(context, trade, displayName, selectedImage, themes.getJSONObject(themeIndex)) }
+            rendered = withContext(Dispatchers.IO) { renderJournalShareImage(context, trade, displayName, selectedImage, themes.getJSONObject(themeIndex), selectedCharacter, selectedChart) }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (failure: Exception) { error = failure.message ?: "Could not prepare card" }
     }
@@ -145,7 +148,7 @@ fun JournalShareDialog(
                     DossierButton(theme.getString("label"), { themeIndex = index }, variant = if (index == themeIndex) ButtonVariant.BONE else ButtonVariant.GHOST)
                 }
             }
-            MonoLabel("NATURE BACKGROUNDS", palette.dim)
+            MonoLabel("FULL CARD BACKGROUND", palette.dim)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 (0 until photos.length()).toList().chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -169,6 +172,13 @@ fun JournalShareDialog(
                 }
             }
             DossierButton("Color only", { selectedImage = "" }, variant = ButtonVariant.GHOST)
+            DossierButton("Choose background", { pickImage.launch("image/*") }, variant = ButtonVariant.GHOST, leadingIcon = Icons.Filled.Image)
+            if (selectedImage.isNotBlank() && !selectedImage.startsWith("asset://")) {
+                Text("Custom background selected", color = palette.muted, fontSize = 10.sp)
+            }
+            MonoLabel("CHARACTER · RIGHT SIDE", palette.dim)
+            ShareCharacterPicker(characters, selectedCharacter) { selectedCharacter = it }
+            DossierButton("No character", { selectedCharacter = "" }, variant = ButtonVariant.GHOST)
             DossierTextField(
                 value = displayName,
                 onValueChange = { displayName = it },
@@ -176,7 +186,7 @@ fun JournalShareDialog(
                 placeholder = "Your name or handle",
             )
             Column {
-                MonoLabel("IMAGE FOR THIS CARD", palette.dim)
+                MonoLabel("SMALL JOURNAL CHART · BOTTOM", palette.dim)
                 Spacer(Modifier.height(7.dp))
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -184,12 +194,12 @@ fun JournalShareDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     sources.forEachIndexed { index, image ->
-                        val selected = image.src == selectedImage
+                        val selected = image.src == selectedChart
                         Box(
                             Modifier.clip(RoundedCornerShape(7.dp))
                                 .background(palette.panel)
                                 .border(1.dp, if (selected) palette.red else palette.line, RoundedCornerShape(7.dp))
-                                .clickable { selectedImage = image.src }
+                                .clickable { selectedChart = image.src }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                         ) {
                             val slotLabel = when (image.slot ?: index) {
@@ -202,21 +212,8 @@ fun JournalShareDialog(
                                 fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1)
                         }
                     }
-                    if (selectedImage.isNotBlank() && !selectedImage.startsWith("asset://") && sources.none { it.src == selectedImage }) {
-                        Box(
-                            Modifier.clip(RoundedCornerShape(7.dp)).background(palette.panel)
-                                .border(1.dp, palette.red, RoundedCornerShape(7.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
-                        ) {
-                            Text("Selected photo", color = palette.bone, fontFamily = Dossier.fonts.jetbrainsMono,
-                                fontSize = 10.sp, maxLines = 1)
-                        }
-                    }
-                    DossierButton(
-                        "Choose photo",
-                        onClick = { pickImage.launch("image/*") },
-                        variant = ButtonVariant.GHOST,
-                        leadingIcon = Icons.Filled.Image,
-                    )
+                    DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
+
                 }
             }
             Text(
@@ -261,10 +258,8 @@ private fun writeShareImage(context: Context, bitmap: Bitmap): Uri {
     return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
 
-private fun renderJournalShareImage(context: Context, trade: TradeEntity, name: String, imageSrc: String, theme: org.json.JSONObject): Bitmap {
-    val width = 1080
-    val height = 1440
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+private fun renderJournalShareImage(context: Context, trade: TradeEntity, name: String, imageSrc: String, theme: org.json.JSONObject, characterSrc: String, chartSrc: String): Bitmap {
+    val bitmap = Bitmap.createBitmap(1440, 960, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     fun color(key: String) = Color.parseColor(theme.getString(key))
     val bg = color("bg"); val ink = color("ink"); val muted = color("muted"); val border = color("border")
@@ -276,52 +271,80 @@ private fun renderJournalShareImage(context: Context, trade: TradeEntity, name: 
         val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = tint; textSize = size; typeface = if (display) Typeface.create(serif, Typeface.BOLD) else mono; textAlign = align
         }
-        val clean = value.replace('\n', ' ')
-        val fitted = android.text.TextUtils.ellipsize(clean, paint, maxWidth, android.text.TextUtils.TruncateAt.END)
+        val fitted = android.text.TextUtils.ellipsize(value.replace('\n', ' '), paint, maxWidth, android.text.TextUtils.TruncateAt.END)
         canvas.drawText(fitted.toString(), x, y, paint)
     }
-    fun line(y: Float) { canvas.drawLine(72f, y, 1008f, y, Paint().apply { color = border; strokeWidth = 2f }) }
+    fun image(source: String, target: RectF, contain: Boolean = false) {
+        if (source.isBlank()) return
+        val photo = if (source.startsWith("asset://")) context.assets.open(source.removePrefix("asset://")).use { android.graphics.BitmapFactory.decodeStream(it) }
+            else decodeJournalImage(source)
+        requireNotNull(photo) { "Could not load the selected artwork or chart" }
+        try {
+            canvas.save()
+            canvas.clipPath(android.graphics.Path().apply { addRoundRect(target, 22f, 22f, android.graphics.Path.Direction.CW) })
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            if (contain) {
+                val scale = minOf(target.width() / photo.width, target.height() / photo.height)
+                val w = photo.width * scale; val h = photo.height * scale
+                val left = target.left + (target.width() - w) / 2; val top = target.top + (target.height() - h) / 2
+                canvas.drawBitmap(photo, null, RectF(left, top, left + w, top + h), paint)
+            } else canvas.drawBitmap(photo, cropRect(photo.width, photo.height, target.width().toInt(), target.height().toInt()), target, paint)
+            canvas.restore()
+        } finally { photo.recycle() }
+    }
     canvas.drawColor(bg)
-    canvas.drawRoundRect(RectF(6f, 6f, 1074f, 1434f), 36f, 36f,
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border; style = Paint.Style.STROKE; strokeWidth = 3f })
-    text("YILDIRIM / JOURNAL", 72f, 110f, 24f, muted, 620f)
-    text(journalTradeDate(trade), 1008f, 110f, 24f, muted, 300f, align = Paint.Align.RIGHT)
-    val photo = when {
-        imageSrc.startsWith("asset://") -> context.assets.open(imageSrc.removePrefix("asset://")).use { android.graphics.BitmapFactory.decodeStream(it) }
-        imageSrc.isNotBlank() -> decodeJournalImage(imageSrc)
-        else -> null
-    }
-    if (imageSrc.isNotBlank() && photo == null) { bitmap.recycle(); error("Could not load the selected image") }
-    val frame = RectF(72f, 152f, 1008f, 652f)
-    canvas.save()
-    canvas.clipPath(android.graphics.Path().apply { addRoundRect(frame, 22f, 22f, android.graphics.Path.Direction.CW) })
-    if (photo != null) {
-        canvas.drawBitmap(photo, cropRect(photo.width, photo.height, 936, 500), frame, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        photo.recycle()
-    } else {
-        canvas.drawRect(frame, Paint().apply { shader = android.graphics.LinearGradient(72f, 152f, 1008f, 652f, border, bg, android.graphics.Shader.TileMode.CLAMP) })
-    }
-    canvas.restore()
-    text(trade.pair.uppercase(Locale.ROOT), 72f, 748f, 68f, ink, 690f, display = true)
-    canvas.drawRoundRect(RectF(824f, 699f, 1008f, 758f), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; alpha = 25 })
-    text(result, 916f, 739f, 27f, accent, 160f, align = Paint.Align.CENTER)
-    text("${trade.direction.uppercase(Locale.ROOT)} · ${journalStrategies(trade).joinToString(" / ")}", 72f, 812f, 26f, muted)
-    line(850f)
-    text("REALIZED PNL", 72f, 912f, 24f, muted)
+    image(imageSrc, RectF(0f, 0f, 1440f, 960f))
+    if (imageSrc.isNotBlank()) canvas.drawColor(Color.argb(240, Color.red(bg), Color.green(bg), Color.blue(bg)))
+    canvas.drawRoundRect(RectF(6f, 6f, 1434f, 954f), 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border; style = Paint.Style.STROKE; strokeWidth = 3f })
+    text("YILDIRIM / JOURNAL", 72f, 110f, 26f, muted, 720f)
+    text(journalTradeDate(trade), 1350f, 110f, 24f, muted, 300f, align = Paint.Align.RIGHT)
+    text(trade.pair.uppercase(Locale.ROOT), 72f, 230f, 64f, ink, 730f, display = true)
+    text("${trade.direction.uppercase(Locale.ROOT)} · ${journalStrategies(trade).joinToString(" / ")}", 72f, 290f, 26f, muted, 700f)
+    canvas.drawRoundRect(RectF(72f, 320f, 232f, 368f), 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; alpha = 25 })
+    text(result, 152f, 353f, 24f, accent, 140f, align = Paint.Align.CENTER)
+    text("REALIZED PNL", 72f, 420f, 24f, muted, 700f)
     val pnl = journalPnl(trade.pnl)
     val number = pnl?.let { NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 2; minimumFractionDigits = 2 }.format(it) } ?: trade.pnl.ifBlank { "—" }
-    text("${if ((pnl ?: 0.0) > 0) "+" else ""}$number USD", 72f, 1022f, 102f, accent, display = true)
-    line(1092f)
+    text("${if ((pnl ?: 0.0) > 0) "+" else ""}$number USD", 72f, 535f, 102f, accent, 730f, display = true)
     listOf("ENTRY" to trade.entry, "EXIT" to trade.exit, "STRATEGY" to journalStrategies(trade).firstOrNull().orEmpty()).forEachIndexed { index, (label, value) ->
-        val x = 72f + 312f * index
-        text(label, x, 1154f, 23f, muted, 290f)
-        text(value.ifBlank { "—" }, x, 1228f, 46f, ink, 290f, display = true)
+        val x = 72f + 245f * index
+        text(label, x, 610f, 20f, muted, 225f)
+        text(value.ifBlank { "—" }, x, 662f, 34f, ink, 225f, display = true)
     }
-    text(trade.note.trim(), 72f, 1283f, 22f, muted)
-    line(1320f)
-    text(name.trim().ifBlank { "Your name" }, 72f, 1390f, 42f, ink, 540f, display = true)
-    text("TRADE DOSSIER", 1008f, 1390f, 22f, muted, 360f, align = Paint.Align.RIGHT)
+    image(characterSrc, RectF(860f, 150f, 1350f, 790f), contain = true)
+    if (chartSrc.isNotBlank()) {
+        text("JOURNAL CHART", 72f, 706f, 18f, muted, 300f)
+        canvas.drawRoundRect(RectF(72f, 720f, 372f, 875f), 12f, 12f, Paint().apply { color = border })
+        image(chartSrc, RectF(72f, 720f, 372f, 875f), contain = true)
+    } else text("No chart attached", 72f, 765f, 20f, muted, 300f)
+    text(trade.note.trim(), 400f, 752f, 22f, muted, 400f)
+    text(name.trim().ifBlank { "Your name" }, 400f, 830f, 36f, ink, 400f, display = true)
+    text("TRADE DOSSIER", 1350f, 920f, 22f, muted, 360f, align = Paint.Align.RIGHT)
     return bitmap
+}
+
+@Composable
+private fun ShareCharacterPicker(items: org.json.JSONArray, selected: String, onSelect: (String) -> Unit) {
+    val palette = Dossier.colors
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        (0 until items.length()).toList().chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { index ->
+                    val item = items.getJSONObject(index)
+                    val source = "asset://remote" + item.getString("src")
+                    val thumb = remember(source) { context.assets.open(source.removePrefix("asset://")).use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) } }
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, if (source == selected) palette.red else palette.line, RoundedCornerShape(10.dp))
+                        .clickable { onSelect(source) }.padding(6.dp)) {
+                        thumb?.let { Image(it.asImageBitmap(), item.getString("label"), Modifier.fillMaxWidth().height(90.dp), contentScale = ContentScale.Fit) }
+                        Text(item.getString("label"), fontSize = 9.sp, color = palette.bone)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
 }
 
 private fun cropRect(sourceWidth: Int, sourceHeight: Int, targetWidth: Int, targetHeight: Int): Rect {

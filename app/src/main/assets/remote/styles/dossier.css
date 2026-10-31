@@ -1491,3 +1491,7 @@ td.mono-cell {
 .share-card-photo span { display: block; padding: 8px 2px; font: 11px 'JetBrains Mono',monospace; }
 .share-card-photo--selected { border: 2px solid var(--accent); padding: 3px; }
 .share-card-error { color: var(--red); }
+
+.share-card-characters { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.share-card-characters .share-card-photo img { object-fit: contain; height: 110px; aspect-ratio: auto; background: var(--panel-2); }
+.modal--share { width: min(840px,100%); }

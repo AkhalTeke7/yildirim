@@ -6,12 +6,12 @@ import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.TradingViewStreamService
+import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.ai.AlertProposal
 import com.pricealert.dossier.data.ai.AiTurnEvent
 import com.pricealert.dossier.data.ai.BUILTIN_SKILLS
 import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
-import com.pricealert.dossier.data.ai.ProviderConfig
 import com.pricealert.dossier.data.ai.maskKey
 import com.pricealert.dossier.data.ai.mergeSkills
 import com.pricealert.dossier.data.ai.providerById
@@ -43,6 +43,7 @@ import com.pricealert.dossier.ui.theme.ThemeMode
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.call
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText

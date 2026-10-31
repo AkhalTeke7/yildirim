@@ -92,7 +92,7 @@ class ServerService : Service() {
             return START_NOT_STICKY
         }
 
-        val port = intent.getIntExtra(EXTRA_PORT, 0).takeIf { it > 0 }
+        val port = intent?.getIntExtra(EXTRA_PORT, 0)?.takeIf { it > 0 }
         scope.launch {
             val outcome = server.startEngine(port)
             when (outcome) {

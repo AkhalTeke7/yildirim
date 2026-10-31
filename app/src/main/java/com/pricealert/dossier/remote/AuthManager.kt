@@ -280,7 +280,7 @@ class AuthManager(private val context: Context, private val store: RemoteStore) 
             stamp = now
             tokens = minOf(BURST, tokens + elapsedSeconds * REFILL_PER_SECOND)
             pairingTokens = minOf(
-                PAIRING_BURST.toDouble(),
+                PAIRING_BURST,
                 pairingTokens + elapsedSeconds * PAIRING_REFILL_PER_SECOND,
             )
             lastUse = System.currentTimeMillis()
@@ -301,7 +301,7 @@ class AuthManager(private val context: Context, private val store: RemoteStore) 
         private const val REFILL_PER_SECOND = 25.0
 
         /** Pairing attempts: ten per address, one back every 60 s. */
-        private const val PAIRING_BURST = 10
+        private const val PAIRING_BURST = 10.0
         private const val PAIRING_REFILL_PER_SECOND = 1.0 / 60.0
     }
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Original supplied artwork, including its shadow. Insets protect it from launcher masks. -->
+<!-- Original supplied artwork, including its shadow. Density-specific Lanczos sampling avoids runtime downsampling artifacts; larger insets reduce the mark. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:left="6dp" android:top="6dp" android:right="6dp" android:bottom="6dp">
-        <bitmap android:src="@drawable/ic_brand_mark" android:gravity="fill" android:filter="true" />
+    <item android:left="12dp" android:top="12dp" android:right="12dp" android:bottom="12dp">
+        <bitmap android:src="@drawable/ic_app_launcher_art" android:gravity="fill" android:filter="true" />
     </item>
 </layer-list>

@@ -177,7 +177,7 @@ function mountShell(status) {
 
   const brandSub = el('span', { class: 'brand__sub', text: status.url || location.origin });
   const brand = el('div', { class: 'brand' },
-    el('img', { class: 'brand__logo', src: '/images/app-icon.png', alt: 'Yildirim', width: '40', height: '40' }),
+    el('img', { class: 'brand__logo', src: '/images/app-icon.png', alt: 'Yildirim', width: '36', height: '36' }),
     el('span', { class: 'brand__name', text: 'Yildirim' }),
     brandSub);
 
@@ -207,7 +207,7 @@ function mountShell(status) {
   buildNav();
 
   bus.on('socket:state', (value) => {
-    liveState = value || 'idle';
+    liveState = (typeof value === 'string' ? value : value?.state) || 'idle';
     const tone = liveState === 'live' ? 'live' : (liveState === 'offline' || liveState === 'refused') ? 'alert' : 'idle';
     liveLabel = mono(liveText());
     render(liveEl, pulse(tone), liveLabel);

@@ -10,7 +10,7 @@
 
 import { api } from '../api.js';
 import {
-  button, card, chip, clear, el, fmt, mono, pill, render, sectionLabel, state, table, toast, toneOf,
+  button, card, chip, clear, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast, toneOf,
 } from '../ui.js';
 import { createChart } from '../chart.js';
 
@@ -29,6 +29,23 @@ export default async function marketsView(ctx, container, feature) {
   const intervalRow = el('div', { class: 'row row--wrap' });
   const chartActions = el('div', { class: 'row row--wrap' });
   const appearanceRoot = el('div', { class: 'stack' });
+  const indicatorRoot = el('div');
+  let indicatorDispose = null;
+  let indicatorDialog = null;
+  let queryText = '';
+  const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
+  const search = field({ label: 'Find instrument', placeholder: 'Search symbol or currency…', onInput: (value) => { queryText = value; renderPairs(); } });
+  const appearanceButton = iconButton('brush', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
+  const indicatorButton = iconButton('indicators', { title: 'Chart indicators', onClick: async () => {
+    if (indicatorDialog) return;
+    let closed = false;
+    indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
+    try {
+      const module = await import('./indicators.js');
+      const dispose = await module.default(ctx, indicatorRoot, ctx.features.find((f) => f.id === 'indicators') || {});
+      if (closed) dispose?.(); else indicatorDispose = dispose;
+    } catch (error) { if (!closed) render(indicatorRoot, state({ title: 'Could not load indicators', text: error.message, tone: 'error' })); }
+  } });
   const drawingRow = el('div', { class: 'row row--wrap' });
 
   let pairs = [];
@@ -59,12 +76,10 @@ export default async function marketsView(ctx, container, feature) {
   render(container,
     header(feature),
     card({ title: 'Candle chart', rune: '𐱅', actions: chartActions },
+      el('div', { class: 'chart-toolbar' }, search, instrumentSelect, appearanceButton, indicatorButton),
       intervalRow,
       chartRoot,
-      drawingRow),
-    el('div', { class: 'grid grid--2' },
-      card({ title: 'Watchlist', rune: '𐱅', actions: refreshButton() }, pairsRoot),
-      card({ title: 'Appearance', rune: '𐱅' }, appearanceRoot)));
+      drawingRow));
 
   // ------------------------------------------------------------------ loading
 
@@ -131,33 +146,9 @@ export default async function marketsView(ctx, container, feature) {
   // ------------------------------------------------------------------- tables
 
   function renderPairs() {
-    const rows = pairs.map((pair) => ({ ...pair, quote: quotes.get(pair.symbol) }));
-    render(pairsRoot,
-      mono(`${rows.length} tracked · feed ${(pairs.feed || '').toString() || 'unknown'}`),
-      table({
-        columns: [
-          { key: 'pair', label: 'Instrument' },
-          { key: 'price', label: 'Price', numeric: true },
-          { key: 'change', label: 'Change', numeric: true },
-          { key: 'actions', label: '', numeric: true },
-        ],
-        rows,
-        render: (row) => ({
-          pair: el('span', { class: 'pair', text: row.pair }),
-          price: row.quote ? fmt.price(row.quote.price, row.fixed) : '—',
-          change: row.quote
-            ? el('span', { class: toneOf(row.quote.change), text: fmt.signed(row.quote.change, row.fixed) })
-            : '—',
-          actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
-            chip('chart', {
-              active: row.symbol === snapshot.symbol,
-              onClick: () => openChart(row),
-            }),
-            chip(row.hidden ? 'hidden' : 'hide', {
-              onClick: () => toggleHidden(row),
-            })),
-        }),
-      }));
+    const matching = pairs.filter((pair) => `${pair.pair} ${pair.symbol}`.toLowerCase().includes(queryText.toLowerCase()));
+    render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === snapshot.symbol, text: pair.pair })));
+    instrumentSelect.disabled = !matching.length;
   }
 
   function renderIntervals() {
@@ -184,7 +175,7 @@ export default async function marketsView(ctx, container, feature) {
 
   function renderDrawings(drawings) {
     clear(drawingRow);
-    drawingRow.append(
+    render(drawingRow,
       mono(`drawings · ${drawings.length}`),
       drawings.slice(0, 6).map((drawing) => pill(`${drawing.label || drawing.tool} ${fmt.dateTime(drawing.t1)}`)),
       drawings.length
@@ -228,6 +219,7 @@ export default async function marketsView(ctx, container, feature) {
         el('span', { text: theme.label }));
       })),
       sectionLabel('', 'Hidden instruments'),
+      el('div', { class: 'row row--wrap' }, pairs.map((pair) => chip(pair.pair, { active: pair.hidden, onClick: () => toggleHidden(pair) }))),
       el('div', { class: 'row' },
         mono(`${hidden.length} hidden`),
         button(hidden.length ? 'Show all' : 'Nothing hidden', {
@@ -368,6 +360,7 @@ export default async function marketsView(ctx, container, feature) {
 
   return () => {
     off.forEach((dispose) => dispose());
+    indicatorDialog?.close();
     chart.destroy();
   };
 }

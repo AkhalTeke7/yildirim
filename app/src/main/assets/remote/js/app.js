@@ -246,7 +246,7 @@ function operationCount(feature) {
 }
 
 function buildNav() {
-  const appFeatures = features.filter((feature) => feature.id !== 'remote');
+  const appFeatures = features.filter((feature) => feature.id !== 'remote' && feature.id !== 'indicators');
   const serverFeatures = features.filter((feature) => feature.id === 'remote');
 
   const groups = [
@@ -395,6 +395,7 @@ async function applyTheme() {
 }
 
 function setTheme(mode) {
+  mode = String(mode || '').toLowerCase();
   const value = ['night', 'day', 'dawn'].includes(mode) ? mode : 'night';
   document.documentElement.dataset.theme = value;
 }

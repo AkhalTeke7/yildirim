@@ -429,9 +429,11 @@ private fun skinJson(skin: ChartSkinColors): JSONObject = JSONObject()
     .put("bull", color(skin.bull))
     .put("bear", color(skin.bear))
 
-/** Compose `Color` -> `#aarrggbb`, because chart skins carry alpha in the grid. */
+/** CSS uses #rrggbbaa, unlike Android ARGB. Preserve alpha for grid colours. */
 private fun argbHex(value: Color): String =
-    java.lang.String.format(Locale.US, "#%08x", value.toArgb().toLong() and 0xFFFFFFFFL)
+    java.lang.String.format(Locale.US, "#%08x",
+        ((value.toArgb().toLong() and 0xFFFFFFL) shl 8) or
+            ((value.toArgb().toLong() ushr 24) and 0xFFL))
 
 /**
  * Parses a CSS colour the way the phone's colour picker does. Anything that does

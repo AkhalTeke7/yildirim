@@ -14,6 +14,8 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const ICONS = {
+  brush: ['M14 4l6 6-8 8-6-6z', 'M6 12c-6 0 0 10-5 9 6 2 10-2 7-5'],
+  indicators: ['M3 17l5-8 5 5 8-11', 'M3 21h18'],
   copy: ['M9 9h11v11H9z', 'M4 15V4h11'],
   trash: ['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'],
   play: ['M7 4l13 8-13 8z'],

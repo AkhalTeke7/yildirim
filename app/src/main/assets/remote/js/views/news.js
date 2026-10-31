@@ -21,6 +21,8 @@ const IMPORTANCE = [
   { id: 'LOW', label: 'Low', matches: (value) => value < 0 },
 ];
 
+const weekCache = new Map(); // Real successful responses only; bounded for this browser session.
+
 export default async function newsView(ctx, container, feature, params) {
   const listRoot = el('div', { class: 'stack' });
   const filterRow = el('div', { class: 'row row--wrap' });
@@ -31,6 +33,9 @@ export default async function newsView(ctx, container, feature, params) {
   let week = Number(params?.week || 0);
   let importance = 'MEDIUM_PLUS';
   let countryFilter = '';
+  let request = null;
+  let generation = 0;
+  let disposed = false;
 
   render(container,
     header(feature),
@@ -38,24 +43,36 @@ export default async function newsView(ctx, container, feature, params) {
     card({ title: 'Calendar', rune: '𐰉' }, listRoot));
 
   async function load() {
-    render(listRoot, state({ title: 'Loading the calendar', spin: true }));
+    request?.abort();
+    const version = ++generation;
+    const controller = new AbortController();
+    request = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 65000);
+    renderWeek({});
+    renderFilters();
+    render(listRoot, state({ title: 'Loading the calendar', text: 'The phone is requesting the calendar feed. This request is limited to 65 seconds.', spin: true }));
     try {
-      const payload = await api.get(`/api/news/events${query({ week })}`);
+      const payload = await api.get(`/api/news/events${query({ week })}`, { signal: controller.signal });
+      if (disposed || version !== generation) return;
+      weekCache.set(week, payload);
+      if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
       events = payload.events || [];
-      if (!countries.length) {
-        const countryPayload = await api.get('/api/news/countries');
-        countries = countryPayload.countries || [];
-      }
       renderWeek(payload);
       renderFilters();
       renderList();
     } catch (error) {
-      render(listRoot, state({
-        title: 'The calendar did not answer',
-        text: `${error.message} — the phone hits the same feed, so this is usually the feed itself.`,
+      if (disposed || version !== generation) return;
+      const cached = weekCache.get(week);
+      events = cached?.events || [];
+      if (cached) { renderWeek(cached); renderList(); } else render(listRoot);
+      listRoot.prepend(state({
+        title: cached ? 'Showing the last successful calendar' : 'The calendar did not answer',
+        text: controller.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message,
         tone: 'error',
         action: button('Try again', { icon: 'refresh', onClick: load }),
       }));
+    } finally {
+      window.clearTimeout(timeout);
     }
   }
 
@@ -65,6 +82,7 @@ export default async function newsView(ctx, container, feature, params) {
       mono(week === 0 ? 'this week' : `${week > 0 ? '+' : ''}${week} week(s)`),
       button('Next', { variant: 'quiet', icon: 'chevron', onClick: () => move(1) }),
       button('Today', { variant: 'ghost', onClick: () => { week = 0; load(); }, disabled: week === 0 }));
+    if (payload.from == null) return;
     const from = fmt.date(payload.from);
     const to = fmt.date(payload.to);
     weekRow.appendChild(mono(`${from} → ${to} · ${payload.count} events`));
@@ -174,9 +192,14 @@ export default async function newsView(ctx, container, feature, params) {
       mono(level >= 1 ? 'high' : level === 0 ? 'medium' : 'low', tone === 'bone' ? '' : tone));
   }
 
-  await load();
-
-  return () => {};
+  // Country metadata must not prevent a successfully fetched calendar from rendering.
+  api.get('/api/news/countries').then((payload) => {
+    if (disposed) return;
+    countries = payload.countries || [];
+    renderFilters();
+  }).catch(() => {});
+  load();
+  return () => { disposed = true; generation++; request?.abort(); };
 }
 
 function header(feature) {

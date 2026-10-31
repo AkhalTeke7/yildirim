@@ -119,7 +119,7 @@ def check_icons(files: dict[Path, str]) -> list[str]:
 
 
 def class_names_in_css() -> set[str]:
-    css = (ASSETS / "styles/dossier.css").read_text(encoding="utf-8")
+    css = "\n".join(path.read_text(encoding="utf-8") for path in (ASSETS / "styles").glob("*.css"))
     css = re.sub(r"/\*.*?\*/", " ", css, flags=re.S)
     return set(re.findall(r"\.(-?[A-Za-z_][\w-]*)", css))
 
@@ -140,7 +140,7 @@ def check_classes(files: dict[Path, str]) -> list[str]:
         for name in literal.split():
             used.setdefault(name, set()).add("index.html")
     return [
-        f"class '{name}' is used by {', '.join(sorted(sites))} but not defined in dossier.css"
+        f"class '{name}' is used by {', '.join(sorted(sites))} but not defined in dashboard styles"
         for name, sites in sorted(used.items())
         if name not in defined
     ]

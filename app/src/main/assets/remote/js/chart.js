@@ -29,6 +29,41 @@ export function createChart(root, { onHover = null } = {}) {
   let cursor = null;
   let frame = 0;
   let geometry = null;
+  let visibleCount = 120;
+  let offset = 0;
+  let drag = null;
+  let priceShift = 0;
+  canvas.style.touchAction = 'none';
+  canvas.style.cursor = 'grab';
+  function clampViewport() {
+    const count = snapshot.candles?.length || 0;
+    visibleCount = Math.min(Math.max(10, visibleCount), Math.max(10, count));
+    offset = Math.max(0, Math.min(offset, Math.max(0, count - visibleCount)));
+  }
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !geometry) return;
+    drag = { x: event.clientX, y: event.clientY, offset, priceShift };
+    canvas.setPointerCapture(event.pointerId);
+    canvas.style.cursor = 'grabbing';
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drag || !geometry) return;
+    offset = Math.round(drag.offset + (event.clientX - drag.x) / geometry.barWidth);
+    priceShift = drag.priceShift + (event.clientY - drag.y) / geometry.plot.height;
+    clampViewport();
+    schedule();
+  });
+  const endDrag = () => { drag = null; canvas.style.cursor = 'grab'; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('lostpointercapture', endDrag);
+  canvas.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    visibleCount = Math.round(visibleCount * (event.deltaY > 0 ? 1.15 : 0.85));
+    clampViewport();
+    schedule();
+  }, { passive: false });
+  canvas.addEventListener('dblclick', () => { offset = 0; visibleCount = 120; priceShift = 0; clampViewport(); schedule(); });
 
   const observer = new ResizeObserver(() => schedule());
   observer.observe(root);
@@ -70,7 +105,10 @@ export function createChart(root, { onHover = null } = {}) {
     ctx.fillStyle = style.background;
     ctx.fillRect(0, 0, width, height);
 
-    const candles = snapshot.candles || [];
+    clampViewport();
+    const allCandles = snapshot.candles || [];
+    const end = allCandles.length - offset;
+    const candles = allCandles.slice(Math.max(0, end - visibleCount), end);
     const plot = {
       left: 8,
       right: width - AXIS_WIDTH,
@@ -101,6 +139,8 @@ export function createChart(root, { onHover = null } = {}) {
     const span = high - low || Math.max(high * 0.001, 0.0001);
     low -= span * 0.04;
     high += span * 0.04;
+    low += span * priceShift;
+    high += span * priceShift;
 
     const volumeTop = plot.bottom - plot.height * VOLUME_LANE;
     const barWidth = plot.width / candles.length;
@@ -180,6 +220,7 @@ export function createChart(root, { onHover = null } = {}) {
   function drawDrawings(xAt, yAt, plot) {
     if (!drawings.length) return;
     const candles = snapshot.candles || [];
+    const startIndex = Math.max(0, candles.length - offset - visibleCount);
     if (!candles.length) return;
     const timeAt = (index) => candles[index]?.t ?? 0;
     const indexOfTime = (time) => {
@@ -192,9 +233,12 @@ export function createChart(root, { onHover = null } = {}) {
           best = index;
         }
       });
-      return best;
+      return best - startIndex;
     };
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(plot.left, plot.top, plot.width, plot.height);
+    ctx.clip();
     ctx.lineWidth = 1.4;
     ctx.strokeStyle = style.accent;
     ctx.fillStyle = style.accent;
@@ -342,6 +386,9 @@ export function createChart(root, { onHover = null } = {}) {
 
   return {
     update(next) {
+      if (next && (next.symbol !== snapshot.symbol || next.interval !== snapshot.interval)) {
+        offset = 0; visibleCount = 120; priceShift = 0;
+      }
       snapshot = next || snapshot;
       schedule();
     },

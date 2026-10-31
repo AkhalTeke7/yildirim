@@ -27,22 +27,21 @@ export default async function aiView(ctx, container, feature) {
   let proposals = [];
   let sending = false;
 
-  const skillRoot = el('div', { class: 'stack' });
-  const threadRoot = el('div', { class: 'thread' });
-  const composerRoot = el('div', { class: 'stack' });
+  const skillRoot = el('div', { class: 'ai-skill-list' });
+  const threadRoot = el('div', { class: 'ai-thread' });
+  const composerRoot = el('div', { class: 'ai-composer-dock' });
   const proposalRoot = el('div', { class: 'stack' });
   const providerRoot = el('div', { class: 'stack' });
   const statusLine = el('div', { class: 'row', style: { gap: '8px' } });
 
   render(container,
-    header(feature),
-    el('div', { class: 'grid grid--2' },
-      card({ title: 'Skills', rune: '𐰇', actions: newSkillButton() }, skillRoot),
-      card({ title: 'Provider keys', rune: '𐰇' }, providerRoot)),
-    card({ title: 'Console', rune: '𐰇', actions: statusLine },
-      threadRoot,
-      proposalRoot,
-      composerRoot));
+    el('div', { class: 'row row--wrap' }, sectionLabel('𐰇', 'AI Console · Dossier Mode'), el('span', { class: 'grow' }), button('Settings', { variant: 'ghost', onClick: () => modal({ title: 'Provider keys', body: providerRoot }) })),
+    el('div', { class: 'ai-main remote-ai' },
+      el('aside', { class: 'ai-rail' }, el('div', { class: 'ai-rail-head' }, sectionLabel('𐰇', 'Skills')), skillRoot, newSkillButton()),
+      el('div', { class: 'ai-right' },
+        el('section', { class: 'ai-stage' },
+          el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-orb ai-orb-a' }), el('div', { class: 'ai-orb ai-orb-b' }), el('div', { class: 'ai-grid' }), el('div', { class: 'ai-vignette' })), threadRoot),
+        proposalRoot, el('div', { class: 'ai-composer-chips' }, statusLine), composerRoot)));
 
   async function loadSkills() {
     try {
@@ -86,7 +85,7 @@ export default async function aiView(ctx, container, feature) {
   function renderSkills() {
     render(skillRoot,
       skills.map((skill) => el('button', {
-        class: 'nav__item',
+        class: ['ai-skill', skill.id === activeSkill ? 'active' : ''].join(' '),
         type: 'button',
         'aria-current': skill.id === activeSkill ? 'page' : null,
         onClick: () => {
@@ -95,9 +94,9 @@ export default async function aiView(ctx, container, feature) {
           loadThread();
         },
       },
-      el('span', { class: 'nav__rune', text: skill.rune || '𐰀' }),
+      el('span', { class: 'ai-skill-glyph', text: skill.rune || '𐰀' }),
       el('span', { class: 'grow' },
-        el('div', { text: skill.name }),
+        el('div', { class: 'ai-skill-name', text: skill.name }),
         el('div', { class: 'hint hint--dim', text: skill.tagline || '' })),
       skill.builtin ? mono('built-in') : el('span', { class: 'row', style: { gap: '4px' } },
         mono('custom'),
@@ -172,10 +171,11 @@ export default async function aiView(ctx, container, feature) {
       return;
     }
     if (!messages.length && !streaming) {
-      render(threadRoot, state({
-        title: 'Empty thread',
-        text: 'Ask something — the answer is written to the phone, so the same thread opens in the app.',
-      }));
+      render(threadRoot, el('div', { class: 'ai-hero' },
+        el('div', { class: 'ai-hero-eyebrow' }, mono('Yildirim · On-device tools')),
+        el('h1', {}, 'Your edge, ', el('em', { text: 'decoded.' })),
+        el('p', { class: 'ai-hero-sub', text: skills.find((skill) => skill.id === activeSkill)?.tagline || 'Ask the console about the market, your journal, or a price alert.' })));
+
       return;
     }
     render(threadRoot, messages.map(messageRow));
@@ -185,21 +185,21 @@ export default async function aiView(ctx, container, feature) {
 
   function messageRow(message) {
     const isUser = message.role === 'user';
-    return el('div', { class: `message${isUser ? ' message--user' : ''}` },
-      el('div', { class: 'message__head' },
+    return el('div', { class: `msg ${isUser ? 'msg-user' : 'msg-assistant'}` },
+      el('div', { class: 'msg-meta' },
         mono(isUser ? 'you' : message.role || 'assistant', 'bone'),
         el('span', { class: 'grow' }),
         mono(fmt.dateTime(message.time))),
-      el('div', { class: 'message__body', text: message.content || '' }));
+      el('div', { class: 'msg-text', text: message.content || '' }));
   }
 
   function streamRow() {
     return el('div', { class: 'message message--streaming' },
-      el('div', { class: 'message__head' },
+      el('div', { class: 'msg-meta' },
         mono('streaming', 'up'),
         el('span', { class: 'grow' }),
         (streaming.tools || []).length ? mono(`tools · ${streaming.tools.join(', ')}`) : null),
-      el('div', { class: 'message__body', text: streaming.text || '…' }));
+      el('div', { class: 'msg-text', text: streaming.text || '…' }));
   }
 
   function renderProposals() {
@@ -272,7 +272,7 @@ export default async function aiView(ctx, container, feature) {
         }),
         mono('local tools run on the device · at most three model rounds per message')));
     input.input.addEventListener('keydown', (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') send(text, input);
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(text, input); }
     });
   }
 

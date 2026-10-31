@@ -75,6 +75,8 @@ api.get = async (path) => {
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
+assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 2);
+assert(root.querySelector('.chart-controls [aria-label="Requested candle history"]'));
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 const find = root.querySelector('input'); find.value = 'eur'; find.dispatchEvent(new window.Event('input'));
 assert.equal(root.querySelector('select').options.length, 1);
@@ -92,6 +94,7 @@ api.get = async (path) => {
 };
 dispose = await ai(ctx, root, {});
 assert(root.querySelector('.ai-rail'));
+assert.equal(root.querySelectorAll('.ai-rail > button[title]').length, 2);
 assert(root.querySelector('.ai-stage'));
 assert(root.querySelector('.ai-composer-dock textarea'));
 assert(root.querySelector('.ai-hero h1'));
@@ -101,6 +104,9 @@ assert.equal(root.querySelector('.ai-composer-dock textarea').value, promptButto
 emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**Hello' });
 emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**' });
 assert.equal(root.querySelector('.message--streaming strong').textContent, 'Hello');
+emit('messages.changed', { skillId: 'analyst', messages: [{ role: 'assistant', content: 'Saved reply', time: '09:05' }] });
+assert(root.querySelector('.msg-meta').textContent.includes('09:05'));
+assert(!root.textContent.includes('Invalid Date'));
 dispose();
 api.get = async (path) => {
   if (path === '/api/settings') return { themeMode: 'DAY', themes: [{ id: 'DAY', label: 'Day', active: true }], skins: [], pairs: ['Gold / USD'], providers: {}, hiddenPairs: [], drawingKeys: [] };
@@ -181,3 +187,10 @@ assert(statsRequest.includes('pair=Gold'));
 analysis.destroy();
 console.log('OK — PDF settings accordion, AI prompt/stream Markdown, Analyze tabs/calendar/filter, journal cleanup, news states, symbol search, history choices, alert-line gesture and chart zoom');
 window.close();
+
+// Persisted AI clocks must not be parsed as dates, including local midnight.
+const { fmt } = await import('../../app/src/main/assets/remote/js/ui.js');
+for (const time of ['00:00', '09:05', '23:59']) assert.equal(fmt.dateTime(time), time);
+for (const time of ['broken', '25:61', null]) assert.equal(fmt.dateTime(time), '—');
+assert.equal(fmt.dateTime('1735689600000'), fmt.dateTime(1735689600000));
+assert(!fmt.dateTime('2026-10-31T13:42:00Z').includes('Invalid'));

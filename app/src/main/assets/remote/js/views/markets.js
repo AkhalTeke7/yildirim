@@ -117,8 +117,8 @@ export default async function marketsView(ctx, container, feature) {
   render(container,
     header(feature),
     card({ title: 'Candle chart', rune: '𐱅', actions: chartActions },
-      el('div', { class: 'chart-toolbar' }, search, instrumentSelect, appearanceButton, indicatorButton),
-      el('div', { class: 'row row--wrap' }, intervalRow, historySelect, alertButton),
+      el('div', { class: 'chart-toolbar' }, search, instrumentSelect, el('div', { class: 'chart-toolbar__tools' }, appearanceButton, indicatorButton)),
+      el('div', { class: 'chart-controls' }, intervalRow, historySelect, alertButton),
       chartRoot,
       drawingRow));
 

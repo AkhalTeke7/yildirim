@@ -15,6 +15,10 @@ def contrast(fg,bg):
 for name in ['Night','Day','Dawn','Navy']:
     native = source.split(f'val {name}Palette = DossierColors(',1)[1].split('\n)',1)[0]
     values = dict(re.findall(r'(\w+) = Color\(0xFF([0-9A-F]{6})\)',native))
+    if name == 'Night':
+        assert values['filled'] == values['feature'] == 'FFFFFF'
+    if name == 'Day':
+        assert values['filled'] == values['feature'] == '141413'
     css = stylesheet.split(f"[data-theme='{name.lower()}'] {{",1)[1].split('}',1)[0]
     for field in ['filled','onFilled','feature','onFeature','featureUp','featureDown']:
         token = re.sub(r'[A-Z]',lambda m:'-'+m[0].lower(),field)

@@ -57,7 +57,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
   render(container,
     el('div', { class: 'row row--wrap' }, sectionLabel('𐰇', 'AI Console · Dossier Mode'), el('span', { class: 'grow' }), button('Settings', { variant: 'ghost', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) })),
     el('div', { class: 'ai-main remote-ai' },
-      el('section', { class: 'ai-rail' }, skillRoot, button('New chat', { icon: 'copy', variant: 'quiet', onClick: () => { if (messages.length && !window.confirm('Clear this skill’s thread and start a new chat?')) return; clearThread(); } }), newSkillButton()),
+      el('section', { class: 'ai-rail' }, skillRoot, button('New chat', { title: 'New chat', icon: 'copy', variant: 'quiet', onClick: () => { if (messages.length && !window.confirm('Clear this skill’s thread and start a new chat?')) return; clearThread(); } }), newSkillButton()),
       el('div', { class: 'ai-right' },
         el('section', { class: 'ai-stage' },
           el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-orb ai-orb-a' }), el('div', { class: 'ai-orb ai-orb-b' }), el('div', { class: 'ai-grid' }), el('div', { class: 'ai-vignette' })), threadRoot),
@@ -117,6 +117,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
 
   function newSkillButton() {
     return button('New skill', {
+      title: 'New skill',
       variant: 'ghost',
       icon: 'plus',
       onClick: () => {

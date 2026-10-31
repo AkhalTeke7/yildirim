@@ -60,12 +60,12 @@
   --grain: 0.05;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
   color-scheme: dark;
-  --filled: #33495c;
-  --on-filled: #f0f5fa;
-  --feature: #102331;
-  --on-feature: #e5f0f7;
-  --feature-up: #6adeaa;
-  --feature-down: #ff9a92;
+  --filled: #ffffff;
+  --on-filled: #141413;
+  --feature: #ffffff;
+  --on-feature: #141413;
+  --feature-up: #146b41;
+  --feature-down: #a52c23;
 }
 
 [data-theme='day'] {
@@ -84,10 +84,10 @@
   --grain: 0.035;
   --shadow: 0 18px 44px rgba(60, 52, 38, 0.16);
   color-scheme: light;
-  --filled: #203c50;
-  --on-filled: #f1f7fa;
-  --feature: #172b39;
-  --on-feature: #edf5f9;
+  --filled: #141413;
+  --on-filled: #f5f1e8;
+  --feature: #141413;
+  --on-feature: #f5f1e8;
   --feature-up: #6adeaa;
   --feature-down: #ff9a92;
 }
@@ -108,8 +108,8 @@
   --grain: 0.045;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
-  --filled: #355444;
-  --on-filled: #f0f3df;
+  --filled: #e8e0c7;
+  --on-filled: #121614;
   --feature: #1c332b;
   --on-feature: #edf4e5;
   --feature-up: #7be0aa;
@@ -231,7 +231,7 @@ textarea {
 
 .brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   min-width: 0;
 }
@@ -1393,4 +1393,25 @@ td.mono-cell {
 .settings-pane__body .chip--active { background: var(--filled); color: var(--on-filled); }
 
 /* Brand artwork stays white-backed and untinted in every theme. */
-.brand__logo { display: block; width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; background: #fff; object-fit: contain; }
+.brand__logo { display: block; width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px; background: #fff; object-fit: contain; }
+
+/* Layout corrections: neutral alignments and bounded, horizontal console rail. */
+.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 190px); min-height: 520px; overflow: hidden; }
+.remote-ai .ai-rail { display: flex; flex-direction: row; align-items: center; flex: 0 0 auto; min-height: 56px; max-height: none; gap: 8px; }
+.remote-ai .ai-skill-list { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; overflow-x: auto; overflow-y: hidden; flex: 1 1 0; min-width: 0; max-height: 66px; padding: 4px; }
+.remote-ai .ai-skill { width: auto; flex: 0 0 auto; margin: 0; }
+.remote-ai .ai-rail > .button { flex: 0 0 40px; width: 40px; height: 40px; padding: 10px; border-radius: 50%; font-size: 0; background: var(--panel); color: var(--bone); border: 1px solid var(--line); }
+.remote-ai .ai-rail > .button svg { width: 18px; height: 18px; flex-shrink: 0; }
+.remote-ai .ai-right { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.remote-ai .ai-stage { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.remote-ai .ai-thread { position: absolute; inset: 0; overflow-y: auto; min-width: 0; }
+.remote-ai .ai-composer-dock { flex: 0 0 auto; }
+.remote-ai .message, .remote-ai .msg { min-width: 0; overflow-wrap: anywhere; }
+.chart-toolbar { display: grid; grid-template-columns: minmax(180px,1fr) minmax(180px,300px) auto; align-items: end; }
+.chart-toolbar > select { height: 48px; min-width: 0; width: 100%; font: 13px 'JetBrains Mono',monospace; }
+.chart-toolbar .field input { min-height: 48px; }
+.chart-toolbar__tools { display: flex; align-items: center; gap: 8px; height: 48px; }
+.chart-toolbar .chart-toolbar__tools > .button.button--icon { width: 40px; height: 40px; border-radius: 12px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
+.chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.chart-controls > select { background: var(--panel); color: var(--bone); border: 1px solid var(--line); padding: 10px 12px; border-radius: 999px; font: 11px 'JetBrains Mono',monospace; }
+@media(max-width:700px) { .brand { flex-wrap: wrap; gap: 8px; } .brand__sub { max-width: 180px; } .chart-toolbar { grid-template-columns: minmax(0,1fr) auto; } .chart-toolbar > .field { grid-column: 1 / -1; } .remote-ai { min-height: 480px; height: calc(100dvh - 230px); } .remote-ai .ai-rail { flex-wrap: nowrap; } .remote-ai .ai-skill-list { order: 0; flex-basis: 0; } .remote-ai .ai-stage { min-height: 0; } }

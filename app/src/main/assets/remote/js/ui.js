@@ -370,7 +370,11 @@ export const fmt = {
   },
   dateTime(millis) {
     if (!millis) return '—';
-    return new Date(millis).toLocaleString('en-GB', {
+    // AI messages store a local HH:mm clock, not an epoch/date. Preserve it as-is.
+    if (typeof millis === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(millis)) return millis;
+    const parsed = new Date(typeof millis === 'string' && /^\d+$/.test(millis) ? Number(millis) : millis);
+    if (!Number.isFinite(parsed.getTime())) return '—';
+    return parsed.toLocaleString('en-GB', {
       month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
     });
   },

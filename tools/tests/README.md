@@ -12,6 +12,9 @@ cleanup, news failure handling with usable week navigation, chart instrument
 search, chart canvas rendering/wheel handling, and the AI console layout mounts.
 All API data in the test is fixture data, never production fallback data.
 These are DOM smoke tests, not Android builds or pixel-level browser tests.
+Regression coverage also includes the grouped Markets icon controls, styled
+history-select wrapper, AI icon-button labels and persisted HH:mm message
+timestamps (including midnight), numeric epoch strings and invalid input.
 
 The AI console stylesheet is adapted from AkhalTeke7/Trading-Alert-System
 (`Public/css/ai.css`, master), under its MIT license preserved in
@@ -43,11 +46,16 @@ Run `python3 tools/tests/check-themed-surfaces.py` for Night/Day/Dawn/Navy
 surface-token parity and WCAG AA contrast checks for filled button text,
 performance card text, profit/loss figures, alpha-composited secondary labels,
 and danger buttons. Card and filled-control surfaces are independent of body
-text (`bone`), so theme switching does not merely swap black and white.
+text (`bone`). Day now uses black fills/light text, Night white fills/dark
+text, Dawn cream/forest and Navy turquoise/navy. Profit/loss colors on the
+white Night cards have darker, contrast-safe counterparts.
 
 Run `python3 tools/tests/check-brand-assets.py` with Pillow installed for the
 supplied logo's byte-identical foreground, exact white-background compositing,
 favicon sizes and adaptive launcher wiring. No AI-generated/retraced artwork is
-used. Adaptive foreground has a small safety inset for launcher masks. Android
+used. Adaptive foreground uses a 12dp inset (previously 6dp), reducing the
+artwork by 12.5%. Five density-specific launcher rasters are Lanczos-sampled
+from the untouched 1024px original, rather than relying on runtime bitmap
+downsampling; no additional source detail is invented. Android
 small notification icons intentionally keep the existing monochrome vector;
 the OS treats those as alpha masks, not full-colour brand images.

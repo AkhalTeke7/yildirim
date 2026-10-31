@@ -16,7 +16,14 @@ for name, size in [('app-icon.png', 512), ('favicon-32.png', 32), ('favicon-192.
     icon = Image.open(root / 'assets/remote/images' / name)
     assert icon.size == (size, size)
     assert icon.convert('RGB').getpixel((0, 0)) == (255, 255, 255)
+for density, size in [('mdpi',84), ('hdpi',126), ('xhdpi',168), ('xxhdpi',252), ('xxxhdpi',336)]:
+    sampled = Image.open(root / f'res/drawable-{density}/ic_app_launcher_art.png').convert('RGBA')
+    assert sampled.size == (size, size)
+    assert sampled.tobytes() == source.resize((size,size), Image.Resampling.LANCZOS).tobytes()
 ns = '{http://schemas.android.com/apk/res/android}'
+foreground = ET.parse(root / 'res/drawable/ic_app_adaptive_foreground.xml').getroot().find('item')
+assert all(foreground.get(ns+side) == '12dp' for side in ['left','top','right','bottom'])
+assert foreground.find('bitmap').get(ns+'src') == '@drawable/ic_app_launcher_art'
 for name in ['ic_launcher', 'ic_launcher_round']:
     adaptive = ET.parse(root / f'res/mipmap-anydpi-v26/{name}.xml').getroot()
     assert adaptive.find('foreground').get(ns+'drawable') == '@drawable/ic_app_adaptive_foreground'

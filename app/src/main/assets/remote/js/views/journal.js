@@ -354,7 +354,7 @@ export default async function journalView(ctx, container, feature) {
       field({ label: 'Tags', value: draft.tags, placeholder: 'breakout, london, retest', onInput: (value) => { draft.tags = value; } }),
       field({ label: 'Notes', value: draft.note, rows: 3, placeholder: 'Plan, execution, mistake, lesson… text-only trades need notes', onInput: (value) => { draft.note = value; } }),
       el('div', { class: 'journal-editor__images' }, imageCards),
-      mono('Images are local. Backups embed compressed JPEG data so the JSON stays self-contained.'), error);
+      mono('Images are local. Backups embed image data so the JSON stays self-contained.'), error);
     const dialog = modal({
       title: trade ? 'Edit trade dossier' : 'New trade dossier', rune: '𐰴', body,
       actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),

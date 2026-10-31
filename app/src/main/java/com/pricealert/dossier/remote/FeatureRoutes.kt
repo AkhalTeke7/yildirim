@@ -777,7 +777,8 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                 call.fail(HttpStatusCode.NotFound, "No such journal image")
                 return@get
             }
-            call.respondBytes(bytes, ContentType.Image.JPEG)
+            val type = if (call.parameters["name"].orEmpty().endsWith(".png", true)) ContentType.Image.PNG else ContentType.Image.JPEG
+            call.respondBytes(bytes, type)
         }
 
         get("strategies") {
@@ -983,7 +984,7 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         images += journalImages(initial)
     }
 
-    // An uploaded picture is downscaled and re-encoded by the repository — the
+    // An uploaded picture is bounded and losslessly encoded by the repository — the
     // same writer the phone's picker uses — so the folder and the cleanup rule
     // stay identical no matter which interface saved the trade.
     val uploaded = body.rawText("imageDataUrl", Limits.IMAGE)

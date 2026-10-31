@@ -28,3 +28,9 @@ The PDF settings/console redesign tests also check that exactly one settings
 section stays open, session/watchlist and remote access remain reachable,
 suggested prompts populate (but do not submit) the composer, and consecutive
 streaming chunks continue rendering safe Markdown.
+
+Analyze regression coverage: all three tabs mount, Overview uses server stats,
+Calendar marks/selects a real fixture day and opens its dossier, and pair filters
+are forwarded to `/api/journal/stats`. The endpoint uses the native
+`analyzeJournal` function for both platforms, including optional pair, outcome,
+strategy and search filters; monthly display derives from its daily aggregates.

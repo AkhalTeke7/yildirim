@@ -144,5 +144,40 @@ chart.setAlertMode(true);
 pointer('pointerdown', 200, 180); pointer('pointermove', 200, 220); pointer('pointerup', 200, 220);
 assert(Number.isFinite(picked) && picked > 9 && picked < 12);
 chart.destroy();
-console.log('OK — PDF settings accordion, AI prompt/stream Markdown, journal cleanup, news states, symbol search, history choices, alert-line gesture and chart zoom');
+// Analyze uses server statistics and exposes all three PDF views with working filters.
+const { createAnalysis } = await import('../../app/src/main/assets/remote/js/analysis.js');
+const localNow = new Date();
+const thisMonth = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}`;
+const day = `${thisMonth}-01`;
+let statsRequest = '';
+api.get = async (path) => {
+  statsRequest = path;
+  return { totalTrades: 1, wins: 1, losses: 0, breakeven: 0, net: 25, winRate: 100, grossProfit: 25, grossLoss: 0,
+    averageWin: 25, averageLoss: null, expectancy: 25, profitFactor: null, longCount: 1, shortCount: 0,
+    longWinRate: 100, shortWinRate: null, equity: [0, 25], daily: [{ date: day, count: 1, pnl: 25 }],
+    histogram: [1, 0, 0, 0, 0, 0, 0, 0], strategyBuckets: [{ label: 'Breakout', count: 1, wins: 1, losses: 0, pnl: 25 }],
+    pairBuckets: [{ label: 'Gold / USD', count: 1, wins: 1, losses: 0, pnl: 25 }], weekdayBuckets: [], outcomeStreaks: [{ code: 'W', count: 1 }], currentStreak: 'W1', bestWinStreak: 1, worstLossStreak: 0 };
+};
+let selectedTrade = null;
+const analysis = createAnalysis(root, { trades: [{ ...trade, journalDate: day }], strategies: ['Breakout'], bus: ctx.bus, onBack: () => {}, onTrade: (t) => { selectedTrade = t; } });
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert(root.textContent.includes('NET RESULT'));
+assert.equal(root.querySelectorAll('[role="tab"]').length, 3);
+assert.equal(root.querySelector('[aria-selected="true"]').textContent, 'Overview');
+[...root.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Calendar').click();
+const dayButton = root.querySelector(`button[aria-label^="${day}:"]`);
+assert(dayButton && !dayButton.disabled);
+dayButton.click();
+assert.equal(root.querySelector('.analysis-calendar [aria-pressed="true"]').textContent, '1+25');
+root.querySelector('.analysis-day-trade').click();
+assert.equal(selectedTrade.id, trade.id);
+[...root.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Breakdown').click();
+assert(root.textContent.includes('PNL BY STRATEGY'));
+assert(root.textContent.includes('PNL STREAKS'));
+const analysisPair = root.querySelector('.analysis-filters select');
+analysisPair.value = 'Gold / USD'; analysisPair.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert(statsRequest.includes('pair=Gold'));
+analysis.destroy();
+console.log('OK — PDF settings accordion, AI prompt/stream Markdown, Analyze tabs/calendar/filter, journal cleanup, news states, symbol search, history choices, alert-line gesture and chart zoom');
 window.close();

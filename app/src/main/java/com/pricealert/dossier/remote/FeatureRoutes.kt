@@ -24,6 +24,8 @@ import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.pine.PineBar
 import com.pricealert.dossier.pine.PineCompatibility
 import com.pricealert.dossier.pine.PineEngine
+import com.pricealert.dossier.ui.journal.analyzeJournal
+import com.pricealert.dossier.ui.journal.journalOutcome
 import com.pricealert.dossier.ui.journal.JOURNAL_PAIRS
 import com.pricealert.dossier.ui.journal.JournalImageRef
 import com.pricealert.dossier.ui.journal.encodeJournalImages
@@ -843,7 +845,18 @@ private fun Route.journalRoutes(deps: ServerDeps) {
         /** The Analyze numbers, computed by the same `analyzeJournal` the app uses. */
         get("stats") {
             call.require(deps) ?: return@get
-            call.json(RemoteJson.stats(deps.app.journal.stats()))
+            val pair = call.query("pair").orEmpty()
+            val outcome = call.query("outcome").orEmpty()
+            val strategy = call.query("strategy").orEmpty()
+            val search = call.query("search").orEmpty()
+            val trades = deps.app.journal.tradesOnce().filter { trade ->
+                (pair.isBlank() || trade.pair == pair) &&
+                    (outcome.isBlank() || journalOutcome(trade) == outcome) &&
+                    (strategy.isBlank() || strategy in journalStrategies(trade)) &&
+                    (search.isBlank() || listOf(trade.pair, trade.note, trade.tags, trade.strategy,
+                        journalStrategies(trade).joinToString(" ")).joinToString(" ").contains(search, ignoreCase = true))
+            }
+            call.json(RemoteJson.stats(analyzeJournal(trades)).put("totalTrades", trades.size))
         }
 
         get("export") {

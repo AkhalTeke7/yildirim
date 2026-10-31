@@ -7,6 +7,7 @@
  * the `journal.changed` push this page listens to is that flow firing.
  */
 
+import { createAnalysis } from '../analysis.js';
 import { api } from '../api.js';
 import {
   button, card, chip, download, el, field, fmt, iconButton, meter, modal, mono, pill, render,
@@ -18,6 +19,16 @@ const DIRECTIONS = ['Long', 'Short'];
 
 export default async function journalView(ctx, container, feature) {
   const off = [];
+  let analysis = null;
+  function openAnalysis() {
+    if (analysis) return;
+    const original = [...container.children].map((node) => [node, node.style.display]);
+    original.forEach(([node]) => { node.style.display = 'none'; });
+    const target = el('div'); container.append(target);
+    analysis = createAnalysis(target, { trades, strategies, bus: ctx.bus, onTrade: openTrade, onBack: () => {
+      analysis?.destroy(); analysis = null; target.remove(); original.forEach(([node, display]) => { node.style.display = display; });
+    } });
+  }
 
   let trades = [];
   let strategies = [];
@@ -66,6 +77,7 @@ export default async function journalView(ctx, container, feature) {
     renderFilters();
     renderTrades();
     renderStrategies();
+    analysis?.refresh({ trades, strategies });
   }
 
   // ------------------------------------------------------------------ stats
@@ -102,6 +114,7 @@ export default async function journalView(ctx, container, feature) {
         el('div', { class: 'journal-summary__net', text: `${fmt.signed(stats.net)} USD` }),
         meter(decided ? stats.wins / decided : 0, 'up'),
         el('div', { class: 'grid grid--3' }, statCell('Trades', String(trades.length)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
+      button('Analyze', { icon: 'chart', onClick: openAnalysis }),
       analysis);
   }
 
@@ -566,7 +579,7 @@ export default async function journalView(ctx, container, feature) {
 
   await load();
 
-  return () => off.forEach((dispose) => dispose());
+  return () => { analysis?.destroy(); off.forEach((dispose) => dispose()); };
 }
 
 function header(feature) {

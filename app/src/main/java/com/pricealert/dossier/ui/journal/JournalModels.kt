@@ -21,7 +21,7 @@ data class JournalFilters(
 )
 
 enum class JournalAnalyzePage(val label: String) {
-    OVERVIEW("Overview"), STRATEGY("Strategy Lab"), CALENDAR("Calendar & Equity")
+    OVERVIEW("Overview"), CALENDAR("Calendar"), STRATEGY("Breakdown")
 }
 
 data class JournalBucket(

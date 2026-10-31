@@ -72,6 +72,8 @@ import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.ai.AiTurnEvent
+import com.pricealert.dossier.data.ai.AlertProposal
 import com.pricealert.dossier.data.ai.ChatStreamEvent
 import com.pricealert.dossier.data.ai.LocalTools
 import com.pricealert.dossier.data.ai.Skill
@@ -108,16 +110,6 @@ data class StreamUi(
     val sending: Boolean = false,
     val error: String? = null,
     val tool: String? = null,
-)
-
-/** An AI-drafted alert waiting for the user's explicit Save. */
-data class AlertProposal(
-    val id: String,
-    val pair: String,
-    val level: String,
-    val direction: String,
-    val note: String,
-    val channel: String,
 )
 
 class AiViewModel(app: Application) : AndroidViewModel(app) {
@@ -218,129 +210,37 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
         container.db.aiMessageDao().clearThread(id)
     }
 
+    /**
+     * One chat turn. The turn itself — provider selection, the three-round tool
+     * loop and the `draft_alert` rule that a model may only *propose* an alert —
+     * lives in [com.pricealert.dossier.data.ai.AiChatRunner], which the Remote
+     * Access web console calls as well. Both interfaces therefore share one
+     * conversation implementation and one `ai_messages` table: a chat started in
+     * a browser is visible in this thread, and the other way round.
+     */
     fun send(prompt: String) = viewModelScope.launch {
         val text = prompt.trim()
         val skillId = _skillId.value
         if (text.isBlank() || skillId.isBlank() || _stream.value.sending) return@launch
         val skill = skills.value.firstOrNull { it.id == skillId } ?: return@launch
-        val dao = container.db.aiMessageDao()
-        val now = SimpleDateFormat("HH:mm", Locale.US).format(Date())
 
-        dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = text, time = now))
-
-        val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
-        var rounds = 0
-
-        while (rounds < 3) {
-            val settings = settings.value
-            val activeId = settings.activeProvider.ifBlank { "demo" }
-            val catalog = providerById(activeId) ?: providerById("demo")!!
-            val config: ProviderConfig? = settings.providers[catalog.id]
-            val history = dao.threadOnce(skillId).map {
-                // Internal tool traffic is replayed to the provider as user context.
-                val role = if (it.role == "tool") "user" else it.role
-                role to it.content
-            }
-
-            _stream.value = StreamUi(sending = true)
-            val builder = StringBuilder()
-            var failure: String? = null
-
-            withContext(Dispatchers.IO) {
-                container.aiEngine.streamChat(catalog, config, systemPrompt, history) { event ->
-                    when (event) {
-                        is ChatStreamEvent.Delta -> {
-                            builder.append(event.text)
-                            _stream.value = _stream.value.copy(text = builder.toString())
-                        }
-                        is ChatStreamEvent.Done -> Unit
-                        is ChatStreamEvent.Failed -> { failure = event.message }
-                    }
+        _stream.value = StreamUi(sending = true)
+        val builder = StringBuilder()
+        val result = container.aiChat.run(skill, text) { event ->
+            when (event) {
+                AiTurnEvent.Round -> {
+                    builder.setLength(0)
+                    _stream.value = StreamUi(sending = true)
                 }
-            }
-            if (failure != null) {
-                _stream.value = StreamUi(error = failure)
-                return@launch
-            }
-
-            val full = builder.toString()
-            val call = LocalTools.parse(full)
-            val cleanText = LocalTools.stripToolFence(full)
-            if (cleanText.isNotBlank()) {
-                dao.insert(
-                    AiMessageEntity(
-                        skillId = skillId,
-                        role = "assistant",
-                        content = cleanText,
-                        time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                    )
-                )
-            }
-            if (call == null || rounds == 2) {
-                _stream.value = StreamUi()
-                return@launch
-            }
-            rounds++
-
-            if (call.name == "draft_alert") {
-                val proposal = buildProposal(call)
-                if (proposal == null) {
-                    dao.insert(
-                        AiMessageEntity(
-                            skillId = skillId,
-                            role = "tool",
-                            content = "Tool error: draft_alert needs a valid tracked pair and a numeric level. " +
-                                "Fix the call (pair must match the tracked list exactly) or answer normally.",
-                            time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                        )
-                    )
-                    continue
+                is AiTurnEvent.Delta -> {
+                    builder.append(event.text)
+                    _stream.value = _stream.value.copy(sending = true, text = builder.toString())
                 }
-                _proposals.value = _proposals.value + proposal
-                dao.insert(
-                    AiMessageEntity(
-                        skillId = skillId,
-                        role = "tool",
-                        content = "draft_alert received — proposal shown to the user with Save / Discard.",
-                        time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                    )
-                )
-                continue
+                is AiTurnEvent.Tool -> _stream.value = StreamUi(sending = true, tool = event.name)
+                is AiTurnEvent.Proposal -> _proposals.value = _proposals.value + event.proposal
             }
-
-            _stream.value = StreamUi(sending = true, tool = call.name)
-            val result = withContext(Dispatchers.IO) { container.aiTools.execute(call) }
-            dao.insert(
-                AiMessageEntity(
-                    skillId = skillId,
-                    role = "tool",
-                    content = "${call.name}: ${result.toString().take(6_000)}",
-                    time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                )
-            )
         }
-        _stream.value = StreamUi()
-    }
-
-    private fun buildProposal(call: com.pricealert.dossier.data.ai.ToolCall): AlertProposal? {
-        val args = call.args
-        val pair = args.optString("pair").trim()
-        if (pair !in TRACKED_PAIRS.map { it.pair }) return null
-        val levelRaw = args.optString("level").ifBlank { args.optString("target") }.trim()
-        val level = normalizeNumber(levelRaw)
-        if (level.toDoubleOrNull() == null || level.toDouble() <= 0) return null
-        val channel = args.optString("channel").ifBlank { "Phone" }
-            .let { if (it in AlertFactory.CHANNELS) it else "Phone" }
-        val note = args.optString("note").trim().take(500)
-        val direction = args.optString("direction").trim().ifBlank { "target" }
-        return AlertProposal(
-            id = UUID.randomUUID().toString(),
-            pair = pair,
-            level = level,
-            direction = direction,
-            note = note,
-            channel = channel,
-        )
+        _stream.value = if (result.error != null) StreamUi(error = result.error) else StreamUi()
     }
 }
 

@@ -121,10 +121,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private val JOURNAL_PAIRS = listOf(
+/** Pairs offered by the journal form; `internal` because the repository imports them too. */
+internal val JOURNAL_PAIRS = listOf(
     "Gold / USD", "EUR / USD", "BTC / USD", "GBP / USD", "NASDAQ / USD", "S&P 500 / USD",
 )
-private val DEFAULT_JOURNAL_STRATEGIES = listOf("BOS retest 15m", "Breakout", "Range", "Liquidity sweep")
 
 data class JournalImportResult(val added: Int, val skipped: Int, val strategiesAdded: Int)
 
@@ -278,13 +278,23 @@ internal fun decodeJournalImage(src: String, remoteCacheDir: File? = null): Bitm
     }
 }.getOrNull()
 
+/**
+ * Thin UI state for the journal screen.
+ *
+ * Every mutation now lives in [JournalRepository] — the same instance the Remote
+ * Access web server writes through — so a trade saved from a browser and a trade
+ * saved from this screen go through one code path, one table and one image
+ * folder. What is left here is only what the screen itself owns: filters and the
+ * "edit this row" request.
+ */
 class JournalViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as PriceAlertApp
-    private val dao = container.db.tradeDao()
-    private val strategyDao = container.db.journalStrategyDao()
+    private val repository = container.journal
 
-    val trades = dao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val strategies = strategyDao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val trades = repository.observeTrades()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val strategies = repository.observeStrategies()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _filters = MutableStateFlow(JournalFilters())
     val filters = _filters.asStateFlow()
@@ -296,272 +306,29 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
     fun clearRequestedEdit() { _requestedEditId.value = null }
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            var saved = strategyDao.allOnce()
-            if (saved.isEmpty()) {
-                val start = System.currentTimeMillis()
-                DEFAULT_JOURNAL_STRATEGIES.forEachIndexed { index, name ->
-                    strategyDao.upsert(JournalStrategyEntity(
-                        id = "web-strategy-${UUID.randomUUID()}", name = name, description = "",
-                        entryRules = "", exitRules = "", createdAt = start + index,
-                    ))
-                }
-                saved = strategyDao.allOnce()
-            }
-            val known = saved.map { it.name }.toMutableSet()
-            dao.allOnce().flatMap(::journalStrategies).distinct()
-                .filter { known.add(it) }
-                .forEachIndexed { index, name ->
-                    strategyDao.upsert(JournalStrategyEntity(
-                        id = "legacy-${UUID.randomUUID()}", name = name, description = "",
-                        entryRules = "", exitRules = "", createdAt = System.currentTimeMillis() + index,
-                    ))
-                }
-        }
+        viewModelScope.launch(Dispatchers.IO) { repository.seedDefaults() }
     }
 
-    fun addStrategy(name: String) = viewModelScope.launch(Dispatchers.IO) {
-        val clean = name.trim()
-        if (clean.isBlank() || strategyDao.allOnce().any { it.name == clean }) return@launch
-        strategyDao.upsert(JournalStrategyEntity(
-            id = "web-strategy-${UUID.randomUUID()}", name = clean, description = "",
-            entryRules = "", exitRules = "", createdAt = System.currentTimeMillis(),
-        ))
-    }
+    fun addStrategy(name: String) = viewModelScope.launch { repository.addStrategy(name) }
 
-    fun deleteStrategy(name: String) = viewModelScope.launch(Dispatchers.IO) {
-        strategyDao.allOnce().filter { it.name == name }.forEach { strategyDao.delete(it.id) }
-    }
+    fun deleteStrategy(name: String) = viewModelScope.launch { repository.deleteStrategy(name) }
 
-    suspend fun storeImage(uri: Uri): String? = withContext(Dispatchers.IO) {
-        val context = getApplication<Application>()
-        runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            var sample = 1
-            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            while (maxDim / sample > 1280) sample *= 2
-            val bitmap = context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            } ?: return@runCatching null
-            writeCompressedBitmap(bitmap)
-        }.getOrNull()
-    }
+    suspend fun storeImage(uri: Uri): String? = repository.storeImage(uri)
 
-    private fun storeImageDataUrl(dataUrl: String): String? {
-        val bitmap = decodeJournalImage(dataUrl) ?: return null
-        return writeCompressedBitmap(bitmap)
-    }
+    fun saveTrade(trade: TradeEntity) =
+        viewModelScope.launch(Dispatchers.IO) { repository.saveTrade(trade) }
 
-    private fun writeCompressedBitmap(source: Bitmap): String {
-        val scale = minOf(1.0, 1280.0 / maxOf(source.width, source.height).coerceAtLeast(1))
-        val bitmap = if (scale < 1.0) Bitmap.createScaledBitmap(
-            source, (source.width * scale).toInt().coerceAtLeast(1),
-            (source.height * scale).toInt().coerceAtLeast(1), true,
-        ) else source
-        val dir = File(getApplication<Application>().filesDir, "journal").apply { mkdirs() }
-        val target = File(dir, "j_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg")
-        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 62, it) }
-        if (bitmap !== source) bitmap.recycle()
-        source.recycle()
-        return target.absolutePath
-    }
+    fun deleteTrade(trade: TradeEntity) =
+        viewModelScope.launch(Dispatchers.IO) { repository.deleteTrade(trade) }
 
-    fun saveTrade(trade: TradeEntity) = viewModelScope.launch(Dispatchers.IO) {
-        val previous = if (trade.id == 0L) null else dao.byId(trade.id)
-        dao.upsert(trade)
-        if (previous != null) {
-            val retained = journalImages(trade).mapNotNull { it?.src }.toSet()
-            (journalImages(previous).mapNotNull { it?.src } + listOfNotNull(previous.imagePath))
-                .distinct().filter { it !in retained }.forEach { cleanupImageIfUnused(it, trade.id) }
-        }
-    }
+    fun duplicateTrade(trade: TradeEntity) =
+        viewModelScope.launch(Dispatchers.IO) { repository.duplicateTrade(trade) }
 
-    fun deleteTrade(trade: TradeEntity) = viewModelScope.launch(Dispatchers.IO) {
-        dao.delete(trade)
-        (journalImages(trade).mapNotNull { it?.src } + listOfNotNull(trade.imagePath))
-            .distinct().forEach { cleanupImageIfUnused(it, trade.id) }
-    }
+    fun clearAll() = viewModelScope.launch(Dispatchers.IO) { repository.clearAll() }
 
-    fun duplicateTrade(trade: TradeEntity) = viewModelScope.launch(Dispatchers.IO) {
-        dao.upsert(trade.copy(
-            id = 0,
-            externalId = UUID.randomUUID().toString(),
-            journalDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
-            createdAt = System.currentTimeMillis(),
-        ))
-    }
+    suspend fun exportJson(): String = repository.exportJson()
 
-    fun clearAll() = viewModelScope.launch(Dispatchers.IO) {
-        dao.allOnce().forEach { trade ->
-            (journalImages(trade).mapNotNull { it?.src } + listOfNotNull(trade.imagePath))
-                .distinct().forEach(::deleteLocalImage)
-        }
-        dao.clear()
-    }
-
-    private suspend fun cleanupImageIfUnused(src: String, excludingTradeId: Long) {
-        val canonical = runCatching { File(src).canonicalFile }.getOrNull() ?: return
-        val referenced = dao.allOnce().asSequence()
-            .filter { it.id != excludingTradeId }
-            .flatMap { trade -> (journalImages(trade).mapNotNull { it?.src } + listOfNotNull(trade.imagePath)).asSequence() }
-            .any { path -> runCatching { File(path).canonicalFile == canonical }.getOrDefault(false) }
-        if (!referenced) deleteLocalImage(src)
-    }
-
-    private fun deleteLocalImage(src: String) {
-        val file = File(src)
-        val journalDir = File(getApplication<Application>().filesDir, "journal").canonicalFile
-        runCatching {
-            if (file.canonicalFile.parentFile == journalDir) file.delete()
-        }
-    }
-
-    suspend fun exportJson(): String = withContext(Dispatchers.IO) {
-        val rows = dao.allOnce()
-        val names = strategyDao.allOnce().map { it.name }
-        val tradesArray = JSONArray()
-        rows.forEach { trade ->
-            val images = JSONArray()
-            journalImages(trade).filterNotNull().take(6).forEach { image ->
-                val src = compressedDataUrl(image.src) ?: image.src
-                val item = JSONObject().put("src", src).put("cap", image.caption)
-                image.slot?.let { item.put("slot", it) }
-                images.put(item)
-            }
-            val strats = journalStrategies(trade)
-            tradesArray.put(JSONObject()
-                .put("id", trade.externalId.ifBlank { "trade-${trade.id}" })
-                .put("pair", trade.pair)
-                .put("date", journalTradeDate(trade))
-                .put("dir", trade.direction)
-                .put("outcome", journalOutcome(trade))
-                .put("strategy", strats.joinToString(", "))
-                .put("strategies", JSONArray(strats))
-                .put("pnl", trade.pnl)
-                .put("tags", trade.tags)
-                .put("notes", trade.note)
-                .put("images", images)
-                .put("createdAt", formatJournalCreatedAt(trade.createdAt)))
-        }
-        val payload = JSONObject()
-            .put("version", 2)
-            .put("exportedAt", formatJournalCreatedAt(System.currentTimeMillis()))
-            .put("strategies", JSONArray(names))
-            .put("trades", tradesArray)
-            .put("note", "images embedded as compressed data:image/jpeg;base64 — local only")
-        payload.toString(2)
-    }
-
-    private fun localFileAsDataUrl(src: String): String? {
-        val file = File(src)
-        if (!file.isFile) return null
-        val journalDir = File(getApplication<Application>().filesDir, "journal").canonicalFile
-        if (runCatching { file.canonicalFile.parentFile != journalDir }.getOrDefault(true)) return null
-        val encoded = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-        return "data:image/jpeg;base64,$encoded"
-    }
-
-    private fun compressedDataUrl(src: String): String? {
-        localFileAsDataUrl(src)?.let { return it }
-        val bitmap = decodeJournalImage(src) ?: return null
-        return try {
-            val output = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 62, output)
-            "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
-    suspend fun importJson(text: String): JournalImportResult = withContext(Dispatchers.IO) {
-        val root = runCatching { JSONObject(text) }.getOrNull()
-        val incoming = root?.optJSONArray("trades") ?: runCatching { JSONArray(text) }.getOrNull()
-            ?: throw IllegalArgumentException("Backup is missing a trades array")
-        val strategyNames = mutableListOf<String>()
-        root?.optJSONArray("strategies")?.let { array ->
-            for (i in 0 until array.length()) array.optString(i).trim().takeIf(String::isNotBlank)?.let(strategyNames::add)
-        }
-        var addedStrategies = 0
-        val knownNames = strategyDao.allOnce().map { it.name }.toMutableSet()
-        suspend fun ensureStrategy(name: String) {
-            val clean = name.trim()
-            if (clean.isBlank() || !knownNames.add(clean)) return
-            strategyDao.upsert(JournalStrategyEntity(
-                id = "import-${UUID.randomUUID()}", name = clean, description = "",
-                entryRules = "", exitRules = "", createdAt = System.currentTimeMillis() + addedStrategies,
-            ))
-            addedStrategies++
-        }
-        strategyNames.forEach { ensureStrategy(it) }
-        val existingIds = dao.allOnce().map { it.externalId }.toMutableSet()
-        var added = 0
-        var skipped = 0
-        for (i in 0 until incoming.length()) {
-            val obj = runCatching { incoming.getJSONObject(i) }.getOrNull() ?: continue
-            val externalId = obj.optString("id").takeIf { it.isNotBlank() && it != "null" } ?: UUID.randomUUID().toString()
-            val names = obj.optJSONArray("strategies")?.let { array ->
-                (0 until array.length()).map { array.optString(it).trim() }.filter(String::isNotBlank)
-            } ?: run {
-                val raw = obj.opt("strategy")
-                when (raw) {
-                    is JSONArray -> (0 until raw.length()).map { raw.optString(it).trim() }.filter(String::isNotBlank)
-                    else -> raw?.toString().orEmpty().split(',').map(String::trim).filter(String::isNotBlank)
-                }
-            }
-            names.distinct().forEach { ensureStrategy(it) }
-            if (!existingIds.add(externalId)) { skipped++; continue }
-            val images = mutableListOf<JournalImageRef?>()
-            obj.optJSONArray("images")?.let { array ->
-                for (imageIndex in 0 until minOf(array.length(), 6)) {
-                    val item = array.optJSONObject(imageIndex)
-                    if (item == null) continue
-                    var src = item.optString("src")
-                    if (src.startsWith("data:image/")) src = runCatching { storeImageDataUrl(src) }.getOrNull() ?: src
-                    val slot = item.optInt("slot", imageIndex.takeIf { it < 3 } ?: -1).takeIf { it >= 0 }
-                    images += src.takeIf(String::isNotBlank)?.let {
-                        JournalImageRef(it, item.optString("cap", item.optString("caption")), slot)
-                    }
-                }
-            }
-            if (images.isEmpty()) {
-                obj.optString("imagePath").takeIf(String::isNotBlank)?.let { images += JournalImageRef(it) }
-            }
-            val pair = obj.optString("pair", JOURNAL_PAIRS.first())
-            val direction = obj.optString("dir", obj.optString("direction", "Long"))
-            val outcome = obj.optString("outcome", obj.optString("result", "BE")).uppercase(Locale.ROOT)
-                .let { if (it in setOf("WIN", "LOSS", "BE")) it else "BE" }
-            val date = obj.optString("date").takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
-                ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            val createdAtRaw = obj.opt("createdAt")
-            val createdAt = when (createdAtRaw) {
-                is Number -> createdAtRaw.toLong()
-                is String -> createdAtRaw.toLongOrNull() ?: parseJournalDate(createdAtRaw, parseJournalDate(date))
-                else -> parseJournalDate(date)
-            }
-            val imageJson = encodeJournalImages(images)
-            dao.upsert(TradeEntity(
-                pair = pair, direction = direction, strategy = names.distinct().joinToString(", "),
-                entry = obj.optString("entry"), exit = obj.optString("exit"),
-                pnl = obj.optString("pnl"), result = outcome,
-                note = obj.optString("notes", obj.optString("note")),
-                imagePath = images.firstOrNull { it != null }?.src?.takeIf(::isOwnedLocalImage),
-                createdAt = createdAt, timeframe = obj.optString("timeframe"), risk = obj.optString("risk"),
-                entryReason = obj.optString("entryReason"), exitReason = obj.optString("exitReason"),
-                emotion = obj.optString("emotion"), mistake = obj.optString("mistake"),
-                externalId = externalId, journalDate = date,
-                strategiesJson = encodeJournalStrategies(names.distinct()),
-                tags = obj.optString("tags"), imagesJson = imageJson,
-            ))
-            added++
-        }
-        JournalImportResult(added, skipped, addedStrategies)
-    }
-
-    private fun isOwnedLocalImage(src: String): Boolean {
-        val journalDir = File(getApplication<Application>().filesDir, "journal").canonicalFile
-        return runCatching { File(src).canonicalFile.parentFile == journalDir }.getOrDefault(false)
-    }
+    suspend fun importJson(text: String): JournalImportResult = repository.importJson(text)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

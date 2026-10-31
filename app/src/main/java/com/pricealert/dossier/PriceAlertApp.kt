@@ -5,15 +5,18 @@ import com.pricealert.dossier.alert.AlarmPlayer
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.alert.AlertEngine
 import com.pricealert.dossier.data.SettingsStore
+import com.pricealert.dossier.data.ai.AiChatRunner
 import com.pricealert.dossier.data.ai.AiEngine
 import com.pricealert.dossier.data.ai.AiTools
 import com.pricealert.dossier.data.db.DossierDatabase
+import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.indicators.IndicatorStore
 import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
 import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.local.TradingViewQuoteFeed
+import com.pricealert.dossier.remote.ServerManager
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,27 @@ class PriceAlertApp : Application() {
         private set
 
     /**
+     * Journal trades, strategies, their images and the JSON backup format.
+     *
+     * The journal screen and the Remote Access server both write through this one
+     * repository, so a trade saved in a browser is a trade saved in Room.
+     */
+    lateinit var journal: JournalRepository
+        private set
+
+    /** One AI chat turn, tool loop included — shared by the AI screen and the server. */
+    lateinit var aiChat: AiChatRunner
+        private set
+
+    /**
+     * Remote Access: the local HTTP/WebSocket server, its pairings and its live
+     * sync. Lazy because it owns a DataStore, a token store and a scope that only
+     * matter once the user opens Settings → Remote Access. Constructing it starts
+     * nothing — binding a port always goes through [com.pricealert.dossier.remote.ServerService].
+     */
+    val server: ServerManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { ServerManager(this) }
+
+    /**
      * A failure in one background job (a dead socket, a foreground-service start
      * blocked by the OS, a malformed feed frame) must never take the whole process
      * down before the first screen is drawn — that is exactly what a "black screen
@@ -84,7 +108,9 @@ class PriceAlertApp : Application() {
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)
         indicators = IndicatorStore(this, db.indicatorScriptDao(), db.chartIndicatorDao())
+        journal = JournalRepository(this, db.tradeDao(), db.journalStrategyDao())
         aiTools = AiTools(this)
+        aiChat = AiChatRunner(this)
         alertEngine = AlertEngine(this)
 
         runCatching { AlarmPlayer.ensureChannel(this) }
@@ -101,5 +127,10 @@ class PriceAlertApp : Application() {
                 runCatching { alertEngine.processQuote(quote) }
             }
         }
+        // Brings the Remote Access server back only if the user left it on. It
+        // starts a foreground service through the OS, never a bare socket, and a
+        // refusal (background-start rules, battery saver) is logged, not fatal.
+        runCatching { server.resumeIfEnabled(this) }
+            .onFailure { Log.e("Yildirim", "remote access resume failed", it) }
     }
 }

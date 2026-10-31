@@ -1,0 +1,204 @@
+package com.pricealert.dossier.ui.remote
+
+import android.app.Application
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.remote.PairedDevice
+import com.pricealert.dossier.remote.PairingCode
+import com.pricealert.dossier.remote.QrCode
+import com.pricealert.dossier.remote.RemoteStore
+import com.pricealert.dossier.remote.ServerStatus
+import com.pricealert.dossier.remote.StartOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The Remote Access pane's state.
+ *
+ * It owns no server logic: everything is [com.pricealert.dossier.remote.ServerManager],
+ * the same object the foreground service drives. This class only translates taps
+ * into manager calls and manager state into something Compose can draw, which is
+ * why the pane and the notification can never disagree about what is running.
+ */
+class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val container = app as PriceAlertApp
+    private val manager get() = container.server
+
+    val status: StateFlow<ServerStatus> = manager.status
+
+    /** Paired devices, live: a revocation from a browser lands here too. */
+    val devices: StateFlow<List<PairedDevice>> = manager.store.pairedDevices
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _busy = MutableStateFlow(false)
+    val busy = _busy.asStateFlow()
+
+    private val _flash = MutableStateFlow<String?>(null)
+    val flash = _flash.asStateFlow()
+
+    private val _pairing = MutableStateFlow<PairingCode?>(null)
+    val pairing = _pairing.asStateFlow()
+
+    private val _pairingUrl = MutableStateFlow<String?>(null)
+    val pairingUrl = _pairingUrl.asStateFlow()
+
+    private val _qr = MutableStateFlow<ImageBitmap?>(null)
+    val qr = _qr.asStateFlow()
+
+    init {
+        refresh()
+        // Once the engine binds, the address is known and the QR can be drawn.
+        viewModelScope.launch {
+            manager.status.collect { state ->
+                if (state.url != null && state.url != _pairingUrl.value) refresh()
+            }
+        }
+    }
+
+    fun clearFlash() { _flash.value = null }
+
+    /** Message line under the pane; the Compose side clears it after a few seconds. */
+    fun note(message: String) { _flash.value = message }
+
+    /** Re-reads the network, the pairing code and the QR it encodes. */
+    fun refresh() = viewModelScope.launch {
+        manager.refreshNetwork()
+        val url = runCatching { manager.pairingUrl() }.getOrNull()
+        _pairingUrl.value = url
+        _pairing.value = manager.auth.activePairingCode()
+        renderQr(url)
+    }
+
+    /** Mints a fresh one-time code, burning the one on screen. */
+    fun newPairingCode() = viewModelScope.launch {
+        _busy.value = true
+        try {
+            val code = manager.auth.newPairingCode()
+            _pairing.value = code
+            val url = runCatching { manager.pairingUrl() }.getOrNull()
+            _pairingUrl.value = url
+            renderQr(url)
+            _flash.value = "Pairing code ${code.code} — it is single use"
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    /**
+     * Asks Android to run the server in a foreground service. Whether that is
+     * allowed right now is the OS's decision, and the answer arrives through
+     * [status] — the pane never assumes a socket is open because a button was tapped.
+     */
+    fun start() = viewModelScope.launch {
+        _busy.value = true
+        try {
+            manager.refreshNetwork()
+            manager.requestStart(getApplication())
+            _flash.value = "Asking Android to start the server…"
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    fun stop() = viewModelScope.launch {
+        _busy.value = true
+        try {
+            manager.requestStop(getApplication())
+            _flash.value = "Stopping the server"
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    /**
+     * Stores a new port. While the server is running it restarts the engine on
+     * that port (the service stays up, so the notification follows); otherwise the
+     * value is simply what the next start will use.
+     */
+    fun applyPort(raw: String) = viewModelScope.launch {
+        val port = raw.trim().toIntOrNull()
+        if (port == null || port !in RemoteStore.PORT_RANGE) {
+            _flash.value =
+                "Port must be a number between ${RemoteStore.PORT_RANGE.first} and ${RemoteStore.PORT_RANGE.last}"
+            return@launch
+        }
+        _busy.value = true
+        try {
+            if (manager.status.value.running) {
+                val outcome = manager.restartEngine(port)
+                _flash.value = when (outcome) {
+                    is StartOutcome.Started ->
+                        outcome.url?.let { "Serving on $it" } ?: "Serving on port ${outcome.port}"
+
+                    is StartOutcome.Failed -> outcome.message
+                }
+            } else {
+                manager.store.setPort(port)
+                manager.refreshNetwork()
+                _flash.value = "Port $port saved — start the server to use it"
+            }
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    fun setAutoStart(enabled: Boolean) {
+        manager.setAutoStart(enabled)
+        _flash.value = if (enabled) {
+            "The server comes back whenever the app starts"
+        } else {
+            "Auto-start is off — the server only runs when you start it"
+        }
+    }
+
+    /** Revokes one pairing and drops its sockets immediately. */
+    fun revoke(device: PairedDevice) = viewModelScope.launch {
+        _busy.value = true
+        try {
+            val removed = manager.auth.revoke(device.id)
+            if (removed) manager.sockets.disconnectDevice(device.id, "Access revoked on the phone")
+            manager.publishStatus()
+            _flash.value = if (removed) "'${device.name}' can no longer connect" else "That device was already gone"
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    /** Revokes every pairing, including the browser that asked for it. */
+    fun revokeAll() = viewModelScope.launch {
+        _busy.value = true
+        try {
+            manager.auth.revokeAll()
+            manager.sockets.closeAll("Every pairing was revoked on the phone")
+            manager.publishStatus()
+            _flash.value = "All pairings revoked"
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    private suspend fun renderQr(url: String?) {
+        if (url.isNullOrBlank()) {
+            _qr.value = null
+            return
+        }
+        _qr.value = withContext(Dispatchers.Default) {
+            QrCode.bitmap(url, QR_SIZE_PX)?.asImageBitmap()
+        }
+    }
+
+    private companion object {
+        /** Rendered at 4x the display size so it stays crisp on dense screens. */
+        const val QR_SIZE_PX = 640
+    }
+}

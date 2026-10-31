@@ -64,6 +64,14 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // The embedded Ktor server pulls in a dozen jars (ktor-*, kotlinx-*,
+            // slf4j) that each ship the same signing/index metadata. Without these
+            // two excludes `mergeDebugJavaResource` fails with
+            //   2 files found with path 'META-INF/INDEX.LIST'
+            // Ktor's own `reference.conf` is deliberately NOT excluded: the engine
+            // reads its defaults from it at startup.
+            excludes += "/META-INF/INDEX.LIST"
+            excludes += "/META-INF/DEPENDENCIES"
         }
     }
 }
@@ -555,6 +563,18 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+
+    // ---- Remote Access: embedded local web server (see remote/ package) ----
+    // Ktor + the CIO engine only. No ContentNegotiation / serialization plugin:
+    // every endpoint in this app already speaks org.json, so the routes build
+    // their payloads the same way and the dependency list stays where it was.
+    val ktor = "2.3.12"
+    implementation("io.ktor:ktor-server-core:$ktor")
+    implementation("io.ktor:ktor-server-cio:$ktor")
+    implementation("io.ktor:ktor-server-websockets:$ktor")
+    implementation("io.ktor:ktor-server-status-pages:$ktor")
+    // QR code for the Remote Access screen / pairing page (pure Java, no Android deps).
+    implementation("com.google.zxing:core:3.5.3")
 
 
     debugImplementation("androidx.compose.ui:ui-tooling")

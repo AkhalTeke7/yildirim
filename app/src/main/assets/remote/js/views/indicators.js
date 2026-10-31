@@ -1,0 +1,549 @@
+/**
+ * Indicators — the Pine Script library, per-chart attachments and the interpreter.
+ *
+ * Scripts and attachments live in Room through `IndicatorStore`, the same store the
+ * IndicatorsPanel uses, so a script saved here shows up on the phone's chart and an
+ * attachment made there shows up here. `Run` executes the script over the candles
+ * the shared chart feed already loaded — if no chart is open, the answer says so
+ * instead of inventing a series.
+ */
+
+import { api, query } from '../api.js';
+import {
+  button, card, chip, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast,
+} from '../ui.js';
+
+export default async function indicatorsView(ctx, container, feature) {
+  const off = [];
+
+  let library = [];
+  let attachments = [];
+  let compatibility = { supported: [], notSupported: [], versions: [], engine: '' };
+  let target = { symbol: '', interval: '' };
+  let lastRun = null;
+
+  const libraryRoot = el('div', { class: 'stack' });
+  const chartRoot = el('div', { class: 'stack' });
+  const runRoot = el('div', { class: 'stack' });
+  const compatRoot = el('div', { class: 'stack' });
+  const targetRow = el('div', { class: 'row row--wrap' });
+
+  render(container,
+    header(feature),
+    card({ title: 'Chart', rune: '𐰀', actions: targetRow }, chartRoot),
+    el('div', { class: 'grid grid--2' },
+      card({ title: 'Library', rune: '𐰀', actions: newScriptButton() }, libraryRoot),
+      card({ title: 'Run a script', rune: '𐰀' }, runRoot)),
+    card({ title: 'What the interpreter really supports', rune: '𐰀' }, compatRoot));
+
+  async function loadLibrary() {
+    try {
+      const payload = await api.get('/api/indicators/library');
+      library = payload.scripts || [];
+      renderLibrary();
+    } catch (error) {
+      render(libraryRoot, state({ title: 'Could not load the library', text: error.message, tone: 'error' }));
+    }
+  }
+
+  async function loadChart() {
+    render(chartRoot, state({ title: 'Loading chart attachments', spin: true }));
+    try {
+      const chart = await api.get('/api/markets/chart');
+      target = { symbol: chart.symbol || '', interval: chart.interval || '15' };
+      const payload = await api.get(`/api/indicators/chart${query(target)}`);
+      attachments = payload.attached || [];
+      renderTarget();
+      renderAttachments();
+    } catch (error) {
+      renderTarget();
+      render(chartRoot, state({
+        title: 'No chart is open on the phone',
+        text: `${error.message} — open an instrument on the Markets page first; indicators attach to a symbol and a timeframe.`,
+        tone: 'error',
+      }));
+    }
+  }
+
+  async function loadCompatibility() {
+    try {
+      compatibility = await api.get('/api/indicators/compatibility');
+      renderCompatibility();
+    } catch (error) {
+      render(compatRoot, state({ title: 'Could not read the compatibility list', text: error.message, tone: 'error' }));
+    }
+  }
+
+  function renderTarget() {
+    render(targetRow,
+      mono(target.symbol ? `${target.symbol} · ${target.interval}` : 'no chart open'),
+      button('Reload', { variant: 'quiet', icon: 'refresh', onClick: loadChart }));
+  }
+
+  // ------------------------------------------------------------------ library
+
+  function renderLibrary() {
+    if (!library.length) {
+      render(libraryRoot, state({
+        title: 'The library is empty',
+        text: 'Bundled samples seed themselves the first time the library is read; add your own script to start.',
+        action: button('New script', { icon: 'plus', onClick: () => openEditor(null) }),
+      }));
+      return;
+    }
+    render(libraryRoot,
+      mono(`${library.length} script(s) · engine ${compatibility.engine || '—'} · v${(compatibility.versions || []).join('/v')}`),
+      table({
+        columns: [
+          { key: 'name', label: 'Script' },
+          { key: 'version', label: 'Ver', numeric: true },
+          { key: 'lines', label: 'Lines', numeric: true },
+          { key: 'updated', label: 'Updated' },
+          { key: 'actions', label: '', numeric: true },
+        ],
+        rows: library,
+        render: (script) => ({
+          name: el('div', { class: 'stack', style: { gap: '2px' } },
+            el('span', { text: script.name }),
+            script.builtIn ? chip('bundled') : null),
+          version: script.version,
+          lines: script.lines,
+          updated: mono(fmt.relative(script.updatedAt)),
+          actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
+            iconButton('eye', { title: 'Open the code', onClick: () => openScript(script) }),
+            iconButton('chart', { title: 'Attach to the open chart', onClick: () => attach(script) }),
+            iconButton('copy', { title: 'Edit', onClick: () => openEditor(script) }),
+            iconButton('book', { title: 'Rename', onClick: () => renameScript(script) }),
+            iconButton('trash', { title: 'Delete', danger: true, onClick: () => removeScript(script) })),
+        }),
+      }));
+  }
+
+  function newScriptButton() {
+    return button('New script', { variant: 'ghost', icon: 'plus', onClick: () => openEditor(null) });
+  }
+
+  async function openScript(script) {
+    try {
+      const full = await api.get(`/api/indicators/library/${encodeURIComponent(script.id)}`);
+      modal({
+        title: full.name,
+        rune: '𐰀',
+        body: [
+          el('div', { class: 'row row--wrap' },
+            pill(`Pine v${full.version}`),
+            full.builtIn ? chip('bundled sample') : null,
+            mono(`${full.lines} lines · updated ${fmt.relative(full.updatedAt)}`)),
+          el('pre', {
+            style: {
+              fontFamily: '"JetBrains Mono", monospace',
+              fontSize: '11.5px',
+              lineHeight: '1.6',
+              background: 'var(--panel-2)',
+              border: '1px solid var(--line)',
+              borderRadius: '4px',
+              padding: '12px',
+              overflow: 'auto',
+              maxHeight: '46vh',
+              whiteSpace: 'pre',
+            },
+            text: full.code || '',
+          }),
+        ],
+        actions: [
+          button('Attach to chart', { variant: 'ghost', icon: 'chart', onClick: () => attach(full) }),
+          button('Edit a copy', { icon: 'copy', onClick: () => openEditor(full) }),
+        ],
+      });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  function openEditor(script) {
+    const draft = { name: script?.name || '', code: script?.code || '//@version=6\nindicator("My study", overlay = true)\nplot(close, "Close", color = color.new(color.teal, 0))\n' };
+    const body = el('div', { class: 'stack' },
+      field({ label: 'Name', value: draft.name, onInput: (value) => { draft.name = value; } }),
+      field({
+        label: 'Pine Script',
+        value: draft.code,
+        rows: 18,
+        spellcheck: false,
+        onInput: (value) => { draft.code = value; },
+      }),
+      script?.builtIn
+        ? el('div', { class: 'hint hint--dim' }, 'This is a bundled sample: saving creates a copy and leaves the original untouched.')
+        : el('div', { class: 'hint hint--dim' }, 'Stored on the phone; charts that already attached it keep their own snapshot of the code.'));
+    const dialog = modal({
+      title: script ? `Edit · ${script.name}` : 'New script',
+      rune: '𐰀',
+      body,
+      actions: [
+        button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save', {
+          icon: 'check',
+          onClick: async (event) => {
+            if (!draft.code.trim()) {
+              toast('A script needs code', { tone: 'error' });
+              return;
+            }
+            event.currentTarget.disabled = true;
+            try {
+              const saved = await api.post('/api/indicators/library', {
+                id: script?.id || undefined,
+                name: draft.name,
+                code: draft.code,
+              });
+              dialog.close();
+              toast(saved.copied ? `Saved as a copy: ${saved.name}` : `Saved ${saved.name}`, { tone: 'ok' });
+              await loadLibrary();
+            } catch (error) {
+              toast(error.message, { tone: 'error' });
+              event.currentTarget.disabled = false;
+            }
+          },
+        }),
+      ],
+    });
+  }
+
+  async function renameScript(script) {
+    const draft = { name: script.name };
+    const dialog = modal({
+      title: 'Rename script',
+      rune: '𐰀',
+      body: field({ label: 'Name', value: draft.name, onInput: (value) => { draft.name = value; } }),
+      actions: [
+        button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Rename', {
+          icon: 'check',
+          onClick: async (event) => {
+            if (!draft.name.trim()) {
+              toast('A script needs a name', { tone: 'error' });
+              return;
+            }
+            event.currentTarget.disabled = true;
+            try {
+              await api.put(`/api/indicators/library/${encodeURIComponent(script.id)}`, { name: draft.name });
+              dialog.close();
+              toast(`Renamed to ${draft.name}`, { tone: 'ok' });
+              await loadLibrary();
+            } catch (error) {
+              toast(error.message, { tone: 'error' });
+              event.currentTarget.disabled = false;
+            }
+          },
+        }),
+      ],
+    });
+  }
+
+  async function attach(script) {
+    if (!target.symbol) {
+      toast('Open a chart first — indicators attach to a symbol and timeframe', { tone: 'error' });
+      return;
+    }
+    try {
+      await api.post('/api/indicators/chart', { scriptId: script.id, ...target });
+      toast(`${script.name} attached to ${target.symbol} · ${target.interval}`, { tone: 'ok' });
+      await loadChart();
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  async function removeScript(script) {
+    try {
+      await api.del(`/api/indicators/library/${encodeURIComponent(script.id)}`);
+      toast(`${script.name} deleted from the library`, { tone: 'ok' });
+      await loadLibrary();
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  // -------------------------------------------------------------- attachments
+
+  function renderAttachments() {
+    if (!attachments.length) {
+      render(chartRoot, state({
+        title: 'Nothing attached to this chart',
+        text: 'Attach a library script, or run one first to see what it draws.',
+      }));
+      return;
+    }
+    render(chartRoot,
+      table({
+        columns: [
+          { key: 'title', label: 'Indicator' },
+          { key: 'visible', label: 'Visible' },
+          { key: 'overlay', label: 'Overlay' },
+          { key: 'inputs', label: 'Inputs', numeric: true },
+          { key: 'actions', label: '', numeric: true },
+        ],
+        rows: attachments,
+        render: (item) => ({
+          title: el('div', { class: 'stack', style: { gap: '2px' } },
+            el('span', { text: item.title }),
+            mono(item.scriptId ? 'from the library' : 'one-off code')),
+          visible: toggleChip(item.visible, () => update(item, { visible: !item.visible })),
+          overlay: toggleChip(item.overlay, () => update(item, { overlay: !item.overlay })),
+          inputs: Object.keys(item.settings || {}).length,
+          actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
+            iconButton('copy', { title: 'Inputs and code', onClick: () => openAttachment(item) }),
+            iconButton('bolt', { title: 'Run it now', onClick: () => runScript(null, item.code) }),
+            iconButton('trash', { title: 'Detach', danger: true, onClick: () => detach(item) })),
+        }),
+      }));
+  }
+
+  function toggleChip(active, onClick) {
+    return el('button', {
+      class: `chip chip--button${active ? ' chip--active' : ''}`,
+      type: 'button',
+      'aria-pressed': String(active),
+      onClick,
+      text: active ? 'on' : 'off',
+    });
+  }
+
+  async function update(item, patch) {
+    try {
+      await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}`, patch);
+      await loadChart();
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  async function detach(item) {
+    try {
+      await api.del(`/api/indicators/chart/${encodeURIComponent(item.id)}`);
+      toast(`${item.title} removed from the chart`, { tone: 'ok' });
+      await loadChart();
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  function openAttachment(item) {
+    const entries = Object.entries(item.settings || {});
+    const draft = { settings: { ...item.settings }, code: item.code || '', codeTouched: Boolean(item.code) };
+    const dialog = modal({
+      title: item.title,
+      rune: '𐰀',
+      body: el('div', { class: 'stack' },
+        el('div', { class: 'row row--wrap' },
+          pill(`${item.symbol} · ${item.interval}`),
+          chip(item.overlay ? 'overlay' : 'separate pane'),
+          chip(item.visible ? 'visible' : 'hidden'),
+          mono(`attached ${fmt.relative(item.createdAt)}`)),
+        entries.length
+          ? el('div', { class: 'grid grid--2' }, entries.map(([key, value]) => field({
+            label: key,
+            value: String(value),
+            onInput: (next) => { draft.settings[key] = next; },
+          })))
+          : mono('this script declares no inputs'),
+        field({
+          label: 'Code snapshot (replaces the script this attachment runs)',
+          value: draft.code,
+          rows: 10,
+          spellcheck: false,
+          placeholder: item.code ? '' : 'The list payload omits code — paste a script here only to replace the snapshot',
+          onInput: (value) => { draft.code = value; draft.codeTouched = true; },
+        })),
+      actions: [
+        button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save', {
+          icon: 'check',
+          onClick: async (event) => {
+            event.currentTarget.disabled = true;
+            try {
+              const patch = { settings: draft.settings };
+              if (draft.codeTouched && draft.code.trim()) patch.code = draft.code;
+              await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}`, patch);
+              dialog.close();
+              toast('Attachment updated', { tone: 'ok' });
+              await loadChart();
+            } catch (error) {
+              toast(error.message, { tone: 'error' });
+              event.currentTarget.disabled = false;
+            }
+          },
+        }),
+      ],
+    });
+  }
+
+  // ---------------------------------------------------------------------- run
+
+  function renderRun() {
+    const options = library.map((script) => [script.id, script.name]);
+    let scriptId = options[0]?.[0] || '';
+    const body = el('div', { class: 'stack' },
+      options.length
+        ? field({
+          label: 'Script',
+          value: scriptId,
+          options,
+          onChange: (value) => { scriptId = value; },
+        })
+        : mono('the library is empty — add a script first'),
+      el('div', { class: 'row row--wrap' },
+        button('Run over the loaded candles', {
+          icon: 'bolt',
+          disabled: !options.length,
+          onClick: (event) => runScript(event.currentTarget, null, scriptId),
+        }),
+        mono(target.symbol ? `${target.symbol} · ${target.interval}` : 'no chart open')),
+      lastRun ? runResult(lastRun) : state({
+        title: 'Nothing run yet',
+        text: 'A run executes the script on the phone, over the candles the chart feed already loaded — up to 320 bars, with no extra network call.',
+      }));
+    render(runRoot, body);
+  }
+
+  async function runScript(buttonNode, code, scriptId) {
+    if (buttonNode) buttonNode.disabled = true;
+    try {
+      const payload = code ? { code, ...target } : { scriptId, ...target };
+      const result = await api.post('/api/indicators/run', payload);
+      lastRun = result;
+      renderRun();
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Run failed' });
+    } finally {
+      if (buttonNode) buttonNode.disabled = false;
+    }
+  }
+
+  function runResult(result) {
+    if (result.error) {
+      return el('div', { class: 'stack' },
+        el('div', { class: 'state state--error', style: { padding: '16px 0' } },
+          el('div', { class: 'state__title', text: result.error.message }),
+          el('div', { class: 'state__text', text: `line ${result.error.line}, column ${result.error.column}` }),
+          result.error.hint ? el('div', { class: 'state__text', text: result.error.hint }) : null),
+        result.error.pretty
+          ? el('pre', {
+            style: {
+              fontFamily: '"JetBrains Mono", monospace', fontSize: '11px', background: 'var(--panel-2)',
+              border: '1px solid var(--line)', borderRadius: '4px', padding: '10px', overflow: 'auto',
+            },
+            text: result.error.pretty,
+          })
+          : null);
+    }
+    const run = result.result;
+    if (!run) return state({ title: 'No result', text: 'The interpreter returned nothing for this script.' });
+    return el('div', { class: 'stack' },
+      el('div', { class: 'row row--wrap' },
+        pill(run.title || 'study'),
+        chip(run.overlay ? 'overlay' : 'separate pane'),
+        mono(`${run.barsEvaluated} bars · ${run.elapsedMs} ms · v${result.version}`)),
+      el('div', { class: 'grid grid--3' },
+        countCell('plots', run.plots?.length),
+        countCell('lines', run.lines?.length),
+        countCell('boxes', run.boxes?.length),
+        countCell('labels', run.labels?.length),
+        countCell('hlines', run.hlines?.length),
+        countCell('bg colours', run.bgcolors?.length)),
+      (run.plots || []).length
+        ? table({
+          columns: [
+            { key: 'title', label: 'Plot' },
+            { key: 'kind', label: 'Kind' },
+            { key: 'color', label: 'Colour' },
+            { key: 'last', label: 'Last value', numeric: true },
+            { key: 'points', label: 'Points', numeric: true },
+          ],
+          rows: run.plots,
+          render: (plot) => {
+            const values = (plot.values || []).filter((value) => value !== null);
+            return {
+              title: plot.title,
+              kind: mono(plot.kind),
+              color: el('span', { class: 'row', style: { gap: '6px' } },
+                el('span', { style: { width: '10px', height: '10px', borderRadius: '2px', background: plot.color } }),
+                mono(plot.color)),
+              last: values.length ? fmt.number(values[values.length - 1]) : '—',
+              points: values.length,
+            };
+          },
+        })
+        : null,
+      run.table?.cells?.length
+        ? el('div', { class: 'stack', style: { gap: '4px' } },
+          mono(`table · ${run.table.position}`),
+          el('div', { class: 'row row--wrap' }, run.table.cells.map((cell) => pill(cell.text))))
+        : null,
+      (run.warnings || []).length
+        ? el('div', { class: 'stack', style: { gap: '4px' } },
+          mono('warnings'),
+          run.warnings.map((warning) => el('div', { class: 'hint', text: warning })))
+        : null,
+      (result.inputs || []).length
+        ? el('div', { class: 'stack', style: { gap: '4px' } },
+          mono('declared inputs'),
+          el('div', { class: 'row row--wrap' }, result.inputs.map((input) =>
+            chip(`${input.id}: ${input.default ?? ''}`, { title: input.title }))))
+        : null);
+  }
+
+  function countCell(label, count) {
+    return el('div', { class: 'stat' }, mono(label),
+      el('span', { class: 'stat__value', text: String(count || 0) }));
+  }
+
+  // ------------------------------------------------------------ compatibility
+
+  /** One compatibility column: a tick or a cross per line the engine reports. */
+  function compatColumn(title, mark, tone, lines) {
+    return el('div', { class: 'stack' },
+      sectionLabel('', title),
+      (lines || []).map((line) => el('div', { class: 'row', style: { gap: '8px' } },
+        mono(mark, tone),
+        el('span', { class: 'hint', text: line }))));
+  }
+
+  function renderCompatibility() {
+    render(compatRoot,
+      el('div', { class: 'grid grid--2' },
+        compatColumn('Implemented', '\u2713', 'up', compatibility.supported),
+        compatColumn('Not implemented', '\u2715', 'red', compatibility.notSupported)),
+      el('div', { class: 'hint hint--dim' },
+        `This is the interpreter's own statement, served by GET /api/indicators/compatibility \u2014 engine ${compatibility.engine || '\u2014'}, Pine ${(compatibility.versions || []).join(' and ') || '\u2014'}.`));
+    renderRun();
+  }
+
+  off.push(ctx.bus.on('indicators.changed', async (data) => {
+    if (!data) return;
+    if (data.scripts) await loadLibrary();
+    if (data.symbol === target.symbol && data.interval === target.interval) {
+      attachments = data.attached || attachments;
+      renderAttachments();
+    }
+  }));
+
+  off.push(ctx.bus.on('chart.update', (data) => {
+    if (!data?.symbol) return;
+    if (data.symbol !== target.symbol || data.interval !== target.interval) {
+      target = { symbol: data.symbol, interval: data.interval };
+      loadChart();
+    }
+  }));
+
+  await Promise.all([loadCompatibility(), loadLibrary(), loadChart()]);
+  renderRun();
+
+  return () => off.forEach((dispose) => dispose());
+}
+
+function header(feature) {
+  return el('div', { class: 'stack', style: { gap: '4px' } },
+    sectionLabel(feature.rune || '𐰀', feature.title || 'Indicators'),
+    el('div', { class: 'row row--wrap' },
+      el('span', { class: 'hint grow', text: feature.summary || '' }),
+      pill(`mirrors ${feature.screen || 'IndicatorsPanel'}`)));
+}

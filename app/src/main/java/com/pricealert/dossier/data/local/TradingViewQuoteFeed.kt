@@ -124,6 +124,15 @@ class TradingViewQuoteFeed(
     @Synchronized
     private fun hasOwners(): Boolean = owners.isNotEmpty()
 
+    /**
+     * Runs one REST snapshot right now instead of waiting for the watchdog.
+     *
+     * Same code path the fallback poll uses, so the quotes, the tick history and
+     * the alert evaluation all see one consistent source. It needs an owner (the
+     * Remote Access server holds one while it runs), exactly like the watchdog.
+     */
+    suspend fun refreshNow() = pollSnapshot()
+
     private suspend fun pollSnapshot() {
         val prices = runCatching { snapshot() }.getOrNull()
         if (prices.isNullOrEmpty()) {

@@ -1,0 +1,666 @@
+package com.pricealert.dossier.remote
+
+import android.util.Log
+import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.R
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.install
+import io.ktor.server.plugins.origin
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.path
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.webSocket
+import io.ktor.util.pipeline.PipelineContext
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.close
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * What the routes are allowed to touch: the application graph the Android screens
+ * use, and the manager that owns the server itself.
+ *
+ * There is deliberately no second data layer here — `app.db`, `app.settings`,
+ * `app.indicators`, `app.alertEngine`, `app.priceApi`, `app.eventsApi`,
+ * `app.aiEngine`, `app.aiChat` and `app.journal` are the same instances the UI
+ * holds, so a write from a browser and a write from a finger land in the same
+ * place and both interfaces observe the same flows.
+ */
+class ServerDeps(val app: PriceAlertApp, val manager: ServerManager) {
+    val auth: AuthManager get() = manager.auth
+    val sockets: WebSocketManager get() = manager.sockets
+}
+
+/**
+ * Installs the Remote Access application: WebSocket support, JSON error pages,
+ * the local-network/rate-limit guard, then every route.
+ *
+ * Called once per engine start from [LocalServer.buildEngine].
+ */
+fun Application.remoteModule(deps: ServerDeps) {
+
+    install(WebSockets) {
+        // Keeps a background browser tab connected through NAT/proxy idle timers;
+        // a dead socket is noticed within ~35 s instead of hanging forever.
+        pingPeriodMillis = 25_000L
+        timeoutMillis = 35_000L
+        maxFrameSize = 2_000_000L
+        masking = false
+    }
+
+    install(StatusPages) {
+        // Only exceptions get a page of their own. Status handlers are deliberately
+        // not registered: the routes below answer 401/403/404/429 with their own
+        // JSON, and a StatusPages `status(...)` handler would rewrite that body.
+        exception<Throwable> { call, cause ->
+            if (cause is CancellationException) throw cause
+            Log.e("Yildirim.Remote", "request failed: ${call.request.path()}", cause)
+            call.fail(
+                HttpStatusCode.InternalServerError,
+                cause.message?.take(300) ?: cause::class.java.simpleName,
+            )
+        }
+    }
+
+    // Runs before routing: nothing at all is served to a peer that is not on the
+    // local network, nothing is served to a cross-origin browser page, and no
+    // address may issue more than its share of requests.
+    intercept(ApplicationCallPipeline.Plugins) { guard(deps) }
+
+    routing {
+        serverRoutes(deps)
+        featureRoutes(deps)
+        liveSocket(deps)
+        dashboardAssets(deps)
+    }
+}
+
+// --------------------------------------------------------------------- the guard
+
+private suspend fun PipelineContext<Unit, ApplicationCall>.guard(deps: ServerDeps) {
+    val address = call.request.origin.remoteHost
+    if (!LocalNetwork.isLocalClient(address)) {
+        Log.w("Yildirim.Remote", "refused non-local peer $address")
+        call.fail(HttpStatusCode.Forbidden, "This server only accepts connections from the local network")
+        finish()
+        return
+    }
+    val origin = call.request.headers[HttpHeaders.Origin]
+    val host = call.request.headers[HttpHeaders.Host]
+    if (origin != null && host != null && !sameOrigin(origin, host)) {
+        Log.w("Yildirim.Remote", "refused cross-origin request from $origin")
+        call.fail(HttpStatusCode.Forbidden, "Cross-origin requests are not accepted")
+        finish()
+        return
+    }
+    if (!deps.auth.allowRequest(address)) {
+        call.fail(HttpStatusCode.TooManyRequests, "Too many requests — slow down")
+        finish()
+        return
+    }
+    deps.manager.noteRequest()
+}
+
+/**
+ * A browser page may only talk to the server it was served from. This is not
+ * authentication — every protected route still needs a bearer token — it just
+ * stops a random website the user visits from driving the phone's API.
+ */
+private fun sameOrigin(origin: String, host: String): Boolean {
+    val originAuthority = origin.substringAfter("://", "").substringBefore('/').substringBefore('?')
+    if (originAuthority.isBlank()) return false
+    return authorityHost(originAuthority).equals(authorityHost(host), ignoreCase = true)
+}
+
+/** Host without the port, IPv6 brackets included ("[fe80::1]:8080" -> "fe80::1"). */
+private fun authorityHost(authority: String): String {
+    val trimmed = authority.trim()
+    return if (trimmed.startsWith("[")) trimmed.substringBefore(']').removePrefix("[")
+    else trimmed.substringBefore(':')
+}
+
+// ------------------------------------------------------- server & pairing routes
+
+private fun Route.serverRoutes(deps: ServerDeps) {
+
+    route("/api") {
+
+        /** Reachability probe; says nothing about the app beyond "it is there". */
+        get("health") {
+            call.json(JSONObject().put("ok", true).put("at", System.currentTimeMillis()))
+        }
+
+        /**
+         * Server state. The unauthenticated answer is the minimum a browser needs
+         * to show the pairing screen; addresses, device counts and uptime need a
+         * token.
+         */
+        get("status") {
+            val device = deps.auth.deviceFor(call.bearerToken())
+            val status = deps.manager.statusJson()
+            val payload = if (device == null) {
+                JSONObject()
+                    .put("state", status.optString("state"))
+                    .put("running", status.optBoolean("running"))
+                    .put("authRequired", true)
+                    .put("paired", false)
+                    .put("server", SERVER_NAME)
+                    .put("pairingHint", PAIR_HINT)
+            } else {
+                status.put("paired", true)
+                    .put("device", RemoteJson.device(device))
+                    .put("sessions", JSONArray(deps.sockets.clients().map(RemoteJson::client)))
+            }
+            call.json(payload)
+        }
+
+        get("app/info") {
+            val device = call.require(deps) ?: return@get
+            // appInfoJson() already uses "device" for the handset itself (Build.MODEL);
+            // the paired client that asked goes under its own key.
+            call.json(deps.manager.appInfoJson().put("client", RemoteJson.device(device)))
+        }
+
+        get("features") {
+            call.require(deps) ?: return@get
+            call.json(
+                JSONObject()
+                    .put("server", SERVER_NAME)
+                    .put("features", RemoteFeatures.json())
+                    .put("topics", JSONArray(RemoteSync.TOPICS)),
+            )
+        }
+
+        route("auth") {
+            /** The only way in: a one-time code from the phone, exchanged for a token. */
+            post("pair") {
+                val body = call.bodyObject()
+                val address = call.request.origin.remoteHost
+                val code = body.text("code", 16)
+                val name = body.text("name", 60).ifBlank { defaultDeviceName(address) }
+                val result = deps.auth.redeem(code, name, address)
+                when (result) {
+                    is PairingResult.Paired -> {
+                        deps.sockets.broadcast(
+                            "devices.changed",
+                            JSONObject().put("devices", deviceArray(deps)),
+                            topic = "devices",
+                        )
+                        call.json(
+                            JSONObject()
+                                .put("token", result.token)
+                                .put("device", RemoteJson.device(result.device))
+                                .put("url", deps.manager.status.value.url ?: "")
+                                .put("note", "Store this token in this browser; it is shown only once."),
+                        )
+                    }
+
+                    is PairingResult.Refused -> {
+                        val status = when (result.status) {
+                            429 -> HttpStatusCode.TooManyRequests
+                            410 -> HttpStatusCode.Gone
+                            423 -> HttpStatusCode.Locked
+                            else -> HttpStatusCode.Unauthorized
+                        }
+                        call.fail(status, result.message)
+                    }
+                }
+            }
+
+            get("session") {
+                val device = call.require(deps) ?: return@get
+                call.json(
+                    JSONObject()
+                        .put("device", RemoteJson.device(device))
+                        .put("server", deps.manager.statusJson())
+                        .put("clients", deps.sockets.clientCount),
+                )
+            }
+
+            /** "Forget this browser" — revokes only the token that asked. */
+            post("logout") {
+                val device = call.require(deps) ?: return@post
+                deps.auth.revoke(device.id)
+                deps.sockets.disconnectDevice(device.id, "Access revoked")
+                deps.sockets.broadcast(
+                    "devices.changed",
+                    JSONObject().put("devices", deviceArray(deps)),
+                    topic = "devices",
+                )
+                call.ok("This browser is no longer paired")
+            }
+        }
+
+        /** Paired devices: list, revoke one, revoke all. */
+        get("devices") {
+            call.require(deps) ?: return@get
+            call.json(
+                JSONObject()
+                    .put("devices", deviceArray(deps))
+                    .put("sessions", JSONArray(deps.sockets.clients().map(RemoteJson::client)))
+                    .put("maxDevices", RemoteStore.MAX_DEVICES),
+            )
+        }
+
+        delete("devices/{id}") {
+            val device = call.require(deps) ?: return@delete
+            val target = call.parameters["id"].orEmpty()
+            if (target == device.id) {
+                call.fail(HttpStatusCode.BadRequest, "Use POST /api/auth/logout to revoke your own access")
+                return@delete
+            }
+            val removed = deps.auth.revoke(target)
+            if (!removed) {
+                call.fail(HttpStatusCode.NotFound, "No device with that id")
+                return@delete
+            }
+            deps.sockets.disconnectDevice(target, "Access revoked on the phone")
+            deps.sockets.broadcast(
+                "devices.changed",
+                JSONObject().put("devices", deviceArray(deps)),
+                topic = "devices",
+            )
+            call.ok("Device revoked")
+        }
+
+        delete("devices") {
+            call.require(deps) ?: return@delete
+            deps.auth.revokeAll()
+            deps.sockets.closeAll("Every pairing was revoked on the phone")
+            call.ok("All devices revoked — this browser included")
+        }
+
+        route("remote") {
+            /** The same QR the phone shows, for pairing yet another device. */
+            get("qr.png") {
+                call.require(deps) ?: return@get
+                val url = deps.manager.pairingUrl()
+                if (url == null) {
+                    call.fail(HttpStatusCode.ServiceUnavailable, "No local address available yet")
+                    return@get
+                }
+                val size = call.request.queryParameters["size"]?.toIntOrNull() ?: 512
+                val png = QrCode.png(url, size.coerceIn(160, 1024))
+                if (png == null) {
+                    call.fail(HttpStatusCode.InternalServerError, "QR rendering failed")
+                    return@get
+                }
+                call.respondBytes(png, ContentType.Image.PNG)
+            }
+
+            /** Burn the code on screen and mint a new one. */
+            post("pairing-code") {
+                call.require(deps) ?: return@post
+                val code = deps.auth.newPairingCode()
+                call.json(
+                    JSONObject()
+                        .put("code", code.code)
+                        .put("expiresAt", code.expiresAt)
+                        .put("remainingSeconds", code.remainingSeconds)
+                        .put("url", deps.manager.pairingUrl() ?: ""),
+                )
+            }
+
+            get("pairing-code") {
+                call.require(deps) ?: return@get
+                val code = deps.auth.ensurePairingCode()
+                call.json(
+                    JSONObject()
+                        .put("code", code.code)
+                        .put("expiresAt", code.expiresAt)
+                        .put("remainingSeconds", code.remainingSeconds),
+                )
+            }
+
+            /** A paired browser may shut the server down (it is its own host). */
+            post("stop") {
+                call.require(deps) ?: return@post
+                call.ok("Server stopping")
+                deps.manager.requestStop(deps.app)
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------- live socket
+
+private fun Route.liveSocket(deps: ServerDeps) {
+    webSocket("/ws") {
+        val address = call.request.origin.remoteHost
+        val token = call.request.queryParameters["token"]
+            ?: call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim()
+        val device = deps.auth.deviceFor(token)
+        if (device == null) {
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, PAIR_HINT))
+            return@webSocket
+        }
+        val client = deps.sockets.register(this, device.id, device.name, address)
+        if (client == null) {
+            close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many connected browsers"))
+            return@webSocket
+        }
+        deps.auth.touch(device, address)
+        try {
+            deps.sockets.sendTo(client, "hello", helloPayload(deps, device))
+            deps.manager.noteClients()
+            deps.sockets.broadcast(
+                "clients.changed",
+                JSONObject().put("count", deps.sockets.clientCount),
+                topic = "server",
+            )
+            for (frame in incoming) {
+                deps.sockets.handleIncoming(client, frame)
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            Log.w("Yildirim.Remote", "web socket ended with an error", error)
+        } finally {
+            deps.sockets.unregister(client)
+            deps.manager.noteClients()
+            deps.sockets.broadcast(
+                "clients.changed",
+                JSONObject().put("count", deps.sockets.clientCount),
+                topic = "server",
+            )
+        }
+    }
+}
+
+/** First frame a browser gets: everything it needs to render without a request. */
+private suspend fun helloPayload(deps: ServerDeps, device: PairedDevice): JSONObject {
+    val settings = runCatching { deps.app.settings.settings.first() }.getOrNull()
+    return JSONObject()
+        .put("server", deps.manager.statusJson())
+        .put("app", deps.manager.appInfoJson())
+        .put("device", RemoteJson.device(device))
+        .put("settings", settings?.let(RemoteJson::settings) ?: JSONObject.NULL)
+        .put("clients", deps.sockets.clientCount)
+        .put("topics", JSONArray(RemoteSync.TOPICS))
+}
+
+// --------------------------------------------------------------- static assets
+
+/** Font files shipped in `res/font`, served so the dashboard uses the app's faces. */
+private val DASHBOARD_FONTS = mapOf(
+    "inter.ttf" to R.font.inter_variable,
+    "space-grotesk.ttf" to R.font.space_grotesk_variable,
+    "jetbrains-mono.ttf" to R.font.jetbrains_mono_variable,
+    "orkhon.ttf" to R.font.noto_sans_old_turkic,
+    "fraunces.ttf" to R.font.fraunces_variable,
+)
+
+private fun Route.dashboardAssets(deps: ServerDeps) {
+
+    get("/fonts/{name}") {
+        val name = call.parameters["name"].orEmpty()
+        val resource = DASHBOARD_FONTS[name]
+        if (resource == null) {
+            call.fail(HttpStatusCode.NotFound, "No such font")
+            return@get
+        }
+        val bytes = runCatching {
+            deps.app.resources.openRawResource(resource).use { it.readBytes() }
+        }.getOrNull()
+        if (bytes == null) {
+            call.fail(HttpStatusCode.InternalServerError, "Font could not be read")
+            return@get
+        }
+        call.respondBytes(bytes, ContentType("font", "ttf")) {
+            headers.append(HttpHeaders.CacheControl, "public, max-age=86400")
+        }
+    }
+
+    get("/") { call.serveAsset(deps, "index.html") }
+
+    /**
+     * Everything else comes from `assets/remote/`. Paths without an extension fall
+     * back to the dashboard shell so a deep link survives a reload; an unknown
+     * endpoint under `api` never does, because it has to stay a visible error.
+     */
+    get("/{path...}") {
+        val requested = call.parameters.getAll("path")?.joinToString("/").orEmpty()
+        if (requested.startsWith("api/") || requested == "api" || requested.startsWith("ws")) {
+            call.fail(HttpStatusCode.NotFound, "No such endpoint: /$requested")
+            return@get
+        }
+        call.serveAsset(deps, requested)
+    }
+}
+
+private suspend fun ApplicationCall.serveAsset(deps: ServerDeps, relativePath: String) {
+    val clean = relativePath
+        .trim()
+        .removePrefix("/")
+        .split('/')
+        .filter { it.isNotEmpty() && it != "." && it != ".." }
+        .joinToString("/")
+        .ifBlank { "index.html" }
+    if (clean.contains("..")) {
+        fail(HttpStatusCode.BadRequest, "Invalid path")
+        return
+    }
+    val bytes = runCatching {
+        deps.app.assets.open("remote/$clean").use { it.readBytes() }
+    }.getOrNull()
+
+    if (bytes == null) {
+        // A path with no extension ("/markets", "/journal") is a client-side route:
+        // serve the shell and let the dashboard's router pick the view.
+        if (clean.substringAfterLast('.', "").isEmpty()) {
+            val shell = runCatching {
+                deps.app.assets.open("remote/index.html").use { it.readBytes() }
+            }.getOrNull()
+            if (shell != null) {
+                respondBytes(shell, ContentType.Text.Html) {
+                    headers.append(HttpHeaders.CacheControl, "no-cache")
+                }
+                return
+            }
+        }
+        if (clean.startsWith("api/")) {
+            respondText(NOT_FOUND_HTML, ContentType.Text.Html, HttpStatusCode.NotFound)
+        } else {
+            fail(HttpStatusCode.NotFound, "Not found: /$clean")
+        }
+        return
+    }
+
+    val cache = if (clean == "index.html") "no-cache" else "public, max-age=60"
+    respondBytes(bytes, contentTypeOf(clean)) {
+        headers.append(HttpHeaders.CacheControl, cache)
+    }
+}
+
+private fun contentTypeOf(path: String): ContentType =
+    when (path.substringAfterLast('.', "").lowercase()) {
+        "html" -> ContentType.Text.Html
+        "css" -> ContentType.Text.CSS
+        "js", "mjs" -> ContentType.Application.JavaScript
+        "json", "webmanifest" -> ContentType.Application.Json
+        "png" -> ContentType.Image.PNG
+        "jpg", "jpeg" -> ContentType.Image.JPEG
+        "gif" -> ContentType.Image.GIF
+        "svg" -> ContentType.Image.SVG
+        "ico" -> ContentType("image", "x-icon")
+        "ttf", "otf" -> ContentType("font", "ttf")
+        "woff", "woff2" -> ContentType("font", "woff2")
+        "txt" -> ContentType.Text.Plain
+        else -> ContentType.Application.OctetStream
+    }
+
+// --------------------------------------------------------------------- plumbing
+
+internal const val SERVER_NAME = "Yildirim Remote Access"
+internal const val PAIR_HINT =
+    "Pair this browser first: open Settings → Remote Access on the phone and enter the 6-digit code"
+
+/** Sends [payload] as `application/json`. */
+internal suspend fun ApplicationCall.json(
+    payload: JSONObject,
+    status: HttpStatusCode = HttpStatusCode.OK,
+) {
+    respondText(payload.toString(), ContentType.Application.Json, status)
+}
+
+/** One error shape for the whole API, so the dashboard can show it verbatim. */
+internal suspend fun ApplicationCall.fail(status: HttpStatusCode, message: String) {
+    json(
+        JSONObject()
+            .put("error", message)
+            .put("status", status.value)
+            .put("description", status.description),
+        status,
+    )
+}
+
+/** One success shape for actions that have nothing to return but a message. */
+internal suspend fun ApplicationCall.ok(message: String, extra: JSONObject.() -> Unit = {}) {
+    json(JSONObject().put("ok", true).put("message", message).apply(extra))
+}
+
+/** The request body as JSON; a missing or malformed body becomes an empty object. */
+internal suspend fun ApplicationCall.bodyObject(): JSONObject {
+    val raw = runCatching { receiveText() }.getOrDefault("")
+    if (raw.isBlank()) return JSONObject()
+    return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+}
+
+/** Resolves the caller's bearer token, or answers 401 and returns null. */
+internal suspend fun ApplicationCall.require(deps: ServerDeps): PairedDevice? {
+    val device = deps.auth.deviceFor(bearerToken())
+    if (device == null) {
+        fail(HttpStatusCode.Unauthorized, PAIR_HINT)
+        return null
+    }
+    deps.auth.touch(device, request.origin.remoteHost)
+    return device
+}
+
+/** Token from `Authorization: Bearer …`, `X-Yildirim-Token` or `?token=` (WebSockets). */
+internal fun ApplicationCall.bearerToken(): String? {
+    val header = request.headers[HttpHeaders.Authorization]?.trim()
+    if (!header.isNullOrBlank()) {
+        if (header.startsWith("Bearer ", ignoreCase = true)) return header.substring(7).trim()
+        if (header.length >= 32 && !header.contains(' ')) return header
+    }
+    request.headers["X-Yildirim-Token"]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    return request.queryParameters["token"]?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+internal fun ApplicationCall.query(name: String): String? =
+    request.queryParameters[name]?.trim()?.takeIf { it.isNotEmpty() }
+
+// ------------------------------------------------------------------- validation
+
+/** Maximum lengths the API accepts; everything longer is cut before it is stored. */
+internal object Limits {
+    const val NAME = 60
+    const val NOTE = 500
+    const val TEXT = 4_000
+    const val LONG_TEXT = 20_000
+    const val CODE = 400_000
+    const val PROMPT = 8_000
+    const val ITEMS = 400
+
+    /** One base64 journal image (a 1280 px JPEG is ~300 KB once encoded). */
+    const val IMAGE = 4_000_000
+
+    /** A whole journal backup, images included. */
+    const val BACKUP = 24_000_000
+}
+
+internal fun JSONObject.text(key: String, max: Int, fallback: String = ""): String {
+    val value = if (isNull(key)) "" else optString(key, fallback)
+    return value.trim().take(max)
+}
+
+internal fun JSONObject.rawText(key: String, max: Int, fallback: String = ""): String {
+    val value = if (isNull(key)) "" else optString(key, fallback)
+    return value.take(max)
+}
+
+internal fun JSONObject.int(key: String, range: IntRange, fallback: Int): Int {
+    val parsed = when (val raw = opt(key)) {
+        is Number -> raw.toInt()
+        is String -> raw.trim().toIntOrNull()
+        else -> null
+    }
+    return (parsed ?: fallback).coerceIn(range.first, range.last)
+}
+
+internal fun JSONObject.bool(key: String, fallback: Boolean): Boolean = when (val raw = opt(key)) {
+    is Boolean -> raw
+    is Number -> raw.toInt() != 0
+    is String -> raw.trim().equals("true", ignoreCase = true) || raw.trim() == "1"
+    else -> fallback
+}
+
+internal fun JSONObject.double(key: String, fallback: Double): Double = when (val raw = opt(key)) {
+    is Number -> raw.toDouble()
+    is String -> normalizeNumberLoose(raw).toDoubleOrNull()
+    else -> null
+} ?: fallback
+
+/** Same digit/separator normalisation the alert form uses, without the app import. */
+private fun normalizeNumberLoose(raw: String): String = raw
+    .map { ch ->
+        when (ch) {
+            in '۰'..'۹' -> ('0' + (ch - '۰'))
+            in '٠'..'٩' -> ('0' + (ch - '٠'))
+            '٫' -> '.'
+            ',', '٬', ' ' -> ""
+            else -> ch
+        }
+    }
+    .joinToString("")
+
+internal fun JSONObject.stringList(key: String, maxItems: Int, maxChars: Int): List<String> {
+    val array = optJSONArray(key) ?: return emptyList()
+    return (0 until minOf(array.length(), maxItems))
+        .mapNotNull { index -> array.optString(index)?.trim()?.take(maxChars)?.takeIf(String::isNotBlank) }
+}
+
+/** `{"a":1}` style object -> `Map<String,String>`, the shape indicator inputs use. */
+internal fun JSONObject.stringMap(key: String, maxEntries: Int): Map<String, String> {
+    val source = optJSONObject(key) ?: return emptyMap()
+    val out = LinkedHashMap<String, String>()
+    val keys = source.keys()
+    while (keys.hasNext() && out.size < maxEntries) {
+        val name = keys.next()
+        out[name.take(64)] = source.optString(name).take(200)
+    }
+    return out
+}
+
+internal suspend fun deviceArray(deps: ServerDeps): JSONArray =
+    JSONArray(deps.auth.devices().map(RemoteJson::device))
+
+internal fun defaultDeviceName(address: String): String {
+    val tail = address.substringAfterLast('.', address).take(12)
+    return if (tail.isBlank() || tail == address) "Browser" else "Browser · $tail"
+}
+
+private val NOT_FOUND_HTML = """
+    <!doctype html><meta charset="utf-8"><title>Yildirim · not found</title>
+    <body style="background:#0a0a0a;color:#e9e4d6;font:14px/1.6 ui-monospace,monospace;padding:40px">
+    <p style="color:#d13b2f">404 — nothing is served at that path.</p>
+    <p><a href="/" style="color:#e9e4d6">Open the Yildirim dashboard</a></p></body>
+""".trimIndent()

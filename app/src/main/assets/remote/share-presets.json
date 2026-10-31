@@ -1,0 +1,15 @@
+{
+  "width":1080,"height":1440,
+  "themes":[
+    {"id":"cream","label":"Cream","bg":"#FBF8EF","ink":"#1C1B16","muted":"#6E6858","border":"#DDD5BE","win":"#147B41","loss":"#B43D28","be":"#71694F"},
+    {"id":"dark","label":"Dark","bg":"#201F19","ink":"#F2EDE0","muted":"#B9B29A","border":"#49463B","win":"#7BE3A6","loss":"#E8917C","be":"#B9B29A"},
+    {"id":"navy","label":"Navy","bg":"#0B2435","ink":"#EDF7FA","muted":"#A3C2CF","border":"#335469","win":"#76EDBD","loss":"#FFA69E","be":"#D8DEAE"},
+    {"id":"sage","label":"Sage","bg":"#E5EDE3","ink":"#19352A","muted":"#496553","border":"#B6CBB9","win":"#16653C","loss":"#A4372E","be":"#655E36"},
+    {"id":"rose","label":"Rose","bg":"#F6E7E2","ink":"#422629","muted":"#795355","border":"#D5B8B1","win":"#226B43","loss":"#A6312B","be":"#6D5A40"}
+  ],
+  "images":[
+    {"id":"alpine","label":"Alpine dawn","src":"/images/share/alpine.jpg"},
+    {"id":"forest","label":"Quiet forest","src":"/images/share/forest.jpg"},
+    {"id":"coast","label":"Golden coast","src":"/images/share/coast.jpg"}
+  ]
+}

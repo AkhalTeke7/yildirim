@@ -181,3 +181,41 @@ uses the full error state. These changes do not remove stale-data disclosure.
 The news DOM tests cover card grouping, empty weekdays, released/numeric values,
 local/UTC-4 clocks and neutral status behavior. Actual desktop/mobile styling still
 requires browser verification; DOM/source checks do not validate pixel fidelity.
+
+### Trade result sharing — native and web
+
+The user-supplied `trade_card_share.html` is the design reference, not a source
+of demo trade values or its example artwork. Both platforms now use the same
+bundled `remote/share-presets.json` (1080×1440 export, five named color palettes)
+and three original AI-generated nature backgrounds: alpine lake, misty forest,
+and warm coast. These JPG assets are bundled locally, need no external host,
+and are not pictures copied from the reference HTML.
+
+Native keeps its existing FileProvider/ACTION_SEND PNG flow. The card uses a
+rounded photo frame, real date/pair/direction/outcome, realized PnL, entry/exit/
+strategy, journal note and entered display name. Name is required for export;
+no result/PnL override or fabricated R-multiple is offered. Nature presets,
+existing journal images, a custom photo and a color-only frame are available.
+The existing native custom-photo picker/storage callback remains in use.
+
+Web Journal cards and the trade dossier both expose Share. The live preview is
+the export canvas; Save PNG works without Web Share, while Share PNG uses the
+system share sheet only when file sharing is supported. Local HTTP/desktop
+browsers fall back to a PNG download. A custom browser photo stays local and is
+not uploaded to the trade API. External images can be blocked by CORS; failures
+explain how to use a bundled/local image rather than exporting a broken card.
+
+```sh
+node --experimental-default-type=module tools/tests/share-card.mjs
+python3 tools/tests/check-share-presets.py
+```
+
+Coverage: real-data canvas commands, no fabricated zero PnL, name gating,
+theme/photo choices, color-only mode, PNG export/system-share fallback, shared
+asset wiring and palette contrast. Canvas is mocked in DOM tests: these do NOT
+verify actual PNG pixels, fonts, browser downloads or Android rendering. Device
+checks still required: compare preview/export across native and web, switch all
+palettes/backgrounds, enter long/Persian names and negative/missing PnL, test local
+HTTP download and secure-browser file sharing, custom-photo/CORS failure cases,
+and Android share target permissions. No Android build or real share intent has
+been exercised in the sandbox.

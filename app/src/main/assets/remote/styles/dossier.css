@@ -1481,3 +1481,13 @@ td.mono-cell {
 .news-workspace .news-importance-filter { display: flex; align-items: center; gap: 8px; width: auto; margin: 0; }
 .news-workspace .news-importance-filter .field__label { margin: 0; font-size: 10px; }
 .news-workspace .news-importance-filter select { width: 154px; min-width: 0; height: 34px; padding: 5px 28px 5px 10px; border-radius: 999px; background: var(--panel); font: 11px 'JetBrains Mono', monospace; }
+
+.modal--share { width: min(640px, 100%); }
+.share-card-preview canvas { display: block; width: 100%; height: auto; border-radius: 14px; }
+.share-card-preview { min-height: 200px; }
+.share-card-photos { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.share-card-photo { padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--bone); cursor: pointer; }
+.share-card-photo img { display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 9px; }
+.share-card-photo span { display: block; padding: 8px 2px; font: 11px 'JetBrains Mono',monospace; }
+.share-card-photo--selected { border: 2px solid var(--accent); padding: 3px; }
+.share-card-error { color: var(--red); }

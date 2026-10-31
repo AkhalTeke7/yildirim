@@ -9,6 +9,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.statuspages.StatusPages
@@ -423,9 +424,10 @@ private fun Route.dashboardAssets(deps: ServerDeps) {
             call.fail(HttpStatusCode.InternalServerError, "Font could not be read")
             return@get
         }
-        call.respondBytes(bytes, ContentType("font", "ttf")) {
-            headers.append(HttpHeaders.CacheControl, "public, max-age=86400")
-        }
+        // `respond*` configure blocks expose an immutable `Headers`, so cache
+        // control is set on the response itself before the body is written.
+        call.response.headers.append(HttpHeaders.CacheControl, "public, max-age=86400")
+        call.respondBytes(bytes, ContentType("font", "ttf"))
     }
 
     get("/") { call.serveAsset(deps, "index.html") }
@@ -469,9 +471,8 @@ private suspend fun ApplicationCall.serveAsset(deps: ServerDeps, relativePath: S
                 deps.app.assets.open("remote/index.html").use { it.readBytes() }
             }.getOrNull()
             if (shell != null) {
-                respondBytes(shell, ContentType.Text.Html) {
-                    headers.append(HttpHeaders.CacheControl, "no-cache")
-                }
+                response.headers.append(HttpHeaders.CacheControl, "no-cache")
+                respondBytes(shell, ContentType.Text.Html)
                 return
             }
         }
@@ -484,9 +485,8 @@ private suspend fun ApplicationCall.serveAsset(deps: ServerDeps, relativePath: S
     }
 
     val cache = if (clean == "index.html") "no-cache" else "public, max-age=60"
-    respondBytes(bytes, contentTypeOf(clean)) {
-        headers.append(HttpHeaders.CacheControl, cache)
-    }
+    response.headers.append(HttpHeaders.CacheControl, cache)
+    respondBytes(bytes, contentTypeOf(clean))
 }
 
 private fun contentTypeOf(path: String): ContentType =

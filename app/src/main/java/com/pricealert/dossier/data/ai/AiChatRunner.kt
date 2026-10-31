@@ -6,8 +6,12 @@ import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.AiMessageEntity
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.data.normalizeNumber
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -97,8 +101,27 @@ class AiChatRunner(private val app: PriceAlertApp) {
 
             val builder = StringBuilder()
             var failure: String? = null
-            withContext(Dispatchers.IO) {
-                app.aiEngine.streamChat(catalog, config, systemPrompt, history) { event ->
+            // `AiEngine.streamChat` blocks its own thread and reports through a plain
+            // (non-suspend) callback, so the engine runs on Dispatchers.IO and hands
+            // every chunk over a channel. Draining that channel happens here, in a
+            // coroutine body, which is where a suspending `onEvent` is allowed: the
+            // web console broadcasts each delta as it arrives instead of in one block.
+            val chunks = Channel<ChatStreamEvent>(Channel.UNLIMITED)
+            coroutineScope {
+                launch(Dispatchers.IO) {
+                    try {
+                        app.aiEngine.streamChat(catalog, config, systemPrompt, history) { event ->
+                            chunks.trySend(event)
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (error: Throwable) {
+                        chunks.trySend(ChatStreamEvent.Failed(error.message ?: "The model request failed"))
+                    } finally {
+                        chunks.close()
+                    }
+                }
+                for (event in chunks) {
                     when (event) {
                         is ChatStreamEvent.Delta -> {
                             builder.append(event.text)

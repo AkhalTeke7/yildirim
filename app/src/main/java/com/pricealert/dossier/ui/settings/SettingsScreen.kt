@@ -461,9 +461,9 @@ fun SettingsScreen(
         item(key = "remote") {
             // The summary line follows the server itself, so the row says "serving
             // on http://…" the moment the foreground service binds the port.
-            val remoteStatusFlow = remember {
-                (LocalContext.current.applicationContext as? PriceAlertApp)?.server?.status
-                    ?: MutableStateFlow(ServerStatus())
+            val appContext = LocalContext.current.applicationContext
+            val remoteStatusFlow = remember(appContext) {
+                (appContext as? PriceAlertApp)?.server?.status ?: MutableStateFlow(ServerStatus())
             }
             val remoteStatus by remoteStatusFlow.collectAsState()
             SettingsPaneCard(

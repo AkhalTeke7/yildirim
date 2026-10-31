@@ -98,6 +98,28 @@
   color-scheme: dark;
 }
 
+/* Accent is distinct from semantic loss/error, including in the navy theme. */
+:root { --accent: var(--red); --on-accent: #ffffff; }
+[data-theme='navy'] {
+  --bg: #071725;
+  --panel: #0d2235;
+  --panel-2: #143149;
+  --bone: #e5f4f7;
+  --muted: #a4bdc9;
+  --dim: #7796a8;
+  --red: #ff807a;
+  --up: #61dda8;
+  --accent: #2dd4bf;
+  --on-accent: #071725;
+  --line: rgba(164, 217, 227, .14);
+  --line-strong: rgba(164, 217, 227, .30);
+  --line-mid: rgba(164, 217, 227, .18);
+  --line-faint: rgba(164, 217, 227, .08);
+  --grain: .025;
+  --shadow: 0 18px 50px rgba(0, 8, 20, .55);
+  color-scheme: dark;
+}
+
 /* --------------------------------------------------------------------- base */
 
 * {
@@ -1315,3 +1337,13 @@ td.mono-cell {
 @media(max-width:600px) { .analysis-heading .btn { font-size: 9px; padding: 8px; } .analysis-card { padding: 16px; } .analysis-value { font-size: 28px; } .analysis-month-stats { padding: 18px 12px; gap: 6px; } .analysis-month-stats strong { font-size: 20px; } .analysis-calendar { gap: 3px; } .analysis-calendar button { min-height: 50px; } }
 
 .analysis-hero > .analysis-value.down { color: var(--red); }
+
+/* Brand and interactive emphasis follow the accent, not the loss colour. */
+.brand__rune, .nav__rune, .section-label__rune { color: var(--accent); }
+.remote-ai .ai-hero h1 em, .markdown a { color: var(--accent); }
+.markdown blockquote { border-inline-start-color: var(--accent); }
+.remote-ai .ai-stage { background-image: linear-gradient(var(--line-faint) 1px, transparent 1px), linear-gradient(90deg, var(--line-faint) 1px, transparent 1px), radial-gradient(ellipse at top right, color-mix(in srgb, var(--accent) 10%, transparent), transparent 55%); }
+.ai-compose-row > .button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.analysis-tabs button.active { border-bottom-color: var(--accent); }
+.ai-compose-row > .button { border-radius: 18px; min-height: 56px; width: 56px; padding: 16px; font-size: 0; }
+.ai-compose-row > .button svg { width: 22px; height: 22px; }

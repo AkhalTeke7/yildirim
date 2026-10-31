@@ -290,7 +290,7 @@ fun AiScreen(
         while (x < size.width) { drawLine(palette.line.copy(alpha = 0.35f), Offset(x, 0f), Offset(x, size.height)); x += step }
         var y = 0f
         while (y < size.height) { drawLine(palette.line.copy(alpha = 0.35f), Offset(0f, y), Offset(size.width, y)); y += step }
-        drawRect(Brush.radialGradient(listOf(palette.red.copy(alpha = 0.08f), Color.Transparent), center = Offset(size.width, 0f), radius = size.width))
+        drawRect(Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.08f), Color.Transparent), center = Offset(size.width, 0f), radius = size.width))
     }) {
         Row(Modifier.fillMaxSize()) {
 
@@ -519,7 +519,7 @@ private fun Hero(skill: Skill?, onSuggest: (String) -> Unit) {
         horizontalAlignment = Alignment.Start,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(20.dp).height(2.dp).background(palette.red))
+            Box(Modifier.width(20.dp).height(2.dp).background(palette.accent))
             Spacer(Modifier.width(10.dp))
             Text("${skill?.name ?: "Dossier"} · ${skill?.tagline ?: "AI console"}".uppercase(),
                 fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, letterSpacing = 1.sp,
@@ -528,7 +528,7 @@ private fun Hero(skill: Skill?, onSuggest: (String) -> Unit) {
         Spacer(Modifier.height(20.dp))
         Text("Ask", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 46.sp, color = palette.bone)
         Text(skill?.name ?: "the console", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
-            fontStyle = FontStyle.Italic, fontSize = 44.sp, lineHeight = 48.sp, color = palette.red)
+            fontStyle = FontStyle.Italic, fontSize = 44.sp, lineHeight = 48.sp, color = palette.accent)
         Text("anything.", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 46.sp, color = palette.bone)
         Spacer(Modifier.height(16.dp))
         Text(skill?.tagline ?: "Pick a skill and ask the console. Your keys stay on this device.",
@@ -887,14 +887,14 @@ private fun Composer(
                 Modifier
                     .size(54.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (sending) palette.panel2 else palette.red)
+                    .background(if (sending) palette.panel2 else palette.accent)
                     .clickable(enabled = !sending && value.isNotBlank(), onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
                     "Send",
-                    tint = if (sending) palette.dim else Color.White,
+                    tint = if (sending) palette.dim else palette.onAccent,
                     modifier = Modifier.size(18.dp),
                 )
             }

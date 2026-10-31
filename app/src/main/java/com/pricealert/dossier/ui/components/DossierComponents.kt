@@ -141,7 +141,7 @@ fun AmbientBackground(
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(palette.red.copy(alpha = 0.22f), Color.Transparent)
+                        listOf(palette.accent.copy(alpha = 0.22f), Color.Transparent)
                     )
                 )
         )
@@ -186,7 +186,7 @@ fun SectionLabel(rune: String, text: String, modifier: Modifier = Modifier) {
         Text(
             rune,
             fontFamily = Dossier.fonts.orkhon,
-            color = palette.red,
+            color = palette.accent,
             fontSize = 14.sp,
         )
         Spacer(Modifier.width(8.dp))

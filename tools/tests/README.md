@@ -34,3 +34,7 @@ Calendar marks/selects a real fixture day and opens its dossier, and pair filter
 are forwarded to `/api/journal/stats`. The endpoint uses the native
 `analyzeJournal` function for both platforms, including optional pair, outcome,
 strategy and search filters; monthly display derives from its daily aggregates.
+
+Run `python3 tools/tests/check-navy-theme.py` for the Navy theme's Android/CSS
+palette parity, registration and key text-contrast checks. UI accent (turquoise)
+is deliberately separate from loss/error (coral) and profit (mint).

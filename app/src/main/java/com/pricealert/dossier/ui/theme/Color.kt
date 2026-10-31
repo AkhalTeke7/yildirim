@@ -18,6 +18,8 @@ data class DossierColors(
     val lineFaint: Color,
     val grainAlpha: Float,
     val dark: Boolean,
+    val accent: Color = red,
+    val onAccent: Color = Color.White,
 )
 
 val NightPalette = DossierColors(
@@ -71,4 +73,24 @@ val DawnPalette = DossierColors(
     dark = true,
 )
 
-enum class ThemeMode { NIGHT, DAY, DAWN }
+/** Deep navy surfaces with a turquoise UI accent; coral still means loss/error. */
+val NavyPalette = DossierColors(
+    bg = Color(0xFF071725),
+    panel = Color(0xFF0D2235),
+    panel2 = Color(0xFF143149),
+    bone = Color(0xFFE5F4F7),
+    muted = Color(0xFFA4BDC9),
+    dim = Color(0xFF7796A8),
+    red = Color(0xFFFF807A),
+    up = Color(0xFF61DDA8),
+    line = Color(0x24A4D9E3),
+    lineStrong = Color(0x4DA4D9E3),
+    lineMid = Color(0x2EA4D9E3),
+    lineFaint = Color(0x14A4D9E3),
+    grainAlpha = 0.025f,
+    dark = true,
+    accent = Color(0xFF2DD4BF),
+    onAccent = Color(0xFF071725),
+)
+
+enum class ThemeMode { NIGHT, DAY, DAWN, NAVY }

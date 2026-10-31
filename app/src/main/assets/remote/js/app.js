@@ -396,6 +396,6 @@ async function applyTheme() {
 
 function setTheme(mode) {
   mode = String(mode || '').toLowerCase();
-  const value = ['night', 'day', 'dawn'].includes(mode) ? mode : 'night';
+  const value = ['night', 'day', 'dawn', 'navy'].includes(mode) ? mode : 'night';
   document.documentElement.dataset.theme = value;
 }

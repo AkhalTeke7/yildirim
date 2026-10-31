@@ -157,8 +157,8 @@ private fun Header(welcome: String) {
     if (welcome == "AI Console · Dossier Mode" || welcome == "Settings & API Keys") {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.systemBars).height(68.dp)
             .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(palette.red), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Bolt, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(26.dp))
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(palette.accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Bolt, null, tint = palette.onAccent, modifier = Modifier.size(26.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -182,10 +182,10 @@ private fun Header(welcome: String) {
             Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(palette.red),
+                .background(palette.accent),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Bolt, null, tint = palette.bone, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.Bolt, null, tint = palette.onAccent, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column {
@@ -249,7 +249,7 @@ private fun RailItem(d: Dest, active: Boolean, onClick: () -> Unit) {
     ) {
         Icon(
             d.icon, null,
-            tint = if (active) palette.red else palette.muted,
+            tint = if (active) palette.accent else palette.muted,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.height(4.dp))
@@ -285,7 +285,7 @@ private fun BottomNav(currentRoute: String, onSelect: (String) -> Unit) {
             ) {
                 Icon(
                     d.icon, null,
-                    tint = if (active) palette.red else palette.muted,
+                    tint = if (active) palette.accent else palette.muted,
                     modifier = Modifier.size(19.dp),
                 )
                 Spacer(Modifier.height(2.dp))

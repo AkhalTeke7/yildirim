@@ -18,3 +18,8 @@ The AI console stylesheet is adapted from AkhalTeke7/Trading-Alert-System
 `app/src/main/assets/remote/licenses/Trading-Alert-System.txt`. It retains the
 existing phone-side AI runner, skills, provider vault and tool authorization;
 it does not import the reference project's backend or external CDN dependencies.
+
+Additional regression coverage: failed news requests stay visible when filters
+change; Markdown tables, notes, code and unsafe input; selectable chart-history
+sizes; normal chart panning does not create alerts, but an explicit alert-line
+gesture emits a target price for human review before saving.

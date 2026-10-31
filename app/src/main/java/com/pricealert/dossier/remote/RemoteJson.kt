@@ -97,6 +97,7 @@ object RemoteJson {
         .put("status", snapshot.status)
         .put("loading", snapshot.loading)
         .put("failed", snapshot.failed)
+        .put("requestedBars", snapshot.requestedBars)
         .put("candles", jsonArray(snapshot.candles, ::candle))
 
     // --------------------------------------------------------------------- alerts

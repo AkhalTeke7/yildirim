@@ -1174,3 +1174,35 @@ td.mono-cell {
 .journal-summary .stat__value { font-size: 23px; }
 .journal-analysis { margin-top: 16px; }
 .journal-analysis summary { cursor: pointer; margin-bottom: 18px; font-family: 'JetBrains Mono', monospace; }
+
+/* Roomy dossier-style console: skills become a compact top strip. */
+.remote-ai { height: calc(100dvh - 170px); min-height: 700px; width: 100%; flex-direction: column; border-radius: 18px; background: var(--panel); }
+.remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 12px; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); max-height: none; }
+.remote-ai .ai-rail-head { padding: 0; flex-shrink: 0; }
+.remote-ai .ai-skill-list { display: flex; flex: 1; min-width: 0; gap: 8px; overflow-x: auto; padding: 4px; }
+.remote-ai .ai-skill { flex: 0 0 auto; width: auto; padding: 8px 12px; border-radius: 24px; gap: 8px; margin: 0; }
+.remote-ai .ai-skill .hint, .remote-ai .ai-skill-list > .hint, .remote-ai .ai-skill .mono { display: none; }
+.remote-ai .ai-skill-name { font: 14px 'Space Grotesk', sans-serif; }
+.remote-ai .ai-skill-glyph { width: 26px; height: 26px; font-size: 15px; }
+.remote-ai .ai-rail > .btn { flex-shrink: 0; }
+.remote-ai .ai-right { width: 100%; }
+.remote-ai .ai-bg { display: none; }
+.remote-ai .ai-stage { background: var(--panel); }
+.remote-ai .ai-thread { padding: 28px clamp(16px, 4vw, 64px); }
+.remote-ai .msg-text { white-space: normal; font: 16px/1.8 'Inter', sans-serif; }
+.remote-ai .msg-user { border: 1px solid var(--line); }
+.remote-ai .ai-hero h1 { font-family: 'Fraunces', serif; color: var(--bone); }
+.markdown { overflow-wrap: anywhere; min-width: 0; }
+.markdown h1, .markdown h2, .markdown h3 { font-family: 'Fraunces', serif; margin: 20px 0 12px; }
+.markdown p { margin: 8px 0; }
+.markdown blockquote { border-inline-start: 3px solid var(--red); margin: 16px 0; padding: 10px 18px; border-radius: 8px; background: var(--panel-2); }
+.markdown pre { padding: 16px; border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; background: var(--panel-2); white-space: pre; }
+.markdown code { font-family: 'JetBrains Mono', monospace; font-size: .85em; }
+.markdown-table { width: 100%; overflow-x: auto; margin: 16px 0; }
+.markdown table { width: 100%; border-collapse: collapse; }
+.markdown th, .markdown td { padding: 12px 16px; border: 1px solid var(--line); text-align: start; white-space: normal; }
+.markdown th { background: var(--panel-2); font-family: 'Space Grotesk', sans-serif; }
+.markdown a { color: var(--red); text-decoration: underline; }
+@media (max-width: 800px) { .remote-ai { height: calc(100dvh - 220px); min-height: 620px; } .remote-ai .ai-rail { flex-wrap: wrap; max-height: 160px; } .remote-ai .ai-skill-list { order: 3; flex-basis: 100%; } .remote-ai .ai-stage { min-height: 240px; } }
+
+.view--ai { max-width: none; }

@@ -88,7 +88,7 @@ object RemoteFeatures {
                         op("chart", "Loaded candles", "GET", "/api/markets/chart", "read"),
                         op(
                             "openChart", "Point the chart at a symbol", "POST", "/api/markets/chart/open", "action",
-                            "Moves the shared chart feed, so the phone follows the browser",
+                            "Moves the shared chart feed; optional bars (300–5000) requests history. The phone follows the browser",
                         ),
                     ),
                 ),

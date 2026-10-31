@@ -657,3 +657,25 @@ Rotation rules:
 
 The live status line only appears while something is wrong, so a healthy feed stays
 silent — the fallbacks are invisible when they are not needed.
+
+### Remote chart history and alert-line workflow
+
+The browser's history selector requests 300, 1,000, 2,000 or 5,000 candles from
+the **shared** phone chart feed. `POST /api/markets/chart/open` accepts optional
+`bars` (clamped to 300–5,000); the snapshot reports `requestedBars` separately
+from the actual candle count. Omit it to keep the current request size. History
+is not unlimited: TradingView may supply fewer bars for a market or session.
+Pan/zoom the canvas to inspect older received candles.
+
+Choose **Draw alert line**, drag a horizontal price level and release. Review
+the target, delivery channel and note, then explicitly **Save alert**. This uses
+the existing `/api/alerts` validation, database and phone monitoring service;
+normal chart dragging never creates an alert. Armed levels for the current
+symbol are drawn on the chart.
+
+The remote AI console uses a top skills strip and safe local Markdown rendering
+(headings, emphasis, lists, code blocks, pipe tables and quote/note blocks).
+Raw HTML is displayed as text, and unsafe link schemes are not made clickable.
+News failures remain failures when filters change; a genuinely empty successful
+response is labelled separately. Live upstream calendar availability still
+requires the phone's internet connection and is not verified by DOM smoke tests.

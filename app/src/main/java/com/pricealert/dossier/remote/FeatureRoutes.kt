@@ -222,7 +222,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             // Only claim the feed when nobody else is using it, so stopping the
             // server later cannot close a chart the phone itself opened.
             val wasIdle = deps.app.chartFeed.state.value.symbol.isBlank()
-            deps.app.chartFeed.open(meta.symbol, interval)
+            deps.app.chartFeed.open(meta.symbol, interval,
+                if (body.has("bars")) body.optInt("bars", 300).coerceIn(300, 5000) else null)
             if (wasIdle) deps.manager.sync.noteChartOpen(meta.symbol, interval)
             call.json(
                 RemoteJson.chart(deps.app.chartFeed.state.value)

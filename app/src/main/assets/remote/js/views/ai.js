@@ -11,12 +11,14 @@
  */
 
 import { api } from '../api.js';
+import { markdown } from '../markdown.js';
 import {
   button, card, chip, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, stickToBottom, toast,
 } from '../ui.js';
 
 export default async function aiView(ctx, container, feature) {
   const off = [];
+  container.classList.add('view--ai');
 
   let skills = [];
   let providers = [];
@@ -37,7 +39,7 @@ export default async function aiView(ctx, container, feature) {
   render(container,
     el('div', { class: 'row row--wrap' }, sectionLabel('𐰇', 'AI Console · Dossier Mode'), el('span', { class: 'grow' }), button('Settings', { variant: 'ghost', onClick: () => modal({ title: 'Provider keys', body: providerRoot }) })),
     el('div', { class: 'ai-main remote-ai' },
-      el('aside', { class: 'ai-rail' }, el('div', { class: 'ai-rail-head' }, sectionLabel('𐰇', 'Skills')), skillRoot, newSkillButton()),
+      el('section', { class: 'ai-rail' }, el('div', { class: 'ai-rail-head' }, sectionLabel('𐰇', 'Skills')), skillRoot, newSkillButton()),
       el('div', { class: 'ai-right' },
         el('section', { class: 'ai-stage' },
           el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-orb ai-orb-a' }), el('div', { class: 'ai-orb ai-orb-b' }), el('div', { class: 'ai-grid' }), el('div', { class: 'ai-vignette' })), threadRoot),
@@ -190,7 +192,7 @@ export default async function aiView(ctx, container, feature) {
         mono(isUser ? 'you' : message.role || 'assistant', 'bone'),
         el('span', { class: 'grow' }),
         mono(fmt.dateTime(message.time))),
-      el('div', { class: 'msg-text', text: message.content || '' }));
+      el('div', { class: 'msg-text' }, markdown(message.content || '')));
   }
 
   function streamRow() {
@@ -199,7 +201,7 @@ export default async function aiView(ctx, container, feature) {
         mono('streaming', 'up'),
         el('span', { class: 'grow' }),
         (streaming.tools || []).length ? mono(`tools · ${streaming.tools.join(', ')}`) : null),
-      el('div', { class: 'msg-text', text: streaming.text || '…' }));
+      el('div', { class: 'msg-text' }, markdown(streaming.text || '…')));
   }
 
   function renderProposals() {
@@ -491,7 +493,7 @@ export default async function aiView(ctx, container, feature) {
   renderStatus();
   await loadThread();
 
-  return () => off.forEach((dispose) => dispose());
+  return () => { container.classList.remove('view--ai'); off.forEach((dispose) => dispose()); };
 }
 
 function header(feature) {

@@ -36,6 +36,8 @@ export default async function newsView(ctx, container, feature, params) {
   let request = null;
   let generation = 0;
   let disposed = false;
+  let phase = 'idle';
+  let failure = null;
 
   render(container,
     header(feature),
@@ -48,6 +50,9 @@ export default async function newsView(ctx, container, feature, params) {
     const controller = new AbortController();
     request = controller;
     const timeout = window.setTimeout(() => controller.abort(), 65000);
+    phase = 'loading';
+    failure = null;
+    events = [];
     renderWeek({});
     renderFilters();
     render(listRoot, state({ title: 'Loading the calendar', text: 'The phone is requesting the calendar feed. This request is limited to 65 seconds.', spin: true }));
@@ -57,20 +62,23 @@ export default async function newsView(ctx, container, feature, params) {
       weekCache.set(week, payload);
       if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
       events = payload.events || [];
+      phase = 'ready';
       renderWeek(payload);
       renderFilters();
       renderList();
     } catch (error) {
       if (disposed || version !== generation) return;
+      phase = 'failed';
       const cached = weekCache.get(week);
       events = cached?.events || [];
-      if (cached) { renderWeek(cached); renderList(); } else render(listRoot);
-      listRoot.prepend(state({
+      failure = state({
         title: cached ? 'Showing the last successful calendar' : 'The calendar did not answer',
         text: controller.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message,
         tone: 'error',
         action: button('Try again', { icon: 'refresh', onClick: load }),
-      }));
+      });
+      if (cached) { renderWeek(cached); renderList(); } else render(listRoot, failure);
+
     } finally {
       window.clearTimeout(timeout);
     }
@@ -128,12 +136,16 @@ export default async function newsView(ctx, container, feature, params) {
   }
 
   function renderList() {
+    if (phase === 'loading' || phase === 'idle') return;
+    if (phase === 'failed' && !events.length) { render(listRoot, failure); return; }
     const rows = visible();
     if (!rows.length) {
       render(listRoot, state({
-        title: `No ${levelLabel()} events`,
-        text: 'The window is loaded — nothing in it matches this filter.',
+        title: events.length ? 'No events match this filter' : 'The feed returned no events for this week',
+        text: events.length ? 'Try another importance or country filter.' : 'Try the previous week or refresh. No events were supplied by the phone for this date range.',
+        action: button('Refresh calendar', { icon: 'refresh', onClick: load }),
       }));
+      if (failure) listRoot.prepend(failure);
       return;
     }
     let lastDay = '';
@@ -167,6 +179,7 @@ export default async function newsView(ctx, container, feature, params) {
         };
       },
     }));
+    if (failure) listRoot.prepend(failure);
   }
 
   function levelLabel() {

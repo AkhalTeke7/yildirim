@@ -16,7 +16,7 @@ const BOTTOM_MARGIN = 0.04;
 const AXIS_WIDTH = 64;
 const TIME_HEIGHT = 20;
 
-export function createChart(root, { onHover = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -33,6 +33,19 @@ export function createChart(root, { onHover = null } = {}) {
   let offset = 0;
   let drag = null;
   let priceShift = 0;
+  let alertMode = false;
+  let alertDrag = false;
+  let draftPrice = null;
+  let alerts = [];
+  function pointerPrice(event) {
+    if (!geometry) return null;
+    const box = canvas.getBoundingClientRect();
+    const y = event.clientY - box.top;
+    const x = event.clientX - box.left;
+    const { plot, high, low, volumeTop } = geometry;
+    if (x < plot.left || x > plot.right || y < plot.top || y > volumeTop) return null;
+    return high - (y - plot.top) / (volumeTop - plot.top) * (high - low);
+  }
   canvas.style.touchAction = 'none';
   canvas.style.cursor = 'grab';
   function clampViewport() {
@@ -42,11 +55,25 @@ export function createChart(root, { onHover = null } = {}) {
   }
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !geometry) return;
+    if (alertMode) {
+      const price = pointerPrice(event);
+      if (price == null) return;
+      draftPrice = price;
+      alertDrag = true;
+      canvas.setPointerCapture(event.pointerId);
+      schedule();
+      return;
+    }
     drag = { x: event.clientX, y: event.clientY, offset, priceShift };
     canvas.setPointerCapture(event.pointerId);
     canvas.style.cursor = 'grabbing';
   });
   canvas.addEventListener('pointermove', (event) => {
+    if (alertDrag) {
+      draftPrice = pointerPrice(event) ?? draftPrice;
+      schedule();
+      return;
+    }
     if (!drag || !geometry) return;
     offset = Math.round(drag.offset + (event.clientX - drag.x) / geometry.barWidth);
     priceShift = drag.priceShift + (event.clientY - drag.y) / geometry.plot.height;
@@ -54,8 +81,14 @@ export function createChart(root, { onHover = null } = {}) {
     schedule();
   });
   const endDrag = () => { drag = null; canvas.style.cursor = 'grab'; };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('pointerup', () => {
+    if (alertDrag) {
+      alertDrag = false;
+      if (draftPrice != null) onAlert?.(draftPrice);
+    }
+    endDrag();
+  });
+  canvas.addEventListener('pointercancel', () => { alertDrag = false; draftPrice = null; endDrag(); schedule(); });
   canvas.addEventListener('lostpointercapture', endDrag);
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
@@ -155,6 +188,20 @@ export function createChart(root, { onHover = null } = {}) {
     drawVolume(candles, barWidth, bodyWidth, plot, volumeTop, maxVolume);
     drawCandles(candles, barWidth, bodyWidth, xAt, yAt);
     drawDrawings(xAt, yAt, plot);
+    ctx.save();
+    ctx.font = '11px "JetBrains Mono", monospace';
+    const levels = alerts.map((a) => ({ price: Number(a.targetPrice ?? a.target), label: 'Alert' }));
+    if (draftPrice != null) levels.push({ price: draftPrice, label: 'New alert' });
+    levels.forEach(({ price, label }) => {
+      const y = yAt(price);
+      if (!Number.isFinite(price) || y < plot.top || y > volumeTop) return;
+      ctx.strokeStyle = style.accent;
+      ctx.fillStyle = style.accent;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
+      ctx.fillText(`${label} · ${price.toFixed(axisPrecision(high - low))}`, plot.left + 8, y - 6);
+    });
+    ctx.restore();
     drawAxis(plot, low, high, yAt, width, height);
     drawTimeAxis(candles, xAt, plot, height, barWidth);
     drawLegend(width);
@@ -396,6 +443,12 @@ export function createChart(root, { onHover = null } = {}) {
       style = { ...style, ...(next || {}) };
       schedule();
     },
+    setAlertMode(enabled) {
+      alertMode = enabled; alertDrag = false; draftPrice = null;
+      canvas.style.cursor = enabled ? 'crosshair' : 'grab';
+      schedule();
+    },
+    setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
     setDrawings(next) {
       drawings = Array.isArray(next) ? next : [];
       schedule();

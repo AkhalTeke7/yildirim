@@ -8,7 +8,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.util.LruCache
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,6 +20,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,26 +37,37 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -71,12 +83,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -141,6 +157,16 @@ internal fun loadCachedJournalImage(context: Context, src: String): Bitmap? {
     val bitmap = decodeJournalImage(src, File(context.cacheDir, "journal_remote_images")) ?: return null
     if (!bitmap.isRecycled) journalImageMemoryCache.put(src, bitmap)
     return bitmap
+}
+
+/** Drops both caches for one source so the next decode asks the network again. */
+internal fun reloadJournalImage(context: Context, src: String) {
+    journalImageMemoryCache.remove(src)
+    runCatching {
+        val digest = MessageDigest.getInstance("SHA-256").digest(src.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { byte -> "%02x".format(Locale.ROOT, byte) } + ".bin"
+        File(File(context.cacheDir, "journal_remote_images"), name).delete()
+    }
 }
 
 /** Decode local, data-URL, remote image URLs, and common share pages used as image links. */
@@ -351,9 +377,7 @@ fun JournalScreen(
     var clearDialog by remember { mutableStateOf(false) }
     var lightboxSrc by remember { mutableStateOf<String?>(null) }
     var strategyInput by remember { mutableStateOf("") }
-    var journalMenuExpanded by remember { mutableStateOf(false) }
-    var strategiesExpanded by remember { mutableStateOf(false) }
-    var statsExpanded by remember { mutableStateOf(true) }
+    var strategyManagerOpen by remember { mutableStateOf(false) }
     val filters by viewModel.filters.collectAsState()
     var shareTrade by remember { mutableStateOf<TradeEntity?>(null) }
     val requestedEditId by viewModel.requestedEditId.collectAsState()
@@ -422,78 +446,78 @@ fun JournalScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            SectionLabel(rune = "𐰴", text = "Journal")
-            Text("Trade dossiers", fontFamily = Dossier.fonts.fraunces, fontSize = 24.sp, color = palette.bone)
-        }
-        item {
-            StrategyBar(
-                strategies = strategies,
-                expanded = strategiesExpanded,
-                onToggle = { strategiesExpanded = !strategiesExpanded },
-                value = strategyInput,
-                onValue = { strategyInput = it },
-                onAdd = {
-                    val clean = strategyInput.trim()
-                    if (clean.isNotBlank()) {
-                        viewModel.addStrategy(clean)
-                        strategyInput = ""
-                    }
-                },
-                onDelete = { pendingDeleteStrategy = it },
+            JournalTopBar(
+                onExport = { createDocument.launch("yildirim-journal.json") },
+                onImport = { openDocument.launch(arrayOf("application/json", "text/*", "*/*")) },
+                onClearAll = { clearDialog = true },
             )
-        }
-        item {
-            DossierCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        MonoLabel("LOCAL JOURNAL", palette.dim)
-                        if (exportMeta.isNotBlank()) Text(exportMeta, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
-                    }
-                    MonoLabel("ON DEVICE", palette.dim)
-                    Box {
-                        IconButton(onClick = { journalMenuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Filled.MoreVert, "Journal options", tint = palette.muted)
-                        }
-                        DropdownMenu(expanded = journalMenuExpanded, onDismissRequest = { journalMenuExpanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Export JSON") },
-                                onClick = {
-                                    journalMenuExpanded = false
-                                    createDocument.launch("yildirim-journal.json")
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Import JSON") },
-                                onClick = {
-                                    journalMenuExpanded = false
-                                    openDocument.launch(arrayOf("application/json", "text/*", "*/*"))
-                                },
-                            )
-                        }
-                    }
-                }
-                if (message.isNotBlank()) {
-                    Spacer(Modifier.height(5.dp))
-                    Text(message, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
-                        color = if (message.contains("✓")) palette.up else palette.muted)
-                }
-            }
-        }
-        item { MainJournalStats(allStats, trades.size, statsExpanded) { statsExpanded = !statsExpanded } }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                DossierButton(
-                    "Analyze",
-                    onClick = onAnalyze,
-                    variant = ButtonVariant.GHOST,
-                    modifier = Modifier.weight(1f),
+            if (message.isNotBlank() || exportMeta.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    listOf(message, exportMeta).filter(String::isNotBlank).joinToString(" · "),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.sp,
+                    color = if (message.contains("✓")) palette.up else palette.dim,
                 )
-                DossierButton("Clear", { clearDialog = true }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(.8f))
-                DossierButton("+ Trade", { editingTrade = null; tradeSheetOpen = true },
-                    leadingIcon = Icons.Filled.Add, modifier = Modifier.weight(1.15f))
             }
         }
         item {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(16.dp).height(2.dp).background(palette.red))
+                Spacer(Modifier.width(9.dp))
+                Text("JOURNAL", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                    letterSpacing = 2.2.sp, color = palette.muted)
+            }
+            Spacer(Modifier.height(7.dp))
+            Text("Trade dossiers", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
+                fontSize = 30.sp, color = palette.bone)
+        }
+        item { JournalStatsCard(allStats, trades.size) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DossierButton(
+                    "New trade",
+                    { editingTrade = null; tradeSheetOpen = true },
+                    leadingIcon = Icons.Filled.Add,
+                    modifier = Modifier.weight(1.5f),
+                )
+                DossierButton("Analyze", onAnalyze, variant = ButtonVariant.GHOST,
+                    leadingIcon = Icons.Filled.TrendingUp, modifier = Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("STRATEGIES · ${strategies.size}", fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.5.sp, letterSpacing = 1.6.sp, color = palette.dim)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "MANAGE",
+                    Modifier.clip(RoundedCornerShape(6.dp)).clickable { strategyManagerOpen = true }
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
+                    letterSpacing = 1.6.sp, color = palette.red,
+                )
+            }
+            Spacer(Modifier.height(9.dp))
+            if (strategies.isEmpty()) {
+                Text("No strategies yet — MANAGE adds the first one.",
+                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp, color = palette.dim)
+            } else {
+                StrategyChipRow(strategies, filters.strategy) { chosen ->
+                    viewModel.setFilters(filters.copy(strategy = chosen))
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Trades", Modifier.weight(1f), fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold, fontSize = 23.sp, color = palette.bone)
+                Text("${filteredTrades.size} total", fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 10.sp, color = palette.dim, modifier = Modifier.padding(bottom = 5.dp))
+            }
+            Spacer(Modifier.height(11.dp))
             JournalFilterBar(
                 pair = filters.pair, outcome = filters.outcome, strategy = filters.strategy,
                 search = filters.search, strategies = strategies,
@@ -580,6 +604,22 @@ fun JournalScreen(
             trade = trade,
             onDismiss = { shareTrade = null },
             onStoreImage = viewModel::storeImage,
+        )
+    }
+    if (strategyManagerOpen) {
+        StrategyManagerSheet(
+            strategies = strategies,
+            value = strategyInput,
+            onValue = { strategyInput = it },
+            onAdd = {
+                val clean = strategyInput.trim()
+                if (clean.isNotBlank()) {
+                    viewModel.addStrategy(clean)
+                    strategyInput = ""
+                }
+            },
+            onDelete = { pendingDeleteStrategy = it },
+            onDismiss = { strategyManagerOpen = false },
         )
     }
 }
@@ -678,121 +718,207 @@ fun JournalAnalysisScreen(
     }
 }
 
+/**
+ * The mockup's header row: an "ON DEVICE" status pill plus the overflow menu.
+ *
+ * The three dots carry everything the redesign does not draw but the journal
+ * still needs: export, import and the destructive clear-all.
+ */
 @Composable
-private fun StrategyBar(
-    strategies: List<String>, expanded: Boolean, onToggle: () -> Unit,
-    value: String, onValue: (String) -> Unit,
-    onAdd: () -> Unit, onDelete: (String) -> Unit,
+private fun JournalTopBar(onExport: () -> Unit, onImport: () -> Unit, onClearAll: () -> Unit) {
+    val palette = Dossier.colors
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel2)
+                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(palette.up))
+            Spacer(Modifier.width(7.dp))
+            Text("ON DEVICE", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                letterSpacing = 1.6.sp, color = palette.muted)
+        }
+        Spacer(Modifier.weight(1f))
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Filled.MoreVert, "Journal options", tint = palette.bone)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Export JSON") },
+                    leadingIcon = { Icon(Icons.Filled.FileDownload, null) },
+                    onClick = { menu = false; onExport() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Import JSON") },
+                    leadingIcon = { Icon(Icons.Filled.FileUpload, null) },
+                    onClick = { menu = false; onImport() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Clear all dossiers", color = Dossier.colors.red) },
+                    leadingIcon = { Icon(Icons.Filled.Delete, null, tint = Dossier.colors.red) },
+                    onClick = { menu = false; onClearAll() },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The inverted performance card: the theme turned inside-out, exactly like the
+ * mockup's near-black panel on the cream page (and a cream panel on the night
+ * theme, because `bone` and `bg` simply swap).
+ */
+@Composable
+private fun JournalStatsCard(stats: JournalStats, count: Int) {
+    val palette = Dossier.colors
+    val card = palette.bone
+    val onCard = palette.bg
+    val onCardDim = palette.bg.copy(alpha = .58f)
+    val hairline = palette.bg.copy(alpha = .14f)
+    val accent = if (palette.dark) palette.up else Color(0xFF3ECF8E)
+    val decided = stats.wins + stats.losses
+    val winRate = if (decided == 0) null else stats.wins * 100 / decided
+    val hasPnl = stats.pnlTrades.isNotEmpty()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(card).padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "NET RESULT · $count ${if (count == 1) "TRADE" else "TRADES"}",
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
+                letterSpacing = 1.6.sp, color = onCardDim,
+            )
+            Spacer(Modifier.weight(1f))
+            Text("ALL TIME", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
+                letterSpacing = 1.6.sp, color = onCardDim)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                if (hasPnl) "${if (stats.net >= 0) "+" else "-"}${String.format(Locale.US, "%.2f", kotlin.math.abs(stats.net))}" else "—",
+                fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
+                fontSize = 46.sp, lineHeight = 46.sp,
+                color = if (hasPnl) accent else onCardDim,
+            )
+            if (hasPnl) {
+                Spacer(Modifier.width(8.dp))
+                Text("USD", Modifier.padding(bottom = 7.dp), fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 11.sp, letterSpacing = 1.sp, color = onCardDim)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)).background(hairline)) {
+            if (winRate != null) {
+                Box(Modifier.fillMaxWidth((winRate / 100f).coerceIn(.02f, 1f)).height(6.dp)
+                    .clip(RoundedCornerShape(999.dp)).background(accent))
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            JournalStatCell("TRADES", count.toString(), onCard, onCardDim, Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(42.dp).background(hairline))
+            JournalStatCell("WIN RATE", winRate?.let { "$it%" } ?: "—", onCard, onCardDim, Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(42.dp).background(hairline))
+            JournalStatCell("W / L / BE", "${stats.wins} / ${stats.losses} / ${stats.breakeven}",
+                onCard, onCardDim, Modifier.weight(1.2f))
+        }
+    }
+}
+
+@Composable
+private fun JournalStatCell(label: String, value: String, onCard: Color, dim: Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+            letterSpacing = 1.4.sp, color = dim, maxLines = 1)
+        Spacer(Modifier.height(7.dp))
+        Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.SemiBold,
+            fontSize = 21.sp, color = onCard, maxLines = 1)
+    }
+}
+
+/** The mockup's strategy row: "All" plus one chip per strategy, as a filter. */
+@Composable
+private fun StrategyChipRow(strategies: List<String>, selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StrategyFilterChip("All", selected.isBlank()) { onSelect("") }
+        strategies.forEach { name ->
+            StrategyFilterChip(name, selected == name) { onSelect(if (selected == name) "" else name) }
+        }
+    }
+}
+
+@Composable
+private fun StrategyFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = Dossier.colors
+    Box(
+        Modifier.clip(RoundedCornerShape(999.dp))
+            .background(if (selected) palette.bone else palette.panel2)
+            .border(1.dp, if (selected) palette.bone else palette.line, RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+    ) {
+        Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+            color = if (selected) palette.bg else palette.bone, maxLines = 1)
+    }
+}
+
+/**
+ * Add / remove strategies — the part of the old inline bar the mockup hides
+ * behind "MANAGE". Trades keep the names they were saved with, so removing a
+ * strategy never touches a dossier.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StrategyManagerSheet(
+    strategies: List<String>,
+    value: String,
+    onValue: (String) -> Unit,
+    onAdd: () -> Unit,
+    onDelete: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val palette = Dossier.colors
-    DossierCard {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggle)
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.panel,
+        contentColor = palette.bone,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                MonoLabel("STRATEGIES · ${strategies.size}", palette.red)
-                if (!expanded && strategies.isNotEmpty()) {
-                    Text(
-                        strategies.joinToString(" · "),
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 9.sp,
-                        color = palette.dim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Icon(
-                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                if (expanded) "Collapse strategies" else "Expand strategies",
-                tint = palette.muted,
+            MonoLabel("MANAGE STRATEGIES", palette.red)
+            Text(
+                "Strategies are the journal's filing system. Removing one leaves the dossiers that used it untouched.",
+                fontFamily = Dossier.fonts.inter, fontSize = 10.5.sp, lineHeight = 16.sp, color = palette.dim,
             )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column {
-                Spacer(Modifier.height(8.dp))
-                if (strategies.isEmpty()) Text("No strategies — add one below", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim)
-                else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    strategies.forEach { name ->
-                        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel2)
-                            .border(1.dp, palette.line, RoundedCornerShape(999.dp)).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(name, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.bone)
-                            IconButton(onClick = { onDelete(name) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Filled.Close, "Remove $name", tint = palette.dim, modifier = Modifier.size(13.dp))
-                            }
-                        }
+            if (strategies.isEmpty()) EmptyHint("No strategies yet — add the first one below.")
+            strategies.forEach { name ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel2)
+                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(name, Modifier.weight(1f), fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 10.5.sp, color = palette.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { onDelete(name) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.Close, "Remove $name", tint = palette.dim, modifier = Modifier.size(15.dp))
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DossierTextField(value, onValue, "New strategy", modifier = Modifier.weight(1f), placeholder = "e.g. BOS retest 15m")
-                    DossierButton("+ Add", onAdd, variant = ButtonVariant.GHOST)
-                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DossierTextField(value, onValue, "New strategy", modifier = Modifier.weight(1f),
+                    placeholder = "e.g. BOS retest 15m")
+                DossierButton("+ Add", onAdd, variant = ButtonVariant.GHOST)
             }
         }
-    }
-}
-
-@Composable
-private fun MainJournalStats(stats: JournalStats, count: Int, expanded: Boolean, onToggle: () -> Unit) {
-    val palette = Dossier.colors
-    val wrDen = stats.wins + stats.losses
-    val wr = if (wrDen == 0) "—" else "${stats.wins * 100 / wrDen}%"
-    val pnlText = if (stats.pnlTrades.isEmpty()) "—" else "${if (stats.net >= 0) "+" else ""}${String.format(Locale.US, "%.2f", stats.net)} USD"
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).clickable(onClick = onToggle).padding(vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                MonoLabel("PERFORMANCE · $count TRADES", palette.dim)
-                Text("WR $wr · NET $pnlText", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-                    color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(
-                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                if (expanded) "Collapse performance" else "Expand performance",
-                tint = palette.muted,
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MainStat("Total trades", count.toString(), Modifier.weight(1f))
-                    MainStat("Win rate", wr, Modifier.weight(1f), if (wrDen > 0) palette.up else palette.dim)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MainStat("Wins / Losses / BE", "${stats.wins} / ${stats.losses} / ${stats.breakeven}", Modifier.weight(1f))
-                    MainStat("Net (preview)", pnlText, Modifier.weight(1f), if (stats.net >= 0) palette.up else palette.red)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MainStat(label: String, value: String, modifier: Modifier, color: androidx.compose.ui.graphics.Color = Dossier.colors.bone) {
-    val palette = Dossier.colors
-    Column(
-        modifier.height(86.dp).clip(RoundedCornerShape(5.dp)).background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(5.dp)).padding(10.dp),
-    ) {
-        Text(
-            label.uppercase(Locale.ROOT),
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 9.sp,
-            lineHeight = 11.sp,
-            letterSpacing = 1.1.sp,
-            color = palette.dim,
-            maxLines = 2,
-            modifier = Modifier.fillMaxWidth().height(26.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        Text(value, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Medium,
-            fontSize = if (value.length > 14) 11.sp else 15.sp, color = color, maxLines = 1)
     }
 }
 
@@ -816,13 +942,76 @@ private fun JournalFilterBar(
     pair: String, outcome: String, strategy: String, search: String, strategies: List<String>,
     onPair: (String) -> Unit, onOutcome: (String) -> Unit, onStrategy: (String) -> Unit, onSearch: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MenuSelect("Pair", pair.ifBlank { "All pairs" }, listOf("") + JOURNAL_PAIRS, onPair)
-            MenuSelect("Outcome", outcome.ifBlank { "All outcomes" }, listOf("", "WIN", "LOSS", "BE"), onOutcome)
-            MenuSelect("Strategy", strategy.ifBlank { "All strategies" }, listOf("") + strategies, onStrategy)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        JournalSearchField(search, onSearch)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillSelect(pair.ifBlank { "All pairs" }, listOf("") + JOURNAL_PAIRS,
+                { it.ifBlank { "All pairs" } }, onPair)
+            PillSelect(outcome.ifBlank { "All outcomes" }, listOf("", "WIN", "LOSS", "BE"),
+                { it.ifBlank { "All outcomes" } }, onOutcome)
+            PillSelect(strategy.ifBlank { "All strategies" }, listOf("") + strategies,
+                { it.ifBlank { "All strategies" } }, onStrategy)
         }
-        DossierTextField(search, onSearch, "Search note / tag / strategy", placeholder = "Search dossiers")
+    }
+}
+
+/** The mockup's rounded search box: icon, mono placeholder, no outlined label. */
+@Composable
+private fun JournalSearchField(value: String, onValue: (String) -> Unit) {
+    val palette = Dossier.colors
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.panel2)
+            .border(1.dp, palette.line, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, "Search dossiers", tint = palette.dim, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(10.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValue,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, color = palette.bone,
+            ),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.bone),
+            decorationBox = { inner ->
+                if (value.isEmpty()) {
+                    Text("Search note, tag or strategy", fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 11.sp, color = palette.dim)
+                }
+                inner()
+            },
+        )
+    }
+}
+
+/** Stadium dropdown chip — "All pairs ⌄" in the mockup. */
+@Composable
+private fun PillSelect(selected: String, options: List<String>, labelOf: (String) -> String, onSelect: (String) -> Unit) {
+    val palette = Dossier.colors
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel2)
+                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(selected, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                color = palette.bone, maxLines = 1)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Filled.ArrowDropDown, null, tint = palette.bone, modifier = Modifier.size(17.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(labelOf(option)) },
+                    onClick = { onSelect(option); expanded = false })
+            }
+        }
     }
 }
 
@@ -1417,88 +1606,229 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, mo
 }
 
 @Composable
+private fun OutcomeTag(outcome: String) {
+    val palette = Dossier.colors
+    val tint = when (outcome) { "WIN" -> palette.up; "LOSS" -> palette.red; else -> palette.muted }
+    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(tint.copy(alpha = .16f))
+        .padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Text(outcome, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+            letterSpacing = 1.4.sp, fontWeight = FontWeight.Medium, color = tint)
+    }
+}
+
+@Composable
+private fun DirectionTag(direction: String) {
+    val palette = Dossier.colors
+    val short = direction.equals("Short", true)
+    Row(
+        Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, palette.line, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (short) Icons.Filled.TrendingDown else Icons.Filled.TrendingUp, null,
+            tint = palette.bone, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(if (short) "SHORT" else "LONG", fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 9.sp, letterSpacing = 1.4.sp, color = palette.bone)
+    }
+}
+
+/** Bordered half-width action of the dossier card (Edit / Delete / Share). */
+@Composable
+private fun JournalActionButton(
+    text: String, icon: ImageVector, fg: Color, ground: Color, onClick: () -> Unit, modifier: Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Dossier.colors.line),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = fg, containerColor = ground),
+        contentPadding = PaddingValues(horizontal = 10.dp),
+    ) {
+        Icon(icon, null, Modifier.size(15.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, letterSpacing = 1.sp,
+            fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** True when the text carries Hebrew/Arabic script, so notes align to the right. */
+private fun isRtlText(text: String): Boolean =
+    text.any { ch -> ch in '\u0590'..'\u08FF' || ch in '\uFB1D'..'\uFDFF' || ch in '\uFE70'..'\uFEFF' }
+
+/** Dashed rounded outline for the empty chart slot. */
+private fun Modifier.dashedBorder(width: androidx.compose.ui.unit.Dp, color: Color, radius: androidx.compose.ui.unit.Dp): Modifier =
+    drawBehind {
+        drawRoundRect(
+            color = color,
+            style = Stroke(width = width.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)),
+            cornerRadius = CornerRadius(radius.toPx()),
+        )
+    }
+
+@Composable
 private fun JournalTradeCard(
     trade: TradeEntity, onDuplicate: () -> Unit, onEdit: () -> Unit,
     onDelete: () -> Unit, onViewImage: (String) -> Unit, onShare: () -> Unit = {}, showActions: Boolean = true,
 ) {
     val palette = Dossier.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val outcome = journalOutcome(trade)
     val pnl = journalPnl(trade.pnl)
     val strategies = journalStrategies(trade)
-    val images = journalImageSlots(trade).take(3)
-    DossierCard(Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${trade.externalId.takeLast(5).uppercase(Locale.ROOT)} //", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.dim)
-            DataPill(trade.pair, palette.bone)
-            DataPill(trade.direction, if (trade.direction.equals("Short", true)) palette.red else palette.up)
-            DataPill(outcome, when (outcome) { "WIN" -> palette.up; "LOSS" -> palette.red; else -> palette.bone })
+    val slots = journalImageSlots(trade).take(3)
+    val filled = slots.count { it != null }
+    var reloadTick by remember { mutableStateOf(0) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.panel2)
+            .border(1.dp, palette.line, RoundedCornerShape(18.dp)).padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutcomeTag(outcome)
+            DirectionTag(trade.direction)
+            Spacer(Modifier.weight(1f))
+            Text("#${trade.externalId.takeLast(5).uppercase(Locale.ROOT)}",
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
+                letterSpacing = 1.sp, color = palette.dim)
+            if (showActions) {
+                IconButton(onClick = onDuplicate, modifier = Modifier.size(26.dp)) {
+                    Icon(Icons.Filled.ContentCopy, "Duplicate dossier", tint = palette.dim,
+                        modifier = Modifier.size(13.dp))
+                }
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (strategies.isEmpty()) DataPill("—", palette.dim) else strategies.forEach { DataPill(it, palette.muted) }
-            if (trade.tags.isNotBlank()) trade.tags.split(',').map(String::trim).filter(String::isNotBlank).forEach { DataPill(it, palette.muted) }
-            DataPill(pnl?.let { String.format(Locale.US, "%+.2f", it) } ?: "—", when { pnl == null -> palette.dim; pnl > 0 -> palette.up; pnl < 0 -> palette.red; else -> palette.muted })
-            DataPill(journalTradeDate(trade), palette.dim)
+        Spacer(Modifier.height(11.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(trade.pair, Modifier.weight(1f), fontFamily = Dossier.fonts.fraunces,
+                fontWeight = FontWeight.Bold, fontSize = 25.sp, color = palette.bone, maxLines = 1)
+            Text(pnl?.let { String.format(Locale.US, "%+.2f", it) } ?: "—",
+                fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 25.sp,
+                color = when { pnl == null -> palette.dim; pnl > 0 -> palette.up; pnl < 0 -> palette.red; else -> palette.muted })
+            if (pnl != null) {
+                Text(" USD", Modifier.padding(bottom = 5.dp), fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.sp, color = palette.dim)
+            }
         }
+        Spacer(Modifier.height(7.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(strategies.joinToString(" · ").ifBlank { "—" },
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.red,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("  ·  ${journalTradeDate(trade)}", fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 10.sp, color = palette.dim)
+        }
+        if (trade.tags.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text("TAGS · ${trade.tags}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                color = palette.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(13.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+        Spacer(Modifier.height(13.dp))
+        Text("CHARTS · $filled", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
+            letterSpacing = 1.6.sp, color = palette.dim)
         Spacer(Modifier.height(10.dp))
-        if (images.any { it != null }) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(3) { index ->
-                    val image = images.getOrNull(index)
-                    DossierCard(Modifier.width(220.dp)) {
-                        MonoLabel(listOf("01 — 1MIN CHART", "02 — 15MIN CHART", "03 — 1H CHART")[index], palette.dim)
-                        Spacer(Modifier.height(6.dp))
-                        if (image != null) {
-                            JournalImagePreview(image.src, Modifier.fillMaxWidth().height(130.dp)) { onViewImage(image.src) }
-                            if (image.caption.isNotBlank()) Text(image.caption, fontFamily = Dossier.fonts.inter, fontSize = 10.sp, color = palette.muted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                DossierButton("View", { onViewImage(image.src) }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
-                                if (showActions) DossierButton("Replace", onEdit, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val names = listOf("1 MIN", "15 MIN", "1 H")
+            repeat(3) { index ->
+                val image = slots.getOrNull(index)
+                Column(Modifier.width(172.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("0${index + 1} · ${names[index]}", Modifier.weight(1f),
+                            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                            letterSpacing = 1.2.sp, color = palette.dim)
+                        if (image?.src?.startsWith("http", true) == true) {
+                            IconButton(
+                                onClick = {
+                                    scope.launch(Dispatchers.IO) { reloadJournalImage(context, image.src) }
+                                    reloadTick++
+                                },
+                                modifier = Modifier.size(22.dp),
+                            ) {
+                                Icon(Icons.Filled.Refresh, "Reload image from its link",
+                                    tint = palette.dim, modifier = Modifier.size(13.dp))
                             }
-                        } else Box(Modifier.fillMaxWidth().height(130.dp).background(palette.bg), contentAlignment = Alignment.Center) {
-                            Text("No image", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (image != null) {
+                        Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(10.dp))) {
+                            JournalImagePreview(image.src, Modifier.fillMaxSize(), reloadTick) { onViewImage(image.src) }
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(26.dp)
+                                    .clip(RoundedCornerShape(7.dp)).background(palette.panel)
+                                    .border(1.dp, palette.line, RoundedCornerShape(7.dp))
+                                    .clickable { onViewImage(image.src) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Fullscreen, "Open image full screen",
+                                    tint = palette.bone, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                        if (image.caption.isNotBlank()) {
+                            Text(image.caption, Modifier.padding(top = 5.dp),
+                                fontFamily = Dossier.fonts.inter, fontSize = 9.5.sp, color = palette.muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        Box(
+                            Modifier.fillMaxWidth().height(104.dp)
+                                .dashedBorder(1.4.dp, palette.lineStrong, 10.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = showActions, onClick = onEdit),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Filled.Add, null, tint = palette.dim, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.height(4.dp))
+                                Text("Add image", fontFamily = Dossier.fonts.jetbrainsMono,
+                                    fontSize = 9.sp, color = palette.dim)
+                            }
                         }
                     }
                 }
             }
-        } else if (showActions) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).border(1.dp, palette.line, RoundedCornerShape(4.dp)).padding(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Text-only dossier — no charts attached.", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim, modifier = Modifier.weight(1f))
-                    DossierButton("Add images", onEdit, variant = ButtonVariant.GHOST)
-                }
-            }
         }
+        Spacer(Modifier.height(14.dp))
+        Text("NOTES", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
+            letterSpacing = 1.6.sp, color = palette.dim)
         Spacer(Modifier.height(8.dp))
-        MonoLabel("NOTES", palette.dim)
-        Text(trade.note.ifBlank { "—" }, fontFamily = Dossier.fonts.inter, fontSize = 12.sp, color = palette.muted)
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.bg)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text(
+                trade.note.ifBlank { "—" },
+                Modifier.fillMaxWidth(),
+                fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, lineHeight = 19.sp,
+                color = if (trade.note.isBlank()) palette.dim else palette.muted,
+                textAlign = if (isRtlText(trade.note)) TextAlign.Right else TextAlign.Left,
+            )
+        }
         if (showActions) {
-            Spacer(Modifier.height(10.dp))
-            DossierButton("Share result", onShare, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DossierButton("Duplicate", onDuplicate, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
-                DossierButton("Edit", onEdit, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
-                DossierButton("Delete", onDelete, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+            Spacer(Modifier.height(14.dp))
+            JournalActionButton("Share result", Icons.Filled.IosShare, palette.bg, palette.bone,
+                onShare, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                JournalActionButton("Edit", Icons.Filled.Edit, palette.bone, palette.panel2,
+                    onEdit, Modifier.weight(1f))
+                JournalActionButton("Delete", Icons.Filled.Delete, palette.red, palette.panel2,
+                    onDelete, Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun DataPill(value: String, color: androidx.compose.ui.graphics.Color) {
-    val palette = Dossier.colors
-    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel2).border(1.dp, palette.line, RoundedCornerShape(999.dp)).padding(horizontal = 7.dp, vertical = 4.dp)) {
-        Text(value, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = color, maxLines = 1)
-    }
-}
-
-@Composable
-private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, reloadKey: Int = 0, onClick: () -> Unit) {
     val context = LocalContext.current
     val bitmap = remember(src) { mutableStateOf<Bitmap?>(null) }
     var finished by remember(src) { mutableStateOf(false) }
-    LaunchedEffect(src, context) {
+    LaunchedEffect(src, context, reloadKey) {
         bitmap.value = withContext(Dispatchers.IO) { loadCachedJournalImage(context, src) }
         finished = true
     }

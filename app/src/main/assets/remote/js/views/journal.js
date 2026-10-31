@@ -244,156 +244,141 @@ export default async function journalView(ctx, container, feature) {
   }
 
   function openEditor(trade) {
+    // JournalTradeForm on Android is the source of truth for fields and defaults.
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const draft = {
       pair: trade?.pair || pairOptions[0] || '',
+      journalDate: trade?.journalDate || localDate,
       direction: trade?.direction || 'Long',
-      result: trade?.result || 'BE',
-      entry: trade?.entry || '',
-      exit: trade?.exit || '',
-      pnl: trade?.pnl || '',
-      timeframe: trade?.timeframe || '',
-      risk: trade?.risk || '',
-      strategy: (trade?.strategies || []).join(', '),
-      note: trade?.note || '',
-      entryReason: trade?.entryReason || '',
-      exitReason: trade?.exitReason || '',
-      emotion: trade?.emotion || '',
-      mistake: trade?.mistake || '',
-      tags: trade?.tags || '',
-      journalDate: trade?.journalDate || new Date().toISOString().slice(0, 10),
+      result: trade?.outcome || trade?.result || 'WIN',
+      pnl: trade?.pnl || '', tags: trade?.tags || '', note: trade?.note || '',
     };
-    const images = [...(trade?.images || [])];
-    let upload = null;
-
-    const imageList = el('div', { class: 'trade-images' });
-    const paintImages = () => {
-      render(imageList, images.map((image, index) => el('div', { class: 'stack', style: { gap: '4px' } },
-        el('img', {
-          src: image.url?.startsWith('/') ? api.url(image.url) : image.src,
-          alt: image.caption || 'Journal image',
-        }),
-        iconButton('trash', {
-          title: 'Remove image',
-          danger: true,
-          onClick: () => { images.splice(index, 1); paintImages(); },
-        }))));
+    const selected = new Set(trade ? (trade.strategies || []) : strategies.slice(0, 1));
+    const slots = [null, null, null], overflow = [];
+    (trade?.images || []).forEach((image, index) => {
+      const slot = image.slot ?? index;
+      if (slot >= 0 && slot < 3 && !slots[slot]) slots[slot] = { ...image, slot };
+      else overflow.push({ ...image });
+    });
+    const revisions = [0, 0, 0];
+    const pending = new Set();
+    const error = el('div', { class: 'journal-editor__error', role: 'alert' });
+    const fail = (text) => { error.textContent = text; };
+    const choiceRow = (names, key) => {
+      const row = el('div', { class: 'row row--wrap' });
+      const paint = () => render(row, names.map((name) => chip(name, {
+        active: draft[key] === name, onClick: () => { draft[key] = name; paint(); },
+      })));
+      paint(); return row;
     };
-    paintImages();
-
-    const fileInput = el('input', {
-      type: 'file',
-      accept: 'image/*',
-      onChange: (event) => {
-        const file = event.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          upload = String(reader.result || '');
-          toast('Image staged — it is compressed on the phone when you save', { tone: 'ok' });
-        };
-        reader.readAsDataURL(file);
+    const strategyRow = el('div', { class: 'row row--wrap' });
+    const paintStrategies = () => render(strategyRow, [...new Set([...strategies, ...selected])].map((name) => chip(name, {
+      active: selected.has(name), onClick: () => {
+        if (selected.has(name)) selected.delete(name); else selected.add(name);
+        paintStrategies();
       },
+    })));
+    paintStrategies();
+    const quickStrategy = field({ label: 'Quick add strategy', placeholder: 'e.g. Supply zone' });
+    const addStrategy = button('+ Add', { variant: 'ghost', onClick: async () => {
+      const name = quickStrategy.input.value.trim();
+      if (!name) return;
+      addStrategy.disabled = true;
+      try {
+        await api.post('/api/journal/strategies', { name });
+        if (!strategies.includes(name)) strategies.push(name);
+        selected.add(name); quickStrategy.input.value = ''; fail('');
+        paintStrategies(); renderStrategies();
+      } catch (err) { fail(err.message); }
+      finally { addStrategy.disabled = false; }
+    } });
+    const imageCards = slots.map((_, index) => {
+      const preview = el('div', { class: 'journal-editor__preview' });
+      const caption = field({ label: 'Caption · 0/120', value: slots[index]?.caption || '', onInput: (value) => {
+        const clean = value.slice(0, 120);
+        caption.input.value = clean;
+        caption.querySelector('.field__label').textContent = `Caption · ${clean.length}/120`;
+        if (slots[index]) slots[index].caption = clean;
+      } });
+      caption.input.maxLength = 120;
+      caption.querySelector('.field__label').textContent = `Caption · ${caption.input.value.length}/120`;
+      const paintPreview = () => render(preview, slots[index]
+        ? el('button', { class: 'journal-thumb', type: 'button', title: 'View full-size chart', onClick: () => openImage(slots[index]) },
+          el('img', { src: imageUrl(slots[index]), alt: caption.input.value || 'Journal chart' }))
+        : mono('no image'));
+      const link = field({ label: 'Or paste image link', placeholder: 'https://…',
+        value: /^https?:\/\//i.test(slots[index]?.src || '') ? slots[index].src : '',
+        onInput: (value) => {
+          revisions[index]++;
+          const source = value.trim();
+          slots[index] = /^https?:\/\//i.test(source) ? { src: source, caption: caption.input.value, slot: index } : null;
+          paintPreview();
+        },
+      });
+      const file = el('input', { type: 'file', accept: 'image/*', 'aria-label': `Choose file for chart ${index + 1}`, onChange: (event) => {
+        const picked = event.target.files?.[0];
+        if (!picked) return;
+        const revision = ++revisions[index];
+        const reader = new FileReader(); pending.add(reader);
+        reader.onload = () => {
+          if (revisions[index] !== revision) return;
+          const src = String(reader.result || '');
+          if (src.length > 4_000_000) { fail('Image too large — choose a file smaller than 3 MB.'); return; }
+          slots[index] = { src, caption: caption.input.value, slot: index };
+          link.input.value = ''; paintPreview(); fail('');
+        };
+        reader.onerror = () => fail('Could not read the selected image. Try again.');
+        reader.onloadend = () => pending.delete(reader);
+        reader.readAsDataURL(picked);
+      } });
+      paintPreview();
+      return el('section', { class: 'journal-editor__image' },
+        sectionLabel('', ['01 — 1MIN CHART', '02 — 15MIN CHART', '03 — 1H CHART'][index]),
+        preview, file, link, caption,
+        button('Clear image', { variant: 'ghost', onClick: () => {
+          revisions[index]++; slots[index] = null; link.input.value = ''; file.value = ''; caption.input.value = '';
+          caption.querySelector('.field__label').textContent = 'Caption · 0/120'; paintPreview();
+        } }));
     });
-
-    const strategyField = field({
-      label: 'Strategies (comma separated)',
-      value: draft.strategy,
-      onInput: (value) => { draft.strategy = value; },
-    });
-
-    const body = el('div', { class: 'stack' },
-      el('div', { class: 'grid grid--2' },
-        field({
-          label: 'Instrument',
-          value: draft.pair,
-          options: [...new Set([...pairOptions, ...(trade ? [trade.pair] : [])])].map((pair) => [pair, pair]),
-          onChange: (value) => { draft.pair = value; },
-        }),
-        field({
-          label: 'Side',
-          value: draft.direction,
-          options: DIRECTIONS.map((direction) => [direction, direction]),
-          onChange: (value) => { draft.direction = value; },
-        }),
-        field({ label: 'Entry', value: draft.entry, onInput: (value) => { draft.entry = value; } }),
-        field({ label: 'Exit', value: draft.exit, onInput: (value) => { draft.exit = value; } }),
-        field({ label: 'P/L', value: draft.pnl, onInput: (value) => { draft.pnl = value; } }),
-        field({
-          label: 'Result',
-          value: draft.result,
-          options: OUTCOMES.map((outcome) => [outcome, outcome]),
-          onChange: (value) => { draft.result = value; },
-        }),
-        field({ label: 'Timeframe', value: draft.timeframe, placeholder: '15m', onInput: (value) => { draft.timeframe = value; } }),
-        field({ label: 'Risk', value: draft.risk, placeholder: '1%', onInput: (value) => { draft.risk = value; } }),
-        field({ label: 'Date', value: draft.journalDate, placeholder: 'yyyy-mm-dd', onInput: (value) => { draft.journalDate = value; } }),
-        field({ label: 'Tags', value: draft.tags, onInput: (value) => { draft.tags = value; } })),
-      strategyField,
-      strategies.length
-        ? el('div', { class: 'row row--wrap' }, strategies.map((name) => chip(name, {
-          onClick: () => {
-            const current = draft.strategy.split(',').map((entry) => entry.trim()).filter(Boolean);
-            draft.strategy = current.includes(name)
-              ? current.filter((entry) => entry !== name).join(', ')
-              : [...current, name].join(', ');
-            strategyField.input.value = draft.strategy;
-          },
-        })))
-        : null,
-      field({ label: 'Note', value: draft.note, rows: 2, onInput: (value) => { draft.note = value; } }),
-      el('div', { class: 'grid grid--2' },
-        field({ label: 'Entry reason', value: draft.entryReason, rows: 2, onInput: (value) => { draft.entryReason = value; } }),
-        field({ label: 'Exit reason', value: draft.exitReason, rows: 2, onInput: (value) => { draft.exitReason = value; } }),
-        field({ label: 'Emotion', value: draft.emotion, onInput: (value) => { draft.emotion = value; } }),
-        field({ label: 'Mistake', value: draft.mistake, onInput: (value) => { draft.mistake = value; } })),
-      sectionLabel('', 'Images'),
-      imageList,
-      el('div', { class: 'row row--wrap' },
-        fileInput,
-        button('Add image URL', {
-          variant: 'quiet',
-          icon: 'link',
-          onClick: () => {
-            const url = window.prompt('Image URL');
-            if (url) {
-              images.push({ src: url, url, caption: '' });
-              paintImages();
-            }
-          },
-        })));
-
+    const body = el('div', { class: 'stack journal-editor' },
+      mono('Images optional · saved locally'),
+      field({ label: 'Pair', value: draft.pair, options: [...new Set([...pairOptions, draft.pair])].map((pair) => [pair, pair]), onChange: (value) => { draft.pair = value; } }),
+      field({ label: 'Date', value: draft.journalDate, placeholder: 'YYYY-MM-DD', onInput: (value) => { draft.journalDate = value; } }),
+      sectionLabel('', 'Direction'), choiceRow(DIRECTIONS, 'direction'),
+      sectionLabel('', 'Outcome'), choiceRow(OUTCOMES, 'result'),
+      sectionLabel('', 'Strategies · pick one or more'), strategyRow,
+      mono('Tap to select multiple — at least one required.'),
+      el('div', { class: 'row' }, quickStrategy, addStrategy),
+      field({ label: 'PnL (USD)', value: draft.pnl, placeholder: '+42 or -18', onInput: (value) => { draft.pnl = value; } }),
+      field({ label: 'Tags', value: draft.tags, placeholder: 'breakout, london, retest', onInput: (value) => { draft.tags = value; } }),
+      field({ label: 'Notes', value: draft.note, rows: 3, placeholder: 'Plan, execution, mistake, lesson… text-only trades need notes', onInput: (value) => { draft.note = value; } }),
+      el('div', { class: 'journal-editor__images' }, imageCards),
+      mono('Images are local. Backups embed compressed JPEG data so the JSON stays self-contained.'), error);
     const dialog = modal({
-      title: trade ? `Edit trade #${trade.id}` : 'New trade',
-      rune: '𐰴',
-      body,
-      actions: [
-        button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
-        button(trade ? 'Save changes' : 'Add trade', {
-          icon: 'check',
-          onClick: async (event) => {
-            const target = event.currentTarget;
-            target.disabled = true;
-            const payload = {
-              ...draft,
-              strategies: draft.strategy.split(',').map((entry) => entry.trim()).filter(Boolean),
-              images: images.map((image) => ({
-                src: image.src,
-                caption: image.caption || '',
-                slot: image.slot ?? null,
-              })),
-            };
-            if (upload) payload.imageDataUrl = upload;
-            try {
-              if (trade) await api.put(`/api/journal/trades/${trade.id}`, payload);
-              else await api.post('/api/journal/trades', payload);
-              dialog.close();
-              toast(trade ? 'Trade saved' : 'Trade added', { tone: 'ok' });
-            } catch (error) {
-              toast(error.message, { tone: 'error', title: 'Rejected' });
-              target.disabled = false;
-            }
-          },
-        }),
+      title: trade ? 'Edit trade dossier' : 'New trade dossier', rune: '𐰴', body,
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save dossier', { icon: 'check', onClick: async (event) => {
+          const date = draft.journalDate.trim();
+          const parsed = new Date(`${date}T00:00:00Z`);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return fail('Enter a valid date in YYYY-MM-DD format');
+          if (!selected.size) return fail('Pick at least one strategy — or Quick add one.');
+          if (pending.size) return fail('Wait for the selected images to finish loading.');
+          if (!draft.note.trim() && !slots.some((image) => image?.src)) return fail('Add notes or at least one chart — text-only trades need notes.');
+          const target = event.currentTarget; target.disabled = true; fail('');
+          const payload = {
+            ...draft, journalDate: date, pnl: draft.pnl.trim(), tags: draft.tags.trim(), note: draft.note.trim(),
+            strategies: [...selected],
+            images: [...slots.filter(Boolean), ...overflow].map((image) => ({ src: image.src, caption: image.caption || '', slot: image.slot ?? null })),
+          };
+          if (!trade) payload.createdAt = Date.now();
+          // Omitted legacy fields and original creation time are preserved on PUT.
+          try {
+            if (trade) await api.put(`/api/journal/trades/${trade.id}`, payload);
+            else await api.post('/api/journal/trades', payload);
+            dialog.close(); toast(trade ? 'Trade saved' : 'Trade added', { tone: 'ok' });
+          } catch (err) { fail(err.message); target.disabled = false; }
+        } }),
       ],
     });
   }

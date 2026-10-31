@@ -81,3 +81,34 @@ load failures show an error, and dialog close buttons are direct header actions
 rather than part of the title label. On a real desktop/mobile browser, still
 check large-image sharpness, scrolling at actual size, fit sizing and the sticky
 upper-right close button while scrolling a long dossier.
+
+### Native-led Add/Edit trade contract
+
+The reference is `JournalTradeForm` in Android `JournalScreen.kt`; the web form
+must follow it, not expand the native form to match old web-only fields.
+
+```sh
+node --experimental-default-type=module tools/tests/journal-editor.mjs
+python3 tools/tests/check-journal-form-parity.py
+```
+
+The DOM/payload suite covers Pair/Date, Long/Short and WIN/LOSS/BE choices,
+WIN and first-strategy defaults, multi-select strategies with inline quick-add,
+PnL (USD), Tags, Notes and three 1min/15min/1h chart slots with file/link/caption/
+clear controls. Invalid dates, no strategies, pending file reads, and no notes
+or chart prevent submission. New trade dates use local time and creation time
+is the save time, like Android. Edits omit legacy-only entry/exit/timeframe/risk/
+reasons/emotion/mistake fields so the existing partial-PUT contract preserves
+them, and extra pre-existing image references are retained like the native form.
+
+Each slot's uploaded data URL is decoded/stored by the existing phone repository
+JPEG writer (same as native picker); no base64 is persisted in the trade row.
+The existing single `imageDataUrl` request shape remains compatible. Per-image
+upload limit remains 4,000,000 base64 characters; oversized web files show an
+error. No schema or new API endpoint was introduced.
+
+These tests use fixtures and source guards, not a running phone API or Android
+build. Before merging, save a web trade with three real images, open/edit it in
+Android, then edit it in Android and reopen in web; compare date, outcome,
+strategies, captions, slot positions and Notes. Verify old fields/extra images
+survive editing, and check narrow-screen horizontal chart-card scrolling.

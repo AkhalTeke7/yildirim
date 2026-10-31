@@ -1425,3 +1425,13 @@ td.mono-cell {
 .journal-image-viewer { width: 100%; height: 70vh; height: 70dvh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .journal-image-viewer img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .journal-image-viewer--actual img { width: auto; height: auto; max-width: none; max-height: none; }
+
+/* Native JournalTradeForm parity: ordered fields and three labeled chart slots. */
+.journal-editor__images { display: grid; grid-template-columns: repeat(3, minmax(250px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.journal-editor__image { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; }
+.journal-editor__image input { max-width: 100%; min-width: 0; }
+.journal-editor__preview { display: grid; place-items: center; height: 120px; background: var(--bg); }
+.journal-editor__preview .journal-thumb { width: 100%; height: 120px; }
+.journal-editor__preview img { object-fit: contain; }
+.journal-editor__error { color: var(--red); overflow-wrap: anywhere; }
+.journal-editor > .row > .field { flex: 1; min-width: 0; }

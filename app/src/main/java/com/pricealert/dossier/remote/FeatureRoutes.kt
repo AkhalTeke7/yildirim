@@ -967,8 +967,15 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         val array = body.optJSONArray("images") ?: JSONArray()
         for (index in 0 until minOf(array.length(), 6)) {
             val item = array.optJSONObject(index) ?: continue
-            val src = item.optString("src").ifBlank { item.optString("url") }.trim().take(Limits.TEXT)
-            if (src.isBlank()) continue
+            val rawSrc = item.optString("src").ifBlank { item.optString("url") }.trim()
+            if (rawSrc.isBlank()) continue
+            // Each of the native form's three slots can contain a file upload.
+            // Use the same repository encoder as the phone picker; never persist base64 in Room.
+            val src = if (rawSrc.startsWith("data:image/")) {
+                require(rawSrc.length <= Limits.IMAGE) { "Image exceeds the upload limit" }
+                withContext(Dispatchers.IO) { app.journal.storeImageDataUrl(rawSrc) }
+                    ?: throw IllegalArgumentException("Image is not a decodable image")
+            } else rawSrc.take(Limits.TEXT)
             val slot = if (item.isNull("slot")) null else item.optInt("slot", -1).takeIf { it >= 0 }
             images += JournalImageRef(src, item.optString("caption").trim().take(120), slot)
         }

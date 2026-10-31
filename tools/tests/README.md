@@ -38,3 +38,9 @@ strategy and search filters; monthly display derives from its daily aggregates.
 Run `python3 tools/tests/check-navy-theme.py` for the Navy theme's Android/CSS
 palette parity, registration and key text-contrast checks. UI accent (turquoise)
 is deliberately separate from loss/error (coral) and profit (mint).
+
+Run `python3 tools/tests/check-themed-surfaces.py` for Night/Day/Dawn/Navy
+surface-token parity and WCAG AA contrast checks for filled button text,
+performance card text, profit/loss figures, alpha-composited secondary labels,
+and danger buttons. Card and filled-control surfaces are independent of body
+text (`bone`), so theme switching does not merely swap black and white.

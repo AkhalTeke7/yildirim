@@ -20,6 +20,13 @@ data class DossierColors(
     val dark: Boolean,
     val accent: Color = red,
     val onAccent: Color = Color.White,
+    val filled: Color = bone,
+    val onFilled: Color = bg,
+    val feature: Color = panel,
+    val onFeature: Color = bone,
+    val featureUp: Color = up,
+    val featureDown: Color = red,
+    val onDanger: Color = Color.White,
 )
 
 val NightPalette = DossierColors(
@@ -37,6 +44,12 @@ val NightPalette = DossierColors(
     lineFaint = Color(0x14E9E4D6),
     grainAlpha = 0.05f,
     dark = true,
+    filled = Color(0xFF33495C),
+    onFilled = Color(0xFFF0F5FA),
+    feature = Color(0xFF102331),
+    onFeature = Color(0xFFE5F0F7),
+    featureUp = Color(0xFF6ADEAA),
+    featureDown = Color(0xFFFF9A92),
 )
 
 val DayPalette = DossierColors(
@@ -54,6 +67,12 @@ val DayPalette = DossierColors(
     lineFaint = Color(0x12141413),
     grainAlpha = 0.035f,
     dark = false,
+    filled = Color(0xFF203C50),
+    onFilled = Color(0xFFF1F7FA),
+    feature = Color(0xFF172B39),
+    onFeature = Color(0xFFEDF5F9),
+    featureUp = Color(0xFF6ADEAA),
+    featureDown = Color(0xFFFF9A92),
 )
 
 val DawnPalette = DossierColors(
@@ -71,6 +90,13 @@ val DawnPalette = DossierColors(
     lineFaint = Color(0x14E8E0C7),
     grainAlpha = 0.045f,
     dark = true,
+    filled = Color(0xFF355444),
+    onFilled = Color(0xFFF0F3DF),
+    feature = Color(0xFF1C332B),
+    onFeature = Color(0xFFEDF4E5),
+    featureUp = Color(0xFF7BE0AA),
+    featureDown = Color(0xFFFFA891),
+    onDanger = Color(0xFF121614),
 )
 
 /** Deep navy surfaces with a turquoise UI accent; coral still means loss/error. */
@@ -91,6 +117,13 @@ val NavyPalette = DossierColors(
     dark = true,
     accent = Color(0xFF2DD4BF),
     onAccent = Color(0xFF071725),
+    filled = Color(0xFF2DD4BF),
+    onFilled = Color(0xFF071725),
+    feature = Color(0xFF10384A),
+    onFeature = Color(0xFFE5F4F7),
+    featureUp = Color(0xFF76EDBD),
+    featureDown = Color(0xFFFFA69E),
+    onDanger = Color(0xFF071725),
 )
 
 enum class ThemeMode { NIGHT, DAY, DAWN, NAVY }

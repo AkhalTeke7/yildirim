@@ -423,10 +423,10 @@ private fun SkillChips(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) palette.bone else palette.panel)
+                        .background(if (active) palette.filled else palette.panel)
                         .border(
                             1.dp,
-                            if (active) palette.bone else palette.lineStrong,
+                            if (active) palette.filled else palette.lineStrong,
                             RoundedCornerShape(999.dp),
                         )
                         .clickable { onSelect(skill.id) }
@@ -434,13 +434,13 @@ private fun SkillChips(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(skill.rune, fontFamily = Dossier.fonts.orkhon, fontSize = 11.sp,
-                            color = if (active) palette.bg else palette.red)
+                            color = if (active) palette.onFilled else palette.red)
                         Spacer(Modifier.size(6.dp))
                         Text(
                             skill.name,
                             fontFamily = Dossier.fonts.jetbrainsMono,
                             fontSize = 10.sp,
-                            color = if (active) palette.bg else palette.muted,
+                            color = if (active) palette.onFilled else palette.muted,
                         )
                     }
                 }

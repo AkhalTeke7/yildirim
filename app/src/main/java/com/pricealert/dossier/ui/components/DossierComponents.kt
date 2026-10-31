@@ -269,14 +269,14 @@ fun DossierButton(
 ) {
     val palette = Dossier.colors
     val bg = when (variant) {
-        ButtonVariant.BONE -> palette.bone
+        ButtonVariant.BONE -> palette.filled
         ButtonVariant.GHOST -> Color.Transparent
         ButtonVariant.RED -> palette.red
     }
     val fg = when (variant) {
-        ButtonVariant.BONE -> palette.bg
+        ButtonVariant.BONE -> palette.onFilled
         ButtonVariant.GHOST -> palette.bone
-        ButtonVariant.RED -> Color.White
+        ButtonVariant.RED -> palette.onDanger
     }
     if (variant == ButtonVariant.GHOST) {
         OutlinedButton(

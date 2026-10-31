@@ -769,18 +769,17 @@ private fun JournalTopBar(onExport: () -> Unit, onImport: () -> Unit, onClearAll
 }
 
 /**
- * The inverted performance card: the theme turned inside-out, exactly like the
- * mockup's near-black panel on the cream page (and a cream panel on the night
- * theme, because `bone` and `bg` simply swap).
+ * Performance card uses an explicit themed surface/foreground pair, never an
+ * inversion of the body text colour. Semantic PnL colours are tested on it.
  */
 @Composable
 private fun JournalStatsCard(stats: JournalStats, count: Int) {
     val palette = Dossier.colors
-    val card = palette.bone
-    val onCard = palette.bg
-    val onCardDim = palette.bg.copy(alpha = .58f)
-    val hairline = palette.bg.copy(alpha = .14f)
-    val accent = if (palette.dark) palette.up else Color(0xFF3ECF8E)
+    val card = palette.feature
+    val onCard = palette.onFeature
+    val onCardDim = palette.onFeature.copy(alpha = .75f)
+    val hairline = palette.onFeature.copy(alpha = .14f)
+    val accent = if (stats.net < 0) palette.featureDown else palette.featureUp
     val decided = stats.wins + stats.losses
     val winRate = if (decided == 0) null else stats.wins * 100 / decided
     val hasPnl = stats.pnlTrades.isNotEmpty()
@@ -859,13 +858,13 @@ private fun StrategyFilterChip(label: String, selected: Boolean, onClick: () -> 
     val palette = Dossier.colors
     Box(
         Modifier.clip(RoundedCornerShape(999.dp))
-            .background(if (selected) palette.bone else palette.panel2)
-            .border(1.dp, if (selected) palette.bone else palette.line, RoundedCornerShape(999.dp))
+            .background(if (selected) palette.filled else palette.panel2)
+            .border(1.dp, if (selected) palette.filled else palette.line, RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
     ) {
         Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
-            color = if (selected) palette.bg else palette.bone, maxLines = 1)
+            color = if (selected) palette.onFilled else palette.bone, maxLines = 1)
     }
 }
 
@@ -1055,15 +1054,15 @@ private fun AnalysisPanel(content: @Composable ColumnScope.() -> Unit) {
 private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
     val palette = Dossier.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.bone).padding(22.dp)) {
-            MonoLabel("NET RESULT · ALL TIME", palette.bg.copy(alpha = .65f))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.feature).padding(22.dp)) {
+            MonoLabel("NET RESULT · ALL TIME", palette.onFeature.copy(alpha = .75f))
             Spacer(Modifier.height(14.dp))
             Text(String.format(Locale.US, "%+.2f", stats.net) + " USD", fontFamily = Dossier.fonts.fraunces,
-                fontSize = 40.sp, fontWeight = FontWeight.Bold, color = if (stats.net < 0) palette.red else if (palette.dark) palette.up else Color(0xFF55CF98))
+                fontSize = 40.sp, fontWeight = FontWeight.Bold, color = if (stats.net < 0) palette.featureDown else palette.featureUp)
             Spacer(Modifier.height(14.dp))
             EquityCurve(stats.equity, inverted = true)
             Spacer(Modifier.height(8.dp))
-            MonoLabel("EQUITY CURVE · OLDEST TO NEWEST", palette.bg.copy(alpha = .65f))
+            MonoLabel("EQUITY CURVE · OLDEST TO NEWEST", palette.onFeature.copy(alpha = .75f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AnalysisKpi("WIN RATE", stats.let { if (it.wins + it.losses == 0) "—" else "${it.wins * 100 / (it.wins + it.losses)}%" }, Modifier.weight(1f), "${stats.wins}W · ${stats.losses}L · ${stats.breakeven}BE")
@@ -1184,11 +1183,11 @@ private fun EquityCurve(values: List<Double>, inverted: Boolean = false) {
     val palette = Dossier.colors
     if (values.size < 2) {
         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-            Text("No PnL yet", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim)
+            Text("No PnL yet", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = if (inverted) palette.onFeature.copy(alpha = .75f) else palette.dim)
         }
         return
     }
-    Canvas(Modifier.fillMaxWidth().height(150.dp).background(if (inverted) palette.bone else palette.bg)) {
+    Canvas(Modifier.fillMaxWidth().height(150.dp).background(if (inverted) palette.feature else palette.bg)) {
         val min = minOf(values.minOrNull() ?: 0.0, 0.0)
         val max = maxOf(values.maxOrNull() ?: 0.0, 0.0)
         val span = (max - min).takeIf { it > 0.0 } ?: 1.0
@@ -1200,8 +1199,8 @@ private fun EquityCurve(values: List<Double>, inverted: Boolean = false) {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         val zeroY = pad + (1f - ((0.0 - min) / span).toFloat()) * (size.height - pad * 2)
-        drawLine(palette.lineStrong, androidx.compose.ui.geometry.Offset(pad, zeroY), androidx.compose.ui.geometry.Offset(size.width - pad, zeroY), 1f)
-        val curveColor = if (inverted && !palette.dark) Color(0xFF55CF98) else if (values.last() >= values.first()) palette.up else palette.red
+        drawLine(if (inverted) palette.onFeature.copy(alpha = .2f) else palette.lineStrong, androidx.compose.ui.geometry.Offset(pad, zeroY), androidx.compose.ui.geometry.Offset(size.width - pad, zeroY), 1f)
+        val curveColor = if (inverted) (if (values.last() >= values.first()) palette.featureUp else palette.featureDown) else if (values.last() >= values.first()) palette.up else palette.red
         val area = Path().apply { addPath(path); lineTo(size.width - pad, size.height - pad); lineTo(pad, size.height - pad); close() }
         drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(curveColor.copy(alpha = .25f), Color.Transparent)))
         drawPath(path, curveColor, style = Stroke(width = 2.2f))
@@ -1347,11 +1346,11 @@ private fun CalendarAnalysis(
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
             }
             val monthDays = dailyStats.values.filter { it.date.startsWith(month.toString()) }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.bone).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.feature).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf("NET" to String.format(Locale.US, "%+.2f", monthDays.sumOf { it.pnl }),
                     "GREEN" to monthDays.count { it.pnl > 0 }.toString(), "RED" to monthDays.count { it.pnl < 0 }.toString(),
                     "BEST DAY" to (monthDays.maxByOrNull { it.pnl }?.date?.takeLast(2) ?: "—")).forEach { (label, value) ->
-                    Column(Modifier.weight(1f)) { Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, color = palette.bg.copy(alpha = .6f)); Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = palette.bg) }
+                    Column(Modifier.weight(1f)) { Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, color = palette.onFeature.copy(alpha = .75f)); Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = palette.onFeature) }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -1634,7 +1633,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, mo
         .border(1.dp, if (selected) accent else palette.line, RoundedCornerShape(999.dp))
         .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-            color = if (selected) palette.bg else palette.muted, maxLines = 1)
+            color = if (selected) palette.onFilled else palette.muted, maxLines = 1)
     }
 }
 
@@ -1843,7 +1842,7 @@ private fun JournalTradeCard(
         }
         if (showActions) {
             Spacer(Modifier.height(14.dp))
-            JournalActionButton("Share result", Icons.Filled.IosShare, palette.bg, palette.bone,
+            JournalActionButton("Share result", Icons.Filled.IosShare, palette.onFilled, palette.filled,
                 onShare, Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

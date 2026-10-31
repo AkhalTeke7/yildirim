@@ -111,7 +111,7 @@ export default async function journalView(ctx, container, feature) {
     render(statsRoot,
       el('div', { class: 'journal-summary' },
         mono(`Net result · ${trades.length} trades · All time`),
-        el('div', { class: 'journal-summary__net', text: `${fmt.signed(stats.net)} USD` }),
+        el('div', { class: `journal-summary__net ${toneOfValue(stats.net)}`, text: `${fmt.signed(stats.net)} USD` }),
         meter(decided ? stats.wins / decided : 0, 'up'),
         el('div', { class: 'grid grid--3' }, statCell('Trades', String(trades.length)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
       button('Analyze', { icon: 'chart', onClick: openAnalysis }),

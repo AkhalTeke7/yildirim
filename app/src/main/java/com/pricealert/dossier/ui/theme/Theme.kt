@@ -27,8 +27,8 @@ fun PriceAlertTheme(
     }
     val scheme = if (palette.dark) {
         darkColorScheme(
-            primary = palette.bone,
-            onPrimary = palette.bg,
+            primary = palette.filled,
+            onPrimary = palette.onFilled,
             secondary = palette.accent,
             background = palette.bg,
             onBackground = palette.bone,
@@ -41,8 +41,8 @@ fun PriceAlertTheme(
         )
     } else {
         lightColorScheme(
-            primary = palette.bone,
-            onPrimary = palette.bg,
+            primary = palette.filled,
+            onPrimary = palette.onFilled,
             secondary = palette.accent,
             background = palette.bg,
             onBackground = palette.bone,

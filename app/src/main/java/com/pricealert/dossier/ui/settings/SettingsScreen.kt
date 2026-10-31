@@ -300,7 +300,7 @@ fun SettingsScreen(
                             Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (active) palette.panel else palette.panel2)
+                                .background(if (active) palette.filled else palette.panel2)
                                 .border(
                                     1.dp,
                                     if (active) palette.lineStrong else palette.panel2,
@@ -314,7 +314,7 @@ fun SettingsScreen(
                                 m.name.lowercase().replaceFirstChar { it.uppercase() },
                                 fontFamily = Dossier.fonts.jetbrainsMono,
                                 fontSize = 10.5.sp,
-                                color = if (active) palette.bone else palette.muted,
+                                color = if (active) palette.onFilled else palette.muted,
                             )
                         }
                     }
@@ -580,8 +580,8 @@ private fun SettingsPaneCard(
         Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
-                .background(if (open) palette.bone else palette.panel2), contentAlignment = Alignment.Center) {
-                Icon(symbol, null, tint = if (open) palette.bg else palette.bone, modifier = Modifier.size(22.dp))
+                .background(if (open) palette.filled else palette.panel2), contentAlignment = Alignment.Center) {
+                Icon(symbol, null, tint = if (open) palette.onFilled else palette.bone, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {

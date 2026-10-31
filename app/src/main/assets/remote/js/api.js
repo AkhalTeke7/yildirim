@@ -81,11 +81,12 @@ function parse(text) {
   }
 }
 
-async function send(method, path, body) {
+async function send(method, path, body, options = {}) {
   let response;
   try {
     response = await fetch(path, {
       method,
+      signal: options.signal,
       headers: headers(body),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -103,7 +104,7 @@ async function send(method, path, body) {
 }
 
 export const api = {
-  get: (path) => send('GET', path),
+  get: (path, options) => send('GET', path, undefined, options),
   post: (path, body = {}) => send('POST', path, body),
   put: (path, body = {}) => send('PUT', path, body),
   del: (path, body) => send('DELETE', path, body),

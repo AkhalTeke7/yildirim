@@ -25,6 +25,9 @@ export default async function journalView(ctx, container, feature) {
   let stats = null;
   let filterPair = '';
   let filterOutcome = '';
+  let searchText = '';
+  const tradeRows = el('div', { class: 'journal-trades' });
+  const searchField = field({ label: 'Search trades', placeholder: 'Search note, tag or strategy', onInput: (value) => { searchText = value.toLowerCase(); renderTrades(); } });
 
   const statsRoot = el('div', { class: 'stack' });
   const listRoot = el('div', { class: 'stack' });
@@ -32,8 +35,9 @@ export default async function journalView(ctx, container, feature) {
   const backupRoot = el('div', { class: 'row row--wrap' });
 
   render(container,
-    header(feature),
-    card({ title: 'Performance', rune: '𐰴' }, statsRoot),
+    el('div', { class: 'journal-heading' }, sectionLabel('—', 'Journal'), el('h1', { class: 'display', text: 'Trade dossiers' })),
+    card({ title: 'Net result · All time', rune: '𐰴' }, statsRoot),
+    searchField,
     card({ title: 'Trades', rune: '𐰴', actions: el('div', { class: 'row' }, backupRoot, addButton()) }, listRoot),
     card({ title: 'Strategies', rune: '𐰴', actions: addStrategyButton() }, strategyRoot));
 
@@ -57,6 +61,7 @@ export default async function journalView(ctx, container, feature) {
   }
 
   function paint() {
+    render(listRoot, tradeRows);
     renderStats();
     renderFilters();
     renderTrades();
@@ -68,7 +73,8 @@ export default async function journalView(ctx, container, feature) {
   function renderStats() {
     if (!stats) return;
     const decided = (stats.wins || 0) + (stats.losses || 0);
-    render(statsRoot,
+    const analysis = el('details', { class: 'journal-analysis' }, el('summary', { text: 'Analyze · Detailed statistics' }));
+    render(analysis, el('summary', { text: 'Analyze · Detailed statistics' }),
       el('div', { class: 'grid grid--3' },
         statCell('Trades', fmt.number(stats.trades)),
         statCell('Win rate', stats.winRate === null || stats.winRate === undefined ? '—' : `${stats.winRate}%`),
@@ -90,6 +96,13 @@ export default async function journalView(ctx, container, feature) {
       bucketTable('By strategy', stats.strategyBuckets || []),
       bucketTable('By instrument', stats.pairBuckets || []),
       bestWorst(stats));
+    render(statsRoot,
+      el('div', { class: 'journal-summary' },
+        mono(`Net result · ${trades.length} trades · All time`),
+        el('div', { class: 'journal-summary__net', text: `${fmt.signed(stats.net)} USD` }),
+        meter(decided ? stats.wins / decided : 0, 'up'),
+        el('div', { class: 'grid grid--3' }, statCell('Trades', String(trades.length)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
+      analysis);
   }
 
   function statCell(label, value, tone = '') {
@@ -214,51 +227,26 @@ export default async function journalView(ctx, container, feature) {
   function visibleTrades() {
     return trades.filter((trade) =>
       (!filterPair || trade.pair === filterPair) &&
-      (!filterOutcome || trade.outcome === filterOutcome));
+      (!filterOutcome || trade.outcome === filterOutcome) &&
+      (!searchText || `${trade.pair} ${trade.note || ''} ${trade.tags || ''} ${(trade.strategies || []).join(' ')} ${trade.strategy || ''}`.toLowerCase().includes(searchText)));
   }
 
   function renderTrades() {
     const rows = visibleTrades();
+    render(tradeRows);
     if (!rows.length) {
-      listRoot.appendChild(state({
-        title: trades.length ? 'No trade matches that filter' : 'The journal is empty',
-        text: trades.length ? '' : 'Add the first trade — the phone and this page write to the same table.',
-        action: trades.length ? null : button('Add a trade', { icon: 'plus', onClick: () => openEditor(null) }),
-      }));
+      render(tradeRows, state({ title: trades.length ? 'No trade matches that filter' : 'The journal is empty', action: button('New trade', { icon: 'plus', onClick: () => openEditor(null) }) }));
       return;
     }
-    const node = table({
-      columns: [
-        { key: 'date', label: 'Date' },
-        { key: 'pair', label: 'Instrument' },
-        { key: 'direction', label: 'Side' },
-        { key: 'levels', label: 'Entry → Exit', numeric: true },
-        { key: 'pnl', label: 'P/L', numeric: true },
-        { key: 'outcome', label: 'Result' },
-        { key: 'strategy', label: 'Strategy' },
-        { key: 'actions', label: '', numeric: true },
-      ],
-      rows,
-      render: (trade) => ({
-        date: mono(trade.journalDate || fmt.date(trade.createdAt), 'bone'),
-        pair: el('div', { class: 'stack', style: { gap: '2px' } },
-          el('span', { class: 'pair', text: trade.pair }),
-          trade.timeframe ? mono(trade.timeframe) : null),
-        direction: chip(trade.direction, { tone: trade.direction === 'Short' ? 'red' : 'up' }),
-        levels: `${trade.entry || '—'} → ${trade.exit || '—'}`,
-        pnl: el('span', { class: toneOfValue(trade.pnlValue), text: trade.pnlValue === null ? '—' : fmt.signed(trade.pnlValue) }),
-        outcome: pill(trade.outcome || trade.result),
-        strategy: trade.strategies?.length ? trade.strategies.join(', ') : (trade.strategy || '—'),
-        actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
-          iconButton('eye', { title: 'Open the trade', onClick: () => openTrade(trade) }),
-          iconButton('copy', { title: 'Edit', onClick: () => openEditor(trade) }),
-          iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) }),
-          iconButton('trash', { title: 'Delete', danger: true, onClick: () => remove(trade) })),
-      }),
-    });
-    const previous = listRoot.querySelector('table.dossier');
-    if (previous) previous.closest('.table-wrap')?.replaceWith(node);
-    else listRoot.appendChild(node);
+    render(tradeRows, rows.map((trade) => el('article', { class: 'journal-trade' },
+      el('div', { class: 'row row--wrap' }, pill(trade.outcome || trade.result), chip(trade.direction, { tone: trade.direction === 'Short' ? 'red' : 'up' }), el('span', { class: 'grow' }), mono(`#${trade.id}`), iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
+      el('div', { class: 'row row--wrap journal-trade__title' }, el('h2', { text: trade.pair }), el('span', { class: 'grow' }), el('span', { class: toneOfValue(trade.pnlValue), text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)} USD` })),
+      el('div', { class: 'row row--wrap' }, el('span', { class: 'red', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }), mono(trade.journalDate || fmt.date(trade.createdAt))),
+      sectionLabel('', `Charts · ${(trade.images || []).length}`),
+      el('div', { class: 'journal-charts' }, (trade.images || []).map((image) => el('button', { class: 'journal-thumb', title: 'Open trade and charts', onClick: () => openTrade(trade) }, el('img', { src: image.url?.startsWith('/') ? api.url(image.url) : image.url, alt: image.caption || 'Chart', loading: 'lazy' }))), button('Add image', { variant: 'ghost', icon: 'plus', onClick: () => openEditor(trade) })),
+      trade.note ? el('div', { class: 'journal-note', dir: 'auto' }, mono('Notes'), el('p', { text: trade.note, dir: 'auto' })) : null,
+      el('div', { class: 'row row--wrap' }, button('View dossier', { icon: 'eye', onClick: () => openTrade(trade) }), button('Edit', { variant: 'ghost', icon: 'copy', onClick: () => openEditor(trade) }), button('Delete', { variant: 'ghost', icon: 'trash', onClick: () => remove(trade) }))
+    )));
   }
 
   function openTrade(trade) {

@@ -1,0 +1,20 @@
+# Remote dashboard regression smoke tests
+
+Install the test-only DOM dependency (not shipped in the Android assets):
+
+```sh
+npm install --no-save --package-lock=false jsdom
+node --experimental-default-type=module tools/tests/remote-dashboard.mjs
+```
+
+Covers successful journal loading (spinner removal), search/filter empty-state
+cleanup, news failure handling with usable week navigation, chart instrument
+search, chart canvas rendering/wheel handling, and the AI console layout mounts.
+All API data in the test is fixture data, never production fallback data.
+These are DOM smoke tests, not Android builds or pixel-level browser tests.
+
+The AI console stylesheet is adapted from AkhalTeke7/Trading-Alert-System
+(`Public/css/ai.css`, master), under its MIT license preserved in
+`app/src/main/assets/remote/licenses/Trading-Alert-System.txt`. It retains the
+existing phone-side AI runner, skills, provider vault and tool authorization;
+it does not import the reference project's backend or external CDN dependencies.

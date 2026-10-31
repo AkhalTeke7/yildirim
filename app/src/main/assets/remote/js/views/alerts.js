@@ -28,7 +28,7 @@ export default async function alertsView(ctx, container, feature) {
 
   render(container,
     header(feature),
-    card({ title: 'Engine', rune: '𐰚' }, engineRoot),
+    card({ title: 'Actions', rune: '𐰚' }, engineRoot),
     card({ title: 'Armed alerts', rune: '𐰚', actions: addButton() }, listRoot),
     card({ title: 'Recent crossings', rune: '𐰚', actions: clearHistoryButton() }, historyRoot));
 
@@ -61,11 +61,7 @@ export default async function alertsView(ctx, container, feature) {
 
   function renderEngine() {
     render(engineRoot,
-      el('div', { class: 'grid grid--3' },
-        statCell('Armed', `${engine.enabled} / ${engine.total}`),
-        statCell('Feed', engine.feed || 'unknown'),
-        statCell('Prices live', fmt.number(engine.quotes)),
-        statCell('Crossings stored', fmt.number(engine.triggeredCount))),
+
       el('div', { class: 'row row--wrap' },
         button('Check targets now', {
           variant: 'bone',
@@ -351,9 +347,5 @@ export default async function alertsView(ctx, container, feature) {
 }
 
 function header(feature) {
-  return el('div', { class: 'stack', style: { gap: '4px' } },
-    sectionLabel(feature.rune || '𐰚', feature.title || 'Alerts'),
-    el('div', { class: 'row row--wrap' },
-      el('span', { class: 'hint grow', text: feature.summary || '' }),
-      pill(`mirrors ${feature.screen || 'AlertScreen'}`)));
+  return sectionLabel(feature.rune || '𐰚', feature.title || 'Alerts');
 }

@@ -1138,3 +1138,39 @@ td.mono-cell {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Remote chart workspace and the app's trade-dossier layout. */
+.chart-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
+.chart-toolbar select { min-width: 200px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
+.chart-toolbar .field { flex: 1; }
+.journal-heading h1 { margin: 8px 0; font: 36px 'Fraunces', serif; }
+.journal-trades { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 18px; }
+.journal-trade { border: 1px solid var(--line); border-radius: 18px; padding: 22px; background: var(--panel); display: flex; flex-direction: column; gap: 16px; }
+.journal-trade__title h2, .journal-trade__title > span:last-child { font: 28px 'Fraunces', serif; margin: 0; }
+.journal-charts { display: flex; flex-wrap: wrap; gap: 10px; }
+.journal-thumb { padding: 0; width: 140px; height: 95px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); cursor: pointer; }
+.journal-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.journal-note { background: var(--panel-2); padding: 15px; border-radius: 10px; }
+.journal-note p { white-space: pre-wrap; margin-bottom: 0; }
+.remote-ai { height: calc(100dvh - 200px); min-height: 580px; border: 1px solid var(--line); border-radius: 12px; --font-mono: 'JetBrains Mono', monospace; --font-display: 'Fraunces', serif; --font-orkhon: 'Orkhon', serif; }
+.remote-ai .ai-stage { min-height: 260px; }
+.remote-ai .ai-rail { background: var(--panel); }
+.remote-ai .ai-composer-dock { padding: 16px 24px; background: var(--panel); border-top: 1px solid var(--line); }
+.remote-ai .ai-composer-dock textarea { min-height: 65px; }
+.remote-ai .ai-composer-chips { padding: 10px 24px; }
+.remote-ai .msg { display: block; margin: 16px auto; max-width: 900px; padding: 15px; }
+.remote-ai .msg-user { background: var(--panel-2); border-radius: 14px; }
+.remote-ai .msg-text { white-space: pre-wrap; }
+.remote-ai .ai-hero { position: relative; min-height: 100%; }
+[data-theme='day'] .remote-ai .ai-vignette { background: radial-gradient(ellipse, transparent, var(--bg)); }
+@media (max-width: 800px) { .remote-ai { height: auto; flex-direction: column; } .remote-ai .ai-rail { width: 100%; max-height: 240px; } .remote-ai .ai-stage { min-height: 400px; } }
+@media (prefers-reduced-motion: reduce) { .remote-ai *, .remote-ai *::before, .remote-ai *::after { animation: none !important; scroll-behavior: auto !important; } }
+
+.red { color: var(--red); }
+
+.journal-summary { padding: 24px; border-radius: 16px; background: var(--bone); color: var(--bg); display: grid; gap: 18px; }
+.journal-summary .mono { color: inherit; opacity: .7; }
+.journal-summary__net { font: 48px 'Fraunces', serif; color: var(--up); }
+.journal-summary .stat__value { font-size: 23px; }
+.journal-analysis { margin-top: 16px; }
+.journal-analysis summary { cursor: pointer; margin-bottom: 18px; font-family: 'JetBrains Mono', monospace; }

@@ -37,6 +37,10 @@ object AppFonts {
             variationSettings = FontVariation.Settings(FontVariation.weight(400))),
         Font(R.font.fraunces_variable, FontWeight.Medium,
             variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+        Font(R.font.fraunces_variable, FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+        Font(R.font.fraunces_variable, FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     )
 
     val jetbrainsMono = FontFamily(

@@ -65,7 +65,9 @@ data class EconEvent(
 ) {
     companion object {
         fun parse(o: JSONObject): EconEvent? {
-            val dateStr = o.optString("date")
+            val dateStr = listOf("date", "time", "timestamp")
+                .map { o.optString(it).trim() }
+                .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
             val time = runCatching { parseIsoInstant(dateStr) }.getOrNull()
                 ?: dateStr.toLongOrNull()?.let { if (it < 100_000_000_000L) it * 1000L else it }
                 ?: return null

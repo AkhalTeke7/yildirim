@@ -18,3 +18,29 @@ The AI console stylesheet is adapted from AkhalTeke7/Trading-Alert-System
 `app/src/main/assets/remote/licenses/Trading-Alert-System.txt`. It retains the
 existing phone-side AI runner, skills, provider vault and tool authorization;
 it does not import the reference project's backend or external CDN dependencies.
+
+Additional regression coverage: failed news requests stay visible when filters
+change; Markdown tables, notes, code and unsafe input; selectable chart-history
+sizes; normal chart panning does not create alerts, but an explicit alert-line
+gesture emits a target price for human review before saving.
+
+The PDF settings/console redesign tests also check that exactly one settings
+section stays open, session/watchlist and remote access remain reachable,
+suggested prompts populate (but do not submit) the composer, and consecutive
+streaming chunks continue rendering safe Markdown.
+
+Analyze regression coverage: all three tabs mount, Overview uses server stats,
+Calendar marks/selects a real fixture day and opens its dossier, and pair filters
+are forwarded to `/api/journal/stats`. The endpoint uses the native
+`analyzeJournal` function for both platforms, including optional pair, outcome,
+strategy and search filters; monthly display derives from its daily aggregates.
+
+Run `python3 tools/tests/check-navy-theme.py` for the Navy theme's Android/CSS
+palette parity, registration and key text-contrast checks. UI accent (turquoise)
+is deliberately separate from loss/error (coral) and profit (mint).
+
+Run `python3 tools/tests/check-themed-surfaces.py` for Night/Day/Dawn/Navy
+surface-token parity and WCAG AA contrast checks for filled button text,
+performance card text, profit/loss figures, alpha-composited secondary labels,
+and danger buttons. Card and filled-control surfaces are independent of body
+text (`bone`), so theme switching does not merely swap black and white.

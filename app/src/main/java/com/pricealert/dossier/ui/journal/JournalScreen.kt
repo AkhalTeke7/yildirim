@@ -658,25 +658,27 @@ fun JournalAnalysisScreen(
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DossierButton("← Journal", onBack, variant = ButtonVariant.GHOST)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    SectionLabel(rune = "𐰴", text = "Journal / Analysis")
-                    Text("Trade analysis", fontFamily = Dossier.fonts.fraunces, fontSize = 23.sp, color = palette.bone)
+                IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardArrowLeft, "Back to journal", tint = palette.bone) }
+                Column(Modifier.weight(1f)) {
+                    MonoLabel("JOURNAL", palette.muted)
+                    Text("Analyze", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = palette.bone)
                 }
+                Text("${filteredTrades.size} trades", Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel)
+                    .border(1.dp, palette.line, RoundedCornerShape(999.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
             }
         }
-        item {
-            JournalFilterBar(
-                pair = filters.pair, outcome = filters.outcome, strategy = filters.strategy,
-                search = filters.search, strategies = strategies,
-                onPair = { viewModel.setFilters(filters.copy(pair = it)) },
-                onOutcome = { viewModel.setFilters(filters.copy(outcome = it)) },
-                onStrategy = { viewModel.setFilters(filters.copy(strategy = it)) },
-                onSearch = { viewModel.setFilters(filters.copy(search = it)) },
-            )
-        }
         item { AnalysisNavigation(selected = page, onSelect = { page = it; calendarDay = null }) }
+        item {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillSelect(filters.pair.ifBlank { "All pairs" }, listOf("") + JOURNAL_PAIRS, { it.ifBlank { "All pairs" } }, { viewModel.setFilters(filters.copy(pair = it)) })
+                PillSelect(filters.outcome.ifBlank { "All outcomes" }, listOf("", "WIN", "LOSS", "BE"), { it.ifBlank { "All outcomes" } }, { viewModel.setFilters(filters.copy(outcome = it)) })
+                PillSelect(filters.strategy.ifBlank { "All strategies" }, listOf("") + strategies, { it.ifBlank { "All strategies" } }, { viewModel.setFilters(filters.copy(strategy = it)) })
+            }
+            var searchOpen by remember { mutableStateOf(filters.search.isNotBlank()) }
+            Text("Search notes / tags", Modifier.clickable { searchOpen = !searchOpen }.padding(top = 8.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
+            if (searchOpen) JournalSearchField(filters.search) { viewModel.setFilters(filters.copy(search = it)) }
+        }
         item {
             when (page) {
                 JournalAnalyzePage.OVERVIEW -> OverviewAnalysis(filteredTrades, stats)
@@ -767,18 +769,17 @@ private fun JournalTopBar(onExport: () -> Unit, onImport: () -> Unit, onClearAll
 }
 
 /**
- * The inverted performance card: the theme turned inside-out, exactly like the
- * mockup's near-black panel on the cream page (and a cream panel on the night
- * theme, because `bone` and `bg` simply swap).
+ * Performance card uses an explicit themed surface/foreground pair, never an
+ * inversion of the body text colour. Semantic PnL colours are tested on it.
  */
 @Composable
 private fun JournalStatsCard(stats: JournalStats, count: Int) {
     val palette = Dossier.colors
-    val card = palette.bone
-    val onCard = palette.bg
-    val onCardDim = palette.bg.copy(alpha = .58f)
-    val hairline = palette.bg.copy(alpha = .14f)
-    val accent = if (palette.dark) palette.up else Color(0xFF3ECF8E)
+    val card = palette.feature
+    val onCard = palette.onFeature
+    val onCardDim = palette.onFeature.copy(alpha = .75f)
+    val hairline = palette.onFeature.copy(alpha = .14f)
+    val accent = if (stats.net < 0) palette.featureDown else palette.featureUp
     val decided = stats.wins + stats.losses
     val winRate = if (decided == 0) null else stats.wins * 100 / decided
     val hasPnl = stats.pnlTrades.isNotEmpty()
@@ -857,13 +858,13 @@ private fun StrategyFilterChip(label: String, selected: Boolean, onClick: () -> 
     val palette = Dossier.colors
     Box(
         Modifier.clip(RoundedCornerShape(999.dp))
-            .background(if (selected) palette.bone else palette.panel2)
-            .border(1.dp, if (selected) palette.bone else palette.line, RoundedCornerShape(999.dp))
+            .background(if (selected) palette.filled else palette.panel2)
+            .border(1.dp, if (selected) palette.filled else palette.line, RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
     ) {
         Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
-            color = if (selected) palette.bg else palette.bone, maxLines = 1)
+            color = if (selected) palette.onFilled else palette.bone, maxLines = 1)
     }
 }
 
@@ -925,13 +926,12 @@ private fun StrategyManagerSheet(
 @Composable
 private fun AnalysisNavigation(selected: JournalAnalyzePage, onSelect: (JournalAnalyzePage) -> Unit) {
     val palette = Dossier.colors
-    DossierCard {
-        MonoLabel("DEEP DIVE — CHOOSE A VIEW", palette.red)
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            JournalAnalyzePage.entries.forEach { page ->
-                DossierButton(page.label, { onSelect(page) },
-                    variant = if (selected == page) ButtonVariant.RED else ButtonVariant.GHOST)
+    Row(Modifier.fillMaxWidth().border(1.dp, palette.line), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+        JournalAnalyzePage.entries.forEach { page ->
+            Column(Modifier.weight(1f).clickable { onSelect(page) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(page.label, Modifier.padding(vertical = 16.dp), fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 11.sp, color = if (selected == page) palette.bone else palette.muted)
+                Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected == page) palette.red else Color.Transparent))
             }
         }
     }
@@ -1044,48 +1044,49 @@ private fun MenuSelect(label: String, selected: String, options: List<String>, o
 }
 
 @Composable
+private fun AnalysisPanel(content: @Composable ColumnScope.() -> Unit) {
+    val palette = Dossier.colors
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(palette.panel)
+        .border(1.dp, palette.line, RoundedCornerShape(22.dp)).padding(18.dp), content = content)
+}
+
+@Composable
 private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
     val palette = Dossier.colors
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            AnalysisKpi("Profit factor", stats.profitFactor?.let { String.format(Locale.US, "%.2f", it) }
-                ?: if (stats.grossProfit > 0) "∞" else "—", Modifier.weight(1f))
-            AnalysisKpi("Avg win / loss", "${stats.averageWin?.let { String.format(Locale.US, "%.2f", it) } ?: "—"} / ${stats.averageLoss?.let { String.format(Locale.US, "%.2f", it) } ?: "—"}", Modifier.weight(1f))
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.feature).padding(22.dp)) {
+            MonoLabel("NET RESULT · ALL TIME", palette.onFeature.copy(alpha = .75f))
+            Spacer(Modifier.height(14.dp))
+            Text(String.format(Locale.US, "%+.2f", stats.net) + " USD", fontFamily = Dossier.fonts.fraunces,
+                fontSize = 40.sp, fontWeight = FontWeight.Bold, color = if (stats.net < 0) palette.featureDown else palette.featureUp)
+            Spacer(Modifier.height(14.dp))
+            EquityCurve(stats.equity, inverted = true)
+            Spacer(Modifier.height(8.dp))
+            MonoLabel("EQUITY CURVE · OLDEST TO NEWEST", palette.onFeature.copy(alpha = .75f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            AnalysisKpi("Expectancy / trade", stats.expectancy?.let { String.format(Locale.US, "%.2f USD", it) } ?: "—", Modifier.weight(1f))
-            AnalysisKpi("Best / worst", "${stats.best?.second?.let { String.format(Locale.US, "%.2f", it) } ?: "—"} / ${stats.worst?.second?.let { String.format(Locale.US, "%.2f", it) } ?: "—"}", Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnalysisKpi("WIN RATE", stats.let { if (it.wins + it.losses == 0) "—" else "${it.wins * 100 / (it.wins + it.losses)}%" }, Modifier.weight(1f), "${stats.wins}W · ${stats.losses}L · ${stats.breakeven}BE")
+            AnalysisKpi("PROFIT FACTOR", stats.profitFactor?.let { String.format(Locale.US, "%.2f", it) } ?: if (stats.grossProfit > 0) "∞" else "—", Modifier.weight(1f), String.format(Locale.US, "+%.0f won · %.0f lost", stats.grossProfit, -stats.grossLoss))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            AnalysisKpi("Long / short", "${stats.longCount} / ${stats.shortCount}", Modifier.weight(1f), "WR ${stats.longWinRate?.let { "$it%" } ?: "—"} / ${stats.shortWinRate?.let { "$it%" } ?: "—"}")
-            AnalysisKpi("Streak", "${stats.currentStreak}", Modifier.weight(1f), "Best ${stats.bestWinStreak}W / worst ${stats.worstLossStreak}L")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnalysisKpi("EXPECTANCY", stats.expectancy?.let { String.format(Locale.US, "%+.2f", it) } ?: "—", Modifier.weight(1f), "USD per trade")
+            AnalysisKpi("AVG WIN / LOSS", if (stats.averageWin != null && stats.averageLoss != null && stats.averageLoss != 0.0) String.format(Locale.US, "%.1f×", kotlin.math.abs(stats.averageWin / stats.averageLoss)) else "—", Modifier.weight(1f), "${stats.averageWin?.let { String.format(Locale.US, "%+.2f", it) } ?: "—"} / ${stats.averageLoss?.let { String.format(Locale.US, "%+.2f", it) } ?: "—"}")
         }
-        DossierCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    MonoLabel("WIN / LOSS MIX", palette.red)
-                    Spacer(Modifier.height(4.dp))
-                    Text("${trades.size} trades · BE excluded from win rate", fontFamily = Dossier.fonts.inter, fontSize = 10.sp, color = palette.dim)
+        AnalysisPanel { MonoLabel("OUTCOMES", palette.muted); Spacer(Modifier.height(12.dp)); OutcomeDonut(stats) }
+        AnalysisPanel {
+            MonoLabel("LONG / SHORT", palette.muted)
+            listOf(Triple("Long", stats.longCount, stats.longWinRate), Triple("Short", stats.shortCount, stats.shortWinRate)).forEach { (label, count, rate) ->
+                Spacer(Modifier.height(14.dp))
+                Row { MonoLabel("$label · $count trades", palette.bone, Modifier.weight(1f)); MonoLabel("${rate?.let { "$it%" } ?: "—"} win", palette.up) }
+                Spacer(Modifier.height(7.dp))
+                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(palette.panel2)) {
+                    Box(Modifier.fillMaxWidth(((rate ?: 0) / 100f).coerceIn(0f, 1f)).height(7.dp).background(palette.up))
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            OutcomeDonut(stats)
         }
-        DossierCard {
-            MonoLabel("PNL DISTRIBUTION", palette.red)
-            Spacer(Modifier.height(4.dp))
-            Text("Per trade", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
-            Spacer(Modifier.height(8.dp))
-            PnlHistogram(stats.pnlTrades.map { it.second })
-        }
-        DossierCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MonoLabel("EQUITY CURVE", palette.red)
-                Spacer(Modifier.weight(1f))
-                MonoLabel("NET ${String.format(Locale.US, "%.2f USD", stats.net)}", palette.muted)
-            }
-            Spacer(Modifier.height(8.dp))
-            EquityCurve(stats.equity)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnalysisKpi("BEST TRADE", stats.best?.second?.let { String.format(Locale.US, "%+.2f", it) } ?: "—", Modifier.weight(1f), stats.best?.first?.let { "${it.pair} · ${journalTradeDate(it)}" } ?: "No trades")
+            AnalysisKpi("WORST TRADE", stats.worst?.second?.let { String.format(Locale.US, "%+.2f", it) } ?: "—", Modifier.weight(1f), stats.worst?.first?.let { "${it.pair} · ${journalTradeDate(it)}" } ?: "No trades")
         }
     }
 }
@@ -1093,11 +1094,13 @@ private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
 @Composable
 private fun AnalysisKpi(title: String, value: String, modifier: Modifier, detail: String = "") {
     val palette = Dossier.colors
-    Column(modifier.clip(RoundedCornerShape(5.dp)).background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(5.dp)).padding(10.dp)) {
-        MonoLabel(title, palette.dim)
-        Spacer(Modifier.height(4.dp))
-        Text(value, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp, color = palette.bone, maxLines = 1)
-        if (detail.isNotBlank()) Text(detail, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.dim, maxLines = 2)
+    Column(modifier.clip(RoundedCornerShape(20.dp)).background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(20.dp)).padding(14.dp)) {
+        Text(title, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, letterSpacing = 1.sp, color = palette.muted)
+        Spacer(Modifier.height(10.dp))
+        Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 29.sp,
+            color = if (value.startsWith("+")) palette.up else if (value.startsWith("-")) palette.red else palette.bone)
+        Spacer(Modifier.height(5.dp))
+        Text(detail, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.muted)
     }
 }
 
@@ -1123,8 +1126,8 @@ private fun OutcomeDonut(stats: JournalStats) {
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (decided > 0) "$wr%" else "—", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 18.sp, color = palette.bone)
-                MonoLabel("WR · BE EXCL.", palette.dim)
+                Text(total.toString(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 18.sp, color = palette.bone)
+                MonoLabel("TRADES", palette.dim)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1176,15 +1179,15 @@ private fun PnlHistogram(values: List<Double>) {
 }
 
 @Composable
-private fun EquityCurve(values: List<Double>) {
+private fun EquityCurve(values: List<Double>, inverted: Boolean = false) {
     val palette = Dossier.colors
     if (values.size < 2) {
         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-            Text("No PnL yet", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim)
+            Text("No PnL yet", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = if (inverted) palette.onFeature.copy(alpha = .75f) else palette.dim)
         }
         return
     }
-    Canvas(Modifier.fillMaxWidth().height(150.dp).background(palette.bg)) {
+    Canvas(Modifier.fillMaxWidth().height(150.dp).background(if (inverted) palette.feature else palette.bg)) {
         val min = minOf(values.minOrNull() ?: 0.0, 0.0)
         val max = maxOf(values.maxOrNull() ?: 0.0, 0.0)
         val span = (max - min).takeIf { it > 0.0 } ?: 1.0
@@ -1196,31 +1199,32 @@ private fun EquityCurve(values: List<Double>) {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         val zeroY = pad + (1f - ((0.0 - min) / span).toFloat()) * (size.height - pad * 2)
-        drawLine(palette.lineStrong, androidx.compose.ui.geometry.Offset(pad, zeroY), androidx.compose.ui.geometry.Offset(size.width - pad, zeroY), 1f)
-        drawPath(path, if ((values.last() >= values.first())) palette.up else palette.red, style = Stroke(width = 2.2f))
+        drawLine(if (inverted) palette.onFeature.copy(alpha = .2f) else palette.lineStrong, androidx.compose.ui.geometry.Offset(pad, zeroY), androidx.compose.ui.geometry.Offset(size.width - pad, zeroY), 1f)
+        val curveColor = if (inverted) (if (values.last() >= values.first()) palette.featureUp else palette.featureDown) else if (values.last() >= values.first()) palette.up else palette.red
+        val area = Path().apply { addPath(path); lineTo(size.width - pad, size.height - pad); lineTo(pad, size.height - pad); close() }
+        drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(curveColor.copy(alpha = .25f), Color.Transparent)))
+        drawPath(path, curveColor, style = Stroke(width = 2.2f))
     }
 }
 
 @Composable
 private fun StrategyAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        JournalBucketTable("BY STRATEGY", stats.strategyBuckets)
-        JournalBucketTable("BY PAIR", stats.pairBuckets)
-        DossierCard {
-            MonoLabel("PNL BY STRATEGY", Dossier.colors.red)
-            Spacer(Modifier.height(10.dp))
-            HorizontalPnlBars(stats.strategyBuckets)
+    val palette = Dossier.colors
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AnalysisPanel { MonoLabel("PNL BY STRATEGY", palette.muted); Spacer(Modifier.height(14.dp)); HorizontalPnlBars(stats.strategyBuckets) }
+        AnalysisPanel { MonoLabel("PNL BY PAIR", palette.muted); Spacer(Modifier.height(14.dp)); HorizontalPnlBars(stats.pairBuckets) }
+        AnalysisPanel {
+            Row { MonoLabel("WEEKDAY EDGE", palette.muted, Modifier.weight(1f)); stats.weekdayBuckets.filter { it.count > 0 }.maxByOrNull { it.pnl }?.let { MonoLabel("Best: ${it.label} ${String.format(Locale.US, "%+.0f", it.pnl)}", palette.up) } }
+            Spacer(Modifier.height(12.dp)); WeekdayBars(stats.weekdayBuckets)
         }
-        DossierCard {
-            MonoLabel("WEEKDAY EDGE", Dossier.colors.red)
-            Spacer(Modifier.height(12.dp))
-            WeekdayBars(stats.weekdayBuckets)
+        AnalysisPanel { MonoLabel("PNL DISTRIBUTION · PER TRADE", palette.muted); Spacer(Modifier.height(14.dp)); PnlHistogram(stats.pnlTrades.map { it.second }) }
+        AnalysisPanel {
+            MonoLabel("PNL STREAKS · OLDEST TO NEWEST", palette.muted); Spacer(Modifier.height(14.dp)); StreakSequence(stats.outcomeStreaks)
+            Spacer(Modifier.height(14.dp)); Text("CURRENT ${stats.currentStreak} · BEST WIN RUN ${stats.bestWinStreak} · WORST LOSS RUN ${stats.worstLossStreak}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
         }
-        DossierCard {
-            MonoLabel("PNL STREAKS", Dossier.colors.red)
-            Spacer(Modifier.height(10.dp))
-            StreakSequence(stats.outcomeStreaks)
-        }
+        // Retain the detailed numeric tables as well as the redesigned charts.
+        JournalBucketTable("DETAIL · STRATEGY", stats.strategyBuckets)
+        JournalBucketTable("DETAIL · PAIR", stats.pairBuckets)
     }
 }
 
@@ -1256,16 +1260,19 @@ private fun HorizontalPnlBars(buckets: List<JournalBucket>) {
     if (buckets.isEmpty()) { Text("No data", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim); return }
     val sorted = buckets.sortedByDescending { it.pnl }
     val max = sorted.maxOf { kotlin.math.abs(it.pnl) }.coerceAtLeast(1.0)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         sorted.forEach { bucket ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(bucket.label.take(15), Modifier.width(92.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, color = palette.muted, maxLines = 1)
-                Box(Modifier.weight(1f).height(15.dp).background(palette.panel2)) {
-                    Box(Modifier.fillMaxWidth((kotlin.math.abs(bucket.pnl) / max).toFloat().coerceIn(.02f, 1f))
-                        .height(15.dp).background(if (bucket.pnl >= 0) palette.up else palette.red))
-                }
-                Text(String.format(Locale.US, "%+.0f", bucket.pnl), Modifier.width(50.dp).padding(start = 5.dp),
-                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.bone, maxLines = 1)
+                Text("${bucket.label} · ${bucket.count} trades · ${bucket.wins}W ${bucket.losses}L", Modifier.weight(1f), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
+                Spacer(Modifier.width(8.dp))
+                Text(String.format(Locale.US, "%+.2f", bucket.pnl), fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = if (bucket.pnl >= 0) palette.up else palette.red)
+            }
+            Canvas(Modifier.fillMaxWidth().height(7.dp)) {
+                drawRoundRect(palette.panel2, cornerRadius = CornerRadius(6.dp.toPx()))
+                val w = (kotlin.math.abs(bucket.pnl) / max * size.width / 2).toFloat()
+                drawRoundRect(if (bucket.pnl >= 0) palette.up else palette.red,
+                    topLeft = androidx.compose.ui.geometry.Offset(if (bucket.pnl >= 0) size.width / 2 else size.width / 2 - w, 0f),
+                    size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = CornerRadius(6.dp.toPx()))
             }
         }
     }
@@ -1293,12 +1300,17 @@ private fun WeekdayBars(buckets: List<JournalBucket>) {
 private fun StreakSequence(streaks: List<JournalStreak>) {
     val palette = Dossier.colors
     if (streaks.isEmpty()) { Text("—", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim); return }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        streaks.forEach { streak ->
-            val color = when (streak.code) { "W" -> palette.up; "L" -> palette.red; else -> palette.bone.copy(alpha = .55f) }
-            Box(Modifier.clip(RoundedCornerShape(4.dp)).background(color).padding(horizontal = 9.dp, vertical = 8.dp)) {
-                Text("${streak.code}×${streak.count}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
-                    color = if (streak.code == "B") palette.bg else androidx.compose.ui.graphics.Color.White)
+    val codes = streaks.flatMap { streak -> List(streak.count.coerceAtMost(120)) { streak.code } }.takeLast(120)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (streaks.sumOf { it.count } > 120) MonoLabel("Latest 120 trades", palette.muted)
+        codes.chunked(12).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { code ->
+                    val color = when (code) { "W" -> palette.up; "L" -> palette.red; else -> palette.dim }
+                    Box(Modifier.size(21.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha = .2f)), contentAlignment = Alignment.Center) {
+                        Text(code, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = color)
+                    }
+                }
             }
         }
     }
@@ -1313,32 +1325,40 @@ private fun CalendarAnalysis(
 ) {
     val palette = Dossier.colors
     val dailyStats = remember(trades) { analyzeJournal(trades).daily }
-    val displayedTrades = remember(trades, selectedDay) {
+    val displayedTrades = remember(trades, selectedDay, month) {
         val sorted = trades.sortedByDescending(::journalTradeDate)
-        if (selectedDay == null) sorted else sorted.filter { journalTradeDate(it) == selectedDay }
+        if (selectedDay == null) sorted.filter { journalTradeDate(it).startsWith(month.toString()) } else sorted.filter { journalTradeDate(it) == selectedDay }
     }
     val equityStats = remember(displayedTrades) { analyzeJournal(displayedTrades) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        DossierCard {
+        AnalysisPanel {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MonoLabel("CALENDAR — PNL PER DAY", palette.red, Modifier.weight(1f))
+
                 IconButton(onClick = { onMonth(month.minusMonths(1)) }) { Icon(Icons.Filled.KeyboardArrowLeft, "Previous month", tint = palette.bone) }
-                Text(month.atDay(1).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)),
-                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone)
+                Text(month.atDay(1).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)), Modifier.weight(1f), textAlign = TextAlign.Center,
+                    fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.bone)
                 IconButton(onClick = { onMonth(month.plusMonths(1)) }) { Icon(Icons.Filled.KeyboardArrowRight, "Next month", tint = palette.bone) }
-                Text("Today", Modifier.clip(RoundedCornerShape(4.dp)).clickable { onMonth(YearMonth.now()) }.padding(5.dp),
-                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.muted)
+
             }
+            Text("Today", Modifier.clickable { onMonth(YearMonth.now()) }.padding(5.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
             if (selectedDay != null) {
                 Text("Filtering: $selectedDay · tap the day again to clear", Modifier.clickable { onDay(selectedDay) },
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
             }
-            Spacer(Modifier.height(8.dp))
+            val monthDays = dailyStats.values.filter { it.date.startsWith(month.toString()) }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.feature).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("NET" to String.format(Locale.US, "%+.2f", monthDays.sumOf { it.pnl }),
+                    "GREEN" to monthDays.count { it.pnl > 0 }.toString(), "RED" to monthDays.count { it.pnl < 0 }.toString(),
+                    "BEST DAY" to (monthDays.maxByOrNull { it.pnl }?.date?.takeLast(2) ?: "—")).forEach { (label, value) ->
+                    Column(Modifier.weight(1f)) { Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, color = palette.onFeature.copy(alpha = .75f)); Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = palette.onFeature) }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             CalendarGrid(month, dailyStats, selectedDay, onDay)
             Spacer(Modifier.height(6.dp))
             Text("Tap a day with trades to filter the dossiers below.", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, color = palette.dim)
         }
-        DossierCard {
+        AnalysisPanel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MonoLabel("EQUITY CURVE", palette.red)
                 Spacer(Modifier.weight(1f))
@@ -1351,8 +1371,21 @@ private fun CalendarAnalysis(
             fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim)
         if (displayedTrades.isEmpty()) EmptyHint("${if (selectedDay != null) "No dossiers for $selectedDay" else "No dossiers in filter"}")
         else displayedTrades.forEach { trade ->
-            JournalTradeCard(trade, onDuplicate = { onDuplicate(trade) }, onEdit = { onEdit(trade) },
-                onDelete = { onDelete(trade) }, onViewImage = onViewImage, showActions = false)
+            var expanded by remember(trade.id) { mutableStateOf(false) }
+            AnalysisPanel {
+                Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(trade.pair, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.bone)
+                        Text("${trade.direction} · ${journalStrategies(trade).joinToString(" · ")}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        val pnl = journalPnl(trade.pnl)
+                        Text(pnl?.let { String.format(Locale.US, "%+.2f", it) } ?: "—", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = if ((pnl ?: 0.0) < 0) palette.red else palette.up)
+                        Text(journalOutcome(trade), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
+                    }
+                }
+                if (expanded) { Spacer(Modifier.height(12.dp)); JournalTradeCard(trade, onDuplicate = { onDuplicate(trade) }, onEdit = { onEdit(trade) }, onDelete = { onDelete(trade) }, onViewImage = onViewImage) }
+            }
         }
     }
 }
@@ -1386,13 +1419,12 @@ private fun CalendarGrid(
                     val chosen = selectedDay == key
                     val hasTrades = data != null
                     val bg = when {
-                        chosen -> palette.panel2
-                        data != null && data.pnl > 0 -> palette.up.copy(alpha = .12f)
-                        data != null && data.pnl < 0 -> palette.red.copy(alpha = .12f)
-                        else -> palette.bg
+                        data != null && data.pnl > 0 -> palette.up.copy(alpha = .25f)
+                        data != null && data.pnl < 0 -> palette.red.copy(alpha = .25f)
+                        else -> palette.panel
                     }
-                    Column(Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(3.dp))
-                        .background(bg).border(1.dp, if (chosen) palette.bone else palette.line, RoundedCornerShape(3.dp))
+                    Column(Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(11.dp))
+                        .background(bg).border(1.dp, if (chosen) palette.bone else if (key == java.time.LocalDate.now().toString()) palette.red else Color.Transparent, RoundedCornerShape(11.dp))
                         .clickable(enabled = hasTrades) { onDay(key) }.padding(3.dp),
                         verticalArrangement = Arrangement.SpaceBetween) {
                         Text(day.toString(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.muted)
@@ -1601,7 +1633,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, mo
         .border(1.dp, if (selected) accent else palette.line, RoundedCornerShape(999.dp))
         .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-            color = if (selected) palette.bg else palette.muted, maxLines = 1)
+            color = if (selected) palette.onFilled else palette.muted, maxLines = 1)
     }
 }
 
@@ -1810,7 +1842,7 @@ private fun JournalTradeCard(
         }
         if (showActions) {
             Spacer(Modifier.height(14.dp))
-            JournalActionButton("Share result", Icons.Filled.IosShare, palette.bg, palette.bone,
+            JournalActionButton("Share result", Icons.Filled.IosShare, palette.onFilled, palette.filled,
                 onShare, Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -57,8 +57,49 @@ export default async function marketsView(ctx, container, feature) {
   let activeSkin = '';
   let candleColors = { bull: '', bear: '' };
   let hidden = [];
+  let alertDialog = null;
+  let alertPicking = false;
+  let alertLevels = [];
+  let alertChannels = ['Phone'];
+  const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart({ symbol: snapshot.symbol }, snapshot.interval) },
+    [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} candles` })));
+  const alertButton = button('Draw alert line', { variant: 'ghost', icon: 'alert', onClick: () => {
+    alertPicking = !alertPicking;
+    chart.setAlertMode(alertPicking);
+    alertButton.setAttribute('aria-pressed', String(alertPicking));
+    toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
+  } });
+  async function loadAlerts() {
+    try {
+      const payload = await api.get('/api/alerts');
+      alertLevels = payload.alerts || [];
+      alertChannels = payload.channels?.length ? payload.channels : ['Phone'];
+      chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+    } catch (error) { toast(error.message, { tone: 'error', title: 'Alert levels could not load' }); }
+  }
+  function reviewAlert(price) {
+    alertPicking = false;
+    alertButton.setAttribute('aria-pressed', 'false');
+    const sourceSymbol = snapshot.symbol;
+    const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
+    if (!pair) { chart.setAlertMode(false); return; }
+    const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '' };
+    const dialog = modal({ title: 'Create price alert', onClose: () => { alertDialog = null; chart.setAlertMode(false); }, body: [
+      mono(pair.pair), field({ label: 'Target price', value: draft.target, onInput: (v) => { draft.target = v; } }),
+      field({ label: 'Channel', value: draft.channel, options: alertChannels.map((c) => [c, c]), onChange: (v) => { draft.channel = v; } }),
+      field({ label: 'Note', value: '', onInput: (v) => { draft.note = v; } }),
+    ], actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }), button('Save alert', { icon: 'check', onClick: async (event) => {
+      const target = Number(draft.target);
+      if (!Number.isFinite(target) || target <= 0) { toast('Enter a positive target price', { tone: 'error' }); return; }
+      event.currentTarget.disabled = true;
+      try { await api.post('/api/alerts', draft); dialog.close(); await loadAlerts(); toast('Alert saved and armed on the phone', { tone: 'ok' }); }
+      catch (error) { event.currentTarget.disabled = false; toast(error.message, { tone: 'error' }); }
+    } })] });
+    alertDialog = dialog;
+  }
 
   const chart = createChart(chartRoot, {
+    onAlert: reviewAlert,
     onHover: (hover) => {
       if (!hover) {
         render(chartCrosshair, '');
@@ -77,7 +118,7 @@ export default async function marketsView(ctx, container, feature) {
     header(feature),
     card({ title: 'Candle chart', rune: '𐱅', actions: chartActions },
       el('div', { class: 'chart-toolbar' }, search, instrumentSelect, appearanceButton, indicatorButton),
-      intervalRow,
+      el('div', { class: 'row row--wrap' }, intervalRow, historySelect, alertButton),
       chartRoot,
       drawingRow));
 
@@ -245,6 +286,7 @@ export default async function marketsView(ctx, container, feature) {
       const result = await api.post('/api/markets/chart/open', {
         symbol,
         interval: interval || snapshot.interval || '15',
+        bars: Number(historySelect.value || 300),
       });
       applyChart(result);
       toast(`${symbol} · ${result.interval} — the phone follows this chart`, { tone: 'ok' });
@@ -320,6 +362,8 @@ export default async function marketsView(ctx, container, feature) {
 
   function applyChart(payload) {
     snapshot = { ...snapshot, ...payload };
+    if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
+    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
     chart.update(snapshot);
     chart.setDrawings(payload.drawings || []);
     renderIntervals();
@@ -338,7 +382,9 @@ export default async function marketsView(ctx, container, feature) {
   off.push(bus.on('chart.update', (data) => {
     if (!data) return;
     snapshot = { ...snapshot, ...data };
+    if (data.requestedBars) historySelect.value = String(data.requestedBars);
     chart.update(snapshot);
+    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
     renderIntervals();
     renderChartActions();
     renderPairs();
@@ -355,11 +401,14 @@ export default async function marketsView(ctx, container, feature) {
     renderAppearance();
   }));
 
+  off.push(bus.on('alerts.changed', () => loadAlerts()));
   await loadAll();
+  await loadAlerts();
   if (snapshot.symbol) chart.update(snapshot);
 
   return () => {
     off.forEach((dispose) => dispose());
+    alertDialog?.close();
     indicatorDialog?.close();
     chart.destroy();
   };

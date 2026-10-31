@@ -8,8 +8,9 @@
  */
 
 import { api } from '../api.js';
+import { createProviderPanel } from '../providers.js';
 import {
-  button, card, chip, el, field, fmt, mono, pill, render, sectionLabel, state, toast,
+  button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
 
 export default async function settingsView(ctx, container, feature) {
@@ -27,15 +28,53 @@ export default async function settingsView(ctx, container, feature) {
   const providerRoot = el('div', { class: 'stack' });
   const summaryRoot = el('div', { class: 'grid grid--3' });
 
-  render(container,
-    header(feature),
-    card({ title: 'This session', rune: '𐰠' }, summaryRoot),
-    el('div', { class: 'grid grid--2' },
-      card({ title: 'Theme', rune: '𐰠' }, themeRoot),
-      card({ title: 'Watchlist', rune: '𐰠' }, watchlistRoot)),
-    el('div', { class: 'grid grid--2' },
-      card({ title: 'Telegram & Bale', rune: '𐰠' }, messagingRoot),
-      card({ title: 'AI provider', rune: '𐰠' }, providerRoot)));
+  const paneSummaries = {};
+  const panes = [];
+  const skillsRoot = el('div', { class: 'stack' });
+  const engineRoot = el('div', { class: 'stack' },
+    el('p', { class: 'hint', text: 'Alerts are evaluated on incoming prices. There is no polling interval to tune.' }),
+    button('Test phone sound', { icon: 'alert', variant: 'ghost', onClick: () => testChannel('Phone') }));
+  const remoteRoot = el('div', { class: 'stack' },
+    mono(ctx.status?.url || location.origin),
+    button('Manage remote access', { variant: 'ghost', icon: 'device', onClick: () => { location.hash = '#/remote'; } }));
+  function pane(id, title, glyph, content) {
+    const summary = el('span', { class: 'settings-pane__subtitle', text: 'Loading…' });
+    paneSummaries[id] = summary;
+    const detail = el('details', { class: 'settings-pane', open: id === 'appearance' },
+      el('summary', {}, el('span', { class: 'settings-pane__icon' }, icon(glyph, 22)),
+        el('span', { class: 'settings-pane__copy' }, el('strong', { text: title }), summary),
+        el('span', { class: 'settings-pane__chevron', text: '⌄' })),
+      el('div', { class: 'settings-pane__body' }, content));
+    detail.addEventListener('toggle', () => { if (detail.open) panes.forEach((other) => { if (other !== detail) other.open = false; }); });
+    panes.push(detail);
+    return detail;
+  }
+  render(container, el('div', { class: 'settings-dossier' },
+    el('header', { class: 'settings-heading' }, sectionLabel('—', 'Preferences & keys'),
+      el('h1', { text: 'Settings' }), el('p', { text: 'Tap a section to open it. Only one stays open at a time.' })),
+    mono('PREFERENCES'),
+    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [themeRoot,
+      el('details', {}, el('summary', { text: 'Watchlist & session details' }), watchlistRoot, summaryRoot)])),
+    mono('ALERTS & MESSAGING'),
+    el('div', { class: 'settings-group' }, pane('engine', 'Live alert engine', 'activity', engineRoot), pane('bots', 'Telegram & Bale bots', 'send', messagingRoot)),
+    mono('AI'),
+    el('div', { class: 'settings-group' }, pane('providers', 'AI provider keys', 'key', providerRoot), pane('skills', 'Custom skills', 'sparkles', skillsRoot)),
+    mono('CONNECTION'),
+    el('div', { class: 'settings-group' }, pane('remote', 'Remote access', 'device', remoteRoot))));
+
+  async function loadSkills() {
+    try {
+      const payload = await api.get('/api/ai/skills');
+      const custom = (payload.skills || []).filter((skill) => !skill.builtin);
+      paneSummaries.skills.textContent = custom.length ? `${custom.length} custom` : 'None yet';
+      render(skillsRoot, custom.map((skill) => el('div', { class: 'row row--wrap' }, mono(skill.name),
+        button('Delete', { variant: 'quiet', icon: 'trash', onClick: async () => {
+          if (!window.confirm(`Delete skill “${skill.name}”?`)) return;
+          try { await api.del(`/api/ai/skills/${encodeURIComponent(skill.id)}`); await loadSkills(); }
+          catch (error) { toast(error.message, { tone: 'error' }); }
+        } }))), button('Add custom skill', { icon: 'plus', variant: 'ghost', onClick: () => { location.hash = '#/ai?panel=skills'; } }));
+    } catch (error) { paneSummaries.skills.textContent = 'Unavailable'; render(skillsRoot, state({ title: 'Could not load skills', text: error.message })); }
+  }
 
   async function load() {
     render(themeRoot, state({ title: 'Loading settings', spin: true }));
@@ -63,6 +102,11 @@ export default async function settingsView(ctx, container, feature) {
   }
 
   function paint() {
+    paneSummaries.appearance.textContent = String(settings.themeMode || '—').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+    paneSummaries.engine.textContent = 'No polling interval';
+    paneSummaries.bots.textContent = [settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected';
+    paneSummaries.providers.textContent = `${Object.values(settings.providers || {}).filter((p) => p.hasKey).length} with keys`;
+    paneSummaries.remote.textContent = ctx.status?.url || location.origin;
     renderSummary();
     renderTheme();
     renderWatchlist();
@@ -149,6 +193,7 @@ export default async function settingsView(ctx, container, feature) {
         mono(`stored token ${settings.telegramBotToken || '—'}`)),
       field({
         label: 'Bot token',
+        type: 'password',
         placeholder: settings.telegramConfigured ? 'leave blank to keep the stored token' : 'paste the bot token',
         onInput: (value) => { draft.telegramBotToken = value; },
       }),
@@ -163,6 +208,7 @@ export default async function settingsView(ctx, container, feature) {
         mono(`stored token ${settings.baleBotToken || '—'}`)),
       field({
         label: 'Bot token',
+        type: 'password',
         placeholder: settings.baleConfigured ? 'leave blank to keep the stored token' : 'paste the bot token',
         onInput: (value) => { draft.baleBotToken = value; },
       }),
@@ -212,27 +258,12 @@ export default async function settingsView(ctx, container, feature) {
     }
   }
 
-  function renderProvider() {
-    const saved = Object.values(settings.providers || {});
-    render(providerRoot,
-      mono(`active · ${settings.activeProvider || '—'}`),
-      el('div', { class: 'stack', style: { gap: '6px' } }, saved.length
-        ? saved.map((provider) => el('div', { class: 'row row--wrap' },
-          pill(provider.id),
-          provider.hasKey ? chip('key stored', { tone: 'up' }) : chip('no key', { tone: 'red' }),
-          mono(provider.model || 'default model'),
-          el('span', { class: 'grow' }),
-          provider.id === settings.activeProvider
-            ? mono('active')
-            : button('Activate', {
-              variant: 'quiet',
-              onClick: () => save({ activeProvider: provider.id }, `${provider.id} is now the active provider`),
-            })))
-        : el('div', { class: 'hint', text: 'No provider key is stored yet — the demo provider answers without one.' })),
-      el('div', { class: 'row row--wrap' },
-        button('Manage keys', { variant: 'ghost', icon: 'copy', onClick: () => { location.hash = '#/ai'; } }),
-        mono('keys are never sent to a browser, only their masked form')));
-  }
+  const providerPanel = createProviderPanel(providerRoot, (payload) => {
+    const all = payload.providers || [];
+    const keyed = all.filter((provider) => !provider.keyless);
+    paneSummaries.providers.textContent = `${keyed.filter((provider) => provider.hasKey).length} of ${keyed.length} with keys`;
+  });
+  function renderProvider() { providerPanel.reload(); }
 
   async function save(patch, message) {
     try {
@@ -251,9 +282,9 @@ export default async function settingsView(ctx, container, feature) {
     paint();
   }));
 
-  await load();
+  await Promise.all([load(), loadSkills()]);
 
-  return () => off.forEach((dispose) => dispose());
+  return () => { providerPanel.destroy(); off.forEach((dispose) => dispose()); };
 }
 
 function header(feature) {

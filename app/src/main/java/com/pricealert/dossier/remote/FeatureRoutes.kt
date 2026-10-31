@@ -24,6 +24,8 @@ import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.pine.PineBar
 import com.pricealert.dossier.pine.PineCompatibility
 import com.pricealert.dossier.pine.PineEngine
+import com.pricealert.dossier.ui.journal.analyzeJournal
+import com.pricealert.dossier.ui.journal.journalOutcome
 import com.pricealert.dossier.ui.journal.JOURNAL_PAIRS
 import com.pricealert.dossier.ui.journal.JournalImageRef
 import com.pricealert.dossier.ui.journal.encodeJournalImages
@@ -222,7 +224,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             // Only claim the feed when nobody else is using it, so stopping the
             // server later cannot close a chart the phone itself opened.
             val wasIdle = deps.app.chartFeed.state.value.symbol.isBlank()
-            deps.app.chartFeed.open(meta.symbol, interval)
+            deps.app.chartFeed.open(meta.symbol, interval,
+                if (body.has("bars")) body.optInt("bars", 300).coerceIn(300, 5000) else null)
             if (wasIdle) deps.manager.sync.noteChartOpen(meta.symbol, interval)
             call.json(
                 RemoteJson.chart(deps.app.chartFeed.state.value)
@@ -842,7 +845,18 @@ private fun Route.journalRoutes(deps: ServerDeps) {
         /** The Analyze numbers, computed by the same `analyzeJournal` the app uses. */
         get("stats") {
             call.require(deps) ?: return@get
-            call.json(RemoteJson.stats(deps.app.journal.stats()))
+            val pair = call.query("pair").orEmpty()
+            val outcome = call.query("outcome").orEmpty()
+            val strategy = call.query("strategy").orEmpty()
+            val search = call.query("search").orEmpty()
+            val trades = deps.app.journal.tradesOnce().filter { trade ->
+                (pair.isBlank() || trade.pair == pair) &&
+                    (outcome.isBlank() || journalOutcome(trade) == outcome) &&
+                    (strategy.isBlank() || strategy in journalStrategies(trade)) &&
+                    (search.isBlank() || listOf(trade.pair, trade.note, trade.tags, trade.strategy,
+                        journalStrategies(trade).joinToString(" ")).joinToString(" ").contains(search, ignoreCase = true))
+            }
+            call.json(RemoteJson.stats(analyzeJournal(trades)).put("totalTrades", trades.size))
         }
 
         get("export") {

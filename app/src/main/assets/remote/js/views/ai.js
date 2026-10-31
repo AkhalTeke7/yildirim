@@ -11,12 +11,21 @@
  */
 
 import { api } from '../api.js';
+import { createProviderPanel } from '../providers.js';
+import { markdown } from '../markdown.js';
 import {
   button, card, chip, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, stickToBottom, toast,
 } from '../ui.js';
 
-export default async function aiView(ctx, container, feature) {
+export default async function aiView(ctx, container, feature, params = {}) {
   const off = [];
+  const dialogs = new Set();
+  function openDialog(options) {
+    const dialog = modal({ ...options, onClose: () => { dialogs.delete(dialog); options.onClose?.(); } });
+    dialogs.add(dialog);
+    return dialog;
+  }
+  container.classList.add('view--ai');
 
   let skills = [];
   let providers = [];
@@ -26,6 +35,12 @@ export default async function aiView(ctx, container, feature) {
   let streaming = null; // { runId, skillId, text, tools }
   let proposals = [];
   let sending = false;
+  let composerInput = null;
+  let draft = '';
+  function fillPrompt(value) {
+    draft = value;
+    if (composerInput) { composerInput.input.value = value; composerInput.input.dispatchEvent(new window.Event('input')); composerInput.input.focus(); }
+  }
 
   const skillRoot = el('div', { class: 'ai-skill-list' });
   const threadRoot = el('div', { class: 'ai-thread' });
@@ -33,15 +48,20 @@ export default async function aiView(ctx, container, feature) {
   const proposalRoot = el('div', { class: 'stack' });
   const providerRoot = el('div', { class: 'stack' });
   const statusLine = el('div', { class: 'row', style: { gap: '8px' } });
+  const providerPanel = createProviderPanel(providerRoot, (payload) => {
+    providers = payload.providers || [];
+    activeProvider = payload.active || 'demo';
+    renderStatus();
+  });
 
   render(container,
-    el('div', { class: 'row row--wrap' }, sectionLabel('𐰇', 'AI Console · Dossier Mode'), el('span', { class: 'grow' }), button('Settings', { variant: 'ghost', onClick: () => modal({ title: 'Provider keys', body: providerRoot }) })),
+    el('div', { class: 'row row--wrap' }, sectionLabel('𐰇', 'AI Console · Dossier Mode'), el('span', { class: 'grow' }), button('Settings', { variant: 'ghost', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) })),
     el('div', { class: 'ai-main remote-ai' },
-      el('aside', { class: 'ai-rail' }, el('div', { class: 'ai-rail-head' }, sectionLabel('𐰇', 'Skills')), skillRoot, newSkillButton()),
+      el('section', { class: 'ai-rail' }, skillRoot, button('New chat', { icon: 'copy', variant: 'quiet', onClick: () => { if (messages.length && !window.confirm('Clear this skill’s thread and start a new chat?')) return; clearThread(); } }), newSkillButton()),
       el('div', { class: 'ai-right' },
         el('section', { class: 'ai-stage' },
           el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-orb ai-orb-a' }), el('div', { class: 'ai-orb ai-orb-b' }), el('div', { class: 'ai-grid' }), el('div', { class: 'ai-vignette' })), threadRoot),
-        proposalRoot, el('div', { class: 'ai-composer-chips' }, statusLine), composerRoot)));
+        proposalRoot, composerRoot)));
 
   async function loadSkills() {
     try {
@@ -54,17 +74,7 @@ export default async function aiView(ctx, container, feature) {
     }
   }
 
-  async function loadProviders() {
-    try {
-      const payload = await api.get('/api/ai/providers');
-      providers = payload.providers || [];
-      activeProvider = payload.active || 'demo';
-      renderProviders();
-      renderStatus();
-    } catch (error) {
-      render(providerRoot, state({ title: 'Could not load providers', text: error.message, tone: 'error' }));
-    }
-  }
+  async function loadProviders() { await providerPanel.reload(); }
 
   async function loadThread() {
     if (!activeSkill) return;
@@ -111,7 +121,7 @@ export default async function aiView(ctx, container, feature) {
       icon: 'plus',
       onClick: () => {
         const draft = { name: '', tagline: '', rune: '𐰀', systemPrompt: '' };
-        const dialog = modal({
+        const dialog = openDialog({
           title: 'Custom skill',
           rune: '𐰇',
           body: el('div', { class: 'stack' },
@@ -171,10 +181,17 @@ export default async function aiView(ctx, container, feature) {
       return;
     }
     if (!messages.length && !streaming) {
+      const skill = skills.find((entry) => entry.id === activeSkill);
+      const suggested = activeSkill === 'global-macro'
+        ? ["How could today's news move Gold / USD?", "Summarize this week's biggest macro risks"]
+        : activeSkill === 'daily-brief'
+          ? ["Summarize today's economic calendar", 'Which events matter most for my pairs?']
+          : [`Analyze Gold / USD with ${skill?.name || 'this skill'}`, 'What should I watch before my next trade?'];
       render(threadRoot, el('div', { class: 'ai-hero' },
-        el('div', { class: 'ai-hero-eyebrow' }, mono('Yildirim · On-device tools')),
-        el('h1', {}, 'Your edge, ', el('em', { text: 'decoded.' })),
-        el('p', { class: 'ai-hero-sub', text: skills.find((skill) => skill.id === activeSkill)?.tagline || 'Ask the console about the market, your journal, or a price alert.' })));
+        el('div', { class: 'ai-hero-eyebrow' }, sectionLabel('—', `${skill?.name || 'Dossier'} · ${skill?.tagline || 'AI console'}`)),
+        el('h1', {}, el('span', { text: 'Ask' }), el('em', { text: skill?.name || 'the console' }), el('span', { text: 'anything.' })),
+        el('p', { class: 'ai-hero-sub', text: activeSkill === 'global-macro' ? 'Follow world news and see how it could move the pairs in your journal.' : skill?.tagline || 'Choose a skill and ask the console.' }),
+        el('div', { class: 'ai-suggestions' }, mono('TRY ASKING'), suggested.map((prompt) => button(prompt, { variant: 'ghost', onClick: () => fillPrompt(prompt) })))));
 
       return;
     }
@@ -190,7 +207,7 @@ export default async function aiView(ctx, container, feature) {
         mono(isUser ? 'you' : message.role || 'assistant', 'bone'),
         el('span', { class: 'grow' }),
         mono(fmt.dateTime(message.time))),
-      el('div', { class: 'msg-text', text: message.content || '' }));
+      el('div', { class: 'msg-text' }, markdown(message.content || '')));
   }
 
   function streamRow() {
@@ -199,7 +216,7 @@ export default async function aiView(ctx, container, feature) {
         mono('streaming', 'up'),
         el('span', { class: 'grow' }),
         (streaming.tools || []).length ? mono(`tools · ${streaming.tools.join(', ')}`) : null),
-      el('div', { class: 'msg-text', text: streaming.text || '…' }));
+      el('div', { class: 'msg-text' }, markdown(streaming.text || '…')));
   }
 
   function renderProposals() {
@@ -239,46 +256,27 @@ export default async function aiView(ctx, container, feature) {
         proposal.note ? el('div', { class: 'hint', text: proposal.note }) : null)));
   }
 
+  async function clearThread() {
+    if (sending || !activeSkill) return;
+    try { await api.del(`/api/ai/threads/${encodeURIComponent(activeSkill)}`); messages = []; renderThread(); }
+    catch (error) { toast(error.message, { tone: 'error' }); }
+  }
   function renderComposer() {
-    let text = '';
-    const input = field({
-      label: `Message · ${skills.find((skill) => skill.id === activeSkill)?.name || 'no skill'}`,
-      rows: 3,
-      placeholder: 'Ask about the loaded market, the journal, or an alert level…',
-      onInput: (value) => { text = value; },
-    });
+    const input = field({ label: 'Message', rows: 1, value: draft, placeholder: 'Ask the console…', onInput: (value) => { draft = value; } });
+    composerInput = input;
     render(composerRoot,
-      input,
-      el('div', { class: 'row row--wrap' },
-        button('Send', {
-          icon: 'send',
-          disabled: sending || !activeSkill,
-          onClick: () => send(text, input),
-        }),
-        button('Clear thread', {
-          variant: 'quiet',
-          icon: 'trash',
-          disabled: sending || !messages.length,
-          onClick: async () => {
-            try {
-              await api.del(`/api/ai/threads/${encodeURIComponent(activeSkill)}`);
-              messages = [];
-              renderThread();
-              toast('Thread cleared on the phone', { tone: 'ok' });
-            } catch (error) {
-              toast(error.message, { tone: 'error' });
-            }
-          },
-        }),
-        mono('local tools run on the device · at most three model rounds per message')));
+      el('div', { class: 'ai-dossier-chips' }, pill('ϟ Dossier skill'), button(activeProvider === 'demo' ? 'Demo channel' : activeProvider, { variant: 'quiet', icon: 'key', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) })),
+      el('div', { class: 'ai-compose-row' }, input, button('Send', { icon: 'send', disabled: sending || !activeSkill, onClick: () => send(draft, input) })),
+      el('details', { class: 'ai-tools' }, el('summary', { text: 'Conversation tools' }), statusLine, button('Clear thread', { variant: 'quiet', icon: 'trash', disabled: sending || !messages.length, onClick: clearThread })));
     input.input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(text, input); }
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(draft, input); }
     });
   }
 
   async function send(text, input) {
     const message = (text || '').trim();
     if (!message || !activeSkill || sending) return;
+    draft = '';
     sending = true;
     streaming = { runId: '', skillId: activeSkill, text: '', tools: [] };
     messages = [...messages, { role: 'user', content: message, time: Date.now() }];
@@ -319,124 +317,6 @@ export default async function aiView(ctx, container, feature) {
 
   // --------------------------------------------------------------- providers
 
-  function renderProviders() {
-    render(providerRoot,
-      providers.map((provider) => el('div', {
-        class: 'row row--wrap',
-        style: { padding: '8px 0', borderBottom: '1px solid var(--line-faint)', gap: '8px' },
-      },
-      el('div', { class: 'grow stack', style: { gap: '2px' } },
-        el('div', { class: 'row', style: { gap: '8px' } },
-          el('span', { text: provider.name }),
-          provider.active ? chip('active', { tone: 'up' }) : null,
-          provider.keyless ? mono('no key needed') : provider.hasKey ? mono(`key ${provider.apiKey || 'stored'}`) : mono('no key', 'red')),
-        el('div', { class: 'hint hint--dim', text: provider.hint || '' }),
-        provider.saved ? mono(`model ${provider.model || provider.defaultModel || '—'}`) : null),
-      el('div', { class: 'row', style: { gap: '6px' } },
-        provider.active ? null : button('Activate', {
-          variant: 'quiet',
-          onClick: async () => {
-            try {
-              await api.post('/api/ai/providers/activate', { id: provider.id });
-              toast(`${provider.name} is the active provider`, { tone: 'ok' });
-              await loadProviders();
-            } catch (error) {
-              toast(error.message, { tone: 'error' });
-            }
-          },
-        }),
-        button('Key', {
-          variant: 'ghost',
-          icon: 'copy',
-          onClick: () => openProvider(provider),
-        }),
-        provider.saved ? iconButton('trash', {
-          title: `Remove the stored key for ${provider.name}`,
-          danger: true,
-          onClick: async () => {
-            try {
-              await api.del(`/api/ai/providers/${encodeURIComponent(provider.id)}`);
-              toast(`${provider.name} key removed`, { tone: 'ok' });
-              await loadProviders();
-            } catch (error) {
-              toast(error.message, { tone: 'error' });
-            }
-          },
-        }) : null))),
-      el('div', { class: 'hint hint--dim' },
-        'Keys never leave the phone: the API returns a masked form only, a blank field keeps the stored key, and the literal word clear removes it.'));
-  }
-
-  function openProvider(provider) {
-    const draft = { apiKey: '', model: provider.model || provider.defaultModel || '', baseUrl: provider.customBaseUrl || provider.baseUrl || '', makeActive: provider.active };
-    const dialog = modal({
-      title: provider.name,
-      rune: '𐰇',
-      body: el('div', { class: 'stack' },
-        provider.hasKey ? mono(`stored key ${provider.apiKey}`) : mono('no key stored yet'),
-        field({
-          label: 'API key',
-          placeholder: provider.keyless ? 'not needed for this provider' : 'paste the key — or type clear to remove it',
-          onInput: (value) => { draft.apiKey = value; },
-        }),
-        field({
-          label: 'Model',
-          value: draft.model,
-          options: provider.models?.length
-            ? [...new Set([draft.model, ...(provider.models || [])].filter(Boolean))].map((model) => [model, model])
-            : null,
-          onInput: (value) => { draft.model = value; },
-          onChange: (value) => { draft.model = value; },
-        }),
-        field({ label: 'Base URL', value: draft.baseUrl, onInput: (value) => { draft.baseUrl = value; } }),
-        el('label', { class: 'row', style: { gap: '8px' } },
-          el('input', {
-            type: 'checkbox',
-            checked: draft.makeActive ? 'checked' : null,
-            onChange: (event) => { draft.makeActive = event.target.checked; },
-          }),
-          mono('make this the active provider'))),
-      actions: [
-        button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
-        button('Test', {
-          variant: 'ghost',
-          icon: 'bolt',
-          onClick: async (event) => {
-            event.currentTarget.disabled = true;
-            try {
-              // The API only ever shows a masked key ("sk-••••••••ab12"); saving that
-              // back would overwrite the real one, so a masked echo is ignored.
-              if (draft.apiKey && !draft.apiKey.includes('\u2022')) {
-                await api.post('/api/ai/providers', { ...draft, id: provider.id, makeActive: false });
-              }
-              const result = await api.post('/api/ai/providers/test', { id: provider.id });
-              toast(result.message || 'The provider answered', { tone: 'ok' });
-            } catch (error) {
-              toast(error.message, { tone: 'error', title: 'Test failed' });
-            } finally {
-              event.currentTarget.disabled = false;
-            }
-          },
-        }),
-        button('Save key', {
-          icon: 'check',
-          onClick: async (event) => {
-            event.currentTarget.disabled = true;
-            try {
-              await api.post('/api/ai/providers', { ...draft, id: provider.id });
-              dialog.close();
-              toast(`${provider.name} stored on the phone`, { tone: 'ok' });
-              await loadProviders();
-            } catch (error) {
-              toast(error.message, { tone: 'error' });
-              event.currentTarget.disabled = false;
-            }
-          },
-        }),
-      ],
-    });
-  }
-
   // ----------------------------------------------------------- live streaming
 
   off.push(ctx.bus.on('ai.delta', (data) => {
@@ -445,7 +325,7 @@ export default async function aiView(ctx, container, feature) {
     streaming.text += data.text || '';
     const node = threadRoot.lastElementChild;
     if (node?.classList.contains('message--streaming')) {
-      node.querySelector('.message__body').textContent = streaming.text;
+      render(node.querySelector('.msg-text'), markdown(streaming.text));
       stickToBottom(threadRoot);
     } else {
       renderThread();
@@ -490,8 +370,10 @@ export default async function aiView(ctx, container, feature) {
   renderComposer();
   renderStatus();
   await loadThread();
+  if (params.panel === 'providers') openDialog({ title: 'Provider keys', body: providerRoot });
+  if (params.panel === 'skills') newSkillButton().click();
 
-  return () => off.forEach((dispose) => dispose());
+  return () => { container.classList.remove('view--ai'); providerPanel.destroy(); dialogs.forEach((dialog) => dialog.close()); off.forEach((dispose) => dispose()); };
 }
 
 function header(feature) {

@@ -50,9 +50,14 @@ class EventsApi(private val http: OkHttpClient) {
                 parsed.optJSONArray("events") != null -> parsed.getJSONArray("events")
                 else -> throw IllegalStateException("Unexpected TradingView calendar response shape")
             }
-            (0 until rows.length())
+            val events = (0 until rows.length())
                 .mapNotNull { index -> runCatching { EconEvent.parse(rows.getJSONObject(index)) }.getOrNull() }
                 .sortedBy { it.time }
+            // A schema change must not silently look like an empty economic week.
+            if (rows.length() > 0 && events.isEmpty()) {
+                throw IllegalStateException("Calendar returned ${rows.length()} rows, but none contained a supported event date")
+            }
+            events
         }
     }
 }

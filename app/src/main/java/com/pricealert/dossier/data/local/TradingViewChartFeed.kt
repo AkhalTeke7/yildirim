@@ -38,6 +38,7 @@ data class ChartSnapshot(
     val status: String = "Idle",
     val loading: Boolean = false,
     val failed: Boolean = false,
+    val requestedBars: Int = 300,
 )
 
 /**
@@ -71,6 +72,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
     private var session = ""
     private var symbol = ""
     private var interval = DEFAULT_CHART_INTERVAL
+    private var requestedBars = 300
     private var attached = false
     private var retryMs = 1_000L
     private var attempts = 0
@@ -91,8 +93,10 @@ class TradingViewChartFeed(http: OkHttpClient) {
 
     /** Attach the chart to a symbol/timeframe, reconnecting only when it changed. */
     @Synchronized
-    fun open(symbol: String, interval: String) {
-        if (attached && this.symbol == symbol && this.interval == interval) return
+    fun open(symbol: String, interval: String, bars: Int? = null) {
+        val count = (bars ?: requestedBars).coerceIn(300, 5000)
+        if (attached && this.symbol == symbol && this.interval == interval && requestedBars == count) return
+        requestedBars = count
         this.symbol = symbol
         this.interval = interval
         attached = true
@@ -105,11 +109,12 @@ class TradingViewChartFeed(http: OkHttpClient) {
         socket?.close(1000, "Chart reload")
         socket = null
         attempts = 0
-        val cached = cache["$symbol|$interval"].orEmpty()
+        val cached = cache["$symbol|$interval"].orEmpty().takeLast(requestedBars)
         _state.value = ChartSnapshot(
             symbol = symbol,
             interval = interval,
             candles = cached,
+            requestedBars = requestedBars,
             status = if (cached.isEmpty()) "Requesting candles…" else "Cached · refreshing…",
             loading = true,
         )
@@ -198,7 +203,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
         val merged = TreeMap<Long, Candle>()
         _state.value.candles.forEach { merged[it.time] = it }
         fresh.forEach { merged[it.time] = it }
-        val candles = merged.values.toList().takeLast(MAX_BARS)
+        val candles = merged.values.toList().takeLast(requestedBars)
 
         watchdog?.cancel(false)
         watchdog = null
@@ -210,6 +215,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
             symbol = symbol,
             interval = interval,
             candles = candles,
+            requestedBars = requestedBars,
             status = "Live · ${candles.size} bars",
             loading = false,
             failed = false,
@@ -268,7 +274,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
         send(
             "create_series",
             JSONArray().put(session).put(SERIES_ID).put(SERIES_NAME)
-                .put(SERIES_SYMBOL).put(interval).put(BARS),
+                .put(SERIES_SYMBOL).put(interval).put(requestedBars),
         )
     }
 
@@ -370,8 +376,6 @@ class TradingViewChartFeed(http: OkHttpClient) {
         const val SERIES_SYMBOL = "symbol_1"
         const val SERIES_ID = "s1"
         const val SERIES_NAME = "s1"
-        const val BARS = 300
-        const val MAX_BARS = 320
         const val FIRST_WATCHDOG_SECONDS = 6L
         const val RETRY_WATCHDOG_SECONDS = 6L
     }

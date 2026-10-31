@@ -152,9 +152,11 @@ fun RemoteAccessPane(
             )
         }
 
-        AddressBlock(status) { address, addressPort ->
-            copy("the address", address.url(addressPort))
-        }
+        AddressBlock(
+            status = status,
+            onCopyAddress = { address, addressPort -> copy("the address", address.url(addressPort)) },
+            onCopyLoopback = { value -> copy("the address", value) },
+        )
 
         PortBlock(
             port = port,
@@ -391,38 +393,75 @@ private fun PairingBlock(
  * local-network peer.
  */
 @Composable
-private fun AddressBlock(status: ServerStatus, onCopy: (LocalNetwork.Address, Int) -> Unit) {
+private fun AddressBlock(
+    status: ServerStatus,
+    onCopyAddress: (LocalNetwork.Address, Int) -> Unit,
+    onCopyLoopback: (String) -> Unit,
+) {
     val palette = Dossier.colors
-    if (status.addresses.isEmpty()) {
-        MonoLabel(text = "NO LOCAL ADDRESS YET — CONNECT TO WI-FI", color = palette.dim)
-        return
-    }
     val port = if (status.boundPort > 0) status.boundPort else status.configuredPort
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MonoLabel(text = "ADDRESSES ON THIS DEVICE", color = palette.dim)
-        status.addresses.forEach { address ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { onCopy(address, port) }
-                    .padding(vertical = 6.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    address.url(port),
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 11.5.sp,
-                    color = if (address.host == status.address) palette.bone else palette.muted,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                MonoLabel(
-                    text = "${address.transport.uppercase(Locale.ROOT)} · ${address.interfaceName}",
-                    color = palette.dim,
-                )
-            }
+
+        // Always offered first: it works even with no network at all, which is how
+        // you tell "the server is down" from "that address is not reachable from
+        // here". 127.0.0.1 and not "localhost" — Chrome resolves localhost to ::1
+        // first and the listener is IPv4, so localhost can be refused while the
+        // server is healthy.
+        AddressRow(
+            url = LocalNetwork.loopbackUrl(port),
+            label = "ON THIS PHONE · LOOPBACK",
+            highlighted = true,
+            onClick = { onCopyLoopback(LocalNetwork.loopbackUrl(port)) },
+        )
+
+        if (status.addresses.isEmpty()) {
+            Text(
+                "No address another device can reach yet. Put this phone on the same Wi-Fi " +
+                    "as the computer, or turn on USB tethering / hotspot — a mobile-data " +
+                    "address is never listed, because a carrier IP sits behind NAT and no " +
+                    "browser can open it. This list fills in by itself the moment Android " +
+                    "brings a network up.",
+                fontFamily = Dossier.fonts.inter,
+                fontSize = 11.5.sp,
+                color = palette.muted,
+                lineHeight = 17.sp,
+            )
+            return@Column
         }
+
+        status.addresses.forEach { address ->
+            AddressRow(
+                url = address.url(port),
+                label = "${address.transport.uppercase(Locale.ROOT)} · ${address.interfaceName}",
+                highlighted = address.host == status.address,
+                onClick = { onCopyAddress(address, port) },
+            )
+        }
+    }
+}
+
+/** One tappable line in the address list: the URL, and the link it belongs to. */
+@Composable
+private fun AddressRow(url: String, label: String, highlighted: Boolean, onClick: () -> Unit) {
+    val palette = Dossier.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .clickable { onClick() }
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            url,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 11.5.sp,
+            color = if (highlighted) palette.bone else palette.muted,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        MonoLabel(text = label, color = palette.dim)
     }
 }
 

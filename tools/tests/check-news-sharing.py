@@ -24,4 +24,9 @@ assert 'catch (cancel: kotlinx.coroutines.CancellationException)' in api
 assert 'fetchEvents(fromIso, toIso, countries, -1)' in api
 assert 'fetchEvents(fromIso, toIso, countries, 0)' in api
 assert 'error !is SocketTimeoutException' in api
+web = (Path(__file__).resolve().parents[2] / 'app/src/main/assets/remote/js/views/news.js').read_text()
+assert 'function savedNotice' in web and "class: 'news-notice', role: 'status'" in web
+assert 'table({' not in web
+assert 'function calendarDays()' in web and 'function eventCard(event)' in web
+assert '.put("days", JSONArray(weekdayMidnights(offset)))' in remote
 print('OK — shared native preferences/week/fetch policy, country isolation and explicit stale/refresh source guards')

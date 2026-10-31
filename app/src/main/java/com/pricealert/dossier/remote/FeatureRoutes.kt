@@ -41,6 +41,7 @@ import com.pricealert.dossier.ui.markets.DrawingTool
 import com.pricealert.dossier.ui.markets.OpenChartSkin
 import com.pricealert.dossier.ui.news.COUNTRIES
 import com.pricealert.dossier.ui.news.defaultWeekOffset
+import com.pricealert.dossier.ui.news.weekdayMidnights
 import com.pricealert.dossier.ui.news.currentWeekRange
 import com.pricealert.dossier.ui.theme.ThemeMode
 import io.ktor.http.ContentType
@@ -1107,6 +1108,9 @@ private fun Route.newsRoutes(deps: ServerDeps) {
                 JSONObject()
                     .put("weekOffset", offset)
                     .put("defaultWeekOffset", defaultWeekOffset())
+                    .put("timeZone", TimeZone.getDefault().id)
+                    .put("serverTime", System.currentTimeMillis())
+                    .put("days", JSONArray(weekdayMidnights(offset)))
                     .put("from", range.first)
                     .put("to", range.second)
                     .put("countries", countries)

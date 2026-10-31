@@ -9,7 +9,7 @@
 
 import { api, query } from '../api.js';
 import {
-  button, card, chip, el, field, fmt, mono, pill, render, sectionLabel, state, table, toast,
+  button, card, el, field, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
 
 /** The app's own importance buckets (`ImpFilter`), with the same boundaries. */
@@ -24,7 +24,10 @@ const IMPORTANCE = [
 const weekCache = new Map(); // Real successful responses only; bounded for this browser session.
 
 export default async function newsView(ctx, container, feature, params) {
-  const listRoot = el('div', { class: 'stack' });
+  const listRoot = el('div', { class: 'stack news-days' });
+  let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let dayStarts = [];
+  let serverNow = 0;
   const filterRow = el('div', { class: 'row row--wrap' });
   const weekRow = el('div', { class: 'row row--wrap' });
 
@@ -41,10 +44,10 @@ export default async function newsView(ctx, container, feature, params) {
   let phase = 'idle';
   let failure = null;
 
-  render(container,
-    header(feature),
-    card({ title: 'Week', rune: '𐰉', actions: weekRow }, filterRow),
-    card({ title: 'Calendar', rune: '𐰉' }, listRoot));
+  const workspace = el('div', { class: 'news-workspace stack' },
+    sectionLabel('𐱅', 'Weekly Events'),
+    card({ title: '01 // Week', rune: '𐰉' }, weekRow, filterRow), listRoot);
+  render(container, workspace);
 
   async function load(forceRefresh = false) {
     request?.abort();
@@ -63,15 +66,14 @@ export default async function newsView(ctx, container, feature, params) {
       if (disposed || version !== generation) return;
       if (Number.isInteger(payload.defaultWeekOffset)) defaultWeek = payload.defaultWeekOffset;
       week = Number.isInteger(payload.weekOffset) ? payload.weekOffset : (week ?? 0);
+      timeZone = payload.timeZone || timeZone;
+      dayStarts = payload.days || [];
+      serverNow = payload.serverTime || Date.now();
       weekCache.set(week, payload);
       if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
       events = payload.events || [];
       phase = 'ready';
-      failure = payload.stale ? state({
-        title: 'Showing saved calendar events',
-        text: payload.warning || 'The latest refresh failed. These are previously saved events for this week.',
-        tone: 'error', action: button('Refresh calendar', { icon: 'refresh', onClick: () => load(true) }),
-      }) : null;
+      failure = payload.stale ? savedNotice('Showing saved calendar events', 'Saved copy · refresh to request the latest updates.') : null;
       renderWeek(payload);
       renderFilters();
       renderList();
@@ -80,12 +82,12 @@ export default async function newsView(ctx, container, feature, params) {
       phase = 'failed';
       const cached = weekCache.get(week);
       events = cached?.events || [];
-      failure = state({
-        title: cached ? 'Showing the last successful calendar' : 'The calendar did not answer',
+      failure = cached ? savedNotice('Showing the last successful calendar', 'Refresh unavailable · showing the saved copy for this week.') : state({
+        title: 'The calendar did not answer',
         text: controller.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message,
-        tone: 'error',
-        action: button('Try again', { icon: 'refresh', onClick: () => load(true) }),
+        tone: 'error', action: button('Try again', { icon: 'refresh', onClick: () => load(true) }),
       });
+      if (cached) { timeZone = cached.timeZone || timeZone; dayStarts = cached.days || []; serverNow = cached.serverTime || Date.now(); }
       if (cached) { renderWeek(cached); renderList(); } else render(listRoot, failure);
 
     } finally {
@@ -100,9 +102,9 @@ export default async function newsView(ctx, container, feature, params) {
       button('Next', { variant: 'quiet', icon: 'chevron', onClick: () => move(1) }),
       button('Today', { variant: 'ghost', onClick: () => { week = null; load(); }, disabled: week == null || week === defaultWeek }));
     if (payload.from == null) return;
-    const from = fmt.date(payload.from);
-    const to = fmt.date(payload.to);
-    weekRow.appendChild(mono(`${from} → ${to} · ${payload.count} events`));
+    const from = dateLabel(payload.from, { month: 'short', day: 'numeric' });
+    const to = dateLabel(payload.to - 1, { month: 'short', day: 'numeric', year: 'numeric' });
+    weekRow.prepend(el('div', { class: 'news-week-title' }, el('h1', { text: `${from} – ${to}` }), mono(`${payload.count} events · times in ${timeZone}`)));
   }
 
   function move(step) {
@@ -116,36 +118,44 @@ export default async function newsView(ctx, container, feature, params) {
   }
 
   function renderFilters() {
-    render(filterRow,
-      mono('importance'),
-      IMPORTANCE.map((level) => chip(level.label, {
-        active: importance === level.id,
-        onClick: () => { importance = level.id; renderFilters(); renderList(); },
-      })),
-      countrySelect());
+    const importanceSelect = field({
+      label: 'Importance', value: importance,
+      options: IMPORTANCE.map((level) => [level.id, `${level.label} · ${countryEvents().filter((event) => level.matches(event.importance)).length}`]),
+      onChange: (value) => { importance = value; renderList(); },
+    });
+    importanceSelect.classList.add('news-importance-filter');
+    render(filterRow, importanceSelect, countrySelect());
   }
 
   function countrySelect() {
     const select = field({
       label: 'Country', value: countryFilter,
       options: [['', 'All countries'], ...countries.map((country) => [country, country])],
-      onChange: (value) => { countryFilter = value; renderList(); },
+      onChange: (value) => { countryFilter = value; renderFilters(); renderList(); },
     });
     select.classList.add('news-country');
     return select;
   }
 
+  function countryEvents() {
+    const allowed = new Set(calendarDays().map((day) => day.key));
+    return events.filter((event) =>
+      (!dayStarts.length || allowed.has(dayKey(event.time))) &&
+      (!countryFilter || event.country === countryFilter));
+  }
+
   function visible() {
     const level = IMPORTANCE.find((entry) => entry.id === importance) || IMPORTANCE[0];
-    return events.filter((event) =>
-      level.matches(event.importance) && (!countryFilter || event.country === countryFilter));
+    return countryEvents().filter((event) => level.matches(event.importance));
   }
 
   function renderList() {
     if (phase === 'loading' || phase === 'idle') return;
     if (phase === 'failed' && !events.length) { render(listRoot, failure); return; }
     const rows = visible();
-    if (!rows.length) {
+    const subtitle = weekRow.querySelector('.news-week-title .mono');
+    if (subtitle) subtitle.textContent = `${rows.length} events · times in ${timeZone}${failure ? ' · saved copy' : ''}`;
+    if (!rows.length && !dayStarts.length) {
       render(listRoot, state({
         title: events.length ? 'No events match this filter' : 'The feed returned no events for this week',
         text: events.length ? 'Try another importance or country filter.' : 'Try the previous week or refresh. No events were supplied by the phone for this date range.',
@@ -154,61 +164,77 @@ export default async function newsView(ctx, container, feature, params) {
       if (failure) listRoot.prepend(failure);
       return;
     }
-    let lastDay = '';
-    render(listRoot, table({
-      columns: [
-        { key: 'time', label: 'When' },
-        { key: 'country', label: '' },
-        { key: 'title', label: 'Event' },
-        { key: 'actual', label: 'Actual', numeric: true },
-        { key: 'forecast', label: 'Forecast', numeric: true },
-        { key: 'previous', label: 'Previous', numeric: true },
-        { key: 'level', label: 'Level' },
-      ],
-      rows,
-      render: (event) => {
-        const day = new Date(event.time).toDateString();
-        const showDay = day !== lastDay;
-        lastDay = day;
-        return {
-          time: el('div', { class: 'stack', style: { gap: '2px' } },
-            showDay ? mono(new Date(event.time).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }), 'bone') : null,
-            el('span', { class: 'mono mono--bone', text: fmt.clock(event.time) })),
-          country: pill(event.country || '—'),
-          title: el('div', { class: 'stack', style: { gap: '2px' } },
-            el('span', { text: event.title }),
-            event.period ? mono(event.period) : null),
-          actual: value(event.actual),
-          forecast: value(event.forecast),
-          previous: value(event.previous),
-          level: importanceDot(event.importance),
-        };
-      },
+    const grouped = new Map();
+    for (const event of rows) {
+      const key = dayKey(event.time);
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(event);
+    }
+    const today = dayKey(serverNow || Date.now());
+    const days = dayStarts.length ? calendarDays()
+      : [...grouped].map(([key, entries]) => ({ time: entries[0].time, key }));
+    render(listRoot, days.map((day, index) => {
+      const entries = (grouped.get(day.key) || []).sort((a, b) => a.time - b.time);
+      return el('section', { class: 'news-day' },
+        el('div', { class: 'news-day__tag' }, mono(`${String(index + 2).padStart(2, '0')} // ${dateLabel(day.time, { weekday: 'short' })}`), el('span', { text: '𐰇', 'aria-hidden': 'true' })),
+        el('div', { class: 'news-day__heading' }, el('h2', { text: dateLabel(day.time, { weekday: 'long', month: 'short', day: 'numeric' }) }), day.key === today ? pill('Today') : null),
+        entries.length ? entries.map(eventCard) : mono('No events match the selected filters.'));
     }));
     if (failure) listRoot.prepend(failure);
   }
 
-  function levelLabel() {
-    return (IMPORTANCE.find((entry) => entry.id === importance) || IMPORTANCE[0]).label.toLowerCase();
+  function calendarDays() {
+    const days = dayStarts.map((time) => ({ time, key: dayKey(time) }));
+    if (week !== 0) return days;
+    const today = dayKey(serverNow || Date.now());
+    const upcoming = days.filter((day) => day.key >= today);
+    return upcoming.length ? upcoming : days.slice(-1);
   }
 
-  function value(text) {
-    return text ? el('span', { class: 'mono-cell', text }) : mono('—');
+  function dateLabel(time, options) {
+    return new Date(time).toLocaleString('en-US', { timeZone, ...options });
+  }
+
+  function dayKey(time) {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(time));
+    const part = (type) => parts.find((entry) => entry.type === type)?.value;
+    return `${part('year')}-${part('month')}-${part('day')}`;
+  }
+
+  function eventCard(event) {
+    const actual = String(event.actual ?? '').trim();
+    const released = event.time <= (serverNow || Date.now()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
+    const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
+    const stats = ['actual', 'forecast', 'previous'];
+    return el('article', { class: `news-event${released ? ' news-event--released' : ''}` },
+      el('div', { class: 'news-event__meta' }, importanceDot(event.importance),
+        el('div', { class: 'news-event__clock' }, mono(dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }), 'bone'), mono(`${utc4} UTC-4`)),
+        el('span', { class: 'grow' }), mono(event.country || '—', 'bone')),
+      el('div', { class: 'news-event__title' }, released ? pill('Released') : null,
+        el('span', { text: event.title }), event.period ? el('em', { text: event.period }) : null),
+      stats.some((key) => String(event[key] ?? '').trim()) ? el('div', { class: 'news-event__values' }, stats.map((key) =>
+        el('div', {}, mono(key), el('span', { class: 'news-event__value', text: eventValue(event[key], event.unit) })))) : null);
+  }
+
+  function eventValue(raw, unit) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.toLowerCase() === 'null') return '—';
+    const number = Number(text.replaceAll(',', '').replace('−', '-'));
+    return Number.isFinite(number) ? number.toLocaleString('en-US', { maximumFractionDigits: 3 }) + (unit?.trim().length <= 3 ? unit.trim() : '') : text;
+  }
+
+  function savedNotice(title, text) {
+    return el('div', { class: 'news-notice', role: 'status' },
+      el('div', {}, mono(title, 'bone'), el('span', { text })),
+      button('Refresh calendar', { variant: 'ghost', icon: 'refresh', onClick: () => load(true) }));
   }
 
   /** The same three-level dot the calendar rows carry on the phone. */
   function importanceDot(level) {
-    const tone = level >= 1 ? 'red' : level === 0 ? 'bone' : 'dim';
-    return el('span', { class: 'row', style: { gap: '6px', justifyContent: 'flex-end' } },
-      el('span', {
-        style: {
-          width: '7px',
-          height: '7px',
-          borderRadius: '50%',
-          background: level >= 1 ? 'var(--red)' : level === 0 ? 'var(--muted)' : 'var(--line-strong)',
-        },
-      }),
-      mono(level >= 1 ? 'high' : level === 0 ? 'medium' : 'low', tone === 'bone' ? '' : tone));
+    const label = level >= 1 ? 'High importance' : level === 0 ? 'Medium importance' : 'Low importance';
+    return el('span', { class: 'news-importance', role: 'img', 'aria-label': label, title: label,
+      style: { background: level >= 1 ? 'var(--red)' : level === 0 ? 'var(--muted)' : 'var(--line-strong)' },
+    });
   }
 
   // Country metadata must not prevent a successfully fetched calendar from rendering.
@@ -219,12 +245,4 @@ export default async function newsView(ctx, container, feature, params) {
   }).catch(() => {});
   load();
   return () => { disposed = true; generation++; request?.abort(); };
-}
-
-function header(feature) {
-  return el('div', { class: 'stack', style: { gap: '4px' } },
-    sectionLabel(feature.rune || '𐰉', feature.title || 'News'),
-    el('div', { class: 'row row--wrap' },
-      el('span', { class: 'hint grow', text: feature.summary || '' }),
-      pill(`mirrors ${feature.screen || 'NewsScreen'}`)));
 }

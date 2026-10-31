@@ -166,3 +166,18 @@ Check both Android picker and web upload, PNG/legacy-JPEG web display, and backu
 export/import. Existing low-resolution JPEG files cannot regain discarded detail;
 re-attach the original source. Zoom beyond an image's real pixel resolution still
 shows pixels, and the bounded decoder does not invent missing detail.
+
+News presentation now follows native `NewsScreen` day dossiers rather than a
+full-width table: numbered weekday cards, date heading/Today badge, importance
+dot, device-local and UTC-4 times, Released state and Actual/Forecast/Previous
+values. The API exposes the existing native weekday midnights and device timezone
+so grouping/weekday labels do not depend on the laptop timezone. Current-week
+cards omit past weekdays like Android; empty visible days remain explicit.
+Importance and Country are matching 34px compact dropdowns; importance counts
+respect country and visible weekdays. Saved data is a small neutral status strip,
+not a red empty/error panel. Failed refresh with a usable saved response also
+keeps this neutral strip; only an unavailable calendar without a saved response
+uses the full error state. These changes do not remove stale-data disclosure.
+The news DOM tests cover card grouping, empty weekdays, released/numeric values,
+local/UTC-4 clocks and neutral status behavior. Actual desktop/mobile styling still
+requires browser verification; DOM/source checks do not validate pixel fidelity.

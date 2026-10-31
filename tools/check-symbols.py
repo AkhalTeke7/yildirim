@@ -172,6 +172,10 @@ MODIFIER_IMPORTS = {
     "onSizeChanged": "androidx.compose.ui.layout.onSizeChanged",
 }
 CALL_IMPORTS = {
+    "ColumnScope": ("androidx.compose.foundation.layout.ColumnScope", r"(?<![\w.])ColumnScope\b"),
+    "RowScope": ("androidx.compose.foundation.layout.RowScope", r"(?<![\w.])RowScope\b"),
+    "DateTimeFormatter": ("java.time.format.DateTimeFormatter", r"(?<![\w.])DateTimeFormatter\b"),
+    "LocalDate": ("java.time.LocalDate", r"(?<![\w.])LocalDate\b"),
     "dp": ("androidx.compose.ui.unit.dp", r"\.dp\b"),
     "sp": ("androidx.compose.ui.unit.sp", r"\.sp\b"),
     "Color": ("androidx.compose.ui.graphics.Color", r"(?<![\w.])Color\s*[(<:]"),

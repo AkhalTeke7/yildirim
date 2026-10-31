@@ -20,6 +20,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -132,6 +133,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.YearMonth
 import java.util.Date
 import java.util.Locale
@@ -1335,7 +1338,7 @@ private fun CalendarAnalysis(
             Row(verticalAlignment = Alignment.CenterVertically) {
 
                 IconButton(onClick = { onMonth(month.minusMonths(1)) }) { Icon(Icons.Filled.KeyboardArrowLeft, "Previous month", tint = palette.bone) }
-                Text(month.atDay(1).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)), Modifier.weight(1f), textAlign = TextAlign.Center,
+                Text(month.atDay(1).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)), Modifier.weight(1f), textAlign = TextAlign.Center,
                     fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.bone)
                 IconButton(onClick = { onMonth(month.plusMonths(1)) }) { Icon(Icons.Filled.KeyboardArrowRight, "Next month", tint = palette.bone) }
 
@@ -1424,7 +1427,7 @@ private fun CalendarGrid(
                         else -> palette.panel
                     }
                     Column(Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(11.dp))
-                        .background(bg).border(1.dp, if (chosen) palette.bone else if (key == java.time.LocalDate.now().toString()) palette.red else Color.Transparent, RoundedCornerShape(11.dp))
+                        .background(bg).border(1.dp, if (chosen) palette.bone else if (key == LocalDate.now().toString()) palette.red else Color.Transparent, RoundedCornerShape(11.dp))
                         .clickable(enabled = hasTrades) { onDay(key) }.padding(3.dp),
                         verticalArrangement = Arrangement.SpaceBetween) {
                         Text(day.toString(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.muted)

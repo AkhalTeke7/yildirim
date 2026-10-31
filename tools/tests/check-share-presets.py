@@ -32,7 +32,7 @@ journal = (assets / 'js/views/journal.js').read_text()
 assert journal.count('onClick: () => openShareCard(trade)') == 2
 
 import hashlib
-assert len(data['characters']) == 9
+assert len(data['characters']) == 11
 for character in data['characters']:
     assert (assets / character['src'].lstrip('/')).read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
 assert 'selectedCharacter' in native and 'selectedChart' in native
@@ -43,8 +43,9 @@ assert '300, 155, true' in web
 
 supplied = assets / 'images/share/characters/supplied-anime.png'
 assert hashlib.sha256(supplied.read_bytes()).hexdigest() == '3d98e7ceef628e614bd0f3ed1a9fd8065f15d0a0e42894d71227ecb912b003cb'
-for character in data['characters']:
-    content = (assets / character['src'].lstrip('/')).read_bytes()
-    if character['id'] != 'supplied-anime':
-        assert content[25] == 6, 'Generated artwork must be actual RGBA, not a baked checkerboard RGB image'
-print('OK — landscape share layout, nine characters, unchanged supplied image, shared palettes/assets and independent chart/art wiring')
+expected = json.loads((root / 'tools/tests/share-artwork-hashes.json').read_text())
+assert {Path(c['src']).name for c in data['characters']} == set(expected)
+for name, digest in expected.items():
+    assert hashlib.sha256((assets / 'images/share/characters' / name).read_bytes()).hexdigest() == digest, name
+assert {p.name for p in (assets / 'images/share/characters').glob('*.png')} == set(expected), 'No generated character files should remain'
+print('OK — eleven unchanged supplied artworks, no generated characters, shared palettes and independent chart/art wiring')

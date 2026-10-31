@@ -23,4 +23,4 @@ for (const theme of presets.themes) {
   }
 }
 if (process.argv[2]) await writeFile(process.argv[2], last.toBuffer('image/png'));
-console.log('OK — actual canvas raster/PNG encoding with bundled fonts: all 45 palette/character combinations and chart inset');
+console.log(`OK — actual canvas raster/PNG encoding with bundled fonts: all ${presets.themes.length * presets.characters.length} palette/artwork combinations and chart inset`);

@@ -77,44 +77,54 @@
   ],
   "characters": [
     {
-      "id": "rocket",
-      "label": "Rocket",
-      "src": "/images/share/characters/rocket.png"
+      "id": "supplied-26",
+      "label": "Future city",
+      "src": "/images/share/characters/supplied-26.png"
     },
     {
-      "id": "samurai",
-      "label": "Shadow samurai",
-      "src": "/images/share/characters/samurai.png"
+      "id": "supplied-27",
+      "label": "Manga warrior",
+      "src": "/images/share/characters/supplied-27.png"
     },
     {
-      "id": "astronaut",
-      "label": "Astronaut",
-      "src": "/images/share/characters/astronaut.png"
+      "id": "supplied-28",
+      "label": "Minimal dark artwork",
+      "src": "/images/share/characters/supplied-28.png"
     },
     {
-      "id": "mage",
-      "label": "Moon mage",
-      "src": "/images/share/characters/mage.png"
+      "id": "supplied-29",
+      "label": "Hexagon circuit",
+      "src": "/images/share/characters/supplied-29.png"
     },
     {
-      "id": "cyber",
-      "label": "Cyber hero",
-      "src": "/images/share/characters/cyber.png"
+      "id": "supplied-30",
+      "label": "Spider emblem",
+      "src": "/images/share/characters/supplied-30.png"
     },
     {
-      "id": "detective",
-      "label": "Noir detective",
-      "src": "/images/share/characters/detective.png"
+      "id": "supplied-31",
+      "label": "Atomic orbit",
+      "src": "/images/share/characters/supplied-31.png"
     },
     {
-      "id": "dragon",
-      "label": "Emerald dragon",
-      "src": "/images/share/characters/dragon.png"
+      "id": "supplied-32",
+      "label": "Mechanical portrait",
+      "src": "/images/share/characters/supplied-32.png"
     },
     {
-      "id": "mecha",
-      "label": "Mecha guardian",
-      "src": "/images/share/characters/mecha.png"
+      "id": "supplied-33",
+      "label": "Orbital emblem",
+      "src": "/images/share/characters/supplied-33.png"
+    },
+    {
+      "id": "supplied-34",
+      "label": "Cybernetic portrait",
+      "src": "/images/share/characters/supplied-34.png"
+    },
+    {
+      "id": "supplied-35",
+      "label": "Hooded archer",
+      "src": "/images/share/characters/supplied-35.png"
     },
     {
       "id": "supplied-anime",

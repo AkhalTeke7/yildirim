@@ -37,9 +37,9 @@ assert(texts.includes('— USD')); assert(!texts.includes('0.00 USD'), 'Do not f
 const dialog = await openShareCard(trade);
 assert(dialog.node.querySelector('canvas'));
 assert.equal(dialog.node.querySelectorAll('.share-card-photos:not(.share-card-characters) .share-card-photo').length, 3);
-assert.equal(dialog.node.querySelectorAll('.share-card-characters .share-card-photo').length, 9);
+assert.equal(dialog.node.querySelectorAll('.share-card-characters .share-card-photo').length, 11);
 assert(urls.some((url) => url.startsWith('/api/journal/images/chart.png?token=')));
-assert(urls.includes('/images/share/characters/rocket.png'));
+assert(urls.includes('/images/share/characters/supplied-26.png'));
 assert.equal(dialog.node.querySelectorAll('.chip').length, 5);
 assert(urls.includes('/images/share/alpine.jpg'));
 assert.deepEqual(calls, ['/share-presets.json'], 'No API mutation needed for sharing');

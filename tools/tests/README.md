@@ -232,12 +232,13 @@ image by default), with No chart and per-image selection. Missing charts never
 become a generated/nature picture or fabricated graph. Background, color palette,
 character and chart selections do not overwrite one another or the saved trade.
 
-Nine offline character presets: eight original generated illustrations (rocket,
-samurai, astronaut, mage, cyber hero, noir detective, dragon, mecha) plus the user's
-`image-25.png` artwork. The supplied image is copied byte-for-byte; its original
-opaque background is intentionally retained, rather than silently altering it.
-Generated illustrations are resized/matted to real transparent RGBA PNGs; none
-of the supplied OKX branding, QR code, leverage or example return figures is used.
+The character catalog now consists exclusively of the ten user-supplied images
+`image-26.png` through `image-35.png`, plus the earlier `image-25.png` artwork.
+All eleven files are copied byte-for-byte: no cropping, matting, background
+removal or watermark edits. The eight generated character PNGs have been removed
+from both the catalog and APK assets. Nature backgrounds remain available as
+before; this replacement affects the right-side artwork catalog only. Neither
+OKX branding, QR code, leverage nor example return figures is used.
 Palette, background and character catalogs live in the same manifest on both
 platforms. PNG download/native share behavior is unchanged.
 
@@ -248,9 +249,16 @@ npm install --no-save --package-lock=false @napi-rs/canvas
 node --experimental-default-type=module tools/tests/share-card-raster.mjs
 ```
 
-This renders/encodes all 45 palette/character combinations using bundled fonts
+This renders/encodes all 55 palette/artwork combinations using bundled fonts
 and a test-only chart, without writing output unless an explicit path is supplied.
 DOM tests additionally verify the supplied-art option, independent small-chart
 selector, real trade values and export fallback. Asset guards check the supplied
-image hash and actual RGBA format of generated art. Actual Android compilation,
+image hash and exact hashes of all eleven supplied images. Actual Android compilation,
 share intents and browser screenshot parity still require on-device checks.
+
+
+Replacement artwork regression: `tools/tests/share-artwork-hashes.json` records
+the original bytes of all eleven requested images. The asset guard checks the
+catalog, file set and SHA-256 for each image, ensuring no generated character
+remains and no supplied background/signature is silently modified. The same
+shared catalog feeds both Android and web without changing export logic.

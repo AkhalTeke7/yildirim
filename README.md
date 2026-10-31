@@ -460,6 +460,33 @@ Start, stop, port, auto-start, QR and the device list live in
 **Settings → Remote access** (pane `06`), built with the app's own dossier
 components (`ui/remote/RemoteAccessPane.kt` + `RemoteAccessViewModel.kt`).
 
+### Which address it serves on
+
+The listener binds `0.0.0.0`, so it is reachable on *every* interface the phone
+has; the job of `remote/LocalNetwork.kt` is to say which of those addresses is
+worth showing.
+
+* **A public address is never offered.** On mobile data the phone's own IP is a
+  carrier address behind NAT — no browser anywhere can open it, and advertising
+  it hides the address that does work. Only local ranges are candidates: `10/8`,
+  `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16` and unique-local IPv6
+  (`fc00::/7`; `fe80::` is skipped because a plain URL cannot carry its zone id).
+* Cellular interfaces (`rmnet*`, `ccmni*`) are dropped by name too, so a
+  private-looking carrier address cannot slip through either.
+* What is left is ranked by how a computer is likely to be attached: **Wi-Fi**,
+  then the phone's own **hotspot** (`ap0`, `swlan0`), then **USB tethering**
+  (`rndis0`, `usb0`, `ncm0` — Android hands itself `192.168.42.129` there), then **Ethernet**, then
+  anything else, with a self-assigned `169.254.x` last. The first one is the
+  address in the pane, the notification and the QR code; the pane lists all of
+  them, so a laptop on the cable can pick the tethering address.
+* The list is re-read whenever Android attaches or drops a network (a
+  `NetworkCallback` registered while the engine is up), so switching on USB
+  tethering *after* starting the server fixes the URL by itself.
+* On the phone itself the dashboard is at `http://127.0.0.1:<port>` — never
+  `localhost`, which Chrome resolves to `::1` first while the listener is IPv4.
+  That URL is the quickest way to tell "the server is not serving" from "that
+  address is not reachable from here".
+
 ### Security
 
 * **Pairing, not passwords.** The phone mints a one-time 6-digit code (five-minute

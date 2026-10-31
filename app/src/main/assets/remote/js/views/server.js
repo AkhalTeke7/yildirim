@@ -144,6 +144,7 @@ export default async function serverView(ctx, container, feature) {
 
   function renderAddress() {
     const addresses = status?.addresses || [];
+    const loopback = status?.loopbackUrl || '';
     render(addressRoot,
       status?.url
         ? el('div', { class: 'row row--wrap', style: { gap: '10px' } },
@@ -155,7 +156,7 @@ export default async function serverView(ctx, container, feature) {
               toast(ok ? 'Address copied' : 'The browser refused the clipboard', { tone: ok ? 'ok' : 'error' });
             },
           }))
-        : mono('no address yet'),
+        : el('div', { class: 'hint', text: 'The phone has no address a computer can reach — it is on mobile data or offline. A carrier IP sits behind NAT, so it is never offered as the dashboard address.' }),
       addresses.length
         ? table({
           columns: [
@@ -170,7 +171,11 @@ export default async function serverView(ctx, container, feature) {
             interface: mono(address.interface || '—'),
           }),
         })
-        : el('div', { class: 'hint', text: 'The phone has no local network address right now — connect it to Wi-Fi.' }),
+        : el('div', { class: 'hint', text: 'No local address yet. Put the phone on the same Wi-Fi as this computer, or turn on USB tethering / hotspot — the list fills in by itself the moment Android brings a network up.' }),
+      loopback
+        ? el('div', { class: 'hint hint--dim' },
+          `On the phone itself the dashboard is at ${loopback} (never "localhost": a browser resolves that to ::1 and the listener is IPv4). If that opens and this page does not, the server is fine and the address is the problem.`)
+        : null,
       el('div', { class: 'hint hint--dim' },
         'The listener accepts peers on the local network only, and a request whose Origin is not this host is refused before routing.'));
   }

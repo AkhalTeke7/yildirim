@@ -1,6 +1,9 @@
 package com.pricealert.dossier.remote
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -71,6 +74,9 @@ class ServerManager(private val app: PriceAlertApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requestCount = AtomicLong()
 
+    /** Live while the engine is up: a network change re-reads the address list. */
+    private var networkWatcher: ConnectivityManager.NetworkCallback? = null
+
     private val _status = MutableStateFlow(ServerStatus())
     val status: StateFlow<ServerStatus> = _status.asStateFlow()
 
@@ -126,6 +132,7 @@ class ServerManager(private val app: PriceAlertApp) {
                     )
                 }
                 sync.start()
+                watchNetwork()
                 Log.i(TAG, "remote server listening on ${url ?: "port $boundPort"}")
                 StartOutcome.Started(boundPort, url)
             },
@@ -140,6 +147,7 @@ class ServerManager(private val app: PriceAlertApp) {
 
     /** Releases the socket, the WebSocket clients and every collector. */
     suspend fun stopEngine(reason: String = "Server stopped") = withContext(Dispatchers.IO) {
+        unwatchNetwork()
         sync.stop()
         runCatching { sockets.closeAll(reason) }
         runCatching { server.stop() }
@@ -225,16 +233,25 @@ class ServerManager(private val app: PriceAlertApp) {
 
     // ------------------------------------------------------------------- helpers
 
-    /** Refreshes the address list (Wi-Fi changed) and republishes the status. */
+    /**
+     * Refreshes the address list and republishes the status.
+     *
+     * Called when the pane opens, when the engine binds, and by [watchNetwork]
+     * whenever Android attaches or drops a network — so switching on USB
+     * tethering or a hotspot *after* the server started fixes the address by
+     * itself. When no reachable address is left the URL is cleared rather than
+     * kept: a dead address in the pane is what sends a browser to a timeout.
+     */
     fun refreshNetwork() {
         val primary = LocalNetwork.primary(app)
+        val all = LocalNetwork.addresses(app)
         _status.update { current ->
             val port = if (current.boundPort > 0) current.boundPort else current.configuredPort
             current.copy(
-                addresses = LocalNetwork.addresses(app),
-                address = primary?.host ?: current.address,
-                transport = primary?.transport ?: current.transport,
-                url = if (current.running) primary?.url(port) else current.url,
+                addresses = all,
+                address = primary?.host,
+                transport = primary?.transport.orEmpty(),
+                url = if (current.running) primary?.url(port) else null,
                 clients = sockets.clientCount,
                 devices = current.devices,
                 requestsServed = requestsServed,
@@ -243,9 +260,38 @@ class ServerManager(private val app: PriceAlertApp) {
         publishStatus()
     }
 
+    /**
+     * Follows the OS's networks while the engine is up.
+     *
+     * An empty [NetworkRequest] matches every network, not just the default one:
+     * USB tethering and a hotspot are local-only networks that `registerDefault-
+     * NetworkCallback` would never report, and those are exactly the links a
+     * computer uses to reach this phone.
+     */
+    private fun watchNetwork() {
+        if (networkWatcher != null) return
+        val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = refreshNetwork()
+            override fun onLost(network: Network) = refreshNetwork()
+        }
+        runCatching { manager.registerNetworkCallback(NetworkRequest.Builder().build(), callback) }
+            .onSuccess { networkWatcher = callback }
+            .onFailure { Log.w(TAG, "could not watch network changes", it) }
+    }
+
+    private fun unwatchNetwork() {
+        val callback = networkWatcher ?: return
+        networkWatcher = null
+        val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching { manager.unregisterNetworkCallback(callback) }
+            .onFailure { Log.w(TAG, "could not stop watching network changes", it) }
+    }
+
     /** Status as the browser and the notification see it. */
     fun statusJson(): JSONObject {
         val current = _status.value
+        val port = if (current.boundPort > 0) current.boundPort else current.configuredPort
         val addresses = JSONArray()
         current.addresses.forEach { candidate ->
             addresses.put(
@@ -254,13 +300,14 @@ class ServerManager(private val app: PriceAlertApp) {
                     .put("interface", candidate.interfaceName)
                     .put("transport", candidate.transport)
                     .put("ipv6", candidate.ipv6)
-                    .put("url", candidate.url(if (current.boundPort > 0) current.boundPort else current.configuredPort)),
+                    .put("url", candidate.url(port)),
             )
         }
         return JSONObject()
             .put("state", current.state.name)
             .put("running", current.running)
-            .put("port", if (current.boundPort > 0) current.boundPort else current.configuredPort)
+            .put("port", port)
+            .put("loopbackUrl", LocalNetwork.loopbackUrl(port))
             .put("configuredPort", current.configuredPort)
             .put("address", current.address ?: JSONObject.NULL)
             .put("url", current.url ?: JSONObject.NULL)

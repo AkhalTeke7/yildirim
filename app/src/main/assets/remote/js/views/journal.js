@@ -149,18 +149,45 @@ export default async function journalView(ctx, container, feature) {
       el('div', { class: 'row row--wrap journal-trade__title' }, el('h2', { text: trade.pair }), el('span', { class: 'grow' }), el('span', { class: toneOfValue(trade.pnlValue), text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)} USD` })),
       el('div', { class: 'row row--wrap' }, el('span', { class: 'red', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }), mono(trade.journalDate || fmt.date(trade.createdAt))),
       sectionLabel('', `Charts · ${(trade.images || []).length}`),
-      el('div', { class: 'journal-charts' }, (trade.images || []).map((image) => el('button', { class: 'journal-thumb', title: 'Open trade and charts', onClick: () => openTrade(trade) }, el('img', { src: image.url?.startsWith('/') ? api.url(image.url) : image.url, alt: image.caption || 'Chart', loading: 'lazy' }))), button('Add image', { variant: 'ghost', icon: 'plus', onClick: () => openEditor(trade) })),
+      el('div', { class: 'journal-charts' }, (trade.images || []).map((image) => el('button', { class: 'journal-thumb', type: 'button', title: 'View full-size chart', onClick: () => openImage(image) }, el('img', { src: image.url?.startsWith('/') ? api.url(image.url) : image.url, alt: image.caption || 'Chart', loading: 'lazy' }))), button('Add image', { variant: 'ghost', icon: 'plus', onClick: () => openEditor(trade) })),
       trade.note ? el('div', { class: 'journal-note', dir: 'auto' }, mono('Notes'), el('p', { text: trade.note, dir: 'auto' })) : null,
       el('div', { class: 'row row--wrap' }, button('View dossier', { icon: 'eye', onClick: () => openTrade(trade) }), button('Edit', { variant: 'ghost', icon: 'copy', onClick: () => openEditor(trade) }), button('Delete', { variant: 'ghost', icon: 'trash', onClick: () => remove(trade) }))
     )));
   }
 
+  function imageUrl(image) {
+    const source = image.url || image.src || '';
+    return source.startsWith('/') ? api.url(source) : source;
+  }
+
+  function openImage(image) {
+    const source = imageUrl(image);
+    if (!source) return;
+    const picture = el('img', { src: source, alt: image.caption || 'Journal chart' });
+    const viewport = el('div', { class: 'journal-image-viewer' }, picture);
+    const sizeButton = button('Actual size', { variant: 'ghost', onClick: () => {
+      const actual = viewport.classList.toggle('journal-image-viewer--actual');
+      sizeButton.querySelector('span').textContent = actual ? 'Fit to window' : 'Actual size';
+      sizeButton.setAttribute('aria-pressed', String(actual));
+    } });
+    sizeButton.setAttribute('aria-pressed', 'false');
+    picture.addEventListener('error', () => {
+      render(viewport, state({ title: 'Could not load the image', text: 'Close this viewer and try again.', tone: 'error' }));
+      sizeButton.disabled = true;
+    }, { once: true });
+    const viewer = modal({
+      title: image.caption || 'Journal chart',
+      body: [el('div', { class: 'row row--wrap' }, sizeButton), viewport],
+    });
+    viewer.node.querySelector('.modal').classList.add('modal--image');
+  }
+
   function openTrade(trade) {
-    const images = (trade.images || []).map((image) => el('img', {
-      src: image.url?.startsWith('/') ? api.url(image.url) : image.url,
-      alt: image.caption || 'Journal image',
-      title: image.caption || '',
-    }));
+    const images = (trade.images || []).map((image) => el('button', {
+      class: 'journal-thumb', type: 'button',
+      title: 'View full-size chart', 'aria-label': image.caption || 'View full-size chart',
+      onClick: () => openImage(image),
+    }, el('img', { src: imageUrl(image), alt: image.caption || 'Journal image', loading: 'lazy' })));
     modal({
       title: `${trade.pair} · ${trade.direction}`,
       rune: '𐰴',

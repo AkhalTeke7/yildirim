@@ -308,6 +308,7 @@ export function toast(message, { tone = '', title = '', timeout = 4200 } = {}) {
 }
 
 export function modal({ title, rune = null, body, actions = null, onClose = null }) {
+  const previousFocus = document.activeElement;
   const backdrop = el('div', {
     class: 'modal-backdrop',
     onClick: (event) => {
@@ -316,23 +317,29 @@ export function modal({ title, rune = null, body, actions = null, onClose = null
   });
   const panel = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
     el('div', { class: 'modal__head' },
-      sectionLabel(rune, title, iconButton('close', { onClick: () => close(), title: 'Close' }))),
+      sectionLabel(rune, title),
+      iconButton('close', { onClick: () => close(), title: 'Close' })),
     el('div', { class: 'stack' }, body),
     actions ? el('div', { class: 'row row--wrap', style: { justifyContent: 'flex-end', marginTop: '6px' } }, actions) : null);
   backdrop.appendChild(panel);
   document.body.appendChild(backdrop);
 
   function close() {
+    if (!backdrop.isConnected) return;
     backdrop.remove();
     document.removeEventListener('keydown', onKey);
+    if (previousFocus?.isConnected) previousFocus.focus();
     onClose?.();
   }
 
   function onKey(event) {
-    if (event.key === 'Escape') close();
+    // A chart viewer can be stacked over a trade dossier: close only the top one.
+    if (event.defaultPrevented || [...document.querySelectorAll('.modal-backdrop')].at(-1) !== backdrop) return;
+    if (event.key === 'Escape') { event.preventDefault(); close(); }
   }
 
   document.addEventListener('keydown', onKey);
+  panel.querySelector('button[aria-label="Close"]')?.focus();
   return { node: backdrop, close };
 }
 

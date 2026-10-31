@@ -72,3 +72,12 @@ layout test. On-device checks still required:
   Bottom navigation hides while the keyboard is present and returns on dismissal.
   Check keyboard opening/closing in portrait and landscape and with gesture/3-button
   navigation; hardware keyboards must leave bottom navigation visible.
+
+Journal image/detail regression checks: list and dossier thumbnails open a large
+viewer using the authenticated stored-image URL; its Actual size/Fit toggle
+switches sizing without re-encoding the image. Nested Escape closes the image
+viewer only, restores focus to the thumbnail, and leaves the dossier open. Image
+load failures show an error, and dialog close buttons are direct header actions
+rather than part of the title label. On a real desktop/mobile browser, still
+check large-image sharpness, scrolling at actual size, fit sizing and the sticky
+upper-right close button while scrolling a long dossier.

@@ -296,7 +296,7 @@ internal fun defaultWeekOffset(): Int {
 }
 
 /** Monday..Friday local midnights of the requested week, strictly in calendar order. */
-private fun weekdayMidnights(offsetWeeks: Int = 0): List<Long> {
+internal fun weekdayMidnights(offsetWeeks: Int = 0): List<Long> {
     val (from, _) = currentWeekRange(offsetWeeks)
     val day = Calendar.getInstance().apply { timeInMillis = from }
     val days = ArrayList<Long>(5)

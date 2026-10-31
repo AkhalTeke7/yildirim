@@ -122,19 +122,17 @@ class JournalRepository(
         strategyDao.upsert(entity)
     }
 
-    /** Copies a picked image into app storage, downscaled and re-encoded. */
+    /** Stores a picked chart losslessly, with a bounded high-resolution decode. */
     suspend fun storeImage(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)
                 ?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            var sample = 1
-            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            while (maxDim / sample > 1280) sample *= 2
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
             val bitmap = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(
                     it, null,
-                    BitmapFactory.Options().apply { inSampleSize = sample },
+                    journalImageDecodeOptions(bounds.outWidth, bounds.outHeight, JOURNAL_DETAIL_DIMENSION),
                 )
             } ?: return@runCatching null
             writeCompressedBitmap(bitmap)
@@ -143,22 +141,24 @@ class JournalRepository(
 
     /** Stores a `data:image/...;base64,` payload — the shape the web form posts. */
     fun storeImageDataUrl(dataUrl: String): String? {
-        val bitmap = decodeJournalImage(dataUrl) ?: return null
+        val bitmap = decodeJournalImage(dataUrl, maxDimension = JOURNAL_DETAIL_DIMENSION) ?: return null
         return writeCompressedBitmap(bitmap)
     }
 
     private fun writeCompressedBitmap(source: Bitmap): String {
-        val scale = minOf(1.0, 1280.0 / maxOf(source.width, source.height).coerceAtLeast(1))
-        val bitmap = if (scale < 1.0) Bitmap.createScaledBitmap(
-            source, (source.width * scale).toInt().coerceAtLeast(1),
-            (source.height * scale).toInt().coerceAtLeast(1), true,
-        ) else source
+        // The decoder already enforces the bounded detail size. PNG is lossless:
+        // avoid a second resize/JPEG pass that destroys fine chart text and lines.
         val dir = File(context.filesDir, "journal").apply { mkdirs() }
-        val target = File(dir, "j_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg")
-        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 62, it) }
-        if (bitmap !== source) bitmap.recycle()
-        source.recycle()
-        return target.absolutePath
+        val target = File(dir, "j_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.png")
+        try {
+            target.outputStream().use { check(source.compress(Bitmap.CompressFormat.PNG, 100, it)) { "Could not encode journal image" } }
+            return target.absolutePath
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        } finally {
+            source.recycle()
+        }
     }
 
     /**
@@ -278,7 +278,7 @@ class JournalRepository(
             .put("exportedAt", formatJournalCreatedAt(System.currentTimeMillis()))
             .put("strategies", JSONArray(names))
             .put("trades", tradesArray)
-            .put("note", "images embedded as compressed data:image/jpeg;base64 — local only")
+            .put("note", "images embedded as data:image/png or data:image/jpeg;base64 — local only")
         payload.toString(2)
     }
 
@@ -288,16 +288,17 @@ class JournalRepository(
         val journalDir = File(context.filesDir, "journal").canonicalFile
         if (runCatching { file.canonicalFile.parentFile != journalDir }.getOrDefault(true)) return null
         val encoded = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-        return "data:image/jpeg;base64,$encoded"
+        val mime = if (file.extension.equals("png", true)) "image/png" else "image/jpeg"
+        return "data:$mime;base64,$encoded"
     }
 
     private fun compressedDataUrl(src: String): String? {
         localFileAsDataUrl(src)?.let { return it }
-        val bitmap = decodeJournalImage(src) ?: return null
+        val bitmap = decodeJournalImage(src, maxDimension = JOURNAL_DETAIL_DIMENSION) ?: return null
         return try {
             val output = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 62, output)
-            "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            "data:image/png;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
         } finally {
             bitmap.recycle()
         }

@@ -88,6 +88,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
@@ -108,6 +109,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pricealert.dossier.data.journal.JOURNAL_DETAIL_DIMENSION
+import com.pricealert.dossier.data.journal.JOURNAL_PREVIEW_DIMENSION
+import com.pricealert.dossier.data.journal.journalImageDecodeOptions
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.TradeEntity
@@ -156,7 +160,9 @@ private val journalImageMemoryCache = object : LruCache<String, Bitmap>(24 * 102
 }
 
 /** A bounded memory + disk cache for journal previews; remote images are reused across visits. */
-internal fun loadCachedJournalImage(context: Context, src: String): Bitmap? {
+internal fun loadCachedJournalImage(context: Context, src: String, highResolution: Boolean = false): Bitmap? {
+    // Do not read/write the thumbnail bitmap cache for a full-screen zoom session.
+    if (highResolution) return decodeJournalImage(src, File(context.cacheDir, "journal_remote_images"), JOURNAL_DETAIL_DIMENSION)
     journalImageMemoryCache.get(src)?.takeUnless { it.isRecycled }?.let { return it }
     val bitmap = decodeJournalImage(src, File(context.cacheDir, "journal_remote_images")) ?: return null
     if (!bitmap.isRecycled) journalImageMemoryCache.put(src, bitmap)
@@ -174,29 +180,21 @@ internal fun reloadJournalImage(context: Context, src: String) {
 }
 
 /** Decode local, data-URL, remote image URLs, and common share pages used as image links. */
-internal fun decodeJournalImage(src: String, remoteCacheDir: File? = null): Bitmap? = runCatching {
-    fun options(width: Int, height: Int): BitmapFactory.Options {
-        var sample = 1
-        val maxDim = maxOf(width, height)
-        while (maxDim / sample > 1280) sample *= 2
-        return BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
-    }
-
+internal fun decodeJournalImage(
+    src: String, remoteCacheDir: File? = null, maxDimension: Int = JOURNAL_PREVIEW_DIMENSION,
+): Bitmap? = runCatching {
     fun bitmapFromBytes(bytes: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options(bounds.outWidth, bounds.outHeight))
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, journalImageDecodeOptions(bounds.outWidth, bounds.outHeight, maxDimension))
     }
 
     fun bitmapFromFile(file: File): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        return BitmapFactory.decodeFile(file.absolutePath, options(bounds.outWidth, bounds.outHeight))
+        return BitmapFactory.decodeFile(file.absolutePath, journalImageDecodeOptions(bounds.outWidth, bounds.outHeight, maxDimension))
     }
 
     fun cacheFile(urlText: String): File? {
@@ -1594,7 +1592,7 @@ private fun JournalTradeForm(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Images are local. Backups embed compressed JPEG data so the JSON stays self-contained.",
+        Text("Images are local. Backups embed image data so the JSON stays self-contained.",
             fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, color = palette.dim)
         Spacer(Modifier.height(14.dp))
         DossierButton("Save dossier", {
@@ -1879,16 +1877,16 @@ private fun JournalTradeCard(
 }
 
 @Composable
-private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, reloadKey: Int = 0, onClick: () -> Unit) {
+private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, reloadKey: Int = 0, highResolution: Boolean = false, onClick: () -> Unit) {
     val context = LocalContext.current
-    val bitmap = remember(src) { mutableStateOf<Bitmap?>(null) }
-    var finished by remember(src) { mutableStateOf(false) }
-    LaunchedEffect(src, context, reloadKey) {
-        bitmap.value = withContext(Dispatchers.IO) { loadCachedJournalImage(context, src) }
+    val bitmap = remember(src, highResolution) { mutableStateOf<Bitmap?>(null) }
+    var finished by remember(src, highResolution) { mutableStateOf(false) }
+    LaunchedEffect(src, context, reloadKey, highResolution) {
+        bitmap.value = withContext(Dispatchers.IO) { loadCachedJournalImage(context, src, highResolution) }
         finished = true
     }
     Box(modifier.clip(RoundedCornerShape(4.dp)).background(Dossier.colors.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        bitmap.value?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+        bitmap.value?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize()) }
             ?: Text(
                 when {
                     !finished -> "LOADING IMAGE…"
@@ -2041,6 +2039,7 @@ private fun ZoomableImage(src: String, modifier: Modifier = Modifier) {
                     translationX = offset.x
                     translationY = offset.y
                 },
+            highResolution = true,
         ) { }
         if (scale > 1.01f) {
             Text(

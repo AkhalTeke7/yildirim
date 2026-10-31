@@ -7,6 +7,7 @@
  * the `journal.changed` push this page listens to is that flow firing.
  */
 
+import { openShareCard } from '../share-card.js';
 import { createAnalysis } from '../analysis.js';
 import { api } from '../api.js';
 import {
@@ -151,7 +152,7 @@ export default async function journalView(ctx, container, feature) {
       sectionLabel('', `Charts · ${(trade.images || []).length}`),
       el('div', { class: 'journal-charts' }, (trade.images || []).map((image) => el('button', { class: 'journal-thumb', type: 'button', title: 'View full-size chart', onClick: () => openImage(image) }, el('img', { src: image.url?.startsWith('/') ? api.url(image.url) : image.url, alt: image.caption || 'Chart', loading: 'lazy' }))), button('Add image', { variant: 'ghost', icon: 'plus', onClick: () => openEditor(trade) })),
       trade.note ? el('div', { class: 'journal-note', dir: 'auto' }, mono('Notes'), el('p', { text: trade.note, dir: 'auto' })) : null,
-      el('div', { class: 'row row--wrap' }, button('View dossier', { icon: 'eye', onClick: () => openTrade(trade) }), button('Edit', { variant: 'ghost', icon: 'copy', onClick: () => openEditor(trade) }), button('Delete', { variant: 'ghost', icon: 'trash', onClick: () => remove(trade) }))
+      el('div', { class: 'row row--wrap' }, button('Share', { variant: 'ghost', icon: 'share', onClick: () => openShareCard(trade) }), button('View dossier', { icon: 'eye', onClick: () => openTrade(trade) }), button('Edit', { variant: 'ghost', icon: 'copy', onClick: () => openEditor(trade) }), button('Delete', { variant: 'ghost', icon: 'trash', onClick: () => remove(trade) }))
     )));
   }
 
@@ -211,6 +212,7 @@ export default async function journalView(ctx, container, feature) {
         mono(`stored ${fmt.dateTime(trade.createdAt)} · id ${trade.id}`),
       ],
       actions: [
+        button('Share', { variant: 'ghost', icon: 'share', onClick: () => openShareCard(trade) }),
         button('Duplicate', { variant: 'ghost', icon: 'plus', onClick: () => duplicate(trade) }),
         button('Edit', { icon: 'copy', onClick: () => openEditor(trade) }),
       ],
@@ -354,7 +356,7 @@ export default async function journalView(ctx, container, feature) {
       field({ label: 'Tags', value: draft.tags, placeholder: 'breakout, london, retest', onInput: (value) => { draft.tags = value; } }),
       field({ label: 'Notes', value: draft.note, rows: 3, placeholder: 'Plan, execution, mistake, lesson… text-only trades need notes', onInput: (value) => { draft.note = value; } }),
       el('div', { class: 'journal-editor__images' }, imageCards),
-      mono('Images are local. Backups embed compressed JPEG data so the JSON stays self-contained.'), error);
+      mono('Images are local. Backups embed image data so the JSON stays self-contained.'), error);
     const dialog = modal({
       title: trade ? 'Edit trade dossier' : 'New trade dossier', rune: '𐰴', body,
       actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),

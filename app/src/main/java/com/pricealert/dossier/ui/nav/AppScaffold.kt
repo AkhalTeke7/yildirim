@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import com.pricealert.dossier.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -84,8 +87,12 @@ fun AppScaffold(appViewModel: AppViewModel) {
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "markets"
 
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     Box(Modifier.fillMaxSize().background(palette.bg)) {
-        Column(Modifier.fillMaxSize()) {
+        // Edge-to-edge requires explicit IME insets even with adjustResize.
+        // Resize the weighted content, not just the composer, to keep it above the keyboard.
+        Column(Modifier.fillMaxSize().imePadding()) {
             Header(welcome = welcomeFor(currentRoute))
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 // Rail on wide screens — the website's left sidebar.
@@ -129,7 +136,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     }
                 }
             }
-            if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 720) {
+            if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 720 && !keyboardOpen) {
                 BottomNav(currentRoute) { route -> nav.switchTo(route) }
             }
         }

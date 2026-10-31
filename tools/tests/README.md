@@ -59,3 +59,87 @@ from the untouched 1024px original, rather than relying on runtime bitmap
 downsampling; no additional source detail is invented. Android
 small notification icons intentionally keep the existing monochrome vector;
 the OS treats those as alpha masks, not full-colour brand images.
+
+Run `python3 tools/tests/check-native-layout.py` for source-level guards on the
+responsive calendar summary and edge-to-edge IME handling. This is not a Compose
+layout test. On-device checks still required:
+- On a narrow phone, Calendar summary has two columns/two rows and `+25.00`
+  stays on one line. On wider content it uses four columns. Repeat with larger
+  system font sizes and a large negative net value (single-line ellipsis rather
+  than wrapping when a value cannot fit).
+- Focus AI input with Persian/English keyboards, type multiline text and send;
+  the composer should stay above the keyboard, with conversation space shrinking.
+  Bottom navigation hides while the keyboard is present and returns on dismissal.
+  Check keyboard opening/closing in portrait and landscape and with gesture/3-button
+  navigation; hardware keyboards must leave bottom navigation visible.
+
+Journal image/detail regression checks: list and dossier thumbnails open a large
+viewer using the authenticated stored-image URL; its Actual size/Fit toggle
+switches sizing without re-encoding the image. Nested Escape closes the image
+viewer only, restores focus to the thumbnail, and leaves the dossier open. Image
+load failures show an error, and dialog close buttons are direct header actions
+rather than part of the title label. On a real desktop/mobile browser, still
+check large-image sharpness, scrolling at actual size, fit sizing and the sticky
+upper-right close button while scrolling a long dossier.
+
+### Native-led Add/Edit trade contract
+
+The reference is `JournalTradeForm` in Android `JournalScreen.kt`; the web form
+must follow it, not expand the native form to match old web-only fields.
+
+```sh
+node --experimental-default-type=module tools/tests/journal-editor.mjs
+python3 tools/tests/check-journal-form-parity.py
+```
+
+The DOM/payload suite covers Pair/Date, Long/Short and WIN/LOSS/BE choices,
+WIN and first-strategy defaults, multi-select strategies with inline quick-add,
+PnL (USD), Tags, Notes and three 1min/15min/1h chart slots with file/link/caption/
+clear controls. Invalid dates, no strategies, pending file reads, and no notes
+or chart prevent submission. New trade dates use local time and creation time
+is the save time, like Android. Edits omit legacy-only entry/exit/timeframe/risk/
+reasons/emotion/mistake fields so the existing partial-PUT contract preserves
+them, and extra pre-existing image references are retained like the native form.
+
+Each slot's uploaded data URL is decoded/stored by the existing phone repository
+JPEG writer (same as native picker); no base64 is persisted in the trade row.
+The existing single `imageDataUrl` request shape remains compatible. Per-image
+upload limit remains 4,000,000 base64 characters; oversized web files show an
+error. No schema or new API endpoint was introduced.
+
+These tests use fixtures and source guards, not a running phone API or Android
+build. Before merging, save a web trade with three real images, open/edit it in
+Android, then edit it in Android and reopen in web; compare date, outcome,
+strategies, captions, slot positions and Notes. Verify old fields/extra images
+survive editing, and check narrow-screen horizontal chart-card scrolling.
+
+### Shared native/web economic calendar
+
+```sh
+node --experimental-default-type=module tools/tests/news-calendar.mjs
+python3 tools/tests/check-news-sharing.py
+```
+
+Native and web now read/write the SAME existing `news_events_cache` preferences
+and `v2_week_<Monday timestamp>` keys through `NewsEventCache`. Existing native
+cached weeks remain readable. Native still refreshes as before; Remote Access
+returns that saved week immediately instead of blocking on a second feed fetch.
+Saved rows older than five minutes (or without a legacy timestamp) are explicitly
+labeled as saved/stale. Refresh sends `refresh=1` to bypass the saved response;
+a failed refresh returns same-week saved events with a warning, or a real 502
+when no saved week exists. Custom country-set requests do not read/write the
+canonical native cache. There is no new database or fabricated news data.
+
+Both callers use `EventsApi.fetchCalendarWeek` for the -1/HTTP-rejection fallback
+policy. The web's initial/Today requests let the PHONE choose its default week,
+including next week on weekends. Country selection is a labeled dropdown;
+filtering stays local and preserves error/stale notices.
+
+DOM fixtures cover default-week selection, country filtering/selection persistence,
+stale warnings, force-refresh requests and week-safe failure states. Python checks
+are source guards only. On-device verification still required: load news in
+Android, open web and compare the same week; disable upstream access and confirm
+saved rows + warning survive Refresh; select another week with no saved rows and
+confirm an honest error, then restore connectivity and Refresh for current data.
+The sandbox cannot reach TradingView and has no Android SDK: upstream availability,
+actual timeout recovery and SharedPreferences behavior have not been runtime tested.

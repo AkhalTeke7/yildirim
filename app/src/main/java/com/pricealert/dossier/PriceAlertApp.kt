@@ -67,6 +67,9 @@ class PriceAlertApp : Application() {
     lateinit var aiChat: AiChatRunner
         private set
 
+    /** The existing native calendar cache, also read by the local web API. */
+    val newsEventCache by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { com.pricealert.dossier.data.local.NewsEventCache(this) }
+
     /**
      * Remote Access: the local HTTP/WebSocket server, its pairings and its live
      * sync. Lazy because it owns a DataStore, a token store and a scope that only

@@ -9,7 +9,7 @@
 
 import { api, query } from '../api.js';
 import {
-  button, card, chip, el, fmt, mono, pill, render, sectionLabel, state, table, toast,
+  button, card, chip, el, field, fmt, mono, pill, render, sectionLabel, state, table, toast,
 } from '../ui.js';
 
 /** The app's own importance buckets (`ImpFilter`), with the same boundaries. */
@@ -30,7 +30,9 @@ export default async function newsView(ctx, container, feature, params) {
 
   let events = [];
   let countries = [];
-  let week = Number(params?.week || 0);
+  // Let the phone choose the same default week as NewsScreen (next week on weekends).
+  let week = params?.week == null ? null : Number(params.week);
+  let defaultWeek = null;
   let importance = 'MEDIUM_PLUS';
   let countryFilter = '';
   let request = null;
@@ -44,7 +46,7 @@ export default async function newsView(ctx, container, feature, params) {
     card({ title: 'Week', rune: '𐰉', actions: weekRow }, filterRow),
     card({ title: 'Calendar', rune: '𐰉' }, listRoot));
 
-  async function load() {
+  async function load(forceRefresh = false) {
     request?.abort();
     const version = ++generation;
     const controller = new AbortController();
@@ -57,12 +59,19 @@ export default async function newsView(ctx, container, feature, params) {
     renderFilters();
     render(listRoot, state({ title: 'Loading the calendar', text: 'The phone is requesting the calendar feed. This request is limited to 65 seconds.', spin: true }));
     try {
-      const payload = await api.get(`/api/news/events${query({ week })}`, { signal: controller.signal });
+      const payload = await api.get(`/api/news/events${query({ week, refresh: forceRefresh === true ? 1 : null })}`, { signal: controller.signal });
       if (disposed || version !== generation) return;
+      if (Number.isInteger(payload.defaultWeekOffset)) defaultWeek = payload.defaultWeekOffset;
+      week = Number.isInteger(payload.weekOffset) ? payload.weekOffset : (week ?? 0);
       weekCache.set(week, payload);
       if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
       events = payload.events || [];
       phase = 'ready';
+      failure = payload.stale ? state({
+        title: 'Showing saved calendar events',
+        text: payload.warning || 'The latest refresh failed. These are previously saved events for this week.',
+        tone: 'error', action: button('Refresh calendar', { icon: 'refresh', onClick: () => load(true) }),
+      }) : null;
       renderWeek(payload);
       renderFilters();
       renderList();
@@ -75,7 +84,7 @@ export default async function newsView(ctx, container, feature, params) {
         title: cached ? 'Showing the last successful calendar' : 'The calendar did not answer',
         text: controller.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message,
         tone: 'error',
-        action: button('Try again', { icon: 'refresh', onClick: load }),
+        action: button('Try again', { icon: 'refresh', onClick: () => load(true) }),
       });
       if (cached) { renderWeek(cached); renderList(); } else render(listRoot, failure);
 
@@ -87,9 +96,9 @@ export default async function newsView(ctx, container, feature, params) {
   function renderWeek(payload) {
     render(weekRow,
       button('Previous', { variant: 'quiet', icon: 'chevron', onClick: () => move(-1) }),
-      mono(week === 0 ? 'this week' : `${week > 0 ? '+' : ''}${week} week(s)`),
+      mono(week == null || week === 0 ? 'this week' : `${week > 0 ? '+' : ''}${week} week(s)`),
       button('Next', { variant: 'quiet', icon: 'chevron', onClick: () => move(1) }),
-      button('Today', { variant: 'ghost', onClick: () => { week = 0; load(); }, disabled: week === 0 }));
+      button('Today', { variant: 'ghost', onClick: () => { week = null; load(); }, disabled: week == null || week === defaultWeek }));
     if (payload.from == null) return;
     const from = fmt.date(payload.from);
     const to = fmt.date(payload.to);
@@ -97,7 +106,7 @@ export default async function newsView(ctx, container, feature, params) {
   }
 
   function move(step) {
-    const next = week + step;
+    const next = (week ?? 0) + step;
     if (next < -8 || next > 8) {
       toast('The calendar endpoint serves eight weeks either side', { tone: 'error' });
       return;
@@ -113,20 +122,17 @@ export default async function newsView(ctx, container, feature, params) {
         active: importance === level.id,
         onClick: () => { importance = level.id; renderFilters(); renderList(); },
       })),
-      el('span', { style: { width: '10px' } }),
-      mono('country'),
-      chip('All', {
-        active: !countryFilter,
-        onClick: () => { countryFilter = ''; renderFilters(); renderList(); },
-      }),
-      ...countries.map((country) => chip(country, {
-        active: countryFilter === country,
-        onClick: () => {
-          countryFilter = countryFilter === country ? '' : country;
-          renderFilters();
-          renderList();
-        },
-      })));
+      countrySelect());
+  }
+
+  function countrySelect() {
+    const select = field({
+      label: 'Country', value: countryFilter,
+      options: [['', 'All countries'], ...countries.map((country) => [country, country])],
+      onChange: (value) => { countryFilter = value; renderList(); },
+    });
+    select.classList.add('news-country');
+    return select;
   }
 
   function visible() {
@@ -143,7 +149,7 @@ export default async function newsView(ctx, container, feature, params) {
       render(listRoot, state({
         title: events.length ? 'No events match this filter' : 'The feed returned no events for this week',
         text: events.length ? 'Try another importance or country filter.' : 'Try the previous week or refresh. No events were supplied by the phone for this date range.',
-        action: button('Refresh calendar', { icon: 'refresh', onClick: load }),
+        action: button('Refresh calendar', { icon: 'refresh', onClick: () => load(true) }),
       }));
       if (failure) listRoot.prepend(failure);
       return;

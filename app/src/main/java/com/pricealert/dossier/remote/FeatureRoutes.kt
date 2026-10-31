@@ -40,6 +40,7 @@ import com.pricealert.dossier.ui.markets.ChartSkinColors
 import com.pricealert.dossier.ui.markets.DrawingTool
 import com.pricealert.dossier.ui.markets.OpenChartSkin
 import com.pricealert.dossier.ui.news.COUNTRIES
+import com.pricealert.dossier.ui.news.defaultWeekOffset
 import com.pricealert.dossier.ui.news.currentWeekRange
 import com.pricealert.dossier.ui.theme.ThemeMode
 import io.ktor.http.ContentType
@@ -61,7 +62,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.SocketTimeoutException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1060,7 +1060,7 @@ private fun Route.newsRoutes(deps: ServerDeps) {
          */
         get("events") {
             call.require(deps) ?: return@get
-            val offset = call.query("week")?.toIntOrNull()?.coerceIn(-8, 8) ?: 0
+            val offset = call.query("week")?.toIntOrNull()?.coerceIn(-8, 8) ?: defaultWeekOffset()
             val countries = call.query("countries")?.take(200)?.ifBlank { COUNTRIES } ?: COUNTRIES
             val range = currentWeekRange(offset)
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
@@ -1068,25 +1068,51 @@ private fun Route.newsRoutes(deps: ServerDeps) {
             }
             val fromIso = iso.format(Date(range.first))
             val toIso = iso.format(Date(range.second))
-            val fetched = try {
-                fetchWeek(deps, fromIso, toIso, countries)
+            val cache = deps.app.newsEventCache
+            // Only the canonical native country set shares the native cache.
+            val shared = countries == COUNTRIES
+            val hasCache = shared && cache.contains(range.first)
+            val cached = if (hasCache) withContext(Dispatchers.IO) { cache.read(range.first, range.second) } else emptyList()
+            val savedAt = if (shared) cache.savedAt(range.first) else 0L
+            val age = System.currentTimeMillis() - savedAt
+            val freshCache = savedAt > 0L && age in 0L..300_000L
+            // Return the same saved week the phone can already display without waiting
+            // for another upstream timeout. Stale rows are labeled and can be refreshed.
+            val useCache = hasCache && call.query("refresh") != "1"
+            var warning: String? = if (useCache && !freshCache)
+                "Showing previously saved events for this week. Refresh to request the latest calendar." else null
+            var usingCache = useCache
+            val fetched = if (useCache) cached else try {
+                deps.app.eventsApi.fetchCalendarWeek(fromIso, toIso, countries).also { fresh ->
+                    if (shared) withContext(Dispatchers.IO) {
+                        cache.write(range.first, fresh.filter { it.time in range.first until range.second }.sortedBy { it.time })
+                    }
+                }
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (error: Exception) {
                 Log.w(TAG, "remote calendar fetch failed", error)
-                call.fail(
-                    HttpStatusCode.BadGateway,
-                    "Calendar fetch failed: ${error.message?.take(200) ?: error::class.java.simpleName}",
-                )
-                return@get
+                // Native News may have filled this cache while the web fetch was in flight.
+                if (!shared || !cache.contains(range.first)) {
+                    call.fail(HttpStatusCode.BadGateway, "Calendar fetch failed: ${error.message?.take(200) ?: error::class.java.simpleName}")
+                    return@get
+                }
+                usingCache = true
+                warning = "Calendar refresh failed: ${error.message?.take(200) ?: error::class.java.simpleName}. Showing saved events for this week."
+                withContext(Dispatchers.IO) { cache.read(range.first, range.second) }
             }
             val ordered = fetched.filter { it.time in range.first until range.second }.sortedBy { it.time }
             call.json(
                 JSONObject()
                     .put("weekOffset", offset)
+                    .put("defaultWeekOffset", defaultWeekOffset())
                     .put("from", range.first)
                     .put("to", range.second)
                     .put("countries", countries)
+                    .put("cached", usingCache)
+                    .put("stale", warning != null)
+                    .put("savedAt", if (shared) cache.savedAt(range.first) else 0L)
+                    .put("warning", warning ?: JSONObject.NULL)
                     .put("count", ordered.size)
                     .put("events", jsonArray(ordered, RemoteJson::event)),
             )
@@ -1101,19 +1127,6 @@ private fun Route.newsRoutes(deps: ServerDeps) {
             )
         }
     }
-}
-
-private suspend fun fetchWeek(
-    deps: ServerDeps,
-    fromIso: String,
-    toIso: String,
-    countries: String,
-): List<com.pricealert.dossier.data.EconEvent> = try {
-    deps.app.eventsApi.fetchEvents(fromIso, toIso, countries, -1)
-} catch (error: Exception) {
-    val httpRejected = error !is SocketTimeoutException && error.message?.contains("HTTP") == true
-    if (!httpRejected) throw error
-    deps.app.eventsApi.fetchEvents(fromIso, toIso, countries, 0)
 }
 
 // =========================================================================== ai

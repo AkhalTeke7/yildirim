@@ -112,3 +112,34 @@ build. Before merging, save a web trade with three real images, open/edit it in
 Android, then edit it in Android and reopen in web; compare date, outcome,
 strategies, captions, slot positions and Notes. Verify old fields/extra images
 survive editing, and check narrow-screen horizontal chart-card scrolling.
+
+### Shared native/web economic calendar
+
+```sh
+node --experimental-default-type=module tools/tests/news-calendar.mjs
+python3 tools/tests/check-news-sharing.py
+```
+
+Native and web now read/write the SAME existing `news_events_cache` preferences
+and `v2_week_<Monday timestamp>` keys through `NewsEventCache`. Existing native
+cached weeks remain readable. Native still refreshes as before; Remote Access
+returns that saved week immediately instead of blocking on a second feed fetch.
+Saved rows older than five minutes (or without a legacy timestamp) are explicitly
+labeled as saved/stale. Refresh sends `refresh=1` to bypass the saved response;
+a failed refresh returns same-week saved events with a warning, or a real 502
+when no saved week exists. Custom country-set requests do not read/write the
+canonical native cache. There is no new database or fabricated news data.
+
+Both callers use `EventsApi.fetchCalendarWeek` for the -1/HTTP-rejection fallback
+policy. The web's initial/Today requests let the PHONE choose its default week,
+including next week on weekends. Country selection is a labeled dropdown;
+filtering stays local and preserves error/stale notices.
+
+DOM fixtures cover default-week selection, country filtering/selection persistence,
+stale warnings, force-refresh requests and week-safe failure states. Python checks
+are source guards only. On-device verification still required: load news in
+Android, open web and compare the same week; disable upstream access and confirm
+saved rows + warning survive Refresh; select another week with no saved rows and
+confirm an honest error, then restore connectivity and Refresh for current data.
+The sandbox cannot reach TradingView and has no Android SDK: upstream availability,
+actual timeout recovery and SharedPreferences behavior have not been runtime tested.

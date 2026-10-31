@@ -1,7 +1,6 @@
 package com.pricealert.dossier.ui.news
 
 import android.app.Application
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
@@ -78,8 +77,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 import java.net.SocketTimeoutException
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -96,12 +93,8 @@ import java.util.TimeZone
  */
 internal const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL"
 
-/** Cache schema version — bumped so previously stored rows with bad dates are dropped. */
-private const val CACHE_VERSION = "v2"
-
 class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as PriceAlertApp
-    private val cache = app.getSharedPreferences("news_events_cache", Context.MODE_PRIVATE)
 
     private val _events = MutableStateFlow<List<EconEvent>>(emptyList())
     val events: StateFlow<List<EconEvent>> = _events.asStateFlow()
@@ -169,46 +162,15 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         load()
     }
 
-    fun cacheKey(offset: Int = 0): String =
-        "${CACHE_VERSION}_week_${currentWeekRange(offset).first}"
+    fun cacheKey(offset: Int = 0): String = container.newsEventCache.key(currentWeekRange(offset).first)
 
-    private fun readCachedEvents(offset: Int): List<EconEvent> = runCatching {
-        val rows = JSONArray(cache.getString(cacheKey(offset), null) ?: "[]")
-        (0 until rows.length()).mapNotNull { index ->
-            runCatching {
-                val row = rows.getJSONObject(index)
-                EconEvent(
-                    id = row.optString("id"),
-                    title = row.optString("title"),
-                    country = row.optString("country"),
-                    time = row.optLong("time"),
-                    importance = row.optInt("importance"),
-                    actual = row.optString("actual"),
-                    forecast = row.optString("forecast"),
-                    previous = row.optString("previous"),
-                    unit = row.optString("unit"),
-                    period = row.optString("period"),
-                )
-            }.getOrNull()
-        }.sortedBy { it.time }
-    }.getOrDefault(emptyList())
+    private fun readCachedEvents(offset: Int): List<EconEvent> {
+        val (from, to) = currentWeekRange(offset)
+        return container.newsEventCache.read(from, to)
+    }
 
     private fun saveCachedEvents(offset: Int, events: List<EconEvent>) {
-        val rows = JSONArray()
-        events.forEach { event ->
-            rows.put(JSONObject()
-                .put("id", event.id)
-                .put("title", event.title)
-                .put("country", event.country)
-                .put("time", event.time)
-                .put("importance", event.importance)
-                .put("actual", event.actual)
-                .put("forecast", event.forecast)
-                .put("previous", event.previous)
-                .put("unit", event.unit)
-                .put("period", event.period))
-        }
-        cache.edit().putString(cacheKey(offset), rows.toString()).apply()
+        container.newsEventCache.write(currentWeekRange(offset).first, events)
     }
 
     fun load() = viewModelScope.launch {
@@ -230,14 +192,7 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
             // rejected the request falls back to the previous default.
             val fromIso = iso.format(Date(from))
             val toIso = iso.format(Date(to))
-            val freshEvents = try {
-                container.eventsApi.fetchEvents(fromIso, toIso, COUNTRIES, -1)
-            } catch (e: Exception) {
-                val httpRejected = e !is SocketTimeoutException &&
-                    e.message?.contains("HTTP") == true
-                if (!httpRejected) throw e
-                container.eventsApi.fetchEvents(fromIso, toIso, COUNTRIES, 0)
-            }
+            val freshEvents = container.eventsApi.fetchCalendarWeek(fromIso, toIso, COUNTRIES)
             if (_weekOffset.value != offset) return@launch
             // Calendar feeds are rarely perfectly ordered — own the ordering here.
             val ordered = freshEvents
@@ -333,7 +288,7 @@ internal fun currentWeekRange(offsetWeeks: Int = 0): Pair<Long, Long> {
  * has weekdays left, otherwise the next one. That is why there is no "next week"
  * arrow — the screen moves on its own when the week is over.
  */
-private fun defaultWeekOffset(): Int {
+internal fun defaultWeekOffset(): Int {
     val calendar = Calendar.getInstance()
     val weekday = calendar.get(Calendar.DAY_OF_WEEK)
     // Sat/Sun: Monday..Friday of this week are already gone, so show next week.

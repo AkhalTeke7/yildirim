@@ -1435,3 +1435,6 @@ td.mono-cell {
 .journal-editor__preview img { object-fit: contain; }
 .journal-editor__error { color: var(--red); overflow-wrap: anywhere; }
 .journal-editor > .row > .field { flex: 1; min-width: 0; }
+
+.news-country { width: min(220px, 100%); margin-inline-start: 8px; flex-shrink: 0; }
+.news-country select { width: 100%; border-radius: 12px; }

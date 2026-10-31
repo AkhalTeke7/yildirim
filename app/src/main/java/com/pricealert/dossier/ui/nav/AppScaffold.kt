@@ -6,6 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.pricealert.dossier.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -157,9 +160,7 @@ private fun Header(welcome: String) {
     if (welcome == "AI Console · Dossier Mode" || welcome == "Settings & API Keys") {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.systemBars).height(68.dp)
             .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(palette.accent), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Bolt, null, tint = palette.onAccent, modifier = Modifier.size(26.dp))
-            }
+            Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Yildirim", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
@@ -178,15 +179,7 @@ private fun Header(welcome: String) {
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(palette.accent),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.Bolt, null, tint = palette.onAccent, modifier = Modifier.size(20.dp))
-        }
+        Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
         Spacer(Modifier.width(10.dp))
         Column {
             Text(

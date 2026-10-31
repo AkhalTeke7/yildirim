@@ -127,17 +127,19 @@ resource_dirs = {
 
 
 def resource_names(kind):
-    directory = resource_dirs.get(kind)
-    if not directory or not os.path.isdir(directory):
-        return set()
+    # Android resources may live only in qualified folders such as drawable-nodpi.
+    base = "values" if kind in ("string", "color") else kind
+    directories = [os.path.join(RES, name) for name in os.listdir(RES)
+                   if name.split("-", 1)[0] == base and os.path.isdir(os.path.join(RES, name))]
     names = set()
-    for entry in os.listdir(directory):
-        stem, ext = os.path.splitext(entry)
-        if kind in ("string", "color"):
-            if ext == ".xml":
-                names |= set(re.findall(rf'<{kind} name="(\w+)"', read(os.path.join(directory, entry))))
-        else:
-            names.add(stem)
+    for directory in directories:
+        for entry in os.listdir(directory):
+            stem, ext = os.path.splitext(entry)
+            if kind in ("string", "color"):
+                if ext == ".xml":
+                    names |= set(re.findall(rf'<{kind} name="(\w+)"', read(os.path.join(directory, entry))))
+            else:
+                names.add(stem)
     return names
 
 
@@ -170,6 +172,10 @@ MODIFIER_IMPORTS = {
     "onSizeChanged": "androidx.compose.ui.layout.onSizeChanged",
 }
 CALL_IMPORTS = {
+    "ColumnScope": ("androidx.compose.foundation.layout.ColumnScope", r"(?<![\w.])ColumnScope\b"),
+    "RowScope": ("androidx.compose.foundation.layout.RowScope", r"(?<![\w.])RowScope\b"),
+    "DateTimeFormatter": ("java.time.format.DateTimeFormatter", r"(?<![\w.])DateTimeFormatter\b"),
+    "LocalDate": ("java.time.LocalDate", r"(?<![\w.])LocalDate\b"),
     "dp": ("androidx.compose.ui.unit.dp", r"\.dp\b"),
     "sp": ("androidx.compose.ui.unit.sp", r"\.sp\b"),
     "Color": ("androidx.compose.ui.graphics.Color", r"(?<![\w.])Color\s*[(<:]"),

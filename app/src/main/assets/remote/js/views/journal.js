@@ -11,7 +11,7 @@ import { createAnalysis } from '../analysis.js';
 import { api } from '../api.js';
 import {
   button, card, chip, download, el, field, fmt, iconButton, meter, modal, mono, pill, render,
-  sectionLabel, state, table, toast,
+  sectionLabel, state, toast,
 } from '../ui.js';
 
 const OUTCOMES = ['WIN', 'LOSS', 'BE'];
@@ -85,37 +85,13 @@ export default async function journalView(ctx, container, feature) {
   function renderStats() {
     if (!stats) return;
     const decided = (stats.wins || 0) + (stats.losses || 0);
-    const analysis = el('details', { class: 'journal-analysis' }, el('summary', { text: 'Analyze · Detailed statistics' }));
-    render(analysis, el('summary', { text: 'Analyze · Detailed statistics' }),
-      el('div', { class: 'grid grid--3' },
-        statCell('Trades', fmt.number(stats.trades)),
-        statCell('Win rate', stats.winRate === null || stats.winRate === undefined ? '—' : `${stats.winRate}%`),
-        statCell('Net', fmt.signed(stats.net), toneOfValue(stats.net)),
-        statCell('Profit factor', stats.profitFactor === null ? '—' : Number(stats.profitFactor).toFixed(2)),
-        statCell('Expectancy', stats.expectancy === null ? '—' : fmt.signed(stats.expectancy)),
-        statCell('Streak', stats.currentStreak || '—')),
-      el('div', { class: 'row row--wrap' },
-        chip(`${stats.wins} wins`, { tone: 'up' }),
-        chip(`${stats.losses} losses`, { tone: 'red' }),
-        chip(`${stats.breakeven} break-even`),
-        chip(`${stats.longCount} long · ${stats.shortCount} short`),
-        chip(`best win streak ${stats.bestWinStreak}`, { tone: 'up' }),
-        chip(`worst loss streak ${stats.worstLossStreak}`, { tone: 'red' })),
-      el('div', { class: 'stack', style: { gap: '4px' } },
-        mono('decided trades'),
-        meter(decided ? stats.wins / decided : 0, 'up')),
-      equityCurve(stats.equity || []),
-      bucketTable('By strategy', stats.strategyBuckets || []),
-      bucketTable('By instrument', stats.pairBuckets || []),
-      bestWorst(stats));
     render(statsRoot,
       el('div', { class: 'journal-summary' },
         mono(`Net result · ${trades.length} trades · All time`),
         el('div', { class: `journal-summary__net ${toneOfValue(stats.net)}`, text: `${fmt.signed(stats.net)} USD` }),
         meter(decided ? stats.wins / decided : 0, 'up'),
         el('div', { class: 'grid grid--3' }, statCell('Trades', String(trades.length)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
-      button('Analyze', { icon: 'chart', onClick: openAnalysis }),
-      analysis);
+      button('Analyze', { icon: 'chart', onClick: openAnalysis }));
   }
 
   function statCell(label, value, tone = '') {
@@ -128,89 +104,6 @@ export default async function journalView(ctx, container, feature) {
     const number = Number(value);
     if (!Number.isFinite(number) || number === 0) return '';
     return number > 0 ? 'up' : 'down';
-  }
-
-  function equityCurve(equity) {
-    const box = el('div', { class: 'stack', style: { gap: '4px' } }, mono('equity curve'));
-    if (equity.length < 2) return box;
-    const canvas = el('canvas', {
-      style: { width: '100%', height: '90px', background: 'var(--panel-2)', border: '1px solid var(--line)', borderRadius: '4px' },
-    });
-    box.appendChild(canvas);
-    window.requestAnimationFrame(() => {
-      const ratio = window.devicePixelRatio || 1;
-      const width = canvas.clientWidth || 600;
-      const height = 90;
-      canvas.width = width * ratio;
-      canvas.height = height * ratio;
-      const context = canvas.getContext('2d');
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      const low = Math.min(...equity);
-      const high = Math.max(...equity);
-      const span = high - low || 1;
-      const css = getComputedStyle(document.body);
-      context.strokeStyle = css.getPropertyValue('--up').trim() || '#3bc47a';
-      context.lineWidth = 1.4;
-      context.beginPath();
-      equity.forEach((value, index) => {
-        const x = (index / (equity.length - 1)) * (width - 8) + 4;
-        const y = height - 6 - ((value - low) / span) * (height - 14);
-        if (index === 0) context.moveTo(x, y);
-        else context.lineTo(x, y);
-      });
-      context.stroke();
-      const zeroY = height - 6 - ((0 - low) / span) * (height - 14);
-      if (zeroY > 0 && zeroY < height) {
-        context.strokeStyle = css.getPropertyValue('--line-strong').trim() || 'rgba(233,228,214,0.3)';
-        context.setLineDash([4, 4]);
-        context.beginPath();
-        context.moveTo(4, zeroY);
-        context.lineTo(width - 4, zeroY);
-        context.stroke();
-      }
-    });
-    return box;
-  }
-
-  function bucketTable(label, buckets) {
-    if (!buckets.length) return null;
-    return el('div', { class: 'stack', style: { gap: '6px' } },
-      mono(label),
-      table({
-        columns: [
-          { key: 'label', label: '' },
-          { key: 'count', label: 'Trades', numeric: true },
-          { key: 'wins', label: 'W', numeric: true },
-          { key: 'losses', label: 'L', numeric: true },
-          { key: 'pnl', label: 'Net', numeric: true },
-          { key: 'share', label: 'Share', numeric: true },
-        ],
-        rows: buckets,
-        render: (bucket) => {
-          const total = buckets.reduce((sum, entry) => sum + (entry.count || 0), 0) || 1;
-          return {
-            label: bucket.label,
-            count: bucket.count,
-            wins: bucket.wins,
-            losses: bucket.losses,
-            pnl: el('span', { class: toneOfValue(bucket.pnl), text: fmt.signed(bucket.pnl) }),
-            share: `${Math.round(((bucket.count || 0) / total) * 100)}%`,
-          };
-        },
-      }));
-  }
-
-  function bestWorst(data) {
-    if (!data.best && !data.worst) return null;
-    return el('div', { class: 'grid grid--2' },
-      data.best
-        ? el('div', { class: 'kv' }, mono('best trade'),
-          el('span', { class: 'kv__v up', text: `${data.best.pair} ${fmt.signed(data.best.pnl)} · ${data.best.date}` }))
-        : null,
-      data.worst
-        ? el('div', { class: 'kv' }, mono('worst trade'),
-          el('span', { class: 'kv__v down', text: `${data.worst.pair} ${fmt.signed(data.worst.pnl)} · ${data.worst.date}` }))
-        : null);
   }
 
   // ------------------------------------------------------------------ trades

@@ -34,6 +34,15 @@ api.get = async (path) => {
 let dispose = await journal(ctx, root, {});
 assert(!root.textContent.includes('Loading the journal'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+assert(!root.querySelector('.journal-analysis'));
+assert(!root.textContent.includes('Analyze · Detailed statistics'));
+assert.equal([...root.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Analyze').length, 1);
+[...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Analyze').click();
+assert(root.querySelector('.analysis-workspace'));
+assert.equal(root.querySelectorAll('[role="tab"]').length, 3);
+[...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Back to journal').click();
+assert(!root.querySelector('.analysis-workspace'));
+assert.equal(root.querySelector('.journal-summary').closest('.card').style.display, '');
 const search = root.querySelector('input[placeholder="Search note, tag or strategy"]');
 search.value = 'no-match'; search.dispatchEvent(new window.Event('input'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 0);

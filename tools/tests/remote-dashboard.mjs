@@ -43,15 +43,14 @@ api.get = async (path) => {
 let dispose = await journal(ctx, root, {});
 assert(!root.textContent.includes('Loading the journal'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+// The numbers moved to their own page: the journal keeps a link, not a mode.
 assert(!root.querySelector('.journal-analysis'));
-assert(!root.textContent.includes('Analyze · Detailed statistics'));
-assert.equal([...root.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Analyze').length, 1);
-[...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Analyze').click();
-assert(root.querySelector('.analysis-workspace'));
-assert.equal(root.querySelectorAll('[role="tab"]').length, 3);
-[...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Back to journal').click();
 assert(!root.querySelector('.analysis-workspace'));
-assert.equal(root.querySelector('.journal-summary').closest('.card').style.display, '');
+const openAnalysis = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open analysis');
+assert(openAnalysis, 'the journal points at the analysis page');
+window.location.hash = '#/journal';
+openAnalysis.click();
+assert.equal(window.location.hash, '#/analysis');
 const search = root.querySelector('input[placeholder="Search note, tag or strategy"]');
 search.value = 'no-match'; search.dispatchEvent(new window.Event('input'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 0);
@@ -335,42 +334,80 @@ chart.setAlertMode(true);
 pointer('pointerdown', 200, 180); pointer('pointermove', 200, 220); pointer('pointerup', 200, 220);
 assert(Number.isFinite(picked) && picked > 9 && picked < 12);
 chart.destroy();
-// Analyze uses server statistics and exposes all three PDF views with working filters.
-const { createAnalysis } = await import('../../app/src/main/assets/remote/js/analysis.js');
+// Analysis: one page, every figure from the phone, and the cuts it also keeps.
+const analysisView = (await import('../../app/src/main/assets/remote/js/views/analysis.js')).default;
 const localNow = new Date();
 const thisMonth = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}`;
 const day = `${thisMonth}-01`;
+const bucket = (label, count, wins, losses, pnl, grossProfit, grossLoss) => ({
+  label, count, wins, losses, breakeven: 0, pnl, grossProfit, grossLoss,
+  profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+  winRate: wins + losses ? Math.round(wins * 100 / (wins + losses)) : null,
+});
+const statsPayload = {
+  totalTrades: 24, trades: 24, wins: 15, losses: 9, breakeven: 0, winRate: 63,
+  net: 550, grossProfit: 1050, grossLoss: 500, profitFactor: 2.86,
+  averageWin: 56, averageLoss: -33, expectancy: 23, avgR: 0.76, rTrades: 21, maxDrawdown: 42,
+  best: { id: 1, pair: 'Gold / USD', date: day, pnl: 84 },
+  worst: { id: 2, pair: 'Gold / USD', date: day, pnl: -41 },
+  longCount: 18, shortCount: 6, longWinRate: 61, shortWinRate: 67, longPnl: 373, shortPnl: 177,
+  currentStreak: '2× WIN now', bestWinStreak: 3, worstLossStreak: 2,
+  equity: [0, 8, 12, 30, 45, 60],
+  histogram: [2, 4, 3, 5, 6, 2, 1, 1],
+  weekdayBuckets: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((label, index) => bucket(label, 2, 1, 1, index === 1 ? -22 : 20 + index * 10, 40, 20)),
+  sessionBuckets: [
+    bucket('Sydney', 5, 3, 2, 62, 150, 88),
+    bucket('Tokyo', 4, 1, 3, -84, 40, 124),
+    bucket('London', 8, 5, 3, 229, 340, 111),
+    bucket('New York', 11, 7, 4, 343, 480, 137),
+  ],
+  strategyBuckets: [bucket('BOS retest', 11, 8, 3, 357, 470, 113), bucket('Order block', 9, 5, 4, 177, 300, 123)],
+  pairBuckets: [bucket('Gold / USD', 18, 11, 7, 470, 800, 330)],
+  outcomeStreaks: [{ code: 'W', count: 2 }, { code: 'L', count: 1 }],
+  daily: [{ date: day, count: 1, pnl: 25 }, { date: `${thisMonth}-02`, count: 1, pnl: -12 }],
+};
+const analysisTrades = [
+  { ...trade, id: 11, journalDate: day, pnlValue: 25, outcome: 'WIN', pair: 'Gold / USD' },
+  { ...trade, id: 12, journalDate: day, pnlValue: -12, outcome: 'LOSS', pair: 'Gold / USD' },
+];
 let statsRequest = '';
 api.get = async (path) => {
-  statsRequest = path;
-  return { totalTrades: 1, wins: 1, losses: 0, breakeven: 0, net: 25, winRate: 100, grossProfit: 25, grossLoss: 0,
-    averageWin: 25, averageLoss: null, expectancy: 25, profitFactor: null, longCount: 1, shortCount: 0,
-    longWinRate: 100, shortWinRate: null, equity: [0, 25], daily: [{ date: day, count: 1, pnl: 25 }],
-    histogram: [1, 0, 0, 0, 0, 0, 0, 0], strategyBuckets: [{ label: 'Breakout', count: 1, wins: 1, losses: 0, pnl: 25 }],
-    pairBuckets: [{ label: 'Gold / USD', count: 1, wins: 1, losses: 0, pnl: 25 }], weekdayBuckets: [], outcomeStreaks: [{ code: 'W', count: 1 }], currentStreak: 'W1', bestWinStreak: 1, worstLossStreak: 0 };
+  if (path.includes('/api/journal/stats')) { statsRequest = path; return statsPayload; }
+  if (path.endsWith('/trades')) return { trades: analysisTrades };
+  return {};
 };
-let selectedTrade = null;
-const analysis = createAnalysis(root, { trades: [{ ...trade, journalDate: day }], strategies: ['Breakout'], bus: ctx.bus, onBack: () => {}, onTrade: (t) => { selectedTrade = t; } });
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert(root.textContent.includes('NET RESULT'));
-assert.equal(root.querySelectorAll('[role="tab"]').length, 3);
-assert.equal(root.querySelector('[aria-selected="true"]').textContent, 'Overview');
-[...root.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Calendar').click();
-const dayButton = root.querySelector(`button[aria-label^="${day}:"]`);
-assert(dayButton && !dayButton.disabled);
-dayButton.click();
-assert.equal(root.querySelector('.analysis-calendar [aria-pressed="true"]').textContent, '1+25');
-root.querySelector('.analysis-day-trade').click();
-assert.equal(selectedTrade.id, trade.id);
-[...root.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Breakdown').click();
-assert(root.textContent.includes('PNL BY STRATEGY'));
-assert(root.textContent.includes('PNL STREAKS'));
-const analysisPair = root.querySelector('.analysis-filters select');
-analysisPair.value = 'Gold / USD'; analysisPair.dispatchEvent(new window.Event('change'));
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert(statsRequest.includes('pair=Gold'));
-analysis.destroy();
-console.log('OK — PDF settings accordion, AI prompt/stream Markdown, Analyze tabs/calendar/filter, journal cleanup, news states, symbol search, history choices, alert-line gesture, chart zoom, order-block painting, market sessions and the pre-trade sheet');
+let disposedAnalysis = null;
+disposedAnalysis = await analysisView(ctx, root, { title: 'Analysis' });
+await new Promise((resolve) => setTimeout(resolve, 20));
+
+assert(root.textContent.includes('Your edge, in numbers'), 'the mock’s headline');
+assert.equal(root.querySelectorAll('.analysis-kpi').length, 6, 'six figures across the top');
+assert(root.querySelector('.analysis-kpi__value').textContent === '+$550', 'formatted like the mock: +$550');
+assert.equal(root.querySelectorAll('.analysis-column').length >= 5, true, 'a weekday bar per bucket');
+assert.equal(root.querySelectorAll('.analysis-sessions .analysis-session').length, 4, 'Sydney, Tokyo, London, New York');
+assert(root.textContent.includes('Sessions read from the time each record was written'),
+  'the session attribution says what it is');
+assert.equal(root.querySelectorAll('.analysis-calendar__cell.is-up, .analysis-calendar__cell.is-down').length, 2,
+  'only days with trades are tinted');
+assert.equal(root.querySelectorAll('.analysis-table__row').length, 2, 'one row per strategy');
+assert(root.textContent.includes('4.16'), 'the strategy table prints each bucket’s own profit factor');
+assert(root.querySelectorAll('.analysis-insights__list li').length >= 3, 'the page reads its own numbers');
+assert(root.textContent.includes('BOS retest leads your strategies'), 'and names the leader');
+assert(root.querySelector('.analysis-curve__line'), 'the equity curve is drawn, not a table of numbers');
+assert(statsRequest.includes('days=30'), 'the default range is 30 days');
+
+// A range chip is a request, not a repaint: the phone recomputes the whole page.
+[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === '90D').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(statsRequest.includes('days=90'));
+assert(root.querySelector('[aria-pressed="true"].analysis-range__chip').textContent === '90D');
+
+// A day in the calendar fills the day card and links back to the journal.
+root.querySelector('.analysis-calendar__cell.is-up').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(root.querySelector('.analysis-day__row'), 'the selected day lists its trades');
+assert.equal(root.querySelectorAll('.analysis-day__row').length, 2);
+disposedAnalysis();
 window.close();
 
 // Persisted AI clocks must not be parsed as dates, including local midnight.
@@ -379,3 +416,5 @@ for (const time of ['00:00', '09:05', '23:59']) assert.equal(fmt.dateTime(time),
 for (const time of ['broken', '25:61', null]) assert.equal(fmt.dateTime(time), '—');
 assert.equal(fmt.dateTime('1735689600000'), fmt.dateTime(1735689600000));
 assert(!fmt.dateTime('2026-10-31T13:42:00Z').includes('Invalid'));
+
+console.log('OK — PDF settings accordion, AI prompt/stream Markdown, the analysis page (figures, curve, sessions, calendar, strategies, insights), journal cleanup, news states, symbol search, history choices, alert-line gesture, chart zoom, order-block painting, market sessions and the pre-trade sheet');

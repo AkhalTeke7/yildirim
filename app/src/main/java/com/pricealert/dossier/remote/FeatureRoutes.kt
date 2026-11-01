@@ -35,6 +35,7 @@ import com.pricealert.dossier.ui.journal.encodeJournalImages
 import com.pricealert.dossier.ui.journal.encodeJournalStrategies
 import com.pricealert.dossier.ui.journal.journalImages
 import com.pricealert.dossier.ui.journal.journalStrategies
+import com.pricealert.dossier.ui.journal.journalTradeDate
 import com.pricealert.dossier.ui.journal.parseJournalDate
 import com.pricealert.dossier.ui.markets.CANDLE_THEMES
 import com.pricealert.dossier.ui.markets.ChartDrawing
@@ -849,21 +850,39 @@ private fun Route.journalRoutes(deps: ServerDeps) {
             }
         }
 
-        /** The Analyze numbers, computed by the same `analyzeJournal` the app uses. */
+        /**
+         * The Analyze numbers, computed by the same `analyzeJournal` the app uses.
+         *
+         * `days` is the only filter that is not a field on a trade: 7, 30 and 90 ask
+         * for that many calendar days up to today, and anything else means all time.
+         */
         get("stats") {
             call.require(deps) ?: return@get
             val pair = call.query("pair").orEmpty()
             val outcome = call.query("outcome").orEmpty()
             val strategy = call.query("strategy").orEmpty()
             val search = call.query("search").orEmpty()
+            val days = call.query("days").orEmpty().trim().toIntOrNull()?.takeIf { it > 0 }
+            val since = days?.let { span ->
+                // A date range, not a time range: the trade's own journal date is the
+                // only date it has, so today counts as day one.
+                val calendar = java.util.Calendar.getInstance()
+                calendar.add(java.util.Calendar.DAY_OF_YEAR, -(span - 1))
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(calendar.time)
+            }
             val trades = deps.app.journal.tradesOnce().filter { trade ->
                 (pair.isBlank() || trade.pair == pair) &&
                     (outcome.isBlank() || journalOutcome(trade) == outcome) &&
                     (strategy.isBlank() || strategy in journalStrategies(trade)) &&
+                    (since == null || journalTradeDate(trade) >= since) &&
                     (search.isBlank() || listOf(trade.pair, trade.note, trade.tags, trade.strategy,
                         journalStrategies(trade).joinToString(" ")).joinToString(" ").contains(search, ignoreCase = true))
             }
-            call.json(RemoteJson.stats(analyzeJournal(trades)).put("totalTrades", trades.size))
+            call.json(
+                RemoteJson.stats(analyzeJournal(trades))
+                    .put("totalTrades", trades.size)
+                    .put("days", days ?: JSONObject.NULL)
+            )
         }
 
         get("export") {
@@ -1881,6 +1900,7 @@ private suspend fun checklistJson(deps: ServerDeps): JSONObject {
         .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair }))
         .put("setups", JSONArray(setups))
         .put("timeframes", JSONArray(PreTradeChecklist.TIMEFRAMES))
+}
 
 // ====================================================================== settings
 

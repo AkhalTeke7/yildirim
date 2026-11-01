@@ -2,9 +2,11 @@ package com.pricealert.dossier.ui.journal
 
 import com.pricealert.dossier.data.normalizeNumber
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.data.sessions.MarketSessions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -31,7 +33,21 @@ data class JournalBucket(
     val losses: Int,
     val breakeven: Int,
     val pnl: Double,
-)
+    /** Sum of the winning trades in this bucket, never negative. */
+    val grossProfit: Double = 0.0,
+    /** Sum of the losing trades, already made positive so it can be divided. */
+    val grossLoss: Double = 0.0,
+) {
+    /** The bucket's own profit factor: dollars won per dollar lost. */
+    val profitFactor: Double? get() = when {
+        grossLoss > 0.0 -> grossProfit / grossLoss
+        grossProfit > 0.0 -> null
+        else -> null
+    }
+
+    /** Win rate over decided trades, the figure the strategies table prints. */
+    val winRate: Int? get() = (wins + losses).takeIf { it > 0 }?.let { wins * 100 / it }
+}
 
 data class JournalStreak(val code: String, val count: Int)
 
@@ -65,6 +81,16 @@ data class JournalStats(
     val weekdayBuckets: List<JournalBucket>,
     val outcomeStreaks: List<JournalStreak>,
     val daily: Map<String, JournalDay>,
+    /** Deepest peak-to-trough fall of the equity curve, as a positive number. */
+    val maxDrawdown: Double,
+    /** Average R multiple over the trades that recorded a risk. */
+    val avgR: Double?,
+    /** How many trades carried a usable risk, so the average can say its sample. */
+    val rTrades: Int,
+    val longPnl: Double,
+    val shortPnl: Double,
+    /** Attribution by the floor that was open when the record was written. */
+    val sessionBuckets: List<JournalBucket>,
 )
 
 fun journalPnl(raw: String): Double? {
@@ -222,13 +248,16 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
             labels.forEach { label -> grouped.getOrPut(label) { mutableListOf() }.add(trade) }
         }
         return grouped.map { (label, rows) ->
+            val values = rows.mapNotNull { journalPnl(it.pnl) }
             JournalBucket(
                 label = label,
                 count = rows.size,
                 wins = rows.count { journalOutcome(it) == "WIN" },
                 losses = rows.count { journalOutcome(it) == "LOSS" },
                 breakeven = rows.count { journalOutcome(it) == "BE" },
-                pnl = rows.sumOf { journalPnl(it.pnl) ?: 0.0 },
+                pnl = values.sum(),
+                grossProfit = values.filter { it > 0.0 }.sum(),
+                grossLoss = -values.filter { it < 0.0 }.sum(),
             )
         }
     }
@@ -247,9 +276,16 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
             val dayIndex = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
             dayIndex == index
         }
-        JournalBucket(day, rows.size, rows.count { journalOutcome(it) == "WIN" },
-            rows.count { journalOutcome(it) == "LOSS" }, rows.count { journalOutcome(it) == "BE" },
-            rows.sumOf { journalPnl(it.pnl) ?: 0.0 })
+        run {
+            // Weekday buckets keep the index signature; the gross legs are filled
+            // in so the same bucket type can feed a win-rate and a profit factor.
+            val values = rows.mapNotNull { journalPnl(it.pnl) }
+            JournalBucket(day, rows.size, rows.count { journalOutcome(it) == "WIN" },
+                rows.count { journalOutcome(it) == "LOSS" }, rows.count { journalOutcome(it) == "BE" },
+                values.sum(),
+                grossProfit = values.filter { it > 0.0 }.sum(),
+                grossLoss = -values.filter { it < 0.0 }.sum())
+        }
     }
     val daily = linkedMapOf<String, JournalDay>()
     trades.forEach { trade ->
@@ -257,6 +293,27 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         val old = daily[key]
         daily[key] = JournalDay(key, (old?.count ?: 0) + 1, (old?.pnl ?: 0.0) + (journalPnl(trade.pnl) ?: 0.0))
     }
+    // The three numbers the analysis page draws that the first pass did not have
+    // to compute: the deepest fall of the curve, the average R, and which floor
+    // was open when each record was written.
+    var peak = equity.firstOrNull() ?: 0.0
+    var maxDrawdown = 0.0
+    equity.forEach { value ->
+        if (value > peak) peak = value
+        maxDrawdown = maxOf(maxDrawdown, peak - value)
+    }
+    val rMultiples = trades.mapNotNull { trade ->
+        val risk = journalPnl(trade.risk)
+        val pnl = journalPnl(trade.pnl)
+        if (risk != null && risk > 0.0 && pnl != null) pnl / risk else null
+    }
+    val sessionOrder = MarketSessions.ALL.map { it.city }
+    val sessionBuckets = bucketsBy { trade ->
+        listOf(MarketSessions.openAt(Instant.ofEpochMilli(trade.createdAt)) ?: "(closed)")
+    }.sortedBy { bucket ->
+        sessionOrder.indexOf(bucket.label).let { index -> if (index < 0) sessionOrder.size else index }
+    }
+
     val decided = wins + losses
     val longTrades = trades.filter { it.direction.equals("Long", true) }
     val shortTrades = trades.filter { it.direction.equals("Short", true) }
@@ -283,5 +340,11 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         pairBuckets = bucketsBy { listOf(it.pair) },
         weekdayBuckets = weekdayBuckets,
         outcomeStreaks = streaks.takeLast(20), daily = daily,
+        maxDrawdown = maxDrawdown,
+        avgR = rMultiples.takeIf { it.isNotEmpty() }?.average(),
+        rTrades = rMultiples.size,
+        longPnl = longTrades.sumOf { journalPnl(it.pnl) ?: 0.0 },
+        shortPnl = shortTrades.sumOf { journalPnl(it.pnl) ?: 0.0 },
+        sessionBuckets = sessionBuckets,
     )
 }

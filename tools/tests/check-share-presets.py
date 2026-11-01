@@ -142,28 +142,32 @@ assert chart_height >= 340, 'chart panel shrank back to a band that crops charts
 assert chart_height - chart_strip >= 290, 'chart image strip is too short to show a chart'
 assert chart_height >= float(geometry['pnlLabelTop']), 'chart panel should dominate the card'
 
-# The chart fills its panel on both surfaces: a letterboxed chart left the two black
-# shoulders the user crossed out, and a fit/fill switch only asked them to fix it by hand.
+# The chart fills its plate on both surfaces, and the plate is always the card's full
+# width. Both other shapes were wrong in the user's hands: hugging the image left a small
+# chart floating in the middle of the paper, and letterboxing it left the two black
+# shoulders that were crossed out. There is no fit/fill switch: the card decides.
 assert 'chartFit' not in web and 'wholeChart' not in native, 'the fit/fill switch is gone'
 assert 'Whole chart' not in web and 'WHOLE CHART' not in native and 'FILL PANEL' not in native
-# The chart is fitted, not cropped: covering a 16:9 screenshot with the 3:1 band threw
-# half of it away, which is what "the chart is still cut" was. The plate hugs the fitted
-# image on both surfaces, so a fitted chart leaves paper, never a black shoulder.
-assert 'cover(' not in web and 'coverBitmap' not in native, 'the chart is cropped again'
-assert 'fitInside(' in web, 'the web renderer does not fit the chart'
-assert 'x.drawImage(chart, plateLeft, imageTop, fitted.width, fitted.height)' in web, (
-    'web does not draw the whole chart'
+assert 'function fillWidth(' in web and 'fitInside' not in web, 'the web renderer fills its plate'
+assert 'fillWidth(x, chart, plateLeft, imageTop, plateWidth, imageHeight)' in web, (
+    'the web chart is drawn over the whole plate'
 )
-assert 'plateLeft + plateWidth / 2f' in native or 'plateLeft + imageWidth' in native, (
-    'the app does not draw the chart in its own plate'
+assert 'const plateWidth = BOX.contentW;' in web and 'const plateLeft = BOX.left;' in web, (
+    'the web plate is the card content box, never a box sized to the image'
 )
-assert 'val plateLeft = TradeCard.LEFT + (TradeCard.CONTENT_W - plateWidth) / 2f' in native, (
-    'the app does not centre the chart plate'
+assert 'val plateWidth = TradeCard.CONTENT_W' in native and 'val plateLeft = TradeCard.LEFT' in native, (
+    'the app plate is the card content box too'
 )
-assert 'Math.round((BOX.contentW - plateWidth) / 2)' in web, 'the web plate is not centred'
-assert 'minOf(TradeCard.CONTENT_W / it.width, slotHeight / it.height)' in native and (
-    'Math.min(boxW / iw, boxH / ih)' in web
-), 'both renderers must scale the chart by the smaller axis'
+assert 'chart.height * plateWidth / chart.width' in native and '(ih * width) / iw' in web, (
+    'both renderers fill the plate width, so the price axis is never cropped and nothing is squashed'
+)
+assert 'minOf(drawn, slotHeight)' in native and 'Math.min(drawn, height)' in web, (
+    'both keep the middle of a screenshot taller than the band'
+)
+plate_block = web.split('// 5 — journal chart plate', 1)[1].split('// 6 — footer', 1)[0]
+assert 'plateWidth = BOX.contentW' in plate_block, (
+    'the plate width may not depend on the screenshot'
+)
 
 # Both dialogs list the stocks, in the same order, and both scroll their catalogs
 # sideways — a grid of 11 artworks grew past the dialog and pushed tiles off screen.
@@ -272,6 +276,6 @@ journal = (assets / 'js/views/journal.js').read_text()
 assert journal.count('onClick: () => openShareCard(trade)') == 2
 print(
     'OK — paper card manifest, eleven unchanged artworks, four paper stocks (no black) '
-    'mirrored in both renderers, a fitted chart plate, a taint-free image relay, matched '
+    'mirrored in both renderers, a full-width chart plate, a taint-free image relay, matched '
     'geometry/wording, a gallery save in the app and Vazirmatn wiring'
 )

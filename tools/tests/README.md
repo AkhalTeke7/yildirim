@@ -282,7 +282,7 @@ What the card prints, all of it from the trade's own journal fields:
 | realized PnL | `pnl` (never fabricated; `—` when empty) |
 | field row (up to 3) | `STRATEGIES`, `TAGS`, `ENTRY`, `EXIT` — only the cells this trade has |
 | `NOTES` | `note`, two lines, right-aligned and shaped when Persian |
-| `JOURNAL CHART` plate | the selected journal image, whole (never cropped), in a plate sized to it, plus its caption or timeframe |
+| `JOURNAL CHART` plate | the selected journal image, covering the plate at the card's full width, plus its caption or timeframe |
 | footer | the optional name, otherwise `TRADE DOSSIER` |
 
 The field row replaced the old `ENTRY / EXIT / STRATEGY` trio, which printed
@@ -299,15 +299,27 @@ pasted box. The date keeps a paper halo where artwork sits under it. The chart
 panel is always the largest element; a trade without an image shows the panel
 with `NO CHART ATTACHED` rather than a generated graph.
 
-The chart block is a plate, not a band. It is as wide as the screenshot needs and
-the screenshot is fitted inside it whole: cover-filling the 1048×294 slot threw
-away more than half of a 16:9 screenshot, which is exactly what "the chart is
-still cut" looked like on the user's own cards. The plate hugs the fitted image,
-so a fitted chart leaves paper beside it rather than the black shoulders the user
-crossed out, and no `fit`/`fill` switch comes back. The raster test renders a
-900×800 fixture with a magenta bar across its very top and very bottom: both bars
-must survive, the plate must start and end exactly where the image does, and a
-1600×900 fixture must keep its aspect instead of stretching to the full band.
+**The chart plate is always the card's full width, and the screenshot covers it.** The
+plate used to be sized to the image and the image fitted inside it, to keep every pixel
+of a screenshot — which is right until a chart is taller than the 1048×294 band: the
+card then printed a small chart floating in the middle of the paper, and that is the
+"it is broken" the user sent twice (web and Android). Before that, the image was
+letterboxed in a full-width band, which left the two black shoulders that were crossed
+out. Covering is the shape that answers both: the plate is the content box, so the chart
+is the largest thing on the card at every screenshot shape, and the image keeps its own
+proportions, so the candles are never squashed. A screenshot much taller than the band
+is cropped top and bottom, centre first — where the price action sits — and the trade's
+own chart is a screen recording of one window, so the centre is the part worth keeping.
+No `fit`/`fill` switch comes back: the card decides, the same way on both surfaces.
+
+`share-card-raster.mjs` renders a 900×800 fixture with a green tile at its centre and a
+16:9 one, and requires the plate to reach both content edges and the full band on both,
+with the tile still on the card. `check-share-presets.py` fails if either renderer sizes
+the plate to the image again, or scales the chart by the smaller axis.
+
+The field row and the notes were also tight — the `NOTES` label sat on the descenders of
+the field values. The row moved up 8px and the notes down 4px, with 20px lines, on both
+surfaces (the geometry table in `check-share-presets.py` keeps the two in step).
 
 The card is printed on one of four paper stocks — `ink`, `oxblood`, `forest`,
 `slate` — chosen from `Card stock` / `CARD STOCK` chips. There is deliberately no

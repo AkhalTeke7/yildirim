@@ -46,15 +46,60 @@ def contrast(a, b):
 web = (assets / 'js/share-card.js').read_text()
 native = (root / 'app/src/main/java/com/pricealert/dossier/ui/journal/JournalShareCard.kt').read_text()
 
-colours = dict(re.findall(r"^\s*(\w+): '(#[0-9A-Fa-f]{6})'", web, re.M))
-assert {'paper', 'card', 'ink', 'muted', 'body', 'win', 'winPill', 'loss', 'lossPill', 'even', 'evenPill', 'chartInk'} <= set(colours)
-for token in ('ink', 'muted', 'body', 'win', 'loss', 'even'):
-    assert contrast(colours[token], colours['card']) >= 4.5, token
-for fg, bg in (('winInk', 'winPill'), ('loss', 'lossPill'), ('even', 'evenPill')):
-    assert contrast(colours[fg], colours[bg]) >= 4.5, f'{fg} pill'
-assert contrast(colours['chartLabel'], colours['chart']) >= 4.5, 'chart strip label'
-assert contrast(colours['chartInk'], colours['chart']) >= 4.5, 'chart strip caption'
-assert contrast(colours['chartEmpty'], colours['chart']) >= 4.5, 'empty chart label'
+THEME_KEYS = [
+    'paper', 'card', 'border', 'ink', 'muted', 'body', 'win', 'winPill', 'winInk',
+    'loss', 'lossPill', 'even', 'evenPill', 'chart', 'chartRule', 'chartLabel',
+    'chartInk', 'chartEmpty',
+]
+
+# One paper stock per line in `CARD_THEMES`, so both renderers and this checker read
+# the same table without a JSON round trip.
+themes = {}
+for line in web.splitlines():
+    match = re.match(r"^  (\w+): \{ id: '(\w+)', label: '([^']+)', (.+?) \},$", line)
+    if not match:
+        continue
+    tokens = dict(re.findall(r"(\w+): '(#[0-9A-Fa-f]{6})'", match.group(4)))
+    theme_id = match.group(2)
+    assert match.group(1) == theme_id, 'the stock key and its id must agree'
+    themes[theme_id] = tokens
+
+assert list(themes) == ['ink', 'night', 'oxblood', 'forest', 'slate'], list(themes)
+for theme_id, tokens in themes.items():
+    assert list(tokens) == THEME_KEYS, f'{theme_id} is missing a colour: {set(THEME_KEYS) - set(tokens)}'
+
+
+def check_contrast(theme_id, tokens):
+    """Every printed pair has to read on its own stock, not just on the default one."""
+    for token in ('ink', 'muted', 'body', 'win', 'loss', 'even'):
+        assert contrast(tokens[token], tokens['card']) >= 4.5, f'{theme_id}/{token} on card'
+    for fg, bg in (('winInk', 'winPill'), ('loss', 'lossPill'), ('even', 'evenPill')):
+        assert contrast(tokens[fg], tokens[bg]) >= 4.5, f'{theme_id}/{fg} pill'
+    for token in ('chartLabel', 'chartInk', 'chartEmpty'):
+        assert contrast(tokens[token], tokens['chart']) >= 4.5, f'{theme_id}/chart {token}'
+    assert contrast(tokens['paper'], tokens['card']) >= 1.0
+
+
+for theme_id, tokens in themes.items():
+    check_contrast(theme_id, tokens)
+
+# The app prints the same stocks. Same ids, same order, same hex values — a card that
+# looked one way on the phone and another in the browser would be a lie.
+kotlin_stocks = re.findall(
+    r'stock\(\s*"(\w+)", "([^"]+)",\s*((?:0x[0-9A-Fa-f]+,\s*)+)\)', native
+)
+assert [entry[0] for entry in kotlin_stocks] == list(themes), [entry[0] for entry in kotlin_stocks]
+for index, (stock_id, label, numbers) in enumerate(kotlin_stocks):
+    values = [int(value, 16) for value in re.findall(r'0x([0-9A-Fa-f]+)', numbers)]
+    assert len(values) == len(THEME_KEYS), f'{stock_id} has {len(values)} colours'
+    expected = themes[stock_id]
+    assert label == next(
+        line.split("label: '")[1].split("'")[0] for line in web.splitlines()
+        if f"id: '{stock_id}'," in line
+    ), f'{stock_id} label drifted'
+    for key, value in zip(THEME_KEYS, values):
+        painted = value & 0xFFFFFF  # Kotlin carries the alpha too; the card colours are opaque
+        assert f'#{painted:06X}' == expected[key].upper(), f'{stock_id}/{key} drifted between web and app'
 
 # ------------------------------------------------------------------- geometry
 geometry = dict(re.findall(r'(\w+): ([0-9.]+)', web.split('const BOX')[1].split('});')[0]))
@@ -79,13 +124,40 @@ chart_top, chart_height = float(geometry['chartTop']), float(geometry['chartHeig
 chart_strip = float(geometry['chartStrip'])
 footer_top = float(geometry['footerTop'])
 assert chart_top + chart_height <= footer_top, 'chart panel runs into the footer'
-assert chart_height >= 320, 'chart panel shrank back to a band that crops charts'
-assert chart_height - chart_strip >= 260, 'chart image strip is too short to show a chart'
+assert chart_height >= 340, 'chart panel shrank back to a band that crops charts'
+assert chart_height - chart_strip >= 290, 'chart image strip is too short to show a chart'
 assert chart_height >= float(geometry['pnlLabelTop']), 'chart panel should dominate the card'
-assert 'chartFit' in web and 'wholeChart' in native, 'chart fit toggle is not in both renderers'
-assert "chartFit === 'fill' ? cover : contain" in web, 'web should fit the whole chart by default'
-assert 'containBitmap(canvas, chart, area)' in native, 'app should fit the whole chart by default'
-assert 'Whole chart' in web and 'WHOLE CHART' in native, 'chart fit toggle wording drifted'
+
+# The chart fills its panel on both surfaces: a letterboxed chart left the two black
+# shoulders the user crossed out, and a fit/fill switch only asked them to fix it by hand.
+assert 'chartFit' not in web and 'wholeChart' not in native, 'the fit/fill switch is gone'
+assert 'Whole chart' not in web and 'WHOLE CHART' not in native and 'FILL PANEL' not in native
+assert 'cover(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight)' in web, (
+    'web crops the chart to the panel band'
+)
+assert 'coverBitmap(canvas, chart, area)' in native, 'app crops the chart to the panel band'
+assert 'containBitmap' not in native, 'nothing letterboxes the chart any more'
+
+# Both dialogs list the stocks, in the same order, and both scroll their catalogs
+# sideways — a grid of 11 artworks grew past the dialog and pushed tiles off screen.
+assert 'Card stock' in web and 'CARD STOCK' in native, 'the stock picker is on both dialogs'
+assert 'Object.values(CARD_THEMES)' in web and 'TradeCard.themes.forEach' in native
+assert 'share-card-photos share-card-characters' in web, 'the artwork is one row in the dialog'
+sheet = (assets / 'styles/dossier.css').read_text()
+assert 'scroll-snap-type: x mandatory' in sheet, 'the artwork row snaps as it is swiped'
+assert '.share-card-photos {' in sheet and 'display: flex' in sheet.split('.share-card-photos {')[1].split('}')[0], (
+    'the catalog is a scrolling strip, not a grid that grows past the dialog'
+)
+assert '.share-card-characters .share-card-photo { width: 116px; }' in sheet, (
+    'every artwork tile is the same size, so a tall piece cannot overflow'
+)
+assert 'object-fit: cover' in sheet.split('.share-card-photo img {')[1].split('}')[0]
+assert 'horizontalScroll(rememberScrollState())' in native, 'the app swipes its rows too'
+
+# Saving is a first-class action in the app, next to sharing.
+assert 'Save image' in native and 'saveShareImage(context, image)' in native
+assert 'MediaStore.Images.Media.EXTERNAL_CONTENT_URI' in native, 'the app saves into the gallery'
+assert 'IS_PENDING' in native, 'and does it without ever showing a half-written file'
 assert (data['width'], data['height']) == (1200, 934)
 
 # --------------------------------------------------------------------- wiring
@@ -99,8 +171,10 @@ assert 'api.post(' not in web and 'api.put(' not in web
 # The upload picker is gone from both dialogs: the catalog is the only source.
 assert 'customArtwork' not in web and "type: 'file'" not in web, 'No file picker on the web dialog'
 assert 'GetContent' not in native and 'Choose artwork' not in native, 'No file picker in the app dialog'
-assert 'themes' not in web and 'Color only' not in web and 'presets.images' not in web, 'No colour/background picker on the web'
-assert 'CARD COLORS' not in native and 'FULL CARD BACKGROUND' not in native and 'getJSONArray("themes")' not in native, 'No colour/background picker in the app'
+# Stocks are a fixed printed set, not a free colour picker and never a background photo.
+assert 'CARD_THEMES' in web and 'input type="color"' not in web
+assert 'presets.themes' not in web and 'getJSONArray("themes")' not in native
+assert 'COLOR PICKER' not in native and 'FULL CARD BACKGROUND' not in native
 
 # ------------------------------------------------------------- shared wording
 for label in ('YILDIRIM / JOURNAL', 'REALIZED PNL', 'NOTES', 'JOURNAL CHART', 'TRADE DOSSIER', 'NO CHART ATTACHED'):
@@ -119,4 +193,8 @@ assert 'R.font.vazirmatn_regular' in native
 # --------------------------------------------------------------- reachability
 journal = (assets / 'js/views/journal.js').read_text()
 assert journal.count('onClick: () => openShareCard(trade)') == 2
-print('OK — paper card manifest, eleven unchanged artworks, contrast-checked palette, matched geometry/wording and Vazirmatn wiring')
+print(
+    'OK — paper card manifest, eleven unchanged artworks, five contrast-checked stocks '
+    'mirrored in both renderers, a filled chart panel, matched geometry/wording, a '
+    'gallery save in the app and Vazirmatn wiring'
+)

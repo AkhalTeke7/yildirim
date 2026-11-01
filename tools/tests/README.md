@@ -238,20 +238,29 @@ pasted box. The date keeps a paper halo where artwork sits under it. The chart
 panel is always the largest element; a trade without an image shows the panel
 with `NO CHART ATTACHED` rather than a generated graph.
 
-The chart strip is 324px tall (46px header + 278px image). The card defaults to
-`fit`, which draws the entire journal screenshot inside the panel so no part of
-the chart is cut off; `fill` crops it edge to edge like a cover photo. Both
-renderers expose the two choices (`Whole chart` / `Fill panel` in the web
-dialog, `WHOLE CHART` / `FILL PANEL` in the app) and the raster test renders a
-900×800 fixture with marker stripes to prove `fit` keeps its top and bottom
-edge while `fill` crops on purpose.
+The chart strip is 340px tall (46px header + 294px image) and the screenshot
+covers it edge to edge. There is no `fit`/`fill` switch: letterboxing left two
+black shoulders either side of the chart, which is what the user crossed out of
+the preview, so the panel is filled on both surfaces. The raster test renders a
+900×800 fixture and samples the band's left, middle and right to prove no panel
+colour shows through.
+
+The card is printed on one of five stocks — `ink`, `night`, `oxblood`, `forest`,
+`slate` — chosen from `Card stock` / `CARD STOCK` chips. A stock moves paper,
+ink and chart panel together; every text pair is contrast checked in
+`check-share-presets.py`, which also fails if the web table and the Kotlin
+`TradeCard.themes` list drift apart. The artwork catalog and the journal-chart
+strip are single rows that scroll sideways with snap points, and every artwork
+tile has a fixed cell, so a tall piece cannot stretch the dialog.
 
 Native (`JournalShareCard.kt`) and web (`js/share-card.js`) share the palette,
 the geometry constants, the field labels and the wording; `check-share-presets.py`
 fails when either side drifts. Native keeps its FileProvider/`ACTION_SEND` PNG
-flow; the web dialog keeps Save PNG (works without Web Share), Share PNG (system
-sheet when files are supported, PNG download otherwise) and a custom-artwork
-picker that stays local.
+flow and adds **Save image**, which writes the PNG into `Pictures/Yildirim`
+through MediaStore (app-private Pictures folder below Android 10, so no storage
+permission is ever requested); the web dialog keeps Save PNG (works without Web
+Share) and Share PNG (system sheet when files are supported, PNG download
+otherwise).
 
 Vazirmatn Regular (SIL OFL, `licenses/Vazirmatn-OFL.txt`) is bundled in
 `res/font`, served to the dashboard at `/fonts/vazirmatn.ttf` and used by both

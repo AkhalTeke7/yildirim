@@ -1843,17 +1843,37 @@ body.is-chart-full { overflow: hidden; }
 .modal--share { width: min(640px, 100%); }
 .share-card-preview canvas { display: block; width: 100%; height: auto; border-radius: 14px; }
 .share-card-preview { min-height: 200px; }
-.share-card-photos { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.share-card-photo { padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--bone); cursor: pointer; }
-.share-card-photo img { display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 9px; }
-.share-card-photo span { display: block; padding: 8px 2px; font: 11px 'JetBrains Mono',monospace; }
+/* One strip per catalog, scrolled sideways with snap points: the artwork and the
+   journal charts are rows you swipe, never a grid that grows past the dialog. */
+.share-card-photos {
+  display: flex; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scroll-padding-inline: 2px;
+  padding-bottom: 6px; margin-bottom: 2px;
+}
+.share-card-photos::-webkit-scrollbar { height: 6px; }
+.share-card-photo {
+  flex: 0 0 auto; width: 132px; padding: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 12px; color: var(--bone);
+  cursor: pointer; scroll-snap-align: start;
+}
+.share-card-photo img {
+  display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover;
+  border-radius: 9px; background: var(--panel-2);
+}
+.share-card-photo span {
+  display: block; padding: 8px 2px; font: 11px 'JetBrains Mono',monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .share-card-photo--selected { border: 2px solid var(--accent); padding: 3px; }
 .share-card-error { color: var(--red); }
 
-.share-card-characters { grid-template-columns: repeat(3,minmax(0,1fr)); }
-.share-card-characters .share-card-photo img { object-fit: contain; height: 110px; aspect-ratio: auto; background: #F6F1E4; }
-.share-card-charts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+/* The artwork is square-ish ink on paper: a fixed cell keeps every tile the same
+   size, so one tall piece can never push the dialog sideways. */
+.share-card-characters .share-card-photo { width: 116px; }
+.share-card-characters .share-card-photo img { height: 96px; aspect-ratio: auto; object-fit: contain; background: #F6F1E4; }
+.share-card-charts .share-card-photo { width: 176px; }
 .share-card-photo--chart img { aspect-ratio: 16/7; }
+.share-card-themes { gap: 8px; }
 .share-card-photo__empty { display: grid; place-items: center; aspect-ratio: 16/7; border-radius: 9px; background: var(--panel-2); font: 11px 'JetBrains Mono',monospace; color: var(--muted); }
 .modal--share { width: min(840px,100%); }
 

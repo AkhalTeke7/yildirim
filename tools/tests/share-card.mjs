@@ -31,7 +31,7 @@ dom.window.HTMLAnchorElement.prototype.click = function () { downloads.push(this
 URL.createObjectURL = () => `blob:fixture-${downloads.length}`;
 URL.revokeObjectURL = () => {};
 globalThis.File = window.File;
-const { drawShareCard, openShareCard, shareCardModel, wrapLines } = await import('../../app/src/main/assets/remote/js/share-card.js');
+const { CARD_THEMES, drawShareCard, openShareCard, shareCardModel, wrapLines } = await import('../../app/src/main/assets/remote/js/share-card.js');
 
 const trade = {
   id: 19, pair: 'GOLD / USD', journalDate: '2026-11-01', outcome: 'LOSS', direction: 'Short',
@@ -92,10 +92,16 @@ assert(draw({}, { pair: 'EUR / USD', journalDate: '' }).startsWith('YILDIRIM / J
 const dialog = await openShareCard(trade);
 assert(dialog.node.querySelector('canvas'));
 assert.equal(dialog.node.querySelectorAll('.share-card-characters .share-card-photo').length, 11);
+assert(dialog.node.querySelector('.share-card-characters').classList.contains('share-card-photos'), 'The artwork is a swipe row');
 assert.equal(dialog.node.querySelectorAll('.share-card-charts .share-card-photo').length, 2, 'No chart + the one journal chart');
-const chips = [...dialog.node.querySelectorAll('.chip')];
-assert.deepEqual(chips.map((chip) => chip.textContent), ['Whole chart', 'Fill panel'], 'Only the chart-fit toggle uses chips');
-assert.equal(chips[0].getAttribute('aria-pressed'), 'true', 'The whole chart is the default');
+// One chip per paper stock. The chart has no fit switch any more: it fills its
+// panel, because the letterboxed version left two black shoulders on the card.
+const chips = [...dialog.node.querySelectorAll('.share-card-themes .chip')];
+assert.deepEqual(chips.map((chip) => chip.textContent), Object.values(CARD_THEMES).map((t) => t.label));
+assert.equal(chips.length, 5, 'Five printed stocks');
+assert.equal(chips[0].getAttribute('aria-pressed'), 'true', 'The card starts on ink');
+assert(!dialog.node.textContent.includes('Fill panel'), 'The fill-panel switch is gone');
+assert(dialog.node.textContent.includes('Card stock'));
 assert(!dialog.node.textContent.toLowerCase().includes('background'), 'No full-card background picker');
 assert.equal(dialog.node.querySelectorAll('input[type="file"]').length, 0, 'No raw file picker in the dialog');
 assert(calls.includes('/images/share/characters/supplied-26.png'), 'The bundled artwork is fetched');
@@ -105,11 +111,12 @@ assert(calls.includes('/api/journal/images/chart.png?token='), 'Image bytes are 
 const button = (text) => [...dialog.node.querySelectorAll('button')].find((b) => b.textContent === text);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 assert(!button('Share PNG').disabled, 'The card is complete without a name');
-button('Fill panel').click(); await tick();
-assert.equal(button('Fill panel').getAttribute('aria-pressed'), 'true', 'Fill panel takes over');
-assert(button('Fill panel').classList.contains('chip--active'));
-button('Whole chart').click(); await tick();
-assert(button('Whole chart').classList.contains('chip--active'));
+const themeChip = (label) => [...dialog.node.querySelectorAll('.share-card-themes .chip')]
+  .find((chip) => chip.textContent === label);
+themeChip('Night ledger').click(); await tick();
+assert(themeChip('Night ledger').getAttribute('aria-pressed'), 'A stock can be chosen');
+assert(themeChip('Night ledger').classList.contains('chip--active'));
+assert.equal(themeChip('Ink on cream').getAttribute('aria-pressed'), 'false', 'Only one stock at a time');
 button('Levi').click(); await tick();
 assert(calls.includes('/images/share/characters/supplied-anime.png'), 'The Levi artwork is on the card');
 button('No artwork').click(); await tick();
@@ -125,4 +132,4 @@ Object.defineProperty(navigator, 'share', { value: async (payload) => { shared =
 button('Share PNG').click(); await tick(); assert.equal(shared.files[0].type, 'image/png');
 assert.equal(JSON.stringify(trade), unchanged);
 dialog.close(); assert(!document.querySelector('.modal-backdrop'));
-console.log('OK — journal-only fields, notes block, 1200×934 drawing, one artwork catalog, chart fit chips and PNG export');
+console.log('OK — journal-only fields, notes block, 1200×934 drawing, one swipe artwork catalog, five card stocks and PNG export');

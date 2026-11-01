@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas';
-import { drawShareCard, shareCardModel } from '../../app/src/main/assets/remote/js/share-card.js';
+import { CARD_THEMES, drawShareCard, shareCardModel } from '../../app/src/main/assets/remote/js/share-card.js';
 const assets = new URL('../../app/src/main/assets/remote/', import.meta.url);
 const root = new URL('../../', import.meta.url);
 const fonts = new URL('app/src/main/res/font/', root);
@@ -43,26 +43,36 @@ for (const art of presets.artwork) {
   assert.equal(last.height, 934);
   assert(last.toBuffer('image/png').length > 20000, art.id);
 }
-// A tall screenshot used to lose its lower half: `fit` keeps all of it, `fill` crops on purpose.
+// The chart panel is filled edge to edge. A screenshot with a narrower aspect used to
+// be letterboxed, which left a black shoulder either side of it.
 const tallChart = createCanvas(900, 800);
 const tallInk = tallChart.getContext('2d');
 tallInk.fillStyle = '#101418'; tallInk.fillRect(0, 0, 900, 800);
 tallInk.fillStyle = '#FF00FF'; tallInk.fillRect(0, 0, 900, 8); tallInk.fillRect(0, 792, 900, 8);
-const magenta = (canvas) => {
-  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-  let count = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i] > 240 && data[i + 1] < 40 && data[i + 2] > 240) count += 1;
-  }
-  return count;
+const panelColour = '#1B1A17'; // the ink stock's chart panel
+const filled = drawShareCard(createCanvas(1200, 934), trade, { chart: tallChart });
+const pixels = filled.getContext('2d').getImageData(0, 0, 1200, 934).data;
+const at = (x, y) => {
+  const i = (y * 1200 + x) * 4;
+  return [pixels[i], pixels[i + 1], pixels[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
 };
-const fitted = drawShareCard(createCanvas(1200, 934), trade, { chart: tallChart, chartFit: 'fit' });
-const filled = drawShareCard(createCanvas(1200, 934), trade, { chart: tallChart, chartFit: 'fill' });
-assert(magenta(fitted) > 400, 'fit keeps the whole chart, including its bottom edge');
-assert.equal(magenta(filled), 0, 'fill crops the chart on purpose');
+// Both ends of the panel band, just under its strip, are chart pixels — no shoulder.
+for (const x of [80, 600, 1120]) {
+  assert.equal(at(x, 560), '101418', `the chart reaches x=${x}`);
+}
+assert.notEqual(at(80, 560), panelColour.slice(1).toLowerCase(), 'the panel colour is not showing through');
+
+// Every stock paints its own paper and survives a full render.
+for (const theme of Object.values(CARD_THEMES)) {
+  const card = drawShareCard(createCanvas(1200, 934), trade, { chart: tallChart, theme: theme.id, artwork: await picture(presets.artwork[0].src) });
+  const corner = card.getContext('2d').getImageData(4, 4, 1, 1).data;
+  const painted = [corner[0], corner[1], corner[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+  assert.equal(`#${painted}`.toUpperCase(), theme.paper.toUpperCase(), `${theme.id} paints its own paper`);
+  assert(card.toBuffer('image/png').length > 20000, theme.id);
+}
 
 const plain = drawShareCard(createCanvas(1200, 934), { ...trade, note: '', tags: '' }, { chart: null });
 assert.equal(plain.width, 1200);
 assert(plain.toBuffer('image/png').length > 5000, 'A card without artwork, notes or chart still exports');
 if (process.argv[2]) await writeFile(process.argv[2], last.toBuffer('image/png'));
-console.log(`OK — actual canvas raster/PNG encoding with bundled fonts: ${presets.artwork.length} artwork cards, the uncropped tall chart and the empty card`);
+console.log(`OK — actual canvas raster/PNG encoding with bundled fonts: ${presets.artwork.length} artwork cards, five card stocks, the filled chart panel and the empty card`);

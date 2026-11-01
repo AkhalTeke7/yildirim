@@ -121,8 +121,31 @@ export default async function journalView(ctx, container, feature) {
     filterRow.dataset.filters = 'true';
   }
 
+  /**
+   * The journal's own order, and the same one the phone uses: newest journal date first.
+   * The number on a dossier is its place in this list, never its database row — a row id
+   * keeps counting after a delete, which is why a journal that had one trade removed
+   * started its next trade at #02.
+   */
+  function orderedTrades() {
+    const effectiveDate = (trade) => trade.journalDate || fmt.date(trade.createdAt) || '';
+    return [...trades].sort((a, b) =>
+      String(effectiveDate(b)).localeCompare(String(effectiveDate(a))) ||
+      (b.createdAt || 0) - (a.createdAt || 0) ||
+      (b.id || 0) - (a.id || 0));
+  }
+
+  /** Dossier numbers for the whole journal: filtering never renumbers a trade. */
+  function dossierNumbers() {
+    return new Map(orderedTrades().map((trade, index) => [trade.id, index + 1]));
+  }
+
+  function dossierNumber(numbers, trade) {
+    return String(numbers.get(trade.id) || 0).padStart(2, '0');
+  }
+
   function visibleTrades() {
-    return trades.filter((trade) =>
+    return orderedTrades().filter((trade) =>
       (!filterPair || trade.pair === filterPair) &&
       (!filterOutcome || trade.outcome === filterOutcome) &&
       (!searchText || `${trade.pair} ${trade.note || ''} ${trade.tags || ''} ${(trade.strategies || []).join(' ')} ${trade.strategy || ''}`.toLowerCase().includes(searchText)));
@@ -135,15 +158,58 @@ export default async function journalView(ctx, container, feature) {
       render(tradeRows, state({ title: trades.length ? 'No trade matches that filter' : 'The journal is empty', action: button('New trade', { icon: 'plus', onClick: () => openEditor(null) }) }));
       return;
     }
-    render(tradeRows, rows.map((trade) => el('article', { class: 'journal-trade' },
-      el('div', { class: 'row row--wrap' }, pill(trade.outcome || trade.result), chip(trade.direction, { tone: trade.direction === 'Short' ? 'red' : 'up' }), el('span', { class: 'grow' }), mono(`#${trade.id}`), iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
-      el('div', { class: 'row row--wrap journal-trade__title' }, el('h2', { text: trade.pair }), el('span', { class: 'grow' }), el('span', { class: toneOfValue(trade.pnlValue), text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)} USD` })),
-      el('div', { class: 'row row--wrap' }, el('span', { class: 'red', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }), mono(trade.journalDate || fmt.date(trade.createdAt))),
-      sectionLabel('', `Charts · ${(trade.images || []).length}`),
-      el('div', { class: 'journal-charts' }, (trade.images || []).map((image) => el('button', { class: 'journal-thumb', type: 'button', title: 'View full-size chart', onClick: () => openImage(image) }, el('img', { src: image.url?.startsWith('/') ? api.url(image.url) : image.url, alt: image.caption || 'Chart', loading: 'lazy' }))), button('Add image', { variant: 'ghost', icon: 'plus', onClick: () => openEditor(trade) })),
+    // One dossier is one line of the journal: number, pair and the trade's own facts on
+    // the header row, then its charts side by side across the full width — big enough to
+    // read without opening the trade. The styles are the page's own; only the layout moved.
+    const numbers = dossierNumbers();
+    render(tradeRows, rows.map((trade) => tradeRow(trade, numbers)));
+  }
+
+  /** One dossier, on one line: the number and the trade's facts, then its charts. */
+  function tradeRow(trade, numbers) {
+    const images = trade.images || [];
+    return el('article', { class: 'journal-trade' },
+      el('div', { class: 'journal-trade__line' },
+        el('span', { class: 'journal-trade__number', text: `#${dossierNumber(numbers, trade)}` }),
+        el('h2', { class: 'journal-trade__pair', text: trade.pair }),
+        pill(trade.outcome || trade.result),
+        chip(trade.direction, { tone: trade.direction === 'Short' ? 'red' : 'up' }),
+        el('span', { class: 'journal-trade__strategies', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }),
+        mono(trade.journalDate || fmt.date(trade.createdAt)),
+        el('span', { class: 'grow' }),
+        el('span', { class: `journal-trade__pnl ${toneOfValue(trade.pnlValue)}`, text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)} USD` }),
+        iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
+      el('div', { class: `journal-charts${images.length ? '' : ' journal-charts--empty'}` },
+        images.length
+          ? images.map((image, index) => chartFigure(image, index))
+          : mono('No charts attached — Edit adds the 1m / 15m / 1h screenshots')),
       trade.note ? el('div', { class: 'journal-note', dir: 'auto' }, mono('Notes'), el('p', { text: trade.note, dir: 'auto' })) : null,
-      el('div', { class: 'row row--wrap' }, button('Share', { variant: 'ghost', icon: 'share', onClick: () => openShareCard(trade) }), button('View dossier', { icon: 'eye', onClick: () => openTrade(trade) }), button('Edit', { variant: 'ghost', icon: 'copy', onClick: () => openEditor(trade) }), button('Delete', { variant: 'ghost', icon: 'trash', onClick: () => remove(trade) }))
-    )));
+      el('div', { class: 'row row--wrap' },
+        button('Share', { variant: 'ghost', icon: 'share', onClick: () => openShareCard(trade) }),
+        button('View dossier', { icon: 'eye', onClick: () => openTrade(trade) }),
+        button('Edit', { variant: 'ghost', icon: 'copy', onClick: () => openEditor(trade) }),
+        button('Add image', { variant: 'ghost', icon: 'plus', onClick: () => openEditor(trade) }),
+        button('Delete', { variant: 'ghost', icon: 'trash', onClick: () => remove(trade) })),
+    );
+  }
+
+  /** One chart of a dossier row: the picture, then its slot and caption. */
+  function chartFigure(image, index) {
+    return el('figure', { class: 'journal-chart' },
+      el('button', {
+        class: 'journal-thumb', type: 'button', title: 'View full-size chart',
+        onClick: () => openImage(image),
+      }, el('img', { src: imageUrl(image), alt: image.caption || 'Chart', loading: 'lazy' })),
+      el('figcaption', { class: 'journal-chart__label' },
+        mono(chartSlotLabel(image, index)),
+        image.caption ? el('span', { class: 'journal-chart__caption', text: image.caption, dir: 'auto' }) : null));
+  }
+
+  /** `01 · 1 MIN` — the same slot names the phone's card prints. */
+  function chartSlotLabel(image, index) {
+    const names = ['1 MIN', '15 MIN', '1 H'];
+    const slot = Number.isInteger(image?.slot) && image.slot >= 0 ? image.slot : index;
+    return `${String(slot + 1).padStart(2, '0')} · ${names[slot] || 'CHART'}`;
   }
 
   function imageUrl(image) {

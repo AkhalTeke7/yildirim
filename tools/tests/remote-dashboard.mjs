@@ -90,6 +90,43 @@ assert.equal(document.activeElement, dossierButton);
 root.querySelector('.journal-thumb').click();
 assert(document.querySelector('.modal--image'), 'List thumbnails also open the image directly');
 document.querySelector('.modal--image [aria-label="Close"]').click();
+
+// One dossier is one line: number, pair and the trade's facts on the header row, then
+// its charts side by side. The number is the dossier's place in the journal — never its
+// database row, which kept counting after a delete and left the journal starting at #02.
+assert.equal(root.querySelector('.journal-trade__number').textContent.trim(), '#01', 'the first dossier is #01');
+assert(!root.textContent.includes('#1 '), 'the row id is not printed as the number');
+assert.equal(root.querySelectorAll('.journal-trade .journal-chart').length, 1, 'one figure per chart');
+assert.equal(root.querySelector('.journal-chart__label .mono').textContent.trim(), '01 · 1 MIN', 'a chart names its slot');
+assert(root.querySelector('.journal-trade__line .journal-trade__pair'), 'the pair sits on the header row');
+assert(root.querySelector('.journal-trade__line .journal-trade__pnl'), 'and so does the PnL');
+dispose();
+
+// Ids 2, 5 and 9: 1, 3, 4, 6, 7 and 8 were deleted. The journal still numbers 01..N.
+const numbered = (id, journalDate, createdAt, pair) => ({
+  id, journalDate, createdAt, pair, direction: 'Long', outcome: 'WIN', result: 'WIN',
+  pnlValue: 10, strategies: ['Breakout'], note: '', images: [],
+});
+const journalFixture = async (path) => {
+  if (path.endsWith('/trades')) {
+    return { trades: [numbered(9, '2026-10-03', 999, 'GBP / USD'), numbered(5, '2026-10-02', 555, 'EUR / USD'), numbered(2, '2026-10-01', 222, 'Gold / USD')] };
+  }
+  if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
+  if (path.endsWith('/stats')) return { trades: 3, wins: 3, losses: 0, breakeven: 0, net: 30, winRate: 100 };
+  return { pairs: [] };
+};
+api.get = journalFixture;
+dispose = await journal(ctx, root, {});
+assert.deepEqual(
+  [...root.querySelectorAll('.journal-trade__number')].map((node) => node.textContent.trim()),
+  ['#01', '#02', '#03'],
+  'a deleted dossier leaves no gap: the journal counts 01..N',
+);
+assert.deepEqual(
+  [...root.querySelectorAll('.journal-trade__pair')].map((node) => node.textContent),
+  ['GBP / USD', 'EUR / USD', 'Gold / USD'],
+  'and the newest journal date is #01',
+);
 dispose();
 api.get = async (path) => {
   if (path.includes('/events')) throw new Error('Calendar fetch failed: Read timed out');

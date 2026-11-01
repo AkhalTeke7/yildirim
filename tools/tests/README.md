@@ -90,6 +90,30 @@ layout test. On-device checks still required:
   Check keyboard opening/closing in portrait and landscape and with gesture/3-button
   navigation; hardware keyboards must leave bottom navigation visible.
 
+### The journal list is one line per dossier
+
+```sh
+python3 tools/tests/check-journal-form-parity.py
+node --experimental-default-type=module tools/tests/remote-dashboard.mjs
+```
+
+**A dossier's number is its place in the journal**, not its database row. The list
+numbers the journal newest-date-first, so a trade deleted from the middle of the
+journal leaves no gap: ids 2, 5 and 9 print `#01`, `#02`, `#03`. Both surfaces
+derive that map from the trade list (`journalRanks` in `JournalModels.kt`,
+`dossierNumbers` in `views/journal.js`) over the *whole* journal, so filtering or
+searching never renumbers a card. Before this, the phone printed the last five
+characters of a UUID and the browser printed `#<row id>` — after one delete the
+journal visibly started again at 02.
+
+**One row per dossier, charts side by side.** `.journal-trades` is a single
+column now, `.journal-trade__line` carries the number, pair, outcome, direction,
+strategies, date and PnL on one header row, and the trade's charts share a
+`repeat(auto-fit, minmax(200px, 1fr))` row as 16:9 previews up to 260px tall
+(fitted, `object-fit: contain`, so the list never crops the chart either) with
+their slot name and caption under each. The phone's card keeps its stacked
+layout — the user asked for the web's layout to change and the app's not to.
+
 Journal image/detail regression checks: list and dossier thumbnails open a large
 viewer using the authenticated stored-image URL; its Actual size/Fit toggle
 switches sizing without re-encoding the image. Nested Escape closes the image

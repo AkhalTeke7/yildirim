@@ -443,6 +443,8 @@ fun JournalScreen(
             }.toList()
     }
     val filteredStats = remember(filteredTrades) { analyzeJournal(filteredTrades) }
+    // Dossier numbers come from the whole journal, so a filter never renumbers a trade.
+    val ranks = remember(trades) { journalRanks(trades) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -537,6 +539,7 @@ fun JournalScreen(
                 FadeUp {
                     JournalTradeCard(
                         trade = trade,
+                        rank = ranks[trade.id],
                         onDuplicate = { viewModel.duplicateTrade(trade) },
                         onEdit = { editingTrade = trade; tradeSheetOpen = true },
                         onDelete = { pendingDeleteTrade = trade },
@@ -687,6 +690,7 @@ fun JournalAnalysisScreen(
                 JournalAnalyzePage.STRATEGY -> StrategyAnalysis(filteredTrades, stats)
                 JournalAnalyzePage.CALENDAR -> CalendarAnalysis(
                     trades = filteredTrades,
+                    ranks = remember(trades) { journalRanks(trades) },
                     month = calendarMonth,
                     selectedDay = calendarDay,
                     onMonth = { calendarMonth = it; calendarDay = null },
@@ -1320,7 +1324,7 @@ private fun StreakSequence(streaks: List<JournalStreak>) {
 
 @Composable
 private fun CalendarAnalysis(
-    trades: List<TradeEntity>, month: YearMonth, selectedDay: String?,
+    trades: List<TradeEntity>, ranks: Map<Long, Int>, month: YearMonth, selectedDay: String?,
     onMonth: (YearMonth) -> Unit, onDay: (String) -> Unit,
     onEdit: (TradeEntity) -> Unit, onDelete: (TradeEntity) -> Unit,
     onDuplicate: (TradeEntity) -> Unit, onViewImage: (String) -> Unit,
@@ -1405,7 +1409,7 @@ private fun CalendarAnalysis(
                         Text(journalOutcome(trade), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
                     }
                 }
-                if (expanded) { Spacer(Modifier.height(12.dp)); JournalTradeCard(trade, onDuplicate = { onDuplicate(trade) }, onEdit = { onEdit(trade) }, onDelete = { onDelete(trade) }, onViewImage = onViewImage) }
+                if (expanded) { Spacer(Modifier.height(12.dp)); JournalTradeCard(trade, onDuplicate = { onDuplicate(trade) }, onEdit = { onEdit(trade) }, onDelete = { onDelete(trade) }, onViewImage = onViewImage, rank = ranks[trade.id]) }
             }
         }
     }
@@ -1730,6 +1734,7 @@ private fun Modifier.dashedBorder(width: androidx.compose.ui.unit.Dp, color: Col
 private fun JournalTradeCard(
     trade: TradeEntity, onDuplicate: () -> Unit, onEdit: () -> Unit,
     onDelete: () -> Unit, onViewImage: (String) -> Unit, onShare: () -> Unit = {}, showActions: Boolean = true,
+    rank: Int? = null,
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
@@ -1748,9 +1753,8 @@ private fun JournalTradeCard(
             OutcomeTag(outcome)
             DirectionTag(trade.direction)
             Spacer(Modifier.weight(1f))
-            Text("#${trade.externalId.takeLast(5).uppercase(Locale.ROOT)}",
-                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
-                letterSpacing = 1.sp, color = palette.dim)
+            Text(journalRankLabel(rank), fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.5.sp, letterSpacing = 1.sp, color = palette.dim)
             if (showActions) {
                 IconButton(onClick = onDuplicate, modifier = Modifier.size(26.dp)) {
                     Icon(Icons.Filled.ContentCopy, "Duplicate dossier", tint = palette.dim,

@@ -170,6 +170,24 @@ fun journalTradeDate(trade: TradeEntity): String {
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(trade.createdAt))
 }
 
+/**
+ * The number each dossier prints: its place in the journal, newest date first — the same
+ * order the list shows. It is not the database row, because a row id keeps counting after
+ * a delete and a journal that had one trade removed went back to `#02`.
+ */
+fun journalRanks(trades: List<TradeEntity>): Map<Long, Int> = trades
+    .sortedWith(
+        compareByDescending<TradeEntity> { journalTradeDate(it) }
+            .thenByDescending { it.createdAt }
+            .thenByDescending { it.id },
+    )
+    .mapIndexed { index, trade -> trade.id to index + 1 }
+    .toMap()
+
+/** `#01`, `#02`… — always two digits so the column cannot jitter. */
+fun journalRankLabel(rank: Int?): String =
+    "#" + (rank?.toString()?.padStart(2, '0') ?: "--")
+
 fun parseJournalDate(raw: String, fallback: Long = System.currentTimeMillis()): Long {
     val value = raw.trim()
     val patterns = listOf("yyyy-MM-dd", "yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX")

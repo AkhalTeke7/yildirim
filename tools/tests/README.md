@@ -123,6 +123,37 @@ rather than part of the title label. On a real desktop/mobile browser, still
 check large-image sharpness, scrolling at actual size, fit sizing and the sticky
 upper-right close button while scrolling a long dossier.
 
+### The journal's search is a grammar, and strategies sit under the analysis
+
+```sh
+python3 tools/tests/check-journal-search.py
+node --experimental-default-type=module tools/tests/remote-dashboard.mjs
+```
+
+**Strategies moved up.** They were the last card on the page, under every dossier —
+a reader checking which buckets the numbers use had to scroll past the whole journal
+to find the names they were looking at. The card now sits directly under the net
+result, above the list. On the phone the block was already there; both surfaces
+list them in the same place now.
+
+**The search is a grammar, not one substring.** A query is split into tokens —
+spaces separate, `"quotes"` keep a phrase whole, a leading `-` excludes, and
+`key:value` narrows a token to a field (`pair`, `note`, `tag`/`tags`,
+`strategy`/`strategies`, `out`/`outcome`, `dir`/`direction`, `date`). So
+`tag:breakout -news` means *tagged breakout and not a mention of news*, which one
+`haystack.includes(query)` over note + tags + pair + strategy could not say. Both
+clients read the same grammar: `matchesSearch` in `views/journal.js`,
+`journalMatchesSearch` in `JournalModels.kt` — and `check-journal-search.py`
+compares the two field lists, so one cannot quietly grow a field the other lacks.
+
+**The filters are every field a dossier carries**: pair, outcome, direction,
+strategy, a date range, and a sort (newest, oldest, best, worst, pair A–Z), with
+the count of what they left ("3 of 12") in the card header and a `Clear` that
+empties the box as well as the selects. The bar redraws on its own and only the
+list is re-rendered under it, so typing never rebuilds the input the caret is in.
+The quick-add editor still uses the same strategy list, so a name typed in one
+place is choosable in the other.
+
 ### Native-led Add/Edit trade contract
 
 The reference is `JournalTradeForm` in Android `JournalScreen.kt`; the web form
@@ -439,25 +470,51 @@ python3 tools/tests/check-nav-icons.py
 node --experimental-default-type=module tools/tests/nav-sidebar.mjs
 ```
 
-**The menu is hidden, on both surfaces, and opens by being pulled in.** The phone
-lost its bottom bar (a horizontally scrolling strip with a 62dp floor per item, so
-six destinations needed 372dp on a 360dp phone — it slid under the thumb and the
-selected item could sit half off screen) and its wide-screen rail. Both are
-replaced by one drawer hung off the left edge: closed it is a 24×62 grip at
-mid-height on the very edge, with the browser's chevron; open it is a 268dp panel
-of the six destinations. Press the handle or anywhere in the first 20dp of the
-page and drag right; drag it back past the middle (or flick it) to dismiss; the
-scrim takes the tap that closes it and choosing a page closes it too. The website
-is the same object: `.nav` is `position: fixed` and `translateX(-100%)` until
-`.is-open`, driven by a 20px edge pull, the same handle, and `Escape`.
+**The menu is hidden, on both surfaces, and opens from one button in the header.**
+The phone lost its bottom bar (a horizontally scrolling strip with a 62dp floor per
+item, so six destinations needed 372dp on a 360dp phone — it slid under the thumb
+and the selected item could sit half off screen) and its wide-screen rail. Both are
+replaced by one drawer hung off the left edge: open it is a 268dp panel of the
+eight destinations, dragged back past the middle (or flicked) to dismiss. The
+website is the same object: `.nav` is `position: fixed` and `translateX(-100%)`
+until `.is-open`, and `Escape` closes it.
 
-On the web the drawer also opens from a **button in the header** (`topbar__menu`,
-the `menu` icon). A menu you can only find by dragging the window edge is not
-navigation, and the user said so: *in the web it has to open with a button*. The
-button and the grip are one toggle — both carry `data-menu-toggle`, and `setMenu`
-updates all of them, so they cannot disagree — and **choosing a destination closes
-the drawer** before `router.go` runs; a hash change from back, forward or a deep
-link closes it too, so it can never be left lying over the page a tap just opened.
+**There is no tab, no grip and no invisible band — only the button.** The history
+is a straight line of rejections: a 46×78dp handle with a chevron standing on the
+page at mid-height (*this part is too big*), then an invisible 24dp band that could
+only be dragged, and now nothing on the page at all — a square button in the
+top-left of the header, styled like the one circled in the screenshot the user
+sent: the `menu` icon, `38dp`, rounded `10dp`, a `1px` outline on the panel colour,
+left of the logo. Both clients draw it from the same `menu` path in `ICONS` /
+`LineIcons.kt`. The phone gets it from `MenuButton` in `AppScaffold.kt`, placed in
+both header variants (AI and Settings return early with their own row and would
+otherwise have no way back); the browser gets it from `.topbar__menu`, which also
+carries `aria-expanded` and `aria-controls="app-nav"`.
+
+The drawer's open flag lives in the scaffold (`var menuOpen by remember`), not
+inside the panel: the header owns one end of it and `AppDrawer(open, onOpenChange)`
+the other, so the button, a settled drag and a chosen destination all move one
+state and the panel follows with `LaunchedEffect(open)` — there is no second copy to
+drift. The browser's version of that is `setMenu`, which updates the toggle and is
+called by the route change as well as the button.
+
+**Choosing a destination closes the menu** on both surfaces: `settle(false)` runs
+before `onSelect` on the phone, and `navItem` calls `setMenu(false)` before
+`router.go(id)` in the browser. A hash change from back, forward or a deep link
+closes it too — it used to stay open over the page the tap had just opened.
+
+Two things made the browser's button look dead, and both are still guarded. A press
+that landed inside the 20px edge pull started a drag — the button sits 22px in, so
+a phone width put it inside the band — and the drag's state write ran on the next
+frame, *after* the click that followed it, so the drawer opened and shut in the same
+instant. Now a press on a control belongs to that control, and only a drag that
+actually moved writes the drawer's state (a flag cleared on the next tick was
+already gone by the time the click arrived — timing is the only reliable test). And
+the panel used to hang off a hardcoded `57px` header: when the header wrapped it
+covered the very button that opens it, so it could not be closed. The panel and its
+scrim now hang off `--topbar-h`, measured from the real header, and the panel
+carries its own close button, so closing never depends on the header being
+reachable.
 
 Nothing scrolls sideways and nothing is left laid out in place of the menu: an
 off-canvas menu that is still a grid column would push the page around at every
@@ -477,27 +534,39 @@ markets; the card stagger is what makes the rest read top to bottom. Because the
 NavHost disposes the destination it leaves, the counters start at zero on every
 visit.
 
-The **grip has to be the thing under the finger**. It was 24dp wide with the
-transparent edge band emitted *after* it, so 20 of its 24dp belonged to a box with
-no click handler — the chevron you could see and aim at did nothing, and it was
-reported as "clicking or dragging this button is broken". Now: the band is 10dp,
-drag-only, and emitted first; the handle is 46×78dp, drawn last of the edge pieces,
-with a tap that opens and a pull that opens, and a spoken label. The browser had the
-same class of bug — `preventDefault()` on the handle's `pointerdown` suppresses the
-compatibility click, and the drag flag was cleared on the next tick, long before the
-click arrived — so it now times the drag (`dragEndAt`, 400ms) instead of flagging it,
-and guards `begin()` against the handle and the window edge both firing.
+**The lesson the three handles left behind**: the control you can see has to be the
+thing under the finger. The phone's first handle was 24dp wide with the transparent
+edge band emitted *after* it, so 20 of its 24dp belonged to a box with no click
+handler — the chevron you could aim at did nothing. Both later shapes were rejected
+for standing on the page at all, which is why the button now lives in the header
+where a thumb looks for navigation. What is left of the gesture is a pull on the
+window's left edge in the browser and a drag on the panel itself: neither draws
+anything, so neither can be aimed at by mistake.
 
-Still device-only: whether a 10dp band is narrow enough not to fight the chart's own
-pan, whether the handle sitting over the page at mid-height is where a thumb actually
-reaches, and whether the 1.6 stroke survives a high-density display at 19dp.
+Still device-only: how the header button feels at 38dp next to the 34dp logo on a
+narrow phone, and whether a menu with no visible edge handle is discoverable enough
+on a phone — the button is the answer to that, but it is not measured on hardware.
 
 ## The analysis page
 
 ```sh
 node --experimental-default-type=module tools/tests/remote-dashboard.mjs
 python3 tools/tests/check-analysis.py
+python3 tools/tests/check-scroll-anchors.py
 ```
+
+**Stepping the calendar must not move the page.** Every control on this page
+repaints it — a range, a filter, a month. `render()` empties the container before
+it refills it, an empty document has no height, and the window clamps its scroll
+to zero: pressing `›` on the calendar threw the reader to the top of a page they
+had scrolled down to reach it. The repaint now goes through
+`renderKeepingPlace` (`ui.js`), which records `scrollX`/`scrollY` and the focused
+control's `data-place`, renders, then puts both back — focus with
+`{ preventScroll: true }` so restoring it cannot undo the restore above it. The
+month chevrons mark themselves `calendar-prev` / `calendar-next`, so focus returns
+to the one that was pressed. The checklist's tick had the identical defect and the
+same fix; `check-scroll-anchors.py` guards both, and the smoke test proves the
+focus half at runtime (the scroll half needs a real window).
 
 `Analysis` is a destination of its own — the journal links to it instead of
 opening a workspace inside itself — and it is one page rather than three tabs:

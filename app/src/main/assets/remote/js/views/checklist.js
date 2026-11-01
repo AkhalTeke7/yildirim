@@ -9,7 +9,8 @@
 
 import { api } from '../api.js';
 import {
-  button, chip, el, field, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
+  button, chip, el, field, iconButton, modal, mono, pill, render, renderKeepingPlace,
+  sectionLabel, state, toast,
 } from '../ui.js';
 
 export default async function checklistView(ctx, container, feature) {
@@ -52,7 +53,9 @@ export default async function checklistView(ctx, container, feature) {
 
   function paint(view) {
     sheet = view;
-    render(page,
+    // Ticking a question repaints the sheet, and a plain re-render dropped the page back
+    // to the top: the box filled and the scroll position was gone. The place is kept.
+    renderKeepingPlace(page,
       el('div', { class: 'checklist-head' },
         el('div', { class: 'checklist-head__titles' },
           sectionLabel('', 'Pre-trade checklist'),
@@ -141,6 +144,9 @@ export default async function checklistView(ctx, container, feature) {
       class: 'check-row__main',
       type: 'button',
       'aria-pressed': String(checked),
+      // The repaint after a tick rebuilds this button, so it says where it was: focus
+      // (and with it the reading position) comes back to the same question.
+      'data-place': item.id,
       onClick: () => toggle(item.id, node),
     },
     el('span', { class: 'check-box' }, checkMark()),

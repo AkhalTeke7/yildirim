@@ -113,6 +113,28 @@ export function render(node, ...children) {
   return append(clear(node), children);
 }
 
+/**
+ * Replaces a container's content without losing the page's place.
+ *
+ * A full re-render empties the subtree and rebuilds it, so the document briefly has no
+ * height: the window drops to the top and the control the finger was on is gone. Every
+ * view that answers a tap by repainting the whole page — ticking a checklist question,
+ * stepping the calendar a month — needs this instead of `render`.
+ */
+export function renderKeepingPlace(node, ...children) {
+  const x = window.scrollX;
+  const y = window.scrollY;
+  const active = document.activeElement;
+  const place = active?.dataset?.place || '';
+  render(node, ...children);
+  if (place) {
+    const again = node.querySelector(`[data-place="${place}"]`);
+    if (again && typeof again.focus === 'function') again.focus({ preventScroll: true });
+  }
+  if (window.scrollX !== x || window.scrollY !== y) window.scrollTo(x, y);
+  return node;
+}
+
 // -------------------------------------------------------------------- pieces
 
 export function sectionLabel(rune, text, action = null) {

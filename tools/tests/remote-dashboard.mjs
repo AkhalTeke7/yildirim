@@ -51,13 +51,58 @@ assert(openAnalysis, 'the journal points at the analysis page');
 window.location.hash = '#/journal';
 openAnalysis.click();
 assert.equal(window.location.hash, '#/analysis');
-const search = root.querySelector('input[placeholder="Search note, tag or strategy"]');
+const search = root.querySelector('input[placeholder^="Search a pair"]');
+assert(search, 'the journal carries a search box');
 search.value = 'no-match'; search.dispatchEvent(new window.Event('input'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 0);
 assert(root.textContent.includes('No trade matches'));
 search.value = ''; search.dispatchEvent(new window.Event('input'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);
 assert(!root.textContent.includes('No trade matches'));
+
+// The query is a grammar, not one substring of everything: a field narrows it, and a
+// leading minus takes a match away. `Breakout` here is a strategy, not a tag — which is
+// exactly the distinction the old single substring could not make.
+const typed = (value) => { search.value = value; search.dispatchEvent(new window.Event('input')); };
+typed('strategy:breakout');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'a strategy field finds it');
+typed('tag:breakout');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'but it is not tagged breakout');
+typed('pair:gold');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'a pair field finds it');
+typed('breakout -win');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'a minus takes the winner away');
+typed('"test note"');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'a phrase in quotes stays whole');
+typed('');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+
+// The filters are selects, and the count says what they left.
+const selects = [...root.querySelectorAll('.journal-filters__grid select')];
+assert.equal(selects.length, 5, 'pair, outcome, direction, strategy and sort');
+const [pairSelect, outcomeSelect, directionSelect, strategySelect, sortSelect] = selects;
+const pick = (select, value) => { select.value = value; select.dispatchEvent(new window.Event('change')); };
+pick(pairSelect, 'Gold / USD');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the pair filter keeps it');
+pick(outcomeSelect, 'LOSS');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'a losing-only filter drops a winner');
+assert(root.textContent.includes('0 of 1'), 'and the count says so');
+pick(outcomeSelect, '');
+pick(directionSelect, 'Short');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'the direction filter works too');
+pick(directionSelect, '');
+pick(strategySelect, 'Breakout');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'as does the strategy filter');
+pick(strategySelect, '');
+pick(sortSelect, 'best');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+assert(root.textContent.includes('1 of 1'));
+pick(pairSelect, '');
+const clear = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Clear');
+assert(clear, 'the bar can be cleared in one go');
+clear.click();
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+assert.equal(search.value, '', 'clearing empties the box too');
 // Dossier image opens the stored, authenticated image, not a thumbnail rendition.
 const dossierButton = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'View dossier');
 dossierButton.focus(); dossierButton.click();
@@ -337,9 +382,20 @@ const rows = [...root.querySelectorAll('.check-row')];
 // what a pointer (and a keyboard) actually hits.
 assert.equal(rows[0].querySelector('.check-row__main').tagName, 'BUTTON');
 assert(rows[0].querySelector('.check-row__main .check-box svg'), 'every row keeps its box, ticked or not');
-rows[2].querySelector('.check-row__main').click();
+const tick = rows[2].querySelector('.check-row__main');
+const place = tick.dataset.place;
+assert(place, 'a row marks its own place, so the repaint can find it again');
+tick.focus();
+tick.click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.deepEqual([...writes.at(-1).checked].sort(), ['bos', 'news', 'session', 'stop', 'trend']);
+// Ticking repaints the sheet. It used to repaint it with `render`, which empties the
+// document first — the window clamped to the top and the reader was thrown to the head
+// of the page they were halfway down. Focus comes back to the same question here, which
+// is the same bookkeeping the scroll restore uses.
+assert(!tick.isConnected, 'the old tree is gone, so the place came back rather than the node');
+assert.equal(document.activeElement?.dataset?.place, place,
+  'and the repaint hands focus back to the question that was ticked');
 assert(root.textContent.includes('4 LEFT TO CHECK'), 'one more tick, one fewer to go');
 const reset = [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Reset');
 reset.click();

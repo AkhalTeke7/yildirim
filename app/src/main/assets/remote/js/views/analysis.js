@@ -22,7 +22,7 @@
 
 import { api, query } from '../api.js';
 import {
-  button, download, el, field, fmt, iconButton, mono, render, state, toast,
+  button, download, el, field, fmt, iconButton, mono, render, renderKeepingPlace, state, toast,
 } from '../ui.js';
 
 /** The ranges the header offers; `0` means all time. */
@@ -115,7 +115,10 @@ export default async function analysisView(ctx, container, feature) {
       }));
       return;
     }
-    render(page,
+    // Every control on this page repaints it — a range, a filter, a month. Repainting with
+    // `render` collapsed the document and threw the page to the top, so stepping the
+    // calendar jumped away from the calendar. The place is kept.
+    renderKeepingPlace(page,
       head(),
       filters(),
       kpis(),
@@ -412,9 +415,9 @@ export default async function analysisView(ctx, container, feature) {
       el('div', { class: 'analysis-card__head' },
         el('span', { class: 'analysis-card__label', text: 'DAILY PNL' }),
         el('span', { class: 'row', style: { gap: '6px', alignItems: 'center' } },
-          iconButton('chevron', { title: 'Previous month', onClick: () => { shiftMonth(-1); } }),
+          monthButton('chevron', 'Previous month', -1),
           el('span', { class: 'analysis-card__aside', text: range }),
-          iconButton('chevron', { title: 'Next month', onClick: () => { shiftMonth(1); } }))),
+          monthButton('chevron', 'Next month', 1))),
       grid);
   }
 
@@ -435,6 +438,16 @@ export default async function analysisView(ctx, container, feature) {
     if (!dates.length) return;
     const hasThisMonth = dates.some((date) => date.startsWith(month));
     if (!hasThisMonth) month = dates[dates.length - 1].slice(0, 7);
+  }
+
+  /**
+   * A month step. It carries a place so the repaint can hand focus back to the same
+   * chevron — stepping a month must not move the page under the finger.
+   */
+  function monthButton(icon, title, delta) {
+    const node = iconButton(icon, { title, onClick: () => shiftMonth(delta) });
+    node.dataset.place = delta > 0 ? 'calendar-next' : 'calendar-prev';
+    return node;
   }
 
   function shiftMonth(delta) {

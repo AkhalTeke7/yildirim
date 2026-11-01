@@ -45,7 +45,6 @@ let features = [];
 let mainEl = null;
 let navEl = null;
 let scrimEl = null;
-let handleEl = null;
 let menuOpen = false;
 let liveEl = null;
 let liveLabel = null;
@@ -177,8 +176,8 @@ function defaultDeviceName() {
 
 /**
  * The menu is a drawer, hidden until it is pulled in — the same gesture as the
- * phone's: press anywhere in the first 20px of the window, or the handle, and drag
- * right. It used to stand open at 300px on every page, which is a third of a laptop
+ * phone's: press anywhere in the first 20px of the window and drag right, or press the
+ * button in the header. It used to stand open at 300px on every page, which is a third of a laptop
  * window spent on a list you consult twice an hour.
  */
 function setMenu(open) {
@@ -186,8 +185,9 @@ function setMenu(open) {
   navEl?.classList.toggle('is-open', menuOpen);
   navEl?.setAttribute('aria-hidden', String(!menuOpen));
   scrimEl?.classList.toggle('is-open', menuOpen);
-  // Every toggle says the same thing: the header button and the edge grip are two
-  // ways into one drawer, so they can never disagree about whether it is open.
+  // Every toggle says the same thing: the header's button and the panel's own close
+  // button are two ways into one drawer, so they can never disagree about whether it
+  // is open.
   document.querySelectorAll('[data-menu-toggle]').forEach((toggle) => {
     toggle.classList.toggle('is-open', menuOpen);
     toggle.setAttribute('aria-expanded', String(menuOpen));
@@ -198,35 +198,32 @@ function setMenu(open) {
 const nextFrame = (fn) =>
   (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : window.setTimeout(fn, 0));
 
-function wireMenu(scrim, handle) {
+function wireMenu(scrim) {
   scrimEl = scrim;
-  handleEl = handle;
   const EDGE = 20;
   let dragging = false;
   let startX = 0;
   let startOpen = false;
   let moved = 0;
   let revealed = 0;
-  let lastDragEnd = 0;
 
   const width = () => navEl.getBoundingClientRect().width || 300;
 
   const begin = (event) => {
-    if (dragging) return;                      // the handle and the window edge can both fire
+    if (dragging) return;                      // the panel and the window edge can both fire
     if (typeof event.button === 'number' && event.button !== 0) return;
-    // A press that lands on a control belongs to that control — except on the grip, which
-    // is itself a grip. On a narrow phone the header's menu button sits inside the 20px
-    // edge band, and starting a drag there ate the click: the button looked dead and only
-    // dragging the edge did anything.
-    const control = event.target?.closest?.('button, a, input, select, textarea');
-    if (control && !control.closest?.('.nav-handle')) return;
+    // A press that lands on a control belongs to that control: on a narrow phone the
+    // header's menu button sits inside the 20px pull band, and starting a drag there ate
+    // the click — the button looked dead and only pulling the edge did anything.
+    // No preventDefault on this press either: it suppresses the compatibility mouse
+    // events, and with them the click.
+    if (event.target?.closest?.('button, a, input, select, textarea')) return;
     dragging = true;
     startX = event.clientX;
     startOpen = menuOpen;
     moved = 0;
     revealed = startOpen ? width() : 0;
     navEl.classList.add('is-dragging');
-    handle.classList.add('is-dragging');
     window.addEventListener('pointermove', move, { passive: false });
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
@@ -239,7 +236,6 @@ function wireMenu(scrim, handle) {
     if (moved > 6) event.preventDefault();
     revealed = Math.max(0, Math.min(width(), (startOpen ? width() : 0) + delta));
     navEl.style.transform = `translateX(${revealed - width()}px)`;
-    handle.style.transform = `translate(${revealed}px, -50%)`;
   };
 
   const end = () => {
@@ -253,28 +249,14 @@ function wireMenu(scrim, handle) {
     // finishes the gesture from where the finger left it instead of jumping.
     nextFrame(() => {
       navEl.classList.remove('is-dragging');
-      handle.classList.remove('is-dragging');
       navEl.style.transform = '';
-      handle.style.transform = '';
       // Only a real drag decides the drawer's state. A press that never moved is a tap,
       // and a tap must not also write the state on the next frame: that write landed
       // after the click that followed it and put the drawer back where it was.
       if (dragged) setMenu(revealed > width() * 0.4);
     });
-    // A press that turned into a drag is not also a click on the handle. The click
-    // arrives after this, so it is timed rather than flagged: a flag cleared on the
-    // next tick was already gone by the time the click came through.
-    if (dragged) {
-      lastDragEnd = Date.now();
-      handle.dataset.dragEndAt = String(lastDragEnd);
-    }
   };
 
-  handle.addEventListener('pointerdown', (event) => {
-    // No preventDefault: it suppresses the compatibility mouse events, and with them
-    // the click — which is how a tap on the handle managed to do nothing at all.
-    begin(event);
-  });
   scrim.addEventListener('pointerdown', begin);
   scrim.addEventListener('click', () => setMenu(false));
   navEl.addEventListener('pointerdown', (event) => { if (menuOpen) begin(event); });
@@ -294,28 +276,14 @@ function wireMenu(scrim, handle) {
 function mountShell(status) {
   navEl = el('nav', { class: 'nav', 'aria-hidden': 'true', 'aria-label': 'Destinations' });
   const scrim = el('div', { class: 'nav-scrim', onClick: () => setMenu(false) });
-  // The handle is the whole discovery story, and it is also the grip: press it and
-  // drag, or from anywhere in the first 20px of the window. Same gesture as the phone.
-  const handle = el('button', {
-    class: 'nav-handle',
-    type: 'button',
-    title: 'Open the menu — or drag from the left edge',
-    'aria-label': 'Open the menu',
-    'aria-expanded': 'false',
-    'aria-controls': 'app-nav',
-    'data-menu-toggle': 'true',
-    onClick: (event) => {
-      if (Date.now() - handle.dataset.dragEndAt < 400) { event.preventDefault(); return; }
-      setMenu(!menuOpen);
-    },
-  }, icon('chevron', 15));
   navEl.id = 'app-nav';
   mainEl = el('main', { class: 'main' });
   liveLabel = mono('connecting');
   liveEl = el('div', { class: 'row', style: { gap: '8px' } }, pulse('idle'), liveLabel);
 
-  // The drawer opens from a button in the header. The edge grip is the swipe, not the
-  // only way in: a menu you can only find by dragging was the user's complaint.
+  // The drawer opens from the header button — the same control on the phone and in the
+  // browser. The tab that used to stand on the left edge of the page is gone: it was the
+  // user's "this part is too big", twice. A pull on the edge still works, quietly.
   const menuButton = el('button', {
     class: 'topbar__menu',
     type: 'button',
@@ -358,8 +326,7 @@ function mountShell(status) {
       topbar,
       mainEl,
       scrim,
-      navEl,
-      handle));
+      navEl));
 
   // The drawer hangs under the header. The header wraps on a narrow phone, so it is the
   // measured height that decides where the panel starts — with the old 57px guess the
@@ -372,7 +339,7 @@ function mountShell(status) {
   window.addEventListener('resize', syncTopbarHeight);
   window.addEventListener('orientationchange', syncTopbarHeight);
 
-  wireMenu(scrim, handle);
+  wireMenu(scrim);
   buildNav();
 
   bus.on('socket:state', (value) => {

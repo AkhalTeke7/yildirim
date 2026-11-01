@@ -123,6 +123,68 @@ fun journalStrategies(trade: TradeEntity): List<String> {
     return trade.strategy.split(',').map(String::trim).filter(String::isNotBlank).distinct()
 }
 
+/**
+ * The journal's query grammar, shared by the journal and the Analyze page — the same one
+ * the website's search box understands. Spaces separate tokens, "quotes" keep a phrase
+ * whole, a leading - excludes what follows, and `key:value` narrows a token to one field.
+ * `tag:breakout -news` is the search a journal actually receives; one substring over
+ * note + tags + pair could not tell "tagged breakout" from "mentioned breakout".
+ */
+fun journalMatchesSearch(trade: TradeEntity, query: String): Boolean {
+    val tokens = journalSearchTokens(query)
+    if (tokens.isEmpty()) return true
+    val tags = trade.tags.split(',').map(String::trim).filter(String::isNotBlank).joinToString(" ")
+    val strategies = journalStrategies(trade).joinToString(" ")
+    val outcome = journalOutcome(trade)
+    val fields = mapOf(
+        "pair" to trade.pair,
+        "note" to trade.note,
+        "tag" to tags,
+        "tags" to tags,
+        "strategy" to strategies,
+        "strategies" to strategies,
+        "out" to outcome,
+        "outcome" to outcome,
+        "dir" to trade.direction,
+        "direction" to trade.direction,
+        "date" to journalTradeDate(trade),
+    )
+    val whole = fields.values.joinToString(" ").lowercase(Locale.ROOT)
+    return tokens.all { token ->
+        val haystack = token.field?.let { fields[it] }?.lowercase(Locale.ROOT) ?: whole
+        val hit = haystack.contains(token.text)
+        if (token.negate) !hit else hit
+    }
+}
+
+private data class JournalSearchToken(val text: String, val negate: Boolean, val field: String?)
+
+private val JOURNAL_SEARCH_FIELDS = setOf(
+    "pair", "note", "tag", "tags", "strategy", "strategies",
+    "out", "outcome", "dir", "direction", "date",
+)
+
+private fun journalSearchTokens(query: String): List<JournalSearchToken> =
+    // A phrase in quotes stays one token; everything else splits on whitespace.
+    Regex("""-?"[^"]*"|\S+""").findAll(query)
+        .map { it.value.replace("\"", "") }
+        .map { raw ->
+            val negate = raw.length > 1 && raw.startsWith("-")
+            var text = if (negate) raw.substring(1) else raw
+            var field: String? = null
+            val split = text.indexOf(':')
+            if (split > 0) {
+                val key = text.substring(0, split).lowercase(Locale.ROOT)
+                if (key in JOURNAL_SEARCH_FIELDS) {
+                    field = key
+                    text = text.substring(split + 1)
+                }
+            }
+            JournalSearchToken(text.lowercase(Locale.ROOT), negate, field)
+        }
+        .filter { it.text.isNotBlank() }
+        .toList()
+
 fun journalImages(trade: TradeEntity): List<JournalImageRef?> {
     val fromJson: List<JournalImageRef?> = runCatching {
         val array = JSONArray(trade.imagesJson)

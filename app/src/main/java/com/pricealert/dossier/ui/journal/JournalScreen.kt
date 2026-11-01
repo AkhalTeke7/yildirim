@@ -435,12 +435,8 @@ fun JournalScreen(
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
             .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
-            .filter { query ->
-                filters.search.isBlank() || listOf(
-                    query.note, query.tags, query.pair, query.strategy,
-                    journalStrategies(query).joinToString(" "),
-                ).joinToString(" ").contains(filters.search, ignoreCase = true)
-            }.toList()
+            .filter { journalMatchesSearch(it, filters.search) }
+            .toList()
     }
     val filteredStats = remember(filteredTrades) { analyzeJournal(filteredTrades) }
     // Dossier numbers come from the whole journal, so a filter never renumbers a trade.
@@ -650,9 +646,7 @@ fun JournalAnalysisScreen(
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
             .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
-            .filter { trade -> filters.search.isBlank() || listOf(
-                trade.note, trade.tags, trade.pair, trade.strategy, journalStrategies(trade).joinToString(" "),
-            ).joinToString(" ").contains(filters.search, ignoreCase = true) }
+            .filter { trade -> journalMatchesSearch(trade, filters.search) }
             .toList()
     }
     val stats = remember(filteredTrades) { analyzeJournal(filteredTrades) }
@@ -985,7 +979,7 @@ private fun JournalSearchField(value: String, onValue: (String) -> Unit) {
             cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.bone),
             decorationBox = { inner ->
                 if (value.isEmpty()) {
-                    Text("Search note, tag or strategy", fontFamily = Dossier.fonts.jetbrainsMono,
+                    Text("Search pair, note, tag — try tag:breakout -news", fontFamily = Dossier.fonts.jetbrainsMono,
                         fontSize = 11.sp, color = palette.dim)
                 }
                 inner()

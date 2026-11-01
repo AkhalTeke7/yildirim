@@ -41,7 +41,7 @@ assert "offset { IntOffset(" in drawer, "and is moved by offset, so the page kee
 assert "rememberDraggableState" in drawer and "Orientation.Horizontal" in drawer, (
     "it opens by being dragged sideways"
 )
-assert drawer.count("draggable(") >= 2, "the edge band and the panel itself are both grips"
+assert drawer.count("draggable(") == 1, "the panel itself is the grip; the page edge is not"
 assert "velocity > 700f" in drawer and "widthPx / 2f" in drawer, (
     "a release past the middle — or a flick — decides, not a tiny movement"
 )
@@ -55,29 +55,49 @@ assert "DrawerItem(" in drawer and "destinations.forEach" in drawer, "one row pe
 assert "onDragStopped: suspend CoroutineScope.(Float) -> Unit" in drawer, (
     "draggable's onDragStopped is `suspend CoroutineScope.(Float) -> Unit`, not a plain lambda"
 )
-assert drawer.count(".align(Alignment.") >= 2, "the edge band and the panel are aligned"
+assert drawer.count(".align(Alignment.") >= 1, "the panel hangs off the left edge"
 assert drawer.index("Box(Modifier.fillMaxSize()) {") < drawer.index(".align(Alignment."), (
     "those children live in a Box, or `align` does not resolve"
 )
 
-# The handle is gone. It was a tab standing on the page at mid-height with a chevron in
-# it, and the user crossed it out: "this part is too big". The menu comes in from a pull
-# on the left edge of the page only — no visible control on the phone at all.
+# No tab, no grip, no invisible band. All three were ways of opening the menu without a
+# button, and the user crossed each of them out. The way in is a phone button in the
+# header, the same control the browser draws in the top-left corner — the one circled in
+# the screenshot they sent.
 assert "LineIcon(\"chevron\"" not in drawer, "no chevron tab stands on the page any more"
 assert ".clickable { settle(!open) }" not in drawer, "there is no tap target to open the menu"
-assert "background(palette.panel2)" not in drawer, "and no painted handle either"
-band_at = drawer.index("No grip, no tab")
-band = drawer[band_at:drawer.index("Column(", band_at)]
-assert ".width(24.dp)" in band and ".fillMaxHeight()" in band, (
-    "the invisible edge band is thumb-wide: 24dp down the left of the page"
+assert "width(24.dp)" not in drawer and "fillMaxHeight()" not in drawer.split("Column(", 1)[0], (
+    "and no painted or unpainted handle standing on the page"
 )
-assert ".draggable(drag" in band, "and it is dragged, which is the only way in"
-assert ".clickable" not in band, "a tap on the page edge must not open the menu by accident"
-assert 'onClick(label = "Open the menu")' in band, (
-    "a screen reader still gets an action: an invisible band is otherwise unreachable"
+assert 'contentDescription = "Close the menu"' in drawer, (
+    "the panel carries its own way out: the scrim covers the header while it is open"
 )
-assert "contentDescription = \"Menu — swipe right from the edge\"" in band, (
-    "and it says what the gesture is"
+assert "draggable(" in drawer and ".width(24.dp)" not in drawer, (
+    "the invisible band is gone: the header button is the way in"
+)
+assert "onClick(label = \"Open the menu\")" not in drawer and "swipe right from the edge" not in drawer, (
+    "and its screen-reader action with it — a real button needs none"
+)
+button = shell.split("private fun MenuButton(", 1)[1].split("\n}", 1)[0]
+assert 'LineIcon("menu"' in button, "the header button draws the browser's menu icon"
+assert ".clickable(onClick = onOpenMenu)" in button, "and it is a control, not a decoration"
+assert 'contentDescription = "Open the menu"' in button, "it says what it does"
+assert shell.count("MenuButton(palette, onOpenMenu)") == 2, (
+    "both header variants carry it — the AI and Settings page has no other way back"
+)
+assert "onOpenMenu = { menuOpen = true }" in shell, "the header's button opens the drawer"
+assert "var menuOpen by remember { mutableStateOf(false) }" in shell, (
+    "the drawer's state lives in the scaffold: the header button owns one end of it"
+)
+assert "open = menuOpen," in shell and "onOpenChange = { menuOpen = it }" in shell, (
+    "and the panel is told about it rather than keeping a second copy"
+)
+assert "LaunchedEffect(open, widthPx)" in drawer, (
+    "the panel follows that one flag — a drag, a destination or the button all move it"
+)
+assert "onOpenChange(want)" in drawer, "a settled drag writes the same flag"
+assert "import androidx.compose.runtime.LaunchedEffect" in shell, (
+    "the effect that follows the flag has to be imported"
 )
 
 # The same two faults existed in the browser: a preventDefault on pointerdown ate
@@ -90,8 +110,8 @@ assert "if (dragging) return;" in app_js, (
 assert "No preventDefault" in app_js, (
     "preventDefault on pointerdown suppresses the compatibility click"
 )
-assert "dragEndAt" in app_js and "Date.now() - handle.dataset.dragEndAt < 400" in app_js, (
-    "a drag that ends is not also a click on the handle, and is timed rather than flagged"
+assert "nav-handle" not in app_js and "nav-handle" not in css, (
+    "the grip is gone from the browser as well: one button, no tab on the page"
 )
 # The browser's own drawer had the opposite fault: the only way in was to drag the
 # window edge. It opens from a button in the header now, and choosing a destination
@@ -101,7 +121,9 @@ assert "icon('menu', 18)" in app_js, "and the button draws a menu icon"
 assert "'data-menu-toggle': 'true'" in app_js, (
     "the header button and the edge grip are one toggle, not two states that can drift"
 )
-assert app_js.count("'data-menu-toggle': 'true'") >= 2, "both toggles carry it"
+assert app_js.count("'data-menu-toggle': 'true'") == 1, (
+    "there is exactly one toggle now: the header's button"
+)
 assert "document.querySelectorAll('[data-menu-toggle]')" in app_js, (
     "one call updates every way into the drawer"
 )
@@ -110,11 +132,11 @@ assert "document.querySelectorAll('[data-menu-toggle]')" in app_js, (
 # followed it — so the drawer opened and shut in the same instant. Two guards now: a press
 # on a control is that control's press (the grip is the exception, it is a grip), and only
 # a drag that actually moved writes the drawer's state.
-assert "const control = event.target?.closest?.('button, a, input, select, textarea');" in app_js, (
+assert "event.target?.closest?.('button, a, input, select, textarea')" in app_js, (
     "a press on a control must not start the drawer drag"
 )
-assert "if (control && !control.closest?.('.nav-handle')) return;" in app_js, (
-    "…except on the grip, which is dragged as well as pressed"
+assert "nav-handle" not in app_js.split("function wireMenu(", 1)[1].split("\n}", 1)[0], (
+    "there is no grip to except from the guard any more"
 )
 assert "if (dragged) setMenu(revealed > width() * 0.4);" in app_js, (
     "a tap never writes the drawer's state on the next frame"

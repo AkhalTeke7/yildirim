@@ -43,7 +43,7 @@ object LineIconPaths {
         "book" to listOf("M4 5h7v15H4z", "M13 5h7v15h-7z"),
         "check" to listOf("M4 12l6 6L20 6"),
         "chevron" to listOf("M9 6l6 6-6 6"),
-        // The web header's drawer button; the app opens from the grip, but the sets
+        // The web header's drawer button; the app has one in its header too, so the sets
         // stay identical so neither can drift into an icon the other cannot draw.
         "menu" to listOf("M4 7h16", "M4 12h16", "M4 17h16"),
         "clock" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"),

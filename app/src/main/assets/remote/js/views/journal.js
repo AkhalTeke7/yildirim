@@ -26,21 +26,34 @@ export default async function journalView(ctx, container, feature) {
   let stats = null;
   let filterPair = '';
   let filterOutcome = '';
+  let filterDirection = '';
+  let filterStrategy = '';
+  let filterFrom = '';
+  let filterTo = '';
+  let sortOrder = 'newest';
   let searchText = '';
   const tradeRows = el('div', { class: 'journal-trades' });
-  const searchField = field({ label: 'Search trades', placeholder: 'Search note, tag or strategy', onInput: (value) => { searchText = value.toLowerCase(); renderTrades(); } });
+  const countLabel = mono('');
+  const searchField = field({
+    label: 'Search trades',
+    placeholder: 'Search a pair, a note, a tag or a strategy — try tag:breakout -news',
+    onInput: (value) => { searchText = value.toLowerCase().trim(); renderTrades(); },
+  });
 
   const statsRoot = el('div', { class: 'stack' });
   const listRoot = el('div', { class: 'stack' });
   const strategyRoot = el('div', { class: 'stack' });
+  const filterRoot = el('div', { class: 'journal-filters' });
   const backupRoot = el('div', { class: 'row row--wrap' });
 
+  // Strategies belong beside the analysis, not under the last trade: the buckets the
+  // numbers use are the same names the dossiers carry, so they are read together.
   render(container,
     el('div', { class: 'journal-heading' }, sectionLabel('—', 'Journal'), el('h1', { class: 'display', text: 'Trade dossiers' })),
     card({ title: 'Net result · All time', rune: '𐰴' }, statsRoot),
-    searchField,
-    card({ title: 'Trades', rune: '𐰴', actions: el('div', { class: 'row' }, backupRoot, addButton()) }, listRoot),
-    card({ title: 'Strategies', rune: '𐰴', actions: addStrategyButton() }, strategyRoot));
+    card({ title: 'Strategies', rune: '𐰴', actions: addStrategyButton() }, strategyRoot),
+    card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, filterRoot, searchField),
+    card({ title: 'Trades', rune: '𐰴', actions: el('div', { class: 'row' }, backupRoot, addButton()) }, listRoot));
 
   async function load() {
     render(listRoot, state({ title: 'Loading the journal', spin: true }));
@@ -99,26 +112,130 @@ export default async function journalView(ctx, container, feature) {
 
   // ------------------------------------------------------------------ trades
 
+  /**
+   * The journal's search bar: a free-text query that understands a small grammar, and
+   * the filters that used to be two rows of chips — now every field a dossier carries.
+   * The counts and the list below it are the only things a change redraws, so typing
+   * never rebuilds the inputs and the caret stays where it was.
+   */
   function renderFilters() {
-    const outcomes = ['', ...OUTCOMES];
-    const filterRow = el('div', { class: 'row row--wrap' },
-      mono('filter'),
-      chip('all pairs', {
-        active: !filterPair,
-        onClick: () => { filterPair = ''; renderFilters(); renderTrades(); },
-      }),
-      ...[...new Set(trades.map((trade) => trade.pair))].slice(0, 8).map((pair) => chip(pair, {
-        active: filterPair === pair,
-        onClick: () => { filterPair = filterPair === pair ? '' : pair; renderFilters(); renderTrades(); },
-      })),
-      ...outcomes.map((outcome) => chip(outcome || 'all outcomes', {
-        active: filterOutcome === outcome,
-        onClick: () => { filterOutcome = outcome; renderFilters(); renderTrades(); },
-      })));
-    const existing = listRoot.querySelector('[data-filters]');
-    if (existing) existing.replaceWith(filterRow);
-    else listRoot.prepend(filterRow);
-    filterRow.dataset.filters = 'true';
+    const pairs = [...new Set(trades.map((trade) => trade.pair).filter(Boolean))].sort();
+    const names = [...new Set([
+      ...strategies,
+      ...trades.flatMap((trade) => (trade.strategies || []).concat(trade.strategy ? [trade.strategy] : [])),
+    ].filter(Boolean))].sort();
+
+    const pick = (label, options, value, onPick) => field({ label, options, value, onChange: onPick });
+    const date = (label, value, onPick) => field({ label, type: 'date', value, onChange: onPick });
+
+    render(filterRoot,
+      el('div', { class: 'journal-filters__grid' },
+        pick('Pair', [['', 'All pairs'], ...pairs.map((pair) => [pair, pair])], filterPair, (value) => {
+          filterPair = value; renderTrades();
+        }),
+        pick('Outcome', [['', 'Any outcome'], ...OUTCOMES.map((outcome) => [outcome, outcome])], filterOutcome, (value) => {
+          filterOutcome = value; renderTrades();
+        }),
+        pick('Direction', [['', 'Both sides'], ...DIRECTIONS.map((side) => [side, side])], filterDirection, (value) => {
+          filterDirection = value; renderTrades();
+        }),
+        pick('Strategy', [['', 'Any strategy'], ...names.map((name) => [name, name])], filterStrategy, (value) => {
+          filterStrategy = value; renderTrades();
+        }),
+        date('From', filterFrom, (value) => { filterFrom = value; renderTrades(); }),
+        date('To', filterTo, (value) => { filterTo = value; renderTrades(); }),
+        pick('Sort', [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['best', 'Best result'],
+          ['worst', 'Worst result'], ['pair', 'Pair A–Z']], sortOrder, (value) => {
+          sortOrder = value; renderTrades();
+        })),
+      el('div', { class: 'journal-filters__foot' },
+        mono('pair: eurusd · tag: breakout · strategy: retest · dir: long · note: "two words" · -news'),
+        button('Clear', {
+          variant: 'quiet',
+          onClick: () => {
+            filterPair = ''; filterOutcome = ''; filterDirection = ''; filterStrategy = '';
+            filterFrom = ''; filterTo = ''; sortOrder = 'newest'; searchText = '';
+            searchField.input.value = '';
+            renderFilters();
+            renderTrades();
+          },
+        })));
+  }
+
+  /** The fields a `key:value` token may name. Anything else is part of the query text. */
+  const SEARCH_FIELDS = ['pair', 'note', 'tag', 'tags', 'strategy', 'strategies', 'out', 'outcome', 'dir', 'direction', 'date'];
+
+  /**
+   * Split a query into tokens: spaces separate them, "quotes" keep a phrase whole, a
+   * leading - excludes, and `key:value` narrows to one field. So `tag:breakout -news`
+   * reads as "tagged breakout, and not the word news" — the two things a journal is
+   * searched for, instead of one substring of everything.
+   */
+  function searchTokens() {
+    return (searchText.match(/-?"[^"]*"|\S+/g) || [])
+      .map((raw) => raw.replace(/"/g, ''))
+      .map((raw) => {
+        const negate = raw.startsWith('-') && raw.length > 1;
+        let text = negate ? raw.slice(1) : raw;
+        let field = null;
+        const split = text.indexOf(':');
+        if (split > 0) {
+          const key = text.slice(0, split).toLowerCase();
+          if (SEARCH_FIELDS.includes(key)) { field = key; text = text.slice(split + 1); }
+        }
+        return { text: text.toLowerCase(), negate, field };
+      })
+      .filter((token) => token.text);
+  }
+
+  /** Everything a dossier can be found by, once, with the tagged fields named. */
+  function searchRecord(trade) {
+    const tags = String(trade.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    const names = [...(trade.strategies || [])];
+    if (trade.strategy && !names.includes(trade.strategy)) names.push(trade.strategy);
+    const outcome = trade.outcome || trade.result || '';
+    const direction = trade.direction || trade.side || '';
+    const when = String(trade.journalDate || fmt.date(trade.createdAt) || '');
+    return {
+      pair: trade.pair || '',
+      note: trade.note || '',
+      tag: tags.join(' '),
+      tags: tags.join(' '),
+      strategy: names.join(' '),
+      strategies: names.join(' '),
+      out: outcome,
+      outcome,
+      dir: direction,
+      direction,
+      date: when,
+      all: [trade.pair, trade.note, tags.join(' '), names.join(' '), outcome, direction, when]
+        .filter(Boolean).join(' ').toLowerCase(),
+    };
+  }
+
+  function matchesSearch(trade, tokens) {
+    if (!tokens.length) return true;
+    const record = searchRecord(trade);
+    return tokens.every((token) => {
+      const source = token.field ? String(record[token.field] || '').toLowerCase() : record.all;
+      const hit = source.includes(token.text);
+      return token.negate ? !hit : hit;
+    });
+  }
+
+  /** The order the list is read in. The dossier numbers never follow it. */
+  function sortRows(rows) {
+    const money = (trade) => {
+      const value = Number(trade.pnl);
+      return Number.isFinite(value) ? value : 0;
+    };
+    switch (sortOrder) {
+      case 'oldest': return [...rows].reverse();
+      case 'best': return [...rows].sort((a, b) => money(b) - money(a));
+      case 'worst': return [...rows].sort((a, b) => money(a) - money(b));
+      case 'pair': return [...rows].sort((a, b) => String(a.pair || '').localeCompare(String(b.pair || '')));
+      default: return rows;
+    }
   }
 
   /**
@@ -145,14 +262,23 @@ export default async function journalView(ctx, container, feature) {
   }
 
   function visibleTrades() {
-    return orderedTrades().filter((trade) =>
-      (!filterPair || trade.pair === filterPair) &&
-      (!filterOutcome || trade.outcome === filterOutcome) &&
-      (!searchText || `${trade.pair} ${trade.note || ''} ${trade.tags || ''} ${(trade.strategies || []).join(' ')} ${trade.strategy || ''}`.toLowerCase().includes(searchText)));
+    const tokens = searchTokens();
+    const rows = orderedTrades().filter((trade) => {
+      const record = searchRecord(trade);
+      if (filterPair && trade.pair !== filterPair) return false;
+      if (filterOutcome && (trade.outcome || trade.result) !== filterOutcome) return false;
+      if (filterDirection && record.dir !== filterDirection) return false;
+      if (filterStrategy && !record.strategy.split(' ').includes(filterStrategy)) return false;
+      if (filterFrom && record.date < filterFrom) return false;
+      if (filterTo && record.date > filterTo) return false;
+      return matchesSearch(trade, tokens);
+    });
+    return sortRows(rows);
   }
 
   function renderTrades() {
     const rows = visibleTrades();
+    countLabel.textContent = trades.length ? `${rows.length} of ${trades.length}` : '';
     render(tradeRows);
     if (!rows.length) {
       render(tradeRows, state({ title: trades.length ? 'No trade matches that filter' : 'The journal is empty', action: button('New trade', { icon: 'plus', onClick: () => openEditor(null) }) }));

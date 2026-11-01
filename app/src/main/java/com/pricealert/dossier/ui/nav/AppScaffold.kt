@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,7 @@ import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.theme.DossierColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -115,12 +117,15 @@ fun AppScaffold(appViewModel: AppViewModel) {
     val settings by appViewModel.settings.collectAsState()
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "markets"
+    // The drawer's state lives up here because the header button opens it and the panel
+    // answers to it: one flag, two controls, never a state that disagrees with itself.
+    var menuOpen by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         // Edge-to-edge requires explicit IME insets even with adjustResize.
         // Resize the weighted content, not just the composer, to keep it above the keyboard.
         Column(Modifier.fillMaxSize().imePadding()) {
-            Header(welcome = welcomeFor(currentRoute))
+            Header(welcome = welcomeFor(currentRoute), onOpenMenu = { menuOpen = true })
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 NavHost(
                     navController = nav,
@@ -205,6 +210,8 @@ fun AppScaffold(appViewModel: AppViewModel) {
         AppDrawer(
             currentRoute = currentRoute,
             onSelect = { route -> nav.switchTo(route) },
+            open = menuOpen,
+            onOpenChange = { menuOpen = it },
         )
     }
 }
@@ -229,11 +236,13 @@ private fun welcomeFor(route: String): String = when {
 }
 
 @Composable
-private fun Header(welcome: String) {
+private fun Header(welcome: String, onOpenMenu: () -> Unit) {
     val palette = Dossier.colors
     if (welcome == "AI Console · Dossier Mode" || welcome == "Settings & API Keys") {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.systemBars).height(68.dp)
             .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            MenuButton(palette, onOpenMenu)
+            Spacer(Modifier.width(12.dp))
             Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -253,6 +262,8 @@ private fun Header(welcome: String) {
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        MenuButton(palette, onOpenMenu)
+        Spacer(Modifier.width(12.dp))
         Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
         Spacer(Modifier.width(10.dp))
         Column {
@@ -286,6 +297,27 @@ private fun Header(welcome: String) {
 }
 
 
+/**
+ * The menu button — the same control the browser's header carries. The phone used to open
+ * the drawer from a tab standing on the left edge of the page; the user crossed that out
+ * ("this part is too big") and asked for this button on both surfaces instead.
+ */
+@Composable
+private fun MenuButton(palette: DossierColors, onOpenMenu: () -> Unit) {
+    Box(
+        Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.panel2)
+            .border(1.dp, palette.lineStrong, RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpenMenu)
+            .semantics { contentDescription = "Open the menu" },
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon("menu", size = 18.dp, tint = palette.bone)
+    }
+}
+
 /** How wide the drawer's panel is when it is out. */
 private val DRAWER_WIDTH = 268.dp
 
@@ -300,7 +332,12 @@ private val DRAWER_WIDTH = 268.dp
  * the pull needs no precision.
  */
 @Composable
-private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
+private fun AppDrawer(
+    currentRoute: String,
+    onSelect: (String) -> Unit,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+) {
     val palette = Dossier.colors
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -309,11 +346,22 @@ private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
     val widthPx = with(density) { DRAWER_WIDTH.toPx() }
     // -widthPx is closed (the panel sits fully off the screen), 0 is open.
     val offset = remember(widthPx) { Animatable(-widthPx) }
-    var open by remember(widthPx) { mutableStateOf(false) }
+    // The flag lives in the scaffold, because the header's button owns the other end of
+    // it. Everything that moves the panel — that button, a drag, choosing a destination —
+    // moves the flag, and the panel follows it from wherever it happens to be.
+    LaunchedEffect(open, widthPx) {
+        offset.animateTo(
+            targetValue = if (open) 0f else -widthPx,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        )
+    }
 
+    // A release can leave the panel anywhere between the two edges, so it is animated to
+    // the flag's target here as well as by the effect above: the flag may already hold the
+    // value the drag decided, and a state that never changes fires no effect.
     val settle = { want: Boolean ->
+        onOpenChange(want)
         scope.launch {
-            open = want
             offset.animateTo(
                 targetValue = if (want) 0f else -widthPx,
                 animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
@@ -339,23 +387,6 @@ private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
                 .graphicsLayer { alpha = (1f + offset.value / widthPx).coerceIn(0f, 1f) }
                 .background(palette.bg.copy(alpha = 0.62f))
                 .then(if (open) Modifier.clickable { settle(false) } else Modifier)
-        )
-
-        // No grip, no tab, nothing standing on the page: the user crossed the handle out
-        // ("this part is too big"). The menu arrives from a pull on the left edge of the
-        // page — and, once it is open, a pull anywhere on the panel puts it back. The band
-        // is invisible but wide enough for a thumb arriving from off-screen, and it carries
-        // an accessibility action so a screen reader can still reach the menu without one.
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .width(24.dp)
-                .fillMaxHeight()
-                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped)
-                .semantics {
-                    contentDescription = "Menu — swipe right from the edge"
-                    onClick(label = "Open the menu") { settle(true); true }
-                },
         )
 
         Column(
@@ -389,6 +420,20 @@ private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
                         letterSpacing = 1.4.sp,
                         color = palette.dim,
                     )
+                }
+                // The panel's own way out, the same one the browser's panel carries: the
+                // scrim covers the header, so closing must not depend on reaching it.
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(palette.panel2)
+                        .border(1.dp, palette.line, RoundedCornerShape(9.dp))
+                        .clickable { settle(false) }
+                        .semantics { contentDescription = "Close the menu" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LineIcon("close", size = 15.dp, tint = palette.muted)
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))

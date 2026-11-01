@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Brace and bracket balance for every Kotlin source.
+"""Source integrity for the Kotlin module, without a compiler.
+
+Three shapes of damage, all of which reach the build as hundreds of errors in
+files that are perfectly fine:
+
+  1. a dropped `}` — kotlinc reports it at end-of-file, pointing nowhere near the
+     function that lost it;
+  2. a working copy that is out of sync with the repository — a file written
+     twice, left holding merge markers, or emptied — which makes every symbol it
+     declared vanish and lights up every file that imported it;
+  3. an import of an internal symbol that no longer exists, which is what a
+     deleted or renamed declaration looks like.
+
+The second one is the "300 unresolved references, none of them the mistake" log.
+`check-kotlin-syntax.py` reports all three in one pass.
 
 There is no Gradle toolchain in this environment, so a Kotlin syntax error is
 only ever discovered by someone running the build. This catches the one that
@@ -203,19 +217,64 @@ def report(path: Path) -> list[str]:
     return problems
 
 
+DECLARED = re.compile(
+    r"^(?:@\w+(?:\([^)]*\))?\s*)*(?:public |internal |private |expect |actual )?"
+    r"(?:data |sealed |abstract |open |enum |annotation |value )*"
+    r"(?:class|interface|object|fun|val|var|typealias)\s+([A-Za-z_]\w*)",
+    re.M,
+)
+NAMED = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(")
+PROPERTY = re.compile(r"\b(?:val|var)\s+(\w+)\s*[:=]")
+CLASS_LIKE = re.compile(r"\b(?:class|object|interface)\s+(\w+)")
+INTERNAL_IMPORT = re.compile(r"^import\s+(com\.pricealert\.dossier\.[\w.]+)", re.M)
+MERGE_MARKER = re.compile(r"^(?:<<<<<<<|>>>>>>>|=======)", re.M)
+# Generated at build time, so they are legitimately absent from the sources.
+GENERATED = {"R", "BuildConfig"}
+
+
+def integrity_problems(paths: list[Path]) -> list[str]:
+    texts = {}
+    problems: list[str] = []
+    declared: set[str] = set()
+    members: set[str] = set()
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        texts[path] = text
+        if not text.strip():
+            problems.append(f"{path}: the file is empty")
+        if len(re.findall(r"^package\s", text, re.M)) > 1:
+            problems.append(f"{path}: more than one `package` line — the file was written twice")
+        markers = MERGE_MARKER.findall(text)
+        if markers:
+            problems.append(f"{path}: {len(markers)} merge-conflict marker(s)")
+        for match in DECLARED.finditer(text):
+            declared.add(match.group(1))
+        for pattern in (NAMED, PROPERTY, CLASS_LIKE):
+            for match in pattern.finditer(text):
+                members.add(match.group(1))
+    for path, text in texts.items():
+        for match in INTERNAL_IMPORT.finditer(text):
+            name = match.group(1).split(".")[-1]
+            if name in GENERATED or name in declared or name in members:
+                continue
+            problems.append(f"{path}: imports {match.group(1)}, which nothing declares")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     root = Path(__file__).resolve().parents[2]
     targets = [Path(a) for a in argv[1:]] or sorted(root.glob("app/src/**/*.kt"))
     problems: list[str] = []
     for path in targets:
         problems.extend(report(path))
+    problems.extend(integrity_problems(targets))
     if problems:
         print("\n".join(problems))
         print(f"\n{len(problems)} problem(s) — kotlinc will fail on this file.")
         return 1
     print(
-        f"OK — {len(targets)} Kotlin files: braces, parens and brackets balanced "
-        "(comments, string/char/raw literals and $-templates respected)"
+        f"OK — {len(targets)} Kotlin files: brackets balanced, no merge markers or "
+        "duplicated content, every internal import resolves"
     )
     return 0
 

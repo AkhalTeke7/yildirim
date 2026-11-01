@@ -213,6 +213,27 @@ assert "url('/fonts/vazirmatn.ttf')" in (assets / 'styles/dossier.css').read_tex
 assert 'vazirmatn_regular' in (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Type.kt').read_text()
 assert 'R.font.vazirmatn_regular' in native
 
+# --------------------------------------------------- the whole card, in the preview
+# The card was always complete; the *preview* was not. At the dialog's full width the
+# 1200x934 card is taller than the window it is shown in, so its bottom edge — the last
+# of the chart and the footer — sat below the fold and the card had to be scrolled to be
+# believed. Both surfaces now fit the preview to the room they have and keep the frame.
+css = (assets / 'styles/dossier.css').read_text()
+preview = css.split('.share-card-preview canvas {', 1)[1].split('}', 1)[0]
+assert 'max-height' in preview, 'the preview is capped, so the whole card is on screen'
+assert 'width: auto' in preview and 'max-width: 100%' in preview, (
+    'the canvas keeps its own frame instead of being stretched to the dialog'
+)
+assert 'justify-items: center' in css.split('.share-card-preview {', 1)[1].split('}', 1)[0]
+native_preview = native.split('rendered?.let { bitmap ->', 1)[1].split('?: Box(', 1)[0]
+assert 'heightIn(max = cap)' in native_preview and 'aspectRatio(' in native_preview, (
+    'the app fits the preview to the screen the same way'
+)
+assert 'PREVIEW_SHARE' in native and 'screenHeightDp' in native_preview, (
+    'and the room it fits into is the screen it is on'
+)
+assert 'ContentScale.FillWidth' not in native, 'filling the width is what put half of it below the fold'
+
 # --------------------------------------------------------------- reachability
 journal = (assets / 'js/views/journal.js').read_text()
 assert journal.count('onClick: () => openShareCard(trade)') == 2

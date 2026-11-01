@@ -139,5 +139,45 @@ assert.deepEqual(
 );
 assert.equal(location.hash, '#/markets');
 
-console.log('OK — sidebar from the registry: icons instead of runes, mono labels, operation counts, two groups and one filled pill');
+// --- the menu is a drawer, closed until it is pulled in -------------------
+// Hidden, and never merely narrowed: an off-canvas menu that is still laid out in
+// the page would push the content around at every width.
+
+const handle = document.querySelector('.nav-handle');
+const scrim = document.querySelector('.nav-scrim');
+assert(handle, 'the window carries a handle: a hidden menu needs a visible grip');
+assert.equal(handle.tagName, 'BUTTON', 'and it is a control, not a decoration');
+assert.equal(handle.getAttribute('aria-expanded'), 'false');
+assert(!nav.classList.contains('is-open'), 'the drawer starts closed');
+assert.equal(nav.getAttribute('aria-hidden'), 'true', 'closed means closed to a screen reader too');
+assert(scrim && !scrim.classList.contains('is-open'));
+
+handle.click();
+assert(nav.classList.contains('is-open'), 'the handle opens it');
+assert.equal(handle.getAttribute('aria-expanded'), 'true');
+assert(scrim.classList.contains('is-open'), 'and the page behind it dims');
+document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+assert(!nav.classList.contains('is-open'), 'Escape closes it');
+
+// The gesture: press the left edge, pull right, let go past the halfway point.
+const pointer = (target, type, clientX) => target.dispatchEvent(
+  new dom.window.MouseEvent(type, { clientX, bubbles: true, cancelable: true }),
+);
+pointer(document, 'pointerdown', 6);
+pointer(window, 'pointermove', 180);
+pointer(window, 'pointerup', 180);
+await new Promise((resolve) => setTimeout(resolve, 40));
+assert(nav.classList.contains('is-open'), 'a pull from the left edge opens it');
+assert(!nav.style.transform, 'and the inline drag transform is handed back to the stylesheet');
+
+// Pulling it most of the way back closed is a close, not a wobble.
+pointer(nav, 'pointerdown', 200);
+pointer(window, 'pointermove', 20);
+pointer(window, 'pointerup', 20);
+await new Promise((resolve) => setTimeout(resolve, 40));
+assert(!nav.classList.contains('is-open'), 'dragging it back left closes it');
+assert.equal(nav.getAttribute('aria-hidden'), 'true');
+
+
+console.log('OK — a hidden drawer from the registry: icons instead of runes, mono labels, operation counts, two groups, one filled pill, and a left-edge pull to open it');
 process.exit(0);

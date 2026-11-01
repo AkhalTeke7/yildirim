@@ -62,6 +62,19 @@ for (const x of [80, 600, 1120]) {
 }
 assert.notEqual(at(80, 560), panelColour.slice(1).toLowerCase(), 'the panel colour is not showing through');
 
+// The card is finite, and the chart block ends inside it. The ink stock's card is
+// F6F1E4 and its chart panel is 1B1A17: if the chart ever grew past its slot, the rows
+// under it — the footer band — would be panel, not paper. The preview used to show
+// that band cut off, which is what made the card look like it ran off the page.
+const cardPaper = CARD_THEMES.ink.card.slice(1).toLowerCase();
+for (const y of [856, 872, 900]) {
+  assert.notEqual(at(600, y), '1b1a17', `the chart stops above y=${y}: its slot is 508+340`);
+  assert.equal(at(600, y), cardPaper, `y=${y} is still card, not background or panel`);
+}
+// And the card itself is on the page: 24px of paper around it, no more, no less.
+assert.equal(at(12, 467), CARD_THEMES.ink.paper.slice(1).toLowerCase(), 'the margin is paper');
+assert.equal(at(30, 467), cardPaper, 'the card starts at its own left edge');
+
 // Every stock paints its own paper and survives a full render.
 for (const theme of Object.values(CARD_THEMES)) {
   const card = drawShareCard(createCanvas(1200, 934), trade, { chart: tallChart, theme: theme.id, artwork: await picture(presets.artwork[0].src) });

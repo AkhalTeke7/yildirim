@@ -295,6 +295,14 @@ manifest/asset hashes, WCAG AA contrast for every text token, matched JS/Kotlin
 geometry and wording, and the Vazirmatn wiring. The raster test draws the real
 card for all eleven artworks plus the empty card with the bundled fonts.
 
+The **preview** is fitted, not poured into the dialog: at full width a 1200×934
+card is taller than the window it is shown in, so its bottom edge — the last of the
+chart and the footer — fell below the fold and the card had to be scrolled to be
+believed. The web caps it (`max-height`, `width: auto`); the app fits it
+(`heightIn(max = cap)`, `aspectRatio`, a share of the screen height).
+`share-card-raster.mjs` also asserts the rows under the chart are still card and not
+panel, so the block cannot grow out of its 508+340 slot without a failure.
+
 DOM tests mock the canvas and the artwork pixel pass: they do NOT verify real
 PNG pixels, font metrics, browser downloads or Android rendering. Device checks
 are still required: compare native and web exports, switch artwork and chart,
@@ -384,22 +392,32 @@ filled pill without reloading the page.
 
 The shapes come from the sidebar mock: a 300px column, 46px pills with a 10px
 radius, the group title aligned to the icons, and the open page as the only
-filled pill — the same ink a button uses. At 940px and below the column becomes
-one scrolling strip: titles and counts drop out, since that strip is about
-finding a page.
+filled pill — the same ink a button uses. There is one layout at every width now,
+because there is one drawer: the phone-width strip that used to replace the column
+is gone with the column itself.
 
-## The phone's navigation bar
+## The menu
 
 ```sh
 python3 tools/tests/check-nav-icons.py
+node --experimental-default-type=module tools/tests/nav-sidebar.mjs
 ```
 
-The bar was a horizontally scrolling strip with a 62dp floor per item, so six
-destinations needed 372dp on a 360dp phone: it slid under the thumb and the
-selected item could sit half off screen. It is now a fixed `Row` of six equal
-slices — no scroller, no minimum width, nothing that moves — with the open page
-shown by a tinted 44×28 tile and a warm icon, and no lift offset, because a bar
-that shifts when it is pressed is the thing being complained about.
+**The menu is hidden, on both surfaces, and opens by being pulled in.** The phone
+lost its bottom bar (a horizontally scrolling strip with a 62dp floor per item, so
+six destinations needed 372dp on a 360dp phone — it slid under the thumb and the
+selected item could sit half off screen) and its wide-screen rail. Both are
+replaced by one drawer hung off the left edge: closed it is a 24×62 grip at
+mid-height on the very edge, with the browser's chevron; open it is a 268dp panel
+of the six destinations. Press the handle or anywhere in the first 20dp of the
+page and drag right; drag it back past the middle (or flick it) to dismiss; the
+scrim takes the tap that closes it and choosing a page closes it too. The website
+is the same object: `.nav` is `position: fixed` and `translateX(-100%)` until
+`.is-open`, driven by a 20px edge pull, the same handle, and `Escape`.
+
+Nothing scrolls sideways and nothing is left laid out in place of the menu: an
+off-canvas menu that is still a grid column would push the page around at every
+width.
 
 The icons are the browser's. `LineIcons.kt` holds the same 24-unit path strings as
 `ICONS` in `js/ui.js` (1.6 stroke, round caps, no fill) and parses them once with
@@ -415,9 +433,9 @@ markets; the card stagger is what makes the rest read top to bottom. Because the
 NavHost disposes the destination it leaves, the counters start at zero on every
 visit.
 
-Still device-only: the real thumb reach on a 360dp phone, the haptic-less press
-feedback of a 44dp target in a 52dp slice, and whether the `ICON` stroke weight
-survives a high-density display at 19dp.
+Still device-only: the real thumb reach of the edge grip on a 360dp phone, whether
+a 20dp drag strip is narrow enough not to fight the chart's own pan, and whether
+the 1.6 stroke survives a high-density display at 19dp.
 
 ## The analysis page
 

@@ -10,8 +10,10 @@ manifest = (root / 'app/src/main/AndroidManifest.xml').read_text()
 assert 'android:windowSoftInputMode="adjustResize"' in manifest
 assert 'import androidx.compose.foundation.layout.imePadding' in shell
 assert 'Column(Modifier.fillMaxSize().imePadding())' in shell
-assert 'WindowInsets.ime.getBottom(LocalDensity.current) > 0' in shell
-assert 'screenWidthDp < 720 && !keyboardOpen' in shell
+# The bar that had to be hidden under the keyboard is gone: the menu is a side drawer,
+# so opening the composer can no longer take the navigation away.
+assert 'keyboardOpen' not in shell and 'fun BottomNav(' not in shell
+assert 'imePadding()' in shell
 calendar = journal.split('val monthDays = dailyStats.values.filter', 1)[1].split('CalendarGrid(month', 1)[0]
 assert 'BoxWithConstraints(' in calendar
 assert 'fontScale < 360.dp) 2 else 4' in calendar

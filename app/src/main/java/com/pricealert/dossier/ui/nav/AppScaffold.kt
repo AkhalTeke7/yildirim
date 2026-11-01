@@ -1,6 +1,8 @@
 package com.pricealert.dossier.ui.nav
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,7 +13,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import com.pricealert.dossier.R
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,20 +32,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -58,6 +74,7 @@ import com.pricealert.dossier.ui.markets.MarketsScreen
 import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
+import kotlinx.coroutines.launch
 
 /**
  * A destination: route, the word under the icon, and the *browser's* icon name.
@@ -90,18 +107,12 @@ fun AppScaffold(appViewModel: AppViewModel) {
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "markets"
 
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         // Edge-to-edge requires explicit IME insets even with adjustResize.
         // Resize the weighted content, not just the composer, to keep it above the keyboard.
         Column(Modifier.fillMaxSize().imePadding()) {
             Header(welcome = welcomeFor(currentRoute))
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                // Rail on wide screens — the website's left sidebar.
-                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720) {
-                    NavRail(currentRoute) { route -> nav.switchTo(route) }
-                }
                 NavHost(
                     navController = nav,
                     startDestination = "markets",
@@ -149,11 +160,14 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     }
                 }
             }
-            if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 720 && !keyboardOpen) {
-                BottomNav(currentRoute) { route -> nav.switchTo(route) }
-            }
         }
         GrainOverlay()
+        // The menu hangs over the page, so it is drawn after the grain: its labels stay
+        // crisp while the page behind them keeps the paper texture.
+        AppDrawer(
+            currentRoute = currentRoute,
+            onSelect = { route -> nav.switchTo(route) },
+        )
     }
 }
 
@@ -231,125 +245,173 @@ private fun Header(welcome: String) {
     }
 }
 
-@Composable
-private fun NavRail(currentRoute: String, onSelect: (String) -> Unit) {
-    val palette = Dossier.colors
-    Column(
-        Modifier
-            .width(96.dp)
-            .fillMaxHeight()
-            .background(palette.panel)
-            .padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        destinations.forEach { d ->
-            RailItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) { onSelect(d.route) }
-        }
-    }
-}
 
-@Composable
-private fun RailItem(d: Dest, active: Boolean, onClick: () -> Unit) {
-    val palette = Dossier.colors
-    val tint by androidx.compose.animation.animateColorAsState(
-        targetValue = if (active) palette.accent else palette.muted,
-        animationSpec = tween(220),
-        label = "railTint",
-    )
-    Column(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) palette.panel2 else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LineIcon(d.icon, size = 21.dp, tint = tint)
-        Spacer(Modifier.height(5.dp))
-        Text(
-            d.label,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 9.sp,
-            letterSpacing = 1.sp,
-            color = if (active) palette.bone else palette.dim,
-        )
-    }
-}
+/** How wide the drawer's panel is when it is out. */
+private val DRAWER_WIDTH = 268.dp
 
 /**
- * The phone's bar across the bottom: six destinations, all of them on screen, none of
- * them scrolling.
+ * The menu, hung off the left edge of the phone.
  *
- * It used to be a horizontally scrolling strip with a 62dp minimum per item, which is
- * 372dp of content on a 360dp phone — so the bar slid sideways under the thumb, the
- * selected item could sit half off-screen, and the thing you were looking at moved
- * whenever you pressed it. Each destination now takes an equal slice of whatever width
- * the phone has, and the icon is drawn from the browser's line set in a rounded tile
- * that lifts and colours when it is the page you are on.
+ * There is no bar at the bottom any more and no rail down the side: a permanent
+ * strip of six words is a sixth of a phone's width spent on a list you consult twice
+ * an hour. The drawer is hidden until it is pulled in — press the handle, or anywhere
+ * in the first 20dp of the page, and drag right; drag it back to dismiss. Published
+ * guidance puts the reachable area of a one-handed phone at the bottom third, so the
+ * *grip* is not the whole story: the handle sits at mid-height on the very edge, where
+ * a thumb left of the screen already is, and the drag needs no precision.
  */
 @Composable
-private fun BottomNav(currentRoute: String, onSelect: (String) -> Unit) {
+private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
     val palette = Dossier.colors
-    Column(Modifier.fillMaxWidth().background(palette.panel)) {
-        // A hairline instead of a shadow: the page above is paper, not a floating layer.
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    // Keyed on the width: a rotation recomputes the pixels rather than leaving the
+    // drawer half off a screen it was not measured against.
+    val widthPx = with(density) { DRAWER_WIDTH.toPx() }
+    // -widthPx is closed (the panel sits fully off the screen), 0 is open.
+    val offset = remember(widthPx) { Animatable(-widthPx) }
+    var open by remember(widthPx) { mutableStateOf(false) }
+
+    val settle = { want: Boolean ->
+        scope.launch {
+            open = want
+            offset.animateTo(
+                targetValue = if (want) 0f else -widthPx,
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    val drag = rememberDraggableState { delta ->
+        scope.launch { offset.snapTo((offset.value + delta).coerceIn(-widthPx, 0f)) }
+    }
+    val onDragStopped: (Float) -> Unit = { velocity ->
+        // Past the middle, or flicked: the gesture decided, not the pixel count alone.
+        settle(offset.value > -widthPx / 2f || velocity > 700f)
+    }
+
+    // The scrim dims the page and takes the tap that closes the menu.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = (1f + offset.value / widthPx).coerceIn(0f, 1f) }
+            .background(palette.bg.copy(alpha = 0.62f))
+            .then(if (open) Modifier.clickable { settle(false) } else Modifier)
+    )
+
+    // The handle: a hairline grip on the edge, at the height a thumb rests. It sits at
+    // x=0 when the drawer is shut and rides out with it, so it is never off-screen.
+    Box(
+        Modifier
+            .align(Alignment.CenterStart)
+            .offset { IntOffset((widthPx + offset.value).toInt(), 0) }
+            .width(24.dp)
+            .height(62.dp)
+            .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+            .background(palette.panel2)
+            .border(1.dp, palette.lineStrong, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+            .clickable { settle(!open) }
+            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) {
+            LineIcon("chevron", size = 14.dp, tint = if (open) palette.accent else palette.muted)
+        }
+    }
+
+    // The edge itself is a grip: anywhere down the first 20dp of the page pulls the
+    // drawer in, which is where a thumb coming from off-screen already is. It is only
+    // a drag surface — a tap there still belongs to the page underneath.
+    Box(
+        Modifier
+            .align(Alignment.CenterStart)
+            .width(20.dp)
+            .fillMaxHeight()
+            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+    )
+
+    Column(
+        Modifier
+            .align(Alignment.CenterStart)
+            .offset { IntOffset(offset.value.toInt(), 0) }
+            .width(DRAWER_WIDTH)
+            .fillMaxHeight()
+            .background(palette.panel)
+            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+    ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Yildirim",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = palette.bone,
+                )
+                Text(
+                    "TRADE DOSSIER",
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 8.sp,
+                    letterSpacing = 1.4.sp,
+                    color = palette.dim,
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             destinations.forEach { d ->
-                val active = currentRoute == d.route || currentRoute.startsWith("${d.route}/")
-                NavItem(d, active, Modifier.weight(1f)) { onSelect(d.route) }
+                DrawerItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) {
+                    settle(false)
+                    onSelect(d.route)
+                }
             }
         }
     }
 }
 
-/** One destination: rounded tile, line icon inside it, the word underneath. */
+/**
+ * One destination in the drawer: the browser's line icon, the page's name, and one
+ * filled pill — the same shape the website's sidebar uses, so the two read alike.
+ */
 @Composable
-private fun NavItem(d: Dest, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun DrawerItem(d: Dest, active: Boolean, onClick: () -> Unit) {
     val palette = Dossier.colors
     val tint by androidx.compose.animation.animateColorAsState(
         targetValue = if (active) palette.accent else palette.muted,
-        animationSpec = tween(220),
-        label = "navTint",
+        animationSpec = tween(200),
+        label = "drawerTint",
     )
-    val tile by androidx.compose.animation.animateColorAsState(
-        targetValue = if (active) palette.accent.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent,
-        animationSpec = tween(220),
-        label = "navTile",
-    )
-    Column(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) palette.panel2 else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The tile tints and the icon warms; nothing moves. A bar that shifts under
-        // the thumb is exactly what this was asked to stop doing.
-        Box(
-            Modifier
-                .size(width = 44.dp, height = 28.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(tile),
-            contentAlignment = Alignment.Center,
-        ) {
-            LineIcon(d.icon, size = 19.dp, tint = tint)
-        }
+        LineIcon(d.icon, size = 19.dp, tint = tint)
+        Spacer(Modifier.width(12.dp))
         Text(
             d.label,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 8.5.sp,
-            letterSpacing = 0.4.sp,
+            Modifier.weight(1f),
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 14.sp,
+            color = if (active) palette.bone else palette.muted,
             maxLines = 1,
-            softWrap = false,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            color = if (active) palette.bone else palette.dim,
         )
+        if (active) {
+            Box(Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(palette.accent))
+        }
     }
 }

@@ -33,10 +33,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -123,6 +126,13 @@ internal data class CardTheme(
 internal object TradeCard {
     const val WIDTH = 1200
     const val HEIGHT = 934
+
+    /**
+     * How much of the screen the preview may take. The card is drawn at 1200×934, so
+     * at full dialog width it is taller than the phone it is previewed on; the share is
+     * what is left after the title, the pickers and the two buttons.
+     */
+    const val PREVIEW_SHARE = 0.5f
 
     const val CARD_X = 24f
     const val CARD_Y = 24f
@@ -807,13 +817,24 @@ fun JournalShareDialog(
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close", tint = palette.muted) }
             }
             rendered?.let { bitmap ->
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Preview of the trade card",
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, palette.line, RoundedCornerShape(10.dp)),
-                )
+                // The whole card, never half of it. Filling the width made a 1200×934
+                // card taller than the screen, so its bottom edge — the last line of the
+                // chart and the footer — sat below the fold and the preview had to be
+                // scrolled to be believed. It is capped to the room the dialog has and
+                // keeps its frame, so the card is always seen entire.
+                val cap = (LocalConfiguration.current.screenHeightDp * PREVIEW_SHARE).dp
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Preview of the trade card",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .heightIn(max = cap)
+                            .aspectRatio(TradeCard.WIDTH / TradeCard.HEIGHT.toFloat())
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, palette.line, RoundedCornerShape(10.dp)),
+                    )
+                }
             } ?: Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
                 Text("Preparing preview…", color = palette.muted)
             }

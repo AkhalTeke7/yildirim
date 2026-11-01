@@ -42,6 +42,7 @@ object LineIconPaths {
         ),
         "book" to listOf("M4 5h7v15H4z", "M13 5h7v15h-7z"),
         "check" to listOf("M4 12l6 6L20 6"),
+        "chevron" to listOf("M9 6l6 6-6 6"),
         "checklist" to listOf(
             "M4 6.5l2 2 3-3.5",
             "M4 13l2 2 3-3.5",

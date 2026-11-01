@@ -24,19 +24,34 @@ icons = (src / "ui/components/LineIcons.kt").read_text(encoding="utf-8")
 kit = (src / "ui/components/DossierComponents.kt").read_text(encoding="utf-8")
 ui_js = (root / "app/src/main/assets/remote/js/ui.js").read_text(encoding="utf-8")
 
-# ---------------------------------------------------------------- the bar is fixed
-bottom = shell.split("private fun BottomNav(", 1)[1]
+# ------------------------------------------------------- the menu is a hidden drawer
+# It replaced both a scrolling bar at the bottom and a rail down the side: a permanent
+# strip of six words spends a sixth of a phone's width on a list consulted twice an
+# hour, and the scrolling one moved under the thumb when it was pressed.
 assert "horizontalScroll" not in shell, (
-    "a bar that scrolls sideways is a bar that moves: every destination must be on screen"
+    "a menu that scrolls sideways is a menu that moves: nothing here may scroll"
 )
-assert "horizontalScroll" not in bottom, "the bottom bar still slides"
-assert "BoxWithConstraints" not in bottom and "62.dp" not in shell, (
-    "no minimum item width may decide the bar's layout again"
+assert "fun BottomNav(" not in shell and "fun NavRail(" not in shell, (
+    "the bar and the rail are gone; there is one menu"
 )
-assert "fillMaxWidth()" in bottom.split("Row(", 1)[1], "the bar spans the width it is given"
-assert bottom.count("weight(1f)") >= 1, "each destination takes an equal slice of that width"
-assert "Modifier.weight(1f)" in bottom, "the slice is applied at the call site"
-assert "destinations.forEach" in bottom, "one item per destination, no hard-coded count"
+drawer = shell.split("private fun AppDrawer(", 1)[1]
+assert "Animatable(-widthPx)" in drawer, "the drawer starts off the screen, not narrowed"
+assert "offset { IntOffset(" in drawer, "and is moved by offset, so the page keeps its width"
+assert "rememberDraggableState" in drawer and "Orientation.Horizontal" in drawer, (
+    "it opens by being dragged sideways"
+)
+assert drawer.count("draggable(") >= 2, "the handle and the panel itself are both grips"
+assert "velocity > 700f" in drawer and "widthPx / 2f" in drawer, (
+    "a release past the middle — or a flick — decides, not a tiny movement"
+)
+assert 'LineIcon("chevron"' in drawer, "the handle says which way it opens"
+assert "settle(false)" in drawer.split("destinations.forEach", 1)[1], (
+    "choosing a page closes the drawer, so the page is what you see next"
+)
+assert "DrawerItem(" in drawer and "destinations.forEach" in drawer, "one row per destination"
+assert "windowInsetsPadding(WindowInsets.statusBars)" in drawer, (
+    "the drawer's own header keeps clear of the status bar"
+)
 
 # --------------------------------------------------- one icon set, shared with the web
 def js_icons(source: str) -> dict[str, list[str]]:
@@ -101,6 +116,6 @@ assert "fillMaxSize" in tab and "graphicsLayer" in tab, (
 )
 assert "420" in tab, "the page entrance is quick enough to feel like a build, not a wait"
 
-print(f"OK — the bottom bar is fixed ({len(routes)} equal slices, no scroller), "
-      f"{len(native)} line icons are byte-identical to the browser's, and every tab "
-      f"builds itself from the top down")
+print(f"OK — one hidden drawer for {len(routes)} destinations with no scroller, "
+      f"{len(native)} line icons byte-identical to the browser's, and every tab built "
+      f"from the top down")

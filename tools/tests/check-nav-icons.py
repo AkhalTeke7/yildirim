@@ -49,6 +49,10 @@ assert "settle(false)" in drawer.split("destinations.forEach", 1)[1], (
     "choosing a page closes the drawer, so the page is what you see next"
 )
 assert "DrawerItem(" in drawer and "destinations.forEach" in drawer, "one row per destination"
+# Eight rows in a 268dp panel: the list has to scroll rather than clip the last one.
+assert "verticalScroll(rememberScrollState())" in drawer, (
+    "the drawer's list scrolls, so the eighth destination is reachable"
+)
 assert "windowInsetsPadding(WindowInsets.statusBars)" in drawer, (
     "the drawer's own header keeps clear of the status bar"
 )
@@ -83,7 +87,20 @@ assert "1.6f" in icons, "and with the browser's stroke weight"
 
 # The six destinations name the browser's own icons, so the two navigations match.
 routes = re.findall(r'Dest\("([\w/]+)", "([^"]+)", "(\w+)"\)', shell)
-assert [route[0] for route in routes] == ["markets", "alerts", "journal", "news", "ai", "settings"], routes
+assert [route[0] for route in routes] == [
+    "markets", "alerts", "journal", "news", "sessions", "checklist", "ai", "settings"
+], routes
+# ...in the order the website's sidebar lists them, so the two menus read alike.
+assert [(route[0], route[2]) for route in routes] == [
+    ("markets", "indicators"),
+    ("alerts", "bell"),
+    ("journal", "book"),
+    ("news", "news"),
+    ("sessions", "clock"),
+    ("checklist", "checklist"),
+    ("ai", "image"),
+    ("settings", "sliders"),
+], "each destination carries its own drawing, and the same one the browser uses"
 web_nav = dict(re.findall(r"^\s+(\w+): '(\w+)',$", ui_js.split("};", 1)[0], re.M))
 for route, _, icon in routes:
     assert icon in web, f"{route} names an icon the browser does not draw: {icon}"
@@ -91,11 +108,11 @@ assert "material.icons" not in shell, "the bar no longer borrows Material's fill
 assert "LineIcon(" in shell and "LineIcon(" in icons
 
 # ------------------------------------------------------- every tab builds itself, once
-for route in ("markets", "alerts", "news", "ai", "settings"):
+for route in ("markets", "alerts", "news", "sessions", "checklist", "ai", "settings"):
     assert f'composable("{route}") {{ TabReveal {{' in shell or (
         f'composable("{route}") {{\n                        TabReveal {{' in shell
     ), f"{route} is not wrapped in a reveal scope"
-assert shell.count("TabReveal {") == 7, shell.count("TabReveal {")
+assert shell.count("TabReveal {") == 9, shell.count("TabReveal {")
 assert "fun TabReveal(" in kit, "the reveal scope lives in the component kit"
 assert "RevealCursor" in kit, "each screen hands out its own indices, so a visit starts at zero"
 assert "REVEAL_STEP_MS" in kit and "REVEAL_DURATION_MS" in kit, "the stagger is bounded"

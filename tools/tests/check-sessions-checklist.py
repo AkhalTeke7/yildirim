@@ -138,24 +138,40 @@ assert "checklist: () => import('./views/checklist.js')" in app_js
 for view in ("sessions.js", "checklist.js"):
     assert (root / "app/src/main/assets/remote/js/views" / view).is_file(), view
 
-# 3b. In the app they are no longer pages of their own: they sit at the bottom of
-#     Markets, each introduced by a large serif heading over a rule so the two never
-#     read as one long screen.
-markets = (src / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
-assert "SessionsSection(showHeader = false)" in markets, "sessions are a Markets section"
-assert "ChecklistSection(showHeader = false)" in markets, "the sheet is a Markets section"
-assert markets.count("MarketsFeatureBreak(") >= 3, "both sections get a heading of their own"
-assert 'title = "Market sessions"' in markets and 'title = "Pre-trade checklist"' in markets
-break_body = markets.split("private fun MarketsFeatureBreak(", 1)[1].split("\n}\n", 1)[0]
-assert "Dossier.fonts.fraunces" in break_body and "fontSize = 36.sp" in break_body, (
-    "the break is set in large display type, not another small label"
+# 3b. In the app they are **destinations of their own**, each with its own icon — the
+#     same two pages the website's sidebar carries. They spent a while as chapters at
+#     the bottom of Markets; a heading inside a scrolling list is not a place you can
+#     link to, remember or go back to, which is why they came back out.
+assert 'Dest("sessions", "Sessions", "clock")' in shell, (
+    "market sessions is a destination, drawn with the clock the browser uses"
 )
-assert "height(1.dp)" in break_body and "lineStrong" in break_body, "a rule separates the chapters"
-assert "padding(top = 30.dp" in break_body, "and it is given room to breathe"
+assert 'Dest("checklist", "Checklist", "checklist")' in shell, (
+    "and the sheet is a destination, drawn with its checklist"
+)
+assert 'composable("sessions")' in shell and 'composable("checklist")' in shell, (
+    "both are wired into the NavHost, not merely named in the menu"
+)
+for route in ("sessions", "checklist"):
+    body = shell.split(f'composable("{route}")', 1)[1].split('composable("', 1)[0]
+    assert "TabReveal {" in body, f"{route} builds itself from zero like every other tab"
+    assert "verticalScroll(rememberScrollState())" in body, (
+        f"{route} is a page here, so the page supplies the scroller the section does not"
+    )
+assert "SessionsSection()" in shell and "ChecklistSection()" in shell, (
+    "each section is rendered whole, with its own heading"
+)
+assert 'route == "sessions" -> "Market Sessions"' in shell
+assert 'route == "checklist" -> "Pre-trade Checklist"' in shell, (
+    "the header names the page the same way the browser does"
+)
 
-# The nav no longer carries them, so the app cannot show the same two twice.
-assert 'Dest("sessions"' not in shell and 'Dest("checklist"' not in shell
-assert 'composable("sessions")' not in shell and 'composable("checklist")' not in shell
+# ...and Markets no longer prints them: one destination per feature, never two.
+markets = (src / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
+assert "SessionsSection" not in markets and "ChecklistSection" not in markets, (
+    "Markets stopped carrying the other two pages"
+)
+assert "MarketsFeatureBreak" not in markets, "and the chapter divider went with them"
+assert "Show them twice" not in markets
 
 # The sections themselves take no scroll container: they are children of the Markets
 # list, not pages stacked inside it.
@@ -242,6 +258,6 @@ assert "tone = tone," in sessions
 
 print(
     "OK — sessions are zone-based, midnight-crossing floors close tomorrow and are "
-    "drawn as one band, the sheet is a user-edited list of nine defaults, both live as "
-    "Markets sections under their own large headings, and settings is their only store"
+    "drawn as one band, the sheet is a user-edited list of nine defaults, both are "
+    "destinations of their own with their own icons, and settings is their only store"
 )

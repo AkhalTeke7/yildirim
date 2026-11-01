@@ -64,6 +64,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.ui.ai.AiScreen
 import com.pricealert.dossier.ui.alerts.AlertScreen
+import com.pricealert.dossier.ui.checklist.ChecklistSection
 import com.pricealert.dossier.ui.components.GrainOverlay
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.TabReveal
@@ -72,6 +73,7 @@ import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.markets.MarketsScreen
 import com.pricealert.dossier.ui.news.NewsScreen
+import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.launch
@@ -91,8 +93,11 @@ private val destinations = listOf(
     Dest("alerts", "Alert", "bell"),
     Dest("journal", "Journal", "book"),
     Dest("news", "News", "news"),
-    // Sessions and the pre-trade sheet are not pages of their own any more: they are
-    // sections at the bottom of Markets, under their own headings.
+    // Sessions and the pre-trade sheet are places you can go, not chapters of Markets:
+    // a heading inside a scrolling list cannot be linked to, remembered or returned to.
+    // They sit here in the order the website's sidebar lists them — the registry's own.
+    Dest("sessions", "Sessions", "clock"),
+    Dest("checklist", "Checklist", "checklist"),
     Dest("ai", "AI", "image"),
     Dest("settings", "Settings", "sliders"),
 )
@@ -150,6 +155,35 @@ fun AppScaffold(appViewModel: AppViewModel) {
                         }
                     }
                     composable("news") { TabReveal { NewsScreen() } }
+                    // Both are sections, not screens: they bring no scroller of their
+                    // own, so the page supplies one and they stay usable inside Markets
+                    // as well as here.
+                    composable("sessions") {
+                        TabReveal {
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                SessionsSection()
+                                Spacer(Modifier.height(28.dp))
+                            }
+                        }
+                    }
+                    composable("checklist") {
+                        TabReveal {
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                ChecklistSection()
+                                Spacer(Modifier.height(28.dp))
+                            }
+                        }
+                    }
                     composable("ai") {
                         TabReveal { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
                     }
@@ -180,6 +214,8 @@ private fun androidx.navigation.NavHostController.switchTo(route: String) {
 }
 
 private fun welcomeFor(route: String): String = when {
+    route == "sessions" -> "Market Sessions"
+    route == "checklist" -> "Pre-trade Checklist"
     route == "journal" || route.startsWith("journal/") -> "Trading Journal"
     route == "ai" -> "AI Console · Dossier Mode"
     route == "alerts" -> "Create & Track Alerts"

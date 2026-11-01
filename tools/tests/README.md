@@ -338,15 +338,21 @@ writes the whole ticked set on every change (so two open tabs cannot merge their
 way into a wrong score), `RESET` is an explicit `{reset:true}`, and every write
 broadcasts `checklist.changed` to the open browsers.
 
-In the app both are **sections of the Markets page**, not destinations of their
-own: the bottom nav is down to Markets, Alert, Journal, News, AI, Settings, and
-`SessionsSection(showHeader = false)` / `ChecklistSection(showHeader = false)`
-are rendered at the end of that one list. Each is introduced by
-`MarketsFeatureBreak` — a hairline rule, a large Fraunces heading (36sp) and one
-line of plain text — so the two read as separate chapters instead of a
-continuation of the chart above them. Neither section brings a scroll container
-of its own; the Markets list is the only scroller. On the web they remain their
-own pages, which is what the sidebar shows.
+In the app both are **destinations of their own**, with their own icons in the
+menu, in the order the website's sidebar lists them: Markets, Alert, Journal, News,
+**Sessions** (`clock`), **Checklist** (`checklist`), AI, Settings. They spent a
+while as chapters at the bottom of Markets, divided by `MarketsFeatureBreak` — a
+hairline rule and a 36sp Fraunces heading — and came back out for a simple reason:
+a heading inside a scrolling list is not a place you can link to, remember or
+return to, and the phone had drifted away from the browser, which never stopped
+treating both as pages.
+
+The sections themselves still bring **no scroll container**: `SessionsSection()`
+and `ChecklistSection()` are rendered whole inside a `verticalScroll` Column that
+the destination supplies, which is what keeps them usable in either position. The
+header names them the way the browser does — `Market Sessions`, `Pre-trade
+Checklist` — and `check-sessions-checklist.py` asserts the pair is a destination
+*and* absent from Markets, so neither can appear twice.
 
 The sheet is **editable on both surfaces, and visibly so**. The phone used to put
 that behind a 9.5sp `EDIT` written in the muted colour — it read as part of the

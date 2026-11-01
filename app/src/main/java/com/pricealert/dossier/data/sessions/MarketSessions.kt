@@ -109,7 +109,7 @@ object MarketSessions {
             clock = zoned.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US)),
             dateLabel = zoned.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.US)),
             rows = rows,
-            overlap = overlap(rows, openNow, dayStart),
+            overlap = overlap(rows, openNow, dayStart, now),
             note = "Hours move by 1h when daylight saving changes in each city.",
         )
     }
@@ -229,6 +229,7 @@ object MarketSessions {
         rows: List<SessionRow>,
         openCities: List<String>,
         dayStart: ZonedDateTime,
+        now: Instant,
     ): OverlapView {
         val first = ALL.first { it.id == OVERLAP_FIRST }
         val second = ALL.first { it.id == OVERLAP_SECOND }

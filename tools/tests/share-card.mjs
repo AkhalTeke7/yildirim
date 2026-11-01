@@ -88,7 +88,9 @@ const dialog = await openShareCard(trade);
 assert(dialog.node.querySelector('canvas'));
 assert.equal(dialog.node.querySelectorAll('.share-card-characters .share-card-photo').length, 11);
 assert.equal(dialog.node.querySelectorAll('.share-card-charts .share-card-photo').length, 2, 'No chart + the one journal chart');
-assert.equal(dialog.node.querySelectorAll('.chip').length, 0, 'No colour themes any more');
+const chips = [...dialog.node.querySelectorAll('.chip')];
+assert.deepEqual(chips.map((chip) => chip.textContent), ['Whole chart', 'Fill panel'], 'Only the chart-fit toggle uses chips');
+assert.equal(chips[0].getAttribute('aria-pressed'), 'true', 'The whole chart is the default');
 assert(!dialog.node.textContent.toLowerCase().includes('background'), 'No full-card background picker');
 assert(urls.some((url) => url.startsWith('/api/journal/images/chart.png?token=')));
 assert(urls.includes('/images/share/characters/supplied-26.png'));
@@ -96,6 +98,11 @@ assert.deepEqual(calls, ['/share-presets.json'], 'No API mutation needed for sha
 const button = (text) => [...dialog.node.querySelectorAll('button')].find((b) => b.textContent === text);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 assert(!button('Share PNG').disabled, 'The card is complete without a name');
+button('Fill panel').click(); await tick();
+assert.equal(button('Fill panel').getAttribute('aria-pressed'), 'true', 'Fill panel takes over');
+assert(button('Fill panel').classList.contains('chip--active'));
+button('Whole chart').click(); await tick();
+assert(button('Whole chart').classList.contains('chip--active'));
 button('Your anime artwork').click(); await tick();
 assert(urls.includes('/images/share/characters/supplied-anime.png'));
 button('No artwork').click(); await tick();
@@ -111,4 +118,4 @@ Object.defineProperty(navigator, 'share', { value: async (payload) => { shared =
 button('Share PNG').click(); await tick(); assert.equal(shared.files[0].type, 'image/png');
 assert.equal(JSON.stringify(trade), unchanged);
 dialog.close(); assert(!document.querySelector('.modal-backdrop'));
-console.log('OK — journal-only fields, notes block, 1200×934 drawing, one artwork catalog, chart chips and PNG export');
+console.log('OK — journal-only fields, notes block, 1200×934 drawing, one artwork catalog, chart fit chips and PNG export');

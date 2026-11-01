@@ -210,7 +210,7 @@ What the card prints, all of it from the trade's own journal fields:
 | realized PnL | `pnl` (never fabricated; `—` when empty) |
 | field row (up to 3) | `STRATEGIES`, `TAGS`, `ENTRY`, `EXIT` — only the cells this trade has |
 | `NOTES` | `note`, two lines, right-aligned and shaped when Persian |
-| `JOURNAL CHART` panel | the selected journal image (`cover`, 1048×300 panel) plus its caption or timeframe |
+| `JOURNAL CHART` panel | the selected journal image (`fit` = whole chart, 1048×278 strip; `fill` = cover) plus its caption or timeframe |
 | footer | the optional name, otherwise `TRADE DOSSIER` |
 
 The field row replaced the old `ENTRY / EXIT / STRATEGY` trio, which printed
@@ -226,6 +226,14 @@ with a multiply blend, so it ends before the chart panel and never reads as a
 pasted box. The date keeps a paper halo where artwork sits under it. The chart
 panel is always the largest element; a trade without an image shows the panel
 with `NO CHART ATTACHED` rather than a generated graph.
+
+The chart strip is 324px tall (46px header + 278px image). The card defaults to
+`fit`, which draws the entire journal screenshot inside the panel so no part of
+the chart is cut off; `fill` crops it edge to edge like a cover photo. Both
+renderers expose the two choices (`Whole chart` / `Fill panel` in the web
+dialog, `WHOLE CHART` / `FILL PANEL` in the app) and the raster test renders a
+900×800 fixture with marker stripes to prove `fit` keeps its top and bottom
+edge while `fill` crops on purpose.
 
 Native (`JournalShareCard.kt`) and web (`js/share-card.js`) share the palette,
 the geometry constants, the field labels and the wording; `check-share-presets.py`
@@ -246,7 +254,7 @@ python3 tools/tests/check-share-presets.py
 
 Coverage: model derivation (journal-only fields, no fabricated PnL, sign →
 result), canvas commands for every block, hidden empty blocks, 1200×934 export,
-artwork catalog, chart chips, optional name, PNG save/system-share fallback,
+artwork catalog, chart fit/fill toggle, optional name, PNG save/system-share fallback,
 manifest/asset hashes, WCAG AA contrast for every text token, matched JS/Kotlin
 geometry and wording, and the Vazirmatn wiring. The raster test draws the real
 card for all eleven artworks plus the empty card with the bundled fonts.

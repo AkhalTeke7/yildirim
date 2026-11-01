@@ -70,6 +70,20 @@ for web_key, kotlin_key in pairs.items():
     assert kotlin_key in kotlin, f'Kotlin geometry is missing {kotlin_key}'
     assert float(geometry[web_key]) == float(kotlin[kotlin_key]), f'{web_key}/{kotlin_key} drifted'
 assert 'width: 1200' in web and 'height: 934' in web, 'web canvas size drifted'
+
+# The chart panel must clear the footer, and the visible chart strip has to stay
+# the tallest block on the card — that was the bug: a short strip cropped charts.
+chart_top, chart_height = float(geometry['chartTop']), float(geometry['chartHeight'])
+chart_strip = float(geometry['chartStrip'])
+footer_top = float(geometry['footerTop'])
+assert chart_top + chart_height <= footer_top, 'chart panel runs into the footer'
+assert chart_height >= 320, 'chart panel shrank back to a band that crops charts'
+assert chart_height - chart_strip >= 260, 'chart image strip is too short to show a chart'
+assert chart_height >= float(geometry['pnlLabelTop']), 'chart panel should dominate the card'
+assert 'chartFit' in web and 'wholeChart' in native, 'chart fit toggle is not in both renderers'
+assert "chartFit === 'fill' ? cover : contain" in web, 'web should fit the whole chart by default'
+assert 'containBitmap(canvas, chart, area)' in native, 'app should fit the whole chart by default'
+assert 'Whole chart' in web and 'WHOLE CHART' in native, 'chart fit toggle wording drifted'
 assert (data['width'], data['height']) == (1200, 934)
 
 # --------------------------------------------------------------------- wiring

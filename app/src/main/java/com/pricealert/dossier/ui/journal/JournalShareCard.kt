@@ -119,20 +119,20 @@ internal object TradeCard {
     const val CONTENT_W = 1048f
     const val HEADER_TOP = 68f
     const val PAIR_TOP = 96f
-    const val SETUP_TOP = 178f
-    const val PILL_TOP = 208f
+    const val SETUP_TOP = 176f
+    const val PILL_TOP = 204f
     const val PILL_HEIGHT = 34f
-    const val PNL_LABEL_TOP = 264f
-    const val PNL_TOP = 282f
-    const val META_LABEL_TOP = 410f
-    const val META_TOP = 430f
+    const val PNL_LABEL_TOP = 252f
+    const val PNL_TOP = 268f
+    const val META_LABEL_TOP = 394f
+    const val META_TOP = 414f
     const val META_GAP = 20f
-    const val NOTES_LABEL_TOP = 478f
-    const val NOTES_TOP = 498f
+    const val NOTES_LABEL_TOP = 456f
+    const val NOTES_TOP = 474f
     const val NOTES_LINE = 22f
     const val NOTES_LINES = 2
-    const val CHART_TOP = 548f
-    const val CHART_HEIGHT = 300f
+    const val CHART_TOP = 524f
+    const val CHART_HEIGHT = 324f
     const val CHART_STRIP = 46f
     const val CHART_RADIUS = 26f
     const val FOOTER_TOP = 854f
@@ -494,6 +494,19 @@ private fun coverBitmap(canvas: Canvas, source: Bitmap, target: RectF) {
     canvas.drawBitmap(source, from, target, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
 }
 
+/** Draws the whole of [source] inside [target], centred, so no part of it is cropped. */
+private fun containBitmap(canvas: Canvas, source: Bitmap, target: RectF) {
+    val scale = minOf(target.width() / source.width, target.height() / source.height)
+    val width = source.width * scale
+    val height = source.height * scale
+    val left = target.left + (target.width() - width) / 2f
+    val top = target.top + (target.height() - height) / 2f
+    canvas.drawBitmap(
+        source, null, RectF(left, top, left + width, top + height),
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+    )
+}
+
 /** Renders the shareable card. Chart and artwork are optional; trade data is required. */
 internal fun renderTradeCard(
     context: Context,
@@ -503,6 +516,7 @@ internal fun renderTradeCard(
     chartSrc: String = "",
     timeframe: String = "",
     chartLabel: String = "",
+    wholeChart: Boolean = true,
 ): Bitmap {
     val bitmap = Bitmap.createBitmap(TradeCard.WIDTH, TradeCard.HEIGHT, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -613,7 +627,9 @@ internal fun renderTradeCard(
     if (chartSrc.isNotBlank()) {
         val chart = loadTradeImage(context, chartSrc)
         requireNotNull(chart) { "Could not load the selected chart." }
-        coverBitmap(canvas, chart, RectF(TradeCard.LEFT, imageTop, TradeCard.LEFT + TradeCard.CONTENT_W, imageTop + imageHeight))
+        // `wholeChart` keeps the entire journal screenshot visible; otherwise it fills the panel band.
+        val area = RectF(TradeCard.LEFT, imageTop, TradeCard.LEFT + TradeCard.CONTENT_W, imageTop + imageHeight)
+        if (wholeChart) containBitmap(canvas, chart, area) else coverBitmap(canvas, chart, area)
         chart.recycle()
     } else {
         painter.text(
@@ -678,6 +694,7 @@ fun JournalShareDialog(
     }
     var selectedChart by remember(trade.id) { mutableStateOf(sources.firstOrNull()?.src.orEmpty()) }
     var displayName by remember(trade.id) { mutableStateOf("") }
+    var wholeChart by remember(trade.id) { mutableStateOf(true) }
     var rendered by remember(trade.id) { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -697,7 +714,7 @@ fun JournalShareDialog(
         }
     }
 
-    LaunchedEffect(trade, displayName, selectedArtwork, selectedChart) {
+    LaunchedEffect(trade, displayName, selectedArtwork, selectedChart, wholeChart) {
         rendered = null
         error = null
         kotlinx.coroutines.delay(100) // Coalesce typing before decoding/drawing a new preview.
@@ -711,6 +728,7 @@ fun JournalShareDialog(
                     chartSrc = selectedChart,
                     timeframe = chartTimeframe,
                     chartLabel = chartCaption,
+                    wholeChart = wholeChart,
                 )
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -791,6 +809,10 @@ fun JournalShareDialog(
                 }
                 DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TradeCardChip("WHOLE CHART", wholeChart) { wholeChart = true }
+                TradeCardChip("FILL PANEL", !wholeChart) { wholeChart = false }
+            }
             Text(
                 "Date, pair, result, PnL, strategies, tags and notes come from the journal. " +
                     "Artwork is bundled offline. Sharing never changes the trade.",
@@ -822,6 +844,23 @@ fun JournalShareDialog(
             )
             Spacer(Modifier.height(12.dp))
         }
+    }
+}
+
+@Composable
+private fun TradeCardChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = Dossier.colors
+    Box(
+        Modifier.clip(RoundedCornerShape(7.dp))
+            .background(palette.panel)
+            .border(1.dp, if (selected) palette.red else palette.line, RoundedCornerShape(7.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            label, color = if (selected) palette.bone else palette.muted,
+            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1,
+        )
     }
 }
 

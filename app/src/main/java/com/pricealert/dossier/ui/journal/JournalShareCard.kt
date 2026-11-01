@@ -83,6 +83,7 @@ import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * A paper stock: the paper, the ink and the chart panel move together, so a theme
@@ -691,9 +692,18 @@ internal fun renderTradeCard(
         val sourceHeight = visible * chart.width / plateWidth
         val sourceTop = (chart.height - sourceHeight) / 2f
         val destTop = imageTop + maxOf(0f, (slotHeight - visible) / 2f)
+        // A source rectangle is whole pixels: Canvas has no drawBitmap with a RectF
+        // source, so the sub-pixel top is rounded here and the destination keeps the
+        // exact float height.
+        val source = Rect(
+            0,
+            sourceTop.roundToInt().coerceIn(0, chart.height),
+            chart.width,
+            (sourceTop + sourceHeight).roundToInt().coerceIn(0, chart.height),
+        )
         canvas.drawBitmap(
             chart,
-            RectF(0f, sourceTop, chart.width.toFloat(), sourceTop + sourceHeight),
+            source,
             RectF(plateLeft, destTop, plateLeft + plateWidth, destTop + visible),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
         )

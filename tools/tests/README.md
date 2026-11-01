@@ -630,3 +630,13 @@ It is a tokenizer, not a compiler: comments, `'c'`, `"..."`, `"""..."""` and the
 `${...}` templates nested inside them are all handled, which is what keeps it
 honest about Compose files (`"${if (x) "a" else "b"}"` would defeat a plain
 character count). It will not tell you about a type error — only the build can.
+
+**The first type error it could not see**, kept here because it cost a build:
+`Canvas.drawBitmap` has three overloads and none of them takes a `RectF` as the
+*source* rectangle — the source is whole pixels, `Rect`, and only the destination
+may be `RectF`. Drawing the share card's cropped chart with
+`RectF(0f, sourceTop, …)` reads perfectly and fails to compile with "None of the
+following candidates is applicable". The chart's source rectangle is now a `Rect`
+built from `roundToInt()`ed edges, and `check-share-presets.py` fails if it goes
+back to a `RectF` source. Look up the overload list before trusting a Canvas call
+that has one: the compiler is the only other reader of this code.

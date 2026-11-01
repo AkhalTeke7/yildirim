@@ -20,3 +20,8 @@ app/src/main/java/com/pricealert/dossier/data/local/TvFrames.kt
 app/src/main/assets/opencharts/
 web/opencharts/
 third_party/
+
+# Share-card nature backgrounds: the card is paper stock now, no full-card photo.
+app/src/main/assets/remote/images/share/alpine.jpg
+app/src/main/assets/remote/images/share/forest.jpg
+app/src/main/assets/remote/images/share/coast.jpg

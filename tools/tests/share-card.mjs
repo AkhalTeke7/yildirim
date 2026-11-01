@@ -6,57 +6,103 @@ const dom = new JSDOM('<body></body>', { url: 'http://phone.test' });
 for (const key of ['window', 'document', 'navigator', 'localStorage', 'location'])
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 const presets = JSON.parse(await readFile(new URL('../../app/src/main/assets/remote/share-presets.json', import.meta.url)));
-const calls = [], texts = [], urls = [], revoked = [], downloads = [];
+const calls = [], texts = [], urls = [], downloads = [];
 globalThis.fetch = async (url) => { calls.push(url); return { ok: true, json: async () => presets }; };
 globalThis.Image = class {
-  constructor() { this.naturalWidth = 1600; this.naturalHeight = 1000; }
-  set src(value) { urls.push(value); queueMicrotask(() => value.includes('broken') ? this.onerror() : this.onload()); }
+  constructor() { this.naturalWidth = 640; this.naturalHeight = 640; }
+  set src(value) { urls.push(value); queueMicrotask(() => (value.includes('broken') ? this.onerror() : this.onload())); }
 };
-const drawing = new Proxy({ measureText: (text) => ({ width: String(text).length * 14 }),
-  fillText: (text) => texts.push(text), createLinearGradient: () => ({ addColorStop() {} }),
+const drawing = new Proxy({
+  measureText: (text) => ({ width: String(text).length * 8 }),
+  fillText: (text) => texts.push(String(text)),
+  strokeText: (text) => texts.push(String(text)),
+  createLinearGradient: () => ({ addColorStop() {} }),
+  // Tainted-canvas path: the card must survive without pixel access.
+  getImageData: () => { throw new Error('not readable'); },
 }, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
 dom.window.HTMLCanvasElement.prototype.getContext = () => drawing;
 dom.window.HTMLCanvasElement.prototype.toBlob = function (fn, type) { fn(new window.Blob(['test only'], { type })); };
 dom.window.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
 URL.createObjectURL = () => `blob:fixture-${downloads.length}`;
-URL.revokeObjectURL = (url) => revoked.push(url);
+URL.revokeObjectURL = () => {};
 globalThis.File = window.File;
-const { drawShareCard, openShareCard } = await import('../../app/src/main/assets/remote/js/share-card.js');
-const trade = { id: 19, pair: 'EUR / USD', journalDate: '2026-11-01', outcome: 'LOSS', direction: 'Short',
-  pnlValue: -37.5, pnl: '-37.5', entry: '1.17', exit: '1.18', strategies: ['Retest'], note: 'A real note', images: [{ src: '/phone/chart.png', url: '/api/journal/images/chart.png', caption: 'My chart' }] };
+const { drawShareCard, openShareCard, shareCardModel, wrapLines } = await import('../../app/src/main/assets/remote/js/share-card.js');
+
+const trade = {
+  id: 19, pair: 'GOLD / USD', journalDate: '2026-11-01', outcome: 'LOSS', direction: 'Short',
+  pnlValue: -37.5, pnl: '-37.5', tags: 'london, retest', strategies: ['BOS retest', 'Supply zone'],
+  note: 'A real note', images: [{ src: '/phone/chart.png', url: '/api/journal/images/chart.png', caption: 'My chart', slot: 1 }],
+};
 const unchanged = JSON.stringify(trade);
-for (const theme of presets.themes) {
-  const canvas = drawShareCard(document.createElement('canvas'), trade, 'Trader', theme, null);
-  assert.equal(canvas.width, 1440); assert.equal(canvas.height, 960);
-  assert(texts.includes('-37.50 USD')); assert(texts.includes('LOSS')); assert(texts.includes('EUR / USD'));
-  assert(texts.includes('SHORT · Retest')); assert(texts.includes('Trader')); assert(texts.includes('A real note'));
+
+// ---------------------------------------------------------------- the model
+assert.deepEqual(shareCardModel(trade, { timeframe: '15m' }), {
+  date: '2026-11-01',
+  pair: 'GOLD / USD',
+  setup: 'BOS retest · Supply zone · 15m',
+  result: 'LOSS',
+  direction: 'SHORT',
+  amount: '-37.50',
+  pnlText: '-37.50 USD',
+  meta: [
+    { label: 'STRATEGIES', value: 'BOS retest · Supply zone' },
+    { label: 'TAGS', value: 'london, retest' },
+  ],
+  comment: 'A real note',
+  chartLabel: '15m',
+  name: '',
+});
+// Only journal fields are printed: no entry/exit row unless the trade really has them.
+assert.deepEqual(shareCardModel({ ...trade, tags: '', entry: '3990', exit: '4015' }).meta.map((cell) => cell.label), ['STRATEGIES', 'ENTRY', 'EXIT']);
+assert.deepEqual(shareCardModel({ pair: 'EUR / USD' }).meta, [], 'A bare trade prints no empty cells');
+assert.equal(shareCardModel({ pair: 'EUR / USD' }).pnlText, '—', 'Do not fabricate a missing PnL');
+assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '+12' }).pnlText, '+12.00 USD');
+assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '-8' }).result, 'LOSS');
+assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '0' }).result, 'BE');
+assert.equal(shareCardModel({ pair: 'EUR / USD', direction: 'Long' }).direction, 'LONG');
+assert.equal(shareCardModel({ note: '  spaced   out  ' }).comment, 'spaced out');
+assert.equal(wrapLines((text) => text.length, 'one two three four five six', 10, 2).length, 2);
+
+// -------------------------------------------------------------- the drawing
+function draw(options = {}, card = trade) {
+  texts.length = 0;
+  const canvas = drawShareCard(document.createElement('canvas'), card, options);
+  assert.equal(canvas.width, 1200);
+  assert.equal(canvas.height, 934);
+  return texts.join('');
 }
-texts.length = 0;
-drawShareCard(document.createElement('canvas'), { ...trade, pnlValue: null, pnl: '' }, '', presets.themes[0], null);
-assert(texts.includes('— USD')); assert(!texts.includes('0.00 USD'), 'Do not fabricate missing PnL or R-multiple');
+
+const drawn = draw();
+for (const expected of ['YILDIRIM / JOURNAL', '2026-11-01', 'GOLD / USD', 'BOS retest · Supply zone', 'LOSS', 'SHORT', 'REALIZED PNL', '-37.50 USD', 'STRATEGIES', 'london, retest', 'NOTES', 'A real note', 'JOURNAL CHART', 'TRADE DOSSIER']) {
+  assert(drawn.includes(expected), `Card should print ${expected}`);
+}
+assert(draw({ name: 'Trader' }).includes('Trader'));
+assert(!draw({ name: 'Trader' }).includes('TRADE DOSSIER'), 'The footer shows the name instead of the label');
+assert(draw({ chartLabel: 'برقرار' }).includes('برقرار'));
+assert(draw({}, { pair: 'EUR / USD', note: '' }).includes('NO CHART ATTACHED'));
+assert(!draw({}, { pair: 'EUR / USD', note: '' }).includes('NOTES'), 'Empty notes hide the block');
+assert(draw({}, { pair: 'EUR / USD', journalDate: '' }).startsWith('YILDIRIM / JOURNAL'), 'Missing date hides just the date');
+
+// --------------------------------------------------------------- the dialog
 const dialog = await openShareCard(trade);
 assert(dialog.node.querySelector('canvas'));
-assert.equal(dialog.node.querySelectorAll('.share-card-photos:not(.share-card-characters) .share-card-photo').length, 3);
 assert.equal(dialog.node.querySelectorAll('.share-card-characters .share-card-photo').length, 11);
+assert.equal(dialog.node.querySelectorAll('.share-card-charts .share-card-photo').length, 2, 'No chart + the one journal chart');
+assert.equal(dialog.node.querySelectorAll('.chip').length, 0, 'No colour themes any more');
+assert(!dialog.node.textContent.toLowerCase().includes('background'), 'No full-card background picker');
 assert(urls.some((url) => url.startsWith('/api/journal/images/chart.png?token=')));
 assert(urls.includes('/images/share/characters/supplied-26.png'));
-assert.equal(dialog.node.querySelectorAll('.chip').length, 5);
-assert(urls.includes('/images/share/alpine.jpg'));
 assert.deepEqual(calls, ['/share-presets.json'], 'No API mutation needed for sharing');
 const button = (text) => [...dialog.node.querySelectorAll('button')].find((b) => b.textContent === text);
-assert(button('Share PNG').disabled);
-const input = dialog.node.querySelector('input:not([type="file"])');
-input.value = 'Trader'; input.dispatchEvent(new window.Event('input'));
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-await tick(); assert(!button('Save PNG').disabled);
+assert(!button('Share PNG').disabled, 'The card is complete without a name');
 button('Your anime artwork').click(); await tick();
 assert(urls.includes('/images/share/characters/supplied-anime.png'));
-const chartSelect = dialog.node.querySelector('select');
-assert(chartSelect.closest('label').textContent.includes('Small journal chart'));
-chartSelect.value = ''; chartSelect.dispatchEvent(new window.Event('change')); await tick();
-button('Navy').click(); await tick();
-assert(button('Navy').classList.contains('chip--active'));
-button('Color only').click(); await tick(); assert(!button('Share PNG').disabled);
+button('No artwork').click(); await tick();
+assert(!button('Share PNG').disabled);
+document.querySelector('.modal input:not([type="file"])').value = 'Trader';
+document.querySelector('.modal input:not([type="file"])').dispatchEvent(new window.Event('input'));
+await tick();
 button('Save PNG').click(); await tick(); assert.equal(downloads.at(-1), 'trade-19.png');
 button('Share PNG').click(); await tick(); assert.equal(downloads.length, 2, 'Local HTTP falls back to PNG download');
 let shared = null;
@@ -65,4 +111,4 @@ Object.defineProperty(navigator, 'share', { value: async (payload) => { shared =
 button('Share PNG').click(); await tick(); assert.equal(shared.files[0].type, 'image/png');
 assert.equal(JSON.stringify(trade), unchanged);
 dialog.close(); assert(!document.querySelector('.modal-backdrop'));
-console.log('OK — real-data drawing, five themes, three nature defaults, color-only, required name, PNG save/system-share fallback and no trade mutation');
+console.log('OK — journal-only fields, notes block, 1200×934 drawing, one artwork catalog, chart chips and PNG export');

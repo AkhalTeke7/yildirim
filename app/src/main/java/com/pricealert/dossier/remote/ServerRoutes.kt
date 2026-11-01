@@ -406,6 +406,7 @@ private val DASHBOARD_FONTS = mapOf(
     "jetbrains-mono.ttf" to R.font.jetbrains_mono_variable,
     "orkhon.ttf" to R.font.noto_sans_old_turkic,
     "fraunces.ttf" to R.font.fraunces_variable,
+    "vazirmatn.ttf" to R.font.vazirmatn_regular,
 )
 
 private fun Route.dashboardAssets(deps: ServerDeps) {

@@ -4,12 +4,21 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -26,8 +35,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -51,12 +58,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import com.pricealert.dossier.R
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
@@ -69,6 +76,586 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.max
+
+/**
+ * The shareable trade card — 1200×934 paper card, cream stock, serif display
+ * type, monospace labels and one green accent. Everything printed on it comes
+ * from the trade's own journal fields; a block without data is simply skipped.
+ *
+ * It is the native twin of `assets/remote/js/share-card.js`: same tokens, same
+ * geometry, same wording. Change one and change the other.
+ */
+internal object TradeCard {
+    const val WIDTH = 1200
+    const val HEIGHT = 934
+
+    val paper = 0xFFECE4D0.toInt()
+    val card = 0xFFF6F1E4.toInt()
+    val border = 0xFFD5CCB4.toInt()
+    val ink = 0xFF1B1A17.toInt()
+    val muted = 0xFF6B665A.toInt()
+    val body = 0xFF3C382F.toInt()
+    val win = 0xFF0F7A47.toInt()
+    val winPill = 0xFFD6E7D0.toInt()
+    val winInk = 0xFF0D7142.toInt() // 4.7:1 on the win pill
+    val loss = 0xFFA6312B.toInt()
+    val lossPill = 0xFFF1DAD3.toInt()
+    val even = 0xFF57523F.toInt()
+    val evenPill = 0xFFE7DEC8.toInt()
+    val chartBg = 0xFF1B1A17.toInt()
+    val chartRule = 0xFF34322C.toInt()
+    val chartLabel = 0xFFB9B19C.toInt()
+    val chartInk = 0xFFF6F1E4.toInt()
+    val chartEmpty = 0xFF8C8574.toInt()
+
+    const val CARD_X = 24f
+    const val CARD_Y = 24f
+    const val CARD_W = 1152f
+    const val CARD_H = 886f
+    const val CARD_RADIUS = 40f
+    const val LEFT = 76f
+    const val RIGHT = 1124f
+    const val CONTENT_W = 1048f
+    const val HEADER_TOP = 68f
+    const val PAIR_TOP = 96f
+    const val SETUP_TOP = 178f
+    const val PILL_TOP = 208f
+    const val PILL_HEIGHT = 34f
+    const val PNL_LABEL_TOP = 264f
+    const val PNL_TOP = 282f
+    const val META_LABEL_TOP = 410f
+    const val META_TOP = 430f
+    const val META_GAP = 20f
+    const val NOTES_LABEL_TOP = 478f
+    const val NOTES_TOP = 498f
+    const val NOTES_LINE = 22f
+    const val NOTES_LINES = 2
+    const val CHART_TOP = 548f
+    const val CHART_HEIGHT = 300f
+    const val CHART_STRIP = 46f
+    const val CHART_RADIUS = 26f
+    const val FOOTER_TOP = 854f
+    const val ART_W = 520f
+    const val ART_H = 522f
+    const val ART_LEFT = CARD_X + CARD_W - ART_W
+
+    /** Chart slot → timeframe, matching the 1m / 15m / 1h slots in the editor. */
+    val chartSlots = listOf("1m", "15m", "1h")
+}
+
+internal data class TradeCardText(
+    val date: String,
+    val pair: String,
+    val setup: String,
+    val result: String,
+    val direction: String,
+    val pnlText: String,
+    val hasPnl: Boolean,
+    val meta: List<Pair<String, String>>,
+    val notes: String,
+    val chartLabel: String,
+    val name: String,
+)
+
+private fun compact(value: String?): String = (value ?: "").replace(Regex("\\s+"), " ").trim()
+
+/** Same derivation as `shareCardModel()` on the web: only real journal fields. */
+internal fun tradeCardText(
+    trade: TradeEntity,
+    timeframe: String = "",
+    chartLabel: String = "",
+    name: String = "",
+): TradeCardText {
+    val strategies = journalStrategies(trade)
+    val timeframeText = compact(trade.timeframe).ifBlank { compact(timeframe) }
+    val pnl = journalPnl(trade.pnl)
+    val amount = when {
+        pnl == null -> ""
+        pnl > 0 -> "+" + formatAmount(pnl)
+        else -> formatAmount(pnl)
+    }
+    val result = journalOutcome(trade)
+    val direction = compact(trade.direction).uppercase(Locale.ROOT)
+    val meta = buildList {
+        if (strategies.isNotEmpty()) add("STRATEGIES" to strategies.joinToString(" · "))
+        compact(trade.tags).takeIf { it.isNotEmpty() }?.let { add("TAGS" to it) }
+        compact(trade.entry).takeIf { it.isNotEmpty() }?.let { add("ENTRY" to it) }
+        compact(trade.exit).takeIf { it.isNotEmpty() }?.let { add("EXIT" to it) }
+    }.take(3)
+    return TradeCardText(
+        date = compact(trade.journalDate),
+        pair = compact(trade.pair).uppercase(Locale.ROOT),
+        setup = listOf(strategies.joinToString(" · "), timeframeText).filter { it.isNotEmpty() }.joinToString(" · "),
+        result = result,
+        direction = if (direction == "LONG" || direction == "SHORT") direction else "",
+        pnlText = if (amount.isEmpty()) "—" else "$amount USD",
+        hasPnl = amount.isNotEmpty(),
+        meta = meta,
+        notes = compact(trade.note),
+        chartLabel = compact(chartLabel).ifBlank { timeframeText },
+        name = compact(name),
+    )
+}
+
+private fun formatAmount(value: Double): String =
+    NumberFormat.getNumberInstance(Locale.US).apply {
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }.format(value)
+
+private val RTL_TEXT = Regex("[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+
+internal fun isRtlText(value: String?): Boolean = RTL_TEXT.containsMatchIn(value ?: "")
+
+private fun roundedRect(left: Float, top: Float, width: Float, height: Float, radius: Float): Path =
+    Path().apply {
+        addRoundRect(RectF(left, top, left + width, top + height), radius, radius, Path.Direction.CW)
+    }
+
+/** Draws with the card's four faces and top-anchored text, like the canvas renderer. */
+private class CardPainter(context: Context, private val canvas: Canvas) {
+    private val resources = context.resources
+    private val serif: Typeface = resources.getFont(R.font.fraunces_variable)
+    private val mono: Typeface = resources.getFont(R.font.jetbrains_mono_variable)
+    private val sans: Typeface = resources.getFont(R.font.inter_variable)
+    private val persian: Typeface = resources.getFont(R.font.vazirmatn_regular)
+
+    enum class Family { SERIF, MONO, SANS, PERSIAN }
+
+    private fun face(family: Family): Typeface = when (family) {
+        Family.SERIF -> serif
+        Family.MONO -> mono
+        Family.SANS -> sans
+        Family.PERSIAN -> persian
+    }
+
+    fun paint(size: Float, family: Family, weight: Int, color: Int): TextPaint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size
+            typeface = face(family)
+            this.color = color
+            fontVariationSettings = "'wght' $weight"
+        }
+
+    private fun measure(text: String, paint: TextPaint, tracking: Float): Float {
+        if (tracking == 0f) return paint.measureText(text)
+        var width = 0f
+        for (char in text) width += paint.measureText(char.toString()) + tracking
+        return max(0f, width - tracking)
+    }
+
+    private fun trim(text: String, paint: TextPaint, tracking: Float, maxWidth: Float): String {
+        var fitted = text
+        while (fitted.length > 1 && measure("$fitted…", paint, tracking) > maxWidth) {
+            fitted = fitted.dropLast(1)
+        }
+        return fitted.trimEnd() + "…"
+    }
+
+    /**
+     * Draws [value] from its top edge. When [maxWidth] is tight the size shrinks
+     * first and the text is only ellipsised when it still does not fit.
+     */
+    fun text(
+        value: String,
+        left: Float,
+        top: Float,
+        size: Float,
+        family: Family = Family.MONO,
+        weight: Int = 500,
+        color: Int = TradeCard.ink,
+        tracking: Float = 0f,
+        align: Paint.Align = Paint.Align.LEFT,
+        maxWidth: Float = Float.MAX_VALUE,
+        minSize: Float = 0f,
+        rtl: Boolean = false,
+        halo: Int? = null,
+        haloWidth: Float = 6f,
+    ) {
+        val original = value
+        if (original.isBlank()) return
+        var px = size
+        val floor = if (minSize > 0f) minSize else max(11f, size * 0.52f)
+        var paint = paint(px, family, weight, color)
+        while (px > floor && maxWidth != Float.MAX_VALUE && measure(original, paint, tracking) > maxWidth) {
+            px -= 1f
+            paint = paint(px, family, weight, color)
+        }
+        val fitted = if (maxWidth != Float.MAX_VALUE && measure(original, paint, tracking) > maxWidth) {
+            trim(original, paint, tracking, maxWidth)
+        } else original
+        val baseline = top - paint.fontMetrics.ascent
+        paint.textAlign = Paint.Align.LEFT
+        val width = measure(fitted, paint, tracking)
+        val startX = when (align) {
+            Paint.Align.RIGHT -> left - width
+            Paint.Align.CENTER -> left - width / 2f
+            else -> left
+        }
+        if (tracking == 0f) {
+            if (halo != null) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = haloWidth
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.color = halo
+                canvas.drawText(fitted, startX, baseline, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = color
+            }
+            canvas.drawText(fitted, startX, baseline, paint)
+        } else {
+            if (halo != null) {
+                val haloPaint = TextPaint(paint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = haloWidth
+                    strokeJoin = Paint.Join.ROUND
+                    this.color = halo
+                }
+                var cursor = startX
+                for (char in fitted) {
+                    canvas.drawText(char.toString(), cursor, baseline, haloPaint)
+                    cursor += paint.measureText(char.toString()) + tracking
+                }
+            }
+            var cursor = startX
+            for (char in fitted) {
+                canvas.drawText(char.toString(), cursor, baseline, paint)
+                cursor += paint.measureText(char.toString()) + tracking
+            }
+        }
+    }
+
+    /** The trade note: two lines, Persian shaping and right alignment when needed. */
+    fun paragraph(value: String, top: Float) {
+        if (value.isBlank()) return
+        val rtl = isRtlText(value)
+        val paint = paint(15f, if (rtl) Family.PERSIAN else Family.SANS, 400, TradeCard.body)
+        val layout = StaticLayout.Builder.obtain(value, 0, value.length, paint, TradeCard.CONTENT_W.toInt())
+            .setMaxLines(TradeCard.NOTES_LINES)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .setIncludePad(false)
+            .setAlignment(if (rtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+            .setTextDirection(if (rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
+            .setLineSpacing(TradeCard.NOTES_LINE - paint.fontMetrics.descent + paint.fontMetrics.ascent, 1f)
+            .build()
+        canvas.save()
+        canvas.translate(TradeCard.LEFT, top)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    fun pill(
+        left: Float,
+        top: Float,
+        label: String,
+        color: Int,
+        fill: Int? = null,
+        outline: Int? = null,
+        arrow: Boolean = false,
+    ): Float {
+        val size = 13f
+        val tracking = 1.4f
+        val padX = 17f
+        val arrowWidth = if (arrow) 19f else 0f
+        val paint = paint(size, Family.MONO, 500, color)
+        val width = (padX * 2 + arrowWidth + measure(label, paint, tracking)).toInt().toFloat()
+        val rect = RectF(left, top, left + width, top + TradeCard.PILL_HEIGHT)
+        if (fill != null) {
+            canvas.drawRoundRect(rect, TradeCard.PILL_HEIGHT / 2f, TradeCard.PILL_HEIGHT / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = fill })
+        }
+        if (outline != null) {
+            canvas.drawRoundRect(
+                rect, TradeCard.PILL_HEIGHT / 2f, TradeCard.PILL_HEIGHT / 2f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = outline
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.5f
+                },
+            )
+        }
+        var cursor = left + padX
+        if (arrow) {
+            val cy = top + TradeCard.PILL_HEIGHT / 2f
+            val cx = cursor + 5f
+            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                style = Paint.Style.STROKE
+                strokeWidth = 1.7f
+                strokeCap = Paint.Cap.ROUND
+            }
+            val path = Path().apply {
+                moveTo(cx - 4f, cy + 4f)
+                lineTo(cx + 4f, cy - 4f)
+                moveTo(cx - 1f, cy - 4f)
+                lineTo(cx + 4f, cy - 4f)
+                lineTo(cx + 4f, cy + 1f)
+            }
+            canvas.drawPath(path, stroke)
+            cursor += arrowWidth
+        }
+        text(label, cursor, top + (TradeCard.PILL_HEIGHT - size) / 2f - 1f, size, Family.MONO, 500, color, tracking)
+        return width
+    }
+}
+
+/** Ink artwork: grayscale, paper lifted to white, left/bottom edges faded. */
+private fun inkArtwork(source: Bitmap, width: Int, height: Int): Bitmap {
+    val layer = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(layer)
+    val iw = source.width
+    val ih = source.height
+    val scale = max(width / iw.toFloat(), height / ih.toFloat())
+    val sw = width / scale
+    val sh = height / scale
+    val from = Rect(
+        ((iw - sw) / 2f).toInt().coerceIn(0, max(0, iw - 1)),
+        ((ih - sh) / 2f).toInt().coerceIn(0, max(0, ih - 1)),
+        0, 0,
+    )
+    from.right = (from.left + sw.toInt()).coerceIn(from.left + 1, iw)
+    from.bottom = (from.top + sh.toInt()).coerceIn(from.top + 1, ih)
+    canvas.drawBitmap(source, from, Rect(0, 0, width, height), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+
+    val pixels = IntArray(width * height)
+    layer.getPixels(pixels, 0, width, 0, 0, width, height)
+    val histogram = IntArray(256)
+    val luma = IntArray(pixels.size)
+    var visible = 0
+    pixels.forEachIndexed { index, pixel ->
+        if (android.graphics.Color.alpha(pixel) < 24) {
+            luma[index] = 255
+            return@forEachIndexed
+        }
+        val value = (0.299 * android.graphics.Color.red(pixel) +
+            0.587 * android.graphics.Color.green(pixel) +
+            0.114 * android.graphics.Color.blue(pixel)).toInt().coerceIn(0, 255)
+        luma[index] = value
+        histogram[value]++
+        visible++
+    }
+    // White point = 95th percentile of the ink: black art on paper, so the paper is the top.
+    var seen = 0
+    var white = 236
+    for (level in 255 downTo 0) {
+        seen += histogram[level]
+        if (seen >= visible * 0.95) {
+            white = level.coerceIn(176, 252)
+            break
+        }
+    }
+    val black = 10
+    pixels.indices.forEach { index ->
+        val ratio = ((luma[index] - black).toFloat() / (white - black)).coerceIn(0f, 1f)
+        val lifted = (ratio * 255f).toInt()
+        pixels[index] = android.graphics.Color.argb(
+            android.graphics.Color.alpha(pixels[index]), lifted, lifted, lifted,
+        )
+    }
+    layer.setPixels(pixels, 0, width, 0, 0, width, height)
+
+    fun fade(shader: Shader) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.shader = shader
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    }
+    fade(
+        LinearGradient(
+            0f, 0f, width.toFloat(), 0f,
+            intArrayOf(0x00000000, 0xFF000000.toInt(), 0xFF000000.toInt()),
+            floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP,
+        ),
+    )
+    fade(
+        LinearGradient(
+            0f, 0f, 0f, height.toFloat(),
+            intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000),
+            floatArrayOf(0f, 0.32f, 0.88f), Shader.TileMode.CLAMP,
+        ),
+    )
+    return layer
+}
+
+/** Draws [source] cropped to cover [target], centre anchored. */
+private fun coverBitmap(canvas: Canvas, source: Bitmap, target: RectF) {
+    val targetRatio = target.width() / target.height()
+    val sourceRatio = source.width.toFloat() / source.height
+    val from = if (sourceRatio > targetRatio) {
+        val width = (source.height * targetRatio).toInt().coerceAtMost(source.width)
+        val left = (source.width - width) / 2
+        Rect(left, 0, left + width, source.height)
+    } else {
+        val height = (source.width / targetRatio).toInt().coerceAtMost(source.height)
+        val top = (source.height - height) / 2
+        Rect(0, top, source.width, top + height)
+    }
+    canvas.drawBitmap(source, from, target, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+}
+
+/** Renders the shareable card. Chart and artwork are optional; trade data is required. */
+internal fun renderTradeCard(
+    context: Context,
+    trade: TradeEntity,
+    name: String = "",
+    artworkSrc: String = "",
+    chartSrc: String = "",
+    timeframe: String = "",
+    chartLabel: String = "",
+): Bitmap {
+    val bitmap = Bitmap.createBitmap(TradeCard.WIDTH, TradeCard.HEIGHT, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val painter = CardPainter(context, canvas)
+    val model = tradeCardText(trade, timeframe, chartLabel, name)
+    // `first` paints the PnL on cream, `second`/`third` the smaller badge on its tint.
+    val tone = when (model.result) {
+        "WIN" -> Triple(TradeCard.win, TradeCard.winInk, TradeCard.winPill)
+        "LOSS" -> Triple(TradeCard.loss, TradeCard.loss, TradeCard.lossPill)
+        else -> Triple(TradeCard.even, TradeCard.even, TradeCard.evenPill)
+    }
+
+    canvas.drawColor(TradeCard.paper)
+    val cardRect = RectF(TradeCard.CARD_X, TradeCard.CARD_Y, TradeCard.CARD_X + TradeCard.CARD_W, TradeCard.CARD_Y + TradeCard.CARD_H)
+    canvas.drawRoundRect(cardRect, TradeCard.CARD_RADIUS, TradeCard.CARD_RADIUS, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TradeCard.card })
+
+    // Artwork: inside the card edge, behind the text column, faded before the chart.
+    if (artworkSrc.isNotBlank()) {
+        val source = loadTradeImage(context, artworkSrc)
+        requireNotNull(source) { "Could not load the selected artwork." }
+        val layer = inkArtwork(source, TradeCard.ART_W.toInt(), TradeCard.ART_H.toInt())
+        source.takeIf { it !== layer }?.recycle()
+        canvas.save()
+        canvas.clipPath(roundedRect(TradeCard.CARD_X, TradeCard.CARD_Y, TradeCard.CARD_W, TradeCard.CARD_H, TradeCard.CARD_RADIUS))
+        canvas.drawBitmap(
+            layer, TradeCard.ART_LEFT, TradeCard.CARD_Y,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+            },
+        )
+        canvas.restore()
+        layer.recycle()
+    }
+    canvas.drawRoundRect(
+        cardRect, TradeCard.CARD_RADIUS, TradeCard.CARD_RADIUS,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = TradeCard.border
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        },
+    )
+
+    // 1 — header
+    painter.text("YILDIRIM / JOURNAL", TradeCard.LEFT, TradeCard.HEADER_TOP, 14f, tracking = 1.5f, color = TradeCard.muted)
+    if (model.date.isNotEmpty()) {
+        // The date sits on the artwork's corner: a paper halo keeps it readable on ink.
+        painter.text(
+            model.date, TradeCard.RIGHT, TradeCard.HEADER_TOP, 14f, tracking = 1.5f,
+            align = Paint.Align.RIGHT, color = TradeCard.muted,
+            halo = if (artworkSrc.isNotBlank()) TradeCard.card else null,
+        )
+    }
+
+    // 2 — left column: pair, setup, pills, realized PnL
+    if (model.pair.isNotEmpty()) {
+        painter.text(model.pair, TradeCard.LEFT, TradeCard.PAIR_TOP, 64f, CardPainter.Family.SERIF, 700, TradeCard.ink, maxWidth = 640f)
+    }
+    if (model.setup.isNotEmpty()) {
+        painter.text(model.setup, TradeCard.LEFT, TradeCard.SETUP_TOP, 17f, weight = 400, tracking = 0.6f, color = TradeCard.muted, maxWidth = 640f)
+    }
+    var pillCursor = TradeCard.LEFT
+    if (model.result.isNotEmpty()) {
+        pillCursor += painter.pill(pillCursor, TradeCard.PILL_TOP, model.result, tone.second, fill = tone.third) + 12f
+    }
+    if (model.direction.isNotEmpty()) {
+        painter.pill(pillCursor, TradeCard.PILL_TOP, model.direction, TradeCard.ink, outline = TradeCard.ink, arrow = true)
+    }
+    painter.text("REALIZED PNL", TradeCard.LEFT, TradeCard.PNL_LABEL_TOP, 13f, tracking = 1.6f, color = TradeCard.muted)
+    painter.text(
+        model.pnlText, TradeCard.LEFT, TradeCard.PNL_TOP, 100f, CardPainter.Family.SERIF, 700,
+        if (model.hasPnl) tone.first else TradeCard.muted, maxWidth = 640f, minSize = 46f,
+    )
+
+    // 3 — journal fields row (strategies, tags, entry, exit): only the ones this trade has
+    if (model.meta.isNotEmpty()) {
+        val width = (TradeCard.CONTENT_W - TradeCard.META_GAP * (model.meta.size - 1)) / model.meta.size
+        model.meta.forEachIndexed { index, cell ->
+            val left = TradeCard.LEFT + (width + TradeCard.META_GAP) * index
+            painter.text(cell.first, left, TradeCard.META_LABEL_TOP, 13f, tracking = 1.6f, color = TradeCard.muted)
+            val rtl = isRtlText(cell.second)
+            painter.text(
+                cell.second, left, TradeCard.META_TOP, 28f,
+                if (rtl) CardPainter.Family.PERSIAN else CardPainter.Family.SERIF, 700, TradeCard.ink,
+                maxWidth = width, minSize = 14f, rtl = rtl,
+            )
+        }
+    }
+
+    // 4 — notes: the trade's own journal note, two lines, Persian aware
+    if (model.notes.isNotEmpty()) {
+        val rtl = isRtlText(model.notes)
+        painter.text("NOTES", if (rtl) TradeCard.RIGHT else TradeCard.LEFT, TradeCard.NOTES_LABEL_TOP, 12f, tracking = 1.6f, color = TradeCard.muted, align = if (rtl) Paint.Align.RIGHT else Paint.Align.LEFT)
+        painter.paragraph(model.notes, TradeCard.NOTES_TOP)
+    }
+
+    // 5 — journal chart panel (the largest element on the card)
+    canvas.drawRoundRect(
+        RectF(TradeCard.LEFT, TradeCard.CHART_TOP, TradeCard.LEFT + TradeCard.CONTENT_W, TradeCard.CHART_TOP + TradeCard.CHART_HEIGHT),
+        TradeCard.CHART_RADIUS, TradeCard.CHART_RADIUS,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TradeCard.chartBg },
+    )
+    val imageTop = TradeCard.CHART_TOP + TradeCard.CHART_STRIP
+    val imageHeight = TradeCard.CHART_HEIGHT - TradeCard.CHART_STRIP
+    canvas.save()
+    canvas.clipPath(
+        roundedRect(TradeCard.LEFT, TradeCard.CHART_TOP, TradeCard.CONTENT_W, TradeCard.CHART_HEIGHT, TradeCard.CHART_RADIUS),
+    )
+    if (chartSrc.isNotBlank()) {
+        val chart = loadTradeImage(context, chartSrc)
+        requireNotNull(chart) { "Could not load the selected chart." }
+        coverBitmap(canvas, chart, RectF(TradeCard.LEFT, imageTop, TradeCard.LEFT + TradeCard.CONTENT_W, imageTop + imageHeight))
+        chart.recycle()
+    } else {
+        painter.text(
+            "NO CHART ATTACHED", TradeCard.LEFT + TradeCard.CONTENT_W / 2f, imageTop + imageHeight / 2f - 8f, 12f,
+            tracking = 1.6f, align = Paint.Align.CENTER, color = TradeCard.chartEmpty,
+        )
+    }
+    canvas.restore()
+    canvas.drawRect(
+        TradeCard.LEFT, imageTop - 1f, TradeCard.LEFT + TradeCard.CONTENT_W, imageTop,
+        Paint().apply { color = TradeCard.chartRule },
+    )
+    painter.text("JOURNAL CHART", TradeCard.LEFT + 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 13f) / 2f - 1f, 13f, tracking = 1.6f, color = TradeCard.chartLabel)
+    if (model.chartLabel.isNotEmpty()) {
+        val rtl = isRtlText(model.chartLabel)
+        painter.text(
+            model.chartLabel, TradeCard.RIGHT - 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 20f) / 2f - 2f, 20f,
+            if (rtl) CardPainter.Family.PERSIAN else CardPainter.Family.SERIF, 700, TradeCard.chartInk,
+            align = Paint.Align.RIGHT, maxWidth = 460f, minSize = 12f, rtl = rtl,
+        )
+    }
+
+    // 6 — footer
+    if (model.name.isNotEmpty()) {
+        painter.text(
+            model.name, TradeCard.RIGHT, TradeCard.FOOTER_TOP, 20f, CardPainter.Family.SERIF, 700, TradeCard.ink,
+            align = Paint.Align.RIGHT, maxWidth = 460f, minSize = 12f,
+        )
+    } else {
+        painter.text("TRADE DOSSIER", TradeCard.RIGHT, TradeCard.FOOTER_TOP, 13f, tracking = 1.8f, color = TradeCard.muted, align = Paint.Align.RIGHT)
+    }
+    return bitmap
+}
+
+/** Bundled artwork (`asset://remote/…`), a stored journal image, a data URL or a link. */
+private fun loadTradeImage(context: Context, source: String): Bitmap? = if (source.startsWith("asset://")) {
+    runCatching {
+        context.assets.open(source.removePrefix("asset://")).use { android.graphics.BitmapFactory.decodeStream(it) }
+    }.getOrNull()
+} else {
+    decodeJournalImage(source)
+}
 
 @Composable
 fun JournalShareDialog(
@@ -82,36 +669,55 @@ fun JournalShareDialog(
     val sources = remember(trade.id, trade.imagesJson, trade.imagePath) {
         journalImages(trade).filterNotNull().distinctBy { it.src }
     }
-    val presets = remember(context) { org.json.JSONObject(context.assets.open("remote/share-presets.json").bufferedReader().use { it.readText() }) }
-    val themes = presets.getJSONArray("themes")
-    val photos = presets.getJSONArray("images")
-    val characters = presets.getJSONArray("characters")
-    var selectedCharacter by remember(trade.id) { mutableStateOf("asset://remote" + characters.getJSONObject(0).getString("src")) }
+    val presets = remember(context) {
+        org.json.JSONObject(context.assets.open("remote/share-presets.json").bufferedReader().use { it.readText() })
+    }
+    val artworks = presets.getJSONArray("artwork")
+    var selectedArtwork by remember(trade.id) {
+        mutableStateOf("asset://remote" + artworks.getJSONObject(0).getString("src"))
+    }
     var selectedChart by remember(trade.id) { mutableStateOf(sources.firstOrNull()?.src.orEmpty()) }
-    var themeIndex by remember(trade.id) { mutableStateOf(0) }
-    var selectedImage by remember(trade.id) { mutableStateOf("asset://remote" + photos.getJSONObject(0).getString("src")) }
     var displayName by remember(trade.id) { mutableStateOf("") }
     var rendered by remember(trade.id) { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val chartRef = sources.firstOrNull { it.src == selectedChart }
+    val chartTimeframe = chartRef?.let { ref ->
+        TradeCard.chartSlots.getOrNull(ref.slot ?: sources.indexOf(ref))
+    }.orEmpty()
+    val chartCaption = chartRef?.caption.orEmpty()
+
+    val pickArtwork = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             busy = true
             val stored = runCatching { onStoreImage(uri) }.getOrNull()
-            if (stored != null) selectedImage = stored else error = "Could not read that image. Please choose another photo."
+            if (stored != null) selectedArtwork = stored else error = "Could not read that image. Please choose another artwork."
             busy = false
         }
     }
 
-    LaunchedEffect(trade, selectedImage, displayName, themeIndex, selectedCharacter, selectedChart) {
+    LaunchedEffect(trade, displayName, selectedArtwork, selectedChart) {
         rendered = null
         error = null
         kotlinx.coroutines.delay(100) // Coalesce typing before decoding/drawing a new preview.
         try {
-            rendered = withContext(Dispatchers.IO) { renderJournalShareImage(context, trade, displayName, selectedImage, themes.getJSONObject(themeIndex), selectedCharacter, selectedChart) }
-        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (failure: Exception) { error = failure.message ?: "Could not prepare card" }
+            rendered = withContext(Dispatchers.IO) {
+                renderTradeCard(
+                    context = context,
+                    trade = trade,
+                    name = displayName,
+                    artworkSrc = selectedArtwork,
+                    chartSrc = selectedChart,
+                    timeframe = chartTimeframe,
+                    chartLabel = chartCaption,
+                )
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            error = failure.message ?: "Could not prepare card"
+        }
     }
 
     Dialog(
@@ -133,7 +739,7 @@ fun JournalShareDialog(
             rendered?.let { bitmap ->
                 Image(
                     bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Preview of the trade result image",
+                    contentDescription = "Preview of the trade card",
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                         .border(1.dp, palette.line, RoundedCornerShape(10.dp)),
@@ -141,83 +747,53 @@ fun JournalShareDialog(
             } ?: Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
                 Text("Preparing preview…", color = palette.muted)
             }
-            MonoLabel("CARD COLORS", palette.dim)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(themes.length()) { index ->
-                    val theme = themes.getJSONObject(index)
-                    DossierButton(theme.getString("label"), { themeIndex = index }, variant = if (index == themeIndex) ButtonVariant.BONE else ButtonVariant.GHOST)
-                }
-            }
-            MonoLabel("FULL CARD BACKGROUND", palette.dim)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                (0 until photos.length()).toList().chunked(2).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { index ->
-                            val photo = photos.getJSONObject(index)
-                            val source = "asset://remote" + photo.getString("src")
-                            val thumb = remember(source) {
-                                context.assets.open(source.removePrefix("asset://")).use {
-                                    android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })
-                                }
-                            }
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, if (source == selectedImage) palette.red else palette.line, RoundedCornerShape(10.dp))
-                                .clickable { selectedImage = source }.padding(6.dp)) {
-                                thumb?.let { Image(it.asImageBitmap(), photo.getString("label"), Modifier.fillMaxWidth().height(100.dp), contentScale = ContentScale.Crop) }
-                                Text(photo.getString("label"), fontSize = 10.sp, color = palette.bone)
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            DossierButton("Color only", { selectedImage = "" }, variant = ButtonVariant.GHOST)
-            DossierButton("Choose background", { pickImage.launch("image/*") }, variant = ButtonVariant.GHOST, leadingIcon = Icons.Filled.Image)
-            if (selectedImage.isNotBlank() && !selectedImage.startsWith("asset://")) {
-                Text("Custom background selected", color = palette.muted, fontSize = 10.sp)
-            }
-            MonoLabel("CHARACTER · RIGHT SIDE", palette.dim)
-            ShareCharacterPicker(characters, selectedCharacter) { selectedCharacter = it }
-            DossierButton("No character", { selectedCharacter = "" }, variant = ButtonVariant.GHOST)
             DossierTextField(
                 value = displayName,
                 onValueChange = { displayName = it },
-                label = "Name on card",
+                label = "Name on card · optional",
                 placeholder = "Your name or handle",
             )
-            Column {
-                MonoLabel("SMALL JOURNAL CHART · BOTTOM", palette.dim)
-                Spacer(Modifier.height(7.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    sources.forEachIndexed { index, image ->
-                        val selected = image.src == selectedChart
-                        Box(
-                            Modifier.clip(RoundedCornerShape(7.dp))
-                                .background(palette.panel)
-                                .border(1.dp, if (selected) palette.red else palette.line, RoundedCornerShape(7.dp))
-                                .clickable { selectedChart = image.src }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        ) {
-                            val slotLabel = when (image.slot ?: index) {
-                                0 -> "01 — 1MIN CHART"
-                                1 -> "02 — 15MIN CHART"
-                                2 -> "03 — 1H CHART"
-                                else -> "JOURNAL IMAGE ${index + 1}"
-                            }
-                            Text(slotLabel, color = if (selected) palette.bone else palette.muted,
-                                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1)
-                        }
+            MonoLabel("INK ARTWORK · RIGHT SIDE", palette.dim)
+            ShareArtworkPicker(artworks, selectedArtwork) { selectedArtwork = it }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DossierButton("No artwork", { selectedArtwork = "" }, variant = ButtonVariant.GHOST)
+                DossierButton("Choose artwork", { pickArtwork.launch("image/*") }, variant = ButtonVariant.GHOST, leadingIcon = Icons.Filled.Image)
+            }
+            if (selectedArtwork.isNotBlank() && !selectedArtwork.startsWith("asset://")) {
+                Text("Custom artwork selected", color = palette.muted, fontSize = 10.sp)
+            }
+            MonoLabel("JOURNAL CHART · BOTTOM", palette.dim)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                sources.forEachIndexed { index, image ->
+                    val selected = image.src == selectedChart
+                    val slotLabel = when (image.slot ?: index) {
+                        0 -> "01 — 1MIN CHART"
+                        1 -> "02 — 15MIN CHART"
+                        2 -> "03 — 1H CHART"
+                        else -> "JOURNAL IMAGE ${index + 1}"
                     }
-                    DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
-
+                    Box(
+                        Modifier.clip(RoundedCornerShape(7.dp))
+                            .background(palette.panel)
+                            .border(1.dp, if (selected) palette.red else palette.line, RoundedCornerShape(7.dp))
+                            .clickable { selectedChart = image.src }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            slotLabel, color = if (selected) palette.bone else palette.muted,
+                            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1,
+                        )
+                    }
                 }
+                DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
             }
             Text(
-                "Nature artwork is bundled offline. Trade data is filled automatically; sharing does not change the trade.",
+                "Date, pair, result, PnL, strategies, tags and notes come from the journal. " +
+                    "Artwork is bundled offline. Sharing never changes the trade.",
                 fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim,
             )
             error?.let { Text(it, color = palette.red, fontSize = 12.sp) }
@@ -240,7 +816,7 @@ fun JournalShareDialog(
                         busy = false
                     }
                 },
-                enabled = !busy && displayName.isNotBlank() && rendered != null,
+                enabled = !busy && rendered != null,
                 leadingIcon = Icons.Filled.Share,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -251,80 +827,15 @@ fun JournalShareDialog(
 
 private fun writeShareImage(context: Context, bitmap: Bitmap): Uri {
     val folder = File(context.cacheDir, "share_cards").apply { mkdirs() }
-    val file = File(folder, "trade-result-${System.currentTimeMillis()}.png")
+    val file = File(folder, "trade-card-${System.currentTimeMillis()}.png")
     file.outputStream().use { stream ->
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "Could not encode PNG" }
     }
     return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
 
-private fun renderJournalShareImage(context: Context, trade: TradeEntity, name: String, imageSrc: String, theme: org.json.JSONObject, characterSrc: String, chartSrc: String): Bitmap {
-    val bitmap = Bitmap.createBitmap(1440, 960, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    fun color(key: String) = Color.parseColor(theme.getString(key))
-    val bg = color("bg"); val ink = color("ink"); val muted = color("muted"); val border = color("border")
-    val result = journalOutcome(trade)
-    val accent = color(when (result) { "WIN" -> "win"; "LOSS" -> "loss"; else -> "be" })
-    val serif = context.resources.getFont(com.pricealert.dossier.R.font.fraunces_variable)
-    val mono = context.resources.getFont(com.pricealert.dossier.R.font.jetbrains_mono_variable)
-    fun text(value: String, x: Float, y: Float, size: Float, tint: Int, maxWidth: Float = 936f, display: Boolean = false, align: Paint.Align = Paint.Align.LEFT) {
-        val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = tint; textSize = size; typeface = if (display) Typeface.create(serif, Typeface.BOLD) else mono; textAlign = align
-        }
-        val fitted = android.text.TextUtils.ellipsize(value.replace('\n', ' '), paint, maxWidth, android.text.TextUtils.TruncateAt.END)
-        canvas.drawText(fitted.toString(), x, y, paint)
-    }
-    fun image(source: String, target: RectF, contain: Boolean = false) {
-        if (source.isBlank()) return
-        val photo = if (source.startsWith("asset://")) context.assets.open(source.removePrefix("asset://")).use { android.graphics.BitmapFactory.decodeStream(it) }
-            else decodeJournalImage(source)
-        requireNotNull(photo) { "Could not load the selected artwork or chart" }
-        try {
-            canvas.save()
-            canvas.clipPath(android.graphics.Path().apply { addRoundRect(target, 22f, 22f, android.graphics.Path.Direction.CW) })
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            if (contain) {
-                val scale = minOf(target.width() / photo.width, target.height() / photo.height)
-                val w = photo.width * scale; val h = photo.height * scale
-                val left = target.left + (target.width() - w) / 2; val top = target.top + (target.height() - h) / 2
-                canvas.drawBitmap(photo, null, RectF(left, top, left + w, top + h), paint)
-            } else canvas.drawBitmap(photo, cropRect(photo.width, photo.height, target.width().toInt(), target.height().toInt()), target, paint)
-            canvas.restore()
-        } finally { photo.recycle() }
-    }
-    canvas.drawColor(bg)
-    image(imageSrc, RectF(0f, 0f, 1440f, 960f))
-    if (imageSrc.isNotBlank()) canvas.drawColor(Color.argb(240, Color.red(bg), Color.green(bg), Color.blue(bg)))
-    canvas.drawRoundRect(RectF(6f, 6f, 1434f, 954f), 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border; style = Paint.Style.STROKE; strokeWidth = 3f })
-    text("YILDIRIM / JOURNAL", 72f, 110f, 26f, muted, 720f)
-    text(journalTradeDate(trade), 1350f, 110f, 24f, muted, 300f, align = Paint.Align.RIGHT)
-    text(trade.pair.uppercase(Locale.ROOT), 72f, 230f, 64f, ink, 730f, display = true)
-    text("${trade.direction.uppercase(Locale.ROOT)} · ${journalStrategies(trade).joinToString(" / ")}", 72f, 290f, 26f, muted, 700f)
-    canvas.drawRoundRect(RectF(72f, 320f, 232f, 368f), 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; alpha = 25 })
-    text(result, 152f, 353f, 24f, accent, 140f, align = Paint.Align.CENTER)
-    text("REALIZED PNL", 72f, 420f, 24f, muted, 700f)
-    val pnl = journalPnl(trade.pnl)
-    val number = pnl?.let { NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 2; minimumFractionDigits = 2 }.format(it) } ?: trade.pnl.ifBlank { "—" }
-    text("${if ((pnl ?: 0.0) > 0) "+" else ""}$number USD", 72f, 535f, 102f, accent, 730f, display = true)
-    listOf("ENTRY" to trade.entry, "EXIT" to trade.exit, "STRATEGY" to journalStrategies(trade).firstOrNull().orEmpty()).forEachIndexed { index, (label, value) ->
-        val x = 72f + 245f * index
-        text(label, x, 610f, 20f, muted, 225f)
-        text(value.ifBlank { "—" }, x, 662f, 34f, ink, 225f, display = true)
-    }
-    image(characterSrc, RectF(860f, 150f, 1350f, 790f), contain = true)
-    if (chartSrc.isNotBlank()) {
-        text("JOURNAL CHART", 72f, 706f, 18f, muted, 300f)
-        canvas.drawRoundRect(RectF(72f, 720f, 372f, 875f), 12f, 12f, Paint().apply { color = border })
-        image(chartSrc, RectF(72f, 720f, 372f, 875f), contain = true)
-    } else text("No chart attached", 72f, 765f, 20f, muted, 300f)
-    text(trade.note.trim(), 400f, 752f, 22f, muted, 400f)
-    text(name.trim().ifBlank { "Your name" }, 400f, 830f, 36f, ink, 400f, display = true)
-    text("TRADE DOSSIER", 1350f, 920f, 22f, muted, 360f, align = Paint.Align.RIGHT)
-    return bitmap
-}
-
 @Composable
-private fun ShareCharacterPicker(items: org.json.JSONArray, selected: String, onSelect: (String) -> Unit) {
+private fun ShareArtworkPicker(items: org.json.JSONArray, selected: String, onSelect: (String) -> Unit) {
     val palette = Dossier.colors
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,30 +844,24 @@ private fun ShareCharacterPicker(items: org.json.JSONArray, selected: String, on
                 row.forEach { index ->
                     val item = items.getJSONObject(index)
                     val source = "asset://remote" + item.getString("src")
-                    val thumb = remember(source) { context.assets.open(source.removePrefix("asset://")).use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) } }
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, if (source == selected) palette.red else palette.line, RoundedCornerShape(10.dp))
-                        .clickable { onSelect(source) }.padding(6.dp)) {
-                        thumb?.let { Image(it.asImageBitmap(), item.getString("label"), Modifier.fillMaxWidth().height(90.dp), contentScale = ContentScale.Fit) }
+                    val thumb = remember(source) {
+                        context.assets.open(source.removePrefix("asset://")).use {
+                            android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })
+                        }
+                    }
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, if (source == selected) palette.red else palette.line, RoundedCornerShape(10.dp))
+                            .clickable { onSelect(source) }.padding(6.dp),
+                    ) {
+                        thumb?.let {
+                            Image(it.asImageBitmap(), item.getString("label"), Modifier.fillMaxWidth().height(90.dp), contentScale = ContentScale.Fit)
+                        }
                         Text(item.getString("label"), fontSize = 9.sp, color = palette.bone)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-    }
-}
-
-private fun cropRect(sourceWidth: Int, sourceHeight: Int, targetWidth: Int, targetHeight: Int): Rect {
-    val targetRatio = targetWidth.toFloat() / targetHeight
-    val sourceRatio = sourceWidth.toFloat() / sourceHeight
-    return if (sourceRatio > targetRatio) {
-        val width = (sourceHeight * targetRatio).toInt().coerceAtMost(sourceWidth)
-        val left = (sourceWidth - width) / 2
-        Rect(left, 0, left + width, sourceHeight)
-    } else {
-        val height = (sourceWidth / targetRatio).toInt().coerceAtMost(sourceHeight)
-        val top = (sourceHeight - height) / 2
-        Rect(0, top, sourceWidth, top + height)
     }
 }

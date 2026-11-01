@@ -179,5 +179,58 @@ assert(!nav.classList.contains('is-open'), 'dragging it back left closes it');
 assert.equal(nav.getAttribute('aria-hidden'), 'true');
 
 
-console.log('OK — a hidden drawer from the registry: icons instead of runes, mono labels, operation counts, two groups, one filled pill, and a left-edge pull to open it');
+// A pull that starts on the handle opens the drawer, and the click the browser sends
+// after it must not also toggle — that is a tap that does nothing, or a drawer that
+// opens and shuts in the same breath. The handle is wider than the 20px edge band, so
+// pressing at 24 is unambiguously a press on the handle itself.
+const handlePointer = (type, clientX) => handle.dispatchEvent(
+  new dom.window.MouseEvent(type, { clientX, bubbles: true, cancelable: true }),
+);
+handlePointer('pointerdown', 24);
+pointer(window, 'pointermove', 260);
+pointer(window, 'pointerup', 260);
+handle.click();
+await new Promise((resolve) => setTimeout(resolve, 40));
+assert(nav.classList.contains('is-open'), 'a drag that ends on the handle is not undone by the click after it');
+
+// --- the header button, and a menu that shuts behind a chosen page --------
+// A drawer you can only find by dragging the window edge is not navigation. The header
+// carries a real button, and choosing a destination has to put the drawer away: it used
+// to stay open over the page the tap had just opened.
+
+const menuButton = document.querySelector('.topbar__menu');
+assert(menuButton, 'the header carries a drawer button');
+assert.equal(menuButton.tagName, 'BUTTON', 'the drawer button is a control');
+assert.equal(menuButton.getAttribute('aria-controls'), 'app-nav');
+assert.equal(menuButton.getAttribute('aria-expanded'), 'true', 'it agrees with the open drawer it mounted beside');
+const drawerOpen = () => nav.classList.contains('is-open');
+
+menuButton.click();
+assert(!drawerOpen(), 'the header button closes an open drawer');
+assert.equal(menuButton.getAttribute('aria-expanded'), 'false');
+assert.equal(handle.getAttribute('aria-expanded'), 'false', 'the grip agrees with the button');
+assert.equal(scrim.classList.contains('is-open'), false, 'and the scrim goes with it');
+
+menuButton.click();
+assert(drawerOpen(), 'and opens a closed one');
+assert.equal(menuButton.getAttribute('aria-expanded'), 'true');
+assert.equal(handle.getAttribute('aria-expanded'), 'true', 'both toggles say the same thing');
+
+items[3].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+await new Promise((resolve) => setTimeout(resolve, 120));
+assert(!drawerOpen(), 'choosing a destination closes the drawer');
+assert.equal(location.hash, '#/news', 'and the destination it chose is the page');
+assert.equal(nav.getAttribute('aria-hidden'), 'true', 'a closed drawer is closed to a screen reader');
+assert.equal(menuButton.getAttribute('aria-expanded'), 'false');
+
+// Back, forward and a deep link are destination changes too: none of them may leave the
+// drawer lying over the new page.
+menuButton.click();
+assert(drawerOpen());
+location.hash = '#/journal';
+await new Promise((resolve) => setTimeout(resolve, 120));
+assert(!drawerOpen(), 'a hash change closes the drawer');
+assert.equal(location.hash, '#/journal');
+
+console.log('OK — a hidden drawer from the registry: icons instead of runes, mono labels, operation counts, two groups, one filled pill, a left-edge pull to open it, a handle a tap reaches, a header button, and a drawer that shuts behind the page it opened');
 process.exit(0);

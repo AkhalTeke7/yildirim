@@ -186,9 +186,13 @@ function setMenu(open) {
   navEl?.classList.toggle('is-open', menuOpen);
   navEl?.setAttribute('aria-hidden', String(!menuOpen));
   scrimEl?.classList.toggle('is-open', menuOpen);
-  handleEl?.classList.toggle('is-open', menuOpen);
-  handleEl?.setAttribute('aria-expanded', String(menuOpen));
-  handleEl?.setAttribute('aria-label', menuOpen ? 'Close the menu' : 'Open the menu');
+  // Every toggle says the same thing: the header button and the edge grip are two
+  // ways into one drawer, so they can never disagree about whether it is open.
+  document.querySelectorAll('[data-menu-toggle]').forEach((toggle) => {
+    toggle.classList.toggle('is-open', menuOpen);
+    toggle.setAttribute('aria-expanded', String(menuOpen));
+    toggle.setAttribute('aria-label', menuOpen ? 'Close the menu' : 'Open the menu');
+  });
 }
 
 const nextFrame = (fn) =>
@@ -203,10 +207,12 @@ function wireMenu(scrim, handle) {
   let startOpen = false;
   let moved = 0;
   let revealed = 0;
+  let lastDragEnd = 0;
 
   const width = () => navEl.getBoundingClientRect().width || 300;
 
   const begin = (event) => {
+    if (dragging) return;                      // the handle and the window edge can both fire
     if (typeof event.button === 'number' && event.button !== 0) return;
     dragging = true;
     startX = event.clientX;
@@ -246,15 +252,18 @@ function wireMenu(scrim, handle) {
       handle.style.transform = '';
       setMenu(open);
     });
-    // A press that turned into a drag is not also a click on the handle.
+    // A press that turned into a drag is not also a click on the handle. The click
+    // arrives after this, so it is timed rather than flagged: a flag cleared on the
+    // next tick was already gone by the time the click came through.
     if (moved > 6) {
-      handle.dataset.dragged = '1';
-      window.setTimeout(() => { delete handle.dataset.dragged; }, 0);
+      lastDragEnd = Date.now();
+      handle.dataset.dragEndAt = String(lastDragEnd);
     }
   };
 
   handle.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
+    // No preventDefault: it suppresses the compatibility mouse events, and with them
+    // the click — which is how a tap on the handle managed to do nothing at all.
     begin(event);
   });
   scrim.addEventListener('pointerdown', begin);
@@ -285,8 +294,9 @@ function mountShell(status) {
     'aria-label': 'Open the menu',
     'aria-expanded': 'false',
     'aria-controls': 'app-nav',
+    'data-menu-toggle': 'true',
     onClick: (event) => {
-      if (handle.dataset.dragged) { event.preventDefault(); return; }
+      if (Date.now() - handle.dataset.dragEndAt < 400) { event.preventDefault(); return; }
       setMenu(!menuOpen);
     },
   }, icon('chevron', 15));
@@ -294,6 +304,19 @@ function mountShell(status) {
   mainEl = el('main', { class: 'main' });
   liveLabel = mono('connecting');
   liveEl = el('div', { class: 'row', style: { gap: '8px' } }, pulse('idle'), liveLabel);
+
+  // The drawer opens from a button in the header. The edge grip is the swipe, not the
+  // only way in: a menu you can only find by dragging was the user's complaint.
+  const menuButton = el('button', {
+    class: 'topbar__menu',
+    type: 'button',
+    title: 'Menu',
+    'aria-label': 'Open the menu',
+    'aria-expanded': 'false',
+    'aria-controls': 'app-nav',
+    'data-menu-toggle': 'true',
+    onClick: () => setMenu(!menuOpen),
+  }, icon('menu', 18));
 
   const brandSub = el('span', { class: 'brand__sub', text: status.url || location.origin });
   const brand = el('div', { class: 'brand' },
@@ -320,7 +343,7 @@ function mountShell(status) {
 
   render(root,
     el('div', { class: 'shell' },
-      el('header', { class: 'topbar' }, brand, el('span', { class: 'topbar__spacer' }), liveEl, deviceChip),
+      el('header', { class: 'topbar' }, menuButton, brand, el('span', { class: 'topbar__spacer' }), liveEl, deviceChip),
       mainEl,
       scrim,
       navEl,
@@ -375,6 +398,9 @@ function navItem(id, label, tag, title = '') {
     title,
     onClick: (event) => {
       event.preventDefault();
+      // Choosing a destination closes the menu: leaving it open hid the page the tap
+      // had just opened, which is what the user meant by "it should close".
+      setMenu(false);
       router.go(id);
     },
   },
@@ -449,7 +475,12 @@ function startRouter() {
   router = createRouter({
     routes,
     fallback: features[0]?.id || 'capabilities',
-    onNavigate: (route) => markActive(route?.id),
+    onNavigate: (route) => {
+      markActive(route?.id);
+      // Back, forward and a deep link all change destination too — none of them should
+      // leave the drawer sitting over the new page.
+      if (menuOpen) setMenu(false);
+    },
   });
   router.start();
   markActive(router.current?.id || features[0]?.id || 'capabilities');

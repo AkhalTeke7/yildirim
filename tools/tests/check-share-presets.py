@@ -64,7 +64,10 @@ for line in web.splitlines():
     assert match.group(1) == theme_id, 'the stock key and its id must agree'
     themes[theme_id] = tokens
 
-assert list(themes) == ['ink', 'night', 'oxblood', 'forest', 'slate'], list(themes)
+# No black stock: the user's artwork is black, so a dark card swallowed it. Every stock
+# has to be paper — and the id can never come back as a silent sixth entry.
+assert list(themes) == ['ink', 'oxblood', 'forest', 'slate'], list(themes)
+assert not any('night' in theme_id or 'black' in theme_id for theme_id in themes), themes
 for theme_id, tokens in themes.items():
     assert list(tokens) == THEME_KEYS, f'{theme_id} is missing a colour: {set(THEME_KEYS) - set(tokens)}'
 
@@ -80,8 +83,19 @@ def check_contrast(theme_id, tokens):
     assert contrast(tokens['paper'], tokens['card']) >= 1.0
 
 
+def luminance(hex_colour):
+    channels = []
+    for offset in (1, 3, 5):
+        value = int(hex_colour[offset:offset + 2], 16) / 255
+        channels.append(value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
 for theme_id, tokens in themes.items():
     check_contrast(theme_id, tokens)
+    # A stock is a paper colour. Anything dark turns the artwork into a black rectangle.
+    assert luminance(tokens['card']) > 0.6, f'{theme_id} is a dark stock, not paper'
+    assert luminance(tokens['paper']) > 0.5, f'{theme_id} sits on dark paper'
 
 # The app prints the same stocks. Same ids, same order, same hex values — a card that
 # looked one way on the phone and another in the browser would be a lie.
@@ -132,11 +146,24 @@ assert chart_height >= float(geometry['pnlLabelTop']), 'chart panel should domin
 # shoulders the user crossed out, and a fit/fill switch only asked them to fix it by hand.
 assert 'chartFit' not in web and 'wholeChart' not in native, 'the fit/fill switch is gone'
 assert 'Whole chart' not in web and 'WHOLE CHART' not in native and 'FILL PANEL' not in native
-assert 'cover(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight)' in web, (
-    'web crops the chart to the panel band'
+# The chart is fitted, not cropped: covering a 16:9 screenshot with the 3:1 band threw
+# half of it away, which is what "the chart is still cut" was. The plate hugs the fitted
+# image on both surfaces, so a fitted chart leaves paper, never a black shoulder.
+assert 'cover(' not in web and 'coverBitmap' not in native, 'the chart is cropped again'
+assert 'fitInside(' in web, 'the web renderer does not fit the chart'
+assert 'x.drawImage(chart, plateLeft, imageTop, fitted.width, fitted.height)' in web, (
+    'web does not draw the whole chart'
 )
-assert 'coverBitmap(canvas, chart, area)' in native, 'app crops the chart to the panel band'
-assert 'containBitmap' not in native, 'nothing letterboxes the chart any more'
+assert 'plateLeft + plateWidth / 2f' in native or 'plateLeft + imageWidth' in native, (
+    'the app does not draw the chart in its own plate'
+)
+assert 'val plateLeft = TradeCard.LEFT + (TradeCard.CONTENT_W - plateWidth) / 2f' in native, (
+    'the app does not centre the chart plate'
+)
+assert 'Math.round((BOX.contentW - plateWidth) / 2)' in web, 'the web plate is not centred'
+assert 'minOf(TradeCard.CONTENT_W / it.width, slotHeight / it.height)' in native and (
+    'Math.min(boxW / iw, boxH / ih)' in web
+), 'both renderers must scale the chart by the smaller axis'
 
 # Both dialogs list the stocks, in the same order, and both scroll their catalogs
 # sideways — a grid of 11 artworks grew past the dialog and pushed tiles off screen.
@@ -244,7 +271,7 @@ assert 'ContentScale.FillWidth' not in native, 'filling the width is what put ha
 journal = (assets / 'js/views/journal.js').read_text()
 assert journal.count('onClick: () => openShareCard(trade)') == 2
 print(
-    'OK — paper card manifest, eleven unchanged artworks, five contrast-checked stocks '
-    'mirrored in both renderers, a filled chart panel, a taint-free image relay, matched '
+    'OK — paper card manifest, eleven unchanged artworks, four paper stocks (no black) '
+    'mirrored in both renderers, a fitted chart plate, a taint-free image relay, matched '
     'geometry/wording, a gallery save in the app and Vazirmatn wiring'
 )

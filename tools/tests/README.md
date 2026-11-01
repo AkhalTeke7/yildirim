@@ -262,6 +262,15 @@ permission is ever requested); the web dialog keeps Save PNG (works without Web
 Share) and Share PNG (system sheet when files are supported, PNG download
 otherwise).
 
+**Images never taint the card.** The card is a canvas: one cross-origin `<img>`
+drawn without CORS headers makes `toBlob` throw, which is what produced
+*"This external image cannot be exported"*. So an image is only drawn once its
+bytes are in hand as a blob URL — same-origin paths are fetched directly, and a
+third-party link is fetched directly when it allows it, otherwise the **phone**
+fetches it and answers a PNG (`GET /api/journal/image?url=…`, re-encoded at a
+2400px long edge, behind the same bearer token). If neither can read the link,
+the block fails with a reason and a next step instead of poisoning the export.
+
 Vazirmatn Regular (SIL OFL, `licenses/Vazirmatn-OFL.txt`) is bundled in
 `res/font`, served to the dashboard at `/fonts/vazirmatn.ttf` and used by both
 renderers, so Persian notes look the same in the APK and in the browser.
@@ -274,8 +283,8 @@ python3 tools/tests/check-share-presets.py
 
 Coverage: model derivation (journal-only fields, no fabricated PnL, sign →
 result), canvas commands for every block, hidden empty blocks, 1200×934 export,
-artwork catalog, the Levi entry, no upload picker, chart fit/fill toggle, optional name,
-PNG save/system-share fallback,
+artwork catalog, the Levi entry, no upload picker, the filled chart panel, card
+stocks, the relayed third-party chart, optional name, PNG save/system-share fallback,
 manifest/asset hashes, WCAG AA contrast for every text token, matched JS/Kotlin
 geometry and wording, and the Vazirmatn wiring. The raster test draws the real
 card for all eleven artworks plus the empty card with the bundled fonts.

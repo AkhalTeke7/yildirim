@@ -154,6 +154,29 @@ assert '.share-card-characters .share-card-photo { width: 116px; }' in sheet, (
 assert 'object-fit: cover' in sheet.split('.share-card-photo img {')[1].split('}')[0]
 assert 'horizontalScroll(rememberScrollState())' in native, 'the app swipes its rows too'
 
+# A third-party chart is relayed by the phone. Drawing a cross-origin <img> taints the
+# card's canvas, and a tainted canvas cannot be exported — that was "This external
+# image cannot be exported". Nothing may load an image without readable bytes again.
+assert '/api/journal/image?url=' in web, 'the browser asks the phone for a link it cannot read'
+assert 'return await loadImageElement(src, crossOrigin)' not in web, (
+    'no image may be drawn straight from a cross-origin URL: it taints the canvas'
+)
+assert 'crossOrigin' not in web.split('function loadImageElement', 1)[1].split('}', 1)[1], (
+    'the plain <img> fallback must not ask for a CORS load either'
+)
+assert 'function isRemoteLink(' in web, 'cross-origin links are recognised before loading'
+relay = web.split('if (isRemoteLink(src)) {', 1)[1].split('throw failed(', 1)[0]
+assert 'await fetch(api.url(' in relay, 'the relay goes through the phone, with the token'
+assert 'fromBlob(relayed)' in relay, 'and the answer is drawn from blob bytes'
+assert 'This external image cannot be exported' not in web, 'the dead-end message is gone'
+feature_routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
+assert 'get("image") {' in feature_routes, 'the phone serves that relay'
+assert 'ContentType.Image.PNG' in feature_routes and 'decodeJournalImage(' in feature_routes, (
+    'it re-encodes what it fetched as PNG, so the browser never sees third-party bytes'
+)
+assert 'RELAYED_IMAGE_PIXELS' in feature_routes, 'and bounds the size of what it relays'
+assert 'startsWith("http://", true)' in feature_routes, 'only http(s) links are relayed'
+
 # Saving is a first-class action in the app, next to sharing.
 assert 'Save image' in native and 'saveShareImage(context, image)' in native
 assert 'MediaStore.Images.Media.EXTERNAL_CONTENT_URI' in native, 'the app saves into the gallery'
@@ -195,6 +218,6 @@ journal = (assets / 'js/views/journal.js').read_text()
 assert journal.count('onClick: () => openShareCard(trade)') == 2
 print(
     'OK — paper card manifest, eleven unchanged artworks, five contrast-checked stocks '
-    'mirrored in both renderers, a filled chart panel, matched geometry/wording, a '
-    'gallery save in the app and Vazirmatn wiring'
+    'mirrored in both renderers, a filled chart panel, a taint-free image relay, matched '
+    'geometry/wording, a gallery save in the app and Vazirmatn wiring'
 )

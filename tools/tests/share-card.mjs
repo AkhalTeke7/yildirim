@@ -9,8 +9,10 @@ const presets = JSON.parse(await readFile(new URL('../../app/src/main/assets/rem
 const calls = [], texts = [], urls = [], downloads = [];
 // A tiny server: the manifest is JSON, everything else is image bytes.
 globalThis.fetch = async (url) => {
-  calls.push(url);
+  calls.push(String(url));
   if (String(url) === '/share-presets.json') return { ok: true, json: async () => presets };
+  // A third-party image host that sends no CORS headers: the browser cannot read it.
+  if (String(url).startsWith('https://')) throw new Error('no CORS headers');
   return { ok: true, blob: async () => new window.Blob(['fixture bytes'], { type: 'image/png' }) };
 };
 globalThis.Image = class {
@@ -132,4 +134,24 @@ Object.defineProperty(navigator, 'share', { value: async (payload) => { shared =
 button('Share PNG').click(); await tick(); assert.equal(shared.files[0].type, 'image/png');
 assert.equal(JSON.stringify(trade), unchanged);
 dialog.close(); assert(!document.querySelector('.modal-backdrop'));
-console.log('OK — journal-only fields, notes block, 1200×934 drawing, one swipe artwork catalog, five card stocks and PNG export');
+// A chart that lives on someone else's server used to be drawn straight onto the
+// card, which tainted the canvas and made "Save PNG" refuse with "This external image
+// cannot be exported". The phone now fetches the link and answers a PNG, so the card
+// is drawn from blob bytes and stays exportable.
+const external = {
+  ...trade,
+  images: [{ src: 'https://cdn.example.com/chart.png', url: 'https://cdn.example.com/chart.png', caption: 'Shared chart', slot: 0 }],
+};
+calls.length = 0;
+const relayDialog = await openShareCard(external);
+const relayed = calls.find((url) => url.startsWith('/api/journal/image?url='));
+assert(relayed, 'a third-party chart is relayed through the phone');
+assert(relayed.includes(encodeURIComponent('https://cdn.example.com/chart.png')), 'the link is passed along encoded');
+assert(!relayDialog.node.querySelector('.share-card-error')?.textContent, 'the card is drawn, not rejected');
+const relaySave = [...relayDialog.node.querySelectorAll('button')].find((b) => b.textContent === 'Save PNG');
+assert(relaySave && !relaySave.disabled, 'the card with a relayed chart is still exportable');
+relaySave.click(); await tick();
+assert.equal(downloads.at(-1), 'trade-19.png', 'and the PNG is produced');
+relayDialog.close();
+
+console.log('OK — journal-only fields, notes block, 1200×934 drawing, one swipe artwork catalog, five card stocks, the relayed chart and PNG export');

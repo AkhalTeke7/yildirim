@@ -1,5 +1,6 @@
 package com.pricealert.dossier.remote
 
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -29,6 +30,7 @@ import com.pricealert.dossier.pine.PineBar
 import com.pricealert.dossier.pine.PineCompatibility
 import com.pricealert.dossier.pine.PineEngine
 import com.pricealert.dossier.ui.journal.analyzeJournal
+import com.pricealert.dossier.ui.journal.decodeJournalImage
 import com.pricealert.dossier.ui.journal.journalOutcome
 import com.pricealert.dossier.ui.journal.JOURNAL_PAIRS
 import com.pricealert.dossier.ui.journal.JournalImageRef
@@ -67,6 +69,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -778,6 +781,49 @@ private fun Route.journalRoutes(deps: ServerDeps) {
             )
         }
 
+        /**
+         * An image link the browser cannot read for itself, fetched by the phone.
+         *
+         * A journal chart can be a link rather than an upload. Drawing a cross-origin
+         * `<img>` taints the card's canvas, and a tainted canvas cannot be exported —
+         * which is why Save PNG refused with "This external image cannot be exported".
+         * The phone already knows how to fetch these links (a 20 MB cap, a Referer for
+         * TradingView, `og:image` fallbacks, a disk cache), so the browser asks it for
+         * the bytes instead and stays on its own origin. The answer is always a PNG
+         * re-encode: the browser never sees the third-party bytes, and its canvas is
+         * never tainted.
+         */
+        get("image") {
+            call.require(deps) ?: return@get
+            val source = call.query("url").orEmpty().trim()
+            if (!source.startsWith("http://", true) && !source.startsWith("https://", true)) {
+                call.fail(HttpStatusCode.BadRequest, "Only an http(s) image link can be relayed")
+                return@get
+            }
+            // The decode reads the network and the disk cache; keep it off the event loop.
+            val bitmap = withContext(Dispatchers.IO) {
+                decodeJournalImage(
+                    source,
+                    File(deps.app.cacheDir, "journal_remote_images"),
+                    RELAYED_IMAGE_PIXELS,
+                )
+            }
+            if (bitmap == null) {
+                call.fail(HttpStatusCode.NotFound, "The phone could not read that image")
+                return@get
+            }
+            val bytes = ByteArrayOutputStream().use { output ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                bitmap.recycle()
+                output.toByteArray()
+            }
+            if (bytes.isEmpty()) {
+                call.fail(HttpStatusCode.BadGateway, "That image could not be encoded")
+                return@get
+            }
+            call.respondBytes(bytes, ContentType.Image.PNG)
+        }
+
         get("images/{name}") {
             call.require(deps) ?: return@get
             val bytes = journalImageBytes(deps, call.parameters["name"].orEmpty())
@@ -959,6 +1005,9 @@ private fun journalImageBytes(deps: ServerDeps, name: String): ByteArray? {
 }
 
 private val SAFE_FILE_NAME = Regex("^[A-Za-z0-9._-]+$")
+
+/** A relayed card image is re-encoded at this long edge: sharp on a 1200px card, never huge. */
+private const val RELAYED_IMAGE_PIXELS = 2400
 
 /**
  * Request body -> [TradeEntity], mirroring the phone's trade sheet field by field:

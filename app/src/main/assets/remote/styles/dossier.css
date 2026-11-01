@@ -1415,27 +1415,66 @@ td.mono-cell {
 .remote-ai .ai-composer-dock { flex: 0 0 auto; }
 .remote-ai .message, .remote-ai .msg { min-width: 0; overflow-wrap: anywhere; }
 /* Candle chart panel — header row, instrument row, control row, status line. */
-.chart-card { border-radius: 20px; padding: 22px 24px 18px; display: grid; gap: 18px; }
-.chart-card__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.chart-card__title { font: 12px 'JetBrains Mono', monospace; letter-spacing: 0.22em; text-transform: uppercase; color: var(--bone); }
+.chart-card { border-radius: 26px; padding: 24px 24px 20px; display: grid; gap: 16px; }
+/* Header: the ticker row switches instrument, the pair and its quote are the display type. */
+.chart-card.chart-card { gap: 10px; }
+.chart-card__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: nowrap; }
+.chart-head__kicker { position: relative; display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.chart-head__ticker { font: 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-error-note { color: var(--red); font-size: 12px; }
+.chart-head__kicker select { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); opacity: 0; cursor: pointer; }
+.chart-head__kicker:hover .chart-head__ticker { color: var(--bone); }
+.chart-head__kicker:focus-within .chart-head__ticker { color: var(--bone); text-decoration: underline; text-underline-offset: 4px; }
+.chart-head__kicker-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.chart-head__dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--dim); }
+.chart-head__dot[data-state='live'] { background: var(--up); }
+.chart-head__pair { margin: 0; font: 700 34px/1.02 'Fraunces', Georgia, serif; letter-spacing: -0.01em; color: var(--bone); }
+.chart-head__quote { font: 600 52px/1 'JetBrains Mono', monospace; letter-spacing: -0.03em; color: var(--bone); font-variant-numeric: tabular-nums; }
+.chart-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
+.chart-strip__label { font: 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--red); }
+.chart-strip__tools { display: flex; align-items: center; gap: 6px; }
+.chart-strip__tools .button.button--icon:not([disabled]) { width: 34px; height: 34px; border: 0; background: transparent; color: var(--muted); }
+.chart-strip__tools .button.button--icon:not([disabled]):hover { color: var(--bone); background: var(--panel-2); }
 .chart-card__head .row { gap: 14px; align-items: center; }
 .chart-card__head .mono { color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
 .chart-card__head .button { height: 44px; border-radius: 14px; padding: 0 18px; border-color: var(--line-strong); }
-.chart-toolbar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr); align-items: end; gap: 16px; margin: 0; }
+.chart-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 0.6fr); align-items: end; gap: 16px; margin: 0; }
 .chart-toolbar .field { gap: 9px; min-width: 0; }
 .chart-toolbar .field__label { font: 10px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
-.chart-toolbar .field input { height: 52px; padding: 0 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel-2); font-size: 14px; }
+.chart-toolbar .field input { height: 46px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); font-size: 13px; }
 .chart-toolbar .field input::placeholder { color: var(--muted); }
-.chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0; }
-.chart-intervals { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; }
-.chart-intervals .chip { height: 40px; padding: 0 20px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 11px; letter-spacing: 0.14em; }
+.chart-controls { display: flex; align-items: center; gap: 8px; margin: 0; }
+.chart-intervals { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; }
+.chart-intervals .chip { height: 40px; padding: 0 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); justify-content: center; font-size: 11px; letter-spacing: 0.12em; }
 .chart-intervals .chip:hover { background: var(--panel-2); color: var(--bone); }
 .chart-intervals .chip--active, .chart-intervals .chip--active:hover { background: var(--filled); color: var(--on-filled); }
-.chart-select { position: relative; display: inline-flex; }
-.chart-select select { appearance: none; -webkit-appearance: none; height: 52px; padding: 0 46px 0 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font-size: 14px; cursor: pointer; }
-.chart-select::after { content: ''; position: absolute; right: 20px; top: 50%; width: 8px; height: 8px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
-.chart-toolbar__tools { display: flex; align-items: center; gap: 10px; margin-inline-start: auto; }
-.chart-card .chart-toolbar__tools > .button.button--icon { width: 52px; height: 52px; border-radius: 16px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
+.chart-select { position: relative; display: inline-flex; flex: 1 1 47%; min-width: 0; }
+.chart-select select { appearance: none; -webkit-appearance: none; width: 100%; height: 46px; padding: 0 44px 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font: 13px 'JetBrains Mono', monospace; letter-spacing: 0.02em; cursor: pointer; }
+.chart-select::after { content: ''; position: absolute; right: 18px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.chart-toolbar__tools { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.chart-card .chart-toolbar__tools > .button.button--icon { position: relative; width: 46px; height: 46px; border-radius: 12px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
+.button__badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
+.button__badge[hidden] { display: none; }
+.chart-card .chart { height: clamp(240px, 46vh, 420px); border-radius: 16px; }
+.chart-draw .button, .chart-controls > .button--ghost { height: 52px; border-radius: 14px; padding: 0 20px; border-color: var(--line-strong); }
+.chart-draw .button { width: 100%; justify-content: center; background: var(--filled); color: var(--on-filled); border-color: var(--filled); font: 12px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; }
+.chart-draw .button:hover:not(:disabled) { filter: none; background: var(--bone); border-color: var(--bone); color: var(--bg); }
+.chart-drawer { border-top: 1px solid var(--line); padding-top: 12px; }
+.chart-drawer__summary { cursor: pointer; font: 10.5px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.chart-drawer__summary:hover { color: var(--bone); }
+.chart-drawer__body { display: grid; gap: 14px; padding-top: 14px; }
+.chart-status { display: flex; align-items: center; gap: 10px; }
+.chart-status__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; }
+.chart-status__dot--live { background: var(--up); }
+.chart-status__dot--warn { background: var(--red); }
+.chart-status .mono { color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
+/* Full screen: the card becomes the viewport, the chart takes the remaining height. */
+body.is-chart-full { overflow: hidden; }
+.chart-card--full { position: fixed; inset: 0; z-index: 90; border-radius: 0; border: 0; padding: 20px; gap: 14px; overflow: auto; align-content: start; background: var(--bg); }
+.chart-card--full .chart { height: auto; flex: 1; min-height: 0; }
+.chart-card--full { display: flex; flex-direction: column; }
+.chart-card--full .chart-drawer { flex: none; }
+.chart-card--full .chart-head__quote { font-size: clamp(40px, 7vw, 64px); }
 .chart-card .chart-toolbar__tools > .button.button--icon:hover { color: var(--bone); border-color: var(--line-strong); }
 /* Emoji flags: keep the system emoji face first so the letters never show as boxes. */
 .news-flag { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
@@ -1445,6 +1484,7 @@ td.mono-cell {
 .chart-status { display: flex; align-items: center; gap: 10px; }
 .chart-status__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; }
 .chart-status__dot--live { background: var(--up); }
+.chart-status__dot--warn { background: var(--red); }
 .chart-status .mono { color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
 @media(max-width:700px) { .brand { flex-wrap: wrap; gap: 8px; } .brand__sub { max-width: 180px; } .chart-toolbar { grid-template-columns: minmax(0,1fr); } .chart-toolbar__tools { margin-inline-start: 0; } .remote-ai { min-height: 480px; height: calc(100dvh - 230px); } .remote-ai .ai-rail { flex-wrap: nowrap; } .remote-ai .ai-skill-list { order: 0; flex-basis: 0; } .remote-ai .ai-stage { min-height: 0; } }
 
@@ -1465,6 +1505,24 @@ td.mono-cell {
 .journal-editor__preview { display: grid; place-items: center; height: 120px; background: var(--bg); }
 .journal-editor__preview .journal-thumb { width: 100%; height: 120px; }
 .journal-editor__preview img { object-fit: contain; }
+.journal-drop {
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 10px;
+  background: var(--panel); cursor: pointer; text-align: start;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.journal-drop:hover, .journal-drop:focus-within { border-color: var(--muted); background: var(--panel-2); }
+.journal-drop--over { border-color: var(--up); background: var(--panel-2); }
+.journal-drop:focus-within { box-shadow: 0 0 0 2px rgba(233, 228, 214, 0.12); }
+.journal-drop__input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.journal-drop__input:focus-visible + .journal-drop__body { outline: none; }
+.journal-drop__icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--bone); }
+.journal-drop__body { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.journal-drop__title { font: 600 12.5px 'Inter', system-ui, sans-serif; color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journal-drop__hint { font: 11px 'JetBrains Mono', monospace; letter-spacing: 0.04em; color: var(--muted); text-transform: uppercase; }
+.journal-drop__action { flex: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-strong); font: 11px 'JetBrains Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--bone); }
+.journal-drop[data-state="filled"] .journal-drop__icon { border-color: var(--up); color: var(--up); }
+.journal-drop[data-state="filled"] .journal-drop__action { border-color: var(--bone); background: var(--bone); color: var(--bg); }
 .journal-editor__error { color: var(--red); overflow-wrap: anywhere; }
 .journal-editor > .row > .field { flex: 1; min-width: 0; }
 

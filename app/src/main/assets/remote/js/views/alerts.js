@@ -1,5 +1,8 @@
 /**
- * Alerts — the armed price levels, their delivery channels and the crossings.
+ * Alerts — the armed price levels and their delivery channels.
+ *
+ * The crossing archive is deliberately not shown: the dashboard is about what is
+ * armed right now, and a fired alert already leaves its line on the chart.
  *
  * Creating, editing, arming and deleting all go through `AlertFactory` and the
  * Room DAO on the phone, which is why the foreground monitor is re-synced by the
@@ -18,34 +21,29 @@ export default async function alertsView(ctx, container, feature) {
   let alerts = [];
   let channels = ['Phone', 'Telegram', 'Bale'];
   let pairs = [];
-  let triggered = [];
   let quotes = new Map();
-  let engine = { total: 0, enabled: 0, feed: '', quotes: 0, triggeredCount: 0 };
+  let engine = { total: 0, enabled: 0, feed: '', quotes: 0 };
 
   const engineRoot = el('div', { class: 'stack' });
   const listRoot = el('div', { class: 'stack' });
-  const historyRoot = el('div', { class: 'stack' });
 
   render(container,
     header(feature),
     card({ title: 'Actions', rune: '𐰚' }, engineRoot),
-    card({ title: 'Armed alerts', rune: '𐰚', actions: addButton() }, listRoot),
-    card({ title: 'Recent crossings', rune: '𐰚', actions: clearHistoryButton() }, historyRoot));
+    card({ title: 'Armed alerts', rune: '𐰚', actions: addButton() }, listRoot));
 
   async function load() {
     render(listRoot, state({ title: 'Loading alerts', spin: true }));
     try {
-      const [list, enginePayload, history, quotesPayload] = await Promise.all([
+      const [list, enginePayload, quotesPayload] = await Promise.all([
         api.get('/api/alerts'),
         api.get('/api/alerts/engine'),
-        api.get('/api/alerts/triggered'),
         api.get('/api/markets/quotes').catch(() => ({ quotes: [] })),
       ]);
       alerts = list.alerts || [];
       channels = (list.channels || []).map((channel) => (typeof channel === 'string' ? channel : channel.id));
       pairs = list.pairs || [];
       engine = enginePayload;
-      triggered = history.events || [];
       (quotesPayload.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));
       paint();
     } catch (error) {
@@ -56,7 +54,6 @@ export default async function alertsView(ctx, container, feature) {
   function paint() {
     renderEngine();
     renderList();
-    renderHistory();
   }
 
   function renderEngine() {
@@ -71,10 +68,6 @@ export default async function alertsView(ctx, container, feature) {
             try {
               const result = await api.post('/api/alerts/check');
               toast(result.message || 'Evaluated', { tone: result.fired ? 'ok' : '' });
-              if (result.triggered) {
-                triggered = result.triggered;
-                renderHistory();
-              }
             } catch (error) {
               toast(error.message, { tone: 'error', title: 'Check failed' });
             } finally {
@@ -156,47 +149,6 @@ export default async function alertsView(ctx, container, feature) {
     }));
   }
 
-  function renderHistory() {
-    if (!triggered.length) {
-      render(historyRoot, state({ title: 'No crossings yet', text: 'Fired alerts land here with the chart the phone rendered at the crossing.' }));
-      return;
-    }
-    render(historyRoot, table({
-      columns: [
-        { key: 'when', label: 'When' },
-        { key: 'pair', label: 'Instrument' },
-        { key: 'target', label: 'Target', numeric: true },
-        { key: 'channel', label: 'Channel' },
-        { key: 'source', label: 'Source' },
-        { key: 'chart', label: '', numeric: true },
-      ],
-      rows: triggered,
-      render: (event) => ({
-        when: mono(fmt.dateTime(Date.parse(event.triggeredAt) || Date.now()), 'bone'),
-        pair: el('span', { class: 'pair', text: event.pair }),
-        target: event.target,
-        channel: pill(event.channel),
-        source: mono(event.source || ''),
-        chart: event.hasChart
-          ? iconButton('eye', { title: 'Open the chart image', onClick: () => showChart(event) })
-          : mono('no image'),
-      }),
-    }));
-  }
-
-  function showChart(event) {
-    const image = el('img', {
-      src: api.url(`/api/alerts/triggered/${encodeURIComponent(event.id)}/chart.jpg`),
-      alt: `Chart rendered when ${event.pair} crossed ${event.target}`,
-      style: { width: '100%', borderRadius: '4px', border: '1px solid var(--line)', background: 'var(--bg)' },
-    });
-    modal({
-      title: `${event.pair} · ${event.target}`,
-      rune: '𐰚',
-      body: [image, mono(`crossed ${event.triggeredAt} · delivered over ${event.channel}`)],
-    });
-  }
-
   async function toggle(alert) {
     try {
       await api.put(`/api/alerts/${encodeURIComponent(alert.id)}`, { enabled: !alert.enabled });
@@ -232,22 +184,6 @@ export default async function alertsView(ctx, container, feature) {
         })
         : null,
       button('New alert', { icon: 'plus', onClick: () => openEditor(null) }));
-  }
-
-  function clearHistoryButton() {
-    return button('Clear history', {
-      variant: 'quiet',
-      icon: 'trash',
-      disabled: !triggered.length,
-      onClick: async () => {
-        try {
-          const result = await api.del('/api/alerts/triggered');
-          toast(result.message || 'History cleared', { tone: 'ok' });
-        } catch (error) {
-          toast(error.message, { tone: 'error' });
-        }
-      },
-    });
   }
 
   function openEditor(alert) {
@@ -326,14 +262,6 @@ export default async function alertsView(ctx, container, feature) {
     engine = { ...engine, total: data.count ?? engine.total, enabled: data.enabled ?? engine.enabled };
     renderEngine();
     renderList();
-  }));
-
-  off.push(ctx.bus.on('triggered.changed', (data) => {
-    if (!data) return;
-    triggered = data.events || triggered;
-    engine = { ...engine, triggeredCount: data.count ?? engine.triggeredCount };
-    renderEngine();
-    renderHistory();
   }));
 
   off.push(ctx.bus.on('quotes.update', (data) => {

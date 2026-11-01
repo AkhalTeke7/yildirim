@@ -11,7 +11,13 @@ for (const key of ['window', 'document', 'navigator', 'localStorage', 'location'
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
 window.cancelAnimationFrame = window.clearTimeout;
-const context = new Proxy({ measureText: () => ({ width: 30 }) }, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
+const rects = [];
+const drawing = {
+  measureText: () => ({ width: 30 }),
+  fillRect: (...args) => rects.push({ fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
+  setLineDash: () => {},
+};
+const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
 dom.window.HTMLCanvasElement.prototype.getContext = () => context;
 dom.window.HTMLCanvasElement.prototype.setPointerCapture = () => {};
 const { api } = await import('../../app/src/main/assets/remote/js/api.js');
@@ -20,6 +26,7 @@ const news = (await import('../../app/src/main/assets/remote/js/views/news.js'))
 const ai = (await import('../../app/src/main/assets/remote/js/views/ai.js')).default;
 const settingsView = (await import('../../app/src/main/assets/remote/js/views/settings.js')).default;
 const markets = (await import('../../app/src/main/assets/remote/js/views/markets.js')).default;
+const alertsView = (await import('../../app/src/main/assets/remote/js/views/alerts.js')).default;
 const listeners = new Map();
 const ctx = { bus: { on: (name, handler) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(handler); return () => listeners.get(name).delete(handler); } }, features: [] };
 const emit = (name, payload) => listeners.get(name)?.forEach((handler) => handler(payload));
@@ -114,10 +121,32 @@ api.get = async (path) => {
   if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }] };
   return { themes: [] };
 };
+const runCalls = [];
+const orderBlock = { leftTime: 600000, rightTime: 1200000, top: 12, bottom: 9, fill: '#26A69A', fillAlpha: 0.2, border: '#26A69A', borderAlpha: 1, borderWidth: 1, dashed: false, extendRight: true };
+api.post = async (path, body) => {
+  runCalls.push({ path, body });
+  if (path === '/api/indicators/run') return { result: { overlay: true, boxes: [orderBlock], plots: [], hlines: [], lines: [], labels: [] } };
+  return {};
+};
+const getMarket = api.get;
+api.get = async (path) => {
+  if (path.startsWith('/api/indicators/chart')) {
+    return { attached: [{ id: 'a1', scriptId: 'builtin-ict_order_block', title: 'ICT Order Block', visible: true, overlay: true, settings: {} }] };
+  }
+  return getMarket(path);
+};
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 2);
+assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 3);
+// The card names the instrument the way a terminal does: ticker, serif pair,
+// huge quote, then the strip that says which chart you are looking at.
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
+assert.equal(root.querySelector('.chart-head__pair').textContent, 'Gold / USD');
+assert.equal(root.querySelector('.chart-head__quote').textContent, '—', 'no quote yet, never a zero');
+assert.equal(root.querySelector('.chart-strip__label').textContent, 'PRICE CHART · 5M');
+assert(root.querySelector('.chart-draw .button'), 'the alert line button is full width under the chart');
+assert(root.querySelector('.chart-drawer input'), 'the instrument search stays reachable');
 assert(root.querySelector('.chart-controls [aria-label="Requested candle history"]'));
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 const find = root.querySelector('input'); find.value = 'eur'; find.dispatchEvent(new window.Event('input'));
@@ -128,6 +157,31 @@ const canvas = root.querySelector('canvas');
 canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100, cancelable: true }));
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(context.fillStyle !== undefined, true);
+// Attached studies are run on the phone and painted here: an order block has to
+// reach the canvas, otherwise the web chart silently drops what the app draws.
+await new Promise((resolve) => setTimeout(resolve, 1200));
+const run = runCalls.find((entry) => entry.path === '/api/indicators/run');
+assert(run, 'the attached ICT Order Block study is run');
+assert.equal(run.body.symbol, 'XAUUSD');
+assert.equal(run.body.interval, '5');
+assert.equal(run.body.scriptId, 'builtin-ict_order_block');
+const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.alpha ?? 1) - 0.2) < 0.001);
+assert(box, 'the order block is filled with its own colour and alpha');
+dispose();
+// Alerts is about what is armed now: the crossing archive is gone from the page
+// and it must not even be requested.
+const alertFetches = [];
+api.get = async (path) => {
+  alertFetches.push(path);
+  if (path === '/api/alerts') return { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', targetInput: '3900', target: 3900, enabled: true, channel: 'Phone' }], channels: ['Phone'], pairs: ['Gold / USD'] };
+  if (path === '/api/alerts/engine') return { total: 1, enabled: 1, feed: 'live', quotes: 12 };
+  if (path === '/api/markets/quotes') return { quotes: [] };
+  return {};
+};
+dispose = await alertsView(ctx, root, {});
+assert(root.textContent.includes('Gold / USD'));
+assert(!alertFetches.some((path) => path.includes('/triggered')), 'no crossing archive request');
+assert(!root.textContent.toLowerCase().includes('crossing'), 'no past/triggered alerts section');
 dispose();
 api.get = async (path) => {
   if (path.endsWith('/skills')) return { skills: [{ id: 'analyst', name: 'Market Analyst', builtin: true, tagline: 'Market context' }] };
@@ -227,7 +281,7 @@ analysisPair.value = 'Gold / USD'; analysisPair.dispatchEvent(new window.Event('
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert(statsRequest.includes('pair=Gold'));
 analysis.destroy();
-console.log('OK — PDF settings accordion, AI prompt/stream Markdown, Analyze tabs/calendar/filter, journal cleanup, news states, symbol search, history choices, alert-line gesture and chart zoom');
+console.log('OK — PDF settings accordion, AI prompt/stream Markdown, Analyze tabs/calendar/filter, journal cleanup, news states, symbol search, history choices, alert-line gesture, chart zoom and order-block painting');
 window.close();
 
 // Persisted AI clocks must not be parsed as dates, including local midnight.

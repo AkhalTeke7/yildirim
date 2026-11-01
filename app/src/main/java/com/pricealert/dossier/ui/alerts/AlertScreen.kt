@@ -165,7 +165,6 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
     val palette = Dossier.colors
     val context = LocalContext.current
     val alerts by viewModel.alerts.collectAsStateLifecycle()
-    val triggered by viewModel.triggered.collectAsStateLifecycle()
     val busy by viewModel.busy.collectAsStateLifecycle()
     val message by viewModel.message.collectAsStateLifecycle()
     val currentMessage = message
@@ -394,14 +393,6 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(10.dp))
-            if (triggered.isNotEmpty()) {
-                SectionLabel(rune = "𐰉", text = "Triggered")
-                triggered.take(8).forEach { e ->
-                    TriggeredRow(e)
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
             Spacer(Modifier.height(12.dp))
         }
 
@@ -661,37 +652,6 @@ private fun AlertDetailLine(label: String, value: String, danger: Boolean = fals
             letterSpacing = 1.3.sp, color = palette.muted)
         Text(value, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 13.sp,
             color = if (danger) palette.red else palette.bone)
-    }
-}
-
-@Composable
-private fun TriggeredRow(e: TriggeredEntity) {
-    val palette = Dossier.colors
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
-            .padding(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    e.pair.ifBlank { "Yildirim alert" },
-                    fontFamily = Dossier.fonts.spaceGrotesk,
-                    fontSize = 13.5.sp,
-                    color = palette.bone,
-                )
-                Text(
-                    listOf(e.target, e.note.ifBlank { "triggered" }).filter { it.isNotBlank() }.joinToString(" — "),
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 11.5.sp,
-                    color = palette.muted,
-                )
-            }
-            MonoLabel(e.triggeredAt.replace("T", " ").take(16), palette.dim)
-        }
     }
 }
 

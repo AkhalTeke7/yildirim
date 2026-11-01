@@ -11,7 +11,7 @@ import { openShareCard } from '../share-card.js';
 import { createAnalysis } from '../analysis.js';
 import { api } from '../api.js';
 import {
-  button, card, chip, download, el, field, fmt, iconButton, meter, modal, mono, pill, render,
+  button, card, chip, download, el, field, fmt, icon, iconButton, meter, modal, mono, pill, render,
   sectionLabel, state, toast,
 } from '../ui.js';
 
@@ -318,8 +318,24 @@ export default async function journalView(ctx, container, feature) {
           paintPreview();
         },
       });
-      const file = el('input', { type: 'file', accept: 'image/*', 'aria-label': `Choose file for chart ${index + 1}`, onChange: (event) => {
-        const picked = event.target.files?.[0];
+      // A styled drop target replaces the browser's bare "Choose file" control:
+      // the native input stays behind it so the keyboard and screen readers work.
+      const dropTitle = el('span', { class: 'journal-drop__title', text: 'Choose chart image' });
+      const dropHint = el('span', { class: 'journal-drop__hint', text: 'PNG or JPG · up to 3 MB · drop it here' });
+      const dropAction = el('span', { class: 'journal-drop__action', text: 'Browse' });
+      const drop = el('label', { class: 'journal-drop' },
+        el('span', { class: 'journal-drop__icon' }, icon('upload', 16)),
+        el('span', { class: 'journal-drop__body' }, dropTitle, dropHint),
+        dropAction);
+      const file = el('input', {
+        type: 'file',
+        class: 'journal-drop__input',
+        accept: 'image/*',
+        'aria-label': `Choose file for chart ${index + 1}`,
+        onChange: (event) => readImage(event.target.files?.[0]),
+      });
+      drop.appendChild(file);
+      const readImage = (picked) => {
         if (!picked) return;
         const revision = ++revisions[index];
         const reader = new FileReader(); pending.add(reader);
@@ -328,19 +344,36 @@ export default async function journalView(ctx, container, feature) {
           const src = String(reader.result || '');
           if (src.length > 4_000_000) { fail('Image too large — choose a file smaller than 3 MB.'); return; }
           slots[index] = { src, caption: caption.input.value, slot: index };
-          link.input.value = ''; paintPreview(); fail('');
+          link.input.value = ''; paintPreview(); paintDrop(picked.name); fail('');
         };
         reader.onerror = () => fail('Could not read the selected image. Try again.');
         reader.onloadend = () => pending.delete(reader);
         reader.readAsDataURL(picked);
-      } });
+      };
+      const paintDrop = (name = '') => {
+        const filled = Boolean(slots[index]?.src);
+        drop.dataset.state = filled ? 'filled' : 'empty';
+        dropTitle.textContent = filled && name ? name : filled ? 'Chart image attached' : 'Choose chart image';
+        dropHint.textContent = filled ? 'Click to replace · or drop another file' : 'PNG or JPG · up to 3 MB · drop it here';
+        dropAction.textContent = filled ? 'Replace' : 'Browse';
+      };
+      ['dragenter', 'dragover'].forEach((type) => drop.addEventListener(type, (event) => {
+        event.preventDefault();
+        drop.classList.add('journal-drop--over');
+      }));
+      ['dragleave', 'drop'].forEach((type) => drop.addEventListener(type, (event) => {
+        event.preventDefault();
+        drop.classList.remove('journal-drop--over');
+      }));
+      drop.addEventListener('drop', (event) => readImage(event.dataTransfer?.files?.[0]));
       paintPreview();
+      paintDrop();
       return el('section', { class: 'journal-editor__image' },
         sectionLabel('', ['01 — 1MIN CHART', '02 — 15MIN CHART', '03 — 1H CHART'][index]),
-        preview, file, link, caption,
+        preview, drop, link, caption,
         button('Clear image', { variant: 'ghost', onClick: () => {
           revisions[index]++; slots[index] = null; link.input.value = ''; file.value = ''; caption.input.value = '';
-          caption.querySelector('.field__label').textContent = 'Caption · 0/120'; paintPreview();
+          caption.querySelector('.field__label').textContent = 'Caption · 0/120'; paintPreview(); paintDrop();
         } }));
     });
     const body = el('div', { class: 'stack journal-editor' },

@@ -41,6 +41,10 @@ const ICONS = {
   book: ['M4 5h7v15H4z', 'M13 5h7v15h-7z'],
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
   bolt: ['M13 3L5 14h6l-1 7 8-11h-6z'],
+  sliders: ['M4 8h10', 'M18 8h2', 'M4 16h4', 'M12 16h8', 'M14 5.5v5', 'M8 13.5v5'],
+  smile: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M8.5 10v.5', 'M15.5 10v.5', 'M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2'],
+  expand: ['M9 4H4v5', 'M15 4h5v5', 'M15 20h5v-5', 'M9 20H4v-5'],
+  candle: ['M4 7l6 4 6-4 4 3', 'M4 17l5-3 6 4 5-3'],
 };
 
 const FILLED = new Set(['play', 'stop', 'bolt']);

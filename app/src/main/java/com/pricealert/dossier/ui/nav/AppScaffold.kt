@@ -12,12 +12,8 @@ import androidx.compose.ui.platform.LocalDensity
 import com.pricealert.dossier.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,14 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Newspaper
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -49,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +49,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.ui.ai.AiScreen
 import com.pricealert.dossier.ui.alerts.AlertScreen
 import com.pricealert.dossier.ui.components.GrainOverlay
+import com.pricealert.dossier.ui.components.LineIcon
+import com.pricealert.dossier.ui.components.TabReveal
 import com.pricealert.dossier.ui.journal.JournalScreen
 import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
 import com.pricealert.dossier.ui.journal.JournalViewModel
@@ -70,17 +59,25 @@ import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
 
-private data class Dest(val route: String, val label: String, val icon: ImageVector)
+/**
+ * A destination: route, the word under the icon, and the *browser's* icon name.
+ *
+ * The names are the keys of `NAV_ICONS` in `js/app.js` — `markets` is `indicators`
+ * there, `alerts` is `bell`, `settings` is `sliders` — so both surfaces draw the same
+ * drawing from the same 24-unit path set rather than the phone borrowing Material's
+ * filled glyphs.
+ */
+private data class Dest(val route: String, val label: String, val icon: String)
 
 private val destinations = listOf(
-    Dest("markets", "Markets", Icons.Filled.Bolt),
-    Dest("alerts", "Alert", Icons.Filled.NotificationsActive),
-    Dest("journal", "Journal", Icons.Filled.Book),
-    Dest("news", "News", Icons.Filled.Newspaper),
+    Dest("markets", "Markets", "indicators"),
+    Dest("alerts", "Alert", "bell"),
+    Dest("journal", "Journal", "book"),
+    Dest("news", "News", "news"),
     // Sessions and the pre-trade sheet are not pages of their own any more: they are
     // sections at the bottom of Markets, under their own headings.
-    Dest("ai", "AI", Icons.Filled.Memory),
-    Dest("settings", "Settings", Icons.Filled.Settings),
+    Dest("ai", "AI", "image"),
+    Dest("settings", "Settings", "sliders"),
 )
 
 private const val WELCOME = "Welcome to Yildirim"
@@ -122,23 +119,33 @@ fun AppScaffold(appViewModel: AppViewModel) {
                         fadeOut(tween(220)) + slideOutHorizontally(tween(300)) { it / 14 }
                     },
                 ) {
+                    // Each page is wrapped in its own reveal scope: arriving at a tab
+                    // builds it from the first card to the last, every time.
                     composable("markets") {
-                        MarketsScreen()
+                        TabReveal { MarketsScreen() }
                     }
-                    composable("alerts") { AlertScreen() }
+                    composable("alerts") { TabReveal { AlertScreen() } }
                     composable("journal") { entry ->
                         val journalViewModel: JournalViewModel = viewModel(entry)
-                        JournalScreen(journalViewModel, onAnalyze = { nav.navigate("journal/analyze") })
+                        TabReveal {
+                            JournalScreen(journalViewModel, onAnalyze = { nav.navigate("journal/analyze") })
+                        }
                     }
                     composable("journal/analyze") { entry ->
                         val journalEntry = androidx.compose.runtime.remember(entry) { nav.getBackStackEntry("journal") }
                         val journalViewModel: JournalViewModel = viewModel(journalEntry)
-                        JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
+                        TabReveal {
+                            JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
+                        }
                     }
-                    composable("news") { NewsScreen() }
-                    composable("ai") { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
+                    composable("news") { TabReveal { NewsScreen() } }
+                    composable("ai") {
+                        TabReveal { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
+                    }
                     composable("settings") {
-                        SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
+                        TabReveal {
+                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
+                        }
                     }
                 }
             }
@@ -232,7 +239,6 @@ private fun NavRail(currentRoute: String, onSelect: (String) -> Unit) {
             .width(96.dp)
             .fillMaxHeight()
             .background(palette.panel)
-            .verticalScroll(rememberScrollState())
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -246,6 +252,11 @@ private fun NavRail(currentRoute: String, onSelect: (String) -> Unit) {
 @Composable
 private fun RailItem(d: Dest, active: Boolean, onClick: () -> Unit) {
     val palette = Dossier.colors
+    val tint by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) palette.accent else palette.muted,
+        animationSpec = tween(220),
+        label = "railTint",
+    )
     Column(
         Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -254,12 +265,8 @@ private fun RailItem(d: Dest, active: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 10.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            d.icon, null,
-            tint = if (active) palette.accent else palette.muted,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.height(4.dp))
+        LineIcon(d.icon, size = 21.dp, tint = tint)
+        Spacer(Modifier.height(5.dp))
         Text(
             d.label,
             fontFamily = Dossier.fonts.jetbrainsMono,
@@ -270,51 +277,79 @@ private fun RailItem(d: Dest, active: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The phone's bar across the bottom: six destinations, all of them on screen, none of
+ * them scrolling.
+ *
+ * It used to be a horizontally scrolling strip with a 62dp minimum per item, which is
+ * 372dp of content on a 360dp phone — so the bar slid sideways under the thumb, the
+ * selected item could sit half off-screen, and the thing you were looking at moved
+ * whenever you pressed it. Each destination now takes an equal slice of whatever width
+ * the phone has, and the icon is drawn from the browser's line set in a rounded tile
+ * that lifts and colours when it is the page you are on.
+ */
 @Composable
 private fun BottomNav(currentRoute: String, onSelect: (String) -> Unit) {
     val palette = Dossier.colors
-    // Eight destinations no longer fit a small phone at a readable size, so the bar
-    // gives each one an equal slice of the width and scrolls when that slice would
-    // fall below a thumb's width.
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .background(palette.panel),
-    ) {
-        val itemWidth = maxOf(maxWidth / destinations.size.toFloat(), 62.dp)
+    Column(Modifier.fillMaxWidth().background(palette.panel)) {
+        // A hairline instead of a shadow: the page above is paper, not a floating layer.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
         Row(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(vertical = 6.dp),
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             destinations.forEach { d ->
                 val active = currentRoute == d.route || currentRoute.startsWith("${d.route}/")
-                Column(
-                    Modifier
-                        .width(itemWidth)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelect(d.route) }
-                        .padding(vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        d.icon, null,
-                        tint = if (active) palette.accent else palette.muted,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        d.label,
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 8.5.sp,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                        color = if (active) palette.bone else palette.dim,
-                    )
-                }
+                NavItem(d, active, Modifier.weight(1f)) { onSelect(d.route) }
             }
         }
+    }
+}
+
+/** One destination: rounded tile, line icon inside it, the word underneath. */
+@Composable
+private fun NavItem(d: Dest, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val palette = Dossier.colors
+    val tint by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) palette.accent else palette.muted,
+        animationSpec = tween(220),
+        label = "navTint",
+    )
+    val tile by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) palette.accent.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent,
+        animationSpec = tween(220),
+        label = "navTile",
+    )
+    Column(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // The tile tints and the icon warms; nothing moves. A bar that shifts under
+        // the thumb is exactly what this was asked to stop doing.
+        Box(
+            Modifier
+                .size(width = 44.dp, height = 28.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(tile),
+            contentAlignment = Alignment.Center,
+        ) {
+            LineIcon(d.icon, size = 19.dp, tint = tint)
+        }
+        Text(
+            d.label,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 8.5.sp,
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = if (active) palette.bone else palette.dim,
+        )
     }
 }

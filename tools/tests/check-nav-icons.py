@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Guards for the phone's navigation bar and the page entrance.
+
+Three things were wrong and each of them is easy to put back by accident:
+
+  1. the bar at the bottom *moved* — it was a horizontal scroller with a 62dp floor
+     per item, so six destinations needed 372dp on a 360dp phone and the strip slid
+     under the thumb, taking the selected item off screen whenever it was pressed;
+  2. it drew Material's filled glyphs while the browser drew a 24-unit line set, so
+     the same destination was two different pictures on the two surfaces;
+  3. a tab appeared all at once. It is now built from the top down, every visit.
+
+Usage: python3 tools/tests/check-nav-icons.py
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[2]
+src = root / "app/src/main/java/com/pricealert/dossier"
+shell = (src / "ui/nav/AppScaffold.kt").read_text(encoding="utf-8")
+icons = (src / "ui/components/LineIcons.kt").read_text(encoding="utf-8")
+kit = (src / "ui/components/DossierComponents.kt").read_text(encoding="utf-8")
+ui_js = (root / "app/src/main/assets/remote/js/ui.js").read_text(encoding="utf-8")
+
+# ---------------------------------------------------------------- the bar is fixed
+bottom = shell.split("private fun BottomNav(", 1)[1]
+assert "horizontalScroll" not in shell, (
+    "a bar that scrolls sideways is a bar that moves: every destination must be on screen"
+)
+assert "horizontalScroll" not in bottom, "the bottom bar still slides"
+assert "BoxWithConstraints" not in bottom and "62.dp" not in shell, (
+    "no minimum item width may decide the bar's layout again"
+)
+assert "fillMaxWidth()" in bottom.split("Row(", 1)[1], "the bar spans the width it is given"
+assert bottom.count("weight(1f)") >= 1, "each destination takes an equal slice of that width"
+assert "Modifier.weight(1f)" in bottom, "the slice is applied at the call site"
+assert "destinations.forEach" in bottom, "one item per destination, no hard-coded count"
+
+# --------------------------------------------------- one icon set, shared with the web
+def js_icons(source: str) -> dict[str, list[str]]:
+    body = source.split("const ICONS = {", 1)[1].split("\n};", 1)[0]
+    found = {}
+    for name, raw in re.findall(r"(\w+): \[([^\]]*)\]", body):
+        found[name] = re.findall(r"'([^']*)'", raw)
+    return found
+
+
+def kotlin_icons(source: str) -> dict[str, list[str]]:
+    found = {}
+    for name, body in re.findall(r'"(\w+)" to (listOf\((?:[^()]|\([^()]*\))*\))', source):
+        found[name] = re.findall(r'"([^"]+)"', body)
+    return found
+
+
+web = js_icons(ui_js)
+native = kotlin_icons(icons)
+assert len(web) >= 25 and len(native) >= 12, (len(web), len(native))
+missing_in_web = sorted(set(native) - set(web))
+assert not missing_in_web, f"the phone draws icons the browser does not have: {missing_in_web}"
+for name, paths in native.items():
+    assert paths == web[name], f"{name} is a different drawing on the phone: {paths} vs {web[name]}"
+assert "PathParser()" in icons and "StrokeCap.Round" in icons, (
+    "the paths are stroked, not filled: that is what makes them the browser's icons"
+)
+assert "1.6f" in icons, "and with the browser's stroke weight"
+
+# The six destinations name the browser's own icons, so the two navigations match.
+routes = re.findall(r'Dest\("([\w/]+)", "([^"]+)", "(\w+)"\)', shell)
+assert [route[0] for route in routes] == ["markets", "alerts", "journal", "news", "ai", "settings"], routes
+web_nav = dict(re.findall(r"^\s+(\w+): '(\w+)',$", ui_js.split("};", 1)[0], re.M))
+for route, _, icon in routes:
+    assert icon in web, f"{route} names an icon the browser does not draw: {icon}"
+assert "material.icons" not in shell, "the bar no longer borrows Material's filled glyphs"
+assert "LineIcon(" in shell and "LineIcon(" in icons
+
+# ------------------------------------------------------- every tab builds itself, once
+for route in ("markets", "alerts", "news", "ai", "settings"):
+    assert f'composable("{route}") {{ TabReveal {{' in shell or (
+        f'composable("{route}") {{\n                        TabReveal {{' in shell
+    ), f"{route} is not wrapped in a reveal scope"
+assert shell.count("TabReveal {") == 7, shell.count("TabReveal {")
+assert "fun TabReveal(" in kit, "the reveal scope lives in the component kit"
+assert "RevealCursor" in kit, "each screen hands out its own indices, so a visit starts at zero"
+assert "REVEAL_STEP_MS" in kit and "REVEAL_DURATION_MS" in kit, "the stagger is bounded"
+assert "coerceAtMost(REVEAL_STEPS)" in kit, (
+    "a long list must not wait seconds for its last row: the stagger is capped"
+)
+assert kit.count(".revealed()") >= 2, "cards and section labels both take their turn"
+card = kit.split("fun DossierCard(", 1)[1]
+assert ".revealed()" in card, "every card is part of the entrance, so no screen can opt out"
+assert "graphicsLayer" in kit.split("private fun Modifier.revealed()", 1)[1].split("}", 1)[1], (
+    "the reveal is a draw-layer effect: it must not change layout"
+)
+# A screen whose content lives in a LazyColumn hands out its own items, so the card
+# queue cannot reach them: the page itself has to come up from nothing as well.
+tab = kit.split("fun TabReveal(", 1)[1].split("\n}", 1)[0]
+assert "fillMaxSize" in tab and "graphicsLayer" in tab, (
+    "every tab fades up from zero, cards or no cards"
+)
+assert "420" in tab, "the page entrance is quick enough to feel like a build, not a wait"
+
+print(f"OK — the bottom bar is fixed ({len(routes)} equal slices, no scroller), "
+      f"{len(native)} line icons are byte-identical to the browser's, and every tab "
+      f"builds itself from the top down")

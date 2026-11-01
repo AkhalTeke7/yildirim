@@ -32,7 +32,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -180,7 +182,7 @@ fun AmbientBackground(
 fun SectionLabel(rune: String, text: String, modifier: Modifier = Modifier) {
     val palette = Dossier.colors
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp).revealed(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -239,6 +241,77 @@ fun FadeUp(
             translationY = (1f - progress) * 26f
         }
     ) { content() }
+}
+
+/**
+ * A section of a page, revealed in order — the phone's answer to the browser's
+ * `ai-fade-up` staggering.
+ *
+ * Every tab is rebuilt from nothing when it is opened: the NavHost disposes the
+ * destination it leaves, so a new [TabReveal] hands out indices from zero again and
+ * the page assembles itself, top to bottom, every single visit. The counter lives in
+ * a composition local so the pieces do not have to know their own position — a card
+ * asks for the next index when it enters composition, and the order it was written in
+ * is the order it appears in.
+ */
+class RevealCursor {
+    internal var next = 0
+}
+
+private val LocalReveal = staticCompositionLocalOf<RevealCursor?> { null }
+
+private const val REVEAL_STEP_MS = 45
+private const val REVEAL_STEPS = 12
+private const val REVEAL_DURATION_MS = 460
+
+/** Wraps one screen so its cards animate in sequence, starting from zero each visit. */
+@Composable
+fun TabReveal(content: @Composable () -> Unit) {
+    val cursor = remember { RevealCursor() }
+    // The page itself comes up from nothing first. Screens that keep their content in
+    // a LazyColumn hand out their own items, so the card queue below cannot reach them
+    // — this is what guarantees *every* tab is built rather than switched on.
+    var started by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val page by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (started) 1f else 0f,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "pageReveal",
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = page
+                translationY = (1f - page) * 14f
+            }
+    ) {
+        CompositionLocalProvider(LocalReveal provides cursor) { content() }
+    }
+}
+
+/** The delay this piece waits for, or 0 outside a [TabReveal]. */
+@Composable
+private fun revealDelay(): Int {
+    val cursor = LocalReveal.current ?: return 0
+    return remember { (cursor.next++).coerceAtMost(REVEAL_STEPS) * REVEAL_STEP_MS }
+}
+
+/** Fade and lift, on this piece's own turn in the queue. Layout is untouched. */
+@Composable
+private fun Modifier.revealed(): Modifier {
+    val delay = revealDelay()
+    var started by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (started) 1f else 0f,
+        animationSpec = tween(durationMillis = REVEAL_DURATION_MS, delayMillis = delay, easing = FastOutSlowInEasing),
+        label = "reveal",
+    )
+    return graphicsLayer {
+        alpha = progress
+        translationY = (1f - progress) * 28f
+    }
 }
 
 @Composable
@@ -391,6 +464,7 @@ fun DossierCard(
     val palette = Dossier.colors
     Column(
         modifier
+            .revealed()
             .clip(RoundedCornerShape(6.dp))
             .background(palette.panel)
             .border(1.dp, palette.line, RoundedCornerShape(6.dp))

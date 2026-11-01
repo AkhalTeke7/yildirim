@@ -251,7 +251,13 @@ function sheet(checked = ['trend', 'news', 'bos', 'stop'], extra = {}) {
     pair: 'Gold / USD', setup: 'BOS retest', timeframe: '15M',
     pairLabel: 'Gold / USD', setupLabel: 'BOS retest · 15M', groups: rows,
     pairs: ['Gold / USD', 'NASDAQ / USD'], setups: ['BOS retest', 'Breakout'],
-    timeframes: ['5M', '15M', '1H', '4H', '1D'], ...extra,
+    timeframes: ['5M', '15M', '1H', '4H', '1D'], limit: 40,
+    // The phone filters and sends the bank; the browser only renders what it is given.
+    suggestions: [
+      { id: 's_dxy', label: 'Dollar index agrees with the direction', group: 'market' },
+      { id: 's_volume', label: 'Volume agrees with the break', group: 'setup' },
+    ],
+    ...extra,
   };
 }
 const writes = [];
@@ -267,6 +273,27 @@ assert.equal(root.querySelectorAll('.check-row').length, 9);
 assert.equal(root.querySelectorAll('.check-row.is-checked').length, 4);
 assert(root.textContent.includes('NOT READY'));
 assert(root.textContent.includes('5 LEFT TO CHECK'));
+
+// Adding a question is on the page, not four taps inside the editor: the card is
+// open under the score, it files the question under a chosen heading, and the phone's
+// suggestions are one tap each.
+const addBox = root.querySelector('.check-add');
+assert(addBox, 'the add section is part of the page, open all the time');
+assert(addBox.textContent.includes('ADD A QUESTION'));
+assert.equal(addBox.querySelectorAll('.check-add__chips .chip').length, 2, 'the bank is offered as chips');
+const question = addBox.querySelector('input');
+question.value = 'Volume agrees with the break';
+question.dispatchEvent(new window.Event('input'));
+const addButton = [...addBox.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Add');
+assert(addButton, 'the section has a commit button');
+addButton.click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.deepEqual(writes.at(-1).addItem, { group: 'market', label: 'Volume agrees with the break' });
+const offerChip = root.querySelectorAll('.check-add__chips .chip')[1];
+offerChip.click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.deepEqual(writes.at(-1).addItem, { group: 'setup', label: 'Volume agrees with the break' },
+  'a suggestion carries its own heading');
 assert(root.querySelectorAll('.check-group').length === 3);
 const rows = [...root.querySelectorAll('.check-row')];
 // The row is a wrapper so the strike can run edge to edge; the button inside it is

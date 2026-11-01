@@ -340,10 +340,27 @@ continuation of the chart above them. Neither section brings a scroll container
 of its own; the Markets list is the only scroller. On the web they remain their
 own pages, which is what the sidebar shows.
 
+The sheet is **editable on both surfaces, and visibly so**. The phone used to put
+that behind a 9.5sp `EDIT` written in the muted colour — it read as part of the
+label. It now has a bordered `EDIT` / `DONE` button beside the title, a pencil and
+a red bin on every question while it is on, and an in-place field for rewording the
+label where it stands. **Remove is immediate and undoable** (a six-second
+`UNDO` strip beside the list, `insertItem` puts the question back in its slot).
+
+**Adding** is not behind the toggle at all: `ADD A QUESTION` is a card between the
+score and the questions it feeds — one field, the heading the question is filed
+under, and `SUGGESTED`, a bank of eighteen questions a tap each. The bank lives in
+`PreTradeChecklist.SUGGESTIONS` and is **filtered against the sheet**, so it never
+offers a duplicate; the phone sends the filtered list as `suggestions` in
+`GET /api/checklist` and the browser renders exactly what it is given rather than
+keeping a second copy. The nine shipped defaults are untouched.
+
 `check-sessions-checklist.py` guards the zone table, the nine default ids in three
-groups, `READY` at 9/9, the editable list (add / rename / remove / restore), the
-two Markets-section headings, the nav *not* carrying them twice, and the absence
-of a second copy of the sheet in the browser.
+groups, `READY` at 9/9, the editable list (add / rename / remove / restore / undo),
+the suggestion bank (unique, real groups, no overlap with the nine), the
+always-open add section on both surfaces, the two Markets-section headings, the
+nav *not* carrying them twice, and the absence of a second copy of the sheet in
+the browser.
 
 Still device-only: real DST transition days, the phone's 24-hour clock setting
 (the sheet follows the phone's zone but prints 24-hour labels), and the sticky
@@ -370,6 +387,37 @@ radius, the group title aligned to the icons, and the open page as the only
 filled pill — the same ink a button uses. At 940px and below the column becomes
 one scrolling strip: titles and counts drop out, since that strip is about
 finding a page.
+
+## The phone's navigation bar
+
+```sh
+python3 tools/tests/check-nav-icons.py
+```
+
+The bar was a horizontally scrolling strip with a 62dp floor per item, so six
+destinations needed 372dp on a 360dp phone: it slid under the thumb and the
+selected item could sit half off screen. It is now a fixed `Row` of six equal
+slices — no scroller, no minimum width, nothing that moves — with the open page
+shown by a tinted 44×28 tile and a warm icon, and no lift offset, because a bar
+that shifts when it is pressed is the thing being complained about.
+
+The icons are the browser's. `LineIcons.kt` holds the same 24-unit path strings as
+`ICONS` in `js/ui.js` (1.6 stroke, round caps, no fill) and parses them once with
+`PathParser`, so `markets` is `indicators` on both surfaces instead of Material's
+filled bolt. `check-nav-icons.py` compares the two tables name for name and path
+for path — a divergence is a failure, not a style note.
+
+**Every tab is built from zero.** `TabReveal` wraps each destination; it fades the
+page up from nothing and hands the cards and section labels in it a queue number,
+so they arrive 45 ms apart to a cap of 12 steps (540 ms) and rise 28px into place.
+A `LazyColumn` hands out its own items, so the page-level fade is what covers
+markets; the card stagger is what makes the rest read top to bottom. Because the
+NavHost disposes the destination it leaves, the counters start at zero on every
+visit.
+
+Still device-only: the real thumb reach on a 360dp phone, the haptic-less press
+feedback of a 44dp target in a 52dp slice, and whether the `ICON` stroke weight
+survives a high-density display at 19dp.
 
 ## The analysis page
 

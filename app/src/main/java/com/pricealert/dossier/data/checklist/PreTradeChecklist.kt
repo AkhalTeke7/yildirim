@@ -63,6 +63,19 @@ data class ChecklistState(
         return copy(items = clean, checked = checked.filter { id -> clean.any { it.id == id } }.toSet())
     }
 
+    /**
+     * Puts a question back where it was — what UNDO does after a removal. The slot is
+     * the index it was taken from, so the sheet reads exactly as it did before.
+     */
+    fun insertItem(item: ChecklistItem, index: Int): ChecklistState {
+        if (items.size >= PreTradeChecklist.MAX_ITEMS) return this
+        if (items.any { it.id == item.id }) return this
+        val clean = item.copy(label = item.label.trim().take(PreTradeChecklist.MAX_LABEL))
+        if (clean.label.isBlank() || clean.group !in PreTradeChecklist.GROUP_IDS) return this
+        val slot = index.coerceIn(0, items.size)
+        return copy(items = items.toMutableList().apply { add(slot, clean) })
+    }
+
     /** Dropping a question also drops its tick, so the score cannot keep it. */
     fun removeItem(itemId: String): ChecklistState =
         if (items.none { it.id == itemId }) this
@@ -213,6 +226,42 @@ object PreTradeChecklist {
     )
 
     val GROUP_IDS: List<String> = GROUPS.map { it.id }
+
+    /**
+     * Questions worth asking that are *not* shipped on the sheet.
+     *
+     * The nine defaults stay the sheet every install starts with — this is the far end
+     * of "add a question": instead of typing from a blank field, the editor offers the
+     * ones a trader usually answers and takes a tap. Anything already on the sheet is
+     * filtered out, so the list never offers a duplicate.
+     */
+    val SUGGESTIONS: List<ChecklistItem> = listOf(
+        ChecklistItem("s_dxy", "Dollar index agrees with the direction", "market"),
+        ChecklistItem("s_asia", "Asia session left a clean range", "market"),
+        ChecklistItem("s_news2", "No central-bank speaker within the hour", "market"),
+        ChecklistItem("s_htf", "Daily close supports the idea", "market"),
+        ChecklistItem("s_spread", "Spread is normal for this hour", "market"),
+        ChecklistItem("s_liquidity", "Price swept liquidity before the signal", "setup"),
+        ChecklistItem("s_fvg", "Fair value gap left behind", "setup"),
+        ChecklistItem("s_choch", "Change of character on the entry timeframe", "setup"),
+        ChecklistItem("s_retest", "Retest held on the second visit", "setup"),
+        ChecklistItem("s_volume", "Volume agrees with the break", "setup"),
+        ChecklistItem("s_trigger", "Trigger candle is closed, not forming", "setup"),
+        ChecklistItem("s_size", "Position size calculated from the stop", "risk"),
+        ChecklistItem("s_max_day", "Daily loss limit not reached", "risk"),
+        ChecklistItem("s_news_risk", "Risk halved around the news window", "risk"),
+        ChecklistItem("s_partial", "Partial-exit plan written down", "risk"),
+        ChecklistItem("s_invalidate", "I know what invalidates this trade", "risk"),
+        ChecklistItem("s_emotion", "I am not trading a loss back", "risk"),
+        ChecklistItem("s_screenshot", "Chart saved to the journal", "risk"),
+    )
+
+    /** The suggestions the sheet does not already answer. */
+    fun suggestions(existing: List<ChecklistItem>): List<ChecklistItem> {
+        val taken = existing.map { it.label.trim().lowercase(Locale.ROOT) }.toSet()
+        val ids = existing.map { it.id }.toSet()
+        return SUGGESTIONS.filter { it.id !in ids && it.label.lowercase(Locale.ROOT) !in taken }
+    }
 
     /** The nine shipped questions, the sheet every new install starts with. */
     val DEFAULT_ITEMS: List<ChecklistItem> = GROUPS.flatMap { it.items }

@@ -367,3 +367,21 @@ pair/outcome/search filters are the ones the journal already had.
 `createAnalysis`, no rate or average computed in the browser), the four new
 fields and their serialisation, the bucket gross legs, the session attribution,
 the feature registration, and that the stats route answers `?days=`.
+
+## Kotlin without a compiler
+
+```sh
+python3 tools/tests/check-kotlin-syntax.py
+```
+
+There is no Gradle toolchain here, so a Kotlin syntax slip — the kind that costs
+one character, like a `}` dropped at the end of a function — is discovered by
+whoever runs the build, and kotlinc reports it at end-of-file with a line number
+that points nowhere near the mistake. This walks every `.kt` file and reports
+unbalanced `{}`/`()`/`[]`, the line whose block never closed, and mismatched
+closers.
+
+It is a tokenizer, not a compiler: comments, `'c'`, `"..."`, `"""..."""` and the
+`${...}` templates nested inside them are all handled, which is what keeps it
+honest about Compose files (`"${if (x) "a" else "b"}"` would defeat a plain
+character count). It will not tell you about a type error — only the build can.

@@ -1900,6 +1900,7 @@ private suspend fun checklistJson(deps: ServerDeps): JSONObject {
         .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair }))
         .put("setups", JSONArray(setups))
         .put("timeframes", JSONArray(PreTradeChecklist.TIMEFRAMES))
+}
 
 // ====================================================================== settings
 

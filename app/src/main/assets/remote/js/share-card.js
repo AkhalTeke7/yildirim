@@ -8,8 +8,9 @@
  * the paper and the ink together, never one alone, so every theme is contrast
  * checked (tools/tests/check-share-presets.py) instead of trusting the eye.
  *
- * The chart is printed whole: the plate is sized to the screenshot and the screenshot
- * is fitted inside it, so nothing is cropped and no shoulder is left beside it.
+ * The chart fills the width of its plate, and the plate is the card's full width: a fitted
+ * chart left a small card floating in the middle of the paper, and a letterboxed one left
+ * the black shoulders that were crossed out.
  *
  * Every text block comes from a journal field, so a block with no data is simply
  * skipped. Tokens and geometry are mirrored in `JournalShareCard.kt`; keep the
@@ -56,8 +57,8 @@ const BOX = Object.freeze({
   left: 76, right: 1124, contentW: 1048,
   headerTop: 68, pairTop: 96, setupTop: 176, pillTop: 204, pillHeight: 34,
   pnlLabelTop: 252, pnlTop: 268,
-  metaLabelTop: 394, metaTop: 414, metaHeight: 38, metaGap: 20,
-  commentLabelTop: 444, commentTop: 460, commentLine: 22, commentLines: 2,
+  metaLabelTop: 386, metaTop: 406, metaHeight: 38, metaGap: 20,
+  commentLabelTop: 448, commentTop: 462, commentLine: 20, commentLines: 2,
   chartTop: 508, chartHeight: 340, chartStrip: 46, chartRadius: 26,
   footerTop: 854,
   artW: 470, artH: 506,
@@ -317,10 +318,24 @@ function inkLayer(like, image, width, height) {
   return layer;
 }
 
-/** The largest size [iw]×[ih] can take inside [boxW]×[boxH] without cropping it. */
-function fitInside(iw, ih, boxW, boxH) {
-  const scale = Math.min(boxW / iw, boxH / ih);
-  return { width: Math.round(iw * scale), height: Math.round(ih * scale) };
+/**
+ * Fills [width] with [image] and keeps its proportions — never squashing the candles and
+ * never cropping the price axis along the right edge, which is where MT5 prints it. The
+ * height follows the screenshot: a taller one is cropped from the middle down to the
+ * band, and a wider one is centred on the plate's own colour, which is the same colour
+ * the plate is already painted.
+ */
+function fillWidth(x, image, left, top, width, height) {
+  const iw = image.naturalWidth || image.width;
+  const ih = image.naturalHeight || image.height;
+  if (!iw || !ih) return;
+  const drawn = (ih * width) / iw;
+  const visible = Math.min(drawn, height);
+  const sourceHeight = (visible * iw) / width;
+  x.drawImage(
+    image, 0, (ih - sourceHeight) / 2, iw, sourceHeight,
+    left, top + Math.max(0, (height - visible) / 2), width, visible,
+  );
 }
 
 function toneOf(result, colors) {
@@ -460,28 +475,28 @@ export function drawShareCard(canvas, trade, options = {}) {
   }
 
   // 5 — journal chart plate (the largest element on the card)
+  //
+  // The plate is always the card's full width and the screenshot covers it. Two earlier
+  // shapes were wrong in the user's hands: hugging the image left a small chart floating
+  // in the middle of the paper ("the card is broken"), and letterboxing it left the two
+  // black shoulders that were crossed out. Covering keeps the plate the widest thing on
+  // the card and keeps the chart's own proportions, so the candles are never squashed; a
+  // screenshot much taller than the band is cropped top and bottom, centre first, which
+  // is where the price action is.
   const imageTop = BOX.chartTop + BOX.chartStrip;
   const imageHeight = BOX.chartHeight - BOX.chartStrip;
-  // The plate is sized to the screenshot and the screenshot is fitted inside it whole.
-  // Covering a 16:9 screenshot with a 3:1 band threw away half the chart, which is
-  // exactly what "the chart is cut" looked like; hugging the image means a fitted
-  // chart leaves paper around it, never a black shoulder beside it.
-  const fitted = chart && (chart.naturalWidth || chart.width) > 0 && (chart.naturalHeight || chart.height) > 0
-    ? fitInside(chart.naturalWidth || chart.width, chart.naturalHeight || chart.height, BOX.contentW, imageHeight)
-    : { width: BOX.contentW, height: imageHeight };
-  const plateWidth = fitted.width;
-  const plateHeight = fitted.height + BOX.chartStrip;
-  const plateLeft = BOX.left + Math.round((BOX.contentW - plateWidth) / 2);
-  roundRect(x, plateLeft, BOX.chartTop, plateWidth, plateHeight, BOX.chartRadius);
+  const plateLeft = BOX.left;
+  const plateWidth = BOX.contentW;
+  roundRect(x, plateLeft, BOX.chartTop, plateWidth, BOX.chartHeight, BOX.chartRadius);
   x.fillStyle = colors.chart;
   x.fill();
   x.save();
-  roundRect(x, plateLeft, BOX.chartTop, plateWidth, plateHeight, BOX.chartRadius);
+  roundRect(x, plateLeft, BOX.chartTop, plateWidth, BOX.chartHeight, BOX.chartRadius);
   x.clip();
   if (chart) {
-    x.drawImage(chart, plateLeft, imageTop, fitted.width, fitted.height);
+    fillWidth(x, chart, plateLeft, imageTop, plateWidth, imageHeight);
   } else {
-    writer.text('NO CHART ATTACHED', plateLeft + plateWidth / 2, imageTop + fitted.height / 2 - 8, {
+    writer.text('NO CHART ATTACHED', plateLeft + plateWidth / 2, imageTop + imageHeight / 2 - 8, {
       size: 12, tracking: 1.6, color: colors.chartEmpty, align: 'center',
     });
   }

@@ -149,12 +149,12 @@ internal object TradeCard {
     const val PILL_HEIGHT = 34f
     const val PNL_LABEL_TOP = 252f
     const val PNL_TOP = 268f
-    const val META_LABEL_TOP = 394f
-    const val META_TOP = 414f
+    const val META_LABEL_TOP = 386f
+    const val META_TOP = 406f
     const val META_GAP = 20f
-    const val NOTES_LABEL_TOP = 444f
-    const val NOTES_TOP = 460f
-    const val NOTES_LINE = 22f
+    const val NOTES_LABEL_TOP = 448f
+    const val NOTES_TOP = 462f
+    const val NOTES_LINE = 20f
     const val NOTES_LINES = 2
     const val CHART_TOP = 508f
     const val CHART_HEIGHT = 340f
@@ -667,16 +667,14 @@ internal fun renderTradeCard(
     } else {
         null
     }
-    // The plate is sized to the screenshot and the screenshot is fitted inside it whole.
-    // Covering a 16:9 screenshot with a 3:1 band threw away half the chart, which is what
-    // "the chart is cut" looked like; a hugging plate leaves paper beside a fitted chart,
-    // never the black shoulder that was crossed out.
-    val scale = chart?.let { minOf(TradeCard.CONTENT_W / it.width, slotHeight / it.height) } ?: 1f
-    val imageWidth = chart?.let { it.width * scale } ?: TradeCard.CONTENT_W
-    val imageHeight = chart?.let { it.height * scale } ?: slotHeight
-    val plateWidth = imageWidth
-    val plateHeight = imageHeight + TradeCard.CHART_STRIP
-    val plateLeft = TradeCard.LEFT + (TradeCard.CONTENT_W - plateWidth) / 2f
+    // The plate is always the card's full width, and the screenshot fills that width. Hugging
+    // the image left a small chart floating in the middle of the paper, and letterboxing it
+    // left the two shoulders that were crossed out. Filling the width keeps the chart's own
+    // proportions — the candles are never squashed and the price axis on the right edge is
+    // never cropped — and a screenshot taller than the band is cropped from the middle.
+    val plateLeft = TradeCard.LEFT
+    val plateWidth = TradeCard.CONTENT_W
+    val plateHeight = TradeCard.CHART_HEIGHT
     canvas.drawRoundRect(
         RectF(plateLeft, TradeCard.CHART_TOP, plateLeft + plateWidth, TradeCard.CHART_TOP + plateHeight),
         TradeCard.CHART_RADIUS, TradeCard.CHART_RADIUS,
@@ -687,15 +685,22 @@ internal fun renderTradeCard(
         roundedRect(plateLeft, TradeCard.CHART_TOP, plateWidth, plateHeight, TradeCard.CHART_RADIUS),
     )
     if (chart != null) {
+        // The width is always filled; the height follows the screenshot.
+        val drawn = chart.height * plateWidth / chart.width
+        val visible = minOf(drawn, slotHeight)
+        val sourceHeight = visible * chart.width / plateWidth
+        val sourceTop = (chart.height - sourceHeight) / 2f
+        val destTop = imageTop + maxOf(0f, (slotHeight - visible) / 2f)
         canvas.drawBitmap(
-            chart, null,
-            RectF(plateLeft, imageTop, plateLeft + imageWidth, imageTop + imageHeight),
+            chart,
+            RectF(0f, sourceTop, chart.width.toFloat(), sourceTop + sourceHeight),
+            RectF(plateLeft, destTop, plateLeft + plateWidth, destTop + visible),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
         )
         chart.recycle()
     } else {
         painter.text(
-            "NO CHART ATTACHED", plateLeft + plateWidth / 2f, imageTop + imageHeight / 2f - 8f, 12f,
+            "NO CHART ATTACHED", plateLeft + plateWidth / 2f, imageTop + slotHeight / 2f - 8f, 12f,
             tracking = 1.6f, align = Paint.Align.CENTER, color = colors.chartEmpty,
         )
     }

@@ -179,6 +179,31 @@ assert 'plateWidth = BOX.contentW' in plate_block, (
     'the plate width may not depend on the screenshot'
 )
 
+# The artwork's multiply happens on the pixels, against the card's own colour — not with a
+# PorterDuff.Mode.MULTIPLY xfermode. PorterDuff's multiply is [Sa * Da, Sc * Dc]: where the
+# layer is transparent, which is the whole of the faded left and bottom edge, it *erases*
+# the card instead of leaving it alone. That is the dark rectangle with a hard edge the app
+# printed where the browser printed a drawing melting into the paper.
+assert 'PorterDuff.Mode.MULTIPLY' not in native.split('private fun inkArtwork(', 1)[1], (
+    'the erasing multiply may not come back: the layer is multiplied on the pixels'
+)
+assert 'fun inkArtwork(source: Bitmap, width: Int, height: Int, paper: Int): Bitmap' in native, (
+    'the artwork layer is multiplied into the card colour it is drawn over'
+)
+assert 'lifted * cardRed / 255' in native and 'lifted * cardBlue / 255' in native, (
+    'both renderers multiply the same way: lifted ink × the card'
+)
+assert 'inkArtwork(source, TradeCard.ART_W.toInt(), TradeCard.ART_H.toInt(), colors.card)' in native, (
+    'and the card colour passed in is the one the artwork sits on'
+)
+ink = native.split('private fun inkArtwork(', 1)[1].split('\n}', 1)[0]
+assert 'PorterDuffXfermode' in ink and 'Mode.DST_IN' in ink, (
+    'the fades still carve the layer\'s alpha — without that the artwork has a hard edge'
+)
+assert 'x.globalCompositeOperation = \'multiply\'' in web, (
+    'the browser keeps its alpha-aware multiply'
+)
+
 # Both dialogs list the stocks, in the same order, and both scroll their catalogs
 # sideways — a grid of 11 artworks grew past the dialog and pushed tiles off screen.
 assert 'Card stock' in web and 'CARD STOCK' in native, 'the stock picker is on both dialogs'

@@ -2,41 +2,101 @@ package com.pricealert.dossier.data.checklist
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
- * The pre-trade checklist: nine questions, three per group, answered before an
- * entry is allowed.
+ * The pre-trade checklist: the questions answered before an entry is allowed.
  *
- * The list is fixed on purpose — it is the discipline the app is built around, not
- * a user-editable form — while the pair, the setup and the timeframe are the trade
- * being planned. The answers live in settings, so the phone and the browser read
- * and write the same sheet, and the checklist survives a restart.
+ * The nine questions below are the *default* sheet — the discipline the app was
+ * built around — not a cage. The sheet itself is a list: it is stored in settings,
+ * so the phone and the browser read and write the same one, and any item can be
+ * added, renamed or removed. `RESTORE DEFAULTS` puts the nine back.
  */
-data class ChecklistItem(val id: String, val label: String)
+data class ChecklistItem(
+    val id: String,
+    val label: String,
+    /** `market`, `setup` or `risk` — the group the item is listed under. */
+    val group: String,
+)
 
 data class ChecklistGroup(val id: String, val title: String, val items: List<ChecklistItem>)
 
-/** The saved sheet: what is being planned, and what has been ticked off. */
+/** The saved sheet: what is being planned, what has been ticked off, and the list. */
 data class ChecklistState(
     val pair: String = "",
     val setup: String = "",
     val timeframe: String = "15M",
     val checked: Set<String> = emptySet(),
+    /** The sheet's own questions. Defaults until the user edits the list. */
+    val items: List<ChecklistItem> = PreTradeChecklist.DEFAULT_ITEMS,
 ) {
+    /** True while the sheet is still the one the app ships with. */
+    val isDefault: Boolean get() = items == PreTradeChecklist.DEFAULT_ITEMS
+
     fun toggle(itemId: String): ChecklistState =
         if (itemId in checked) copy(checked = checked - itemId) else copy(checked = checked + itemId)
 
-    fun encode(): String = JSONObject()
-        .put("pair", pair)
-        .put("setup", setup)
-        .put("timeframe", timeframe)
-        .put("checked", JSONArray(checked.toList().sorted()))
-        .toString()
+    fun addItem(group: String, label: String, id: String = newItemId(items)): ChecklistState {
+        val clean = label.trim().take(PreTradeChecklist.MAX_LABEL)
+        if (clean.isBlank() || group !in PreTradeChecklist.GROUP_IDS) return this
+        if (items.size >= PreTradeChecklist.MAX_ITEMS) return this
+        if (items.any { it.id == id }) return this
+        return copy(items = items + ChecklistItem(id, clean, group))
+    }
+
+    fun renameItem(itemId: String, label: String): ChecklistState {
+        val clean = label.trim().take(PreTradeChecklist.MAX_LABEL)
+        if (clean.isBlank() || items.none { it.id == itemId }) return this
+        return copy(items = items.map { if (it.id == itemId) it.copy(label = clean) else it })
+    }
+
+    /**
+     * Replaces the whole list at once — what the browser's edit dialog sends — and
+     * keeps only the ticks whose question survived.
+     */
+    fun withItems(list: List<ChecklistItem>): ChecklistState {
+        val clean = list
+            .filter { it.group in PreTradeChecklist.GROUP_IDS && it.label.isNotBlank() }
+            .map { it.copy(label = it.label.trim().take(PreTradeChecklist.MAX_LABEL)) }
+            .distinctBy { it.id }
+            .take(PreTradeChecklist.MAX_ITEMS)
+        return copy(items = clean, checked = checked.filter { id -> clean.any { it.id == id } }.toSet())
+    }
+
+    /** Dropping a question also drops its tick, so the score cannot keep it. */
+    fun removeItem(itemId: String): ChecklistState =
+        if (items.none { it.id == itemId }) this
+        else copy(items = items.filterNot { it.id == itemId }, checked = checked - itemId)
+
+    /** The nine questions back, with ticks kept only where an id survived. */
+    fun restoreDefaults(): ChecklistState {
+        val defaults = PreTradeChecklist.DEFAULT_ITEMS
+        return copy(
+            items = defaults,
+            checked = checked.filter { id -> defaults.any { it.id == id } }.toSet(),
+        )
+    }
+
+    fun encode(): String {
+        val root = JSONObject()
+            .put("pair", pair)
+            .put("setup", setup)
+            .put("timeframe", timeframe)
+            .put("checked", JSONArray(checked.toList().sorted()))
+        // A default sheet writes no list at all, so a later version can improve the
+        // shipped questions without overwriting anyone who never edited them.
+        if (!isDefault) {
+            root.put("items", JSONArray(items.map { item ->
+                JSONObject().put("id", item.id).put("group", item.group).put("label", item.label)
+            }))
+        }
+        return root.toString()
+    }
 
     companion object {
         val EMPTY = ChecklistState()
 
-        /** Tolerant decode: a damaged blob falls back to an empty sheet, never to a crash. */
+        /** Tolerant decode: a damaged blob falls back to the default sheet, never a crash. */
         fun decode(json: String?, fallbackPair: String = ""): ChecklistState {
             if (json.isNullOrBlank()) return EMPTY.copy(pair = fallbackPair)
             return runCatching {
@@ -47,15 +107,42 @@ data class ChecklistState(
                         array.optString(index).takeIf { it.isNotBlank() }?.let(checked::add)
                     }
                 }
+                val items = if (root.has("items")) {
+                    val array = root.optJSONArray("items") ?: JSONArray()
+                    (0 until array.length()).mapNotNull { index ->
+                        val row = array.optJSONObject(index) ?: return@mapNotNull null
+                        val label = row.optString("label").trim().take(PreTradeChecklist.MAX_LABEL)
+                        val group = row.optString("group").trim().lowercase(Locale.ROOT)
+                        if (label.isBlank() || group !in PreTradeChecklist.GROUP_IDS) return@mapNotNull null
+                        ChecklistItem(
+                            id = row.optString("id").ifBlank { "u$index" },
+                            label = label,
+                            group = group,
+                        )
+                    }.distinctBy { it.id }.take(PreTradeChecklist.MAX_ITEMS)
+                } else {
+                    PreTradeChecklist.DEFAULT_ITEMS
+                }
                 ChecklistState(
                     pair = root.optString("pair").ifBlank { fallbackPair },
                     setup = root.optString("setup"),
                     timeframe = root.optString("timeframe").ifBlank { PreTradeChecklist.TIMEFRAMES.first() },
-                    // Unknown ids survive a decode only if the list still has them,
-                    // so a removed question cannot keep the score inflated.
-                    checked = checked.filter { id -> PreTradeChecklist.ITEMS.any { it.id == id } }.toSet(),
+                    // A tick survives only while its question does.
+                    checked = checked.filter { id -> items.any { it.id == id } }.toSet(),
+                    items = items,
                 )
             }.getOrDefault(EMPTY.copy(pair = fallbackPair))
+        }
+
+        /** `u` + a short stamp, unique against the list it is about to join. */
+        fun newItemId(existing: List<ChecklistItem>): String {
+            var stamp = System.currentTimeMillis().toString(36).takeLast(5)
+            var attempt = 0
+            while (existing.any { it.id == "u$stamp" }) {
+                attempt += 1
+                stamp = "$stamp${attempt.toString(36)}"
+            }
+            return "u$stamp"
         }
     }
 }
@@ -75,6 +162,7 @@ data class ChecklistView(
     val done: Int,
     val total: Int,
     val remaining: Int,
+    /** An empty sheet is never ready: nothing has been answered yet. */
     val ready: Boolean,
     val pair: String,
     val setup: String,
@@ -82,68 +170,86 @@ data class ChecklistView(
     /** "Gold / USD" and "BOS retest · 15M", or a prompt when nothing is planned yet. */
     val pairLabel: String,
     val setupLabel: String,
+    /** The sheet is still the shipped one, so the browser can offer "restore". */
+    val isDefault: Boolean,
+    val limit: Int,
 )
 
 object PreTradeChecklist {
 
     val TIMEFRAMES: List<String> = listOf("5M", "15M", "1H", "4H", "1D")
 
+    const val MAX_ITEMS = 40
+    const val MAX_LABEL = 60
+
     val GROUPS: List<ChecklistGroup> = listOf(
         ChecklistGroup(
             id = "market",
             title = "MARKET",
             items = listOf(
-                ChecklistItem("trend", "Higher-timeframe trend agrees"),
-                ChecklistItem("news", "No high-impact news soon"),
-                ChecklistItem("session", "Active session (London / NY)"),
+                ChecklistItem("trend", "Higher-timeframe trend agrees", "market"),
+                ChecklistItem("news", "No high-impact news soon", "market"),
+                ChecklistItem("session", "Active session (London / NY)", "market"),
             ),
         ),
         ChecklistGroup(
             id = "setup",
             title = "SETUP",
             items = listOf(
-                ChecklistItem("bos", "Break of structure confirmed"),
-                ChecklistItem("ob", "Price retesting the order block"),
-                ChecklistItem("candle", "Entry candle closed as expected"),
+                ChecklistItem("bos", "Break of structure confirmed", "setup"),
+                ChecklistItem("ob", "Price retesting the order block", "setup"),
+                ChecklistItem("candle", "Entry candle closed as expected", "setup"),
             ),
         ),
         ChecklistGroup(
             id = "risk",
             title = "RISK",
             items = listOf(
-                ChecklistItem("stop", "Stop loss placed"),
-                ChecklistItem("limit", "Risk is within my per-trade limit"),
-                ChecklistItem("rr", "Reward-to-risk at least 1:2"),
+                ChecklistItem("stop", "Stop loss placed", "risk"),
+                ChecklistItem("limit", "Risk is within my per-trade limit", "risk"),
+                ChecklistItem("rr", "Reward-to-risk at least 1:2", "risk"),
             ),
         ),
     )
 
-    val ITEMS: List<ChecklistItem> = GROUPS.flatMap { it.items }
+    val GROUP_IDS: List<String> = GROUPS.map { it.id }
 
-    /** The sheet as both surfaces draw it. */
+    /** The nine shipped questions, the sheet every new install starts with. */
+    val DEFAULT_ITEMS: List<ChecklistItem> = GROUPS.flatMap { it.items }
+
+    val ITEMS: List<ChecklistItem> = DEFAULT_ITEMS
+
+    fun groupTitle(id: String): String =
+        GROUPS.firstOrNull { it.id == id }?.title ?: id.uppercase(Locale.ROOT)
+
+    /** The sheet as both surfaces draw it: the user's list, grouped, with the score. */
     fun view(state: ChecklistState, pairFallback: String = ""): ChecklistView {
         val pair = state.pair.ifBlank { pairFallback }
+        val items = state.items
         val groups = GROUPS.map { group ->
+            val rows = items.filter { it.group == group.id }
             ChecklistGroupView(
                 id = group.id,
                 title = group.title,
-                items = group.items,
+                items = rows,
                 checked = state.checked,
-                done = group.items.count { it.id in state.checked },
+                done = rows.count { it.id in state.checked },
             )
         }
-        val done = ITEMS.count { it.id in state.checked }
+        val done = items.count { it.id in state.checked }
         return ChecklistView(
             groups = groups,
             done = done,
-            total = ITEMS.size,
-            remaining = ITEMS.size - done,
-            ready = done == ITEMS.size,
+            total = items.size,
+            remaining = (items.size - done).coerceAtLeast(0),
+            ready = items.isNotEmpty() && done == items.size,
             pair = pair,
             setup = state.setup,
             timeframe = state.timeframe.ifBlank { TIMEFRAMES.first() },
             pairLabel = pair.ifBlank { "Pick a pair" },
             setupLabel = setupLabel(state.setup, state.timeframe.ifBlank { TIMEFRAMES.first() }),
+            isDefault = state.isDefault,
+            limit = MAX_ITEMS,
         )
     }
 

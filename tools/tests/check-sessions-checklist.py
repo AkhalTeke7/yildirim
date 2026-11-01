@@ -47,29 +47,103 @@ assert "ZoneId.systemDefault()" in sessions, "the sheet is shown in the phone's 
 assert "rules.getOffset(now)" in sessions, "the UTC offset is read for the request instant"
 assert "Duration.between" in sessions, "windows are compared as instants, not as clock strings"
 
-# 2. Three groups of three, distinct ids, and the score counts what it renders.
+# 2. Three groups of three as the *default* sheet, distinct ids, and the score counts
+#    what it renders. The nine questions are defaults now, not the list itself.
 groups = re.findall(r'ChecklistGroup\(\s*id = "(\w+)",\s*title = "([A-Z]+)"', checklist)
 assert groups == [("market", "MARKET"), ("setup", "SETUP"), ("risk", "RISK")], groups
-item_ids = re.findall(r'ChecklistItem\("(\w+)", "([^"]+)"\)', checklist)
+item_ids = re.findall(r'ChecklistItem\("(\w+)", "([^"]+)", "(\w+)"\)', checklist)
 assert len(item_ids) == 9, item_ids
 assert len({item[0] for item in item_ids}) == 9, "item ids must be unique"
-assert "done == ITEMS.size" in checklist or "ready = done == ITEMS.size" in checklist, (
-    "ready means the whole sheet, not a group"
+assert [item[2] for item in item_ids] == [
+    "market", "market", "market", "setup", "setup", "setup", "risk", "risk", "risk"
+], "every default question names the group it is listed under"
+assert "val DEFAULT_ITEMS: List<ChecklistItem> = GROUPS.flatMap { it.items }" in checklist, (
+    "the nine shipped questions are the default sheet and nothing else"
 )
-assert "removed question cannot keep the score inflated" in checklist, (
-    "unknown ids are dropped on decode"
+assert "ready = items.isNotEmpty() && done == items.size" in checklist, (
+    "ready means the whole sheet, not a group — and an empty sheet is never ready"
 )
 
-# 3. Reachable: registry entry, route, NavHost destination and dashboard view.
+# 2b. The sheet is the user's: it can be added to, renamed, emptied and restored, and
+#     the score can never keep a tick whose question is gone.
+for operation in (
+    "fun addItem(", "fun renameItem(", "fun removeItem(", "fun withItems(",
+    "fun restoreDefaults(", "fun toggle(",
+):
+    assert operation in checklist, f"the editable sheet still has {operation}"
+assert "const val MAX_ITEMS = 40" in checklist and "const val MAX_LABEL = 60" in checklist, (
+    "the list is bounded, so a paste or a loop cannot fill the settings blob"
+)
+removed = checklist.split("fun removeItem(", 1)[1].split("fun ", 1)[0]
+assert "checked = checked - itemId" in removed, "dropping a question drops its tick with it"
+swapped = checklist.split("fun withItems(", 1)[1].split("fun ", 1)[0]
+assert "checked = checked.filter" in swapped, "a replaced list keeps only the ticks it still has"
+assert "if (!isDefault) {" in checklist, (
+    "a default sheet stores no list, so shipped questions can improve without overwriting edits"
+)
+assert "checked.filter { id -> items.any { it.id == id } }" in checklist, (
+    "a tick that names a question no longer on the sheet is dropped on decode"
+)
+assert "A tick survives only while its question does" in checklist, (
+    "the reason the filter exists is still written down"
+)
+
+# 2c. Both surfaces offer the edit affordances the user asked for: add, rename, remove,
+#     restore the nine — plus the animated tick with a red strike.
+checklist_screen = (src / "ui/checklist/ChecklistScreen.kt").read_text(encoding="utf-8")
+for affordance in ("EDIT", "DONE", "Restore the default nine", "+ Add a question"):
+    assert affordance in checklist_screen, f"the phone's sheet offers {affordance!r}"
+assert "animateFloatAsState" in checklist_screen and "animateColorAsState" in checklist_screen, (
+    "a tick animates instead of snapping"
+)
+assert "drawWithContent" in checklist_screen, "the strike is drawn across the label, edge to edge"
+assert "restoreDefaults" in checklist_screen and "addItem" in checklist_screen, (
+    "the screen can grow and reset the sheet it renders"
+)
+
+# 3. Reachable: both are features with their own API routes, and both the app and the
+#    web can draw them.
 assert 'id = "sessions"' in features and 'id = "checklist"' in features
 assert '"/api/sessions"' in features and '"/api/checklist"' in features
 assert 'route("/api/sessions")' in routes and 'route("/api/checklist")' in routes
-assert 'composable("sessions")' in shell and 'composable("checklist")' in shell
-assert 'Dest("sessions"' in shell and 'Dest("checklist"' in shell
 assert "sessions: () => import('./views/sessions.js')" in app_js
 assert "checklist: () => import('./views/checklist.js')" in app_js
 for view in ("sessions.js", "checklist.js"):
     assert (root / "app/src/main/assets/remote/js/views" / view).is_file(), view
+
+# 3b. In the app they are no longer pages of their own: they sit at the bottom of
+#     Markets, each introduced by a large serif heading over a rule so the two never
+#     read as one long screen.
+markets = (src / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
+assert "SessionsSection(showHeader = false)" in markets, "sessions are a Markets section"
+assert "ChecklistSection(showHeader = false)" in markets, "the sheet is a Markets section"
+assert markets.count("MarketsFeatureBreak(") >= 3, "both sections get a heading of their own"
+assert 'title = "Market sessions"' in markets and 'title = "Pre-trade checklist"' in markets
+break_body = markets.split("private fun MarketsFeatureBreak(", 1)[1].split("\n}\n", 1)[0]
+assert "Dossier.fonts.fraunces" in break_body and "fontSize = 36.sp" in break_body, (
+    "the break is set in large display type, not another small label"
+)
+assert "height(1.dp)" in break_body and "lineStrong" in break_body, "a rule separates the chapters"
+assert "padding(top = 30.dp" in break_body, "and it is given room to breathe"
+
+# The nav no longer carries them, so the app cannot show the same two twice.
+assert 'Dest("sessions"' not in shell and 'Dest("checklist"' not in shell
+assert 'composable("sessions")' not in shell and 'composable("checklist")' not in shell
+
+# The sections themselves take no scroll container: they are children of the Markets
+# list, not pages stacked inside it.
+for path, unused in (
+    (src / "ui/sessions/SessionsScreen.kt", "LazyColumn("),
+    (src / "ui/checklist/ChecklistScreen.kt", "LazyColumn("),
+):
+    text = path.read_text(encoding="utf-8")
+    assert unused not in text, f"{path.name} still scrolls on its own"
+    assert "fun " in text and "showHeader" in text, f"{path.name} must offer a bare section"
+# One composable per section, named after it: no stray page wrappers left behind.
+sessions_file = (src / "ui/sessions/SessionsScreen.kt").read_text(encoding="utf-8")
+assert "fun SessionsSection(" in sessions_file and "fun SessionsScreen(" not in sessions_file
+checklist_file = (src / "ui/checklist/ChecklistScreen.kt").read_text(encoding="utf-8")
+assert "fun ChecklistSection(" in checklist_file and "fun ChecklistScreen(" not in checklist_file
 
 # 4. One sheet: settings is the only store, and a write is broadcast.
 assert 'val CHECKLIST = stringPreferencesKey("pre_trade_checklist_json")' in store
@@ -81,6 +155,12 @@ assert 'broadcast("checklist.changed"' in routes, "the phone tells the browser w
 checklist_js = (root / "app/src/main/assets/remote/js/views/checklist.js").read_text(encoding="utf-8")
 assert "localStorage" not in checklist_js, "the sheet lives on the phone, not in the browser"
 assert "api.put('/api/checklist'" in checklist_js, "every tick is a write to the phone"
+assert "function openEditor(" in checklist_js and "function paintEditor(" in checklist_js, (
+    "the web has the same editor as the phone"
+)
+assert "send({ items }" in checklist_js, "the editor saves the whole list in one write"
+assert "restoreDefaults: true" in checklist_js, "and can put the nine back"
+assert "check-row__main" in checklist_js, "the row wrapper carries a real button inside it"
 
 # 5. The overlap is computed for the instant the view was asked about.
 #    `overlap()` read a `now` it never received — the compiler's one complaint
@@ -95,4 +175,46 @@ assert "overlap(rows, openNow, dayStart, now)" in sessions, (
     "view() must hand the same instant to the overlap that it used for the rows"
 )
 
-print("OK — sessions are zone-based, the sheet is nine ids in three groups, both screens are routed and settings is their only store")
+# 6. The map is one band and one now-rule across four lanes: the four green boxes came
+#    from drawing the overlap once per track.
+sessions_js = (root / "app/src/main/assets/remote/js/views/sessions.js").read_text(encoding="utf-8")
+assert "session-map__lanes" in sessions_js and "session-map__names" in sessions_js, (
+    "the map is two columns: cities, then the lanes"
+)
+lanes = sessions_js.split("session-map__lanes", 1)[1]
+assert "view.overlap.segments.map" in lanes, "the overlap is painted once, from its segments"
+assert "view.sessions.map(" in lanes and "session-map__track" in lanes, (
+    "one track per floor, all inside the same lane stack"
+)
+assert lanes.count("session-overlap") >= 1 and "session-now" in lanes, (
+    "one band and one now rule share the stack"
+)
+assert "BADGE_DOT" in sessions_js, "the pill dot is toned like the floor it names"
+assert "overlap.tone" in sessions_js and ".put(\"tone\", view.overlap.tone)" in routes, (
+    "the phone sends the tone, the browser does not invent one"
+)
+
+# 7. A floor that closes after midnight closes on the *next* day. Reading both clocks
+#    on the same date was why New York showed CLOSED all evening while the badge above
+#    it said PEAK OVERLAP — the two answers came from different arithmetic.
+assert "private fun window(" in sessions, "one place builds an open/close pair"
+assert "if (session.closeHour <= session.openHour) openDate.plusDays(1)" in sessions, (
+    "a session that ends after midnight closes tomorrow"
+)
+assert "window(session, today.plusDays(offset), cityZone)" in sessions, (
+    "the rows and the bars use the same pair, so a card cannot disagree with its lane"
+)
+assert "openNow = current != null" in sessions, "the card's word is the same test the bar uses"
+
+# 8. The pill names one floor, so its dot wears that floor's tone — sent by the phone,
+#    never guessed in the browser.
+assert "val tone = when {" in sessions and "openCities.first() }?.tone" in sessions, (
+    "the overlap carries the tone of the floor it names"
+)
+assert "tone = tone," in sessions
+
+print(
+    "OK — sessions are zone-based, midnight-crossing floors close tomorrow and are "
+    "drawn as one band, the sheet is a user-edited list of nine defaults, both live as "
+    "Markets sections under their own large headings, and settings is their only store"
+)

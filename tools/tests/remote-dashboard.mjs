@@ -191,7 +191,7 @@ const sessions = {
   zone: 'Tehran', utcOffset: 'UTC+3:30', clock: '19:19', date: 'Sunday, 1 November',
   note: 'Hours move by 1h when daylight saving changes in each city.',
   overlap: {
-    label: 'PEAK OVERLAP', active: true, start: 990, end: 1230, times: '16:30 – 20:30',
+    label: 'PEAK OVERLAP', active: true, tone: 'up', start: 990, end: 1230, times: '16:30 – 20:30',
     note: 'London and New York are both open. The overlap ends in 1h 11m.', minutesLeft: 71,
     segments: [{ start: 990, end: 1230 }],
   },
@@ -205,10 +205,18 @@ const sessions = {
 api.get = async (path) => (path === '/api/sessions' ? sessions : {});
 dispose = await sessionsView(ctx, root, {});
 assert.equal(root.querySelectorAll('.session-map__track').length, 4);
+assert.equal(root.querySelectorAll('.session-map__name').length, 4, 'each track is named once, in its own column');
+assert(root.querySelector('.session-map__lanes'), 'the tracks share one lane stack');
 const bar = root.querySelector('.session-bar--up');
 assert(bar.style.left.startsWith('47.916'), '11:30 lands at 690/1440 of the track');
-assert(root.querySelectorAll('.session-overlap').length === 4, 'the overlap band rides every track');
+// The overlap is a single window, so it is painted once across every lane instead of
+// appearing as four disconnected boxes — that was the four-green-boxes confusion.
+assert.equal(root.querySelectorAll('.session-overlap').length, 1, 'the overlap is one band, not one per track');
+assert(root.querySelector('.session-overlap').style.left.startsWith('68.75'), '16:30 lands at 990/1440');
+assert(root.querySelector('.session-overlap').style.width.startsWith('16.666'), '240 minutes wide');
+assert(root.querySelectorAll('.session-now').length === 1, 'one now rule for the whole map');
 assert(root.querySelector('.session-now').style.left.startsWith('80.486'), 'the now rule lands at 19:19');
+assert(root.querySelector('.session-badge__dot--up'), 'the pill dot wears the tone of the floor it names');
 assert(root.textContent.includes('PEAK OVERLAP'));
 assert(root.textContent.includes('Closes in 1h 11m'), 'the countdown is the phone’s');
 assert.equal(root.querySelectorAll('.session-card').length, 4);
@@ -261,7 +269,11 @@ assert(root.textContent.includes('NOT READY'));
 assert(root.textContent.includes('5 LEFT TO CHECK'));
 assert(root.querySelectorAll('.check-group').length === 3);
 const rows = [...root.querySelectorAll('.check-row')];
-rows[2].click();
+// The row is a wrapper so the strike can run edge to edge; the button inside it is
+// what a pointer (and a keyboard) actually hits.
+assert.equal(rows[0].querySelector('.check-row__main').tagName, 'BUTTON');
+assert(rows[0].querySelector('.check-row__main .check-box svg'), 'every row keeps its box, ticked or not');
+rows[2].querySelector('.check-row__main').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.deepEqual([...writes.at(-1).checked].sort(), ['bos', 'news', 'session', 'stop', 'trend']);
 assert(root.textContent.includes('4 LEFT TO CHECK'), 'one more tick, one fewer to go');
@@ -270,7 +282,38 @@ reset.click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.deepEqual(writes.at(-1), { reset: true });
 assert(root.textContent.includes('9 LEFT TO CHECK'));
-dispose();
+
+// The sheet belongs to the user: the editor renames, removes and adds questions, and
+// saves the whole list in one PUT so the phone validates it once.
+const editButton = [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Edit list');
+assert(editButton, 'the score row carries the edit action');
+editButton.click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+// Dialogs live on document.body, above whatever page is mounted.
+const dialog = document.querySelector('.modal-backdrop');
+assert(dialog?.querySelector('.check-editor'), 'the editor opens as a dialog');
+assert.equal(dialog.querySelectorAll('.check-editor__group').length, 3);
+assert.equal(dialog.querySelectorAll('.check-editor__row').length, 9);
+assert(dialog.querySelector('.check-editor__add input'), 'each group can take a new question');
+assert(dialog.querySelectorAll('.check-editor__row input').length === 9, 'every question is editable in place');
+const bins = [...dialog.querySelectorAll('.check-editor__row .button--icon')];
+bins[0].click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(dialog.querySelectorAll('.check-editor__row').length, 8, 'one question removed');
+const addField = dialog.querySelector('.check-editor__add input');
+addField.value = 'Volume agrees with the break';
+addField.dispatchEvent(new window.Event('input'));
+dialog.querySelector('.check-editor__add .button--icon').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+const saveList = [...dialog.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Save list');
+saveList.click();
+await new Promise((resolve) => setTimeout(resolve, 30));
+assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, 'saving closes the dialog');
+const saved = writes.at(-1);
+assert(Array.isArray(saved.items), 'saving the list sends the whole sheet');
+assert.equal(saved.items.length, 9, 'eight left, one added back');
+assert(saved.items.every((item) => item.id && item.group && item.label));
+assert(saved.items.some((item) => item.label === 'Volume agrees with the break'));
 api.get = async (path) => {
   if (path.endsWith('/skills')) return { skills: [{ id: 'analyst', name: 'Market Analyst', builtin: true, tagline: 'Market context' }] };
   if (path.endsWith('/providers')) return { active: 'demo', providers: [{ id: 'demo', name: 'Demo', keyless: true }] };

@@ -36,6 +36,9 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
   let offset = 0;
   let drag = null;
   let priceShift = 0;
+  // Vertical scale of the price axis, 1 = the visible range as it comes from the
+  // candles. Only the wheel over the price axis touches it.
+  let priceZoom = 1;
   let alertMode = false;
   let alertDrag = false;
   let draftPrice = null;
@@ -70,9 +73,16 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
       schedule();
       return;
     }
-    drag = { x: event.clientX, y: event.clientY, offset, priceShift };
+    // Which axis the drag belongs to is decided where it starts, once: a pointer on
+    // the price scale resizes vertically, anywhere else walks through time. Mixing
+    // the two was what made the chart feel like it was scrolled by a wrong hand.
+    const box = canvas.getBoundingClientRect();
+    const onPriceAxis = event.clientX - box.left >= geometry.plot.right;
+    drag = onPriceAxis
+      ? { mode: 'price', y: event.clientY, zoom: priceZoom }
+      : { mode: 'time', x: event.clientX, offset };
     canvas.setPointerCapture(event.pointerId);
-    canvas.style.cursor = 'grabbing';
+    canvas.style.cursor = onPriceAxis ? 'ns-resize' : 'grabbing';
   });
   canvas.addEventListener('pointermove', (event) => {
     if (alertDrag) {
@@ -80,9 +90,22 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
       schedule();
       return;
     }
-    if (!drag || !geometry) return;
+    if (!geometry) return;
+    if (!drag) {
+      canvas.style.cursor = wheelRegion(event) === 'price' ? 'ns-resize' : 'grab';
+      return;
+    }
+    if (drag.mode === 'price') {
+      // Drag up to tighten the range, down to open it out; time is untouched.
+      const factor = Math.exp((event.clientY - drag.y) / Math.max(80, geometry.plot.height));
+      const next = Math.max(0.4, Math.min(6, drag.zoom / factor));
+      if (next !== priceZoom) {
+        applyPriceZoom(next, event.clientY);
+        schedule();
+      }
+      return;
+    }
     offset = Math.round(drag.offset + (event.clientX - drag.x) / geometry.barWidth);
-    priceShift = drag.priceShift + (event.clientY - drag.y) / geometry.plot.height;
     clampViewport();
     schedule();
   });
@@ -96,13 +119,88 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
   });
   canvas.addEventListener('pointercancel', () => { alertDrag = false; draftPrice = null; endDrag(); schedule(); });
   canvas.addEventListener('lostpointercapture', endDrag);
+  /**
+   * The wheel belongs to whatever the pointer is over:
+   *
+   *  - the price axis on the right scales the chart vertically (and nothing else),
+   *  - the time axis along the bottom walks through time,
+   *  - the plot itself zooms time, keeping the candle under the cursor in place.
+   *
+   * That split is the whole point: the price scale and the time scale are separate
+   * axes, so one gesture must never quietly change the other.
+   */
+  function wheelRegion(event) {
+    const box = canvas.getBoundingClientRect();
+    const x = event.clientX - box.left;
+    const y = event.clientY - box.top;
+    if (!geometry) return 'plot';
+    if (x >= geometry.plot.right) return 'price';
+    if (y >= geometry.plot.bottom) return 'time';
+    return 'plot';
+  }
+
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
-    visibleCount = Math.round(visibleCount * (event.deltaY > 0 ? 1.15 : 0.85));
-    clampViewport();
+    const dir = event.deltaY > 0 ? 1 : -1;
+    const region = wheelRegion(event);
+    if (region === 'price') {
+      zoomPrice(event, dir);
+    } else if (region === 'time') {
+      offset += dir * Math.max(1, Math.round(visibleCount * 0.08));
+      clampViewport();
+    } else {
+      zoomTime(event, dir);
+    }
     schedule();
   }, { passive: false });
-  canvas.addEventListener('dblclick', () => { offset = 0; visibleCount = 120; priceShift = 0; clampViewport(); schedule(); });
+
+  /**
+   * Vertical zoom, anchored on the price under the cursor: the candle at the pointer
+   * stays at the pointer while the range around it grows or shrinks.
+   */
+  function zoomPrice(event, dir) {
+    const next = Math.max(0.4, Math.min(6, priceZoom * (dir > 0 ? 0.88 : 1 / 0.88)));
+    applyPriceZoom(next, event.clientY);
+  }
+
+  /** Scales the price range to `next`, keeping the price under `clientY` in place. */
+  function applyPriceZoom(next, clientY) {
+    if (!geometry || next === priceZoom) return;
+    const { plot, high, low, volumeTop, baseCentre, baseSpan } = geometry;
+    const box = canvas.getBoundingClientRect();
+    const y = Math.max(plot.top, Math.min(volumeTop, clientY - box.top));
+    const fraction = (y - plot.top) / Math.max(1, volumeTop - plot.top);
+    const anchor = high - fraction * (high - low);
+    const nextSpan = (high - low) * (priceZoom / next);
+    const nextHigh = anchor + fraction * nextSpan;
+    const nextCentre = nextHigh - nextSpan / 2;
+    priceShift = (nextCentre - baseCentre) / Math.max(1e-9, baseSpan);
+    priceZoom = next;
+  }
+
+  /** Horizontal zoom, anchored on the candle under the cursor. */
+  function zoomTime(event, dir) {
+    if (!geometry) return;
+    const count = snapshot.candles?.length || 0;
+    if (!count) return;
+    const { plot, barWidth, startIndex } = geometry;
+    const box = canvas.getBoundingClientRect();
+    const x = Math.max(plot.left, Math.min(plot.right, event.clientX - box.left));
+    const hovered = startIndex + Math.floor((x - plot.left) / Math.max(1e-9, barWidth));
+    const fromRight = (count - offset) - hovered;
+    const next = Math.round(visibleCount * (dir > 0 ? 1.15 : 0.85));
+    const clamped = Math.max(10, Math.min(Math.max(10, count), next));
+    if (clamped === visibleCount) return;
+    const scaled = fromRight * (clamped / visibleCount);
+    visibleCount = clamped;
+    offset = Math.round(count - (hovered + scaled));
+    clampViewport();
+  }
+  canvas.addEventListener('dblclick', () => {
+    offset = 0; visibleCount = 120; priceShift = 0; priceZoom = 1;
+    clampViewport();
+    schedule();
+  });
 
   const observer = new ResizeObserver(() => schedule());
   observer.observe(root);
@@ -178,8 +276,21 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     const span = high - low || Math.max(high * 0.001, 0.0001);
     low -= span * 0.04;
     high += span * 0.04;
-    low += span * priceShift;
-    high += span * priceShift;
+    // The range before pan and zoom: the wheel maths works in these units, so a
+    // vertical zoom can be expressed as a shift of the same base range.
+    const baseCentre = (low + high) / 2;
+    const baseSpan = high - low;
+    const shift = span * priceShift;
+    low += shift;
+    high += shift;
+    if (priceZoom !== 1) {
+      // Scale around the middle of the range, so zooming in tightens the candles
+      // instead of sliding them off the plot.
+      const centre = (low + high) / 2;
+      const half = ((high - low) / 2) / priceZoom;
+      low = centre - half;
+      high = centre + half;
+    }
 
     const volumeTop = plot.bottom - plot.height * VOLUME_LANE;
     const barWidth = plot.width / (candles.length + RIGHT_GAP_BARS);
@@ -191,7 +302,10 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     // `startIndex` is the global index of the first visible bar, so indicator
     // anchors in time land on the same candle while the chart pans.
     const startIndex = Math.max(0, end - candles.length);
-    geometry = { plot, candles, low, high, xAt, yAt, barWidth, volumeTop, maxVolume, all: allCandles, startIndex };
+    geometry = {
+      plot, candles, low, high, xAt, yAt, barWidth, volumeTop, maxVolume,
+      all: allCandles, startIndex, baseCentre, baseSpan,
+    };
 
     drawGrid(plot, low, high, yAt, width);
     drawVolume(candles, barWidth, bodyWidth, plot, volumeTop, maxVolume);
@@ -594,7 +708,7 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
   return {
     update(next) {
       if (next && (next.symbol !== snapshot.symbol || next.interval !== snapshot.interval)) {
-        offset = 0; visibleCount = 120; priceShift = 0;
+        offset = 0; visibleCount = 120; priceShift = 0; priceZoom = 1;
       }
       snapshot = next || snapshot;
       schedule();

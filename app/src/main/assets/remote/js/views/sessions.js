@@ -26,6 +26,16 @@ const TONES = {
 
 const toneOf = (tone) => TONES[tone] || TONES.muted;
 
+/** The pill's dot borrows the tone of the floor it names — New York is bone, London up. */
+const BADGE_DOT = {
+  muted: 'session-badge__dot session-badge__dot--muted',
+  red: 'session-badge__dot session-badge__dot--red',
+  up: 'session-badge__dot session-badge__dot--up',
+  bone: 'session-badge__dot session-badge__dot--bone',
+};
+
+const badgeDot = (tone) => BADGE_DOT[tone] || BADGE_DOT.muted;
+
 export default async function sessionsView(ctx, container, feature) {
   const off = [];
   const page = el('div', { class: 'sessions-page' });
@@ -57,7 +67,7 @@ export default async function sessionsView(ctx, container, feature) {
               el('span', {
                 class: `session-badge${view.overlap.active ? ' session-badge--peak' : ''}`,
               },
-              el('span', { class: 'session-badge__dot' }),
+              el('span', { class: badgeDot(view.overlap.tone) }),
               el('span', { class: 'session-badge__text', text: view.overlap.label }))),
             el('p', { class: 'session-clock-note', text: view.overlap.note }))),
         el('div', { class: 'session-map-card' },
@@ -72,34 +82,39 @@ export default async function sessionsView(ctx, container, feature) {
   }
 
   /**
-   * One track per floor. The overlap band and the "now" rule are drawn inside every
-   * track rather than once over the map, so they share the bars' own scale and stay
-   * continuous through the gaps between rows.
+   * The day as two columns: the cities, and one lane each on a shared 24-hour scale.
+   *
+   * The overlap is painted **once** behind every lane — it is one window, not four —
+   * and so is the "now" rule, which is why the band runs unbroken from the first lane
+   * to the last instead of appearing as a box per row.
    */
   function map(view, nowMinute) {
     return el('div', { class: 'session-map' },
-      view.sessions.map((session, index) => el('div', { class: 'session-map__row' },
-        el('span', { class: `session-map__name${session.open ? ' is-open' : ''}`, text: session.city }),
-        el('span', { class: 'session-map__track' },
+      el('div', { class: 'session-map__grid' },
+        el('div', { class: 'session-map__names' },
+          view.sessions.map((session) => el('span', {
+            class: `session-map__name${session.open ? ' is-open' : ''}`,
+            text: session.city,
+          }))),
+        el('div', { class: 'session-map__lanes' },
           view.overlap.segments.map((segment) => el('span', {
             class: 'session-overlap',
             style: {
               left: percent(segment.start, 1440),
               width: percent(segment.end - segment.start, 1440),
             },
+            title: `London + New York overlap · ${view.overlap.times}`,
           })),
-          el('span', {
-            class: `session-now${index === 0 ? ' session-now--first' : ''}`,
-            style: { left: percent(nowMinute, 1440) },
-          }),
-          session.segments.map((segment) => el('span', {
-            class: `${toneOf(session.tone).bar}${session.open ? '' : ' is-closed'}`,
-            style: {
-              left: percent(segment.start, 1440),
-              width: percent(segment.end - segment.start, 1440),
-            },
-            title: `${session.city} ${session.opensAt} – ${session.closesAt}`,
-          }))))),
+          el('span', { class: 'session-now', style: { left: percent(nowMinute, 1440) } }),
+          view.sessions.map((session) => el('div', { class: 'session-map__track' },
+            session.segments.map((segment) => el('span', {
+              class: `${toneOf(session.tone).bar}${session.open ? '' : ' is-closed'}`,
+              style: {
+                left: percent(segment.start, 1440),
+                width: percent(segment.end - segment.start, 1440),
+              },
+              title: `${session.city} ${session.opensAt} – ${session.closesAt}`,
+            })))))),
       el('div', { class: 'session-map__hours' },
         ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00', '24:00']
           .map((label) => el('span', { text: label }))));

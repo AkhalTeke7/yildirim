@@ -8,7 +8,9 @@
  */
 
 import { api } from '../api.js';
-import { button, chip, el, field, modal, mono, pill, render, sectionLabel, state, toast } from '../ui.js';
+import {
+  button, chip, el, field, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
+} from '../ui.js';
 
 export default async function checklistView(ctx, container, feature) {
   const off = [];
@@ -76,23 +78,112 @@ export default async function checklistView(ctx, container, feature) {
         group.items.map((item) => row(item))))));
   }
 
+  /**
+   * One question. The check mark is always in the DOM and the label carries its own
+   * rule, so ticking animates: the box fills and a red line draws through the text
+   * while the phone is told what happened.
+   */
   function row(item) {
     const checked = Boolean(item.checked);
-    return el('button', {
+    const node = el('div', {
       class: `check-row${checked ? ' is-checked' : ''}`,
+      'data-item': item.id,
+    },
+    el('button', {
+      class: 'check-row__main',
       type: 'button',
       'aria-pressed': String(checked),
-      onClick: () => toggle(item.id, checked),
+      onClick: () => toggle(item.id, node),
     },
-    el('span', { class: 'check-box' }, checked ? checkMark() : null),
-    el('span', { class: 'check-row__label', text: item.label }));
+    el('span', { class: 'check-box' }, checkMark()),
+    el('span', { class: 'check-row__label', text: item.label })));
+    return node;
   }
 
-  function toggle(itemId, wasChecked) {
+  function toggle(itemId, node) {
     if (!sheet || busy) return;
+    const wasChecked = node.classList.contains('is-checked');
+    // Paint the answer before asking, so the animation is not waiting on the phone.
+    node.classList.toggle('is-checked', !wasChecked);
+    node.querySelector('.check-row__main').setAttribute('aria-pressed', String(!wasChecked));
     const ids = checkedIds(sheet).filter((id) => id !== itemId);
     if (!wasChecked) ids.push(itemId);
     send({ checked: ids });
+  }
+
+  /**
+   * The list itself. One dialog for all three groups: every question is an input
+   * (rename), a bin (remove), and each group ends with a line to add one. Saving
+   * sends the whole list, so the phone validates it once and answers with the sheet.
+   */
+  function openEditor() {
+    if (!sheet) return;
+    const rows = sheet.groups.map((group) => ({
+      id: group.id,
+      title: group.title,
+      items: group.items.map((item) => ({ id: item.id, label: item.label })),
+      draft: '',
+    }));
+    const body = el('div', { class: 'check-editor' });
+    const dialog = modal({
+      title: 'The questions on this sheet',
+      body,
+      actions: [
+        button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Restore defaults', {
+          variant: 'ghost',
+          icon: 'refresh',
+          onClick: () => { dialog.close(); send({ restoreDefaults: true }, 'Default sheet restored'); },
+        }),
+        button('Save list', {
+          icon: 'check',
+          onClick: () => {
+            dialog.close();
+            const items = rows.flatMap((group) => group.items
+              .filter((item) => item.label.trim())
+              .map((item) => ({ id: item.id, group: group.id, label: item.label.trim() })));
+            send({ items }, 'Sheet saved');
+          },
+        }),
+      ],
+    });
+    paintEditor(body, rows);
+    return dialog;
+  }
+
+  function paintEditor(body, rows) {
+    render(body, rows.map((group) => el('section', { class: 'check-editor__group' },
+      el('div', { class: 'check-editor__head' }, mono(group.title), mono(`${group.items.length}`)),
+      group.items.length
+        ? group.items.map((item, index) => el('div', { class: 'check-editor__row' },
+          field({
+            label: 'Question',
+            value: item.label,
+            onInput: (value) => { item.label = value.slice(0, 60); },
+          }),
+          iconButton('trash', {
+            title: 'Remove this question',
+            onClick: () => { group.items.splice(index, 1); paintEditor(body, rows); },
+          })))
+        : el('p', { class: 'hint', text: 'No questions in this group yet.' }),
+      el('div', { class: 'check-editor__add' },
+        field({
+          label: 'New question',
+          value: group.draft,
+          placeholder: 'e.g. Volume agrees with the break',
+          onInput: (value) => { group.draft = value.slice(0, 60); },
+        }),
+        iconButton('plus', {
+          title: 'Add this question',
+          onClick: () => {
+            const label = group.draft.trim();
+            if (!label) return;
+            group.items.push({ id: `u${Date.now().toString(36)}${group.items.length}`, label });
+            group.draft = '';
+            paintEditor(body, rows);
+          },
+        })))) ,
+    el('p', { class: 'hint hint--dim', text: 'Ticking a question never changes this list — only this dialog does.' }));
   }
 
   function score(view) {
@@ -101,6 +192,12 @@ export default async function checklistView(ctx, container, feature) {
         el('span', { class: 'checklist-score__value', text: String(view.done) }),
         mono(`/ ${view.total}`),
         el('span', { class: `checklist-verdict${view.ready ? ' is-ready' : ''}`, text: view.ready ? 'READY' : 'NOT READY' }),
+        button('Edit list', {
+          variant: 'quiet',
+          icon: 'sliders',
+          title: 'Add, rename or remove the questions on this sheet',
+          onClick: () => openEditor(),
+        }),
         button('Reset', {
           variant: 'quiet',
           icon: 'refresh',

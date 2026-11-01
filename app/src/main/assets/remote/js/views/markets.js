@@ -140,8 +140,9 @@ export default async function marketsView(ctx, container, feature) {
         chartTicker,
         instrumentSelect),
       chartFeedDot),
-    chartPairTitle,
-    chartPrice,
+    // The instrument and its price share one line: vertical space belongs to the
+    // chart, not to the heading above it.
+    el('div', { class: 'chart-head__row' }, chartPairTitle, chartPrice),
     el('div', { class: 'chart-strip' }, chartStripLabel,
       el('div', { class: 'chart-strip__tools' }, chartActions, expandButton)),
     intervalRow,

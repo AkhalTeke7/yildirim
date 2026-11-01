@@ -1638,7 +1638,7 @@ td.mono-cell {
 .remote-ai .ai-composer-dock { flex: 0 0 auto; }
 .remote-ai .message, .remote-ai .msg { min-width: 0; overflow-wrap: anywhere; }
 /* Candle chart panel — header row, instrument row, control row, status line. */
-.chart-card { border-radius: 26px; padding: 24px 24px 20px; display: grid; gap: 16px; }
+.chart-card { border-radius: 26px; padding: 18px 18px 14px; display: grid; gap: 16px; }
 /* Header: the ticker row switches instrument, the pair and its quote are the display type. */
 .chart-card.chart-card { gap: 10px; }
 .chart-card__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: nowrap; }
@@ -1651,9 +1651,11 @@ td.mono-cell {
 .chart-head__kicker-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .chart-head__dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--dim); }
 .chart-head__dot[data-state='live'] { background: var(--up); }
-.chart-head__pair { margin: 0; font: 700 34px/1.02 'Fraunces', Georgia, serif; letter-spacing: -0.01em; color: var(--bone); }
-.chart-head__quote { font: 600 52px/1 'JetBrains Mono', monospace; letter-spacing: -0.03em; color: var(--bone); font-variant-numeric: tabular-nums; }
-.chart-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
+/* Pair and price on one baseline, so the chart gets the height they used to take. */
+.chart-head__row { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.chart-head__pair { margin: 0; font: 700 24px/1.05 'Fraunces', Georgia, serif; letter-spacing: -0.01em; color: var(--bone); }
+.chart-head__quote { font: 600 38px/1 'JetBrains Mono', monospace; letter-spacing: -0.03em; color: var(--bone); font-variant-numeric: tabular-nums; }
+.chart-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 6px; }
 .chart-strip__label { font: 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--red); }
 .chart-strip__tools { display: flex; align-items: center; gap: 6px; }
 .chart-strip__tools .button.button--icon:not([disabled]) { width: 34px; height: 34px; border: 0; background: transparent; color: var(--muted); }
@@ -1668,18 +1670,20 @@ td.mono-cell {
 .chart-toolbar .field input::placeholder { color: var(--muted); }
 .chart-controls { display: flex; align-items: center; gap: 8px; margin: 0; }
 .chart-intervals { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; }
-.chart-intervals .chip { height: 40px; padding: 0 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); justify-content: center; font-size: 11px; letter-spacing: 0.12em; }
+.chart-intervals .chip { height: 34px; padding: 0 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); justify-content: center; font-size: 11px; letter-spacing: 0.12em; }
 .chart-intervals .chip:hover { background: var(--panel-2); color: var(--bone); }
 .chart-intervals .chip--active, .chart-intervals .chip--active:hover { background: var(--filled); color: var(--on-filled); }
 .chart-select { position: relative; display: inline-flex; flex: 1 1 47%; min-width: 0; }
 .chart-select select { appearance: none; -webkit-appearance: none; width: 100%; height: 46px; padding: 0 44px 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font: 13px 'JetBrains Mono', monospace; letter-spacing: 0.02em; cursor: pointer; }
 .chart-select::after { content: ''; position: absolute; right: 18px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 .chart-toolbar__tools { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
-.chart-card .chart-toolbar__tools > .button.button--icon { position: relative; width: 46px; height: 46px; border-radius: 12px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
+.chart-card .chart-toolbar__tools > .button.button--icon { position: relative; width: 40px; height: 40px; border-radius: 12px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
 .button__badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
 .button__badge[hidden] { display: none; }
-.chart-card .chart { height: clamp(240px, 46vh, 420px); border-radius: 16px; }
-.chart-draw .button, .chart-controls > .button--ghost { height: 52px; border-radius: 14px; padding: 0 20px; border-color: var(--line-strong); }
+/* The chart is the page: it takes most of the viewport, and the price axis on its
+   right is a real scale you can scroll. */
+.chart-card .chart { height: clamp(380px, 62vh, 820px); border-radius: 16px; }
+.chart-draw .button, .chart-controls > .button--ghost { height: 44px; border-radius: 14px; padding: 0 18px; border-color: var(--line-strong); }
 .chart-draw .button { width: 100%; justify-content: center; background: var(--filled); color: var(--on-filled); border-color: var(--filled); font: 12px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; }
 .chart-draw .button:hover:not(:disabled) { filter: none; background: var(--bone); border-color: var(--bone); color: var(--bg); }
 .chart-drawer { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -1839,17 +1843,37 @@ body.is-chart-full { overflow: hidden; }
 .modal--share { width: min(640px, 100%); }
 .share-card-preview canvas { display: block; width: 100%; height: auto; border-radius: 14px; }
 .share-card-preview { min-height: 200px; }
-.share-card-photos { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.share-card-photo { padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--bone); cursor: pointer; }
-.share-card-photo img { display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 9px; }
-.share-card-photo span { display: block; padding: 8px 2px; font: 11px 'JetBrains Mono',monospace; }
+/* One strip per catalog, scrolled sideways with snap points: the artwork and the
+   journal charts are rows you swipe, never a grid that grows past the dialog. */
+.share-card-photos {
+  display: flex; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scroll-padding-inline: 2px;
+  padding-bottom: 6px; margin-bottom: 2px;
+}
+.share-card-photos::-webkit-scrollbar { height: 6px; }
+.share-card-photo {
+  flex: 0 0 auto; width: 132px; padding: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 12px; color: var(--bone);
+  cursor: pointer; scroll-snap-align: start;
+}
+.share-card-photo img {
+  display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover;
+  border-radius: 9px; background: var(--panel-2);
+}
+.share-card-photo span {
+  display: block; padding: 8px 2px; font: 11px 'JetBrains Mono',monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .share-card-photo--selected { border: 2px solid var(--accent); padding: 3px; }
 .share-card-error { color: var(--red); }
 
-.share-card-characters { grid-template-columns: repeat(3,minmax(0,1fr)); }
-.share-card-characters .share-card-photo img { object-fit: contain; height: 110px; aspect-ratio: auto; background: #F6F1E4; }
-.share-card-charts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+/* The artwork is square-ish ink on paper: a fixed cell keeps every tile the same
+   size, so one tall piece can never push the dialog sideways. */
+.share-card-characters .share-card-photo { width: 116px; }
+.share-card-characters .share-card-photo img { height: 96px; aspect-ratio: auto; object-fit: contain; background: #F6F1E4; }
+.share-card-charts .share-card-photo { width: 176px; }
 .share-card-photo--chart img { aspect-ratio: 16/7; }
+.share-card-themes { gap: 8px; }
 .share-card-photo__empty { display: grid; place-items: center; aspect-ratio: 16/7; border-radius: 9px; background: var(--panel-2); font: 11px 'JetBrains Mono',monospace; color: var(--muted); }
 .modal--share { width: min(840px,100%); }
 
@@ -1874,6 +1898,10 @@ body.is-chart-full { overflow: hidden; }
 .session-badge__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .session-badge__text { letter-spacing: 0.16em; }
 .session-badge--peak .session-badge__dot { background: var(--up); }
+.session-badge__dot--muted { background: var(--muted); }
+.session-badge__dot--red { background: var(--red); }
+.session-badge__dot--up { background: var(--up); }
+.session-badge__dot--bone { background: var(--bone); }
 .session-clock-note { margin: 0; font: 13.5px/1.5 'Inter', system-ui, sans-serif; color: var(--bone); }
 
 .session-map-card { display: grid; gap: 14px; padding: 20px 22px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
@@ -1883,9 +1911,14 @@ body.is-chart-full { overflow: hidden; }
 .session-legend__text { font: 11px 'JetBrains Mono', monospace; color: var(--muted); }
 
 .session-map { position: relative; display: grid; gap: 8px; padding: 6px 0 0; }
-.session-map__row { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 12px; }
-.session-map__name { font: 12px 'Inter', system-ui, sans-serif; color: var(--muted); text-align: right; }
+/* Names in one column, the day's lanes in another: the overlap and the "now" rule
+   are drawn *once* across every lane, so the band reads as one window instead of
+   four boxes stacked on top of each other. */
+.session-map__grid { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; align-items: start; }
+.session-map__names { display: grid; gap: 8px; }
+.session-map__name { display: flex; align-items: center; justify-content: flex-end; height: 20px; font: 12px 'Inter', system-ui, sans-serif; color: var(--muted); }
 .session-map__name.is-open { color: var(--bone); }
+.session-map__lanes { position: relative; display: grid; gap: 8px; }
 .session-map__track { position: relative; height: 20px; border-radius: 999px; }
 .session-bar { position: absolute; top: 2px; height: 16px; border-radius: 999px; }
 .session-bar.is-closed { opacity: 0.45; }
@@ -1893,16 +1926,16 @@ body.is-chart-full { overflow: hidden; }
 .session-bar--red { background: var(--red); }
 .session-bar--up { background: var(--up); }
 .session-bar--bone { background: var(--bone); }
-/* The overlap and the "now" rule sit above the tracks but under the bars' text. */
+/* One band behind every lane — the window both floors share — and one rule for now. */
 .session-overlap {
-  position: absolute; top: -5px; bottom: -5px; border-radius: 8px; pointer-events: none;
+  position: absolute; top: -4px; bottom: -4px; border-radius: 8px; pointer-events: none;
   background: color-mix(in srgb, var(--up) 16%, transparent);
 }
-.session-now { position: absolute; top: -5px; bottom: -5px; width: 1px; background: var(--bone); opacity: 0.6; pointer-events: none; }
-.session-now--first::before {
+.session-now { position: absolute; top: -6px; bottom: -6px; width: 1px; background: var(--bone); opacity: 0.6; pointer-events: none; }
+.session-now::before {
   content: ''; position: absolute; top: -3px; left: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--bone);
 }
-.session-map__hours { display: flex; justify-content: space-between; padding-inline-start: 96px; }
+.session-map__hours { display: flex; justify-content: space-between; padding-inline-start: 94px; }
 .session-map__hours span { font: 10px 'JetBrains Mono', monospace; color: var(--muted); }
 
 .session-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -1928,8 +1961,8 @@ body.is-chart-full { overflow: hidden; }
 @media (max-width: 980px) {
   .sessions-layout { grid-template-columns: minmax(0, 1fr); }
   .session-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .session-map__row { grid-template-columns: 64px minmax(0, 1fr); }
-  .session-map__hours { padding-inline-start: 76px; }
+  .session-map__grid { grid-template-columns: 64px minmax(0, 1fr); }
+  .session-map__hours { padding-inline-start: 74px; }
 }
 @media (max-width: 560px) {
   .session-cards { grid-template-columns: minmax(0, 1fr); }
@@ -1989,20 +2022,45 @@ body.is-chart-full { overflow: hidden; }
   padding: 12px 16px; border-bottom: 1px solid var(--line-faint); background: var(--panel-2);
 }
 .check-group__head .mono { font-size: 10px; letter-spacing: 0.18em; color: var(--muted); }
-.check-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px;
-  border: 0; border-bottom: 1px solid var(--line-faint); background: transparent;
-  text-align: start; cursor: pointer; color: var(--bone);
-}
+.check-row { display: flex; align-items: center; gap: 0; border-bottom: 1px solid var(--line-faint); }
 .check-row:last-child { border-bottom: 0; }
 .check-row:hover { background: var(--panel-2); }
-.check-row__label { font: 13.5px/1.45 'Inter', system-ui, sans-serif; }
+.check-row__main {
+  display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;
+  padding: 14px 16px; border: 0; background: transparent;
+  text-align: start; cursor: pointer; color: var(--bone);
+  transition: color 180ms ease;
+}
+.check-row__label {
+  position: relative; font: 13.5px/1.45 'Inter', system-ui, sans-serif;
+  transition: color 220ms ease;
+}
+/* The rule that draws through the question as it is ticked. */
+.check-row__label::after {
+  content: ''; position: absolute; left: -2px; top: 50%; height: 1.5px; width: 0;
+  background: var(--red); border-radius: 2px;
+  transition: width 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
 .check-row.is-checked .check-row__label { color: var(--muted); }
+.check-row.is-checked .check-row__label::after { width: calc(100% + 4px); }
 .check-box {
   display: grid; place-items: center; width: 22px; height: 22px; flex: none;
   border: 1px solid var(--line-strong); border-radius: 7px; color: var(--bg);
+  background: transparent;
+  transition: background 200ms ease, border-color 200ms ease;
 }
+.check-box svg { opacity: 0; transform: scale(0.6); transition: opacity 200ms ease, transform 200ms ease; }
 .check-row.is-checked .check-box { background: var(--up); border-color: var(--up); }
+.check-row.is-checked .check-box svg { opacity: 1; transform: scale(1); }
+
+/* The list editor: one dialog, three groups, every question a field. */
+.check-editor { display: grid; gap: 18px; max-height: min(62vh, 520px); overflow: auto; }
+.check-editor__group { display: grid; gap: 8px; }
+.check-editor__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.check-editor__row { display: flex; align-items: end; gap: 8px; }
+.check-editor__row .field { flex: 1; }
+.check-editor__add { display: flex; align-items: end; gap: 8px; padding-top: 4px; border-top: 1px dashed var(--line); }
+.check-editor__add .field { flex: 1; }
 
 @media (max-width: 980px) {
   .checklist-groups { grid-template-columns: minmax(0, 1fr); }

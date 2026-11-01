@@ -1,10 +1,16 @@
 /**
- * Trade card — presentation only. Draws a 1200×934 paper card from a real trade.
+ * Trade card — presentation only. Draws a 1200×934 card from a real trade.
  *
- * No full-card background photo and no colour picker: cream paper, serif display
- * type, monospace labels, one green accent, an optional ink artwork that bleeds
- * in from the right edge and the trade's own journal chart along the bottom.
- * The chart is drawn whole by default (`chartFit: 'fit'`); `fill` crops it.
+ * No full-card background photo, and no free colour picker either: the card is a
+ * fixed press — serif display type, monospace labels, one green accent, an optional
+ * ink artwork that bleeds in from the right edge and the trade's own journal chart
+ * along the bottom — printed on one of a handful of paper stocks. A stock changes
+ * the paper and the ink together, never one alone, so every theme is contrast
+ * checked (tools/tests/check-share-presets.py) instead of trusting the eye.
+ *
+ * The chart fills its panel: the panel is the band behind the screenshot, and a
+ * letterboxed chart left two black shoulders either side of it.
+ *
  * Every text block comes from a journal field, so a block with no data is simply
  * skipped. Tokens and geometry are mirrored in `JournalShareCard.kt`; keep the
  * two renderers in sync.
@@ -15,27 +21,28 @@ import { button, chip, el, field, modal, mono, render, sectionLabel } from './ui
 
 export const CARD = Object.freeze({ width: 1200, height: 934 });
 
-/** Shared palette (contrast checked in tools/tests/check-share-presets.py). */
-export const CARD_COLORS = Object.freeze({
-  paper: '#ECE4D0',
-  card: '#F6F1E4',
-  border: '#D5CCB4',
-  ink: '#1B1A17',
-  muted: '#6B665A',
-  body: '#3C382F',
-  win: '#0F7A47',
-  winPill: '#D6E7D0',
-  winInk: '#0D7142', // 4.7:1 on the win pill
-  loss: '#A6312B',
-  lossPill: '#F1DAD3',
-  even: '#57523F',
-  evenPill: '#E7DEC8',
-  chart: '#1B1A17',
-  chartRule: '#34322C',
-  chartLabel: '#B9B19C',
-  chartInk: '#F6F1E4',
-  chartEmpty: '#8C8574',
+/**
+ * Paper stocks. One object per stock — the keys are the same in `JournalShareCard.kt`,
+ * and the parser in `check-share-presets.py` reads one stock per line.
+ */
+export const CARD_THEMES = Object.freeze({
+  ink: { id: 'ink', label: 'Ink on cream', paper: '#ECE4D0', card: '#F6F1E4', border: '#D5CCB4', ink: '#1B1A17', muted: '#6B665A', body: '#3C382F', win: '#0F7A47', winPill: '#D6E7D0', winInk: '#0D7142', loss: '#A6312B', lossPill: '#F1DAD3', even: '#57523F', evenPill: '#E7DEC8', chart: '#1B1A17', chartRule: '#34322C', chartLabel: '#B9B19C', chartInk: '#F6F1E4', chartEmpty: '#8C8574' },
+  night: { id: 'night', label: 'Night ledger', paper: '#0B0E11', card: '#161B20', border: '#2A323A', ink: '#F2EFE6', muted: '#9AA3AC', body: '#CBD1D7', win: '#3BC47A', winPill: '#123528', winInk: '#7FE0A8', loss: '#E4625C', lossPill: '#331A19', even: '#9AA3AC', evenPill: '#242C34', chart: '#080B0D', chartRule: '#232B33', chartLabel: '#98A1A9', chartInk: '#F2EFE6', chartEmpty: '#7C858D' },
+  oxblood: { id: 'oxblood', label: 'Oxblood', paper: '#EFE3DC', card: '#F8EFE9', border: '#D9C3B7', ink: '#2A1414', muted: '#7A5A52', body: '#4A2A26', win: '#0F6B43', winPill: '#D2E4D8', winInk: '#0C5C39', loss: '#A13A2E', lossPill: '#F0D6CE', even: '#6B4A42', evenPill: '#E9D6CC', chart: '#2A1414', chartRule: '#4A2A26', chartLabel: '#CDA99E', chartInk: '#F8EFE9', chartEmpty: '#B08D82' },
+  forest: { id: 'forest', label: 'Forest', paper: '#E4E8DF', card: '#F1F4EC', border: '#C7D1C1', ink: '#16211A', muted: '#5A6A5F', body: '#33413A', win: '#157A4B', winPill: '#CFE6D6', winInk: '#10603A', loss: '#A83A31', lossPill: '#EEDAD3', even: '#4E5C50', evenPill: '#DCE4D8', chart: '#16211A', chartRule: '#33413A', chartLabel: '#A9BBAA', chartInk: '#F1F4EC', chartEmpty: '#8CA08F' },
+  slate: { id: 'slate', label: 'Slate', paper: '#E8E7E1', card: '#F4F3EE', border: '#CFCDC2', ink: '#1C1E20', muted: '#64665F', body: '#3A3C39', win: '#0E7550', winPill: '#D3E6DC', winInk: '#0B5C3E', loss: '#A2362F', lossPill: '#EFD9D3', even: '#565A55', evenPill: '#E2E0D8', chart: '#23262A', chartRule: '#35393E', chartLabel: '#B4B8BC', chartInk: '#F4F3EE', chartEmpty: '#93989B' },
 });
+
+/** The stock the card starts on, and the one every other module refers to. */
+export const DEFAULT_THEME = 'ink';
+
+/** The colors of one stock; unknown ids fall back to `ink` rather than a random card. */
+export function cardTheme(id) {
+  return CARD_THEMES[id] || CARD_THEMES[DEFAULT_THEME];
+}
+
+/** Backwards-compatible alias: the default stock's tokens. */
+export const CARD_COLORS = CARD_THEMES[DEFAULT_THEME];
 
 const FONT = Object.freeze({
   display: 'Fraunces, Georgia, serif',
@@ -51,10 +58,10 @@ const BOX = Object.freeze({
   headerTop: 68, pairTop: 96, setupTop: 176, pillTop: 204, pillHeight: 34,
   pnlLabelTop: 252, pnlTop: 268,
   metaLabelTop: 394, metaTop: 414, metaHeight: 38, metaGap: 20,
-  commentLabelTop: 456, commentTop: 474, commentLine: 22, commentLines: 2,
-  chartTop: 524, chartHeight: 324, chartStrip: 46, chartRadius: 26,
+  commentLabelTop: 444, commentTop: 460, commentLine: 22, commentLines: 2,
+  chartTop: 508, chartHeight: 340, chartStrip: 46, chartRadius: 26,
   footerTop: 854,
-  artW: 520, artH: 522,
+  artW: 470, artH: 506,
 });
 
 /** Chart slot → timeframe, matching the 1m / 15m / 1h image slots in the editor. */
@@ -311,17 +318,7 @@ function inkLayer(like, image, width, height) {
   return layer;
 }
 
-// Shows the whole image inside the area, centred, so nothing is cropped.
-function contain(x, image, left, top, width, height) {
-  const iw = image.naturalWidth || image.width;
-  const ih = image.naturalHeight || image.height;
-  if (!iw || !ih) return;
-  const scale = Math.min(width / iw, height / ih);
-  const w = iw * scale;
-  const h = ih * scale;
-  x.drawImage(image, left + (width - w) / 2, top + (height - h) / 2, w, h);
-}
-
+/** Draws [image] cropped to cover the whole area, centre anchored. */
 function cover(x, image, left, top, width, height) {
   const iw = image.naturalWidth || image.width;
   const ih = image.naturalHeight || image.height;
@@ -332,11 +329,11 @@ function cover(x, image, left, top, width, height) {
   x.drawImage(image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, left, top, width, height);
 }
 
-function toneOf(result) {
-  // `text` paints the PnL on cream, `pill` the smaller badge on its tint.
-  if (result === 'WIN') return { text: CARD_COLORS.win, pill: CARD_COLORS.winInk, fill: CARD_COLORS.winPill };
-  if (result === 'LOSS') return { text: CARD_COLORS.loss, pill: CARD_COLORS.loss, fill: CARD_COLORS.lossPill };
-  return { text: CARD_COLORS.even, pill: CARD_COLORS.even, fill: CARD_COLORS.evenPill };
+function toneOf(result, colors) {
+  // `text` paints the PnL on the card, `pill` the smaller badge on its tint.
+  if (result === 'WIN') return { text: colors.win, pill: colors.winInk, fill: colors.winPill };
+  if (result === 'LOSS') return { text: colors.loss, pill: colors.loss, fill: colors.lossPill };
+  return { text: colors.even, pill: colors.even, fill: colors.evenPill };
 }
 
 /** Pill: result badge, or an outlined pill with a small diagonal arrow for direction. */
@@ -371,20 +368,21 @@ function drawPill(x, writer, left, top, { label, fill = null, outline = null, co
 // --------------------------------------------------------------------- drawing
 
 export function drawShareCard(canvas, trade, options = {}) {
-  const { artwork = null, chart = null, name = '', timeframe = '', chartLabel = '', chartFit = 'fit' } = options;
+  const { artwork = null, chart = null, name = '', timeframe = '', chartLabel = '', theme = DEFAULT_THEME } = options;
+  const colors = cardTheme(theme);
   canvas.width = CARD.width;
   canvas.height = CARD.height;
   const x = canvas.getContext('2d');
   if (!x) throw new Error('Image export is not supported by this browser.');
   const model = shareCardModel(trade, { timeframe, chartLabel, name });
   const writer = makeWriter(x);
-  const tone = toneOf(model.result);
+  const tone = toneOf(model.result, colors);
 
   x.clearRect(0, 0, CARD.width, CARD.height);
-  x.fillStyle = CARD_COLORS.paper;
+  x.fillStyle = colors.paper;
   x.fillRect(0, 0, CARD.width, CARD.height);
   roundRect(x, BOX.cardX, BOX.cardY, BOX.cardW, BOX.cardH, BOX.radius);
-  x.fillStyle = CARD_COLORS.card;
+  x.fillStyle = colors.card;
   x.fill();
 
   // Artwork: inside the card edge, behind the text column, faded before the chart.
@@ -402,37 +400,37 @@ export function drawShareCard(canvas, trade, options = {}) {
   }
   roundRect(x, BOX.cardX, BOX.cardY, BOX.cardW, BOX.cardH, BOX.radius);
   x.lineWidth = 2;
-  x.strokeStyle = CARD_COLORS.border;
+  x.strokeStyle = colors.border;
   x.stroke();
 
   // 1 — header
-  writer.text('YILDIRIM / JOURNAL', BOX.left, BOX.headerTop, { size: 14, tracking: 1.5, color: CARD_COLORS.muted });
+  writer.text('YILDIRIM / JOURNAL', BOX.left, BOX.headerTop, { size: 14, tracking: 1.5, color: colors.muted });
   if (model.date) {
     // The date sits on the artwork's corner: a paper halo keeps it readable on ink.
     writer.text(model.date, BOX.right, BOX.headerTop, {
-      size: 14, tracking: 1.5, align: 'right', color: CARD_COLORS.muted,
-      halo: artwork ? { color: CARD_COLORS.card, width: 6 } : null,
+      size: 14, tracking: 1.5, align: 'right', color: colors.muted,
+      halo: artwork ? { color: colors.card, width: 6 } : null,
     });
   }
 
   // 2 — left column: pair, setup, pills, realized PnL
   if (model.pair) {
-    writer.text(model.pair, BOX.left, BOX.pairTop, { size: 64, family: FONT.display, weight: 700, color: CARD_COLORS.ink, maxWidth: 640 });
+    writer.text(model.pair, BOX.left, BOX.pairTop, { size: 64, family: FONT.display, weight: 700, color: colors.ink, maxWidth: 640 });
   }
   if (model.setup) {
-    writer.text(model.setup, BOX.left, BOX.setupTop, { size: 17, weight: 400, tracking: 0.6, color: CARD_COLORS.muted, maxWidth: 640 });
+    writer.text(model.setup, BOX.left, BOX.setupTop, { size: 17, weight: 400, tracking: 0.6, color: colors.muted, maxWidth: 640 });
   }
   let pillCursor = BOX.left;
   if (model.result) {
     pillCursor += drawPill(x, writer, pillCursor, BOX.pillTop, { label: model.result, fill: tone.fill, color: tone.pill }) + 12;
   }
   if (model.direction) {
-    drawPill(x, writer, pillCursor, BOX.pillTop, { label: model.direction, outline: CARD_COLORS.ink, color: CARD_COLORS.ink, arrow: true });
+    drawPill(x, writer, pillCursor, BOX.pillTop, { label: model.direction, outline: colors.ink, color: colors.ink, arrow: true });
   }
-  writer.text('REALIZED PNL', BOX.left, BOX.pnlLabelTop, { size: 13, tracking: 1.6, color: CARD_COLORS.muted });
+  writer.text('REALIZED PNL', BOX.left, BOX.pnlLabelTop, { size: 13, tracking: 1.6, color: colors.muted });
   writer.text(model.pnlText, BOX.left, BOX.pnlTop, {
     size: 100, family: FONT.display, weight: 700,
-    color: model.amount ? tone.text : CARD_COLORS.muted,
+    color: model.amount ? tone.text : colors.muted,
     maxWidth: 640, minSize: 46,
   });
 
@@ -442,10 +440,10 @@ export function drawShareCard(canvas, trade, options = {}) {
     const width = (BOX.contentW - gap * (model.meta.length - 1)) / model.meta.length;
     model.meta.forEach((cell, index) => {
       const left = BOX.left + (width + gap) * index;
-      writer.text(cell.label, left, BOX.metaLabelTop, { size: 13, tracking: 1.6, color: CARD_COLORS.muted });
+      writer.text(cell.label, left, BOX.metaLabelTop, { size: 13, tracking: 1.6, color: colors.muted });
       writer.text(cell.value, left, BOX.metaTop, {
         size: 28, family: isRtlText(cell.value) ? FONT.persian : FONT.display, weight: 700,
-        color: CARD_COLORS.ink, maxWidth: width, minSize: 14, rtl: isRtlText(cell.value),
+        color: colors.ink, maxWidth: width, minSize: 14, rtl: isRtlText(cell.value),
       });
     });
   }
@@ -454,7 +452,7 @@ export function drawShareCard(canvas, trade, options = {}) {
   if (model.comment) {
     const rtl = isRtlText(model.comment);
     writer.text('NOTES', rtl ? BOX.right : BOX.left, BOX.commentLabelTop, {
-      size: 12, tracking: 1.6, color: CARD_COLORS.muted, align: rtl ? 'right' : 'left',
+      size: 12, tracking: 1.6, color: colors.muted, align: rtl ? 'right' : 'left',
     });
     writer.setFont(15, rtl ? FONT.persian : FONT.sans, 400);
     const measure = (text) => writer.measure(text, 0);
@@ -462,50 +460,50 @@ export function drawShareCard(canvas, trade, options = {}) {
     lines.forEach((line, index) => {
       writer.text(line, rtl ? BOX.right : BOX.left, BOX.commentTop + index * BOX.commentLine, {
         size: 15, family: rtl ? FONT.persian : FONT.sans, weight: 400,
-        color: CARD_COLORS.body, align: rtl ? 'right' : 'left', rtl, maxWidth: BOX.contentW,
+        color: colors.body, align: rtl ? 'right' : 'left', rtl, maxWidth: BOX.contentW,
       });
     });
   }
 
   // 5 — journal chart panel (the largest element on the card)
   roundRect(x, BOX.left, BOX.chartTop, BOX.contentW, BOX.chartHeight, BOX.chartRadius);
-  x.fillStyle = CARD_COLORS.chart;
+  x.fillStyle = colors.chart;
   x.fill();
   x.save();
   roundRect(x, BOX.left, BOX.chartTop, BOX.contentW, BOX.chartHeight, BOX.chartRadius);
   x.clip();
   const imageTop = BOX.chartTop + BOX.chartStrip;
   const imageHeight = BOX.chartHeight - BOX.chartStrip;
-  // `fit` shows the whole journal screenshot; `fill` crops it to the panel band.
+  // The panel is the band behind the screenshot, so the screenshot covers it: a
+  // letterboxed chart left two black shoulders and made the chart look small.
   if (chart) {
-    const place = chartFit === 'fill' ? cover : contain;
-    place(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight);
+    cover(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight);
   } else {
     writer.text('NO CHART ATTACHED', BOX.left + BOX.contentW / 2, imageTop + imageHeight / 2 - 8, {
-      size: 12, tracking: 1.6, color: CARD_COLORS.chartEmpty, align: 'center',
+      size: 12, tracking: 1.6, color: colors.chartEmpty, align: 'center',
     });
   }
   x.restore();
-  x.fillStyle = CARD_COLORS.chartRule;
+  x.fillStyle = colors.chartRule;
   x.fillRect(BOX.left, imageTop - 1, BOX.contentW, 1);
   writer.text('JOURNAL CHART', BOX.left + 26, BOX.chartTop + (BOX.chartStrip - 13) / 2 - 1, {
-    size: 13, tracking: 1.6, color: CARD_COLORS.chartLabel,
+    size: 13, tracking: 1.6, color: colors.chartLabel,
   });
   if (model.chartLabel) {
     const rtl = isRtlText(model.chartLabel);
     writer.text(model.chartLabel, BOX.right - 26, BOX.chartTop + (BOX.chartStrip - 20) / 2 - 2, {
       size: 20, family: rtl ? FONT.persian : FONT.display, weight: 700,
-      color: CARD_COLORS.chartInk, align: 'right', maxWidth: 460, minSize: 12, rtl,
+      color: colors.chartInk, align: 'right', maxWidth: 460, minSize: 12, rtl,
     });
   }
 
   // 6 — footer
   if (model.name) {
     writer.text(model.name, BOX.right, BOX.footerTop, {
-      size: 20, family: FONT.display, weight: 700, color: CARD_COLORS.ink, align: 'right', maxWidth: 460, minSize: 12,
+      size: 20, family: FONT.display, weight: 700, color: colors.ink, align: 'right', maxWidth: 460, minSize: 12,
     });
   } else {
-    writer.text('TRADE DOSSIER', BOX.right, BOX.footerTop, { size: 13, tracking: 1.8, color: CARD_COLORS.muted, align: 'right' });
+    writer.text('TRADE DOSSIER', BOX.right, BOX.footerTop, { size: 13, tracking: 1.8, color: colors.muted, align: 'right' });
   }
   return canvas;
 }
@@ -595,11 +593,13 @@ export async function openShareCard(trade) {
     })).filter((entry) => entry.src);
     let artwork = artworkEntries[0]?.src || '';
     let chartEntry = chartEntries[0] || null;
-    let chartFit = 'fit';
+    let theme = DEFAULT_THEME;
     let name = '';
-    const artworkGrid = el('div', { class: 'share-card-photos share-card-characters' });
-    const chartRow = el('div', { class: 'share-card-charts' });
-    const chartFitRow = el('div', { class: 'row row--wrap' });
+    // One row each, scrolled sideways: the catalog is a strip you swipe through, not
+    // a grid that grows taller with every artwork — and a strip cannot overflow.
+    const artworkRow = el('div', { class: 'share-card-photos share-card-characters' });
+    const chartRow = el('div', { class: 'share-card-photos share-card-charts' });
+    const themeRow = el('div', { class: 'row row--wrap share-card-themes' });
     const exportBlob = async () => {
       if (!canvas) throw new Error('Wait for the preview to finish, then try again.');
       return new Promise((resolve, reject) => {
@@ -641,7 +641,7 @@ export async function openShareCard(trade) {
         ]);
         if (closed || generation !== version) return;
         canvas = drawShareCard(el('canvas', { 'aria-label': 'Trade card preview' }), trade, {
-          artwork: artworkImage, chart: chartImage, name: enteredName, chartFit,
+          artwork: artworkImage, chart: chartImage, name: enteredName, theme,
           timeframe: chartEntry?.timeframe || '', chartLabel: chartEntry?.caption || '',
         });
         render(preview, canvas);
@@ -649,7 +649,7 @@ export async function openShareCard(trade) {
       } catch (e) { if (!closed && generation === version) error.textContent = e.message; }
     };
     const paintChoices = () => {
-      render(artworkGrid, artworkEntries.map((entry) => el('button', {
+      render(artworkRow, artworkEntries.map((entry) => el('button', {
         class: `share-card-photo${entry.src === artwork ? ' share-card-photo--selected' : ''}`,
         type: 'button', 'aria-pressed': String(entry.src === artwork),
         onClick: () => { artwork = entry.src; paintChoices(); paint(); },
@@ -666,18 +666,19 @@ export async function openShareCard(trade) {
           onClick: () => { chartEntry = entry; paintChoices(); paint(); },
         }, el('img', { src: entry.src, alt: entry.label }), el('span', { text: entry.label }))),
       ]);
-      // The fit choice only matters while a chart is on the card.
-      render(chartFitRow, chartEntry ? [
-        chip('Whole chart', { active: chartFit === 'fit', onClick: () => { chartFit = 'fit'; paintChoices(); paint(); } }),
-        chip('Fill panel', { active: chartFit === 'fill', onClick: () => { chartFit = 'fill'; paintChoices(); paint(); } }),
-      ] : []);
+      // The stock is a short list of printed papers, not a colour wheel.
+      render(themeRow, Object.values(CARD_THEMES).map((entry) => chip(entry.label, {
+        active: theme === entry.id,
+        onClick: () => { theme = entry.id; paintChoices(); paint(); },
+      })));
     };
     render(controls,
       field({ label: 'Name on card · optional', placeholder: 'Your name or handle', onInput: (value) => { name = value; paint(); } }),
-      sectionLabel('', 'Ink artwork · right side'), artworkGrid,
+      sectionLabel('', 'Card stock'), themeRow,
+      sectionLabel('', 'Ink artwork · right side'), artworkRow,
       el('div', { class: 'row row--wrap' },
         button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } })),
-      sectionLabel('', 'Journal chart · bottom'), chartRow, chartFitRow,
+      sectionLabel('', 'Journal chart · bottom'), chartRow,
       mono('Trade data — date, pair, result, PnL, strategies, tags and comments — is filled from the journal. Sharing never changes the trade. If system sharing is unavailable, Share PNG downloads the image.'),
       el('div', { class: 'row row--wrap' }, share, save));
     paintChoices(); await paint();

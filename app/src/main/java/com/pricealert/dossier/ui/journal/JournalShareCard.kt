@@ -19,8 +19,6 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,7 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -677,7 +674,6 @@ private fun loadTradeImage(context: Context, source: String): Bitmap? = if (sour
 fun JournalShareDialog(
     trade: TradeEntity,
     onDismiss: () -> Unit,
-    onStoreImage: suspend (Uri) -> String?,
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
@@ -704,15 +700,6 @@ fun JournalShareDialog(
         TradeCard.chartSlots.getOrNull(ref.slot ?: sources.indexOf(ref))
     }.orEmpty()
     val chartCaption = chartRef?.caption.orEmpty()
-
-    val pickArtwork = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            busy = true
-            val stored = runCatching { onStoreImage(uri) }.getOrNull()
-            if (stored != null) selectedArtwork = stored else error = "Could not read that image. Please choose another artwork."
-            busy = false
-        }
-    }
 
     LaunchedEffect(trade, displayName, selectedArtwork, selectedChart, wholeChart) {
         rendered = null
@@ -775,10 +762,6 @@ fun JournalShareDialog(
             ShareArtworkPicker(artworks, selectedArtwork) { selectedArtwork = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton("No artwork", { selectedArtwork = "" }, variant = ButtonVariant.GHOST)
-                DossierButton("Choose artwork", { pickArtwork.launch("image/*") }, variant = ButtonVariant.GHOST, leadingIcon = Icons.Filled.Image)
-            }
-            if (selectedArtwork.isNotBlank() && !selectedArtwork.startsWith("asset://")) {
-                Text("Custom artwork selected", color = palette.muted, fontSize = 10.sp)
             }
             MonoLabel("JOURNAL CHART · BOTTOM", palette.dim)
             Row(

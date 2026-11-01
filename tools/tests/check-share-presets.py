@@ -21,6 +21,8 @@ assert len(artwork) == 11
 for item in artwork:
     assert item['src'].startswith('/images/share/characters/')
     assert (assets / item['src'].lstrip('/')).read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+assert any(item['label'] == 'Levi' for item in artwork), 'The anime artwork is the Levi entry'
+assert not any('your artwork' in item['label'].lower() for item in artwork), 'No own-artwork entry'
 expected = json.loads((root / 'tools/tests/share-artwork-hashes.json').read_text())
 assert {Path(a['src']).name for a in artwork} == set(expected)
 for name, digest in expected.items():
@@ -94,6 +96,9 @@ assert 'Bitmap.createBitmap(TradeCard.WIDTH, TradeCard.HEIGHT' in native
 assert 'Intent.ACTION_SEND' in native and 'image/png' in native
 assert 'navigator.canShare' in web and 'navigator.share' in web and 'toBlob' in web
 assert 'api.post(' not in web and 'api.put(' not in web
+# The upload picker is gone from both dialogs: the catalog is the only source.
+assert 'customArtwork' not in web and "type: 'file'" not in web, 'No file picker on the web dialog'
+assert 'GetContent' not in native and 'Choose artwork' not in native, 'No file picker in the app dialog'
 assert 'themes' not in web and 'Color only' not in web and 'presets.images' not in web, 'No colour/background picker on the web'
 assert 'CARD COLORS' not in native and 'FULL CARD BACKGROUND' not in native and 'getJSONArray("themes")' not in native, 'No colour/background picker in the app'
 

@@ -10,7 +10,7 @@
 
 import { api } from '../api.js';
 import {
-  button, card, chip, clear, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast, toneOf,
+  button, chip, clear, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
 import { createChart } from '../chart.js';
 
@@ -26,7 +26,7 @@ export default async function marketsView(ctx, container, feature) {
     el('div', { class: 'spinner' }), el('span', { text: 'requesting candles' }));
   chartRoot.append(chartLegend, chartCrosshair, chartBusy);
 
-  const intervalRow = el('div', { class: 'row row--wrap' });
+  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' });
   const chartActions = el('div', { class: 'row row--wrap' });
   const appearanceRoot = el('div', { class: 'stack' });
   const indicatorRoot = el('div');
@@ -34,7 +34,10 @@ export default async function marketsView(ctx, container, feature) {
   let indicatorDialog = null;
   let queryText = '';
   const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
+  const instrumentField = el('label', { class: 'field field--select' },
+    el('span', { class: 'field__label', text: 'Instrument' }), instrumentSelect);
   const search = field({ label: 'Find instrument', placeholder: 'Search symbol or currency…', onInput: (value) => { queryText = value; renderPairs(); } });
+  const chartStatus = el('div', { class: 'chart-status', role: 'status' });
   const appearanceButton = iconButton('brush', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
   const indicatorButton = iconButton('indicators', { title: 'Chart indicators', onClick: async () => {
     if (indicatorDialog) return;
@@ -63,6 +66,7 @@ export default async function marketsView(ctx, container, feature) {
   let alertChannels = ['Phone'];
   const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart({ symbol: snapshot.symbol }, snapshot.interval) },
     [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} candles` })));
+  const historyWrap = el('span', { class: 'chart-select' }, historySelect);
   const alertButton = button('Draw alert line', { variant: 'ghost', icon: 'alert', onClick: () => {
     alertPicking = !alertPicking;
     chart.setAlertMode(alertPicking);
@@ -116,9 +120,14 @@ export default async function marketsView(ctx, container, feature) {
 
   render(container,
     header(feature),
-    card({ title: 'Candle chart', rune: '𐱅', actions: chartActions },
-      el('div', { class: 'chart-toolbar' }, search, instrumentSelect, el('div', { class: 'chart-toolbar__tools' }, appearanceButton, indicatorButton)),
-      el('div', { class: 'chart-controls' }, intervalRow, historySelect, alertButton),
+    el('section', { class: 'card chart-card' },
+      el('div', { class: 'chart-card__head' },
+        el('span', { class: 'chart-card__title', text: 'Candle chart' }),
+        chartActions),
+      el('div', { class: 'chart-toolbar' }, search, instrumentField),
+      el('div', { class: 'chart-controls' }, intervalRow, historyWrap,
+        el('div', { class: 'chart-toolbar__tools' }, appearanceButton, indicatorButton), alertButton),
+      chartStatus,
       chartRoot,
       drawingRow));
 
@@ -193,13 +202,19 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function renderIntervals() {
-    render(intervalRow,
-      mono('interval'),
-      intervals.map((entry) => chip(entry.label, {
-        active: entry.value === snapshot.interval,
-        onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
-      })),
-      snapshot.symbol ? pill(`${snapshot.symbol} · ${snapshot.status || ''}`) : null);
+    render(intervalRow, intervals.map((entry) => chip(entry.label, {
+      active: entry.value === snapshot.interval,
+      onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
+    })));
+    renderStatus();
+  }
+
+  /** The dot line under the controls: instrument, then what the feed is doing. */
+  function renderStatus() {
+    const bars = snapshot.candles?.length || 0;
+    render(chartStatus,
+      el('span', { class: `chart-status__dot${bars ? ' chart-status__dot--live' : ''}` }),
+      mono(`${snapshot.symbol || 'no instrument'} · ${snapshot.status || 'idle'}${bars ? ` · ${bars} bars` : ''}`));
   }
 
   function renderChartActions() {
@@ -207,7 +222,7 @@ export default async function marketsView(ctx, container, feature) {
     chartActions.append(
       mono(snapshot.candles?.length ? `${snapshot.candles.length} bars` : 'no bars'),
       button('Reload candles', {
-        variant: 'quiet',
+        variant: 'ghost',
         icon: 'refresh',
         onClick: () => openChart({ symbol: snapshot.symbol }, snapshot.interval),
         disabled: !snapshot.symbol,
@@ -387,6 +402,7 @@ export default async function marketsView(ctx, container, feature) {
     chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
     renderIntervals();
     renderChartActions();
+    renderStatus();
     renderPairs();
   }));
 

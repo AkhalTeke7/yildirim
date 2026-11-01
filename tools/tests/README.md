@@ -27,6 +27,17 @@ change; Markdown tables, notes, code and unsafe input; selectable chart-history
 sizes; normal chart panning does not create alerts, but an explicit alert-line
 gesture emits a target price for human review before saving.
 
+News and Markets follow the two header mocks: the calendar week is the page
+header (red `WEEK 44` kicker, serif range, `N EVENTS · ASIA/TEHRAN · SAVED COPY`
+meta line, a Previous/Today/Next switch and the two roomy filters under a
+hairline), and the candle chart is a rounded panel with a `CANDLE CHART` header,
+a `NO BARS`/`RELOAD CANDLES` pair, the instrument row, a segmented interval rail
+with the candle-count select and icon tools, the `DRAW ALERT LINE` action and a
+dot status line. Country rows use the same flag the phone draws: the bundled
+`images/flags/<iso>.svg` (flag-icons, MIT, licensed in `licenses/`) with the
+regional-indicator glyph as the fallback — Windows browsers have no flag emoji.
+`news-calendar.mjs` covers the header, the flag element and its error fallback.
+
 The PDF settings/console redesign tests also check that exactly one settings
 section stays open, session/watchlist and remote access remain reachable,
 suggested prompts populate (but do not submit) the composer, and consecutive
@@ -254,7 +265,8 @@ python3 tools/tests/check-share-presets.py
 
 Coverage: model derivation (journal-only fields, no fabricated PnL, sign →
 result), canvas commands for every block, hidden empty blocks, 1200×934 export,
-artwork catalog, chart fit/fill toggle, optional name, PNG save/system-share fallback,
+artwork catalog, the Levi entry, no upload picker, chart fit/fill toggle, optional name,
+PNG save/system-share fallback,
 manifest/asset hashes, WCAG AA contrast for every text token, matched JS/Kotlin
 geometry and wording, and the Vazirmatn wiring. The raster test draws the real
 card for all eleven artworks plus the empty card with the bundled fonts.

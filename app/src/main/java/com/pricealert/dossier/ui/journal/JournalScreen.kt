@@ -605,7 +605,6 @@ fun JournalScreen(
         JournalShareDialog(
             trade = trade,
             onDismiss = { shareTrade = null },
-            onStoreImage = viewModel::storeImage,
         )
     }
     if (strategyManagerOpen) {

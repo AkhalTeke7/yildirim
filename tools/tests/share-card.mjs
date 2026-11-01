@@ -7,7 +7,12 @@ for (const key of ['window', 'document', 'navigator', 'localStorage', 'location'
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 const presets = JSON.parse(await readFile(new URL('../../app/src/main/assets/remote/share-presets.json', import.meta.url)));
 const calls = [], texts = [], urls = [], downloads = [];
-globalThis.fetch = async (url) => { calls.push(url); return { ok: true, json: async () => presets }; };
+// A tiny server: the manifest is JSON, everything else is image bytes.
+globalThis.fetch = async (url) => {
+  calls.push(url);
+  if (String(url) === '/share-presets.json') return { ok: true, json: async () => presets };
+  return { ok: true, blob: async () => new window.Blob(['fixture bytes'], { type: 'image/png' }) };
+};
 globalThis.Image = class {
   constructor() { this.naturalWidth = 640; this.naturalHeight = 640; }
   set src(value) { urls.push(value); queueMicrotask(() => (value.includes('broken') ? this.onerror() : this.onload())); }
@@ -92,9 +97,11 @@ const chips = [...dialog.node.querySelectorAll('.chip')];
 assert.deepEqual(chips.map((chip) => chip.textContent), ['Whole chart', 'Fill panel'], 'Only the chart-fit toggle uses chips');
 assert.equal(chips[0].getAttribute('aria-pressed'), 'true', 'The whole chart is the default');
 assert(!dialog.node.textContent.toLowerCase().includes('background'), 'No full-card background picker');
-assert(urls.some((url) => url.startsWith('/api/journal/images/chart.png?token=')));
-assert(urls.includes('/images/share/characters/supplied-26.png'));
-assert.deepEqual(calls, ['/share-presets.json'], 'No API mutation needed for sharing');
+assert.equal(dialog.node.querySelectorAll('input[type="file"]').length, 0, 'No raw file picker in the dialog');
+assert(calls.includes('/images/share/characters/supplied-26.png'), 'The bundled artwork is fetched');
+assert(urls.filter((url) => url.startsWith('blob:')).length >= 2, 'Both images are drawn from blob URLs, so the canvas is never tainted');
+assert.deepEqual(calls.filter((url) => url.startsWith('/api/') && !url.includes('/images/')), [], 'No API mutation needed for sharing');
+assert(calls.includes('/api/journal/images/chart.png?token='), 'Image bytes are fetched so the canvas is never tainted');
 const button = (text) => [...dialog.node.querySelectorAll('button')].find((b) => b.textContent === text);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 assert(!button('Share PNG').disabled, 'The card is complete without a name');
@@ -103,8 +110,8 @@ assert.equal(button('Fill panel').getAttribute('aria-pressed'), 'true', 'Fill pa
 assert(button('Fill panel').classList.contains('chip--active'));
 button('Whole chart').click(); await tick();
 assert(button('Whole chart').classList.contains('chip--active'));
-button('Your anime artwork').click(); await tick();
-assert(urls.includes('/images/share/characters/supplied-anime.png'));
+button('Levi').click(); await tick();
+assert(calls.includes('/images/share/characters/supplied-anime.png'), 'The Levi artwork is on the card');
 button('No artwork').click(); await tick();
 assert(!button('Share PNG').disabled);
 document.querySelector('.modal input:not([type="file"])').value = 'Trader';

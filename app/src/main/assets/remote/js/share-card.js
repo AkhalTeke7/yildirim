@@ -512,15 +512,58 @@ export function drawShareCard(canvas, trade, options = {}) {
 
 // ---------------------------------------------------------------------- dialog
 
-function readImage(src) {
-  if (!src) return Promise.resolve(null);
+function loadImageElement(src, crossOrigin) {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    if (/^https?:/i.test(src) && new URL(src).origin !== location.origin) image.crossOrigin = 'anonymous';
+    if (crossOrigin) image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Could not load the selected artwork or chart. Try another artwork or chart.'));
+    image.onerror = () => reject(new Error('unusable'));
     image.src = src;
   });
+}
+
+/**
+ * Loads a card image. The bytes are fetched first where the browser allows it, so
+ * a same-origin token URL (/api/journal/images/…?token=…) never taints the canvas
+ * and a link that sends CORS headers still works. Only then does it fall back to
+ * a plain <img> load, and a failure names the block that failed.
+ */
+async function readImage(src, label, objectUrls) {
+  if (!src) return null;
+  const failed = () => new Error(
+    `The ${label} could not be loaded. Pick another ${label}; a chart link has to allow the browser to read it.`,
+  );
+  if (/^(blob|data):/i.test(src)) {
+    return loadImageElement(src, false).catch(() => { throw failed(); });
+  }
+  try {
+    const response = await fetch(src, { credentials: 'same-origin' });
+    if (response?.ok) {
+      const url = URL.createObjectURL(await response.blob());
+      objectUrls.add(url);
+      return await loadImageElement(url, false);
+    }
+  } catch {
+    /* links without CORS headers refuse fetch; the direct load below still tries */
+  }
+  let crossOrigin = false;
+  try {
+    crossOrigin = /^https?:/i.test(src) && new URL(src).origin !== location.origin;
+  } catch {
+    crossOrigin = false;
+  }
+  try {
+    return await loadImageElement(src, crossOrigin);
+  } catch {
+    // Last resort: a link that refuses CORS still draws, and the export step then
+    // says why the PNG cannot be produced instead of blaming the wrong thing.
+    if (!crossOrigin) throw failed();
+    try {
+      return await loadImageElement(src, false);
+    } catch {
+      throw failed();
+    }
+  }
 }
 
 function slotTimeframe(slot, index) {
@@ -532,7 +575,7 @@ export async function openShareCard(trade) {
   const preview = el('div', { class: 'share-card-preview' }, mono('Preparing preview…'));
   const controls = el('div', { class: 'stack' });
   const error = el('div', { class: 'share-card-error', role: 'alert' });
-  let closed = false, version = 0, canvas = null, customArtwork = null;
+  let closed = false, version = 0, canvas = null;
   const objectUrls = new Set();
   const dialog = modal({ title: 'Trade card · Share result', body: [preview, controls, error], onClose: () => {
     closed = true; version++; objectUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -592,7 +635,10 @@ export async function openShareCard(trade) {
           document.fonts?.load?.('400 15px Vazirmatn'),
         ]).catch(() => {});
         await document.fonts?.ready;
-        const [artworkImage, chartImage] = await Promise.all([readImage(artworkSource), readImage(chartSource)]);
+        const [artworkImage, chartImage] = await Promise.all([
+          readImage(artworkSource, 'artwork', objectUrls),
+          readImage(chartSource, 'chart', objectUrls),
+        ]);
         if (closed || generation !== version) return;
         canvas = drawShareCard(el('canvas', { 'aria-label': 'Trade card preview' }), trade, {
           artwork: artworkImage, chart: chartImage, name: enteredName, chartFit,
@@ -603,8 +649,7 @@ export async function openShareCard(trade) {
       } catch (e) { if (!closed && generation === version) error.textContent = e.message; }
     };
     const paintChoices = () => {
-      const entries = [...artworkEntries, ...(customArtwork ? [{ label: 'Your artwork', src: customArtwork }] : [])];
-      render(artworkGrid, entries.map((entry) => el('button', {
+      render(artworkGrid, artworkEntries.map((entry) => el('button', {
         class: `share-card-photo${entry.src === artwork ? ' share-card-photo--selected' : ''}`,
         type: 'button', 'aria-pressed': String(entry.src === artwork),
         onClick: () => { artwork = entry.src; paintChoices(); paint(); },
@@ -627,22 +672,11 @@ export async function openShareCard(trade) {
         chip('Fill panel', { active: chartFit === 'fill', onClick: () => { chartFit = 'fill'; paintChoices(); paint(); } }),
       ] : []);
     };
-    const upload = el('input', {
-      type: 'file', accept: 'image/*', 'aria-label': 'Choose your own ink artwork',
-      onChange: (event) => {
-        const file = event.target.files?.[0]; if (!file) return;
-        if (file.size > 20 * 1024 * 1024) { error.textContent = 'Choose an image smaller than 20 MB.'; return; }
-        if (customArtwork) { URL.revokeObjectURL(customArtwork); objectUrls.delete(customArtwork); }
-        customArtwork = URL.createObjectURL(file); objectUrls.add(customArtwork);
-        artwork = customArtwork; paintChoices(); paint();
-      },
-    });
     render(controls,
       field({ label: 'Name on card · optional', placeholder: 'Your name or handle', onInput: (value) => { name = value; paint(); } }),
       sectionLabel('', 'Ink artwork · right side'), artworkGrid,
       el('div', { class: 'row row--wrap' },
-        button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } }),
-        upload),
+        button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } })),
       sectionLabel('', 'Journal chart · bottom'), chartRow, chartFitRow,
       mono('Trade data — date, pair, result, PnL, strategies, tags and comments — is filled from the journal. Sharing never changes the trade. If system sharing is unavailable, Share PNG downloads the image.'),
       el('div', { class: 'row row--wrap' }, share, save));

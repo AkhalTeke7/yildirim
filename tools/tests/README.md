@@ -374,12 +374,19 @@ the feature registration, and that the stats route answers `?days=`.
 python3 tools/tests/check-kotlin-syntax.py
 ```
 
-There is no Gradle toolchain here, so a Kotlin syntax slip — the kind that costs
-one character, like a `}` dropped at the end of a function — is discovered by
-whoever runs the build, and kotlinc reports it at end-of-file with a line number
-that points nowhere near the mistake. This walks every `.kt` file and reports
+There is no Gradle toolchain here, so a Kotlin slip — the kind that costs one
+character, like a `}` dropped at the end of a function — is discovered by whoever
+runs the build, and kotlinc reports it at end-of-file with a line number that
+points nowhere near the mistake. This walks every `.kt` file and reports
 unbalanced `{}`/`()`/`[]`, the line whose block never closed, and mismatched
 closers.
+
+The same pass also catches the other shape that produces a wall of errors in
+files that are fine: a working copy out of sync with the repository. A file
+written twice, still holding merge markers, emptied, or importing an internal
+symbol nothing declares — each of those makes a whole file's declarations
+disappear, and every file that imported them fails with "unresolved reference".
+If the build ever reports dozens of those, run this first: it names the file.
 
 It is a tokenizer, not a compiler: comments, `'c'`, `"..."`, `"""..."""` and the
 `${...}` templates nested inside them are all handled, which is what keeps it

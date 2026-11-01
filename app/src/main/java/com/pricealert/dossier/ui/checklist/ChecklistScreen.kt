@@ -434,7 +434,7 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
 
         if (editing) {
             Text(
-                "Tap ${"✎"} to reword a question, the bin to remove it. Ticking is untouched.",
+                "Tap the pencil to reword a question, the bin to remove it. Ticking is untouched.",
                 fontFamily = Dossier.fonts.inter,
                 fontSize = 11.5.sp,
                 color = palette.dim,

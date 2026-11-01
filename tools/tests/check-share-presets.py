@@ -155,6 +155,16 @@ assert 'fillWidth(x, chart, plateLeft, imageTop, plateWidth, imageHeight)' in we
 assert 'const plateWidth = BOX.contentW;' in web and 'const plateLeft = BOX.left;' in web, (
     'the web plate is the card content box, never a box sized to the image'
 )
+# Canvas has three drawBitmap overloads and none of them takes a RectF as the *source*:
+# the source rectangle is whole pixels. Handing it a RectF does not compile, which is a
+# build away from here — so it is checked here.
+assert 'val source = Rect(' in native, 'the bitmap source rectangle must be a Rect, not a RectF'
+assert 'RectF(0f, sourceTop' not in native, (
+    'drawBitmap(Bitmap, RectF, RectF, Paint) does not exist: the source is a Rect'
+)
+assert 'sourceTop.roundToInt()' in native and 'import kotlin.math.roundToInt' in native, (
+    'the sub-pixel top is rounded into the whole-pixel source rectangle'
+)
 assert 'val plateWidth = TradeCard.CONTENT_W' in native and 'val plateLeft = TradeCard.LEFT' in native, (
     'the app plate is the card content box too'
 )

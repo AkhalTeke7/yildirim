@@ -8,8 +8,8 @@
  * the paper and the ink together, never one alone, so every theme is contrast
  * checked (tools/tests/check-share-presets.py) instead of trusting the eye.
  *
- * The chart fills its panel: the panel is the band behind the screenshot, and a
- * letterboxed chart left two black shoulders either side of it.
+ * The chart is printed whole: the plate is sized to the screenshot and the screenshot
+ * is fitted inside it, so nothing is cropped and no shoulder is left beside it.
  *
  * Every text block comes from a journal field, so a block with no data is simply
  * skipped. Tokens and geometry are mirrored in `JournalShareCard.kt`; keep the
@@ -27,7 +27,6 @@ export const CARD = Object.freeze({ width: 1200, height: 934 });
  */
 export const CARD_THEMES = Object.freeze({
   ink: { id: 'ink', label: 'Ink on cream', paper: '#ECE4D0', card: '#F6F1E4', border: '#D5CCB4', ink: '#1B1A17', muted: '#6B665A', body: '#3C382F', win: '#0F7A47', winPill: '#D6E7D0', winInk: '#0D7142', loss: '#A6312B', lossPill: '#F1DAD3', even: '#57523F', evenPill: '#E7DEC8', chart: '#1B1A17', chartRule: '#34322C', chartLabel: '#B9B19C', chartInk: '#F6F1E4', chartEmpty: '#8C8574' },
-  night: { id: 'night', label: 'Night ledger', paper: '#0B0E11', card: '#161B20', border: '#2A323A', ink: '#F2EFE6', muted: '#9AA3AC', body: '#CBD1D7', win: '#3BC47A', winPill: '#123528', winInk: '#7FE0A8', loss: '#E4625C', lossPill: '#331A19', even: '#9AA3AC', evenPill: '#242C34', chart: '#080B0D', chartRule: '#232B33', chartLabel: '#98A1A9', chartInk: '#F2EFE6', chartEmpty: '#7C858D' },
   oxblood: { id: 'oxblood', label: 'Oxblood', paper: '#EFE3DC', card: '#F8EFE9', border: '#D9C3B7', ink: '#2A1414', muted: '#7A5A52', body: '#4A2A26', win: '#0F6B43', winPill: '#D2E4D8', winInk: '#0C5C39', loss: '#A13A2E', lossPill: '#F0D6CE', even: '#6B4A42', evenPill: '#E9D6CC', chart: '#2A1414', chartRule: '#4A2A26', chartLabel: '#CDA99E', chartInk: '#F8EFE9', chartEmpty: '#B08D82' },
   forest: { id: 'forest', label: 'Forest', paper: '#E4E8DF', card: '#F1F4EC', border: '#C7D1C1', ink: '#16211A', muted: '#5A6A5F', body: '#33413A', win: '#157A4B', winPill: '#CFE6D6', winInk: '#10603A', loss: '#A83A31', lossPill: '#EEDAD3', even: '#4E5C50', evenPill: '#DCE4D8', chart: '#16211A', chartRule: '#33413A', chartLabel: '#A9BBAA', chartInk: '#F1F4EC', chartEmpty: '#8CA08F' },
   slate: { id: 'slate', label: 'Slate', paper: '#E8E7E1', card: '#F4F3EE', border: '#CFCDC2', ink: '#1C1E20', muted: '#64665F', body: '#3A3C39', win: '#0E7550', winPill: '#D3E6DC', winInk: '#0B5C3E', loss: '#A2362F', lossPill: '#EFD9D3', even: '#565A55', evenPill: '#E2E0D8', chart: '#23262A', chartRule: '#35393E', chartLabel: '#B4B8BC', chartInk: '#F4F3EE', chartEmpty: '#93989B' },
@@ -318,15 +317,10 @@ function inkLayer(like, image, width, height) {
   return layer;
 }
 
-/** Draws [image] cropped to cover the whole area, centre anchored. */
-function cover(x, image, left, top, width, height) {
-  const iw = image.naturalWidth || image.width;
-  const ih = image.naturalHeight || image.height;
-  if (!iw || !ih) return;
-  const scale = Math.max(width / iw, height / ih);
-  const sw = width / scale;
-  const sh = height / scale;
-  x.drawImage(image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, left, top, width, height);
+/** The largest size [iw]×[ih] can take inside [boxW]×[boxH] without cropping it. */
+function fitInside(iw, ih, boxW, boxH) {
+  const scale = Math.min(boxW / iw, boxH / ih);
+  return { width: Math.round(iw * scale), height: Math.round(ih * scale) };
 }
 
 function toneOf(result, colors) {
@@ -465,35 +459,43 @@ export function drawShareCard(canvas, trade, options = {}) {
     });
   }
 
-  // 5 — journal chart panel (the largest element on the card)
-  roundRect(x, BOX.left, BOX.chartTop, BOX.contentW, BOX.chartHeight, BOX.chartRadius);
+  // 5 — journal chart plate (the largest element on the card)
+  const imageTop = BOX.chartTop + BOX.chartStrip;
+  const imageHeight = BOX.chartHeight - BOX.chartStrip;
+  // The plate is sized to the screenshot and the screenshot is fitted inside it whole.
+  // Covering a 16:9 screenshot with a 3:1 band threw away half the chart, which is
+  // exactly what "the chart is cut" looked like; hugging the image means a fitted
+  // chart leaves paper around it, never a black shoulder beside it.
+  const fitted = chart && (chart.naturalWidth || chart.width) > 0 && (chart.naturalHeight || chart.height) > 0
+    ? fitInside(chart.naturalWidth || chart.width, chart.naturalHeight || chart.height, BOX.contentW, imageHeight)
+    : { width: BOX.contentW, height: imageHeight };
+  const plateWidth = fitted.width;
+  const plateHeight = fitted.height + BOX.chartStrip;
+  const plateLeft = BOX.left + Math.round((BOX.contentW - plateWidth) / 2);
+  roundRect(x, plateLeft, BOX.chartTop, plateWidth, plateHeight, BOX.chartRadius);
   x.fillStyle = colors.chart;
   x.fill();
   x.save();
-  roundRect(x, BOX.left, BOX.chartTop, BOX.contentW, BOX.chartHeight, BOX.chartRadius);
+  roundRect(x, plateLeft, BOX.chartTop, plateWidth, plateHeight, BOX.chartRadius);
   x.clip();
-  const imageTop = BOX.chartTop + BOX.chartStrip;
-  const imageHeight = BOX.chartHeight - BOX.chartStrip;
-  // The panel is the band behind the screenshot, so the screenshot covers it: a
-  // letterboxed chart left two black shoulders and made the chart look small.
   if (chart) {
-    cover(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight);
+    x.drawImage(chart, plateLeft, imageTop, fitted.width, fitted.height);
   } else {
-    writer.text('NO CHART ATTACHED', BOX.left + BOX.contentW / 2, imageTop + imageHeight / 2 - 8, {
+    writer.text('NO CHART ATTACHED', plateLeft + plateWidth / 2, imageTop + fitted.height / 2 - 8, {
       size: 12, tracking: 1.6, color: colors.chartEmpty, align: 'center',
     });
   }
   x.restore();
   x.fillStyle = colors.chartRule;
-  x.fillRect(BOX.left, imageTop - 1, BOX.contentW, 1);
-  writer.text('JOURNAL CHART', BOX.left + 26, BOX.chartTop + (BOX.chartStrip - 13) / 2 - 1, {
+  x.fillRect(plateLeft, imageTop - 1, plateWidth, 1);
+  writer.text('JOURNAL CHART', plateLeft + 26, BOX.chartTop + (BOX.chartStrip - 13) / 2 - 1, {
     size: 13, tracking: 1.6, color: colors.chartLabel,
   });
   if (model.chartLabel) {
     const rtl = isRtlText(model.chartLabel);
-    writer.text(model.chartLabel, BOX.right - 26, BOX.chartTop + (BOX.chartStrip - 20) / 2 - 2, {
+    writer.text(model.chartLabel, plateLeft + plateWidth - 26, BOX.chartTop + (BOX.chartStrip - 20) / 2 - 2, {
       size: 20, family: rtl ? FONT.persian : FONT.display, weight: 700,
-      color: colors.chartInk, align: 'right', maxWidth: 460, minSize: 12, rtl,
+      color: colors.chartInk, align: 'right', maxWidth: Math.max(90, plateWidth - 210), minSize: 12, rtl,
     });
   }
 

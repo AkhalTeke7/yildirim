@@ -227,7 +227,7 @@ What the card prints, all of it from the trade's own journal fields:
 | realized PnL | `pnl` (never fabricated; `—` when empty) |
 | field row (up to 3) | `STRATEGIES`, `TAGS`, `ENTRY`, `EXIT` — only the cells this trade has |
 | `NOTES` | `note`, two lines, right-aligned and shaped when Persian |
-| `JOURNAL CHART` panel | the selected journal image (`fit` = whole chart, 1048×278 strip; `fill` = cover) plus its caption or timeframe |
+| `JOURNAL CHART` plate | the selected journal image, whole (never cropped), in a plate sized to it, plus its caption or timeframe |
 | footer | the optional name, otherwise `TRADE DOSSIER` |
 
 The field row replaced the old `ENTRY / EXIT / STRATEGY` trio, which printed
@@ -244,15 +244,21 @@ pasted box. The date keeps a paper halo where artwork sits under it. The chart
 panel is always the largest element; a trade without an image shows the panel
 with `NO CHART ATTACHED` rather than a generated graph.
 
-The chart strip is 340px tall (46px header + 294px image) and the screenshot
-covers it edge to edge. There is no `fit`/`fill` switch: letterboxing left two
-black shoulders either side of the chart, which is what the user crossed out of
-the preview, so the panel is filled on both surfaces. The raster test renders a
-900×800 fixture and samples the band's left, middle and right to prove no panel
-colour shows through.
+The chart block is a plate, not a band. It is as wide as the screenshot needs and
+the screenshot is fitted inside it whole: cover-filling the 1048×294 slot threw
+away more than half of a 16:9 screenshot, which is exactly what "the chart is
+still cut" looked like on the user's own cards. The plate hugs the fitted image,
+so a fitted chart leaves paper beside it rather than the black shoulders the user
+crossed out, and no `fit`/`fill` switch comes back. The raster test renders a
+900×800 fixture with a magenta bar across its very top and very bottom: both bars
+must survive, the plate must start and end exactly where the image does, and a
+1600×900 fixture must keep its aspect instead of stretching to the full band.
 
-The card is printed on one of five stocks — `ink`, `night`, `oxblood`, `forest`,
-`slate` — chosen from `Card stock` / `CARD STOCK` chips. A stock moves paper,
+The card is printed on one of four paper stocks — `ink`, `oxblood`, `forest`,
+`slate` — chosen from `Card stock` / `CARD STOCK` chips. There is deliberately no
+black stock: the user's artwork is black, and a night card swallowed it. A stock
+must be paper, and `check-share-presets.py` fails on any stock whose card or sheet
+is darker than paper, as well as on a table that drifts between the two renderers. A stock moves paper,
 ink and chart panel together; every text pair is contrast checked in
 `check-share-presets.py`, which also fails if the web table and the Kotlin
 `TradeCard.themes` list drift apart. The artwork catalog and the journal-chart
@@ -420,6 +426,14 @@ page and drag right; drag it back past the middle (or flick it) to dismiss; the
 scrim takes the tap that closes it and choosing a page closes it too. The website
 is the same object: `.nav` is `position: fixed` and `translateX(-100%)` until
 `.is-open`, driven by a 20px edge pull, the same handle, and `Escape`.
+
+On the web the drawer also opens from a **button in the header** (`topbar__menu`,
+the `menu` icon). A menu you can only find by dragging the window edge is not
+navigation, and the user said so: *in the web it has to open with a button*. The
+button and the grip are one toggle — both carry `data-menu-toggle`, and `setMenu`
+updates all of them, so they cannot disagree — and **choosing a destination closes
+the drawer** before `router.go` runs; a hash change from back, forward or a deep
+link closes it too, so it can never be left lying over the page a tap just opened.
 
 Nothing scrolls sideways and nothing is left laid out in place of the menu: an
 off-canvas menu that is still a grid column would push the page around at every

@@ -96,6 +96,28 @@ assert "No preventDefault" in app_js, (
 assert "dragEndAt" in app_js and "Date.now() - handle.dataset.dragEndAt < 400" in app_js, (
     "a drag that ends is not also a click on the handle, and is timed rather than flagged"
 )
+# The browser's own drawer had the opposite fault: the only way in was to drag the
+# window edge. It opens from a button in the header now, and choosing a destination
+# puts it away — it used to stay open, lying over the page the tap had just opened.
+assert "topbar__menu" in app_js, "the web header carries a drawer button"
+assert "icon('menu', 18)" in app_js, "and the button draws a menu icon"
+assert "'data-menu-toggle': 'true'" in app_js, (
+    "the header button and the edge grip are one toggle, not two states that can drift"
+)
+assert app_js.count("'data-menu-toggle': 'true'") >= 2, "both toggles carry it"
+assert "document.querySelectorAll('[data-menu-toggle]')" in app_js, (
+    "one call updates every way into the drawer"
+)
+nav_item = app_js.split("function navItem(", 1)[1].split("\n}", 1)[0]
+assert "setMenu(false)" in nav_item, "choosing a destination closes the drawer"
+assert nav_item.index("setMenu(false)") < nav_item.index("router.go(id)"), (
+    "close it before the page swaps, or the drawer is left over the new page"
+)
+assert "if (menuOpen) setMenu(false)" in app_js, (
+    "back, forward and a deep link change destination too: none of them may leave it open"
+)
+assert "menu: ['M4 7h16', 'M4 12h16', 'M4 17h16']" in ui_js, "the menu icon exists in the web set"
+
 # Eight rows in a 268dp panel: the list has to scroll rather than clip the last one.
 assert "verticalScroll(rememberScrollState())" in drawer, (
     "the drawer's list scrolls, so the eighth destination is reachable"

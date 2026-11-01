@@ -196,12 +196,6 @@ internal object TradeCard {
             0xFF57523F, 0xFFE7DEC8, 0xFF1B1A17, 0xFF34322C, 0xFFB9B19C, 0xFFF6F1E4, 0xFF8C8574,
         ),
         stock(
-            "night", "Night ledger",
-            0xFF0B0E11, 0xFF161B20, 0xFF2A323A, 0xFFF2EFE6, 0xFF9AA3AC, 0xFFCBD1D7,
-            0xFF3BC47A, 0xFF123528, 0xFF7FE0A8, 0xFFE4625C, 0xFF331A19,
-            0xFF9AA3AC, 0xFF242C34, 0xFF080B0D, 0xFF232B33, 0xFF98A1A9, 0xFFF2EFE6, 0xFF7C858D,
-        ),
-        stock(
             "oxblood", "Oxblood",
             0xFFEFE3DC, 0xFFF8EFE9, 0xFFD9C3B7, 0xFF2A1414, 0xFF7A5A52, 0xFF4A2A26,
             0xFF0F6B43, 0xFFD2E4D8, 0xFF0C5C39, 0xFFA13A2E, 0xFFF0D6CE,
@@ -559,22 +553,6 @@ private fun inkArtwork(source: Bitmap, width: Int, height: Int): Bitmap {
     return layer
 }
 
-/** Draws [source] cropped to cover [target], centre anchored. */
-private fun coverBitmap(canvas: Canvas, source: Bitmap, target: RectF) {
-    val targetRatio = target.width() / target.height()
-    val sourceRatio = source.width.toFloat() / source.height
-    val from = if (sourceRatio > targetRatio) {
-        val width = (source.height * targetRatio).toInt().coerceAtMost(source.width)
-        val left = (source.width - width) / 2
-        Rect(left, 0, left + width, source.height)
-    } else {
-        val height = (source.width / targetRatio).toInt().coerceAtMost(source.height)
-        val top = (source.height - height) / 2
-        Rect(0, top, source.width, top + height)
-    }
-    canvas.drawBitmap(source, from, target, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-}
-
 /** Renders the shareable card. Chart and artwork are optional; trade data is required. */
 internal fun renderTradeCard(
     context: Context,
@@ -681,44 +659,58 @@ internal fun renderTradeCard(
         painter.paragraph(model.notes, TradeCard.NOTES_TOP)
     }
 
-    // 5 — journal chart panel (the largest element on the card)
+    // 5 — journal chart plate (the largest element on the card)
+    val imageTop = TradeCard.CHART_TOP + TradeCard.CHART_STRIP
+    val slotHeight = TradeCard.CHART_HEIGHT - TradeCard.CHART_STRIP
+    val chart = if (chartSrc.isNotBlank()) {
+        requireNotNull(loadTradeImage(context, chartSrc)) { "Could not load the selected chart." }
+    } else {
+        null
+    }
+    // The plate is sized to the screenshot and the screenshot is fitted inside it whole.
+    // Covering a 16:9 screenshot with a 3:1 band threw away half the chart, which is what
+    // "the chart is cut" looked like; a hugging plate leaves paper beside a fitted chart,
+    // never the black shoulder that was crossed out.
+    val scale = chart?.let { minOf(TradeCard.CONTENT_W / it.width, slotHeight / it.height) } ?: 1f
+    val imageWidth = chart?.let { it.width * scale } ?: TradeCard.CONTENT_W
+    val imageHeight = chart?.let { it.height * scale } ?: slotHeight
+    val plateWidth = imageWidth
+    val plateHeight = imageHeight + TradeCard.CHART_STRIP
+    val plateLeft = TradeCard.LEFT + (TradeCard.CONTENT_W - plateWidth) / 2f
     canvas.drawRoundRect(
-        RectF(TradeCard.LEFT, TradeCard.CHART_TOP, TradeCard.LEFT + TradeCard.CONTENT_W, TradeCard.CHART_TOP + TradeCard.CHART_HEIGHT),
+        RectF(plateLeft, TradeCard.CHART_TOP, plateLeft + plateWidth, TradeCard.CHART_TOP + plateHeight),
         TradeCard.CHART_RADIUS, TradeCard.CHART_RADIUS,
         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.chart },
     )
-    val imageTop = TradeCard.CHART_TOP + TradeCard.CHART_STRIP
-    val imageHeight = TradeCard.CHART_HEIGHT - TradeCard.CHART_STRIP
     canvas.save()
     canvas.clipPath(
-        roundedRect(TradeCard.LEFT, TradeCard.CHART_TOP, TradeCard.CONTENT_W, TradeCard.CHART_HEIGHT, TradeCard.CHART_RADIUS),
+        roundedRect(plateLeft, TradeCard.CHART_TOP, plateWidth, plateHeight, TradeCard.CHART_RADIUS),
     )
-    if (chartSrc.isNotBlank()) {
-        val chart = loadTradeImage(context, chartSrc)
-        requireNotNull(chart) { "Could not load the selected chart." }
-        // The panel is the band behind the screenshot, so the screenshot covers it: a
-        // letterboxed chart left two black shoulders and made the chart look small.
-        val area = RectF(TradeCard.LEFT, imageTop, TradeCard.LEFT + TradeCard.CONTENT_W, imageTop + imageHeight)
-        coverBitmap(canvas, chart, area)
+    if (chart != null) {
+        canvas.drawBitmap(
+            chart, null,
+            RectF(plateLeft, imageTop, plateLeft + imageWidth, imageTop + imageHeight),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
         chart.recycle()
     } else {
         painter.text(
-            "NO CHART ATTACHED", TradeCard.LEFT + TradeCard.CONTENT_W / 2f, imageTop + imageHeight / 2f - 8f, 12f,
+            "NO CHART ATTACHED", plateLeft + plateWidth / 2f, imageTop + imageHeight / 2f - 8f, 12f,
             tracking = 1.6f, align = Paint.Align.CENTER, color = colors.chartEmpty,
         )
     }
     canvas.restore()
     canvas.drawRect(
-        TradeCard.LEFT, imageTop - 1f, TradeCard.LEFT + TradeCard.CONTENT_W, imageTop,
+        plateLeft, imageTop - 1f, plateLeft + plateWidth, imageTop,
         Paint().apply { color = colors.chartRule },
     )
-    painter.text("JOURNAL CHART", TradeCard.LEFT + 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 13f) / 2f - 1f, 13f, tracking = 1.6f, color = colors.chartLabel)
+    painter.text("JOURNAL CHART", plateLeft + 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 13f) / 2f - 1f, 13f, tracking = 1.6f, color = colors.chartLabel)
     if (model.chartLabel.isNotEmpty()) {
         val rtl = isRtlText(model.chartLabel)
         painter.text(
-            model.chartLabel, TradeCard.RIGHT - 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 20f) / 2f - 2f, 20f,
+            model.chartLabel, plateLeft + plateWidth - 26f, TradeCard.CHART_TOP + (TradeCard.CHART_STRIP - 20f) / 2f - 2f, 20f,
             if (rtl) CardPainter.Family.PERSIAN else CardPainter.Family.SERIF, 700, colors.chartInk,
-            align = Paint.Align.RIGHT, maxWidth = 460f, minSize = 12f, rtl = rtl,
+            align = Paint.Align.RIGHT, maxWidth = maxOf(90f, plateWidth - 210f), minSize = 12f, rtl = rtl,
         )
     }
 
@@ -878,7 +870,7 @@ fun JournalShareDialog(
                 }
                 DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
             }
-            // The stock changes paper and ink together; the chart always fills its panel.
+            // The stock changes paper and ink together; the chart is always printed whole.
             MonoLabel("CARD STOCK", palette.dim)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

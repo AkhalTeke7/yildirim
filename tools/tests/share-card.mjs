@@ -100,7 +100,7 @@ assert.equal(dialog.node.querySelectorAll('.share-card-charts .share-card-photo'
 // panel, because the letterboxed version left two black shoulders on the card.
 const chips = [...dialog.node.querySelectorAll('.share-card-themes .chip')];
 assert.deepEqual(chips.map((chip) => chip.textContent), Object.values(CARD_THEMES).map((t) => t.label));
-assert.equal(chips.length, 5, 'Five printed stocks');
+assert.equal(chips.length, 4, 'Four printed stocks — no black one');
 assert.equal(chips[0].getAttribute('aria-pressed'), 'true', 'The card starts on ink');
 assert(!dialog.node.textContent.includes('Fill panel'), 'The fill-panel switch is gone');
 assert(dialog.node.textContent.includes('Card stock'));
@@ -115,9 +115,12 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 assert(!button('Share PNG').disabled, 'The card is complete without a name');
 const themeChip = (label) => [...dialog.node.querySelectorAll('.share-card-themes .chip')]
   .find((chip) => chip.textContent === label);
-themeChip('Night ledger').click(); await tick();
-assert(themeChip('Night ledger').getAttribute('aria-pressed'), 'A stock can be chosen');
-assert(themeChip('Night ledger').classList.contains('chip--active'));
+// The black stock is gone: the user's artwork is black and a black card ate it.
+assert.equal(themeChip('Night ledger'), undefined, 'no black stock is offered');
+assert.equal(dialog.node.querySelectorAll('.share-card-themes .chip').length, 4, 'four paper stocks');
+themeChip('Oxblood').click(); await tick();
+assert(themeChip('Oxblood').getAttribute('aria-pressed'), 'A stock can be chosen');
+assert(themeChip('Oxblood').classList.contains('chip--active'));
 assert.equal(themeChip('Ink on cream').getAttribute('aria-pressed'), 'false', 'Only one stock at a time');
 button('Levi').click(); await tick();
 assert(calls.includes('/images/share/characters/supplied-anime.png'), 'The Levi artwork is on the card');
@@ -154,4 +157,4 @@ relaySave.click(); await tick();
 assert.equal(downloads.at(-1), 'trade-19.png', 'and the PNG is produced');
 relayDialog.close();
 
-console.log('OK — journal-only fields, notes block, 1200×934 drawing, one swipe artwork catalog, five card stocks, the relayed chart and PNG export');
+console.log('OK — journal-only fields, notes block, 1200×934 drawing, one swipe artwork catalog, four paper stocks (no black), the relayed chart and PNG export');

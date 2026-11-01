@@ -56,7 +56,13 @@ is deliberately separate from loss/error (coral) and profit (mint).
 Run `python3 tools/tests/check-themed-surfaces.py` for Night/Day/Dawn/Navy
 surface-token parity and WCAG AA contrast checks for filled button text,
 performance card text, profit/loss figures, alpha-composited secondary labels,
-and danger buttons. Card and filled-control surfaces are independent of body
+and danger buttons. It also enforces the **status pill** rule: a session badge
+(`NEW YORK SESSION`, `OPEN`/`CLOSED`), the checklist verdict and the `N LEFT` chip
+are an opaque tint of their own state mixed into `panel-2` with `bone` writing and
+a tone border — never a translucent wash of the hairline colour with `muted`
+writing, which is a grey box with grey text (~3:1 on the day palette) and was
+reported twice. Both the Compose `StatusPill` and the CSS `.session-badge` are
+asserted per theme. Card and filled-control surfaces are independent of body
 text (`bone`). Day now uses black fills/light text, Night white fills/dark
 text, Dawn cream/forest and Navy turquoise/navy. Profit/loss colors on the
 white Night cards have darker, contrast-safe counterparts.

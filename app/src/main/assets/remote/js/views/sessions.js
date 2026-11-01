@@ -36,6 +36,16 @@ const BADGE_DOT = {
 
 const badgeDot = (tone) => BADGE_DOT[tone] || BADGE_DOT.muted;
 
+/** The pill's box wears the same tone as its dot — a tint of the state, not a grey wash. */
+const BADGE_TONE = {
+  muted: 'session-badge--muted',
+  red: 'session-badge--red',
+  up: 'session-badge--up',
+  bone: 'session-badge--bone',
+};
+
+const badgeTone = (tone) => BADGE_TONE[tone] || BADGE_TONE.muted;
+
 export default async function sessionsView(ctx, container, feature) {
   const off = [];
   const page = el('div', { class: 'sessions-page' });
@@ -65,7 +75,7 @@ export default async function sessionsView(ctx, container, feature) {
             el('div', { class: 'session-clock-row' },
               el('span', { class: 'session-clock', text: view.clock }),
               el('span', {
-                class: `session-badge${view.overlap.active ? ' session-badge--peak' : ''}`,
+                class: `session-badge ${badgeTone(view.overlap.tone)}${view.overlap.active ? ' session-badge--peak' : ''}`,
               },
               el('span', { class: badgeDot(view.overlap.tone) }),
               el('span', { class: 'session-badge__text', text: view.overlap.label }))),

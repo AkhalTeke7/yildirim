@@ -475,8 +475,20 @@ private class CardPainter(context: Context, private val canvas: Canvas, private 
     }
 }
 
-/** Ink artwork: grayscale, paper lifted to white, left/bottom edges faded. */
-private fun inkArtwork(source: Bitmap, width: Int, height: Int): Bitmap {
+/**
+ * Ink artwork: grayscale, paper lifted to white, multiplied into the card's own colour,
+ * left/bottom edges faded.
+ *
+ * The multiply happens here, on the pixels, rather than with a `PorterDuff.Mode.MULTIPLY`
+ * xfermode on the canvas. PorterDuff's multiply is `[Sa * Da, Sc * Dc]`: where the layer is
+ * transparent — which is the whole of the faded left and bottom edge — it *erases* the
+ * card instead of leaving it alone, so the app printed a dark rectangle with a hard edge
+ * where the browser printed a drawing melting into the paper. Multiplying against [paper]
+ * (the card's own fill, which is what is under the artwork) and then drawing with the
+ * default src-over is the same arithmetic the browser's `multiply` blend does, alpha and
+ * all.
+ */
+private fun inkArtwork(source: Bitmap, width: Int, height: Int, paper: Int): Bitmap {
     val layer = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(layer)
     val iw = source.width
@@ -521,11 +533,17 @@ private fun inkArtwork(source: Bitmap, width: Int, height: Int): Bitmap {
         }
     }
     val black = 10
+    val cardRed = android.graphics.Color.red(paper)
+    val cardGreen = android.graphics.Color.green(paper)
+    val cardBlue = android.graphics.Color.blue(paper)
     pixels.indices.forEach { index ->
         val ratio = ((luma[index] - black).toFloat() / (white - black)).coerceIn(0f, 1f)
         val lifted = (ratio * 255f).toInt()
         pixels[index] = android.graphics.Color.argb(
-            android.graphics.Color.alpha(pixels[index]), lifted, lifted, lifted,
+            android.graphics.Color.alpha(pixels[index]),
+            lifted * cardRed / 255,
+            lifted * cardGreen / 255,
+            lifted * cardBlue / 255,
         )
     }
     layer.setPixels(pixels, 0, width, 0, 0, width, height)
@@ -585,15 +603,15 @@ internal fun renderTradeCard(
     if (artworkSrc.isNotBlank()) {
         val source = loadTradeImage(context, artworkSrc)
         requireNotNull(source) { "Could not load the selected artwork." }
-        val layer = inkArtwork(source, TradeCard.ART_W.toInt(), TradeCard.ART_H.toInt())
+        val layer = inkArtwork(source, TradeCard.ART_W.toInt(), TradeCard.ART_H.toInt(), colors.card)
         source.takeIf { it !== layer }?.recycle()
         canvas.save()
         canvas.clipPath(roundedRect(TradeCard.CARD_X, TradeCard.CARD_Y, TradeCard.CARD_W, TradeCard.CARD_H, TradeCard.CARD_RADIUS))
+        // No xfermode: the layer already carries the multiplied colour, and src-over keeps
+        // the card visible through its faded edges.
         canvas.drawBitmap(
             layer, TradeCard.ART_LEFT, TradeCard.CARD_Y,
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
-            },
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
         )
         canvas.restore()
         layer.recycle()

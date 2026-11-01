@@ -631,6 +631,17 @@ It is a tokenizer, not a compiler: comments, `'c'`, `"..."`, `"""..."""` and the
 honest about Compose files (`"${if (x) "a" else "b"}"` would defeat a plain
 character count). It will not tell you about a type error — only the build can.
 
+**A PorterDuff xfermode is not a canvas blend mode.** The artwork is drawn with the
+browser's `multiply` blend, and the app copied that as
+`xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)`. PorterDuff's multiply is
+`[Sa * Da, Sc * Dc]`: where the source is transparent it does not leave the destination
+alone, it *erases* it. The artwork layer's transparent part is exactly the faded left and
+bottom edge the whole effect depends on, so the phone printed a dark rectangle with a
+hard edge that hid the notes, while the browser printed a drawing melting into the paper.
+The multiply is done on the pixels now (`lifted * card / 255` against the card colour the
+artwork sits on) and the layer is drawn with plain src-over, so its alpha fades blend the
+way the browser's do. `check-share-presets.py` fails on a `MULTIPLY` xfermode.
+
 **The first type error it could not see**, kept here because it cost a build:
 `Canvas.drawBitmap` has three overloads and none of them takes a `RectF` as the
 *source* rectangle — the source is whole pixels, `Rect`, and only the destination

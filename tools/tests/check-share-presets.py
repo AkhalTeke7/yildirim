@@ -229,7 +229,13 @@ native_preview = native.split('rendered?.let { bitmap ->', 1)[1].split('?: Box('
 assert 'heightIn(max = cap)' in native_preview and 'aspectRatio(' in native_preview, (
     'the app fits the preview to the screen the same way'
 )
-assert 'PREVIEW_SHARE' in native and 'screenHeightDp' in native_preview, (
+assert 'TradeCard.PREVIEW_SHARE' in native_preview, (
+    'PREVIEW_SHARE lives in TradeCard, so the preview must name it that way inside the dialog'
+)
+assert native.count('PREVIEW_SHARE') - native.count('TradeCard.PREVIEW_SHARE') == 1, (
+    'the only bare PREVIEW_SHARE in the file is its own declaration'
+)
+assert 'screenHeightDp' in native_preview, (
     'and the room it fits into is the screen it is on'
 )
 assert 'ContentScale.FillWidth' not in native, 'filling the width is what put half of it below the fold'

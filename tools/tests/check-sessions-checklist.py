@@ -133,6 +133,13 @@ assert "restoreDefaults" in checklist_screen and "addItem" in checklist_screen, 
 assert 'id = "sessions"' in features and 'id = "checklist"' in features
 assert '"/api/sessions"' in features and '"/api/checklist"' in features
 assert 'route("/api/sessions")' in routes and 'route("/api/checklist")' in routes
+# `suggestions` reads the sheet's own items, so it can only be built in `checklistJson`.
+# It was first pasted into the hidden-pairs payload, where `state` does not exist, and
+# the build stopped on it.
+checklist_payload = routes.split("private suspend fun checklistJson", 1)[1]
+assert '"suggestions"' in checklist_payload, "the bank is sent with the sheet"
+assert routes.count('"suggestions"') == 1, "and only once: nowhere else has a `state` to read"
+assert "PreTradeChecklist.suggestions(state.items)" in checklist_payload
 assert "sessions: () => import('./views/sessions.js')" in app_js
 assert "checklist: () => import('./views/checklist.js')" in app_js
 for view in ("sessions.js", "checklist.js"):

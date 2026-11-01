@@ -323,15 +323,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             call.json(
                 JSONObject()
                     .put("hidden", JSONArray(settings.hiddenPairs))
-                    // The add section's bank, filtered against the sheet: the browser offers exactly
-        // the questions the phone offers, because the phone is the one that knows them.
-        .put("suggestions", jsonArray(PreTradeChecklist.suggestions(state.items)) { item ->
-            JSONObject()
-                .put("id", item.id)
-                .put("label", item.label)
-                .put("group", item.group)
-        })
-        .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair })),
+                    .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair })),
             )
         }
 
@@ -1983,6 +1975,14 @@ private suspend fun checklistJson(deps: ServerDeps): JSONObject {
                         .put("label", item.label)
                         .put("checked", item.id in group.checked)
                 })
+        })
+        // The add section's bank, filtered against the sheet: the browser offers exactly
+        // the questions the phone offers, because the phone is the one that knows them.
+        .put("suggestions", jsonArray(PreTradeChecklist.suggestions(state.items)) { item ->
+            JSONObject()
+                .put("id", item.id)
+                .put("label", item.label)
+                .put("group", item.group)
         })
         .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair }))
         .put("setups", JSONArray(setups))

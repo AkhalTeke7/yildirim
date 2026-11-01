@@ -76,6 +76,7 @@ import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -288,13 +289,12 @@ private val DRAWER_WIDTH = 268.dp
 /**
  * The menu, hung off the left edge of the phone.
  *
- * There is no bar at the bottom any more and no rail down the side: a permanent
- * strip of six words is a sixth of a phone's width spent on a list you consult twice
- * an hour. The drawer is hidden until it is pulled in — press the handle, or anywhere
- * in the first 20dp of the page, and drag right; drag it back to dismiss. Published
- * guidance puts the reachable area of a one-handed phone at the bottom third, so the
- * *grip* is not the whole story: the handle sits at mid-height on the very edge, where
- * a thumb left of the screen already is, and the drag needs no precision.
+ * There is no bar at the bottom any more and no rail down the side: a permanent strip
+ * of eight words is a sixth of a phone's width spent on a list you consult twice an
+ * hour. The drawer is hidden until it is pulled in — press the handle, or anywhere in
+ * the first 20dp of the page, and drag right; drag it back to dismiss. The handle sits
+ * at mid-height on the very edge, where a thumb coming from off-screen already is, so
+ * the pull needs no precision.
  */
 @Composable
 private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
@@ -321,93 +321,97 @@ private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
     val drag = rememberDraggableState { delta ->
         scope.launch { offset.snapTo((offset.value + delta).coerceIn(-widthPx, 0f)) }
     }
-    val onDragStopped: (Float) -> Unit = { velocity ->
+    // `draggable` hands the release a suspended scope, so the signature has to say so.
+    val onDragStopped: suspend CoroutineScope.(Float) -> Unit = { velocity ->
         // Past the middle, or flicked: the gesture decided, not the pixel count alone.
         settle(offset.value > -widthPx / 2f || velocity > 700f)
     }
 
-    // The scrim dims the page and takes the tap that closes the menu.
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = (1f + offset.value / widthPx).coerceIn(0f, 1f) }
-            .background(palette.bg.copy(alpha = 0.62f))
-            .then(if (open) Modifier.clickable { settle(false) } else Modifier)
-    )
+    // Its own Box, so the pieces that hang off the left edge can say `align`.
+    Box(Modifier.fillMaxSize()) {
+        // The scrim dims the page and takes the tap that closes the menu.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = (1f + offset.value / widthPx).coerceIn(0f, 1f) }
+                .background(palette.bg.copy(alpha = 0.62f))
+                .then(if (open) Modifier.clickable { settle(false) } else Modifier)
+        )
 
-    // The handle: a hairline grip on the edge, at the height a thumb rests. It sits at
-    // x=0 when the drawer is shut and rides out with it, so it is never off-screen.
-    Box(
-        Modifier
-            .align(Alignment.CenterStart)
-            .offset { IntOffset((widthPx + offset.value).toInt(), 0) }
-            .width(24.dp)
-            .height(62.dp)
-            .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
-            .background(palette.panel2)
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
-            .clickable { settle(!open) }
-            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) {
-            LineIcon("chevron", size = 14.dp, tint = if (open) palette.accent else palette.muted)
-        }
-    }
-
-    // The edge itself is a grip: anywhere down the first 20dp of the page pulls the
-    // drawer in, which is where a thumb coming from off-screen already is. It is only
-    // a drag surface — a tap there still belongs to the page underneath.
-    Box(
-        Modifier
-            .align(Alignment.CenterStart)
-            .width(20.dp)
-            .fillMaxHeight()
-            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
-    )
-
-    Column(
-        Modifier
-            .align(Alignment.CenterStart)
-            .offset { IntOffset(offset.value.toInt(), 0) }
-            .width(DRAWER_WIDTH)
-            .fillMaxHeight()
-            .background(palette.panel)
-            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
-                .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // The handle: a hairline grip on the edge, at the height a thumb rests. It sits
+        // at x=0 when the drawer is shut and rides out with it, so it is never off-screen.
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset { IntOffset((widthPx + offset.value).toInt(), 0) }
+                .width(24.dp)
+                .height(62.dp)
+                .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                .background(palette.panel2)
+                .border(1.dp, palette.lineStrong, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                .clickable { settle(!open) }
+                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+            contentAlignment = Alignment.Center,
         ) {
-            Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Yildirim",
-                    fontFamily = Dossier.fonts.fraunces,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                    color = palette.bone,
-                )
-                Text(
-                    "TRADE DOSSIER",
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 8.sp,
-                    letterSpacing = 1.4.sp,
-                    color = palette.dim,
-                )
+            Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) {
+                LineIcon("chevron", size = 14.dp, tint = if (open) palette.accent else palette.muted)
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+
+        // The edge itself is a grip: anywhere down the first 20dp of the page pulls the
+        // drawer in, which is where a thumb coming from off-screen already is. It is only
+        // a drag surface — a tap there still belongs to the page underneath.
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(20.dp)
+                .fillMaxHeight()
+                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+        )
+
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset { IntOffset(offset.value.toInt(), 0) }
+                .width(DRAWER_WIDTH)
+                .fillMaxHeight()
+                .background(palette.panel)
+                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
         ) {
-            destinations.forEach { d ->
-                DrawerItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) {
-                    settle(false)
-                    onSelect(d.route)
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Yildirim",
+                        fontFamily = Dossier.fonts.fraunces,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = palette.bone,
+                    )
+                    Text(
+                        "TRADE DOSSIER",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 8.sp,
+                        letterSpacing = 1.4.sp,
+                        color = palette.dim,
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                destinations.forEach { d ->
+                    DrawerItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) {
+                        settle(false)
+                        onSelect(d.route)
+                    }
                 }
             }
         }

@@ -44,6 +44,9 @@ const ctx = { bus, session, socket, features: [], status: null };
 let features = [];
 let mainEl = null;
 let navEl = null;
+let scrimEl = null;
+let handleEl = null;
+let menuOpen = false;
 let liveEl = null;
 let liveLabel = null;
 let liveState = 'idle';
@@ -172,8 +175,122 @@ function defaultDeviceName() {
 
 // --------------------------------------------------------------------- shell
 
+/**
+ * The menu is a drawer, hidden until it is pulled in — the same gesture as the
+ * phone's: press anywhere in the first 20px of the window, or the handle, and drag
+ * right. It used to stand open at 300px on every page, which is a third of a laptop
+ * window spent on a list you consult twice an hour.
+ */
+function setMenu(open) {
+  menuOpen = Boolean(open);
+  navEl?.classList.toggle('is-open', menuOpen);
+  navEl?.setAttribute('aria-hidden', String(!menuOpen));
+  scrimEl?.classList.toggle('is-open', menuOpen);
+  handleEl?.classList.toggle('is-open', menuOpen);
+  handleEl?.setAttribute('aria-expanded', String(menuOpen));
+  handleEl?.setAttribute('aria-label', menuOpen ? 'Close the menu' : 'Open the menu');
+}
+
+const nextFrame = (fn) =>
+  (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : window.setTimeout(fn, 0));
+
+function wireMenu(scrim, handle) {
+  scrimEl = scrim;
+  handleEl = handle;
+  const EDGE = 20;
+  let dragging = false;
+  let startX = 0;
+  let startOpen = false;
+  let moved = 0;
+  let revealed = 0;
+
+  const width = () => navEl.getBoundingClientRect().width || 300;
+
+  const begin = (event) => {
+    if (typeof event.button === 'number' && event.button !== 0) return;
+    dragging = true;
+    startX = event.clientX;
+    startOpen = menuOpen;
+    moved = 0;
+    revealed = startOpen ? width() : 0;
+    navEl.classList.add('is-dragging');
+    handle.classList.add('is-dragging');
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+
+  const move = (event) => {
+    if (!dragging) return;
+    const delta = event.clientX - startX;
+    if (Math.abs(delta) > moved) moved = Math.abs(delta);
+    if (moved > 6) event.preventDefault();
+    revealed = Math.max(0, Math.min(width(), (startOpen ? width() : 0) + delta));
+    navEl.style.transform = `translateX(${revealed - width()}px)`;
+    handle.style.transform = `translate(${revealed}px, -50%)`;
+  };
+
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    const open = revealed > width() * 0.4;
+    // Hand the transform back to the stylesheet, then to the class: the drawer
+    // finishes the gesture from where the finger left it instead of jumping.
+    nextFrame(() => {
+      navEl.classList.remove('is-dragging');
+      handle.classList.remove('is-dragging');
+      navEl.style.transform = '';
+      handle.style.transform = '';
+      setMenu(open);
+    });
+    // A press that turned into a drag is not also a click on the handle.
+    if (moved > 6) {
+      handle.dataset.dragged = '1';
+      window.setTimeout(() => { delete handle.dataset.dragged; }, 0);
+    }
+  };
+
+  handle.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    begin(event);
+  });
+  scrim.addEventListener('pointerdown', begin);
+  scrim.addEventListener('click', () => setMenu(false));
+  navEl.addEventListener('pointerdown', (event) => { if (menuOpen) begin(event); });
+
+  // The window's own left edge: nothing there is a control, so a pull on it can only
+  // mean the menu.
+  window.addEventListener('pointerdown', (event) => {
+    if (dragging || menuOpen || event.clientX > EDGE) return;
+    begin(event);
+  }, { passive: true });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && menuOpen) setMenu(false);
+  });
+}
+
 function mountShell(status) {
-  navEl = el('nav', { class: 'nav' });
+  navEl = el('nav', { class: 'nav', 'aria-hidden': 'true', 'aria-label': 'Destinations' });
+  const scrim = el('div', { class: 'nav-scrim', onClick: () => setMenu(false) });
+  // The handle is the whole discovery story, and it is also the grip: press it and
+  // drag, or from anywhere in the first 20px of the window. Same gesture as the phone.
+  const handle = el('button', {
+    class: 'nav-handle',
+    type: 'button',
+    title: 'Open the menu — or drag from the left edge',
+    'aria-label': 'Open the menu',
+    'aria-expanded': 'false',
+    'aria-controls': 'app-nav',
+    onClick: (event) => {
+      if (handle.dataset.dragged) { event.preventDefault(); return; }
+      setMenu(!menuOpen);
+    },
+  }, icon('chevron', 15));
+  navEl.id = 'app-nav';
   mainEl = el('main', { class: 'main' });
   liveLabel = mono('connecting');
   liveEl = el('div', { class: 'row', style: { gap: '8px' } }, pulse('idle'), liveLabel);
@@ -204,9 +321,12 @@ function mountShell(status) {
   render(root,
     el('div', { class: 'shell' },
       el('header', { class: 'topbar' }, brand, el('span', { class: 'topbar__spacer' }), liveEl, deviceChip),
+      mainEl,
+      scrim,
       navEl,
-      mainEl));
+      handle));
 
+  wireMenu(scrim, handle);
   buildNav();
 
   bus.on('socket:state', (value) => {

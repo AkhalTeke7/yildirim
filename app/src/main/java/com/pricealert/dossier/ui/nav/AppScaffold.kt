@@ -1,6 +1,8 @@
 package com.pricealert.dossier.ui.nav
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,13 +13,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import com.pricealert.dossier.R
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,29 +32,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Newspaper
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -61,26 +64,42 @@ import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.ui.ai.AiScreen
 import com.pricealert.dossier.ui.alerts.AlertScreen
+import com.pricealert.dossier.ui.checklist.ChecklistSection
 import com.pricealert.dossier.ui.components.GrainOverlay
+import com.pricealert.dossier.ui.components.LineIcon
+import com.pricealert.dossier.ui.components.TabReveal
 import com.pricealert.dossier.ui.journal.JournalScreen
 import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.markets.MarketsScreen
 import com.pricealert.dossier.ui.news.NewsScreen
+import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
+import kotlinx.coroutines.launch
 
-private data class Dest(val route: String, val label: String, val icon: ImageVector)
+/**
+ * A destination: route, the word under the icon, and the *browser's* icon name.
+ *
+ * The names are the keys of `NAV_ICONS` in `js/app.js` — `markets` is `indicators`
+ * there, `alerts` is `bell`, `settings` is `sliders` — so both surfaces draw the same
+ * drawing from the same 24-unit path set rather than the phone borrowing Material's
+ * filled glyphs.
+ */
+private data class Dest(val route: String, val label: String, val icon: String)
 
 private val destinations = listOf(
-    Dest("markets", "Markets", Icons.Filled.Bolt),
-    Dest("alerts", "Alert", Icons.Filled.NotificationsActive),
-    Dest("journal", "Journal", Icons.Filled.Book),
-    Dest("news", "News", Icons.Filled.Newspaper),
-    // Sessions and the pre-trade sheet are not pages of their own any more: they are
-    // sections at the bottom of Markets, under their own headings.
-    Dest("ai", "AI", Icons.Filled.Memory),
-    Dest("settings", "Settings", Icons.Filled.Settings),
+    Dest("markets", "Markets", "indicators"),
+    Dest("alerts", "Alert", "bell"),
+    Dest("journal", "Journal", "book"),
+    Dest("news", "News", "news"),
+    // Sessions and the pre-trade sheet are places you can go, not chapters of Markets:
+    // a heading inside a scrolling list cannot be linked to, remembered or returned to.
+    // They sit here in the order the website's sidebar lists them — the registry's own.
+    Dest("sessions", "Sessions", "clock"),
+    Dest("checklist", "Checklist", "checklist"),
+    Dest("ai", "AI", "image"),
+    Dest("settings", "Settings", "sliders"),
 )
 
 private const val WELCOME = "Welcome to Yildirim"
@@ -93,18 +112,12 @@ fun AppScaffold(appViewModel: AppViewModel) {
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "markets"
 
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         // Edge-to-edge requires explicit IME insets even with adjustResize.
         // Resize the weighted content, not just the composer, to keep it above the keyboard.
         Column(Modifier.fillMaxSize().imePadding()) {
             Header(welcome = welcomeFor(currentRoute))
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                // Rail on wide screens — the website's left sidebar.
-                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720) {
-                    NavRail(currentRoute) { route -> nav.switchTo(route) }
-                }
                 NavHost(
                     navController = nav,
                     startDestination = "markets",
@@ -122,31 +135,73 @@ fun AppScaffold(appViewModel: AppViewModel) {
                         fadeOut(tween(220)) + slideOutHorizontally(tween(300)) { it / 14 }
                     },
                 ) {
+                    // Each page is wrapped in its own reveal scope: arriving at a tab
+                    // builds it from the first card to the last, every time.
                     composable("markets") {
-                        MarketsScreen()
+                        TabReveal { MarketsScreen() }
                     }
-                    composable("alerts") { AlertScreen() }
+                    composable("alerts") { TabReveal { AlertScreen() } }
                     composable("journal") { entry ->
                         val journalViewModel: JournalViewModel = viewModel(entry)
-                        JournalScreen(journalViewModel, onAnalyze = { nav.navigate("journal/analyze") })
+                        TabReveal {
+                            JournalScreen(journalViewModel, onAnalyze = { nav.navigate("journal/analyze") })
+                        }
                     }
                     composable("journal/analyze") { entry ->
                         val journalEntry = androidx.compose.runtime.remember(entry) { nav.getBackStackEntry("journal") }
                         val journalViewModel: JournalViewModel = viewModel(journalEntry)
-                        JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
+                        TabReveal {
+                            JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
+                        }
                     }
-                    composable("news") { NewsScreen() }
-                    composable("ai") { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
+                    composable("news") { TabReveal { NewsScreen() } }
+                    // Both are sections, not screens: they bring no scroller of their
+                    // own, so the page supplies one and they stay usable inside Markets
+                    // as well as here.
+                    composable("sessions") {
+                        TabReveal {
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                SessionsSection()
+                                Spacer(Modifier.height(28.dp))
+                            }
+                        }
+                    }
+                    composable("checklist") {
+                        TabReveal {
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                ChecklistSection()
+                                Spacer(Modifier.height(28.dp))
+                            }
+                        }
+                    }
+                    composable("ai") {
+                        TabReveal { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
+                    }
                     composable("settings") {
-                        SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
+                        TabReveal {
+                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
+                        }
                     }
                 }
             }
-            if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 720 && !keyboardOpen) {
-                BottomNav(currentRoute) { route -> nav.switchTo(route) }
-            }
         }
         GrainOverlay()
+        // The menu hangs over the page, so it is drawn after the grain: its labels stay
+        // crisp while the page behind them keeps the paper texture.
+        AppDrawer(
+            currentRoute = currentRoute,
+            onSelect = { route -> nav.switchTo(route) },
+        )
     }
 }
 
@@ -159,6 +214,8 @@ private fun androidx.navigation.NavHostController.switchTo(route: String) {
 }
 
 private fun welcomeFor(route: String): String = when {
+    route == "sessions" -> "Market Sessions"
+    route == "checklist" -> "Pre-trade Checklist"
     route == "journal" || route.startsWith("journal/") -> "Trading Journal"
     route == "ai" -> "AI Console · Dossier Mode"
     route == "alerts" -> "Create & Track Alerts"
@@ -224,97 +281,173 @@ private fun Header(welcome: String) {
     }
 }
 
+
+/** How wide the drawer's panel is when it is out. */
+private val DRAWER_WIDTH = 268.dp
+
+/**
+ * The menu, hung off the left edge of the phone.
+ *
+ * There is no bar at the bottom any more and no rail down the side: a permanent
+ * strip of six words is a sixth of a phone's width spent on a list you consult twice
+ * an hour. The drawer is hidden until it is pulled in — press the handle, or anywhere
+ * in the first 20dp of the page, and drag right; drag it back to dismiss. Published
+ * guidance puts the reachable area of a one-handed phone at the bottom third, so the
+ * *grip* is not the whole story: the handle sits at mid-height on the very edge, where
+ * a thumb left of the screen already is, and the drag needs no precision.
+ */
 @Composable
-private fun NavRail(currentRoute: String, onSelect: (String) -> Unit) {
+private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
     val palette = Dossier.colors
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    // Keyed on the width: a rotation recomputes the pixels rather than leaving the
+    // drawer half off a screen it was not measured against.
+    val widthPx = with(density) { DRAWER_WIDTH.toPx() }
+    // -widthPx is closed (the panel sits fully off the screen), 0 is open.
+    val offset = remember(widthPx) { Animatable(-widthPx) }
+    var open by remember(widthPx) { mutableStateOf(false) }
+
+    val settle = { want: Boolean ->
+        scope.launch {
+            open = want
+            offset.animateTo(
+                targetValue = if (want) 0f else -widthPx,
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    val drag = rememberDraggableState { delta ->
+        scope.launch { offset.snapTo((offset.value + delta).coerceIn(-widthPx, 0f)) }
+    }
+    val onDragStopped: (Float) -> Unit = { velocity ->
+        // Past the middle, or flicked: the gesture decided, not the pixel count alone.
+        settle(offset.value > -widthPx / 2f || velocity > 700f)
+    }
+
+    // The scrim dims the page and takes the tap that closes the menu.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = (1f + offset.value / widthPx).coerceIn(0f, 1f) }
+            .background(palette.bg.copy(alpha = 0.62f))
+            .then(if (open) Modifier.clickable { settle(false) } else Modifier)
+    )
+
+    // The handle: a hairline grip on the edge, at the height a thumb rests. It sits at
+    // x=0 when the drawer is shut and rides out with it, so it is never off-screen.
+    Box(
+        Modifier
+            .align(Alignment.CenterStart)
+            .offset { IntOffset((widthPx + offset.value).toInt(), 0) }
+            .width(24.dp)
+            .height(62.dp)
+            .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+            .background(palette.panel2)
+            .border(1.dp, palette.lineStrong, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+            .clickable { settle(!open) }
+            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) {
+            LineIcon("chevron", size = 14.dp, tint = if (open) palette.accent else palette.muted)
+        }
+    }
+
+    // The edge itself is a grip: anywhere down the first 20dp of the page pulls the
+    // drawer in, which is where a thumb coming from off-screen already is. It is only
+    // a drag surface — a tap there still belongs to the page underneath.
+    Box(
+        Modifier
+            .align(Alignment.CenterStart)
+            .width(20.dp)
+            .fillMaxHeight()
+            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+    )
+
     Column(
         Modifier
-            .width(96.dp)
+            .align(Alignment.CenterStart)
+            .offset { IntOffset(offset.value.toInt(), 0) }
+            .width(DRAWER_WIDTH)
             .fillMaxHeight()
             .background(palette.panel)
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
     ) {
-        destinations.forEach { d ->
-            RailItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) { onSelect(d.route) }
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Yildirim",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = palette.bone,
+                )
+                Text(
+                    "TRADE DOSSIER",
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 8.sp,
+                    letterSpacing = 1.4.sp,
+                    color = palette.dim,
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            destinations.forEach { d ->
+                DrawerItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) {
+                    settle(false)
+                    onSelect(d.route)
+                }
+            }
         }
     }
 }
 
+/**
+ * One destination in the drawer: the browser's line icon, the page's name, and one
+ * filled pill — the same shape the website's sidebar uses, so the two read alike.
+ */
 @Composable
-private fun RailItem(d: Dest, active: Boolean, onClick: () -> Unit) {
+private fun DrawerItem(d: Dest, active: Boolean, onClick: () -> Unit) {
     val palette = Dossier.colors
-    Column(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) palette.panel2 else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            d.icon, null,
-            tint = if (active) palette.accent else palette.muted,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            d.label,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 9.sp,
-            letterSpacing = 1.sp,
-            color = if (active) palette.bone else palette.dim,
-        )
-    }
-}
-
-@Composable
-private fun BottomNav(currentRoute: String, onSelect: (String) -> Unit) {
-    val palette = Dossier.colors
-    // Eight destinations no longer fit a small phone at a readable size, so the bar
-    // gives each one an equal slice of the width and scrolls when that slice would
-    // fall below a thumb's width.
-    BoxWithConstraints(
+    val tint by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) palette.accent else palette.muted,
+        animationSpec = tween(200),
+        label = "drawerTint",
+    )
+    Row(
         Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .background(palette.panel),
+            .padding(horizontal = 10.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) palette.panel2 else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val itemWidth = maxOf(maxWidth / destinations.size.toFloat(), 62.dp)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(vertical = 6.dp),
-        ) {
-            destinations.forEach { d ->
-                val active = currentRoute == d.route || currentRoute.startsWith("${d.route}/")
-                Column(
-                    Modifier
-                        .width(itemWidth)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelect(d.route) }
-                        .padding(vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        d.icon, null,
-                        tint = if (active) palette.accent else palette.muted,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        d.label,
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 8.5.sp,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                        color = if (active) palette.bone else palette.dim,
-                    )
-                }
-            }
+        LineIcon(d.icon, size = 19.dp, tint = tint)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            d.label,
+            Modifier.weight(1f),
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 14.sp,
+            color = if (active) palette.bone else palette.muted,
+            maxLines = 1,
+        )
+        if (active) {
+            Box(Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(palette.accent))
         }
     }
 }

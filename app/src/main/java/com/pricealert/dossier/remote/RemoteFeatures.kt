@@ -180,6 +180,10 @@ object RemoteFeatures {
                         op("clear", "Delete every trade", "DELETE", "/api/journal/trades", "write"),
                         op("pairs", "Pairs offered by the form", "GET", "/api/journal/pairs", "read"),
                         op("image", "A stored journal image", "GET", "/api/journal/images/{name}", "read"),
+                        op(
+                            "relay", "An image link the browser cannot read", "GET", "/api/journal/image", "read",
+                            "?url= is an http(s) link; the phone fetches it and answers PNG so the share card's canvas is never tainted",
+                        ),
                     ),
                 ),
                 RemoteCapability(

@@ -56,7 +56,13 @@ is deliberately separate from loss/error (coral) and profit (mint).
 Run `python3 tools/tests/check-themed-surfaces.py` for Night/Day/Dawn/Navy
 surface-token parity and WCAG AA contrast checks for filled button text,
 performance card text, profit/loss figures, alpha-composited secondary labels,
-and danger buttons. Card and filled-control surfaces are independent of body
+and danger buttons. It also enforces the **status pill** rule: a session badge
+(`NEW YORK SESSION`, `OPEN`/`CLOSED`), the checklist verdict and the `N LEFT` chip
+are an opaque tint of their own state mixed into `panel-2` with `bone` writing and
+a tone border — never a translucent wash of the hairline colour with `muted`
+writing, which is a grey box with grey text (~3:1 on the day palette) and was
+reported twice. Both the Compose `StatusPill` and the CSS `.session-badge` are
+asserted per theme. Card and filled-control surfaces are independent of body
 text (`bone`). Day now uses black fills/light text, Night white fills/dark
 text, Dawn cream/forest and Navy turquoise/navy. Profit/loss colors on the
 white Night cards have darker, contrast-safe counterparts.
@@ -262,6 +268,15 @@ permission is ever requested); the web dialog keeps Save PNG (works without Web
 Share) and Share PNG (system sheet when files are supported, PNG download
 otherwise).
 
+**Images never taint the card.** The card is a canvas: one cross-origin `<img>`
+drawn without CORS headers makes `toBlob` throw, which is what produced
+*"This external image cannot be exported"*. So an image is only drawn once its
+bytes are in hand as a blob URL — same-origin paths are fetched directly, and a
+third-party link is fetched directly when it allows it, otherwise the **phone**
+fetches it and answers a PNG (`GET /api/journal/image?url=…`, re-encoded at a
+2400px long edge, behind the same bearer token). If neither can read the link,
+the block fails with a reason and a next step instead of poisoning the export.
+
 Vazirmatn Regular (SIL OFL, `licenses/Vazirmatn-OFL.txt`) is bundled in
 `res/font`, served to the dashboard at `/fonts/vazirmatn.ttf` and used by both
 renderers, so Persian notes look the same in the APK and in the browser.
@@ -274,11 +289,19 @@ python3 tools/tests/check-share-presets.py
 
 Coverage: model derivation (journal-only fields, no fabricated PnL, sign →
 result), canvas commands for every block, hidden empty blocks, 1200×934 export,
-artwork catalog, the Levi entry, no upload picker, chart fit/fill toggle, optional name,
-PNG save/system-share fallback,
+artwork catalog, the Levi entry, no upload picker, the filled chart panel, card
+stocks, the relayed third-party chart, optional name, PNG save/system-share fallback,
 manifest/asset hashes, WCAG AA contrast for every text token, matched JS/Kotlin
 geometry and wording, and the Vazirmatn wiring. The raster test draws the real
 card for all eleven artworks plus the empty card with the bundled fonts.
+
+The **preview** is fitted, not poured into the dialog: at full width a 1200×934
+card is taller than the window it is shown in, so its bottom edge — the last of the
+chart and the footer — fell below the fold and the card had to be scrolled to be
+believed. The web caps it (`max-height`, `width: auto`); the app fits it
+(`heightIn(max = cap)`, `aspectRatio`, a share of the screen height).
+`share-card-raster.mjs` also asserts the rows under the chart are still card and not
+panel, so the block cannot grow out of its 508+340 slot without a failure.
 
 DOM tests mock the canvas and the artwork pixel pass: they do NOT verify real
 PNG pixels, font metrics, browser downloads or Android rendering. Device checks
@@ -315,20 +338,43 @@ writes the whole ticked set on every change (so two open tabs cannot merge their
 way into a wrong score), `RESET` is an explicit `{reset:true}`, and every write
 broadcasts `checklist.changed` to the open browsers.
 
-In the app both are **sections of the Markets page**, not destinations of their
-own: the bottom nav is down to Markets, Alert, Journal, News, AI, Settings, and
-`SessionsSection(showHeader = false)` / `ChecklistSection(showHeader = false)`
-are rendered at the end of that one list. Each is introduced by
-`MarketsFeatureBreak` — a hairline rule, a large Fraunces heading (36sp) and one
-line of plain text — so the two read as separate chapters instead of a
-continuation of the chart above them. Neither section brings a scroll container
-of its own; the Markets list is the only scroller. On the web they remain their
-own pages, which is what the sidebar shows.
+In the app both are **destinations of their own**, with their own icons in the
+menu, in the order the website's sidebar lists them: Markets, Alert, Journal, News,
+**Sessions** (`clock`), **Checklist** (`checklist`), AI, Settings. They spent a
+while as chapters at the bottom of Markets, divided by `MarketsFeatureBreak` — a
+hairline rule and a 36sp Fraunces heading — and came back out for a simple reason:
+a heading inside a scrolling list is not a place you can link to, remember or
+return to, and the phone had drifted away from the browser, which never stopped
+treating both as pages.
+
+The sections themselves still bring **no scroll container**: `SessionsSection()`
+and `ChecklistSection()` are rendered whole inside a `verticalScroll` Column that
+the destination supplies, which is what keeps them usable in either position. The
+header names them the way the browser does — `Market Sessions`, `Pre-trade
+Checklist` — and `check-sessions-checklist.py` asserts the pair is a destination
+*and* absent from Markets, so neither can appear twice.
+
+The sheet is **editable on both surfaces, and visibly so**. The phone used to put
+that behind a 9.5sp `EDIT` written in the muted colour — it read as part of the
+label. It now has a bordered `EDIT` / `DONE` button beside the title, a pencil and
+a red bin on every question while it is on, and an in-place field for rewording the
+label where it stands. **Remove is immediate and undoable** (a six-second
+`UNDO` strip beside the list, `insertItem` puts the question back in its slot).
+
+**Adding** is not behind the toggle at all: `ADD A QUESTION` is a card between the
+score and the questions it feeds — one field, the heading the question is filed
+under, and `SUGGESTED`, a bank of eighteen questions a tap each. The bank lives in
+`PreTradeChecklist.SUGGESTIONS` and is **filtered against the sheet**, so it never
+offers a duplicate; the phone sends the filtered list as `suggestions` in
+`GET /api/checklist` and the browser renders exactly what it is given rather than
+keeping a second copy. The nine shipped defaults are untouched.
 
 `check-sessions-checklist.py` guards the zone table, the nine default ids in three
-groups, `READY` at 9/9, the editable list (add / rename / remove / restore), the
-two Markets-section headings, the nav *not* carrying them twice, and the absence
-of a second copy of the sheet in the browser.
+groups, `READY` at 9/9, the editable list (add / rename / remove / restore / undo),
+the suggestion bank (unique, real groups, no overlap with the nine), the
+always-open add section on both surfaces, the two Markets-section headings, the
+nav *not* carrying them twice, and the absence of a second copy of the sheet in
+the browser.
 
 Still device-only: real DST transition days, the phone's 24-hour clock setting
 (the sheet follows the phone's zone but prints 24-hour labels), and the sticky
@@ -352,9 +398,50 @@ filled pill without reloading the page.
 
 The shapes come from the sidebar mock: a 300px column, 46px pills with a 10px
 radius, the group title aligned to the icons, and the open page as the only
-filled pill — the same ink a button uses. At 940px and below the column becomes
-one scrolling strip: titles and counts drop out, since that strip is about
-finding a page.
+filled pill — the same ink a button uses. There is one layout at every width now,
+because there is one drawer: the phone-width strip that used to replace the column
+is gone with the column itself.
+
+## The menu
+
+```sh
+python3 tools/tests/check-nav-icons.py
+node --experimental-default-type=module tools/tests/nav-sidebar.mjs
+```
+
+**The menu is hidden, on both surfaces, and opens by being pulled in.** The phone
+lost its bottom bar (a horizontally scrolling strip with a 62dp floor per item, so
+six destinations needed 372dp on a 360dp phone — it slid under the thumb and the
+selected item could sit half off screen) and its wide-screen rail. Both are
+replaced by one drawer hung off the left edge: closed it is a 24×62 grip at
+mid-height on the very edge, with the browser's chevron; open it is a 268dp panel
+of the six destinations. Press the handle or anywhere in the first 20dp of the
+page and drag right; drag it back past the middle (or flick it) to dismiss; the
+scrim takes the tap that closes it and choosing a page closes it too. The website
+is the same object: `.nav` is `position: fixed` and `translateX(-100%)` until
+`.is-open`, driven by a 20px edge pull, the same handle, and `Escape`.
+
+Nothing scrolls sideways and nothing is left laid out in place of the menu: an
+off-canvas menu that is still a grid column would push the page around at every
+width.
+
+The icons are the browser's. `LineIcons.kt` holds the same 24-unit path strings as
+`ICONS` in `js/ui.js` (1.6 stroke, round caps, no fill) and parses them once with
+`PathParser`, so `markets` is `indicators` on both surfaces instead of Material's
+filled bolt. `check-nav-icons.py` compares the two tables name for name and path
+for path — a divergence is a failure, not a style note.
+
+**Every tab is built from zero.** `TabReveal` wraps each destination; it fades the
+page up from nothing and hands the cards and section labels in it a queue number,
+so they arrive 45 ms apart to a cap of 12 steps (540 ms) and rise 28px into place.
+A `LazyColumn` hands out its own items, so the page-level fade is what covers
+markets; the card stagger is what makes the rest read top to bottom. Because the
+NavHost disposes the destination it leaves, the counters start at zero on every
+visit.
+
+Still device-only: the real thumb reach of the edge grip on a 360dp phone, whether
+a 20dp drag strip is narrow enough not to fight the chart's own pan, and whether
+the 1.6 stroke survives a high-density display at 19dp.
 
 ## The analysis page
 

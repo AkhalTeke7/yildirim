@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.sessions
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.sessions.MarketSessions
@@ -135,11 +138,59 @@ fun SessionsSection(showHeader: Boolean = true) {
     }
 }
 
+/**
+ * A status pill: an **opaque** tint of its own state on the panel, a border in the
+ * same tone, and the palette's strongest text colour on top of it.
+ *
+ * The old pill was `line.copy(alpha = …)` with `muted` writing — a grey box with grey
+ * text. On the day palette that is about 3:1, which is what made "NEW YORK SESSION"
+ * unreadable; a transparent wash of the hairline colour can never carry text.
+ */
+@Composable
+private fun StatusPill(
+    label: String,
+    tone: Color,
+    fontSize: TextUnit = 9.sp,
+    horizontal: Dp = 9.dp,
+    vertical: Dp = 4.dp,
+) {
+    val palette = Dossier.colors
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(mix(palette.panel2, tone, 0.16f))
+            .border(1.dp, mix(palette.panel2, tone, 0.55f), RoundedCornerShape(999.dp))
+            .padding(horizontal = horizontal, vertical = vertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(tone))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = fontSize,
+            letterSpacing = 1.sp,
+            color = palette.bone,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Blends [tone] into [base] and keeps it opaque: a tint, not a wash. */
+private fun mix(base: Color, tone: Color, amount: Float): Color {
+    val a = amount.coerceIn(0f, 1f)
+    return Color(
+        red = base.red * (1 - a) + tone.red * a,
+        green = base.green * (1 - a) + tone.green * a,
+        blue = base.blue * (1 - a) + tone.blue * a,
+        alpha = 1f,
+    )
+}
+
 /** Clock, state pill and the plain-language line under both. */
 @Composable
 private fun ClockCard(view: SessionsView) {
     val palette = Dossier.colors
-    val active = view.overlap.active
     DossierCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -150,28 +201,13 @@ private fun ClockCard(view: SessionsView) {
                 color = palette.bone,
                 modifier = Modifier.weight(1f),
             )
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (active) palette.up.copy(alpha = 0.18f) else palette.line.copy(alpha = 0.5f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(toneColor(view.overlap.tone, palette.bone, palette.muted, palette.red, palette.up))
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    view.overlap.label,
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.5.sp,
-                    letterSpacing = 1.2.sp,
-                    color = if (active) palette.bone else palette.muted,
-                )
-            }
+            StatusPill(
+                label = view.overlap.label,
+                tone = toneColor(view.overlap.tone, palette.bone, palette.muted, palette.red, palette.up),
+                fontSize = 9.5.sp,
+                horizontal = 10.dp,
+                vertical = 6.dp,
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -286,20 +322,10 @@ private fun SessionLine(row: SessionRow) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (row.openNow) palette.up.copy(alpha = 0.2f) else palette.line.copy(alpha = 0.55f))
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    if (row.openNow) "OPEN" else "CLOSED",
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.sp,
-                    color = if (row.openNow) palette.bone else palette.muted,
-                )
-            }
+            StatusPill(
+                label = if (row.openNow) "OPEN" else "CLOSED",
+                tone = if (row.openNow) palette.up else palette.muted,
+            )
             Spacer(Modifier.height(5.dp))
             Text(
                 row.hint,

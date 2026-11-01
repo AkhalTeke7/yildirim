@@ -520,48 +520,75 @@ function loadImageElement(src, crossOrigin) {
   });
 }
 
+/** True for a link on another origin — the only kind the browser cannot read itself. */
+function isRemoteLink(src) {
+  try {
+    return /^https?:/i.test(src) && new URL(src).origin !== location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Loads a card image. The bytes are fetched first where the browser allows it, so
- * a same-origin token URL (/api/journal/images/…?token=…) never taints the canvas
- * and a link that sends CORS headers still works. Only then does it fall back to
- * a plain <img> load, and a failure names the block that failed.
+ * Loads a card image **without ever tainting the canvas**.
+ *
+ * The card is a canvas, and one cross-origin image drawn without CORS headers makes
+ * the whole canvas unexportable — `toBlob` then throws and the dialog says "This
+ * external image cannot be exported". So an image is only drawn once its bytes are
+ * in hand as a blob URL:
+ *
+ *   1. same-origin paths (`/api/journal/images/…?token=…`, the bundled artwork) are
+ *      fetched directly;
+ *   2. a third-party link is fetched directly when it allows it, and otherwise the
+ *      **phone** fetches it and answers a PNG (`GET /api/journal/image?url=…`), which
+ *      is same-origin and therefore safe to draw;
+ *   3. if neither can read it, the block fails with a reason and a next step instead
+ *      of silently poisoning the export.
  */
 async function readImage(src, label, objectUrls) {
   if (!src) return null;
-  const failed = () => new Error(
-    `The ${label} could not be loaded. Pick another ${label}; a chart link has to allow the browser to read it.`,
-  );
-  if (/^(blob|data):/i.test(src)) {
-    return loadImageElement(src, false).catch(() => { throw failed(); });
-  }
-  try {
-    const response = await fetch(src, { credentials: 'same-origin' });
-    if (response?.ok) {
-      const url = URL.createObjectURL(await response.blob());
-      objectUrls.add(url);
+  const failed = (detail) => new Error(`The ${label} could not be read. ${detail}`);
+  const fromBlob = async (response) => {
+    const url = URL.createObjectURL(await response.blob());
+    objectUrls.add(url);
+    try {
       return await loadImageElement(url, false);
+    } catch {
+      throw failed('It is not an image the browser can display.');
     }
-  } catch {
-    /* links without CORS headers refuse fetch; the direct load below still tries */
-  }
-  let crossOrigin = false;
-  try {
-    crossOrigin = /^https?:/i.test(src) && new URL(src).origin !== location.origin;
-  } catch {
-    crossOrigin = false;
-  }
-  try {
-    return await loadImageElement(src, crossOrigin);
-  } catch {
-    // Last resort: a link that refuses CORS still draws, and the export step then
-    // says why the PNG cannot be produced instead of blaming the wrong thing.
-    if (!crossOrigin) throw failed();
+  };
+
+  if (/^(blob|data):/i.test(src)) {
     try {
       return await loadImageElement(src, false);
     } catch {
-      throw failed();
+      throw failed('Pick another image.');
     }
   }
+
+  // 1 — the bytes, straight from whoever serves them.
+  try {
+    const response = await fetch(src, { credentials: 'same-origin' });
+    if (response?.ok) return await fromBlob(response);
+  } catch {
+    /* no CORS headers: the phone relays it below */
+  }
+
+  // 2 — the phone reads the link and answers PNG, so the canvas stays clean.
+  if (isRemoteLink(src)) {
+    try {
+      const relayed = await fetch(api.url(`/api/journal/image?url=${encodeURIComponent(src)}`));
+      if (relayed?.ok) return await fromBlob(relayed);
+    } catch {
+      /* the phone could not reach it either */
+    }
+    throw failed(
+      'That link does not allow a browser to read it and the phone could not fetch it. '
+      + 'Attach the chart to the trade, or use Save image in the app.',
+    );
+  }
+
+  throw failed('Pick another image.');
 }
 
 function slotTimeframe(slot, index) {
@@ -604,7 +631,9 @@ export async function openShareCard(trade) {
       if (!canvas) throw new Error('Wait for the preview to finish, then try again.');
       return new Promise((resolve, reject) => {
         try { canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('PNG export failed.'))), 'image/png'); }
-        catch { reject(new Error('This external image cannot be exported. Choose a bundled artwork or a local chart.')); }
+        catch {
+          reject(new Error('The browser refused to export this card. Use Save image in the app, or pick a bundled artwork and a chart attached to the trade.'));
+        }
       });
     };
     const saveBlob = (blob) => {

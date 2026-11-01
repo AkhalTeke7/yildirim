@@ -26,6 +26,7 @@ const ICONS = {
   stop: ['M6 6h12v12H6z'],
   refresh: ['M20 12a8 8 0 1 1-2.6-5.9', 'M20 4v5h-5'],
   plus: ['M12 5v14', 'M5 12h14'],
+  pencil: ['M4 20h4L20 8l-4-4L4 16z', 'M14 6l4 4'],
   check: ['M4 12l6 6L20 6'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
   download: ['M12 3v12', 'M7 11l5 5 5-5', 'M4 21h16'],

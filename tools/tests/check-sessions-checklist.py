@@ -51,7 +51,10 @@ assert "Duration.between" in sessions, "windows are compared as instants, not as
 #    what it renders. The nine questions are defaults now, not the list itself.
 groups = re.findall(r'ChecklistGroup\(\s*id = "(\w+)",\s*title = "([A-Z]+)"', checklist)
 assert groups == [("market", "MARKET"), ("setup", "SETUP"), ("risk", "RISK")], groups
-item_ids = re.findall(r'ChecklistItem\("(\w+)", "([^"]+)", "(\w+)"\)', checklist)
+# Only the shipped sheet: `SUGGESTIONS` also constructs ChecklistItems, and it must
+# never be mistaken for the default nine.
+shipped = checklist.split("val SUGGESTIONS", 1)[0]
+item_ids = re.findall(r'ChecklistItem\("(\w+)", "([^"]+)", "(\w+)"\)', shipped)
 assert len(item_ids) == 9, item_ids
 assert len({item[0] for item in item_ids}) == 9, "item ids must be unique"
 assert [item[2] for item in item_ids] == [
@@ -62,6 +65,19 @@ assert "val DEFAULT_ITEMS: List<ChecklistItem> = GROUPS.flatMap { it.items }" in
 )
 assert "ready = items.isNotEmpty() && done == items.size" in checklist, (
     "ready means the whole sheet, not a group — and an empty sheet is never ready"
+)
+
+# 1b. The suggestions are an offer, not the sheet: unique ids, groups that exist, and
+#     not one of them repeating a question the nine already ask.
+offers = re.findall(r'ChecklistItem\("(s_\w+)", "([^"]+)", "(\w+)"\)', checklist)
+assert len(offers) >= 15, f"the add section offers a bank to pick from, not one idea: {len(offers)}"
+assert len({offer[0] for offer in offers}) == len(offers), "suggestion ids are unique"
+assert {offer[2] for offer in offers} <= {"market", "setup", "risk"}, "every suggestion names a real group"
+assert not ({offer[1].lower() for offer in offers} & {item[1].lower() for item in item_ids}), (
+    "a suggestion may never repeat a question the sheet already ships"
+)
+assert "fun suggestions(existing: List<ChecklistItem>)" in checklist, (
+    "the bank is filtered against the sheet, so nothing is offered twice"
 )
 
 # 2b. The sheet is the user's: it can be added to, renamed, emptied and restored, and
@@ -91,8 +107,19 @@ assert "A tick survives only while its question does" in checklist, (
 # 2c. Both surfaces offer the edit affordances the user asked for: add, rename, remove,
 #     restore the nine — plus the animated tick with a red strike.
 checklist_screen = (src / "ui/checklist/ChecklistScreen.kt").read_text(encoding="utf-8")
-for affordance in ("EDIT", "DONE", "Restore the default nine", "+ Add a question"):
+for affordance in ("EDIT", "DONE", "Restore the default nine", "ADD A QUESTION", "SUGGESTED"):
     assert affordance in checklist_screen, f"the phone's sheet offers {affordance!r}"
+assert "renameItem" in checklist_screen and "insertItem" in checklist_screen, (
+    "the phone can rename a question and put a removed one back"
+)
+assert "PreTradeChecklist.suggestions(" in checklist_screen, "the add section reads the bank"
+assert 'RowIcon("trash"' in checklist_screen and 'RowIcon("pencil"' in checklist_screen, (
+    "remove and rename are drawn as icons on the row, not hidden behind a word"
+)
+assert "semanticsDescription(" in checklist_screen, "an icon-only control still says what it does"
+assert "RemovedQuestion" in checklist_screen and "restoreItem(" in checklist_screen, (
+    "a removal can be undone, so pruning the sheet is not a gamble"
+)
 assert "animateFloatAsState" in checklist_screen and "animateColorAsState" in checklist_screen, (
     "a tick animates instead of snapping"
 )
@@ -111,24 +138,40 @@ assert "checklist: () => import('./views/checklist.js')" in app_js
 for view in ("sessions.js", "checklist.js"):
     assert (root / "app/src/main/assets/remote/js/views" / view).is_file(), view
 
-# 3b. In the app they are no longer pages of their own: they sit at the bottom of
-#     Markets, each introduced by a large serif heading over a rule so the two never
-#     read as one long screen.
-markets = (src / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
-assert "SessionsSection(showHeader = false)" in markets, "sessions are a Markets section"
-assert "ChecklistSection(showHeader = false)" in markets, "the sheet is a Markets section"
-assert markets.count("MarketsFeatureBreak(") >= 3, "both sections get a heading of their own"
-assert 'title = "Market sessions"' in markets and 'title = "Pre-trade checklist"' in markets
-break_body = markets.split("private fun MarketsFeatureBreak(", 1)[1].split("\n}\n", 1)[0]
-assert "Dossier.fonts.fraunces" in break_body and "fontSize = 36.sp" in break_body, (
-    "the break is set in large display type, not another small label"
+# 3b. In the app they are **destinations of their own**, each with its own icon — the
+#     same two pages the website's sidebar carries. They spent a while as chapters at
+#     the bottom of Markets; a heading inside a scrolling list is not a place you can
+#     link to, remember or go back to, which is why they came back out.
+assert 'Dest("sessions", "Sessions", "clock")' in shell, (
+    "market sessions is a destination, drawn with the clock the browser uses"
 )
-assert "height(1.dp)" in break_body and "lineStrong" in break_body, "a rule separates the chapters"
-assert "padding(top = 30.dp" in break_body, "and it is given room to breathe"
+assert 'Dest("checklist", "Checklist", "checklist")' in shell, (
+    "and the sheet is a destination, drawn with its checklist"
+)
+assert 'composable("sessions")' in shell and 'composable("checklist")' in shell, (
+    "both are wired into the NavHost, not merely named in the menu"
+)
+for route in ("sessions", "checklist"):
+    body = shell.split(f'composable("{route}")', 1)[1].split('composable("', 1)[0]
+    assert "TabReveal {" in body, f"{route} builds itself from zero like every other tab"
+    assert "verticalScroll(rememberScrollState())" in body, (
+        f"{route} is a page here, so the page supplies the scroller the section does not"
+    )
+assert "SessionsSection()" in shell and "ChecklistSection()" in shell, (
+    "each section is rendered whole, with its own heading"
+)
+assert 'route == "sessions" -> "Market Sessions"' in shell
+assert 'route == "checklist" -> "Pre-trade Checklist"' in shell, (
+    "the header names the page the same way the browser does"
+)
 
-# The nav no longer carries them, so the app cannot show the same two twice.
-assert 'Dest("sessions"' not in shell and 'Dest("checklist"' not in shell
-assert 'composable("sessions")' not in shell and 'composable("checklist")' not in shell
+# ...and Markets no longer prints them: one destination per feature, never two.
+markets = (src / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
+assert "SessionsSection" not in markets and "ChecklistSection" not in markets, (
+    "Markets stopped carrying the other two pages"
+)
+assert "MarketsFeatureBreak" not in markets, "and the chapter divider went with them"
+assert "Show them twice" not in markets
 
 # The sections themselves take no scroll container: they are children of the Markets
 # list, not pages stacked inside it.
@@ -215,6 +258,6 @@ assert "tone = tone," in sessions
 
 print(
     "OK — sessions are zone-based, midnight-crossing floors close tomorrow and are "
-    "drawn as one band, the sheet is a user-edited list of nine defaults, both live as "
-    "Markets sections under their own large headings, and settings is their only store"
+    "drawn as one band, the sheet is a user-edited list of nine defaults, both are "
+    "destinations of their own with their own icons, and settings is their only store"
 )

@@ -58,6 +58,8 @@ data class SessionRow(
 data class OverlapView(
     val label: String,
     val active: Boolean,
+    /** Palette slot of the floor the label names: up for the peak, the floor's own tone otherwise. */
+    val tone: String,
     val startMinute: Int,
     val endMinute: Int,
     val segments: List<SessionSegment>,
@@ -131,11 +133,29 @@ object MarketSessions {
     private fun overlaps(session: MarketSession, moment: Instant, today: LocalDate): Boolean {
         val city = ZoneId.of(session.zoneId)
         return (-1..1).any { shift ->
-            val day = today.plusDays(shift.toLong())
-            val open = ZonedDateTime.of(day, LocalTime.of(session.openHour, 0), city).toInstant()
-            val close = ZonedDateTime.of(day, LocalTime.of(session.closeHour, 0), city).toInstant()
+            val (open, close) = window(session, today.plusDays(shift.toLong()), city)
             !moment.isBefore(open) && moment.isBefore(close)
         }
+    }
+
+    /**
+     * One open/close pair, anchored on the city-local date the session opens.
+     *
+     * A floor that closes after midnight — New York is 16:30 to 01:30 in Tehran — has a
+     * close clock *earlier* than its open clock, so its close belongs to the next day.
+     * Comparing the two on the same date made such a floor look shut all evening while
+     * the overlap band behind it was lit: the badge said PEAK OVERLAP and the card said
+     * CLOSED at the same instant.
+     */
+    private fun window(
+        session: MarketSession,
+        openDate: LocalDate,
+        city: ZoneId,
+    ): Pair<Instant, Instant> {
+        val open = ZonedDateTime.of(openDate, LocalTime.of(session.openHour, 0), city).toInstant()
+        val closeDate = if (session.closeHour <= session.openHour) openDate.plusDays(1) else openDate
+        val close = ZonedDateTime.of(closeDate, LocalTime.of(session.closeHour, 0), city).toInstant()
+        return open to close
     }
 
     // ---------------------------------------------------------------- one floor
@@ -188,10 +208,7 @@ object MarketSessions {
     ): List<Pair<Instant, Instant>> {
         val today = now.atZone(cityZone).toLocalDate()
         return (-2L..2L).map { offset ->
-            val date = today.plusDays(offset)
-            val open = date.atTime(session.openHour, 0).atZone(cityZone).toInstant()
-            val close = date.atTime(session.closeHour, 0).atZone(cityZone).toInstant()
-            open to close
+            window(session, today.plusDays(offset), cityZone)
         }
     }
 
@@ -267,10 +284,18 @@ object MarketSessions {
             openCities.isNotEmpty() -> "${openCities.first().uppercase(Locale.US)} SESSION"
             else -> "MARKET CLOSED"
         }
+        // The pill names one floor at a time, so its dot wears that floor's colour
+        // instead of a generic grey — the same tone the row and the bar use.
+        val tone = when {
+            active -> "up"
+            openCities.isNotEmpty() -> ALL.firstOrNull { it.city == openCities.first() }?.tone ?: "muted"
+            else -> "muted"
+        }
 
         return OverlapView(
             label = label,
             active = active,
+            tone = tone,
             startMinute = startMinute,
             endMinute = endMinute,
             segments = merged,

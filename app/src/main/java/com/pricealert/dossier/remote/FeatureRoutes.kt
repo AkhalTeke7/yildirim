@@ -8,6 +8,7 @@ import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.checklist.ChecklistItem
 import com.pricealert.dossier.data.checklist.ChecklistState
 import com.pricealert.dossier.data.checklist.PreTradeChecklist
 import com.pricealert.dossier.data.sessions.MarketSessions
@@ -1786,6 +1787,7 @@ private fun sessionsJson(view: com.pricealert.dossier.data.sessions.SessionsView
     .put("overlap", JSONObject()
         .put("label", view.overlap.label)
         .put("active", view.overlap.active)
+        .put("tone", view.overlap.tone)
         .put("start", view.overlap.startMinute)
         .put("end", view.overlap.endMinute)
         .put("times", view.overlap.times)
@@ -1829,16 +1831,44 @@ private fun Route.checklistRoutes(deps: ServerDeps) {
 
         /**
          * Applies the keys the body carries: `checked` (full list of ids),
-         * `pair`, `setup`, `timeframe`, or `reset: true` to clear the ticks.
+         * `pair`, `setup`, `timeframe`, `reset: true` to clear the ticks, or one
+         * edit to the list itself — `addItem {group, label}`, `renameItem
+         * {id, label}`, `removeItem: id`, `restoreDefaults: true`.
          */
         put {
             call.require(deps) ?: return@put
             val body = call.bodyObject()
-            val current = ChecklistState.decode(
+            var next = ChecklistState.decode(
                 deps.app.settings.settings.first().checklist,
                 TRACKED_PAIRS.first().pair,
             )
-            var next = current
+            val current = next
+
+            // The list first: a tick that arrives with an edit is filtered against
+            // the questions that exist afterwards.
+            if (body.optBoolean("restoreDefaults", false)) next = next.restoreDefaults()
+            body.optString("removeItem").takeIf { it.isNotBlank() }?.let { id -> next = next.removeItem(id) }
+            body.optJSONObject("renameItem")?.let { edit ->
+                next = next.renameItem(edit.optString("id"), edit.optString("label"))
+            }
+            body.optJSONArray("items")?.let { array ->
+                val list = mutableListOf<ChecklistItem>()
+                for (index in 0 until array.length()) {
+                    val row = array.optJSONObject(index) ?: continue
+                    val group = row.optString("group").trim().lowercase(Locale.ROOT)
+                    val label = row.optString("label").trim()
+                    if (group !in PreTradeChecklist.GROUP_IDS || label.isBlank()) continue
+                    val id = row.optString("id").trim().ifBlank { "u${index}" }
+                    list += ChecklistItem(id = id, label = label, group = group)
+                }
+                next = next.withItems(list)
+            }
+            body.optJSONObject("addItem")?.let { edit ->
+                next = next.addItem(
+                    group = edit.optString("group").trim().lowercase(Locale.ROOT),
+                    label = edit.optString("label"),
+                )
+            }
 
             if (body.has("pair")) {
                 val pair = body.text("pair", 80).trim()
@@ -1852,7 +1882,7 @@ private fun Route.checklistRoutes(deps: ServerDeps) {
             if (body.has("checked")) {
                 val array = body.optJSONArray("checked") ?: JSONArray()
                 val wanted = mutableSetOf<String>()
-                val known = PreTradeChecklist.ITEMS.map { it.id }.toSet()
+                val known = next.items.map { it.id }.toSet()
                 for (index in 0 until array.length()) {
                     val id = array.optString(index)
                     if (id in known) wanted += id
@@ -1900,6 +1930,9 @@ private suspend fun checklistJson(deps: ServerDeps): JSONObject {
         .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair }))
         .put("setups", JSONArray(setups))
         .put("timeframes", JSONArray(PreTradeChecklist.TIMEFRAMES))
+        .put("editable", true)
+        .put("isDefault", view.isDefault)
+        .put("limit", view.limit)
 }
 
 // ====================================================================== settings

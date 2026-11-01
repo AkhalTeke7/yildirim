@@ -163,7 +163,7 @@ private fun ClockCard(view: SessionsView) {
                     Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (active) palette.up else palette.muted)
+                        .background(toneColor(view.overlap.tone, palette.bone, palette.muted, palette.red, palette.up))
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(

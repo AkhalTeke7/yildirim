@@ -49,6 +49,9 @@ data class RemoteFeature(
  *  - Journal — trades and strategies in Room, the statistics behind the Analyze
  *    pages, and the JSON backup format;
  *  - News — the weekly economic calendar;
+ *  - Sessions — the four currency floors, their hours in the phone's timezone and
+ *    the London/New York overlap;
+ *  - Checklist — the nine-question pre-trade sheet, saved in settings;
  *  - AI — the six built-in skills plus custom ones, the on-device tool loop and
  *    the provider key vault;
  *  - Indicators — the Pine Script library, per-chart attachments and the
@@ -214,6 +217,45 @@ object RemoteFeatures {
                             "?week=0 is the current week, -1 last week, +1 next week",
                         ),
                         op("countries", "Followed countries", "GET", "/api/news/countries", "read"),
+                    ),
+                ),
+            ),
+        ),
+        RemoteFeature(
+            id = "sessions",
+            title = "Sessions",
+            rune = "𐰖",
+            summary = "The four trading floors, the hours they keep in your own timezone, and the London–New York overlap.",
+            screen = "SessionsScreen",
+            capabilities = listOf(
+                RemoteCapability(
+                    id = "hours",
+                    title = "Trading hours",
+                    operations = listOf(
+                        op(
+                            "sessions", "The trading day right now", "GET", "/api/sessions", "read",
+                            "Computed on the phone in its own timezone; each city's daylight saving is applied on the read",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        RemoteFeature(
+            id = "checklist",
+            title = "Checklist",
+            rune = "𐰔",
+            summary = "The pre-trade sheet: nine questions across market, setup and risk, ticked on the phone or here.",
+            screen = "ChecklistScreen",
+            capabilities = listOf(
+                RemoteCapability(
+                    id = "sheet",
+                    title = "Pre-trade sheet",
+                    operations = listOf(
+                        op("sheet", "The current sheet", "GET", "/api/checklist", "read"),
+                        op(
+                            "update", "Tick, reset or retarget", "PUT", "/api/checklist", "write",
+                            "Sends the full list of ticked ids; also broadcast over /ws as checklist.changed",
+                        ),
                     ),
                 ),
             ),

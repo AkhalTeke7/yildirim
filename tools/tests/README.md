@@ -283,3 +283,32 @@ the original bytes of all eleven requested images. The asset guard checks the
 catalog, file set and SHA-256 for each image, ensuring no generated character
 remains and no supplied artwork/signature is silently modified. The same shared
 catalog feeds both Android and web without changing export logic.
+
+## Market sessions and the pre-trade sheet
+
+```sh
+node --experimental-default-type=module tools/tests/remote-dashboard.mjs
+python3 tools/tests/check-sessions-checklist.py
+```
+
+Both screens are new, and neither is a picture: the hours are read from each
+city's own zone (`Australia/Sydney`, `Asia/Tokyo`, `Europe/London`,
+`America/New_York`) at the request instant, so London's clocks change without a
+code change, and the `24-HOUR VIEW` bars, the "now" rule and the overlap band
+are all placed from the same minute offsets — 690/1440 of the track for London's
+11:30, 80.5% for a 19:19 clock. New York wraps past midnight, which is why it
+draws two bars and why the overlap is an intersection of segments rather than of
+a start/close pair.
+
+The sheet is one store: Android `SettingsStore` (`pre_trade_checklist_json`)
+persists `{checked, pair, setup, timeframe}`, `PUT /api/checklist`
+writes the whole ticked set on every change (so two open tabs cannot merge their
+way into a wrong score), `RESET` is an explicit `{reset:true}`, and every write
+broadcasts `checklist.changed` to the open browsers. `check-sessions-checklist.py`
+guards the zone table, the nine ids in three groups, `READY` at 9/9, the nav
+route existing in both the registry and the `NavHost`, and the absence of a
+second copy of the sheet in the browser.
+
+Still device-only: real DST transition days, the phone's 24-hour clock setting
+(the sheet follows the phone's zone but prints 24-hour labels), and the sticky
+`N LEFT TO CHECK` bar under a keyboard plus the navigation bar.

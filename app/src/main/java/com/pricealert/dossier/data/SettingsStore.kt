@@ -39,6 +39,8 @@ data class AppSettings(
     val chartSkin: String = "steel",
     /** User drawings per "SYMBOL|INTERVAL" as one JSON object. */
     val chartDrawings: String = "{}",
+    /** The pre-trade checklist sheet: pair, setup, timeframe and ticked answers. */
+    val checklist: String = "{}",
 )
 
 class SettingsStore(private val context: Context) {
@@ -56,6 +58,7 @@ class SettingsStore(private val context: Context) {
         val CANDLE_BEAR = longPreferencesKey("candle_bear_color")
         val CHART_DRAWINGS = stringPreferencesKey("chart_drawings_json")
         val CHART_SKIN = stringPreferencesKey("chart_skin")
+        val CHECKLIST = stringPreferencesKey("pre_trade_checklist_json")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -75,6 +78,7 @@ class SettingsStore(private val context: Context) {
             candleBear = p[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F,
             chartSkin = p[Keys.CHART_SKIN] ?: "steel",
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
+            checklist = p[Keys.CHECKLIST] ?: "{}",
         )
     }
 
@@ -96,6 +100,11 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.CANDLE_BULL] = bull
             prefs[Keys.CANDLE_BEAR] = bear
         }
+    }
+
+    /** Stores the pre-trade checklist: what is planned and what has been ticked. */
+    suspend fun setChecklist(json: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.CHECKLIST] = json }
     }
 
     /** Stores the whole drawing map (one JSON object keyed by symbol + interval). */

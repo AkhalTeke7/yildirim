@@ -13,6 +13,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -42,7 +45,7 @@ class RemoteSync(
         /** Subscription topics a browser can narrow its stream to. */
         val TOPICS = listOf(
             "quotes", "chart", "alerts", "journal", "news",
-            "ai", "indicators", "settings", "server", "devices",
+            "ai", "indicators", "settings", "checklist", "server", "devices",
         )
 
         /** Coalescing windows. Quotes move every second; a trade list does not. */
@@ -103,6 +106,7 @@ class RemoteSync(
             collectSkills(),
             collectLibrary(),
             collectSettings(),
+            collectChecklist(),
             collectDevices(),
         )
         Log.i(TAG, "live sync started (${jobs.size} collectors)")
@@ -255,6 +259,26 @@ class RemoteSync(
         app.settings.settings.coalesced(DATA_WINDOW_MS).collect { settings ->
             sockets.broadcast("settings.changed", RemoteJson.settings(settings), topic = "settings")
         }
+    }
+
+    /**
+     * The pre-trade sheet is a field of the settings blob, so a tick made on the
+     * phone is already a settings write. The browser gets a signal rather than a
+     * second copy: it re-reads `/api/checklist`, which is the same answer the route
+     * that wrote it would have returned.
+     */
+    private fun collectChecklist(): Job = scope.launch {
+        app.settings.settings
+            .map { it.checklist }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect {
+                sockets.broadcast(
+                    "checklist.changed",
+                    JSONObject().put("saved", true),
+                    topic = "checklist",
+                )
+            }
     }
 
     private fun collectDevices(): Job = scope.launch {

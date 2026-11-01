@@ -82,4 +82,17 @@ checklist_js = (root / "app/src/main/assets/remote/js/views/checklist.js").read_
 assert "localStorage" not in checklist_js, "the sheet lives on the phone, not in the browser"
 assert "api.put('/api/checklist'" in checklist_js, "every tick is a write to the phone"
 
+# 5. The overlap is computed for the instant the view was asked about.
+#    `overlap()` read a `now` it never received — the compiler's one complaint
+#    once the brace that hid it was fixed. Keeping the instant explicit is also
+#    what makes a rendered view reproducible.
+assert "private fun overlap(" in sessions, "the overlap helper is still here"
+overlap_body = sessions.split("private fun overlap(", 1)[1].split("): OverlapView", 1)[0]
+assert "now: Instant" in overlap_body, (
+    "overlap() must take the instant it is rendered for, not read a `now` from nowhere"
+)
+assert "overlap(rows, openNow, dayStart, now)" in sessions, (
+    "view() must hand the same instant to the overlap that it used for the rows"
+)
+
 print("OK — sessions are zone-based, the sheet is nine ids in three groups, both screens are routed and settings is their only store")

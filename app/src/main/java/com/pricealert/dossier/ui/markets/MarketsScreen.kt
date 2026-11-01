@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -157,6 +159,12 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
 
     private var chartSymbol: String? = null
     private var chartInterval: String = DEFAULT_CHART_INTERVAL
+
+    /** Requested candle history for the open chart (300…5000 bars). */
+    fun setRequestedBars(bars: Int) {
+        val symbol = chartSymbol ?: return
+        container.chartFeed.open(symbol, chartInterval, bars)
+    }
 
     /** Point the native chart at the selected market; replaces the previous socket. */
     fun selectChart(symbol: String, interval: String) {
@@ -368,6 +376,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         onSkin = viewModel::setChartSkin,
                         onDrawings = viewModel::setDrawings,
                         onCreate = viewModel::createChartAlert,
+                        onBars = viewModel::setRequestedBars,
                     )
                 }
             }
@@ -399,6 +408,7 @@ private fun MarketCard(
     onSkin: (ChartSkinColors) -> Unit,
     onDrawings: (String, List<ChartDrawing>) -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
+    onBars: (Int) -> Unit = {},
 ) {
     val palette = Dossier.colors
     val configuration = LocalConfiguration.current
@@ -469,9 +479,33 @@ private fun MarketCard(
             color = if (flash > 0.01f) trendColor.copy(alpha = 0.55f + flash * 0.45f) else palette.bone,
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
+            ChartAction(
+                icon = Icons.Filled.Fullscreen,
+                contentDescription = "Full screen chart",
+                onClick = { fullscreen = true },
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        // Timeframes are one rail, the way the terminal lays them out: five equal
+        // cells in a single bordered box with the active one filled.
+        IntervalRail(
+            skin = OpenChartSkin.of(settings.chartSkin),
+            interval = interval,
+            onInterval = onInterval,
+        )
+        Spacer(Modifier.height(10.dp))
+        // History length and the three chart tools share one row, as on the web.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BarCountSelect(
+                bars = chart.requestedBars,
+                onBars = onBars,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
             ChartAction(
                 icon = Icons.Filled.Tune,
                 badge = if (indicatorCount > 0) indicatorCount.toString() else null,
@@ -492,28 +526,8 @@ private fun MarketCard(
                     tool = if (tool == DrawingTool.NONE) DrawingTool.TREND else DrawingTool.NONE
                 },
             )
-            ChartAction(
-                icon = Icons.Filled.Fullscreen,
-                contentDescription = "Full screen chart",
-                onClick = { fullscreen = true },
-            )
         }
-
         Spacer(Modifier.height(8.dp))
-        // Timeframes sit directly above the plot, as in the terminal's toolbar.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CHART_INTERVALS.forEach { option ->
-                IntervalChip(
-                    skin = OpenChartSkin.of(settings.chartSkin),
-                    text = option.second,
-                    active = option.first == interval,
-                    onClick = { onInterval(option.first) },
-                )
-                Spacer(Modifier.width(5.dp))
-            }
-            Spacer(Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().height(chartHeight)) {
             PriceChart(
                 candles = chart.candles,
@@ -621,6 +635,8 @@ private fun MarketCard(
                 fullscreen = false
                 onIndicators()
             },
+            onCreate = onCreate,
+            onBars = onBars,
             onClose = { fullscreen = false },
         )
     }
@@ -855,7 +871,14 @@ private fun ChartLookDialog(
     }
 }
 
-/** Chart on a full screen: maximum space, works in landscape too. */
+/**
+ * The chart on a full screen: the terminal's layout, not a stretched card.
+ *
+ * Timeframes along the top, drawing tools and the chart actions in a rail down
+ * the left, the plot taking everything that is left. Landscape keeps no inset at
+ * all (system bars are hidden too); portrait keeps the safe drawing area so the
+ * rail never sits under the status bar.
+ */
 @Composable
 private fun FullscreenChartDialog(
     market: MarketUi,
@@ -872,55 +895,46 @@ private fun FullscreenChartDialog(
     onAddDrawing: (ChartDrawing) -> Unit,
     onRemoveDrawing: (ChartDrawing) -> Unit,
     onOpenIndicators: () -> Unit,
+    onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
+    onBars: (Int) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = Dossier.colors
+    val skin = OpenChartSkin.of(settings.chartSkin)
     var localTool by remember(tool) { mutableStateOf(tool) }
     LaunchedEffect(localTool) { onTool(localTool) }
 
-    // Landscape is a real full-screen mode, not a stretched card: no sheet
-    // margins, no insets carved out of the plot, system bars hidden. Only the
-    // controls keep the display-cutout padding so the notch cannot cover them.
-    val frameModifier = if (landscape) {
-        Modifier.fillMaxSize()
-    } else {
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-    }
-    val sideInsets = if (landscape) {
-        Modifier.windowInsetsPadding(
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-        )
-    } else {
-        Modifier
-    }
-    val bottomInsets = if (landscape) {
-        Modifier.windowInsetsPadding(
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-        )
-    } else {
-        Modifier
-    }
-    val headerPadding = if (landscape) {
-        Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
-    } else {
-        Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-    }
+    // Drawing the alert line inside full screen keeps the same flow as the card:
+    // arm the tool, place the line on the plot, confirm in the panel below.
+    var alertArmed by remember { mutableStateOf(false) }
+    var targetText by remember { mutableStateOf("") }
+    var alertMessage by remember { mutableStateOf<String?>(null) }
+
+    // The dialog owns the whole window in both orientations — the chart reaches the
+    // glass edge and only the controls keep the cutout/status-bar insets.
+    val frameModifier = Modifier.fillMaxSize()
+    val sideInsets = Modifier.windowInsetsPadding(
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+    )
+    val bottomInsets = Modifier.windowInsetsPadding(
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    )
 
     Dialog(
         onDismissRequest = onClose,
         // `decorFitsSystemWindows = false` is what makes the dialog own the whole
         // window: with the default the window pads itself for the system bars and
         // the chart stops at an invisible inset even when the bars are hidden.
-        // The paddings this screen needs are applied by hand below (safeDrawing in
-        // portrait, cutout-only around the controls in landscape).
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
         ),
     ) {
         Column(frameModifier.background(palette.bg)) {
+            // Quote row: instrument, price, the history length and the exit.
             Row(
-                Modifier.fillMaxWidth().then(sideInsets).then(headerPadding),
+                Modifier.fillMaxWidth().then(sideInsets)
+                    .padding(start = 12.dp, end = 4.dp, top = if (landscape) 2.dp else 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -932,11 +946,10 @@ private fun FullscreenChartDialog(
                         color = palette.bone,
                     )
                 }
-                ChartAction(
-                    icon = Icons.Filled.Tune,
-                    active = indicators.isNotEmpty(),
-                    contentDescription = "Indicators",
-                    onClick = onOpenIndicators,
+                BarCountSelect(
+                    bars = chart.requestedBars,
+                    onBars = onBars,
+                    modifier = Modifier.widthIn(max = 168.dp),
                 )
                 ChartAction(
                     icon = Icons.Filled.Close,
@@ -944,44 +957,191 @@ private fun FullscreenChartDialog(
                     onClick = onClose,
                 )
             }
-            PriceChart(
-                candles = chart.candles,
-                precision = precision,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                layers = indicators,
-                resetKey = market.symbol + interval + "full",
-                bullColor = settings.candleBull,
-                bearColor = settings.candleBear,
-                drawings = drawings,
-                tool = localTool,
-                onAddDrawing = onAddDrawing,
-                onRemoveDrawing = onRemoveDrawing,
-                symbol = market.symbol,
-                timeframeLabel = intervalLabel(interval),
-                intervalMs = intervalMillis(interval),
-                skinId = settings.chartSkin,
+            // Timeframes sit across the top, exactly like the terminal's toolbar.
+            IntervalRail(
+                skin = skin,
+                interval = interval,
+                onInterval = onInterval,
+                modifier = Modifier.then(sideInsets).padding(horizontal = 10.dp),
+                onDark = true,
             )
-            DrawingToolStrip(
-                tool = localTool,
-                onTool = { localTool = it },
-                onClear = { drawings.forEach(onRemoveDrawing) },
-                modifier = Modifier.then(bottomInsets).padding(horizontal = 6.dp, vertical = 4.dp),
-            )
-            Row(
-                Modifier.fillMaxWidth().then(bottomInsets)
-                    .padding(horizontal = 8.dp, vertical = if (landscape) 2.dp else 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CHART_INTERVALS.forEach { option ->
-                    IntervalChip(
-                        skin = OpenChartSkin.of(settings.chartSkin),
-                        text = option.second,
-                        active = option.first == interval,
-                        onClick = { onInterval(option.first) },
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                // Tools and actions live in a rail on the left, not under the plot.
+                DrawingRail(
+                    tool = localTool,
+                    onTool = { picked ->
+                        localTool = picked
+                        if (picked != DrawingTool.NONE) {
+                            alertArmed = false
+                        }
+                    },
+                    onClear = { drawings.forEach(onRemoveDrawing) },
+                    alertArmed = alertArmed,
+                    onAlertLine = {
+                        alertArmed = !alertArmed
+                        if (alertArmed) {
+                            localTool = DrawingTool.NONE
+                            onTool(DrawingTool.NONE)
+                        }
+                        alertMessage = null
+                    },
+                    onIndicators = onOpenIndicators,
+                    indicatorCount = indicators.size,
+                    sideInsets = sideInsets,
+                )
+                PriceChart(
+                    candles = chart.candles,
+                    precision = precision,
+                    modifier = Modifier.fillMaxSize().weight(1f),
+                    layers = indicators,
+                    resetKey = market.symbol + interval + "full",
+                    bullColor = settings.candleBull,
+                    bearColor = settings.candleBear,
+                    drawings = drawings,
+                    tool = localTool,
+                    onAddDrawing = onAddDrawing,
+                    onRemoveDrawing = onRemoveDrawing,
+                    symbol = market.symbol,
+                    timeframeLabel = intervalLabel(interval),
+                    intervalMs = intervalMillis(interval),
+                    skinId = settings.chartSkin,
+                    alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
+                    onPlaceAlert = if (alertArmed) {
+                        { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }
+                    } else {
+                        null
+                    },
+                )
+            }
+            if (alertArmed) {
+                Row(
+                    Modifier.fillMaxWidth().then(bottomInsets)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        alertMessage ?: "Drag on the plot to place the alert line at a price.",
+                        fontFamily = Dossier.fonts.inter,
+                        fontSize = 11.sp,
+                        color = if (alertMessage == null) palette.muted else palette.up,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(5.dp))
+                    if (targetText.isNotBlank()) {
+                        Text(
+                            "SAVE ALERT",
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.filled)
+                                .clickable {
+                                    onCreate(market.pair, targetText, "", "Phone") { ok, message ->
+                                        alertMessage = message
+                                        if (ok) {
+                                            targetText = ""
+                                            alertArmed = false
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.8.sp,
+                            color = palette.onFilled,
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The left rail of the full-screen chart: drawing tools on top, the chart actions
+ * under them, clear at the bottom. Vertical so the plot keeps its width.
+ */
+@Composable
+private fun DrawingRail(
+    tool: DrawingTool,
+    onTool: (DrawingTool) -> Unit,
+    onClear: () -> Unit,
+    alertArmed: Boolean,
+    onAlertLine: () -> Unit,
+    onIndicators: () -> Unit,
+    indicatorCount: Int,
+    sideInsets: Modifier,
+) {
+    val palette = Dossier.colors
+    val tools = listOf(
+        DrawingTool.NONE to Icons.Filled.Close,
+        DrawingTool.TREND to Icons.Filled.Timeline,
+        DrawingTool.HLINE to Icons.Filled.Remove,
+        DrawingTool.VLINE to Icons.Filled.MoreVert,
+        DrawingTool.RECT to Icons.Filled.CropSquare,
+    )
+    Column(
+        Modifier
+            .then(sideInsets)
+            .width(48.dp)
+            .fillMaxHeight()
+            .background(palette.panel)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tools.forEach { (kind, icon) ->
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (tool == kind) palette.filled else Color.Transparent)
+                    .clickable { onTool(kind) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = if (kind == DrawingTool.NONE) "No tool" else kind.label,
+                    tint = if (tool == kind) palette.onFilled else palette.muted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (alertArmed) palette.filled else Color.Transparent)
+                .clickable(onClick = onAlertLine),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ShowChart,
+                contentDescription = "Draw alert line",
+                tint = if (alertArmed) palette.onFilled else palette.muted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        ChartAction(
+            icon = Icons.Filled.Tune,
+            badge = if (indicatorCount > 0) indicatorCount.toString() else null,
+            active = indicatorCount > 0,
+            contentDescription = "Indicators",
+            onClick = onIndicators,
+        )
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onClear),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.Delete,
+                contentDescription = "Clear drawings",
+                tint = palette.dim,
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }
@@ -1132,24 +1292,105 @@ private fun intervalMillis(interval: String): Long = when (interval.uppercase())
  * Timeframe pill, styled after the terminal's toolbar: the active one is a solid
  * teal chip with near-black text, the rest are quiet mono labels.
  */
+/**
+ * The timeframe rail: one bordered box, five equal cells, the active one filled.
+ * Same control on the card and in the full-screen chart.
+ */
 @Composable
-private fun IntervalChip(
+private fun IntervalRail(
     skin: ChartSkinColors,
-    text: String,
-    active: Boolean,
-    onClick: () -> Unit,
+    interval: String,
+    onInterval: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onDark: Boolean = false,
 ) {
-    Text(
-        text,
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (active) skin.accent else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
-        fontFamily = Dossier.fonts.jetbrainsMono,
-        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-        fontSize = 10.sp,
-        letterSpacing = 0.4.sp,
-        color = if (active) skin.onAccent else skin.axisText,
-    )
+    val palette = Dossier.colors
+    val fill = if (onDark) palette.bone else skin.accent
+    val ink = if (onDark) palette.bg else skin.onAccent
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, palette.lineStrong, RoundedCornerShape(14.dp))
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CHART_INTERVALS.forEach { option ->
+            val active = option.first == interval
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (active) fill else Color.Transparent)
+                    .clickable { onInterval(option.first) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    option.second,
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.6.sp,
+                    color = if (active) ink else palette.muted,
+                )
+            }
+        }
+    }
 }
+
+/** `300 candles ⌄` — the requested history, clamped by the feed itself. */
+@Composable
+private fun BarCountSelect(
+    bars: Int,
+    onBars: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = Dossier.colors
+    var open by remember { mutableStateOf(false) }
+    val count = if (bars in BAR_CHOICES) bars else BAR_CHOICES.firstOrNull { it >= bars } ?: BAR_CHOICES.first()
+    Box(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, palette.lineStrong, RoundedCornerShape(12.dp))
+                .clickable { open = true }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "$count candles",
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 12.sp,
+                color = palette.bone,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Filled.ArrowDropDown,
+                contentDescription = "Requested candle history",
+                tint = palette.muted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            BAR_CHOICES.forEach { choice ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "$choice candles",
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 12.sp,
+                            color = if (choice == count) palette.bone else palette.muted,
+                        )
+                    },
+                    onClick = { open = false; onBars(choice) },
+                )
+            }
+        }
+    }
+}
+
+/** The histories the terminal offers; the feed clamps anything outside them. */
+private val BAR_CHOICES = listOf(300, 1000, 2000, 5000)
+

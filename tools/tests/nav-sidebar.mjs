@@ -1,0 +1,143 @@
+/**
+ * The sidebar is the one piece of the dashboard every page goes through, and it
+ * is drawn from the phone's registry — so the things worth testing are that it
+ * lists what the phone actually serves, in the registry's own order, with one
+ * icon and one operation count per destination, and that the open page is the
+ * only filled pill.
+ *
+ * The shapes are the mock's, not free choices:
+ *
+ *   · a line icon per row — never the Orkhon rune the app uses for decoration,
+ *   · a mono label that names the feature,
+ *   · a count chip with the number of operations behind it,
+ *   · `THE APP` and `THIS SERVER` as the two groups, in that order,
+ *   · `Every endpoint` last, carrying the sum.
+ *
+ * Usage: node --experimental-default-type=module tools/tests/nav-sidebar.mjs
+ */
+import { JSDOM } from 'jsdom';
+import assert from 'node:assert/strict';
+
+const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://phone.test/#/alerts' });
+for (const key of ['window', 'document', 'localStorage', 'location', 'history', 'HTMLElement', 'Event']) {
+  Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
+}
+dom.window.localStorage.setItem('yildirim.remote.token', 'token-under-test');
+
+const route = (operations) => [
+  { id: 'ops', title: 'ops', operations: Array.from({ length: operations }, (_, index) => ({ id: `op${index}` })) },
+];
+const features = [
+  { id: 'markets', title: 'Markets', rune: '𐰃', summary: 'quotes', capabilities: route(13) },
+  { id: 'alerts', title: 'Alerts', rune: '𐰔', summary: 'levels', capabilities: route(12) },
+  { id: 'journal', title: 'Journal', rune: '𐰉', summary: 'trades', capabilities: route(15) },
+  { id: 'news', title: 'News', rune: '𐰚', summary: 'calendar', capabilities: route(2) },
+  { id: 'sessions', title: 'Market sessions', rune: '𐰖', summary: 'hours', capabilities: route(1) },
+  { id: 'checklist', title: 'Pre-trade checklist', rune: '𐰵', summary: 'sheet', capabilities: route(2) },
+  { id: 'ai', title: 'AI Console', rune: '𐰗', summary: 'models', capabilities: route(11) },
+  { id: 'settings', title: 'Settings', rune: '𐰑', summary: 'config', capabilities: route(5) },
+  { id: 'remote', title: 'Remote Access', rune: '𐱅', summary: 'server', capabilities: route(14) },
+];
+const payload = {
+  '/api/status': { paired: true, url: '192.168.1.7:8080', device: { name: 'Studio desktop' }, devices: 1, maxDevices: 24 },
+  '/api/features': { features },
+  '/api/settings': { themeMode: 'day' },
+};
+const body = (url) => {
+  const path = String(url).split('?')[0];
+  const key = Object.keys(payload).find((candidate) => path.endsWith(candidate));
+  return JSON.stringify(key ? payload[key] : {});
+};
+const fakeFetch = async (url) => ({
+  ok: true,
+  status: 200,
+  headers: { get: () => 'application/json' },
+  json: async () => JSON.parse(body(url)),
+  text: async () => body(url),
+});
+globalThis.fetch = fakeFetch;
+window.fetch = fakeFetch;
+
+// The shell opens a live channel on boot. Nothing here is about the socket, and an
+// unroutable one would reconnect forever, so it is a silent stub that never opens.
+class SilentSocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  readyState = 0;
+  send() {}
+  close() {}
+}
+globalThis.WebSocket = SilentSocket;
+window.WebSocket = SilentSocket;
+
+process.on('unhandledRejection', (error) => {
+  console.log('unhandled rejection:', error?.message || error);
+  process.exit(1);
+});
+
+await import('../../app/src/main/assets/remote/js/app.js');
+await new Promise((resolve) => setTimeout(resolve, 250));
+
+const nav = document.querySelector('.nav');
+assert(nav, 'the shell mounts a sidebar');
+
+// --- what it lists -------------------------------------------------------
+
+const items = [...nav.querySelectorAll('.nav__item')];
+assert.deepEqual(
+  items.map((item) => item.dataset.route),
+  ['markets', 'alerts', 'journal', 'news', 'sessions', 'checklist', 'ai', 'settings', 'remote', 'capabilities'],
+  'the registry order, the server group, and Every endpoint last',
+);
+assert.deepEqual(
+  items.map((item) => item.querySelector('.nav__label').textContent),
+  ['Markets', 'Alerts', 'Journal', 'News', 'Market sessions', 'Pre-trade checklist', 'AI Console', 'Settings',
+    'Remote Access', 'Every endpoint'],
+  'the phone names the destinations',
+);
+
+// --- one icon, no runes --------------------------------------------------
+
+assert.equal(nav.querySelectorAll('.nav__item .nav__icon svg').length, items.length, 'every row has a line icon');
+assert.equal(nav.querySelectorAll('.nav__rune, .nav__tag').length, 0, 'no runes and no bare tags in the sidebar');
+const runes = nav.textContent.match(/[\u{10C00}-\u{10CFF}]/gu) || [];
+assert.deepEqual(runes, [], 'an Orkhon glyph in the menu would be decoration pretending to be a label');
+const paths = [...nav.querySelectorAll('.nav__icon svg')].map((svg) => svg.querySelectorAll('path').length);
+assert(paths.every((count) => count > 0), 'each icon draws at least one path');
+assert(paths[0] !== paths[6], 'the icons differ from each other rather than repeating one drawing');
+
+// --- the count chip is the feature's own operations ----------------------
+
+const counts = [...nav.querySelectorAll('.nav__count')].map((node) => Number(node.textContent));
+assert.deepEqual(counts, [13, 12, 15, 2, 1, 2, 11, 5, 14, 75], 'operation counts, and Every endpoint as the sum');
+assert.equal(counts.at(-1), features.reduce((sum, feature) =>
+  sum + feature.capabilities.reduce((inner, capability) => inner + capability.operations.length, 0), 0));
+
+// --- two groups, in the mock's order -------------------------------------
+
+const groups = [...nav.querySelectorAll('.nav__group')];
+assert.equal(groups.length, 2, 'THE APP, then THIS SERVER');
+assert.deepEqual(
+  groups.map((group) => group.querySelector('.section-label__text').textContent.trim().toLowerCase()),
+  ['the app', 'this server'],
+);
+assert.equal(groups[0].querySelectorAll('.nav__item').length, 8);
+assert.equal(groups[1].querySelectorAll('.nav__item').length, 2);
+
+// --- the open page is the only filled pill -------------------------------
+
+const current = [...nav.querySelectorAll('.nav__item[aria-current="page"]')];
+assert.deepEqual(current.map((item) => item.dataset.route), ['alerts'], 'the hash decides the pill');
+items[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+await new Promise((resolve) => setTimeout(resolve, 120));
+assert.deepEqual(
+  [...nav.querySelectorAll('.nav__item[aria-current="page"]')].map((item) => item.dataset.route),
+  ['markets'],
+  'clicking a row moves the pill without a page load',
+);
+assert.equal(location.hash, '#/markets');
+
+console.log('OK — sidebar from the registry: icons instead of runes, mono labels, operation counts, two groups and one filled pill');
+process.exit(0);

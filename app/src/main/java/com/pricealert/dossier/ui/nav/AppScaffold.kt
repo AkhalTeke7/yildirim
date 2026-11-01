@@ -12,8 +12,12 @@ import androidx.compose.ui.platform.LocalDensity
 import com.pricealert.dossier.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,10 +36,12 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -57,12 +63,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.ui.ai.AiScreen
 import com.pricealert.dossier.ui.alerts.AlertScreen
+import com.pricealert.dossier.ui.checklist.ChecklistScreen
 import com.pricealert.dossier.ui.components.GrainOverlay
 import com.pricealert.dossier.ui.journal.JournalScreen
 import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.markets.MarketsScreen
 import com.pricealert.dossier.ui.news.NewsScreen
+import com.pricealert.dossier.ui.sessions.SessionsScreen
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
 
@@ -73,6 +81,8 @@ private val destinations = listOf(
     Dest("alerts", "Alert", Icons.Filled.NotificationsActive),
     Dest("journal", "Journal", Icons.Filled.Book),
     Dest("news", "News", Icons.Filled.Newspaper),
+    Dest("sessions", "Sessions", Icons.Filled.Schedule),
+    Dest("checklist", "Checklist", Icons.Filled.Checklist),
     Dest("ai", "AI", Icons.Filled.Memory),
     Dest("settings", "Settings", Icons.Filled.Settings),
 )
@@ -130,6 +140,8 @@ fun AppScaffold(appViewModel: AppViewModel) {
                         JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
                     }
                     composable("news") { NewsScreen() }
+                    composable("sessions") { SessionsScreen() }
+                    composable("checklist") { ChecklistScreen() }
                     composable("ai") { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
                     composable("settings") {
                         SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
@@ -157,6 +169,8 @@ private fun welcomeFor(route: String): String = when {
     route == "ai" -> "AI Console · Dossier Mode"
     route == "alerts" -> "Create & Track Alerts"
     route == "news" -> "Weekly Economic Pulse"
+    route == "sessions" -> "Market Sessions"
+    route == "checklist" -> "Pre-Trade Checklist"
     route == "settings" -> "Settings & API Keys"
     else -> WELCOME
 }
@@ -226,6 +240,7 @@ private fun NavRail(currentRoute: String, onSelect: (String) -> Unit) {
             .width(96.dp)
             .fillMaxHeight()
             .background(palette.panel)
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -266,36 +281,47 @@ private fun RailItem(d: Dest, active: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BottomNav(currentRoute: String, onSelect: (String) -> Unit) {
     val palette = Dossier.colors
-    Row(
+    // Eight destinations no longer fit a small phone at a readable size, so the bar
+    // gives each one an equal slice of the width and scrolls when that slice would
+    // fall below a thumb's width.
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.systemBars)
-            .background(palette.panel)
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+            .background(palette.panel),
     ) {
-        destinations.forEach { d ->
-            val active = currentRoute == d.route || currentRoute.startsWith("${d.route}/")
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelect(d.route) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    d.icon, null,
-                    tint = if (active) palette.accent else palette.muted,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    d.label,
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 8.5.sp,
-                    letterSpacing = 0.8.sp,
-                    color = if (active) palette.bone else palette.dim,
-                )
+        val itemWidth = maxOf(maxWidth / destinations.size.toFloat(), 62.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 6.dp),
+        ) {
+            destinations.forEach { d ->
+                val active = currentRoute == d.route || currentRoute.startsWith("${d.route}/")
+                Column(
+                    Modifier
+                        .width(itemWidth)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelect(d.route) }
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        d.icon, null,
+                        tint = if (active) palette.accent else palette.muted,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        d.label,
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 8.5.sp,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        color = if (active) palette.bone else palette.dim,
+                    )
+                }
             }
         }
     }

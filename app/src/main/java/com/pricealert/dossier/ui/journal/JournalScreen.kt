@@ -44,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -605,7 +606,6 @@ fun JournalScreen(
         JournalShareDialog(
             trade = trade,
             onDismiss = { shareTrade = null },
-            onStoreImage = viewModel::storeImage,
         )
     }
     if (strategyManagerOpen) {
@@ -1567,11 +1567,17 @@ private fun JournalTradeForm(
                         Text("no image", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim)
                     }
                     Spacer(Modifier.height(7.dp))
-                    DossierButton(if (ref?.src?.startsWith("http") == true) "Link attached" else "Choose file…", {
-                        activeImageSlot = index
-                        pickMedia.launch(androidx.activity.result.PickVisualMediaRequest(
-                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }, variant = ButtonVariant.GHOST, leadingIcon = Icons.Filled.Image, modifier = Modifier.fillMaxWidth())
+                    // A labelled drop target instead of a bare file button: what
+                    // goes in here, what it may weigh and what state it is in.
+                    ImageDropTarget(
+                        filled = ref?.src?.isNotBlank() == true,
+                        linked = ref?.src?.startsWith("http") == true,
+                        onPick = {
+                            activeImageSlot = index
+                            pickMedia.launch(androidx.activity.result.PickVisualMediaRequest(
+                                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    )
                     Spacer(Modifier.height(6.dp))
                     DossierTextField(imageUrls[index], { url ->
                         imageUrls[index] = url.trim()
@@ -2058,5 +2064,70 @@ private fun EmptyHint(text: String) {
     val palette = Dossier.colors
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, palette.line, RoundedCornerShape(6.dp)).padding(22.dp), contentAlignment = Alignment.Center) {
         Text(text, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * The chart-slot file chooser: one bordered row that says what to attach, how big
+ * it may be, and — once filled — that tapping replaces it. The native picker still
+ * does the work; this is only its surface.
+ */
+@Composable
+private fun ImageDropTarget(filled: Boolean, linked: Boolean, onPick: () -> Unit) {
+    val palette = Dossier.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.panel)
+            .border(1.dp, if (filled) palette.up else palette.lineStrong, RoundedCornerShape(10.dp))
+            .clickable(onClick = onPick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.bg)
+                .border(1.dp, palette.line, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (filled) Icons.Filled.Check else Icons.Filled.FileUpload,
+                contentDescription = null,
+                tint = if (filled) palette.up else palette.bone,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                when {
+                    filled && linked -> "Link attached"
+                    filled -> "Chart image attached"
+                    else -> "Choose chart image"
+                },
+                fontFamily = Dossier.fonts.inter,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.5.sp,
+                color = palette.bone,
+                maxLines = 1,
+            )
+            Text(
+                if (filled) "TAP TO REPLACE" else "PNG OR JPG · UP TO 3 MB",
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 8.5.sp,
+                color = palette.muted,
+                maxLines = 1,
+            )
+        }
+        Text(
+            if (filled) "REPLACE" else "BROWSE",
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 9.sp,
+            letterSpacing = 0.6.sp,
+            color = palette.bone,
+        )
     }
 }

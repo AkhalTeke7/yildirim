@@ -43,8 +43,26 @@ for (const art of presets.artwork) {
   assert.equal(last.height, 934);
   assert(last.toBuffer('image/png').length > 20000, art.id);
 }
+// A tall screenshot used to lose its lower half: `fit` keeps all of it, `fill` crops on purpose.
+const tallChart = createCanvas(900, 800);
+const tallInk = tallChart.getContext('2d');
+tallInk.fillStyle = '#101418'; tallInk.fillRect(0, 0, 900, 800);
+tallInk.fillStyle = '#FF00FF'; tallInk.fillRect(0, 0, 900, 8); tallInk.fillRect(0, 792, 900, 8);
+const magenta = (canvas) => {
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] > 240 && data[i + 1] < 40 && data[i + 2] > 240) count += 1;
+  }
+  return count;
+};
+const fitted = drawShareCard(createCanvas(1200, 934), trade, { chart: tallChart, chartFit: 'fit' });
+const filled = drawShareCard(createCanvas(1200, 934), trade, { chart: tallChart, chartFit: 'fill' });
+assert(magenta(fitted) > 400, 'fit keeps the whole chart, including its bottom edge');
+assert.equal(magenta(filled), 0, 'fill crops the chart on purpose');
+
 const plain = drawShareCard(createCanvas(1200, 934), { ...trade, note: '', tags: '' }, { chart: null });
 assert.equal(plain.width, 1200);
 assert(plain.toBuffer('image/png').length > 5000, 'A card without artwork, notes or chart still exports');
 if (process.argv[2]) await writeFile(process.argv[2], last.toBuffer('image/png'));
-console.log(`OK — actual canvas raster/PNG encoding with bundled fonts: ${presets.artwork.length} artwork cards plus the empty card`);
+console.log(`OK — actual canvas raster/PNG encoding with bundled fonts: ${presets.artwork.length} artwork cards, the uncropped tall chart and the empty card`);

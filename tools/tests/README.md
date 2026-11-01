@@ -27,6 +27,17 @@ change; Markdown tables, notes, code and unsafe input; selectable chart-history
 sizes; normal chart panning does not create alerts, but an explicit alert-line
 gesture emits a target price for human review before saving.
 
+News and Markets follow the two header mocks: the calendar week is the page
+header (red `WEEK 44` kicker, serif range, `N EVENTS · ASIA/TEHRAN · SAVED COPY`
+meta line, a Previous/Today/Next switch and the two roomy filters under a
+hairline), and the candle chart is a rounded panel with a `CANDLE CHART` header,
+a `NO BARS`/`RELOAD CANDLES` pair, the instrument row, a segmented interval rail
+with the candle-count select and icon tools, the `DRAW ALERT LINE` action and a
+dot status line. Country rows use the same flag the phone draws: the bundled
+`images/flags/<iso>.svg` (flag-icons, MIT, licensed in `licenses/`) with the
+regional-indicator glyph as the fallback — Windows browsers have no flag emoji.
+`news-calendar.mjs` covers the header, the flag element and its error fallback.
+
 The PDF settings/console redesign tests also check that exactly one settings
 section stays open, session/watchlist and remote access remain reachable,
 suggested prompts populate (but do not submit) the composer, and consecutive
@@ -210,7 +221,7 @@ What the card prints, all of it from the trade's own journal fields:
 | realized PnL | `pnl` (never fabricated; `—` when empty) |
 | field row (up to 3) | `STRATEGIES`, `TAGS`, `ENTRY`, `EXIT` — only the cells this trade has |
 | `NOTES` | `note`, two lines, right-aligned and shaped when Persian |
-| `JOURNAL CHART` panel | the selected journal image (`cover`, 1048×300 panel) plus its caption or timeframe |
+| `JOURNAL CHART` panel | the selected journal image (`fit` = whole chart, 1048×278 strip; `fill` = cover) plus its caption or timeframe |
 | footer | the optional name, otherwise `TRADE DOSSIER` |
 
 The field row replaced the old `ENTRY / EXIT / STRATEGY` trio, which printed
@@ -226,6 +237,14 @@ with a multiply blend, so it ends before the chart panel and never reads as a
 pasted box. The date keeps a paper halo where artwork sits under it. The chart
 panel is always the largest element; a trade without an image shows the panel
 with `NO CHART ATTACHED` rather than a generated graph.
+
+The chart strip is 324px tall (46px header + 278px image). The card defaults to
+`fit`, which draws the entire journal screenshot inside the panel so no part of
+the chart is cut off; `fill` crops it edge to edge like a cover photo. Both
+renderers expose the two choices (`Whole chart` / `Fill panel` in the web
+dialog, `WHOLE CHART` / `FILL PANEL` in the app) and the raster test renders a
+900×800 fixture with marker stripes to prove `fit` keeps its top and bottom
+edge while `fill` crops on purpose.
 
 Native (`JournalShareCard.kt`) and web (`js/share-card.js`) share the palette,
 the geometry constants, the field labels and the wording; `check-share-presets.py`
@@ -246,7 +265,8 @@ python3 tools/tests/check-share-presets.py
 
 Coverage: model derivation (journal-only fields, no fabricated PnL, sign →
 result), canvas commands for every block, hidden empty blocks, 1200×934 export,
-artwork catalog, chart chips, optional name, PNG save/system-share fallback,
+artwork catalog, the Levi entry, no upload picker, chart fit/fill toggle, optional name,
+PNG save/system-share fallback,
 manifest/asset hashes, WCAG AA contrast for every text token, matched JS/Kotlin
 geometry and wording, and the Vazirmatn wiring. The raster test draws the real
 card for all eleven artworks plus the empty card with the bundled fonts.
@@ -263,3 +283,54 @@ the original bytes of all eleven requested images. The asset guard checks the
 catalog, file set and SHA-256 for each image, ensuring no generated character
 remains and no supplied artwork/signature is silently modified. The same shared
 catalog feeds both Android and web without changing export logic.
+
+## Market sessions and the pre-trade sheet
+
+```sh
+node --experimental-default-type=module tools/tests/remote-dashboard.mjs
+python3 tools/tests/check-sessions-checklist.py
+```
+
+Both screens are new, and neither is a picture: the hours are read from each
+city's own zone (`Australia/Sydney`, `Asia/Tokyo`, `Europe/London`,
+`America/New_York`) at the request instant, so London's clocks change without a
+code change, and the `24-HOUR VIEW` bars, the "now" rule and the overlap band
+are all placed from the same minute offsets — 690/1440 of the track for London's
+11:30, 80.5% for a 19:19 clock. New York wraps past midnight, which is why it
+draws two bars and why the overlap is an intersection of segments rather than of
+a start/close pair.
+
+The sheet is one store: Android `SettingsStore` (`pre_trade_checklist_json`)
+persists `{checked, pair, setup, timeframe}`, `PUT /api/checklist`
+writes the whole ticked set on every change (so two open tabs cannot merge their
+way into a wrong score), `RESET` is an explicit `{reset:true}`, and every write
+broadcasts `checklist.changed` to the open browsers. `check-sessions-checklist.py`
+guards the zone table, the nine ids in three groups, `READY` at 9/9, the nav
+route existing in both the registry and the `NavHost`, and the absence of a
+second copy of the sheet in the browser.
+
+Still device-only: real DST transition days, the phone's 24-hour clock setting
+(the sheet follows the phone's zone but prints 24-hour labels), and the sticky
+`N LEFT TO CHECK` bar under a keyboard plus the navigation bar.
+
+## The sidebar
+
+```sh
+node --experimental-default-type=module tools/tests/nav-sidebar.mjs
+```
+
+The menu is the one piece every page goes through, and it is drawn from the
+phone's registry rather than written by hand: `nav-sidebar.mjs` boots the real
+shell against a stubbed phone and asserts that the rows are the registry's own
+order (then `Every endpoint`, last), that each row carries a line icon from the
+button set and a mono label naming the feature — no Orkhon runes, which are
+decoration and cannot be read at 13px — that each count chip is that feature's
+operation count with the total on `Every endpoint`, that the two groups are
+`THE APP` and `THIS SERVER` in that order, and that clicking a row moves the one
+filled pill without reloading the page.
+
+The shapes come from the sidebar mock: a 300px column, 46px pills with a 10px
+radius, the group title aligned to the icons, and the open page as the only
+filled pill — the same ink a button uses. At 940px and below the column becomes
+one scrolling strip: titles and counts drop out, since that strip is about
+finding a page.

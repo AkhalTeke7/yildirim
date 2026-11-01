@@ -9,7 +9,7 @@
 
 import { api, query } from '../api.js';
 import {
-  button, card, el, field, mono, pill, render, sectionLabel, state, toast,
+  button, el, field, icon, mono, pill, render, state, toast,
 } from '../ui.js';
 
 /** The app's own importance buckets (`ImpFilter`), with the same boundaries. */
@@ -28,8 +28,11 @@ export default async function newsView(ctx, container, feature, params) {
   let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let dayStarts = [];
   let serverNow = 0;
-  const filterRow = el('div', { class: 'row row--wrap' });
-  const weekRow = el('div', { class: 'row row--wrap' });
+  const filterRow = el('div', { class: 'news-head__filters' });
+  const navRow = el('div', { class: 'news-nav', role: 'group', 'aria-label': 'Week navigation' });
+  const weekKicker = el('span', { class: 'news-kicker', text: 'WEEK' });
+  const weekTitle = el('h1', { class: 'news-title', text: 'This week' });
+  const weekMeta = el('p', { class: 'news-meta', text: 'Requesting the calendar…' });
 
   let events = [];
   let countries = [];
@@ -43,10 +46,18 @@ export default async function newsView(ctx, container, feature, params) {
   let disposed = false;
   let phase = 'idle';
   let failure = null;
+  let savedCopy = false;
 
+  // The week is the page's own header, like the app's News screen: kicker, title,
+  // meta line, the Previous/Today/Next switch and then the two filters.
   const workspace = el('div', { class: 'news-workspace stack' },
-    sectionLabel('𐱅', 'Weekly Events'),
-    card({ title: '01 // Week', rune: '𐰉' }, weekRow, filterRow), listRoot);
+    el('header', { class: 'news-head' },
+      el('div', { class: 'news-head__top' },
+        el('div', { class: 'news-head__titles' }, weekKicker, weekTitle, weekMeta),
+        navRow),
+      el('div', { class: 'news-head__rule' }),
+      filterRow),
+    listRoot);
   render(container, workspace);
 
   async function load(forceRefresh = false) {
@@ -57,6 +68,7 @@ export default async function newsView(ctx, container, feature, params) {
     const timeout = window.setTimeout(() => controller.abort(), 65000);
     phase = 'loading';
     failure = null;
+    savedCopy = false;
     events = [];
     renderWeek({});
     renderFilters();
@@ -73,7 +85,8 @@ export default async function newsView(ctx, container, feature, params) {
       if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
       events = payload.events || [];
       phase = 'ready';
-      failure = payload.stale ? savedNotice('Showing saved calendar events', 'Saved copy · refresh to request the latest updates.') : null;
+      savedCopy = Boolean(payload.stale);
+      failure = savedCopy ? savedNotice('Showing saved calendar events', 'Saved copy · refresh to request the latest updates.') : null;
       renderWeek(payload);
       renderFilters();
       renderList();
@@ -82,6 +95,7 @@ export default async function newsView(ctx, container, feature, params) {
       phase = 'failed';
       const cached = weekCache.get(week);
       events = cached?.events || [];
+      savedCopy = Boolean(cached);
       failure = cached ? savedNotice('Showing the last successful calendar', 'Refresh unavailable · showing the saved copy for this week.') : state({
         title: 'The calendar did not answer',
         text: controller.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message,
@@ -96,15 +110,49 @@ export default async function newsView(ctx, container, feature, params) {
   }
 
   function renderWeek(payload) {
-    render(weekRow,
-      button('Previous', { variant: 'quiet', icon: 'chevron', onClick: () => move(-1) }),
-      mono(week == null || week === 0 ? 'this week' : `${week > 0 ? '+' : ''}${week} week(s)`),
-      button('Next', { variant: 'quiet', icon: 'chevron', onClick: () => move(1) }),
-      button('Today', { variant: 'ghost', onClick: () => { week = null; load(); }, disabled: week == null || week === defaultWeek }));
-    if (payload.from == null) return;
-    const from = dateLabel(payload.from, { month: 'short', day: 'numeric' });
-    const to = dateLabel(payload.to - 1, { month: 'short', day: 'numeric', year: 'numeric' });
-    weekRow.prepend(el('div', { class: 'news-week-title' }, el('h1', { text: `${from} – ${to}` }), mono(`${payload.count} events · times in ${timeZone}`)));
+    const currentWeek = week == null || week === 0;
+    render(navRow,
+      el('button', {
+        class: 'news-nav__btn news-nav__btn--prev', type: 'button', 'aria-label': 'Previous week',
+        onClick: () => move(-1),
+      }, icon('chevron'), el('span', { text: 'Previous' })),
+      el('button', {
+        class: `news-nav__btn news-nav__btn--today${currentWeek ? ' news-nav__btn--on' : ''}`,
+        type: 'button', 'aria-pressed': String(currentWeek),
+        onClick: () => { week = null; load(); },
+      }, el('span', { text: 'Today' })),
+      el('button', {
+        class: 'news-nav__btn', type: 'button', 'aria-label': 'Next week',
+        onClick: () => move(1),
+      }, el('span', { text: 'Next' }), icon('chevron')));
+    if (payload.from == null) {
+      weekKicker.textContent = 'WEEK';
+      weekTitle.textContent = 'This week';
+      weekMeta.textContent = 'Requesting the calendar…';
+      return;
+    }
+    weekKicker.textContent = `WEEK ${String(weekNumber(payload.from)).padStart(2, '0')}`;
+    // The range ends on the last day the feed actually returned, so a Tehran user
+    // never sees the week run into the following Monday.
+    const lastDay = dayStarts.length ? dayStarts[dayStarts.length - 1] : payload.to - 1;
+    weekTitle.textContent = `${dateLabel(payload.from, { month: 'short', day: 'numeric' })} – ${dateLabel(lastDay, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    weekMeta.textContent = metaLine(payload.count ?? 0);
+  }
+
+  /** `158 EVENTS · ASIA/TEHRAN · SAVED COPY`, the line under the week title. */
+  function metaLine(count) {
+    return [ `${count} event${count === 1 ? '' : 's'}`, timeZone, savedCopy ? 'saved copy' : '' ]
+      .filter(Boolean).join(' · ').toUpperCase();
+  }
+
+  /** ISO-8601 week number, so `WEEK 44` is the same number the calendar uses. */
+  function weekNumber(time) {
+    const date = new Date(time);
+    const target = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const day = target.getUTCDay() || 7;
+    target.setUTCDate(target.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+    return Math.ceil(((target - yearStart) / 86400000 + 1) / 7);
   }
 
   function move(step) {
@@ -123,7 +171,7 @@ export default async function newsView(ctx, container, feature, params) {
       options: IMPORTANCE.map((level) => [level.id, `${level.label} · ${countryEvents().filter((event) => level.matches(event.importance)).length}`]),
       onChange: (value) => { importance = value; renderList(); },
     });
-    importanceSelect.classList.add('news-importance-filter');
+    importanceSelect.classList.add('news-importance-filter', 'field--select');
     render(filterRow, importanceSelect, countrySelect());
   }
 
@@ -133,7 +181,7 @@ export default async function newsView(ctx, container, feature, params) {
       options: [['', 'All countries'], ...countries.map((country) => [country, country])],
       onChange: (value) => { countryFilter = value; renderFilters(); renderList(); },
     });
-    select.classList.add('news-country');
+    select.classList.add('news-country', 'field--select');
     return select;
   }
 
@@ -153,8 +201,7 @@ export default async function newsView(ctx, container, feature, params) {
     if (phase === 'loading' || phase === 'idle') return;
     if (phase === 'failed' && !events.length) { render(listRoot, failure); return; }
     const rows = visible();
-    const subtitle = weekRow.querySelector('.news-week-title .mono');
-    if (subtitle) subtitle.textContent = `${rows.length} events · times in ${timeZone}${failure ? ' · saved copy' : ''}`;
+    weekMeta.textContent = metaLine(rows.length);
     if (!rows.length && !dayStarts.length) {
       render(listRoot, state({
         title: events.length ? 'No events match this filter' : 'The feed returned no events for this week',
@@ -209,11 +256,51 @@ export default async function newsView(ctx, container, feature, params) {
     return el('article', { class: `news-event${released ? ' news-event--released' : ''}` },
       el('div', { class: 'news-event__meta' }, importanceDot(event.importance),
         el('div', { class: 'news-event__clock' }, mono(dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }), 'bone'), mono(`${utc4} UTC-4`)),
-        el('span', { class: 'grow' }), mono(event.country || '—', 'bone')),
+        el('span', { class: 'grow' }), countryTag(event.country)),
       el('div', { class: 'news-event__title' }, released ? pill('Released') : null,
         el('span', { text: event.title }), event.period ? el('em', { text: event.period }) : null),
       stats.some((key) => String(event[key] ?? '').trim()) ? el('div', { class: 'news-event__values' }, stats.map((key) =>
         el('div', {}, mono(key), el('span', { class: 'news-event__value', text: eventValue(event[key], event.unit) })))) : null);
+  }
+
+  /** The phone's own flag rule: regional-indicator glyphs, with ERL drawn as EU. */
+  function countryParts(code) {
+    const raw = String(code ?? '').trim().toUpperCase();
+    if (!raw) return { flag: '', iso: '—' };
+    const iso = raw === 'ERL' ? 'EU' : raw;
+    const flag = /^[A-Z]{2}$/.test(iso)
+      ? [...iso].map((letter) => String.fromCodePoint(0x1F1E6 + letter.charCodeAt(0) - 65)).join('')
+      : '';
+    return { flag, iso };
+  }
+
+  function countryLabel(code) {
+    const { flag, iso } = countryParts(code);
+    return [flag, iso].filter(Boolean).join(' ');
+  }
+
+  /**
+   * The country's flag plus its code, the way `countryLabel` draws it on the phone.
+   * The bundled SVG is used where the platform has one (Windows has no flag emoji),
+   * and the regional-indicator glyph is the fallback.
+   */
+  function countryTag(code) {
+    const { flag, iso } = countryParts(code);
+    const src = iso === '—' ? '' : `/images/flags/${iso.toLowerCase()}.svg`;
+    const glyph = flag
+      ? el('span', { class: 'news-flag', text: flag, 'aria-hidden': 'true' })
+      : null;
+    const image = src
+      ? el('img', {
+        class: 'news-flagimg', src, alt: '', width: '20', height: '15', loading: 'lazy',
+        onError: (event) => {
+          const img = event.currentTarget;
+          img.replaceWith(glyph || el('span', { class: 'news-flag', text: iso }));
+        },
+      })
+      : glyph;
+    return el('span', { class: 'mono mono--bone news-country-tag' },
+      image, el('span', { text: ` ${iso}` }));
   }
 
   function eventValue(raw, unit) {

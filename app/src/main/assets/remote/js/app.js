@@ -19,7 +19,7 @@ import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket } from './socket.js';
 import { createRouter, takePairingCode } from './router.js';
 import {
-  button, chip, el, field, installToasts, mono, pill, pulse, render, sectionLabel, state, table, toast,
+  button, chip, el, field, icon, installToasts, mono, pill, pulse, render, sectionLabel, state, table, toast,
 } from './ui.js';
 
 /** View modules, lazy-loaded one page at a time. */
@@ -28,6 +28,8 @@ const VIEWS = {
   alerts: () => import('./views/alerts.js'),
   journal: () => import('./views/journal.js'),
   news: () => import('./views/news.js'),
+  sessions: () => import('./views/sessions.js'),
+  checklist: () => import('./views/checklist.js'),
   ai: () => import('./views/ai.js'),
   indicators: () => import('./views/indicators.js'),
   settings: () => import('./views/settings.js'),
@@ -224,7 +226,26 @@ function mountShell(status) {
   });
 }
 
-function navItem(id, rune, label, tag, title = '') {
+/**
+ * One line icon per destination, drawn from the same set the buttons use — the
+ * sidebar is a control surface, not a legend, so it carries no runes. A feature
+ * the phone adds later falls back to `link` until it gets its own drawing.
+ */
+const NAV_ICONS = {
+  markets: 'indicators',
+  alerts: 'bell',
+  journal: 'book',
+  news: 'news',
+  sessions: 'clock',
+  checklist: 'checklist',
+  ai: 'image',
+  indicators: 'code',
+  settings: 'sliders',
+  remote: 'monitor',
+  capabilities: 'code',
+};
+
+function navItem(id, label, tag, title = '') {
   return el('a', {
     class: 'nav__item',
     href: `#/${id}`,
@@ -235,9 +256,9 @@ function navItem(id, rune, label, tag, title = '') {
       router.go(id);
     },
   },
-  el('span', { class: 'nav__rune', text: rune }),
+  el('span', { class: 'nav__icon' }, icon(NAV_ICONS[id] || 'link', 17)),
   el('span', { class: 'nav__label', text: label }),
-  el('span', { class: 'nav__tag', text: String(tag) }));
+  el('span', { class: 'nav__count', text: String(tag) }));
 }
 
 function operationCount(feature) {
@@ -254,7 +275,6 @@ function buildNav() {
       sectionLabel('', 'The app'),
       appFeatures.map((feature) => navItem(
         feature.id,
-        feature.rune || '𐰀',
         feature.title,
         operationCount(feature),
         feature.summary || feature.title,
@@ -263,12 +283,11 @@ function buildNav() {
       sectionLabel('', 'This server'),
       serverFeatures.map((feature) => navItem(
         feature.id,
-        feature.rune || '𐱅',
         feature.title,
         operationCount(feature),
         feature.summary || feature.title,
       )),
-      navItem('capabilities', '𐰚', 'Every endpoint', totalOperations(), 'The registry the phone serves')),
+      navItem('capabilities', 'Every endpoint', totalOperations(), 'The registry the phone serves')),
   ];
 
   render(navEl, groups);

@@ -11,7 +11,13 @@ for (const key of ['window', 'document', 'navigator', 'localStorage', 'location'
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
 window.cancelAnimationFrame = window.clearTimeout;
-const context = new Proxy({ measureText: () => ({ width: 30 }) }, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
+const rects = [];
+const drawing = {
+  measureText: () => ({ width: 30 }),
+  fillRect: (...args) => rects.push({ fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
+  setLineDash: () => {},
+};
+const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
 dom.window.HTMLCanvasElement.prototype.getContext = () => context;
 dom.window.HTMLCanvasElement.prototype.setPointerCapture = () => {};
 const { api } = await import('../../app/src/main/assets/remote/js/api.js');
@@ -20,6 +26,9 @@ const news = (await import('../../app/src/main/assets/remote/js/views/news.js'))
 const ai = (await import('../../app/src/main/assets/remote/js/views/ai.js')).default;
 const settingsView = (await import('../../app/src/main/assets/remote/js/views/settings.js')).default;
 const markets = (await import('../../app/src/main/assets/remote/js/views/markets.js')).default;
+const alertsView = (await import('../../app/src/main/assets/remote/js/views/alerts.js')).default;
+const sessionsView = (await import('../../app/src/main/assets/remote/js/views/sessions.js')).default;
+const checklistView = (await import('../../app/src/main/assets/remote/js/views/checklist.js')).default;
 const listeners = new Map();
 const ctx = { bus: { on: (name, handler) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(handler); return () => listeners.get(name).delete(handler); } }, features: [] };
 const emit = (name, payload) => listeners.get(name)?.forEach((handler) => handler(payload));
@@ -114,10 +123,32 @@ api.get = async (path) => {
   if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }] };
   return { themes: [] };
 };
+const runCalls = [];
+const orderBlock = { leftTime: 600000, rightTime: 1200000, top: 12, bottom: 9, fill: '#26A69A', fillAlpha: 0.2, border: '#26A69A', borderAlpha: 1, borderWidth: 1, dashed: false, extendRight: true };
+api.post = async (path, body) => {
+  runCalls.push({ path, body });
+  if (path === '/api/indicators/run') return { result: { overlay: true, boxes: [orderBlock], plots: [], hlines: [], lines: [], labels: [] } };
+  return {};
+};
+const getMarket = api.get;
+api.get = async (path) => {
+  if (path.startsWith('/api/indicators/chart')) {
+    return { attached: [{ id: 'a1', scriptId: 'builtin-ict_order_block', title: 'ICT Order Block', visible: true, overlay: true, settings: {} }] };
+  }
+  return getMarket(path);
+};
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 2);
+assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 3);
+// The card names the instrument the way a terminal does: ticker, serif pair,
+// huge quote, then the strip that says which chart you are looking at.
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
+assert.equal(root.querySelector('.chart-head__pair').textContent, 'Gold / USD');
+assert.equal(root.querySelector('.chart-head__quote').textContent, '—', 'no quote yet, never a zero');
+assert.equal(root.querySelector('.chart-strip__label').textContent, 'PRICE CHART · 5M');
+assert(root.querySelector('.chart-draw .button'), 'the alert line button is full width under the chart');
+assert(root.querySelector('.chart-drawer input'), 'the instrument search stays reachable');
 assert(root.querySelector('.chart-controls [aria-label="Requested candle history"]'));
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 const find = root.querySelector('input'); find.value = 'eur'; find.dispatchEvent(new window.Event('input'));
@@ -128,6 +159,118 @@ const canvas = root.querySelector('canvas');
 canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100, cancelable: true }));
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(context.fillStyle !== undefined, true);
+// Attached studies are run on the phone and painted here: an order block has to
+// reach the canvas, otherwise the web chart silently drops what the app draws.
+await new Promise((resolve) => setTimeout(resolve, 1200));
+const run = runCalls.find((entry) => entry.path === '/api/indicators/run');
+assert(run, 'the attached ICT Order Block study is run');
+assert.equal(run.body.symbol, 'XAUUSD');
+assert.equal(run.body.interval, '5');
+assert.equal(run.body.scriptId, 'builtin-ict_order_block');
+const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.alpha ?? 1) - 0.2) < 0.001);
+assert(box, 'the order block is filled with its own colour and alpha');
+dispose();
+// Alerts is about what is armed now: the crossing archive is gone from the page
+// and it must not even be requested.
+const alertFetches = [];
+api.get = async (path) => {
+  alertFetches.push(path);
+  if (path === '/api/alerts') return { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', targetInput: '3900', target: 3900, enabled: true, channel: 'Phone' }], channels: ['Phone'], pairs: ['Gold / USD'] };
+  if (path === '/api/alerts/engine') return { total: 1, enabled: 1, feed: 'live', quotes: 12 };
+  if (path === '/api/markets/quotes') return { quotes: [] };
+  return {};
+};
+dispose = await alertsView(ctx, root, {});
+assert(root.textContent.includes('Gold / USD'));
+assert(!alertFetches.some((path) => path.includes('/triggered')), 'no crossing archive request');
+assert(!root.textContent.toLowerCase().includes('crossing'), 'no past/triggered alerts section');
+dispose();
+
+// Market sessions: the windows and the overlap come from the phone, and every bar
+// has to sit on the same 24-hour scale as the hour ruler.
+const sessions = {
+  zone: 'Tehran', utcOffset: 'UTC+3:30', clock: '19:19', date: 'Sunday, 1 November',
+  note: 'Hours move by 1h when daylight saving changes in each city.',
+  overlap: {
+    label: 'PEAK OVERLAP', active: true, start: 990, end: 1230, times: '16:30 – 20:30',
+    note: 'London and New York are both open. The overlap ends in 1h 11m.', minutesLeft: 71,
+    segments: [{ start: 990, end: 1230 }],
+  },
+  sessions: [
+    { id: 'syd', city: 'Sydney', tone: 'muted', open: false, start: 30, end: 570, opensAt: '00:30', closesAt: '09:30', hint: 'Opens in 5h 11m', segments: [{ start: 30, end: 570 }] },
+    { id: 'tyo', city: 'Tokyo', tone: 'red', open: false, start: 210, end: 750, opensAt: '03:30', closesAt: '12:30', hint: 'Opens in 8h 11m', segments: [{ start: 210, end: 750 }] },
+    { id: 'ldn', city: 'London', tone: 'up', open: true, start: 690, end: 1230, opensAt: '11:30', closesAt: '20:30', hint: 'Closes in 1h 11m', segments: [{ start: 690, end: 1230 }] },
+    { id: 'nyc', city: 'New York', tone: 'bone', open: true, start: 990, end: 1530, opensAt: '16:30', closesAt: '01:30', hint: 'Closes in 6h 11m', segments: [{ start: 0, end: 90 }, { start: 990, end: 1440 }] },
+  ],
+};
+api.get = async (path) => (path === '/api/sessions' ? sessions : {});
+dispose = await sessionsView(ctx, root, {});
+assert.equal(root.querySelectorAll('.session-map__track').length, 4);
+const bar = root.querySelector('.session-bar--up');
+assert(bar.style.left.startsWith('47.916'), '11:30 lands at 690/1440 of the track');
+assert(root.querySelectorAll('.session-overlap').length === 4, 'the overlap band rides every track');
+assert(root.querySelector('.session-now').style.left.startsWith('80.486'), 'the now rule lands at 19:19');
+assert(root.textContent.includes('PEAK OVERLAP'));
+assert(root.textContent.includes('Closes in 1h 11m'), 'the countdown is the phone’s');
+assert.equal(root.querySelectorAll('.session-card').length, 4);
+assert.equal(root.querySelectorAll('.session-bar').length, 5, 'New York wraps past midnight into 2 bars');
+dispose();
+
+// The checklist writes the whole ticked set on every change, so two tabs cannot
+// merge their way into a wrong score.
+const groups = () => [
+  { id: 'market', title: 'MARKET', done: 0, total: 3, items: [
+    { id: 'trend', label: 'Higher-timeframe trend agrees', checked: false },
+    { id: 'news', label: 'No high-impact news soon', checked: false },
+    { id: 'session', label: 'Active session (London / NY)', checked: false }] },
+  { id: 'setup', title: 'SETUP', done: 0, total: 3, items: [
+    { id: 'bos', label: 'Break of structure confirmed', checked: false },
+    { id: 'ob', label: 'Price retesting the order block', checked: false },
+    { id: 'candle', label: 'Entry candle closed as expected', checked: false }] },
+  { id: 'risk', title: 'RISK', done: 0, total: 3, items: [
+    { id: 'stop', label: 'Stop loss placed', checked: false },
+    { id: 'limit', label: 'Risk is within my per-trade limit', checked: false },
+    { id: 'rr', label: 'Reward-to-risk at least 1:2', checked: false }] },
+];
+function sheet(checked = ['trend', 'news', 'bos', 'stop'], extra = {}) {
+  const rows = groups().map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({ ...item, checked: checked.includes(item.id) })),
+    done: group.items.filter((item) => checked.includes(item.id)).length,
+  }));
+  const done = rows.reduce((sum, group) => sum + group.done, 0);
+  return {
+    done, total: 9, remaining: 9 - done, ready: done === 9,
+    pair: 'Gold / USD', setup: 'BOS retest', timeframe: '15M',
+    pairLabel: 'Gold / USD', setupLabel: 'BOS retest · 15M', groups: rows,
+    pairs: ['Gold / USD', 'NASDAQ / USD'], setups: ['BOS retest', 'Breakout'],
+    timeframes: ['5M', '15M', '1H', '4H', '1D'], ...extra,
+  };
+}
+const writes = [];
+api.get = async (path) => (path === '/api/checklist' ? sheet() : {});
+api.put = async (path, body) => {
+  writes.push(body);
+  if (body.reset) return sheet([]);
+  if (body.checked) return sheet(body.checked);
+  return sheet(['trend', 'news', 'bos', 'stop'], body);
+};
+dispose = await checklistView(ctx, root, {});
+assert.equal(root.querySelectorAll('.check-row').length, 9);
+assert.equal(root.querySelectorAll('.check-row.is-checked').length, 4);
+assert(root.textContent.includes('NOT READY'));
+assert(root.textContent.includes('5 LEFT TO CHECK'));
+assert(root.querySelectorAll('.check-group').length === 3);
+const rows = [...root.querySelectorAll('.check-row')];
+rows[2].click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.deepEqual([...writes.at(-1).checked].sort(), ['bos', 'news', 'session', 'stop', 'trend']);
+assert(root.textContent.includes('4 LEFT TO CHECK'), 'one more tick, one fewer to go');
+const reset = [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Reset');
+reset.click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.deepEqual(writes.at(-1), { reset: true });
+assert(root.textContent.includes('9 LEFT TO CHECK'));
 dispose();
 api.get = async (path) => {
   if (path.endsWith('/skills')) return { skills: [{ id: 'analyst', name: 'Market Analyst', builtin: true, tagline: 'Market context' }] };
@@ -227,7 +370,7 @@ analysisPair.value = 'Gold / USD'; analysisPair.dispatchEvent(new window.Event('
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert(statsRequest.includes('pair=Gold'));
 analysis.destroy();
-console.log('OK — PDF settings accordion, AI prompt/stream Markdown, Analyze tabs/calendar/filter, journal cleanup, news states, symbol search, history choices, alert-line gesture and chart zoom');
+console.log('OK — PDF settings accordion, AI prompt/stream Markdown, Analyze tabs/calendar/filter, journal cleanup, news states, symbol search, history choices, alert-line gesture, chart zoom, order-block painting, market sessions and the pre-trade sheet');
 window.close();
 
 // Persisted AI clocks must not be parsed as dates, including local midnight.

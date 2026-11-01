@@ -49,6 +49,9 @@ internal fun JSONObject.num(key: String, value: Double?): JSONObject {
 internal fun color(argb: Long): String =
     java.lang.String.format(java.util.Locale.US, "#%06x", argb and 0xFFFFFF)
 
+/** 0..1 opacity of an ARGB colour, so a browser can honour the same fill strength. */
+internal fun alpha(argb: Long): Double = ((argb ushr 24) and 0xFF) / 255.0
+
 /** Encodes a list without building an intermediate `List<JSONObject>`. */
 internal fun <T> jsonArray(items: List<T>, encode: (T) -> JSONObject): JSONArray {
     val out = JSONArray()
@@ -341,7 +344,9 @@ object RemoteJson {
                         .num("top", box.top)
                         .num("bottom", box.bottom)
                         .put("fill", color(box.fillColor))
+                        .num("fillAlpha", alpha(box.fillColor))
                         .put("border", color(box.borderColor))
+                        .num("borderAlpha", alpha(box.borderColor))
                         .put("borderWidth", box.borderWidth)
                         .put("dashed", box.dashed)
                         .put("extendRight", box.extendRight)

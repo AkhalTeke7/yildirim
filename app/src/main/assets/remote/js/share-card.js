@@ -4,13 +4,14 @@
  * No full-card background photo and no colour picker: cream paper, serif display
  * type, monospace labels, one green accent, an optional ink artwork that bleeds
  * in from the right edge and the trade's own journal chart along the bottom.
+ * The chart is drawn whole by default (`chartFit: 'fit'`); `fill` crops it.
  * Every text block comes from a journal field, so a block with no data is simply
  * skipped. Tokens and geometry are mirrored in `JournalShareCard.kt`; keep the
  * two renderers in sync.
  */
 
 import { api } from './api.js';
-import { button, el, field, modal, mono, render, sectionLabel } from './ui.js';
+import { button, chip, el, field, modal, mono, render, sectionLabel } from './ui.js';
 
 export const CARD = Object.freeze({ width: 1200, height: 934 });
 
@@ -47,11 +48,11 @@ const FONT = Object.freeze({
 const BOX = Object.freeze({
   cardX: 24, cardY: 24, cardW: 1152, cardH: 886, radius: 40,
   left: 76, right: 1124, contentW: 1048,
-  headerTop: 68, pairTop: 96, setupTop: 178, pillTop: 208, pillHeight: 34,
-  pnlLabelTop: 264, pnlTop: 282,
-  metaLabelTop: 410, metaTop: 430, metaHeight: 38, metaGap: 20,
-  commentLabelTop: 478, commentTop: 498, commentLine: 22, commentLines: 2,
-  chartTop: 548, chartHeight: 300, chartStrip: 46, chartRadius: 26,
+  headerTop: 68, pairTop: 96, setupTop: 176, pillTop: 204, pillHeight: 34,
+  pnlLabelTop: 252, pnlTop: 268,
+  metaLabelTop: 394, metaTop: 414, metaHeight: 38, metaGap: 20,
+  commentLabelTop: 456, commentTop: 474, commentLine: 22, commentLines: 2,
+  chartTop: 524, chartHeight: 324, chartStrip: 46, chartRadius: 26,
   footerTop: 854,
   artW: 520, artH: 522,
 });
@@ -310,6 +311,17 @@ function inkLayer(like, image, width, height) {
   return layer;
 }
 
+// Shows the whole image inside the area, centred, so nothing is cropped.
+function contain(x, image, left, top, width, height) {
+  const iw = image.naturalWidth || image.width;
+  const ih = image.naturalHeight || image.height;
+  if (!iw || !ih) return;
+  const scale = Math.min(width / iw, height / ih);
+  const w = iw * scale;
+  const h = ih * scale;
+  x.drawImage(image, left + (width - w) / 2, top + (height - h) / 2, w, h);
+}
+
 function cover(x, image, left, top, width, height) {
   const iw = image.naturalWidth || image.width;
   const ih = image.naturalHeight || image.height;
@@ -359,7 +371,7 @@ function drawPill(x, writer, left, top, { label, fill = null, outline = null, co
 // --------------------------------------------------------------------- drawing
 
 export function drawShareCard(canvas, trade, options = {}) {
-  const { artwork = null, chart = null, name = '', timeframe = '', chartLabel = '' } = options;
+  const { artwork = null, chart = null, name = '', timeframe = '', chartLabel = '', chartFit = 'fit' } = options;
   canvas.width = CARD.width;
   canvas.height = CARD.height;
   const x = canvas.getContext('2d');
@@ -464,8 +476,11 @@ export function drawShareCard(canvas, trade, options = {}) {
   x.clip();
   const imageTop = BOX.chartTop + BOX.chartStrip;
   const imageHeight = BOX.chartHeight - BOX.chartStrip;
-  if (chart) cover(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight);
-  else {
+  // `fit` shows the whole journal screenshot; `fill` crops it to the panel band.
+  if (chart) {
+    const place = chartFit === 'fill' ? cover : contain;
+    place(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight);
+  } else {
     writer.text('NO CHART ATTACHED', BOX.left + BOX.contentW / 2, imageTop + imageHeight / 2 - 8, {
       size: 12, tracking: 1.6, color: CARD_COLORS.chartEmpty, align: 'center',
     });
@@ -497,15 +512,58 @@ export function drawShareCard(canvas, trade, options = {}) {
 
 // ---------------------------------------------------------------------- dialog
 
-function readImage(src) {
-  if (!src) return Promise.resolve(null);
+function loadImageElement(src, crossOrigin) {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    if (/^https?:/i.test(src) && new URL(src).origin !== location.origin) image.crossOrigin = 'anonymous';
+    if (crossOrigin) image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Could not load the selected artwork or chart. Try another artwork or chart.'));
+    image.onerror = () => reject(new Error('unusable'));
     image.src = src;
   });
+}
+
+/**
+ * Loads a card image. The bytes are fetched first where the browser allows it, so
+ * a same-origin token URL (/api/journal/images/…?token=…) never taints the canvas
+ * and a link that sends CORS headers still works. Only then does it fall back to
+ * a plain <img> load, and a failure names the block that failed.
+ */
+async function readImage(src, label, objectUrls) {
+  if (!src) return null;
+  const failed = () => new Error(
+    `The ${label} could not be loaded. Pick another ${label}; a chart link has to allow the browser to read it.`,
+  );
+  if (/^(blob|data):/i.test(src)) {
+    return loadImageElement(src, false).catch(() => { throw failed(); });
+  }
+  try {
+    const response = await fetch(src, { credentials: 'same-origin' });
+    if (response?.ok) {
+      const url = URL.createObjectURL(await response.blob());
+      objectUrls.add(url);
+      return await loadImageElement(url, false);
+    }
+  } catch {
+    /* links without CORS headers refuse fetch; the direct load below still tries */
+  }
+  let crossOrigin = false;
+  try {
+    crossOrigin = /^https?:/i.test(src) && new URL(src).origin !== location.origin;
+  } catch {
+    crossOrigin = false;
+  }
+  try {
+    return await loadImageElement(src, crossOrigin);
+  } catch {
+    // Last resort: a link that refuses CORS still draws, and the export step then
+    // says why the PNG cannot be produced instead of blaming the wrong thing.
+    if (!crossOrigin) throw failed();
+    try {
+      return await loadImageElement(src, false);
+    } catch {
+      throw failed();
+    }
+  }
 }
 
 function slotTimeframe(slot, index) {
@@ -517,7 +575,7 @@ export async function openShareCard(trade) {
   const preview = el('div', { class: 'share-card-preview' }, mono('Preparing preview…'));
   const controls = el('div', { class: 'stack' });
   const error = el('div', { class: 'share-card-error', role: 'alert' });
-  let closed = false, version = 0, canvas = null, customArtwork = null;
+  let closed = false, version = 0, canvas = null;
   const objectUrls = new Set();
   const dialog = modal({ title: 'Trade card · Share result', body: [preview, controls, error], onClose: () => {
     closed = true; version++; objectUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -537,9 +595,11 @@ export async function openShareCard(trade) {
     })).filter((entry) => entry.src);
     let artwork = artworkEntries[0]?.src || '';
     let chartEntry = chartEntries[0] || null;
+    let chartFit = 'fit';
     let name = '';
     const artworkGrid = el('div', { class: 'share-card-photos share-card-characters' });
     const chartRow = el('div', { class: 'share-card-charts' });
+    const chartFitRow = el('div', { class: 'row row--wrap' });
     const exportBlob = async () => {
       if (!canvas) throw new Error('Wait for the preview to finish, then try again.');
       return new Promise((resolve, reject) => {
@@ -575,10 +635,13 @@ export async function openShareCard(trade) {
           document.fonts?.load?.('400 15px Vazirmatn'),
         ]).catch(() => {});
         await document.fonts?.ready;
-        const [artworkImage, chartImage] = await Promise.all([readImage(artworkSource), readImage(chartSource)]);
+        const [artworkImage, chartImage] = await Promise.all([
+          readImage(artworkSource, 'artwork', objectUrls),
+          readImage(chartSource, 'chart', objectUrls),
+        ]);
         if (closed || generation !== version) return;
         canvas = drawShareCard(el('canvas', { 'aria-label': 'Trade card preview' }), trade, {
-          artwork: artworkImage, chart: chartImage, name: enteredName,
+          artwork: artworkImage, chart: chartImage, name: enteredName, chartFit,
           timeframe: chartEntry?.timeframe || '', chartLabel: chartEntry?.caption || '',
         });
         render(preview, canvas);
@@ -586,8 +649,7 @@ export async function openShareCard(trade) {
       } catch (e) { if (!closed && generation === version) error.textContent = e.message; }
     };
     const paintChoices = () => {
-      const entries = [...artworkEntries, ...(customArtwork ? [{ label: 'Your artwork', src: customArtwork }] : [])];
-      render(artworkGrid, entries.map((entry) => el('button', {
+      render(artworkGrid, artworkEntries.map((entry) => el('button', {
         class: `share-card-photo${entry.src === artwork ? ' share-card-photo--selected' : ''}`,
         type: 'button', 'aria-pressed': String(entry.src === artwork),
         onClick: () => { artwork = entry.src; paintChoices(); paint(); },
@@ -604,24 +666,18 @@ export async function openShareCard(trade) {
           onClick: () => { chartEntry = entry; paintChoices(); paint(); },
         }, el('img', { src: entry.src, alt: entry.label }), el('span', { text: entry.label }))),
       ]);
+      // The fit choice only matters while a chart is on the card.
+      render(chartFitRow, chartEntry ? [
+        chip('Whole chart', { active: chartFit === 'fit', onClick: () => { chartFit = 'fit'; paintChoices(); paint(); } }),
+        chip('Fill panel', { active: chartFit === 'fill', onClick: () => { chartFit = 'fill'; paintChoices(); paint(); } }),
+      ] : []);
     };
-    const upload = el('input', {
-      type: 'file', accept: 'image/*', 'aria-label': 'Choose your own ink artwork',
-      onChange: (event) => {
-        const file = event.target.files?.[0]; if (!file) return;
-        if (file.size > 20 * 1024 * 1024) { error.textContent = 'Choose an image smaller than 20 MB.'; return; }
-        if (customArtwork) { URL.revokeObjectURL(customArtwork); objectUrls.delete(customArtwork); }
-        customArtwork = URL.createObjectURL(file); objectUrls.add(customArtwork);
-        artwork = customArtwork; paintChoices(); paint();
-      },
-    });
     render(controls,
       field({ label: 'Name on card · optional', placeholder: 'Your name or handle', onInput: (value) => { name = value; paint(); } }),
       sectionLabel('', 'Ink artwork · right side'), artworkGrid,
       el('div', { class: 'row row--wrap' },
-        button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } }),
-        upload),
-      sectionLabel('', 'Journal chart · bottom'), chartRow,
+        button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } })),
+      sectionLabel('', 'Journal chart · bottom'), chartRow, chartFitRow,
       mono('Trade data — date, pair, result, PnL, strategies, tags and comments — is filled from the journal. Sharing never changes the trade. If system sharing is unavailable, Share PNG downloads the image.'),
       el('div', { class: 'row row--wrap' }, share, save));
     paintChoices(); await paint();

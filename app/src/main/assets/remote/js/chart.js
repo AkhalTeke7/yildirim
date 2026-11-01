@@ -15,6 +15,9 @@ const VOLUME_LANE = 0.16;
 const BOTTOM_MARGIN = 0.04;
 const AXIS_WIDTH = 64;
 const TIME_HEIGHT = 20;
+// Empty bars kept to the right of the newest candle, like a terminal's right
+// margin: the last price never sits against the axis.
+const RIGHT_GAP_BARS = 8;
 
 export function createChart(root, { onHover = null, onAlert = null } = {}) {
   const canvas = document.createElement('canvas');
@@ -37,6 +40,9 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
   let alertDrag = false;
   let draftPrice = null;
   let alerts = [];
+  // Indicator output for this chart (order blocks, plots, levels), run on the
+  // phone through POST /api/indicators/run.
+  let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [] };
   function pointerPrice(event) {
     if (!geometry) return null;
     const box = canvas.getBoundingClientRect();
@@ -176,17 +182,21 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     high += span * priceShift;
 
     const volumeTop = plot.bottom - plot.height * VOLUME_LANE;
-    const barWidth = plot.width / candles.length;
+    const barWidth = plot.width / (candles.length + RIGHT_GAP_BARS);
     const bodyWidth = Math.max(1, Math.min(barWidth * 0.68, 14));
 
     const xAt = (index) => plot.left + barWidth * index + barWidth / 2;
     const yAt = (price) => plot.top + ((high - price) / (high - low)) * (volumeTop - plot.top);
 
-    geometry = { plot, candles, low, high, xAt, yAt, barWidth, volumeTop, maxVolume };
+    // `startIndex` is the global index of the first visible bar, so indicator
+    // anchors in time land on the same candle while the chart pans.
+    const startIndex = Math.max(0, end - candles.length);
+    geometry = { plot, candles, low, high, xAt, yAt, barWidth, volumeTop, maxVolume, all: allCandles, startIndex };
 
     drawGrid(plot, low, high, yAt, width);
     drawVolume(candles, barWidth, bodyWidth, plot, volumeTop, maxVolume);
     drawCandles(candles, barWidth, bodyWidth, xAt, yAt);
+    drawInsights(plot, high, low, yAt, allCandles);
     drawDrawings(xAt, yAt, plot);
     ctx.save();
     ctx.font = '11px "JetBrains Mono", monospace';
@@ -206,6 +216,131 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     drawTimeAxis(candles, xAt, plot, height, barWidth);
     drawLegend(width);
     drawCrosshair(width, height);
+  }
+
+  /**
+   * Last bar index whose time is <= [time], so an indicator box anchored in
+   * time stays on the same candle while the chart pans.
+   */
+  function barAtTime(all, time) {
+    if (!all.length) return -1;
+    let lo = 0;
+    let hi = all.length - 1;
+    if (time <= all[0].t) return 0;
+    if (time >= all[hi].t) return hi;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (all[mid].t <= time) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  function drawInsights(plot, high, low, yAt, all) {
+    const scale = plot.height / Math.max(1e-9, high - low);
+    const xOfTime = (time, startIndex) => {
+      const index = barAtTime(all, time);
+      if (index < 0) return null;
+      return plot.left + (index - startIndex + 0.5) * geometry.barWidth;
+    };
+    const startIndex = geometry.startIndex;
+    const yOf = (price) => {
+      if (!Number.isFinite(price)) return null;
+      const y = yAt(price);
+      return Math.max(plot.top - 4, Math.min(plot.bottom + 4, y));
+    };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
+    ctx.clip();
+    // zones → levels → series → labels, the same order the phone paints
+    (insights.boxes || []).forEach((box) => {
+      const x1 = xOfTime(box.leftTime, startIndex);
+      if (x1 == null) return;
+      const open = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8;
+      const x2 = open ? plot.right : xOfTime(box.rightTime, startIndex);
+      if (x2 == null) return;
+      const left = Math.min(x1, x2);
+      const right = Math.max(x1, x2);
+      if (right - left < 1) return;
+      const top = yOf(Math.max(box.top, box.bottom));
+      const bottom = yOf(Math.min(box.top, box.bottom));
+      if (top == null || bottom == null) return;
+      const fillAlpha = Number.isFinite(box.fillAlpha) ? box.fillAlpha : 0.18;
+      if (fillAlpha > 0.01) {
+        ctx.globalAlpha = Math.min(1, fillAlpha);
+        ctx.fillStyle = box.fill || 'transparent';
+        ctx.fillRect(left, top, right - left, Math.max(1, bottom - top));
+        ctx.globalAlpha = 1;
+      }
+      const borderAlpha = Number.isFinite(box.borderAlpha) ? box.borderAlpha : 1;
+      if (borderAlpha > 0.01 && box.border) {
+        ctx.globalAlpha = Math.min(1, borderAlpha);
+        ctx.strokeStyle = box.border;
+        ctx.lineWidth = Math.max(1, Math.min(4, box.borderWidth || 1));
+        ctx.setLineDash(box.dashed ? [5, 3] : []);
+        ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, right - left - 1), Math.max(1, bottom - top - 1));
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+    });
+    (insights.hlines || []).forEach((line) => {
+      const y = yOf(line.price);
+      if (y == null) return;
+      ctx.strokeStyle = line.color || style.grid;
+      ctx.lineWidth = 1;
+      ctx.setLineDash(line.dashed ? [5, 3] : []);
+      ctx.beginPath();
+      ctx.moveTo(plot.left, y);
+      ctx.lineTo(plot.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    (insights.lines || []).forEach((line) => {
+      const x1 = xOfTime(line.startTime, startIndex);
+      const y1 = yOf(line.startPrice);
+      if (x1 == null || y1 == null) return;
+      const open = line.endTime >= Number.MAX_SAFE_INTEGER / 8;
+      const x2 = open ? plot.right : xOfTime(line.endTime, startIndex);
+      const y2 = yOf(line.endPrice);
+      if (x2 == null || y2 == null) return;
+      ctx.strokeStyle = line.color || style.accent;
+      ctx.lineWidth = Math.max(1, Math.min(4, line.width || 1));
+      ctx.setLineDash(line.dashed ? [5, 3] : []);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    (insights.plots || []).forEach((plot_) => {
+      const values = plot_.values || [];
+      if (!values.length) return;
+      ctx.strokeStyle = plot_.color || style.accent;
+      ctx.lineWidth = Math.max(1, Math.min(4, plot_.width || 1));
+      ctx.beginPath();
+      let started = false;
+      values.forEach((value, index) => {
+        if (!Number.isFinite(value)) { started = false; return; }
+        const x = plot.left + (index - startIndex + 0.5) * geometry.barWidth;
+        const y = yOf(value);
+        if (y == null || x < plot.left - 2 || x > plot.right + 2) { started = false; return; }
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    });
+    (insights.labels || []).forEach((label) => {
+      const x = xOfTime(label.time, startIndex);
+      const y = yOf(label.price);
+      if (x == null || y == null || !label.text) return;
+      ctx.font = '10px "JetBrains Mono", monospace';
+      const width = ctx.measureText(label.text).width + 8;
+      const top = label.above === false ? y + 4 : y - 16;
+      ctx.fillStyle = style.crosshairChip;
+      ctx.fillRect(x - width / 2, top, width, 13);
+      ctx.fillStyle = label.color || style.chipText;
+      ctx.fillText(label.text, x - width / 2 + 4, top + 10);
+    });
+    ctx.restore();
   }
 
   function drawGrid(plot, low, high, yAt, width) {
@@ -338,6 +473,31 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
       const price = low + ((high - low) * index) / steps;
       ctx.fillText(price.toFixed(fixed), width - AXIS_WIDTH + 8, yAt(price));
     }
+    // Last-price tag: the newest close sits in the axis, the way a terminal
+    // marks the level still in play.
+    const last = snapshot.candles?.[snapshot.candles.length - 1];
+    const close = Number(last?.c);
+    if (Number.isFinite(close) && close >= low && close <= high) {
+      const y = yAt(close);
+      const boxX = width - AXIS_WIDTH + 4;
+      const boxW = AXIS_WIDTH - 10;
+      const boxH = 18;
+      ctx.fillStyle = style.crosshairChip;
+      if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(boxX, y - boxH / 2, boxW, boxH, 4);
+        ctx.fill();
+      } else {
+        ctx.fillRect(boxX, y - boxH / 2, boxW, boxH);
+      }
+      ctx.beginPath();
+      ctx.arc(boxX, y, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = style.chipText;
+      ctx.fill();
+      ctx.fillStyle = style.chipText;
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillText(close.toFixed(fixed), boxX + 8, y);
+    }
     void plot;
     void height;
     ctx.restore();
@@ -449,6 +609,11 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
       schedule();
     },
     setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
+    /** Boxes, levels, series and labels from the indicators attached to this chart. */
+    setInsights(next) {
+      insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], ...(next || {}) };
+      schedule();
+    },
     setDrawings(next) {
       drawings = Array.isArray(next) ? next : [];
       schedule();

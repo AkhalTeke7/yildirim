@@ -8,6 +8,9 @@ import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.checklist.ChecklistState
+import com.pricealert.dossier.data.checklist.PreTradeChecklist
+import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.data.ai.AlertProposal
 import com.pricealert.dossier.data.ai.AiTurnEvent
 import com.pricealert.dossier.data.ai.BUILTIN_SKILLS
@@ -90,6 +93,8 @@ internal fun Route.featureRoutes(deps: ServerDeps) {
     alertsRoutes(deps)
     journalRoutes(deps)
     newsRoutes(deps)
+    sessionsRoutes(deps)
+    checklistRoutes(deps)
     aiRoutes(deps)
     indicatorRoutes(deps)
     settingsRoutes(deps)
@@ -1733,6 +1738,149 @@ private suspend fun broadcastAttachments(deps: ServerDeps, symbol: String, inter
         topic = "indicators",
     )
 }
+
+// ====================================================================== sessions
+
+/**
+ * The trading day as the phone computes it.
+ *
+ * No table of offsets and no fixed times: [MarketSessions] converts each city's
+ * own opening hours for the request instant, in the phone's timezone, so the
+ * answer is right on the far side of a daylight-saving change too. The browser
+ * draws what it is given and never recomputes a window.
+ */
+private fun Route.sessionsRoutes(deps: ServerDeps) {
+    route("/api/sessions") {
+        get {
+            call.require(deps) ?: return@get
+            call.json(sessionsJson(MarketSessions.view()))
+        }
+    }
+}
+
+private fun sessionsJson(view: com.pricealert.dossier.data.sessions.SessionsView): JSONObject = JSONObject()
+    .put("zone", view.zoneLabel)
+    .put("utcOffset", view.utcOffset)
+    .put("clock", view.clock)
+    .put("date", view.dateLabel)
+    .put("note", view.note)
+    .put("overlap", JSONObject()
+        .put("label", view.overlap.label)
+        .put("active", view.overlap.active)
+        .put("start", view.overlap.startMinute)
+        .put("end", view.overlap.endMinute)
+        .put("times", view.overlap.times)
+        .put("note", view.overlap.note)
+        .put("minutesLeft", view.overlap.minutesLeft)
+        .put("segments", jsonArray(view.overlap.segments) { segment ->
+            JSONObject().put("start", segment.startMinute).put("end", segment.endMinute)
+        }))
+    .put("sessions", jsonArray(view.rows) { row ->
+        JSONObject()
+            .put("id", row.id)
+            .put("city", row.city)
+            .put("tone", row.tone)
+            .put("open", row.openNow)
+            .put("start", row.startMinute)
+            .put("end", row.endMinute)
+            .put("opensAt", row.opensAt)
+            .put("closesAt", row.closesAt)
+            .put("hint", row.hint)
+            .put("minutes", row.minutesToChange)
+            .put("segments", jsonArray(row.segments) { segment ->
+                JSONObject().put("start", segment.startMinute).put("end", segment.endMinute)
+            })
+    })
+
+// ===================================================================== checklist
+
+/**
+ * The pre-trade sheet, stored in the same settings blob the Checklist screen reads.
+ *
+ * One sheet, two surfaces: a PUT from the browser is the same write a finger makes
+ * on the phone, and the `checklist.changed` broadcast keeps them in step.
+ */
+private fun Route.checklistRoutes(deps: ServerDeps) {
+    route("/api/checklist") {
+
+        get {
+            call.require(deps) ?: return@get
+            call.json(checklistJson(deps))
+        }
+
+        /**
+         * Applies the keys the body carries: `checked` (full list of ids),
+         * `pair`, `setup`, `timeframe`, or `reset: true` to clear the ticks.
+         */
+        put {
+            call.require(deps) ?: return@put
+            val body = call.bodyObject()
+            val current = ChecklistState.decode(
+                deps.app.settings.settings.first().checklist,
+                TRACKED_PAIRS.first().pair,
+            )
+            var next = current
+
+            if (body.has("pair")) {
+                val pair = body.text("pair", 80).trim()
+                if (pair.isNotBlank()) next = next.copy(pair = pair)
+            }
+            if (body.has("setup")) next = next.copy(setup = body.text("setup", 80).trim())
+            if (body.has("timeframe")) {
+                val timeframe = body.text("timeframe", 8).uppercase(Locale.ROOT)
+                if (timeframe in PreTradeChecklist.TIMEFRAMES) next = next.copy(timeframe = timeframe)
+            }
+            if (body.has("checked")) {
+                val array = body.optJSONArray("checked") ?: JSONArray()
+                val wanted = mutableSetOf<String>()
+                val known = PreTradeChecklist.ITEMS.map { it.id }.toSet()
+                for (index in 0 until array.length()) {
+                    val id = array.optString(index)
+                    if (id in known) wanted += id
+                }
+                next = next.copy(checked = wanted)
+            }
+            if (body.optBoolean("reset", false)) next = next.copy(checked = emptySet())
+            if (body.optBoolean("resetPlan", false)) next = next.copy(setup = "", timeframe = PreTradeChecklist.TIMEFRAMES.first())
+
+            if (next != current) deps.app.settings.setChecklist(next.encode())
+            deps.sockets.broadcast("checklist.changed", checklistJson(deps), topic = "checklist")
+            call.json(checklistJson(deps).put("saved", next != current))
+        }
+    }
+}
+
+private suspend fun checklistJson(deps: ServerDeps): JSONObject {
+    val pairFallback = TRACKED_PAIRS.firstOrNull()?.pair.orEmpty()
+    val state = ChecklistState.decode(deps.app.settings.settings.first().checklist, pairFallback)
+    val view = PreTradeChecklist.view(state, pairFallback)
+    val setups = runCatching { deps.app.journal.strategiesOnce().map { it.name } }.getOrDefault(emptyList())
+    return JSONObject()
+        .put("done", view.done)
+        .put("total", view.total)
+        .put("remaining", view.remaining)
+        .put("ready", view.ready)
+        .put("pair", view.pair)
+        .put("setup", view.setup)
+        .put("timeframe", view.timeframe)
+        .put("pairLabel", view.pairLabel)
+        .put("setupLabel", view.setupLabel)
+        .put("groups", jsonArray(view.groups) { group ->
+            JSONObject()
+                .put("id", group.id)
+                .put("title", group.title)
+                .put("done", group.done)
+                .put("total", group.items.size)
+                .put("items", jsonArray(group.items) { item ->
+                    JSONObject()
+                        .put("id", item.id)
+                        .put("label", item.label)
+                        .put("checked", item.id in group.checked)
+                })
+        })
+        .put("pairs", JSONArray(TRACKED_PAIRS.map { it.pair }))
+        .put("setups", JSONArray(setups))
+        .put("timeframes", JSONArray(PreTradeChecklist.TIMEFRAMES))
 
 // ====================================================================== settings
 

@@ -179,5 +179,19 @@ assert(!nav.classList.contains('is-open'), 'dragging it back left closes it');
 assert.equal(nav.getAttribute('aria-hidden'), 'true');
 
 
-console.log('OK — a hidden drawer from the registry: icons instead of runes, mono labels, operation counts, two groups, one filled pill, and a left-edge pull to open it');
+// A pull that starts on the handle opens the drawer, and the click the browser sends
+// after it must not also toggle — that is a tap that does nothing, or a drawer that
+// opens and shuts in the same breath. The handle is wider than the 20px edge band, so
+// pressing at 24 is unambiguously a press on the handle itself.
+const handlePointer = (type, clientX) => handle.dispatchEvent(
+  new dom.window.MouseEvent(type, { clientX, bubbles: true, cancelable: true }),
+);
+handlePointer('pointerdown', 24);
+pointer(window, 'pointermove', 260);
+pointer(window, 'pointerup', 260);
+handle.click();
+await new Promise((resolve) => setTimeout(resolve, 40));
+assert(nav.classList.contains('is-open'), 'a drag that ends on the handle is not undone by the click after it');
+
+console.log('OK — a hidden drawer from the registry: icons instead of runes, mono labels, operation counts, two groups, one filled pill, a left-edge pull to open it, and a handle a tap reaches');
 process.exit(0);

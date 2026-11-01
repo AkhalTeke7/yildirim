@@ -439,9 +439,20 @@ markets; the card stagger is what makes the rest read top to bottom. Because the
 NavHost disposes the destination it leaves, the counters start at zero on every
 visit.
 
-Still device-only: the real thumb reach of the edge grip on a 360dp phone, whether
-a 20dp drag strip is narrow enough not to fight the chart's own pan, and whether
-the 1.6 stroke survives a high-density display at 19dp.
+The **grip has to be the thing under the finger**. It was 24dp wide with the
+transparent edge band emitted *after* it, so 20 of its 24dp belonged to a box with
+no click handler — the chevron you could see and aim at did nothing, and it was
+reported as "clicking or dragging this button is broken". Now: the band is 10dp,
+drag-only, and emitted first; the handle is 46×78dp, drawn last of the edge pieces,
+with a tap that opens and a pull that opens, and a spoken label. The browser had the
+same class of bug — `preventDefault()` on the handle's `pointerdown` suppresses the
+compatibility click, and the drag flag was cleared on the next tick, long before the
+click arrived — so it now times the drag (`dragEndAt`, 400ms) instead of flagging it,
+and guards `begin()` against the handle and the window edge both firing.
+
+Still device-only: whether a 10dp band is narrow enough not to fight the chart's own
+pan, whether the handle sitting over the page at mid-height is where a thumb actually
+reaches, and whether the 1.6 stroke survives a high-density display at 19dp.
 
 ## The analysis page
 

@@ -203,10 +203,12 @@ function wireMenu(scrim, handle) {
   let startOpen = false;
   let moved = 0;
   let revealed = 0;
+  let lastDragEnd = 0;
 
   const width = () => navEl.getBoundingClientRect().width || 300;
 
   const begin = (event) => {
+    if (dragging) return;                      // the handle and the window edge can both fire
     if (typeof event.button === 'number' && event.button !== 0) return;
     dragging = true;
     startX = event.clientX;
@@ -246,15 +248,18 @@ function wireMenu(scrim, handle) {
       handle.style.transform = '';
       setMenu(open);
     });
-    // A press that turned into a drag is not also a click on the handle.
+    // A press that turned into a drag is not also a click on the handle. The click
+    // arrives after this, so it is timed rather than flagged: a flag cleared on the
+    // next tick was already gone by the time the click came through.
     if (moved > 6) {
-      handle.dataset.dragged = '1';
-      window.setTimeout(() => { delete handle.dataset.dragged; }, 0);
+      lastDragEnd = Date.now();
+      handle.dataset.dragEndAt = String(lastDragEnd);
     }
   };
 
   handle.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
+    // No preventDefault: it suppresses the compatibility mouse events, and with them
+    // the click — which is how a tap on the handle managed to do nothing at all.
     begin(event);
   });
   scrim.addEventListener('pointerdown', begin);
@@ -286,7 +291,7 @@ function mountShell(status) {
     'aria-expanded': 'false',
     'aria-controls': 'app-nav',
     onClick: (event) => {
-      if (handle.dataset.dragged) { event.preventDefault(); return; }
+      if (Date.now() - handle.dataset.dragEndAt < 400) { event.preventDefault(); return; }
       setMenu(!menuOpen);
     },
   }, icon('chevron', 15));

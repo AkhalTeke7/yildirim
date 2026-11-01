@@ -52,6 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -338,36 +340,44 @@ private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
                 .then(if (open) Modifier.clickable { settle(false) } else Modifier)
         )
 
-        // The handle: a hairline grip on the edge, at the height a thumb rests. It sits
-        // at x=0 when the drawer is shut and rides out with it, so it is never off-screen.
+        // The edge strip: a thin band down the left of the page that pulls the drawer in,
+        // for a thumb arriving from off-screen. It is **emitted before the handle and is
+        // narrower than it** — that ordering is the whole point. When it came after, its
+        // 20dp of transparent surface covered 20 of the handle's 24dp, so a tap landed on
+        // a box with no click handler and the button did nothing (drags survived, which is
+        // exactly how it felt: "clicking or dragging it is broken").
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(10.dp)
+                .fillMaxHeight()
+                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+        )
+
+        // The handle: the visible grip, at the height a thumb rests. 46×78dp, so it is a
+        // target rather than a hairline, and drawn last of the edge pieces so nothing
+        // transparent sits over it. It sits at x=0 when the drawer is shut and rides out
+        // with the panel, so it is never off-screen.
         Box(
             Modifier
                 .align(Alignment.CenterStart)
                 .offset { IntOffset((widthPx + offset.value).toInt(), 0) }
-                .width(24.dp)
-                .height(62.dp)
-                .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                .width(46.dp)
+                .height(78.dp)
+                .clip(RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
                 .background(palette.panel2)
-                .border(1.dp, palette.lineStrong, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                .border(1.dp, palette.lineStrong, RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
+                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped)
                 .clickable { settle(!open) }
-                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
+                .semantics {
+                    contentDescription = if (open) "Close the menu" else "Open the menu"
+                },
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) {
-                LineIcon("chevron", size = 14.dp, tint = if (open) palette.accent else palette.muted)
+                LineIcon("chevron", size = 18.dp, tint = if (open) palette.accent else palette.muted)
             }
         }
-
-        // The edge itself is a grip: anywhere down the first 20dp of the page pulls the
-        // drawer in, which is where a thumb coming from off-screen already is. It is only
-        // a drag surface — a tap there still belongs to the page underneath.
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .width(20.dp)
-                .fillMaxHeight()
-                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
-        )
 
         Column(
             Modifier

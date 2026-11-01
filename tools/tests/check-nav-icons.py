@@ -59,6 +59,43 @@ assert drawer.count(".align(Alignment.") >= 3, "the handle, the edge strip and t
 assert drawer.index("Box(Modifier.fillMaxSize()) {") < drawer.index(".align(Alignment."), (
     "those children live in a Box, or `align` does not resolve"
 )
+
+# The handle must be the thing under the finger. It was 24dp wide with a 20dp
+# transparent edge strip emitted *after* it, so 20 of its 24dp belonged to a box with
+# no click handler: a tap on the chevron did nothing, and it read as "clicking or
+# dragging this button is broken".
+strip_at = drawer.index("The edge strip")
+handle_at = drawer.index("The handle:")
+assert strip_at < handle_at, (
+    "the transparent edge band is emitted before the handle — after it, it sits on top"
+)
+strip = drawer[strip_at:handle_at]
+assert ".width(10.dp)" in strip and ".clickable" not in strip, (
+    "the band is narrow and drag-only; it may not paint over the grip or take its taps"
+)
+handle = drawer[handle_at:drawer.index("Column(", handle_at)]
+assert ".width(46.dp)" in handle and ".height(78.dp)" in handle, (
+    "the grip is a thumb-sized target, not a 24dp hairline"
+)
+assert ".clickable { settle(!open) }" in handle, "and a tap on it opens the drawer"
+assert ".draggable(drag" in handle, "as does a pull from it"
+assert "contentDescription = if (open)" in handle, (
+    "an icon-only control still says what it does"
+)
+
+# The same two faults existed in the browser: a preventDefault on pointerdown ate
+# the click, and a drag flag cleared on the next tick was always gone by the time
+# the click arrived.
+app_js = (root / "app/src/main/assets/remote/js/app.js").read_text()
+assert "if (dragging) return;" in app_js, (
+    "the handle and the window's edge listener must not both begin a drag"
+)
+assert "No preventDefault" in app_js, (
+    "preventDefault on pointerdown suppresses the compatibility click"
+)
+assert "dragEndAt" in app_js and "Date.now() - handle.dataset.dragEndAt < 400" in app_js, (
+    "a drag that ends is not also a click on the handle, and is timed rather than flagged"
+)
 # Eight rows in a 268dp panel: the list has to scroll rather than clip the last one.
 assert "verticalScroll(rememberScrollState())" in drawer, (
     "the drawer's list scrolls, so the eighth destination is reachable"

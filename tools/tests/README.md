@@ -312,3 +312,25 @@ second copy of the sheet in the browser.
 Still device-only: real DST transition days, the phone's 24-hour clock setting
 (the sheet follows the phone's zone but prints 24-hour labels), and the sticky
 `N LEFT TO CHECK` bar under a keyboard plus the navigation bar.
+
+## The sidebar
+
+```sh
+node --experimental-default-type=module tools/tests/nav-sidebar.mjs
+```
+
+The menu is the one piece every page goes through, and it is drawn from the
+phone's registry rather than written by hand: `nav-sidebar.mjs` boots the real
+shell against a stubbed phone and asserts that the rows are the registry's own
+order (then `Every endpoint`, last), that each row carries a line icon from the
+button set and a mono label naming the feature — no Orkhon runes, which are
+decoration and cannot be read at 13px — that each count chip is that feature's
+operation count with the total on `Every endpoint`, that the two groups are
+`THE APP` and `THIS SERVER` in that order, and that clicking a row moves the one
+filled pill without reloading the page.
+
+The shapes come from the sidebar mock: a 300px column, 46px pills with a 10px
+radius, the group title aligned to the icons, and the open page as the only
+filled pill — the same ink a button uses. At 940px and below the column becomes
+one scrolling strip: titles and counts drop out, since that strip is about
+finding a page.

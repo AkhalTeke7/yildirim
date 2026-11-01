@@ -182,83 +182,84 @@ The news DOM tests cover card grouping, empty weekdays, released/numeric values,
 local/UTC-4 clocks and neutral status behavior. Actual desktop/mobile styling still
 requires browser verification; DOM/source checks do not validate pixel fidelity.
 
-### Trade result sharing — native and web
+### Trade result sharing — the paper trade card
 
-The user-supplied `trade_card_share.html` is the design reference, not a source
-of demo trade values or its example artwork. Both platforms now use the same
-bundled `remote/share-presets.json` (1440×960 landscape export, five named color palettes)
-and three original AI-generated nature backgrounds: alpine lake, misty forest,
-and warm coast. These JPG assets are bundled locally, need no external host,
-and are not pictures copied from the reference HTML.
+The user-supplied reference card is the design source, not a source of demo
+trade values or its example artwork. Both platforms draw the same **1200×934**
+paper card from one shared catalog, `remote/share-presets.json`:
 
-Native keeps its existing FileProvider/ACTION_SEND PNG flow. The card uses a
-rounded card, real date/pair/direction/outcome, realized PnL, entry/exit/
-strategy, journal note and entered display name. Name is required for export;
-no result/PnL override or fabricated R-multiple is offered. Nature presets,
-existing journal images, a custom photo and a color-only frame are available.
-The existing native custom-photo picker/storage callback remains in use.
+- outer sheet `#ECE4D0`, card `#F6F1E4` (radius 40, 2px `#D5CCB4` border,
+  24px outer padding, 44/52/36 inner padding), ink `#1B1A17`, muted labels
+  `#6B665A`, one green accent (`#0F7A47`, pill ink `#0D7142`), loss red
+  `#A6312B`;
+- Fraunces for the pair, the PnL, the field values and the chart caption;
+  JetBrains Mono for every uppercase label; Vazirmatn for Persian notes.
 
-Web Journal cards and the trade dossier both expose Share. The live preview is
-the export canvas; Save PNG works without Web Share, while Share PNG uses the
-system share sheet only when file sharing is supported. Local HTTP/desktop
-browsers fall back to a PNG download. A custom browser photo stays local and is
-not uploaded to the trade API. External images can be blocked by CORS; failures
-explain how to use a bundled/local image rather than exporting a broken card.
+There is **no full-card background any more**: no photo, no colour theme, no
+"colour only" mode. The three bundled nature JPGs (`alpine`, `forest`, `coast`)
+were deleted from the APK assets and the manifest now carries only the eleven
+supplied ink artworks.
+
+What the card prints, all of it from the trade's own journal fields:
+
+| Block | Source |
+| --- | --- |
+| `YILDIRIM / JOURNAL`, date | brand, `journalDate` |
+| pair, setup line | `pair`; `strategies` joined with ` · ` plus the timeframe |
+| WIN/LOSS/BE pill, LONG/SHORT pill | outcome/result, `direction` |
+| realized PnL | `pnl` (never fabricated; `—` when empty) |
+| field row (up to 3) | `STRATEGIES`, `TAGS`, `ENTRY`, `EXIT` — only the cells this trade has |
+| `NOTES` | `note`, two lines, right-aligned and shaped when Persian |
+| `JOURNAL CHART` panel | the selected journal image (`cover`, 1048×300 panel) plus its caption or timeframe |
+| footer | the optional name, otherwise `TRADE DOSSIER` |
+
+The field row replaced the old `ENTRY / EXIT / STRATEGY` trio, which printed
+`—` for every trade created in the app or the web editor, and the notes block is
+new. A missing field hides its own block; the layout does not shift. The name is
+optional now (the footer falls back to `TRADE DOSSIER`), so Share is enabled as
+soon as the preview is drawn.
+
+Artwork bleeds in from the right edge behind the text column: it is converted to
+grayscale with its paper lifted to pure white (95th-percentile white point),
+masked with a 0–34% left fade and a 32–88% bottom fade (intersected), then drawn
+with a multiply blend, so it ends before the chart panel and never reads as a
+pasted box. The date keeps a paper halo where artwork sits under it. The chart
+panel is always the largest element; a trade without an image shows the panel
+with `NO CHART ATTACHED` rather than a generated graph.
+
+Native (`JournalShareCard.kt`) and web (`js/share-card.js`) share the palette,
+the geometry constants, the field labels and the wording; `check-share-presets.py`
+fails when either side drifts. Native keeps its FileProvider/`ACTION_SEND` PNG
+flow; the web dialog keeps Save PNG (works without Web Share), Share PNG (system
+sheet when files are supported, PNG download otherwise) and a custom-artwork
+picker that stays local.
+
+Vazirmatn Regular (SIL OFL, `licenses/Vazirmatn-OFL.txt`) is bundled in
+`res/font`, served to the dashboard at `/fonts/vazirmatn.ttf` and used by both
+renderers, so Persian notes look the same in the APK and in the browser.
 
 ```sh
 node --experimental-default-type=module tools/tests/share-card.mjs
+node --experimental-default-type=module tools/tests/share-card-raster.mjs   # needs @napi-rs/canvas
 python3 tools/tests/check-share-presets.py
 ```
 
-Coverage: real-data canvas commands, no fabricated zero PnL, name gating,
-theme/photo choices, color-only mode, PNG export/system-share fallback, shared
-asset wiring and palette contrast. Canvas is mocked in DOM tests: these do NOT
-verify actual PNG pixels, fonts, browser downloads or Android rendering. Device
-checks still required: compare preview/export across native and web, switch all
-palettes/backgrounds, enter long/Persian names and negative/missing PnL, test local
-HTTP download and secure-browser file sharing, custom-photo/CORS failure cases,
-and Android share target permissions. No Android build or real share intent has
-been exercised in the sandbox.
+Coverage: model derivation (journal-only fields, no fabricated PnL, sign →
+result), canvas commands for every block, hidden empty blocks, 1200×934 export,
+artwork catalog, chart chips, optional name, PNG save/system-share fallback,
+manifest/asset hashes, WCAG AA contrast for every text token, matched JS/Kotlin
+geometry and wording, and the Vazirmatn wiring. The raster test draws the real
+card for all eleven artworks plus the empty card with the bundled fonts.
 
-
-#### Landscape structure with independent artwork and uploaded chart
-
-The user's confirmed choice is character on the RIGHT, trading data on the LEFT.
-The export is now 1440×960 while retaining the serif/mono typography and five
-existing palettes. Background images cover the full card under a readability tint;
-character art is independently selected, contained without cropping on the right.
-A separate small chart inset at bottom-left uses the actual trade image (first
-image by default), with No chart and per-image selection. Missing charts never
-become a generated/nature picture or fabricated graph. Background, color palette,
-character and chart selections do not overwrite one another or the saved trade.
-
-The character catalog now consists exclusively of the ten user-supplied images
-`image-26.png` through `image-35.png`, plus the earlier `image-25.png` artwork.
-All eleven files are copied byte-for-byte: no cropping, matting, background
-removal or watermark edits. The eight generated character PNGs have been removed
-from both the catalog and APK assets. Nature backgrounds remain available as
-before; this replacement affects the right-side artwork catalog only. Neither
-OKX branding, QR code, leverage nor example return figures is used.
-Palette, background and character catalogs live in the same manifest on both
-platforms. PNG download/native share behavior is unchanged.
-
-Optional real canvas raster tests (not Android or a browser engine):
-
-```sh
-npm install --no-save --package-lock=false @napi-rs/canvas
-node --experimental-default-type=module tools/tests/share-card-raster.mjs
-```
-
-This renders/encodes all 55 palette/artwork combinations using bundled fonts
-and a test-only chart, without writing output unless an explicit path is supplied.
-DOM tests additionally verify the supplied-art option, independent small-chart
-selector, real trade values and export fallback. Asset guards check the supplied
-image hash and exact hashes of all eleven supplied images. Actual Android compilation,
-share intents and browser screenshot parity still require on-device checks.
-
+DOM tests mock the canvas and the artwork pixel pass: they do NOT verify real
+PNG pixels, font metrics, browser downloads or Android rendering. Device checks
+are still required: compare native and web exports, switch artwork and chart,
+enter long Latin/Persian notes and names, negative/missing PnL, and verify
+share-target permissions. No Android build or real share intent has been
+exercised in the sandbox.
 
 Replacement artwork regression: `tools/tests/share-artwork-hashes.json` records
 the original bytes of all eleven requested images. The asset guard checks the
 catalog, file set and SHA-256 for each image, ensuring no generated character
-remains and no supplied background/signature is silently modified. The same
-shared catalog feeds both Android and web without changing export logic.
+remains and no supplied artwork/signature is silently modified. The same shared
+catalog feeds both Android and web without changing export logic.

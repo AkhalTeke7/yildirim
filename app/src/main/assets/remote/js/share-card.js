@@ -1,67 +1,501 @@
-/** Presentation only: real trade data, shared offline presets, no trade writes. */
-import { api } from './api.js';
-import { button, chip, el, field, modal, mono, render, sectionLabel } from './ui.js';
+/**
+ * Trade card — presentation only. Draws a 1200×934 paper card from a real trade.
+ *
+ * No full-card background photo and no colour picker: cream paper, serif display
+ * type, monospace labels, one green accent, an optional ink artwork that bleeds
+ * in from the right edge and the trade's own journal chart along the bottom.
+ * Every text block comes from a journal field, so a block with no data is simply
+ * skipped. Tokens and geometry are mirrored in `JournalShareCard.kt`; keep the
+ * two renderers in sync.
+ */
 
-export function drawShareCard(canvas, trade, name, theme, image, character = null, chart = null) {
-  canvas.width = 1440; canvas.height = 960;
+import { api } from './api.js';
+import { button, el, field, modal, mono, render, sectionLabel } from './ui.js';
+
+export const CARD = Object.freeze({ width: 1200, height: 934 });
+
+/** Shared palette (contrast checked in tools/tests/check-share-presets.py). */
+export const CARD_COLORS = Object.freeze({
+  paper: '#ECE4D0',
+  card: '#F6F1E4',
+  border: '#D5CCB4',
+  ink: '#1B1A17',
+  muted: '#6B665A',
+  body: '#3C382F',
+  win: '#0F7A47',
+  winPill: '#D6E7D0',
+  winInk: '#0D7142', // 4.7:1 on the win pill
+  loss: '#A6312B',
+  lossPill: '#F1DAD3',
+  even: '#57523F',
+  evenPill: '#E7DEC8',
+  chart: '#1B1A17',
+  chartRule: '#34322C',
+  chartLabel: '#B9B19C',
+  chartInk: '#F6F1E4',
+  chartEmpty: '#8C8574',
+});
+
+const FONT = Object.freeze({
+  display: 'Fraunces, Georgia, serif',
+  mono: "'JetBrains Mono', ui-monospace, monospace",
+  sans: 'Inter, system-ui, sans-serif',
+  persian: 'Vazirmatn, Inter, sans-serif',
+});
+
+/** Card geometry in export pixels — same numbers in the Android renderer. */
+const BOX = Object.freeze({
+  cardX: 24, cardY: 24, cardW: 1152, cardH: 886, radius: 40,
+  left: 76, right: 1124, contentW: 1048,
+  headerTop: 68, pairTop: 96, setupTop: 178, pillTop: 208, pillHeight: 34,
+  pnlLabelTop: 264, pnlTop: 282,
+  metaLabelTop: 410, metaTop: 430, metaHeight: 38, metaGap: 20,
+  commentLabelTop: 478, commentTop: 498, commentLine: 22, commentLines: 2,
+  chartTop: 548, chartHeight: 300, chartStrip: 46, chartRadius: 26,
+  footerTop: 854,
+  artW: 520, artH: 522,
+});
+
+/** Chart slot → timeframe, matching the 1m / 15m / 1h image slots in the editor. */
+export const CHART_SLOTS = Object.freeze(['1m', '15m', '1h']);
+
+const RTL_TEXT = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+export function isRtlText(value) {
+  return RTL_TEXT.test(String(value ?? ''));
+}
+
+function clean(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function strategyList(trade) {
+  const fromArray = Array.isArray(trade.strategies) ? trade.strategies : [];
+  const list = fromArray.length ? fromArray : String(trade.strategy || '').split(',');
+  return [...new Set(list.map(clean).filter(Boolean))];
+}
+
+function pnlValue(trade) {
+  if (typeof trade.pnlValue === 'number' && Number.isFinite(trade.pnlValue)) return trade.pnlValue;
+  const raw = clean(trade.pnl).replace(/[^\d.,+-]/g, '').replace(/,/g, '');
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function outcomeOf(trade, value) {
+  const raw = clean(trade.outcome || trade.result).toUpperCase();
+  if (raw === 'WIN' || raw === 'LOSS' || raw === 'BE') return raw;
+  if (raw === 'BREAKEVEN' || raw === 'BREAK EVEN') return 'BE';
+  if (value == null) return 'BE';
+  return value > 0 ? 'WIN' : value < 0 ? 'LOSS' : 'BE';
+}
+
+/**
+ * Everything the card prints, derived from a trade. Missing fields become empty
+ * strings so the renderer can hide their blocks without reflowing the card.
+ */
+export function shareCardModel(trade, { timeframe = '', chartLabel = '', name = '' } = {}) {
+  const value = pnlValue(trade);
+  const result = outcomeOf(trade, value);
+  const strategies = strategyList(trade);
+  const timeframeText = clean(trade.timeframe) || clean(timeframe);
+  const direction = clean(trade.direction).toUpperCase();
+  const amount = value == null
+    ? ''
+    : `${value > 0 ? '+' : ''}${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const meta = [
+    { label: 'STRATEGIES', value: strategies.join(' · ') },
+    { label: 'TAGS', value: clean(trade.tags) },
+    { label: 'ENTRY', value: clean(trade.entry) },
+    { label: 'EXIT', value: clean(trade.exit) },
+  ].filter((cell) => cell.value).slice(0, 3);
+  return {
+    date: clean(trade.journalDate),
+    pair: clean(trade.pair).toUpperCase(),
+    setup: [strategies.join(' · '), timeframeText].filter(Boolean).join(' · '),
+    result,
+    direction: direction === 'LONG' || direction === 'SHORT' ? direction : '',
+    amount,
+    pnlText: amount ? `${amount} USD` : '—',
+    meta,
+    comment: clean(trade.note),
+    chartLabel: clean(chartLabel) || timeframeText,
+    name: clean(name),
+  };
+}
+
+// ------------------------------------------------------------------ primitives
+
+function roundRect(x, left, top, width, height, radius) {
+  x.beginPath();
+  x.moveTo(left + radius, top);
+  x.arcTo(left + width, top, left + width, top + height, radius);
+  x.arcTo(left + width, top + height, left, top + height, radius);
+  x.arcTo(left, top + height, left, top, radius);
+  x.arcTo(left, top, left + width, top, radius);
+  x.closePath();
+}
+
+/** Monospace and label type is tracked by hand so the export never depends on `letterSpacing`. */
+function makeWriter(x) {
+  const setFont = (size, family, weight) => { x.font = `${weight} ${size}px ${family}`; };
+  const measure = (text, tracking = 0) => {
+    if (!tracking) return x.measureText(text).width;
+    let width = 0;
+    for (const char of String(text)) width += x.measureText(char).width + tracking;
+    return Math.max(0, width - tracking);
+  };
+  const drawTracked = (text, left, top, tracking, align, halo = null) => {
+    const width = measure(text, tracking);
+    const start = align === 'right' ? left - width : align === 'center' ? left - width / 2 : left;
+    const place = (draw) => {
+      let cursor = start;
+      for (const char of String(text)) {
+        draw(char, cursor);
+        cursor += x.measureText(char).width + tracking;
+      }
+    };
+    if (halo) {
+      x.strokeStyle = halo.color;
+      x.lineWidth = halo.width;
+      x.lineJoin = 'round';
+      place((char, cursor) => x.strokeText(char, cursor, top));
+    }
+    place((char, cursor) => x.fillText(char, cursor, top));
+  };
+  const trim = (text, maxWidth, tracking) => {
+    let fitted = String(text);
+    while (fitted.length > 1 && measure(`${fitted}…`, tracking) > maxWidth) fitted = [...fitted].slice(0, -1).join('');
+    return `${fitted.trimEnd()}…`;
+  };
+  /** Draw text from its top edge, shrinking (then ellipsising) to respect maxWidth. */
+  const text = (value, left, top, options = {}) => {
+    const {
+      size = 14, family = FONT.mono, weight = 500, color = CARD_COLORS.ink, halo = null,
+      tracking = 0, align = 'left', maxWidth = Infinity, minSize = null,
+      rtl = false,
+    } = options;
+    const original = String(value ?? '');
+    if (!original.trim()) return 0;
+    let px = size;
+    const floor = minSize ?? Math.max(11, Math.round(size * 0.52));
+    setFont(px, family, weight);
+    while (px > floor && maxWidth !== Infinity && measure(original, tracking) > maxWidth) {
+      px -= 1;
+      setFont(px, family, weight);
+    }
+    const fitted = maxWidth !== Infinity && measure(original, tracking) > maxWidth ? trim(original, maxWidth, tracking) : original;
+    x.textBaseline = 'top';
+    x.direction = rtl ? 'rtl' : 'ltr';
+    x.textAlign = tracking ? 'left' : align;
+    x.fillStyle = color;
+    if (tracking) drawTracked(fitted, left, top, tracking, align, halo);
+    else {
+      if (halo) {
+        x.strokeStyle = halo.color;
+        x.lineWidth = halo.width;
+        x.lineJoin = 'round';
+        x.strokeText(fitted, left, top);
+      }
+      x.fillStyle = color;
+      x.fillText(fitted, left, top);
+    }
+    x.textAlign = 'left';
+    x.direction = 'ltr';
+    return measure(fitted, tracking);
+  };
+  return { text, measure, setFont, trim };
+}
+
+/** Wrap into at most `maxLines` lines, ellipsising the remainder. */
+export function wrapLines(measure, text, maxWidth, maxLines) {
+  const words = clean(text).split(' ').filter(Boolean);
+  const lines = [];
+  let index = 0;
+  while (index < words.length && lines.length < maxLines) {
+    let line = words[index++];
+    while (index < words.length && measure(`${line} ${words[index]}`) <= maxWidth) line += ` ${words[index++]}`;
+    lines.push(line);
+  }
+  if (index < words.length && lines.length) {
+    let last = lines[lines.length - 1];
+    while (last && measure(`${last}…`) > maxWidth) last = [...last].slice(0, -1).join('').trimEnd();
+    lines[lines.length - 1] = `${last}…`;
+  }
+  return lines.map((line) => (measure(line) > maxWidth ? wrapSingle(measure, line, maxWidth) : line));
+}
+
+function wrapSingle(measure, line, maxWidth) {
+  let fitted = line;
+  while (fitted.length > 1 && measure(`${fitted}…`) > maxWidth) fitted = [...fitted].slice(0, -1).join('');
+  return `${fitted}…`;
+}
+
+/** Browser canvas, or a canvas of the same flavour when drawing outside a DOM (tests). */
+function offscreenCanvas(like, width, height) {
+  if (typeof document !== 'undefined' && typeof document?.createElement === 'function') {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  }
+  return new (like.constructor)(width, height);
+}
+
+/**
+ * Pre-process artwork: grayscale with the paper lifted to pure white, so the
+ * card background (not a pasted box) shows through the multiply blend.
+ */
+function inkPixels(data) {
+  const luma = new Float32Array(data.length / 4);
+  const histogram = new Uint32Array(256);
+  let visible = 0;
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    if (data[i + 3] < 24) { luma[p] = 255; continue; }
+    const value = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    luma[p] = value;
+    histogram[Math.min(255, Math.max(0, Math.round(value)))]++;
+    visible++;
+  }
+  // White point = 95th percentile of the ink: black art on paper, so the paper is the top.
+  let seen = 0, white = 236;
+  for (let level = 255; level >= 0; level--) {
+    seen += histogram[level];
+    if (seen >= visible * 0.95) { white = Math.min(252, Math.max(176, level)); break; }
+  }
+  const black = 10;
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    if (data[i + 3] < 24) { data[i] = data[i + 1] = data[i + 2] = 255; continue; }
+    const ratio = Math.min(1, Math.max(0, (luma[p] - black) / (white - black)));
+    const lifted = Math.round(ratio * 255);
+    data[i] = data[i + 1] = data[i + 2] = lifted;
+  }
+}
+
+/** Pre-process artwork and fade its left/bottom edges so it melts into the card. */
+function inkLayer(like, image, width, height) {
+  if (!image) return null;
+  const layer = offscreenCanvas(like, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
+  const g = layer.getContext('2d');
+  if (!g) return null;
+  const iw = image.naturalWidth || image.width;
+  const ih = image.naturalHeight || image.height;
+  const scale = Math.max(layer.width / iw, layer.height / ih);
+  const sw = layer.width / scale;
+  const sh = layer.height / scale;
+  g.drawImage(image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, layer.width, layer.height);
+  let dark = false;
+  try {
+    const pixels = g.getImageData(0, 0, layer.width, layer.height);
+    inkPixels(pixels.data);
+    g.putImageData(pixels, 0, 0);
+    dark = sample ? meanLuma(pixels.data, layer.width, sample.left, sample.top, sample.width, sample.height) < 140 : false;
+  } catch {
+    /* A cross-origin artwork cannot be read back; the multiply blend still works. */
+  }
+  g.globalCompositeOperation = 'destination-in';
+  const horizontal = g.createLinearGradient(0, 0, layer.width, 0);
+  horizontal.addColorStop(0, 'rgba(0,0,0,0)');
+  horizontal.addColorStop(0.4, 'rgba(0,0,0,1)');
+  horizontal.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = horizontal;
+  g.fillRect(0, 0, layer.width, layer.height);
+  const vertical = g.createLinearGradient(0, 0, 0, layer.height);
+  vertical.addColorStop(0, 'rgba(0,0,0,1)');
+  vertical.addColorStop(0.32, 'rgba(0,0,0,1)');
+  vertical.addColorStop(0.88, 'rgba(0,0,0,0)');
+  g.fillStyle = vertical;
+  g.fillRect(0, 0, layer.width, layer.height);
+  g.globalCompositeOperation = 'source-over';
+  return layer;
+}
+
+function cover(x, image, left, top, width, height) {
+  const iw = image.naturalWidth || image.width;
+  const ih = image.naturalHeight || image.height;
+  if (!iw || !ih) return;
+  const scale = Math.max(width / iw, height / ih);
+  const sw = width / scale;
+  const sh = height / scale;
+  x.drawImage(image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, left, top, width, height);
+}
+
+function toneOf(result) {
+  // `text` paints the PnL on cream, `pill` the smaller badge on its tint.
+  if (result === 'WIN') return { text: CARD_COLORS.win, pill: CARD_COLORS.winInk, fill: CARD_COLORS.winPill };
+  if (result === 'LOSS') return { text: CARD_COLORS.loss, pill: CARD_COLORS.loss, fill: CARD_COLORS.lossPill };
+  return { text: CARD_COLORS.even, pill: CARD_COLORS.even, fill: CARD_COLORS.evenPill };
+}
+
+/** Pill: result badge, or an outlined pill with a small diagonal arrow for direction. */
+function drawPill(x, writer, left, top, { label, fill = null, outline = null, color, arrow = false }) {
+  const size = 13, tracking = 1.4, padX = 17, arrowWidth = arrow ? 19 : 0, height = BOX.pillHeight;
+  writer.setFont(size, FONT.mono, 500);
+  const textWidth = writer.measure(label, tracking);
+  const width = Math.round(padX * 2 + arrowWidth + textWidth);
+  roundRect(x, left, top, width, height, height / 2);
+  if (fill) { x.fillStyle = fill; x.fill(); }
+  if (outline) { x.lineWidth = 1.5; x.strokeStyle = outline; x.stroke(); }
+  let cursor = left + padX;
+  if (arrow) {
+    const cy = top + height / 2, cx = cursor + 5;
+    x.strokeStyle = color;
+    x.lineWidth = 1.7;
+    x.lineCap = 'round';
+    x.beginPath();
+    x.moveTo(cx - 4, cy + 4);
+    x.lineTo(cx + 4, cy - 4);
+    x.moveTo(cx - 1, cy - 4);
+    x.lineTo(cx + 4, cy - 4);
+    x.lineTo(cx + 4, cy + 1);
+    x.stroke();
+    x.lineCap = 'butt';
+    cursor += arrowWidth;
+  }
+  writer.text(label, cursor, top + (height - size) / 2 - 1, { size, tracking, color, family: FONT.mono, weight: 500 });
+  return width;
+}
+
+// --------------------------------------------------------------------- drawing
+
+export function drawShareCard(canvas, trade, options = {}) {
+  const { artwork = null, chart = null, name = '', timeframe = '', chartLabel = '' } = options;
+  canvas.width = CARD.width;
+  canvas.height = CARD.height;
   const x = canvas.getContext('2d');
   if (!x) throw new Error('Image export is not supported by this browser.');
-  const outcome = trade.outcome || trade.result || 'BE';
-  const accent = theme[outcome === 'WIN' ? 'win' : outcome === 'LOSS' ? 'loss' : 'be'];
-  const text = (value, px, y, size, color, max = 936, display = false, align = 'left') => {
-    x.font = `${display ? '600' : '500'} ${size}px ${display ? 'Fraunces' : '"JetBrains Mono"'}, sans-serif`;
-    x.textAlign = align; x.textBaseline = 'alphabetic'; x.fillStyle = color;
-    const original = String(value ?? '').replaceAll('\n', ' ');
-    let fitted = original;
-    while (fitted && x.measureText(fitted).width > max) fitted = fitted.slice(0, -1);
-    if (fitted !== original) {
-      while (fitted && x.measureText(fitted + '…').width > max) fitted = fitted.slice(0, -1);
-      fitted += '…';
+  const model = shareCardModel(trade, { timeframe, chartLabel, name });
+  const writer = makeWriter(x);
+  const tone = toneOf(model.result);
+
+  x.clearRect(0, 0, CARD.width, CARD.height);
+  x.fillStyle = CARD_COLORS.paper;
+  x.fillRect(0, 0, CARD.width, CARD.height);
+  roundRect(x, BOX.cardX, BOX.cardY, BOX.cardW, BOX.cardH, BOX.radius);
+  x.fillStyle = CARD_COLORS.card;
+  x.fill();
+
+  // Artwork: inside the card edge, behind the text column, faded before the chart.
+  if (artwork) {
+    const layer = inkLayer(canvas, artwork, BOX.artW, BOX.artH);
+    if (layer) {
+      x.save();
+      roundRect(x, BOX.cardX, BOX.cardY, BOX.cardW, BOX.cardH, BOX.radius);
+      x.clip();
+      x.globalCompositeOperation = 'multiply';
+      x.drawImage(layer, BOX.cardX + BOX.cardW - BOX.artW, BOX.cardY, BOX.artW, BOX.artH);
+      x.globalCompositeOperation = 'source-over';
+      x.restore();
     }
-    x.fillText(fitted, px, y);
-  };
-  const round = (px, y, w, h, r) => { x.beginPath(); x.roundRect(px, y, w, h, r); };
-  const cover = (photo, px, y, w, h, contain = false) => {
-    if (!photo) return;
-    const iw = photo.naturalWidth || photo.width, ih = photo.naturalHeight || photo.height;
-    const scale = contain ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih);
-    if (contain) x.drawImage(photo, px + (w - iw * scale) / 2, y + (h - ih * scale) / 2, iw * scale, ih * scale);
-    else { const sw = w / scale, sh = h / scale; x.drawImage(photo, (iw - sw) / 2, (ih - sh) / 2, sw, sh, px, y, w, h); }
-  };
-  x.fillStyle = theme.bg; x.fillRect(0, 0, 1440, 960);
-  if (image) {
-    cover(image, 0, 0, 1440, 960);
-    x.fillStyle = theme.bg; x.globalAlpha = .94; x.fillRect(0, 0, 1440, 960); x.globalAlpha = 1;
   }
-  round(6, 6, 1428, 948, 36); x.strokeStyle = theme.border; x.lineWidth = 3; x.stroke();
-  text('YILDIRIM / JOURNAL', 72, 110, 26, theme.muted, 720);
-  text(trade.journalDate || '—', 1350, 110, 24, theme.muted, 300, false, 'right');
-  text((trade.pair || '—').toUpperCase(), 72, 230, 64, theme.ink, 730, true);
-  const strategies = trade.strategies || (trade.strategy ? trade.strategy.split(',').map((s) => s.trim()).filter(Boolean) : []);
-  text(`${(trade.direction || '').toUpperCase()} · ${strategies.join(' / ')}`, 72, 290, 26, theme.muted, 700);
-  round(72, 320, 160, 48, 24); x.fillStyle = accent; x.globalAlpha = .10; x.fill(); x.globalAlpha = 1;
-  text(outcome, 152, 353, 24, accent, 140, false, 'center');
-  text('REALIZED PNL', 72, 420, 24, theme.muted, 700);
-  const pnl = trade.pnlValue;
-  const amount = typeof pnl === 'number' && Number.isFinite(pnl)
-    ? `${pnl > 0 ? '+' : ''}${pnl.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    : String(trade.pnl || '—');
-  text(`${amount} USD`, 72, 535, 102, accent, 730, true);
-  [['ENTRY', trade.entry], ['EXIT', trade.exit], ['STRATEGY', strategies[0]]].forEach(([label, value], i) => {
-    text(label, 72 + 245 * i, 610, 20, theme.muted, 225);
-    text(value || '—', 72 + 245 * i, 662, 34, theme.ink, 225, true);
+  roundRect(x, BOX.cardX, BOX.cardY, BOX.cardW, BOX.cardH, BOX.radius);
+  x.lineWidth = 2;
+  x.strokeStyle = CARD_COLORS.border;
+  x.stroke();
+
+  // 1 — header
+  writer.text('YILDIRIM / JOURNAL', BOX.left, BOX.headerTop, { size: 14, tracking: 1.5, color: CARD_COLORS.muted });
+  if (model.date) {
+    // The date sits on the artwork's corner: a paper halo keeps it readable on ink.
+    writer.text(model.date, BOX.right, BOX.headerTop, {
+      size: 14, tracking: 1.5, align: 'right', color: CARD_COLORS.muted,
+      halo: artwork ? { color: CARD_COLORS.card, width: 6 } : null,
+    });
+  }
+
+  // 2 — left column: pair, setup, pills, realized PnL
+  if (model.pair) {
+    writer.text(model.pair, BOX.left, BOX.pairTop, { size: 64, family: FONT.display, weight: 700, color: CARD_COLORS.ink, maxWidth: 640 });
+  }
+  if (model.setup) {
+    writer.text(model.setup, BOX.left, BOX.setupTop, { size: 17, weight: 400, tracking: 0.6, color: CARD_COLORS.muted, maxWidth: 640 });
+  }
+  let pillCursor = BOX.left;
+  if (model.result) {
+    pillCursor += drawPill(x, writer, pillCursor, BOX.pillTop, { label: model.result, fill: tone.fill, color: tone.pill }) + 12;
+  }
+  if (model.direction) {
+    drawPill(x, writer, pillCursor, BOX.pillTop, { label: model.direction, outline: CARD_COLORS.ink, color: CARD_COLORS.ink, arrow: true });
+  }
+  writer.text('REALIZED PNL', BOX.left, BOX.pnlLabelTop, { size: 13, tracking: 1.6, color: CARD_COLORS.muted });
+  writer.text(model.pnlText, BOX.left, BOX.pnlTop, {
+    size: 100, family: FONT.display, weight: 700,
+    color: model.amount ? tone.text : CARD_COLORS.muted,
+    maxWidth: 640, minSize: 46,
   });
-  x.save(); round(860, 150, 490, 640, 24); x.clip(); cover(character, 860, 150, 490, 640, true); x.restore();
-  if (chart) {
-    text('JOURNAL CHART', 72, 706, 18, theme.muted, 300);
-    x.save(); round(72, 720, 300, 155, 12); x.clip(); x.fillStyle = theme.border; x.fillRect(72, 720, 300, 155);
-    cover(chart, 72, 720, 300, 155, true); x.restore();
-  } else text('No chart attached', 72, 765, 20, theme.muted, 300);
-  text((trade.note || '').trim(), 400, 752, 22, theme.muted, 400);
-  text(name.trim() || 'Your name', 400, 830, 36, theme.ink, 400, true);
-  text('TRADE DOSSIER', 1350, 920, 22, theme.muted, 360, false, 'right');
+
+  // 3 — journal fields row (strategies, tags, entry, exit): only the ones this trade has
+  if (model.meta.length) {
+    const gap = BOX.metaGap;
+    const width = (BOX.contentW - gap * (model.meta.length - 1)) / model.meta.length;
+    model.meta.forEach((cell, index) => {
+      const left = BOX.left + (width + gap) * index;
+      writer.text(cell.label, left, BOX.metaLabelTop, { size: 13, tracking: 1.6, color: CARD_COLORS.muted });
+      writer.text(cell.value, left, BOX.metaTop, {
+        size: 28, family: isRtlText(cell.value) ? FONT.persian : FONT.display, weight: 700,
+        color: CARD_COLORS.ink, maxWidth: width, minSize: 14, rtl: isRtlText(cell.value),
+      });
+    });
+  }
+
+  // 4 — notes: the trade's own journal note, two lines, Persian aware
+  if (model.comment) {
+    const rtl = isRtlText(model.comment);
+    writer.text('NOTES', rtl ? BOX.right : BOX.left, BOX.commentLabelTop, {
+      size: 12, tracking: 1.6, color: CARD_COLORS.muted, align: rtl ? 'right' : 'left',
+    });
+    writer.setFont(15, rtl ? FONT.persian : FONT.sans, 400);
+    const measure = (text) => writer.measure(text, 0);
+    const lines = wrapLines(measure, model.comment, BOX.contentW, BOX.commentLines);
+    lines.forEach((line, index) => {
+      writer.text(line, rtl ? BOX.right : BOX.left, BOX.commentTop + index * BOX.commentLine, {
+        size: 15, family: rtl ? FONT.persian : FONT.sans, weight: 400,
+        color: CARD_COLORS.body, align: rtl ? 'right' : 'left', rtl, maxWidth: BOX.contentW,
+      });
+    });
+  }
+
+  // 5 — journal chart panel (the largest element on the card)
+  roundRect(x, BOX.left, BOX.chartTop, BOX.contentW, BOX.chartHeight, BOX.chartRadius);
+  x.fillStyle = CARD_COLORS.chart;
+  x.fill();
+  x.save();
+  roundRect(x, BOX.left, BOX.chartTop, BOX.contentW, BOX.chartHeight, BOX.chartRadius);
+  x.clip();
+  const imageTop = BOX.chartTop + BOX.chartStrip;
+  const imageHeight = BOX.chartHeight - BOX.chartStrip;
+  if (chart) cover(x, chart, BOX.left, imageTop, BOX.contentW, imageHeight);
+  else {
+    writer.text('NO CHART ATTACHED', BOX.left + BOX.contentW / 2, imageTop + imageHeight / 2 - 8, {
+      size: 12, tracking: 1.6, color: CARD_COLORS.chartEmpty, align: 'center',
+    });
+  }
+  x.restore();
+  x.fillStyle = CARD_COLORS.chartRule;
+  x.fillRect(BOX.left, imageTop - 1, BOX.contentW, 1);
+  writer.text('JOURNAL CHART', BOX.left + 26, BOX.chartTop + (BOX.chartStrip - 13) / 2 - 1, {
+    size: 13, tracking: 1.6, color: CARD_COLORS.chartLabel,
+  });
+  if (model.chartLabel) {
+    const rtl = isRtlText(model.chartLabel);
+    writer.text(model.chartLabel, BOX.right - 26, BOX.chartTop + (BOX.chartStrip - 20) / 2 - 2, {
+      size: 20, family: rtl ? FONT.persian : FONT.display, weight: 700,
+      color: CARD_COLORS.chartInk, align: 'right', maxWidth: 460, minSize: 12, rtl,
+    });
+  }
+
+  // 6 — footer
+  if (model.name) {
+    writer.text(model.name, BOX.right, BOX.footerTop, {
+      size: 20, family: FONT.display, weight: 700, color: CARD_COLORS.ink, align: 'right', maxWidth: 460, minSize: 12,
+    });
+  } else {
+    writer.text('TRADE DOSSIER', BOX.right, BOX.footerTop, { size: 13, tracking: 1.8, color: CARD_COLORS.muted, align: 'right' });
+  }
   return canvas;
 }
+
+// ---------------------------------------------------------------------- dialog
 
 function readImage(src) {
   if (!src) return Promise.resolve(null);
@@ -69,16 +503,21 @@ function readImage(src) {
     const image = new Image();
     if (/^https?:/i.test(src) && new URL(src).origin !== location.origin) image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Could not load the selected artwork or chart. Try another background, No character or No chart.'));
+    image.onerror = () => reject(new Error('Could not load the selected artwork or chart. Try another artwork or chart.'));
     image.src = src;
   });
+}
+
+function slotTimeframe(slot, index) {
+  const number = Number.isInteger(slot) ? slot : index;
+  return CHART_SLOTS[number] || '';
 }
 
 export async function openShareCard(trade) {
   const preview = el('div', { class: 'share-card-preview' }, mono('Preparing preview…'));
   const controls = el('div', { class: 'stack' });
   const error = el('div', { class: 'share-card-error', role: 'alert' });
-  let closed = false, version = 0, canvas = null, customUrl = null;
+  let closed = false, version = 0, canvas = null, customArtwork = null;
   const objectUrls = new Set();
   const dialog = modal({ title: 'Trade card · Share result', body: [preview, controls, error], onClose: () => {
     closed = true; version++; objectUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -86,21 +525,26 @@ export async function openShareCard(trade) {
   dialog.node.querySelector('.modal').classList.add('modal--share');
   try {
     const response = await fetch('/share-presets.json');
-    if (!response.ok) throw new Error('Share backgrounds could not be loaded. Please reopen this dialog.');
+    if (!response.ok) throw new Error('Share artwork could not be loaded. Please reopen this dialog.');
     const presets = await response.json();
     if (closed) return;
-    let theme = presets.themes[0], selected = presets.images[0].src, name = '';
-    let selectedCharacter = presets.characters[0].src;
-    const chartEntries = (trade.images || []).map((image, index) => ({ label: image.caption || `Chart ${index + 1}`, src: image.url?.startsWith('/') ? api.url(image.url) : image.url || image.src }));
-    let selectedChart = chartEntries[0]?.src || '';
-    const characters = el('div', { class: 'share-card-photos share-card-characters' });
-    const themeRow = el('div', { class: 'row row--wrap' });
-    const photos = el('div', { class: 'share-card-photos' });
+    const artworkEntries = presets.artwork || [];
+    const chartEntries = (trade.images || []).map((image, index) => ({
+      label: image.caption || `${slotTimeframe(image.slot, index).toUpperCase()} chart`,
+      timeframe: slotTimeframe(image.slot, index),
+      caption: clean(image.caption),
+      src: image.url?.startsWith('/') ? api.url(image.url) : image.url || image.src || '',
+    })).filter((entry) => entry.src);
+    let artwork = artworkEntries[0]?.src || '';
+    let chartEntry = chartEntries[0] || null;
+    let name = '';
+    const artworkGrid = el('div', { class: 'share-card-photos share-card-characters' });
+    const chartRow = el('div', { class: 'share-card-charts' });
     const exportBlob = async () => {
-      if (!canvas || !name.trim()) throw new Error('Enter a name and wait for the preview.');
+      if (!canvas) throw new Error('Wait for the preview to finish, then try again.');
       return new Promise((resolve, reject) => {
-        try { canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('PNG export failed.')), 'image/png'); }
-        catch { reject(new Error('This external image cannot be exported. Choose a bundled background or local photo.')); }
+        try { canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('PNG export failed.'))), 'image/png'); }
+        catch { reject(new Error('This external image cannot be exported. Choose a bundled artwork or a local chart.')); }
       });
     };
     const saveBlob = (blob) => {
@@ -108,10 +552,10 @@ export async function openShareCard(trade) {
       document.body.append(link); link.click(); link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 10000);
     };
-    const save = button('Save PNG', { icon: 'download', disabled: true, onClick: async () => {
+    const save = button('Save PNG', { icon: 'download', onClick: async () => {
       try { saveBlob(await exportBlob()); } catch (e) { error.textContent = e.message; }
     } });
-    const share = button('Share PNG', { icon: 'share', disabled: true, onClick: async () => {
+    const share = button('Share PNG', { icon: 'share', onClick: async () => {
       try {
         const blob = await exportBlob(), file = new File([blob], `trade-${trade.id || 'result'}.png`, { type: 'image/png' });
         if (navigator.canShare?.({ files: [file] }) && navigator.share) await navigator.share({ files: [file], title: 'Trade result' });
@@ -120,37 +564,66 @@ export async function openShareCard(trade) {
     } });
     const paint = async () => {
       const generation = ++version;
-      canvas = null; save.disabled = true; share.disabled = true; error.textContent = '';
-      const source = selected, selectedTheme = theme, enteredName = name, artSource = selectedCharacter, chartSource = selectedChart;
+      save.disabled = share.disabled = true; error.textContent = '';
+      const artworkSource = artwork, chartSource = chartEntry?.src || '', enteredName = name;
       try {
+        // The card draws on a canvas, so ask for the four faces explicitly.
+        await Promise.all([
+          document.fonts?.load?.('700 64px Fraunces'),
+          document.fonts?.load?.('500 14px "JetBrains Mono"'),
+          document.fonts?.load?.('400 15px Inter'),
+          document.fonts?.load?.('400 15px Vazirmatn'),
+        ]).catch(() => {});
         await document.fonts?.ready;
-        const [image, character, chart] = await Promise.all([readImage(source), readImage(artSource), readImage(chartSource)]);
+        const [artworkImage, chartImage] = await Promise.all([readImage(artworkSource), readImage(chartSource)]);
         if (closed || generation !== version) return;
-        canvas = drawShareCard(el('canvas', { 'aria-label': 'Trade result card preview' }), trade, enteredName, selectedTheme, image, character, chart);
+        canvas = drawShareCard(el('canvas', { 'aria-label': 'Trade card preview' }), trade, {
+          artwork: artworkImage, chart: chartImage, name: enteredName,
+          timeframe: chartEntry?.timeframe || '', chartLabel: chartEntry?.caption || '',
+        });
         render(preview, canvas);
-        save.disabled = share.disabled = !name.trim();
+        save.disabled = share.disabled = false;
       } catch (e) { if (!closed && generation === version) error.textContent = e.message; }
     };
     const paintChoices = () => {
-      render(themeRow, presets.themes.map((entry) => chip(entry.label, { active: entry.id === theme.id, onClick: () => { theme = entry; paintChoices(); paint(); } })));
-      const entries = [...presets.images, ...(customUrl ? [{ label: 'Your background', src: customUrl }] : [])];
-      render(characters, presets.characters.map((art) => el('button', { class: ['share-card-photo', art.src === selectedCharacter ? 'share-card-photo--selected' : ''].filter(Boolean).join(' '), type: 'button', 'aria-pressed': String(art.src === selectedCharacter), onClick: () => { selectedCharacter = art.src; paintChoices(); paint(); } }, el('img', { src: art.src, alt: art.label }), el('span', { text: art.label }))));
-      render(photos, entries.map((image) => el('button', { class: `share-card-photo${image.src === selected ? ' share-card-photo--selected' : ''}`, type: 'button', 'aria-pressed': String(image.src === selected),
-        onClick: () => { selected = image.src; paintChoices(); paint(); } }, el('img', { src: image.src, alt: image.label }), el('span', { text: image.label }))));
+      const entries = [...artworkEntries, ...(customArtwork ? [{ label: 'Your artwork', src: customArtwork }] : [])];
+      render(artworkGrid, entries.map((entry) => el('button', {
+        class: `share-card-photo${entry.src === artwork ? ' share-card-photo--selected' : ''}`,
+        type: 'button', 'aria-pressed': String(entry.src === artwork),
+        onClick: () => { artwork = entry.src; paintChoices(); paint(); },
+      }, el('img', { src: entry.src, alt: entry.label }), el('span', { text: entry.label }))));
+      render(chartRow, [
+        el('button', {
+          class: `share-card-photo share-card-photo--chart${chartEntry ? '' : ' share-card-photo--selected'}`,
+          type: 'button', 'aria-pressed': String(!chartEntry),
+          onClick: () => { chartEntry = null; paintChoices(); paint(); },
+        }, el('span', { class: 'share-card-photo__empty', text: 'No chart' })),
+        ...chartEntries.map((entry) => el('button', {
+          class: `share-card-photo share-card-photo--chart${entry.src === chartEntry?.src ? ' share-card-photo--selected' : ''}`,
+          type: 'button', 'aria-pressed': String(entry.src === chartEntry?.src),
+          onClick: () => { chartEntry = entry; paintChoices(); paint(); },
+        }, el('img', { src: entry.src, alt: entry.label }), el('span', { text: entry.label }))),
+      ]);
     };
-    const upload = el('input', { type: 'file', accept: 'image/*', 'aria-label': 'Choose a share photo', onChange: (event) => {
-      const file = event.target.files?.[0]; if (!file) return;
-      if (file.size > 20 * 1024 * 1024) { error.textContent = 'Choose a photo smaller than 20 MB.'; return; }
-      if (customUrl) { URL.revokeObjectURL(customUrl); objectUrls.delete(customUrl); }
-      customUrl = URL.createObjectURL(file); objectUrls.add(customUrl); selected = customUrl; paintChoices(); paint();
-    } });
-    render(controls, field({ label: 'Name on card', placeholder: 'Your name or handle', onInput: (value) => { name = value; paint(); } }),
-      sectionLabel('', 'Card colors'), themeRow, sectionLabel('', 'Full card background'), photos,
-      button('Color only', { variant: 'ghost', onClick: () => { selected = ''; paintChoices(); paint(); } }), upload,
-      sectionLabel('', 'Character · right side'), characters,
-      button('No character', { variant: 'ghost', onClick: () => { selectedCharacter = ''; paintChoices(); paint(); } }),
-      field({ label: 'Small journal chart · bottom', value: selectedChart, options: [['', 'No chart'], ...chartEntries.map((entry) => [entry.src, entry.label])], onChange: (value) => { selectedChart = value; paint(); } }),
-      mono('Trade data is filled automatically. Sharing never changes the trade. If system sharing is unavailable, Share PNG downloads the image.'), el('div', { class: 'row row--wrap' }, share, save));
+    const upload = el('input', {
+      type: 'file', accept: 'image/*', 'aria-label': 'Choose your own ink artwork',
+      onChange: (event) => {
+        const file = event.target.files?.[0]; if (!file) return;
+        if (file.size > 20 * 1024 * 1024) { error.textContent = 'Choose an image smaller than 20 MB.'; return; }
+        if (customArtwork) { URL.revokeObjectURL(customArtwork); objectUrls.delete(customArtwork); }
+        customArtwork = URL.createObjectURL(file); objectUrls.add(customArtwork);
+        artwork = customArtwork; paintChoices(); paint();
+      },
+    });
+    render(controls,
+      field({ label: 'Name on card · optional', placeholder: 'Your name or handle', onInput: (value) => { name = value; paint(); } }),
+      sectionLabel('', 'Ink artwork · right side'), artworkGrid,
+      el('div', { class: 'row row--wrap' },
+        button('No artwork', { variant: 'ghost', onClick: () => { artwork = ''; paintChoices(); paint(); } }),
+        upload),
+      sectionLabel('', 'Journal chart · bottom'), chartRow,
+      mono('Trade data — date, pair, result, PnL, strategies, tags and comments — is filled from the journal. Sharing never changes the trade. If system sharing is unavailable, Share PNG downloads the image.'),
+      el('div', { class: 'row row--wrap' }, share, save));
     paintChoices(); await paint();
   } catch (e) { if (!closed) error.textContent = e.message; }
   return dialog;

@@ -48,6 +48,10 @@ data class RemoteFeature(
  *    Phone/Telegram/Bale delivery and a triggered-event history;
  *  - Journal — trades and strategies in Room, the statistics behind the Analyze
  *    pages, and the JSON backup format;
+ *  - Analysis — the journal's own numbers, computed by `analyzeJournal`: edge,
+ *    drawdown, average R, the weekday / session / strategy / pair cuts and the
+ *    equity curve. It has a browser page of its own; the app reaches the same
+ *    figures from the Journal screen's Analyze pages;
  *  - News — the weekly economic calendar;
  *  - Sessions — the four currency floors, their hours in the phone's timezone and
  *    the London/New York overlap;
@@ -197,6 +201,28 @@ object RemoteFeatures {
                         ),
                         op("export", "Export the journal as JSON", "GET", "/api/journal/export", "read"),
                         op("import", "Import a JSON backup", "POST", "/api/journal/import", "write"),
+                    ),
+                ),
+            ),
+        ),
+        RemoteFeature(
+            id = "analysis",
+            title = "Analysis",
+            rune = "𐰢",
+            summary = "The performance of the journal: edge, drawdown, sessions, weekday and the strategy table.",
+            screen = "JournalScreen · Analyze",
+            capabilities = listOf(
+                RemoteCapability(
+                    id = "performance",
+                    title = "Performance analysis",
+                    operations = listOf(
+                        op(
+                            "stats", "Every number the page draws", "GET", "/api/journal/stats", "read",
+                            "analyzeJournal() on the phone: win rate, profit factor, expectancy, average R, " +
+                                "max drawdown, equity, weekday / session / strategy / pair buckets and the daily map. " +
+                                "?days=7|30|90 narrows the range, ?pair, ?outcome, ?strategy and ?search filter it",
+                        ),
+                        op("export", "The journal behind the numbers", "GET", "/api/journal/export", "read"),
                     ),
                 ),
             ),

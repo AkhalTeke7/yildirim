@@ -3,6 +3,7 @@ package com.pricealert.dossier.data.sessions
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -111,6 +112,30 @@ object MarketSessions {
             overlap = overlap(rows, openNow, dayStart),
             note = "Hours move by 1h when daylight saving changes in each city.",
         )
+    }
+
+    /**
+     * The floor open at [moment], in market order — Sydney, Tokyo, London, New
+     * York — or null in the dead hours between New York's close and Sydney's open.
+     *
+     * A journal trade stores its date, not the hour it was taken, so the analysis
+     * attributes it by the time the record was written and labels the panel that
+     * way. When two floors overlap the earlier one wins, so a trade is counted
+     * once rather than twice.
+     */
+    fun openAt(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+        val today = moment.atZone(zone).toLocalDate()
+        return ALL.firstOrNull { session -> overlaps(session, moment, today) }?.city
+    }
+
+    private fun overlaps(session: MarketSession, moment: Instant, today: LocalDate): Boolean {
+        val city = ZoneId.of(session.zoneId)
+        return (-1..1).any { shift ->
+            val day = today.plusDays(shift.toLong())
+            val open = ZonedDateTime.of(day, LocalTime.of(session.openHour, 0), city).toInstant()
+            val close = ZonedDateTime.of(day, LocalTime.of(session.closeHour, 0), city).toInstant()
+            !moment.isBefore(open) && moment.isBefore(close)
+        }
     }
 
     // ---------------------------------------------------------------- one floor

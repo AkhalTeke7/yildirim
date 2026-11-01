@@ -182,6 +182,10 @@ object RemoteJson {
         .put("losses", bucket.losses)
         .put("breakeven", bucket.breakeven)
         .num("pnl", bucket.pnl)
+        .num("grossProfit", bucket.grossProfit)
+        .num("grossLoss", bucket.grossLoss)
+        .num("profitFactor", bucket.profitFactor)
+        .put("winRate", bucket.winRate ?: JSONObject.NULL)
 
     fun streak(streak: JournalStreak): JSONObject = JSONObject()
         .put("code", streak.code)
@@ -230,6 +234,12 @@ object RemoteJson {
             .put("weekdayBuckets", jsonArray(stats.weekdayBuckets, ::bucket))
             .put("outcomeStreaks", jsonArray(stats.outcomeStreaks, ::streak))
             .put("daily", daily)
+            .num("maxDrawdown", stats.maxDrawdown)
+            .num("avgR", stats.avgR)
+            .put("rTrades", stats.rTrades)
+            .num("longPnl", stats.longPnl)
+            .num("shortPnl", stats.shortPnl)
+            .put("sessionBuckets", jsonArray(stats.sessionBuckets, ::bucket))
     }
 
     private fun winRate(wins: Int, losses: Int): Int? =

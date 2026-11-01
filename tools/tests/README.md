@@ -334,3 +334,36 @@ radius, the group title aligned to the icons, and the open page as the only
 filled pill — the same ink a button uses. At 940px and below the column becomes
 one scrolling strip: titles and counts drop out, since that strip is about
 finding a page.
+
+## The analysis page
+
+```sh
+node --experimental-default-type=module tools/tests/remote-dashboard.mjs
+python3 tools/tests/check-analysis.py
+```
+
+`Analysis` is a destination of its own — the journal links to it instead of
+opening a workspace inside itself — and it is one page rather than three tabs:
+the headline, six figures, the equity curve with its win/loss and long/short
+companions, weekday / session / daily breakdowns, the strategy table beside the
+reading of it, and the deeper cuts (pair, distribution, streaks, extremes, the
+calendar's selected day) underneath.
+
+Every number is printed from `GET /api/journal/stats`, which is
+`analyzeJournal()` on the phone. The page formats and draws; it does not decide
+what a win rate is. To hold that line the stats grew four fields — `maxDrawdown`,
+`avgR` over the trades that recorded a risk, `longPnl`/`shortPnl`, and
+`sessionBuckets` — plus `grossProfit`/`grossLoss` on every bucket, so a strategy
+can print its own profit factor instead of a rate pretending to be one. The
+buckets also gained `winRate`, which is what the table's meter shows.
+
+Sessions deserve the footnote the panel carries: a trade stores a date, not the
+hour it was taken, so the phone attributes it with `MarketSessions.openAt()` — the
+first floor open when the record was written — rather than inventing a time. The
+range chips send `?days=7|30|90`, filtered on the trade's own journal date; the
+pair/outcome/search filters are the ones the journal already had.
+
+`check-analysis.py` guards the arithmetic boundary (no `js/analysis.js`, no
+`createAnalysis`, no rate or average computed in the browser), the four new
+fields and their serialisation, the bucket gross legs, the session attribution,
+the feature registration, and that the stats route answers `?days=`.

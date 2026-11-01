@@ -101,16 +101,49 @@ assert "restoreDefaults" in checklist_screen and "addItem" in checklist_screen, 
     "the screen can grow and reset the sheet it renders"
 )
 
-# 3. Reachable: registry entry, route, NavHost destination and dashboard view.
+# 3. Reachable: both are features with their own API routes, and both the app and the
+#    web can draw them.
 assert 'id = "sessions"' in features and 'id = "checklist"' in features
 assert '"/api/sessions"' in features and '"/api/checklist"' in features
 assert 'route("/api/sessions")' in routes and 'route("/api/checklist")' in routes
-assert 'composable("sessions")' in shell and 'composable("checklist")' in shell
-assert 'Dest("sessions"' in shell and 'Dest("checklist"' in shell
 assert "sessions: () => import('./views/sessions.js')" in app_js
 assert "checklist: () => import('./views/checklist.js')" in app_js
 for view in ("sessions.js", "checklist.js"):
     assert (root / "app/src/main/assets/remote/js/views" / view).is_file(), view
+
+# 3b. In the app they are no longer pages of their own: they sit at the bottom of
+#     Markets, each introduced by a large serif heading over a rule so the two never
+#     read as one long screen.
+markets = (src / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
+assert "SessionsSection(showHeader = false)" in markets, "sessions are a Markets section"
+assert "ChecklistSection(showHeader = false)" in markets, "the sheet is a Markets section"
+assert markets.count("MarketsFeatureBreak(") >= 3, "both sections get a heading of their own"
+assert 'title = "Market sessions"' in markets and 'title = "Pre-trade checklist"' in markets
+break_body = markets.split("private fun MarketsFeatureBreak(", 1)[1].split("\n}\n", 1)[0]
+assert "Dossier.fonts.fraunces" in break_body and "fontSize = 36.sp" in break_body, (
+    "the break is set in large display type, not another small label"
+)
+assert "height(1.dp)" in break_body and "lineStrong" in break_body, "a rule separates the chapters"
+assert "padding(top = 30.dp" in break_body, "and it is given room to breathe"
+
+# The nav no longer carries them, so the app cannot show the same two twice.
+assert 'Dest("sessions"' not in shell and 'Dest("checklist"' not in shell
+assert 'composable("sessions")' not in shell and 'composable("checklist")' not in shell
+
+# The sections themselves take no scroll container: they are children of the Markets
+# list, not pages stacked inside it.
+for path, unused in (
+    (src / "ui/sessions/SessionsScreen.kt", "LazyColumn("),
+    (src / "ui/checklist/ChecklistScreen.kt", "LazyColumn("),
+):
+    text = path.read_text(encoding="utf-8")
+    assert unused not in text, f"{path.name} still scrolls on its own"
+    assert "fun " in text and "showHeader" in text, f"{path.name} must offer a bare section"
+# One composable per section, named after it: no stray page wrappers left behind.
+sessions_file = (src / "ui/sessions/SessionsScreen.kt").read_text(encoding="utf-8")
+assert "fun SessionsSection(" in sessions_file and "fun SessionsScreen(" not in sessions_file
+checklist_file = (src / "ui/checklist/ChecklistScreen.kt").read_text(encoding="utf-8")
+assert "fun ChecklistSection(" in checklist_file and "fun ChecklistScreen(" not in checklist_file
 
 # 4. One sheet: settings is the only store, and a write is broadcast.
 assert 'val CHECKLIST = stringPreferencesKey("pre_trade_checklist_json")' in store
@@ -182,6 +215,6 @@ assert "tone = tone," in sessions
 
 print(
     "OK — sessions are zone-based, midnight-crossing floors close tomorrow and are "
-    "drawn as one band, the sheet is a user-edited list of nine defaults, both screens "
-    "are routed and settings is their only store"
+    "drawn as one band, the sheet is a user-edited list of nine defaults, both live as "
+    "Markets sections under their own large headings, and settings is their only store"
 )

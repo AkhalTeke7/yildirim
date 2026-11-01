@@ -94,8 +94,10 @@ import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.PulseDot
+import com.pricealert.dossier.ui.checklist.ChecklistSection
 import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.indicators.IndicatorLayer
+import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.indicators.IndicatorsPanel
 import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
@@ -381,7 +383,27 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                 }
             }
         }
-        item { Spacer(Modifier.height(8.dp)) }
+        // Two more features live on this page. Each is introduced by its own large
+        // heading over a rule, so they read as separate chapters and never as one
+        // long screen that happens to continue.
+        item {
+            MarketsFeatureBreak(
+                rune = "𐰖",
+                title = "Market sessions",
+                note = "Four floors, one clock. The hours are already in your timezone.",
+            )
+        }
+        item { SessionsSection(showHeader = false) }
+        item {
+            MarketsFeatureBreak(
+                rune = "𐰔",
+                title = "Pre-trade checklist",
+                note = "The questions to answer before an entry — yours to edit.",
+            )
+        }
+        item { ChecklistSection(showHeader = false) }
+
+        item { Spacer(Modifier.height(28.dp)) }
     }
         if (indicatorsOpen) {
             IndicatorsPanel(
@@ -391,6 +413,45 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                 onClose = { indicatorsOpen = false },
             )
         }
+    }
+}
+
+/**
+ * The divider between two features that share the Markets page.
+ *
+ * It is deliberately loud: a hairline rule, a large serif title and one line of
+ * plain text. Without it, sessions and the checklist would read as a continuation
+ * of the chart above them instead of two things you can look at on their own.
+ */
+@Composable
+private fun MarketsFeatureBreak(rune: String, title: String, note: String) {
+    val palette = Dossier.colors
+    Column(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 2.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.lineStrong))
+        Spacer(Modifier.height(22.dp))
+        Text(
+            rune,
+            fontFamily = Dossier.fonts.orkhon,
+            color = palette.accent,
+            fontSize = 18.sp,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            title,
+            fontFamily = Dossier.fonts.fraunces,
+            fontWeight = FontWeight.Bold,
+            fontSize = 36.sp,
+            lineHeight = 40.sp,
+            color = palette.bone,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            note,
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = palette.muted,
+        )
     }
 }
 

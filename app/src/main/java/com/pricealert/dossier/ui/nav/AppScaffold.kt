@@ -36,12 +36,10 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -63,14 +61,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.ui.ai.AiScreen
 import com.pricealert.dossier.ui.alerts.AlertScreen
-import com.pricealert.dossier.ui.checklist.ChecklistScreen
 import com.pricealert.dossier.ui.components.GrainOverlay
 import com.pricealert.dossier.ui.journal.JournalScreen
 import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.markets.MarketsScreen
 import com.pricealert.dossier.ui.news.NewsScreen
-import com.pricealert.dossier.ui.sessions.SessionsScreen
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
 
@@ -81,8 +77,8 @@ private val destinations = listOf(
     Dest("alerts", "Alert", Icons.Filled.NotificationsActive),
     Dest("journal", "Journal", Icons.Filled.Book),
     Dest("news", "News", Icons.Filled.Newspaper),
-    Dest("sessions", "Sessions", Icons.Filled.Schedule),
-    Dest("checklist", "Checklist", Icons.Filled.Checklist),
+    // Sessions and the pre-trade sheet are not pages of their own any more: they are
+    // sections at the bottom of Markets, under their own headings.
     Dest("ai", "AI", Icons.Filled.Memory),
     Dest("settings", "Settings", Icons.Filled.Settings),
 )
@@ -140,8 +136,6 @@ fun AppScaffold(appViewModel: AppViewModel) {
                         JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
                     }
                     composable("news") { NewsScreen() }
-                    composable("sessions") { SessionsScreen() }
-                    composable("checklist") { ChecklistScreen() }
                     composable("ai") { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
                     composable("settings") {
                         SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
@@ -169,8 +163,6 @@ private fun welcomeFor(route: String): String = when {
     route == "ai" -> "AI Console · Dossier Mode"
     route == "alerts" -> "Create & Track Alerts"
     route == "news" -> "Weekly Economic Pulse"
-    route == "sessions" -> "Market Sessions"
-    route == "checklist" -> "Pre-Trade Checklist"
     route == "settings" -> "Settings & API Keys"
     else -> WELCOME
 }

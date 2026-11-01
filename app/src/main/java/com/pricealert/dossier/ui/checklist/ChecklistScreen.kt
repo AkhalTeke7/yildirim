@@ -12,13 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -104,8 +102,13 @@ class ChecklistViewModel(app: Application) : AndroidViewModel(app) {
     fun reset() = write(sheet.value.copy(checked = emptySet()))
 }
 
+/**
+ * The pre-trade sheet as a *section*: no scroll container of its own and, when the
+ * Markets page prints the heading, no page title either. The edit controls stay
+ * visible either way — they are actions, not a heading.
+ */
 @Composable
-fun ChecklistScreen(viewModel: ChecklistViewModel = viewModel()) {
+fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Boolean = true) {
     val palette = Dossier.colors
     val state by viewModel.sheet.collectAsStateCompat()
     val setups by viewModel.setups.collectAsStateCompat()
@@ -121,13 +124,14 @@ fun ChecklistScreen(viewModel: ChecklistViewModel = viewModel()) {
     var addingTo by remember { mutableStateOf<String?>(null) }
     var addDraft by remember { mutableStateOf("") }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(rune = "𐰔", text = "Pre-trade checklist", modifier = Modifier.weight(1f))
+                if (showHeader) {
+                    SectionLabel(rune = "𐰔", text = "Pre-trade checklist", modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 Text(
                     if (editing) "DONE" else "EDIT",
                     Modifier
@@ -155,13 +159,15 @@ fun ChecklistScreen(viewModel: ChecklistViewModel = viewModel()) {
                     color = palette.muted,
                 )
             }
-            Text(
-                "Before you enter",
-                fontFamily = Dossier.fonts.fraunces,
-                fontWeight = FontWeight.Bold,
-                fontSize = 27.sp,
-                color = palette.bone,
-            )
+            if (showHeader) {
+                Text(
+                    "Before you enter",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 27.sp,
+                    color = palette.bone,
+                )
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
@@ -220,7 +226,7 @@ fun ChecklistScreen(viewModel: ChecklistViewModel = viewModel()) {
             ScoreCard(done = view.done, total = view.total, ready = view.ready)
         }
 
-        item {
+        Column {
             view.groups.forEach { group ->
                 DossierCard(Modifier.padding(bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -327,7 +333,7 @@ fun ChecklistScreen(viewModel: ChecklistViewModel = viewModel()) {
             }
         }
 
-        item {
+        Column {
             Box(
                 Modifier
                     .fillMaxWidth()

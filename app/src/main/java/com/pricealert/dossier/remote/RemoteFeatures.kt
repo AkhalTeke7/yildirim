@@ -251,8 +251,8 @@ object RemoteFeatures {
             id = "sessions",
             title = "Sessions",
             rune = "𐰖",
-            summary = "The four trading floors, the hours they keep in your own timezone, and the London–New York overlap.",
-            screen = "SessionsScreen",
+            summary = "The four trading floors, the hours they keep in your own timezone, and the London–New York overlap. Drawn as a section of the Markets screen.",
+            screen = "MarketsScreen",
             capabilities = listOf(
                 RemoteCapability(
                     id = "hours",
@@ -270,8 +270,8 @@ object RemoteFeatures {
             id = "checklist",
             title = "Checklist",
             rune = "𐰔",
-            summary = "The pre-trade sheet: nine questions across market, setup and risk, ticked on the phone or here.",
-            screen = "ChecklistScreen",
+            summary = "The pre-trade sheet: nine default questions across market, setup and risk — rename, remove or add your own — ticked on the phone or here. Drawn as a section of the Markets screen.",
+            screen = "MarketsScreen",
             capabilities = listOf(
                 RemoteCapability(
                     id = "sheet",

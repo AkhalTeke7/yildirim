@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -47,13 +45,17 @@ import java.time.Instant
 /**
  * The trading day, drawn the way the website draws it.
  *
- * Everything on this screen comes from [MarketSessions], which converts each
+ * Everything in this section comes from [MarketSessions], which converts each
  * floor's own opening hours into the phone's timezone for the current instant —
  * so a daylight-saving change in London moves the row, and nothing here has to
  * know what time it is in New York.
+ *
+ * It is a *section*, not a page: the Markets screen carries it under its own
+ * heading, so it takes no scroll container of its own and draws no page title.
+ * `showHeader` is what tells the two apart.
  */
 @Composable
-fun SessionsScreen() {
+fun SessionsSection(showHeader: Boolean = true) {
     val palette = Dossier.colors
     var now by remember { mutableStateOf(Instant.now()) }
     // The countdowns are the only live part of the page: a minute's resolution is
@@ -66,20 +68,19 @@ fun SessionsScreen() {
     }
     val view = remember(now) { MarketSessions.view(now) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            SectionLabel(rune = "𐰖", text = "Market sessions")
-            Text(
-                "Trading hours",
-                fontFamily = Dossier.fonts.fraunces,
-                fontWeight = FontWeight.Bold,
-                fontSize = 27.sp,
-                color = palette.bone,
-            )
-            Spacer(Modifier.height(4.dp))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            if (showHeader) {
+                SectionLabel(rune = "𐰖", text = "Market sessions")
+                Text(
+                    "Trading hours",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 27.sp,
+                    color = palette.bone,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
                 "All times in ${view.zoneLabel} · ${view.utcOffset}",
                 fontFamily = Dossier.fonts.jetbrainsMono,
@@ -89,51 +90,48 @@ fun SessionsScreen() {
             Spacer(Modifier.height(12.dp))
             ClockCard(view)
         }
-        item {
-            DossierCard {
-                MonoLabel("24-hour view", palette.dim)
-                Spacer(Modifier.height(10.dp))
-                HourScale()
-                Spacer(Modifier.height(6.dp))
-                SessionBars(view)
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(width = 18.dp, height = 12.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(palette.up.copy(alpha = 0.22f))
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "London + New York overlap",
-                        fontFamily = Dossier.fonts.inter,
-                        fontSize = 11.5.sp,
-                        color = palette.muted,
-                    )
-                }
+
+        DossierCard {
+            MonoLabel("24-hour view", palette.dim)
+            Spacer(Modifier.height(10.dp))
+            HourScale()
+            Spacer(Modifier.height(6.dp))
+            SessionBars(view)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(width = 18.dp, height = 12.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(palette.up.copy(alpha = 0.22f))
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "London + New York overlap",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 11.5.sp,
+                    color = palette.muted,
+                )
             }
         }
-        item {
-            DossierCard {
-                view.rows.forEachIndexed { index, row ->
-                    if (index > 0) {
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.lineFaint))
-                    }
-                    SessionLine(row)
+
+        DossierCard {
+            view.rows.forEachIndexed { index, row ->
+                if (index > 0) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.lineFaint))
                 }
+                SessionLine(row)
             }
         }
-        item {
-            Text(
-                view.note,
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.5.sp,
-                lineHeight = 15.sp,
-                color = palette.dim,
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 18.dp),
-            )
-        }
+
+        Text(
+            view.note,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 9.5.sp,
+            lineHeight = 15.sp,
+            color = palette.dim,
+            modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 18.dp),
+        )
     }
 }
 

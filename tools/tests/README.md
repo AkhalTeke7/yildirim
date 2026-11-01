@@ -310,13 +310,25 @@ draws two bars and why the overlap is an intersection of segments rather than of
 a start/close pair.
 
 The sheet is one store: Android `SettingsStore` (`pre_trade_checklist_json`)
-persists `{checked, pair, setup, timeframe}`, `PUT /api/checklist`
+persists `{checked, pair, setup, timeframe, items}`, `PUT /api/checklist`
 writes the whole ticked set on every change (so two open tabs cannot merge their
 way into a wrong score), `RESET` is an explicit `{reset:true}`, and every write
-broadcasts `checklist.changed` to the open browsers. `check-sessions-checklist.py`
-guards the zone table, the nine ids in three groups, `READY` at 9/9, the nav
-route existing in both the registry and the `NavHost`, and the absence of a
-second copy of the sheet in the browser.
+broadcasts `checklist.changed` to the open browsers.
+
+In the app both are **sections of the Markets page**, not destinations of their
+own: the bottom nav is down to Markets, Alert, Journal, News, AI, Settings, and
+`SessionsSection(showHeader = false)` / `ChecklistSection(showHeader = false)`
+are rendered at the end of that one list. Each is introduced by
+`MarketsFeatureBreak` — a hairline rule, a large Fraunces heading (36sp) and one
+line of plain text — so the two read as separate chapters instead of a
+continuation of the chart above them. Neither section brings a scroll container
+of its own; the Markets list is the only scroller. On the web they remain their
+own pages, which is what the sidebar shows.
+
+`check-sessions-checklist.py` guards the zone table, the nine default ids in three
+groups, `READY` at 9/9, the editable list (add / rename / remove / restore), the
+two Markets-section headings, the nav *not* carrying them twice, and the absence
+of a second copy of the sheet in the browser.
 
 Still device-only: real DST transition days, the phone's 24-hour clock setting
 (the sheet follows the phone's zone but prints 24-hour labels), and the sticky

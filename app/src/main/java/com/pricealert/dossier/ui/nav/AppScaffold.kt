@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -340,44 +341,22 @@ private fun AppDrawer(currentRoute: String, onSelect: (String) -> Unit) {
                 .then(if (open) Modifier.clickable { settle(false) } else Modifier)
         )
 
-        // The edge strip: a thin band down the left of the page that pulls the drawer in,
-        // for a thumb arriving from off-screen. It is **emitted before the handle and is
-        // narrower than it** — that ordering is the whole point. When it came after, its
-        // 20dp of transparent surface covered 20 of the handle's 24dp, so a tap landed on
-        // a box with no click handler and the button did nothing (drags survived, which is
-        // exactly how it felt: "clicking or dragging it is broken").
+        // No grip, no tab, nothing standing on the page: the user crossed the handle out
+        // ("this part is too big"). The menu arrives from a pull on the left edge of the
+        // page — and, once it is open, a pull anywhere on the panel puts it back. The band
+        // is invisible but wide enough for a thumb arriving from off-screen, and it carries
+        // an accessibility action so a screen reader can still reach the menu without one.
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .width(10.dp)
+                .width(24.dp)
                 .fillMaxHeight()
-                .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped),
-        )
-
-        // The handle: the visible grip, at the height a thumb rests. 46×78dp, so it is a
-        // target rather than a hairline, and drawn last of the edge pieces so nothing
-        // transparent sits over it. It sits at x=0 when the drawer is shut and rides out
-        // with the panel, so it is never off-screen.
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset { IntOffset((widthPx + offset.value).toInt(), 0) }
-                .width(46.dp)
-                .height(78.dp)
-                .clip(RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
-                .background(palette.panel2)
-                .border(1.dp, palette.lineStrong, RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp))
                 .draggable(drag, Orientation.Horizontal, onDragStopped = onDragStopped)
-                .clickable { settle(!open) }
                 .semantics {
-                    contentDescription = if (open) "Close the menu" else "Open the menu"
+                    contentDescription = "Menu — swipe right from the edge"
+                    onClick(label = "Open the menu") { settle(true); true }
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) {
-                LineIcon("chevron", size = 18.dp, tint = if (open) palette.accent else palette.muted)
-            }
-        }
+        )
 
         Column(
             Modifier

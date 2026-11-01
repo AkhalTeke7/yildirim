@@ -214,6 +214,12 @@ function wireMenu(scrim, handle) {
   const begin = (event) => {
     if (dragging) return;                      // the handle and the window edge can both fire
     if (typeof event.button === 'number' && event.button !== 0) return;
+    // A press that lands on a control belongs to that control — except on the grip, which
+    // is itself a grip. On a narrow phone the header's menu button sits inside the 20px
+    // edge band, and starting a drag there ate the click: the button looked dead and only
+    // dragging the edge did anything.
+    const control = event.target?.closest?.('button, a, input, select, textarea');
+    if (control && !control.closest?.('.nav-handle')) return;
     dragging = true;
     startX = event.clientX;
     startOpen = menuOpen;
@@ -242,7 +248,7 @@ function wireMenu(scrim, handle) {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', end);
     window.removeEventListener('pointercancel', end);
-    const open = revealed > width() * 0.4;
+    const dragged = moved > 6;
     // Hand the transform back to the stylesheet, then to the class: the drawer
     // finishes the gesture from where the finger left it instead of jumping.
     nextFrame(() => {
@@ -250,12 +256,15 @@ function wireMenu(scrim, handle) {
       handle.classList.remove('is-dragging');
       navEl.style.transform = '';
       handle.style.transform = '';
-      setMenu(open);
+      // Only a real drag decides the drawer's state. A press that never moved is a tap,
+      // and a tap must not also write the state on the next frame: that write landed
+      // after the click that followed it and put the drawer back where it was.
+      if (dragged) setMenu(revealed > width() * 0.4);
     });
     // A press that turned into a drag is not also a click on the handle. The click
     // arrives after this, so it is timed rather than flagged: a flag cleared on the
     // next tick was already gone by the time the click came through.
-    if (moved > 6) {
+    if (dragged) {
       lastDragEnd = Date.now();
       handle.dataset.dragEndAt = String(lastDragEnd);
     }
@@ -341,13 +350,27 @@ function mountShell(status) {
       },
     }));
 
+  const topbar = el('header', { class: 'topbar' },
+    menuButton, brand, el('span', { class: 'topbar__spacer' }), liveEl, deviceChip);
+
   render(root,
     el('div', { class: 'shell' },
-      el('header', { class: 'topbar' }, menuButton, brand, el('span', { class: 'topbar__spacer' }), liveEl, deviceChip),
+      topbar,
       mainEl,
       scrim,
       navEl,
       handle));
+
+  // The drawer hangs under the header. The header wraps on a narrow phone, so it is the
+  // measured height that decides where the panel starts — with the old 57px guess the
+  // panel slid up over the very button that opens it, and there was no way back out.
+  const syncTopbarHeight = () => {
+    const height = topbar.getBoundingClientRect().height;
+    if (height) document.documentElement.style.setProperty('--topbar-h', `${Math.round(height)}px`);
+  };
+  syncTopbarHeight();
+  window.addEventListener('resize', syncTopbarHeight);
+  window.addEventListener('orientationchange', syncTopbarHeight);
 
   wireMenu(scrim, handle);
   buildNav();
@@ -438,7 +461,16 @@ function buildNav() {
       navItem('capabilities', 'Every endpoint', totalOperations(), 'The registry the phone serves')),
   ];
 
-  render(navEl, groups);
+  // The panel can always shut itself: on a phone the header it hangs under is exactly
+  // what it covers first, and a drawer with no way out but a gesture is a trap.
+  const close = el('button', {
+    class: 'nav__close',
+    type: 'button',
+    title: 'Close the menu',
+    'aria-label': 'Close the menu',
+    onClick: () => setMenu(false),
+  }, icon('close', 15));
+  render(navEl, el('div', { class: 'nav__head' }, mono('Destinations'), close), groups);
 }
 
 function totalOperations() {

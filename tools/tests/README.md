@@ -443,21 +443,38 @@ node --experimental-default-type=module tools/tests/nav-sidebar.mjs
 lost its bottom bar (a horizontally scrolling strip with a 62dp floor per item, so
 six destinations needed 372dp on a 360dp phone — it slid under the thumb and the
 selected item could sit half off screen) and its wide-screen rail. Both are
-replaced by one drawer hung off the left edge: closed it is a 24×62 grip at
-mid-height on the very edge, with the browser's chevron; open it is a 268dp panel
-of the six destinations. Press the handle or anywhere in the first 20dp of the
-page and drag right; drag it back past the middle (or flick it) to dismiss; the
-scrim takes the tap that closes it and choosing a page closes it too. The website
-is the same object: `.nav` is `position: fixed` and `translateX(-100%)` until
-`.is-open`, driven by a 20px edge pull, the same handle, and `Escape`.
+replaced by one drawer hung off the left edge: open it is a 268dp panel of the
+eight destinations, pulled in from the left edge of the page and dragged back past
+the middle (or flicked) to dismiss. The website is the same object: `.nav` is
+`position: fixed` and `translateX(-100%)` until `.is-open`, driven by a 20px edge
+pull and `Escape`.
 
-On the web the drawer also opens from a **button in the header** (`topbar__menu`,
-the `menu` icon). A menu you can only find by dragging the window edge is not
-navigation, and the user said so: *in the web it has to open with a button*. The
-button and the grip are one toggle — both carry `data-menu-toggle`, and `setMenu`
-updates all of them, so they cannot disagree — and **choosing a destination closes
-the drawer** before `router.go` runs; a hash change from back, forward or a deep
-link closes it too, so it can never be left lying over the page a tap just opened.
+**The phone has no handle at all.** It had a 46×78dp tab with a chevron standing
+on the page at mid-height, and the user crossed it out — *this part is too big*.
+What is left is a 24dp invisible band down the left edge of the page: drag only,
+no paint, no tap. Because an invisible band is unreachable with a screen reader it
+still carries a description ("Menu — swipe right from the edge") and an
+accessibility `onClick`, so TalkBack can open the menu without a visible control.
+
+On the web the drawer opens from a **button in the header** (`topbar__menu`, the
+`menu` icon) as well as from the grip. A menu you can only find by dragging the
+window edge is not navigation, and the user said so: *in the web it has to open
+with a button*. The button and the grip are one toggle — both carry
+`data-menu-toggle`, and `setMenu` updates all of them, so they cannot disagree —
+and **choosing a destination closes the drawer** before `router.go` runs; a hash
+change from back, forward or a deep link closes it too.
+
+Two things made that button look dead in a real browser. A press that landed
+inside the 20px edge band started a drag — the button sits 22px in, so a phone
+width put it inside the band — and the drag's state write ran on the next frame,
+*after* the click that followed it, so the drawer opened and shut in the same
+instant. Now a press on a control belongs to that control (the grip excepted, it
+is a grip too), and only a drag that actually moved writes the drawer's state.
+And the panel used to hang off a hardcoded `57px` header: when the header wrapped
+it covered the very button that opens it, so it could not be closed. The panel and
+its scrim now hang off `--topbar-h`, measured from the real header, and the panel
+carries its own close button so closing never depends on the header being
+reachable.
 
 Nothing scrolls sideways and nothing is left laid out in place of the menu: an
 off-canvas menu that is still a grid column would push the page around at every
@@ -477,20 +494,23 @@ markets; the card stagger is what makes the rest read top to bottom. Because the
 NavHost disposes the destination it leaves, the counters start at zero on every
 visit.
 
-The **grip has to be the thing under the finger**. It was 24dp wide with the
-transparent edge band emitted *after* it, so 20 of its 24dp belonged to a box with
-no click handler — the chevron you could see and aim at did nothing, and it was
-reported as "clicking or dragging this button is broken". Now: the band is 10dp,
-drag-only, and emitted first; the handle is 46×78dp, drawn last of the edge pieces,
-with a tap that opens and a pull that opens, and a spoken label. The browser had the
-same class of bug — `preventDefault()` on the handle's `pointerdown` suppresses the
-compatibility click, and the drag flag was cleared on the next tick, long before the
-click arrived — so it now times the drag (`dragEndAt`, 400ms) instead of flagging it,
-and guards `begin()` against the handle and the window edge both firing.
+**The grip has to be the thing under the finger**, and now there is no grip. The
+history is worth keeping because both bugs it exposed are still in the browser. The
+phone's first handle was 24dp wide with the transparent edge band emitted *after*
+it, so 20 of its 24dp belonged to a box with no click handler — the chevron you
+could see and aim at did nothing. The 46×78dp handle fixed that, and then the tab
+itself was rejected: it stands on the page at mid-height, and the user crossed it
+out. The phone now drags from an invisible 24dp band with no tap target, so a press
+on the page edge cannot open the menu by accident. In the browser the same class of
+bug survived in another form — `preventDefault()` on the handle's `pointerdown`
+suppressed the compatibility click, and a drag flag cleared on the next tick was
+gone by the time the click arrived — which is why the drag is timed (`dragEndAt`,
+400ms) rather than flagged, and why `begin()` refuses a press that starts on a
+control.
 
-Still device-only: whether a 10dp band is narrow enough not to fight the chart's own
-pan, whether the handle sitting over the page at mid-height is where a thumb actually
-reaches, and whether the 1.6 stroke survives a high-density display at 19dp.
+Still device-only: whether the 24dp band is narrow enough not to fight the chart's
+own pan (a 10dp band was, and this one is more than twice as wide), and whether a
+menu with no visible handle at all is discoverable enough on a phone.
 
 ## The analysis page
 

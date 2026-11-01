@@ -232,5 +232,71 @@ await new Promise((resolve) => setTimeout(resolve, 120));
 assert(!drawerOpen(), 'a hash change closes the drawer');
 assert.equal(location.hash, '#/journal');
 
-console.log('OK — a hidden drawer from the registry: icons instead of runes, mono labels, operation counts, two groups, one filled pill, a left-edge pull to open it, a handle a tap reaches, a header button, and a drawer that shuts behind the page it opened');
+// --- a press on a control is not a pull on the edge -----------------------
+// The header button starts 22px from the left, and the edge band that starts a drag is
+// 20px wide: a press inside the band began a drag, and the drag's deferred state write
+// landed after the click and put the drawer back. It read as "press the button, nothing
+// opens; only dragging works".
+
+const press = (target, type, clientX) => target.dispatchEvent(
+  new dom.window.MouseEvent(type, { clientX, bubbles: true, cancelable: true }),
+);
+if (drawerOpen()) { menuButton.click(); }
+assert(!drawerOpen(), 'closed before the button press');
+press(menuButton, 'pointerdown', 18);
+window.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true }));
+menuButton.click();
+await new Promise((resolve) => setTimeout(resolve, 30));
+assert(drawerOpen(), 'a press on the header button opens the drawer, even inside the edge band');
+
+press(menuButton, 'pointerdown', 18);
+window.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true }));
+menuButton.click();
+await new Promise((resolve) => setTimeout(resolve, 30));
+assert(!drawerOpen(), 'and the same press closes it again');
+
+// --- the panel shuts itself ------------------------------------------------
+// The drawer hangs under the header and covers the left of the page; its own close
+// button is the way out that never depends on the header staying reachable.
+const closeButton = nav.querySelector('.nav__close');
+assert(closeButton, 'the panel carries its own close button');
+assert.equal(closeButton.tagName, 'BUTTON');
+assert.equal(closeButton.getAttribute('aria-label'), 'Close the menu');
+menuButton.click();
+assert(drawerOpen());
+closeButton.click();
+assert(!drawerOpen(), 'the panel closes itself');
+assert.equal(menuButton.getAttribute('aria-expanded'), 'false', 'and the header button agrees');
+
+// A tap on the page edge with no movement must not decide anything: only a drag does.
+menuButton.click();
+assert(drawerOpen());
+press(document, 'pointerdown', 4);
+window.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true }));
+await new Promise((resolve) => setTimeout(resolve, 30));
+assert(drawerOpen(), 'a press on the edge that never moved leaves the drawer alone');
+menuButton.click();
+assert(!drawerOpen());
+
+// --- a tap on the grip is a tap, not a drag ---------------------------------
+// The grip is drag-and-press, so it is the one control the edge guard lets through. Pressing
+// it starts a drag; the drag's state write ran on the next frame, after the click, and put
+// the drawer back — the handle never opened or closed anything in the browser. Only a drag
+// that moved may write the state now.
+await new Promise((resolve) => setTimeout(resolve, 420)); // past the drag-click guard
+if (drawerOpen()) menuButton.click();
+assert(!drawerOpen(), 'closed before the grip tap');
+const tapGrip = () => {
+  press(handle, 'pointerdown', 24);
+  window.dispatchEvent(new dom.window.MouseEvent('pointerup', { clientX: 24, bubbles: true }));
+  handle.click();
+};
+tapGrip();
+await new Promise((resolve) => setTimeout(resolve, 30));
+assert(drawerOpen(), 'a tap on the grip opens the drawer');
+tapGrip();
+await new Promise((resolve) => setTimeout(resolve, 30));
+assert(!drawerOpen(), 'and a tap on the grip closes it again');
+
+console.log('OK — a hidden drawer from the registry: icons instead of runes, mono labels, operation counts, two groups, one filled pill, a left-edge pull to open it, a handle a tap reaches, a header button that is not eaten by the edge band, a panel that shuts itself, a grip a tap reaches, and a drawer that closes behind the page it opened');
 process.exit(0);

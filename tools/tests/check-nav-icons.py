@@ -23,6 +23,7 @@ shell = (src / "ui/nav/AppScaffold.kt").read_text(encoding="utf-8")
 icons = (src / "ui/components/LineIcons.kt").read_text(encoding="utf-8")
 kit = (src / "ui/components/DossierComponents.kt").read_text(encoding="utf-8")
 ui_js = (root / "app/src/main/assets/remote/js/ui.js").read_text(encoding="utf-8")
+css = (root / "app/src/main/assets/remote/styles/dossier.css").read_text(encoding="utf-8")
 
 # ------------------------------------------------------- the menu is a hidden drawer
 # It replaced both a scrolling bar at the bottom and a rail down the side: a permanent
@@ -40,11 +41,10 @@ assert "offset { IntOffset(" in drawer, "and is moved by offset, so the page kee
 assert "rememberDraggableState" in drawer and "Orientation.Horizontal" in drawer, (
     "it opens by being dragged sideways"
 )
-assert drawer.count("draggable(") >= 2, "the handle and the panel itself are both grips"
+assert drawer.count("draggable(") >= 2, "the edge band and the panel itself are both grips"
 assert "velocity > 700f" in drawer and "widthPx / 2f" in drawer, (
     "a release past the middle — or a flick — decides, not a tiny movement"
 )
-assert 'LineIcon("chevron"' in drawer, "the handle says which way it opens"
 assert "settle(false)" in drawer.split("destinations.forEach", 1)[1], (
     "choosing a page closes the drawer, so the page is what you see next"
 )
@@ -55,32 +55,29 @@ assert "DrawerItem(" in drawer and "destinations.forEach" in drawer, "one row pe
 assert "onDragStopped: suspend CoroutineScope.(Float) -> Unit" in drawer, (
     "draggable's onDragStopped is `suspend CoroutineScope.(Float) -> Unit`, not a plain lambda"
 )
-assert drawer.count(".align(Alignment.") >= 3, "the handle, the edge strip and the panel are aligned"
+assert drawer.count(".align(Alignment.") >= 2, "the edge band and the panel are aligned"
 assert drawer.index("Box(Modifier.fillMaxSize()) {") < drawer.index(".align(Alignment."), (
     "those children live in a Box, or `align` does not resolve"
 )
 
-# The handle must be the thing under the finger. It was 24dp wide with a 20dp
-# transparent edge strip emitted *after* it, so 20 of its 24dp belonged to a box with
-# no click handler: a tap on the chevron did nothing, and it read as "clicking or
-# dragging this button is broken".
-strip_at = drawer.index("The edge strip")
-handle_at = drawer.index("The handle:")
-assert strip_at < handle_at, (
-    "the transparent edge band is emitted before the handle — after it, it sits on top"
+# The handle is gone. It was a tab standing on the page at mid-height with a chevron in
+# it, and the user crossed it out: "this part is too big". The menu comes in from a pull
+# on the left edge of the page only — no visible control on the phone at all.
+assert "LineIcon(\"chevron\"" not in drawer, "no chevron tab stands on the page any more"
+assert ".clickable { settle(!open) }" not in drawer, "there is no tap target to open the menu"
+assert "background(palette.panel2)" not in drawer, "and no painted handle either"
+band_at = drawer.index("No grip, no tab")
+band = drawer[band_at:drawer.index("Column(", band_at)]
+assert ".width(24.dp)" in band and ".fillMaxHeight()" in band, (
+    "the invisible edge band is thumb-wide: 24dp down the left of the page"
 )
-strip = drawer[strip_at:handle_at]
-assert ".width(10.dp)" in strip and ".clickable" not in strip, (
-    "the band is narrow and drag-only; it may not paint over the grip or take its taps"
+assert ".draggable(drag" in band, "and it is dragged, which is the only way in"
+assert ".clickable" not in band, "a tap on the page edge must not open the menu by accident"
+assert 'onClick(label = "Open the menu")' in band, (
+    "a screen reader still gets an action: an invisible band is otherwise unreachable"
 )
-handle = drawer[handle_at:drawer.index("Column(", handle_at)]
-assert ".width(46.dp)" in handle and ".height(78.dp)" in handle, (
-    "the grip is a thumb-sized target, not a 24dp hairline"
-)
-assert ".clickable { settle(!open) }" in handle, "and a tap on it opens the drawer"
-assert ".draggable(drag" in handle, "as does a pull from it"
-assert "contentDescription = if (open)" in handle, (
-    "an icon-only control still says what it does"
+assert "contentDescription = \"Menu — swipe right from the edge\"" in band, (
+    "and it says what the gesture is"
 )
 
 # The same two faults existed in the browser: a preventDefault on pointerdown ate
@@ -108,6 +105,34 @@ assert app_js.count("'data-menu-toggle': 'true'") >= 2, "both toggles carry it"
 assert "document.querySelectorAll('[data-menu-toggle]')" in app_js, (
     "one call updates every way into the drawer"
 )
+# The button in the header was dead in the browser: a press inside the 20px edge band
+# started a drag, and the drag's state write ran on the next frame — after the click that
+# followed it — so the drawer opened and shut in the same instant. Two guards now: a press
+# on a control is that control's press (the grip is the exception, it is a grip), and only
+# a drag that actually moved writes the drawer's state.
+assert "const control = event.target?.closest?.('button, a, input, select, textarea');" in app_js, (
+    "a press on a control must not start the drawer drag"
+)
+assert "if (control && !control.closest?.('.nav-handle')) return;" in app_js, (
+    "…except on the grip, which is dragged as well as pressed"
+)
+assert "if (dragged) setMenu(revealed > width() * 0.4);" in app_js, (
+    "a tap never writes the drawer's state on the next frame"
+)
+assert "const dragged = moved > 6;" in app_js
+
+# And the panel can always be shut: the drawer hangs under the measured header height, so
+# the button it was covering is out of reach, and the panel carries its own close button.
+assert "const syncTopbarHeight = () => {" in app_js and "--topbar-h" in app_js, (
+    "the drawer starts under the real header height, not a 57px guess"
+)
+assert "top: var(--topbar-h, 57px);" in css and "inset: var(--topbar-h, 57px) 0 0 0;" in css, (
+    "the panel and its scrim both hang off that height"
+)
+assert "class: 'nav__close'" in app_js, "the panel carries its own close button"
+assert "onClick: () => setMenu(false)" in app_js
+assert ".nav__close {" in css, "and it is a real control, not a hover-only affordance"
+
 nav_item = app_js.split("function navItem(", 1)[1].split("\n}", 1)[0]
 assert "setMenu(false)" in nav_item, "choosing a destination closes the drawer"
 assert nav_item.index("setMenu(false)") < nav_item.index("router.go(id)"), (

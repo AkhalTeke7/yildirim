@@ -822,7 +822,7 @@ fun JournalShareDialog(
                 // chart and the footer — sat below the fold and the preview had to be
                 // scrolled to be believed. It is capped to the room the dialog has and
                 // keeps its frame, so the card is always seen entire.
-                val cap = (LocalConfiguration.current.screenHeightDp * PREVIEW_SHARE).dp
+                val cap = (LocalConfiguration.current.screenHeightDp * TradeCard.PREVIEW_SHARE).dp
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Image(
                         bitmap = bitmap.asImageBitmap(),

@@ -49,6 +49,16 @@ assert "settle(false)" in drawer.split("destinations.forEach", 1)[1], (
     "choosing a page closes the drawer, so the page is what you see next"
 )
 assert "DrawerItem(" in drawer and "destinations.forEach" in drawer, "one row per destination"
+# Two things the compiler caught that these checks could not, so they are checked now:
+# `draggable`'s release is a suspended scope receiver, and `align` only exists inside a
+# Box — the drawer's children need one of their own.
+assert "onDragStopped: suspend CoroutineScope.(Float) -> Unit" in drawer, (
+    "draggable's onDragStopped is `suspend CoroutineScope.(Float) -> Unit`, not a plain lambda"
+)
+assert drawer.count(".align(Alignment.") >= 3, "the handle, the edge strip and the panel are aligned"
+assert drawer.index("Box(Modifier.fillMaxSize()) {") < drawer.index(".align(Alignment."), (
+    "those children live in a Box, or `align` does not resolve"
+)
 # Eight rows in a 268dp panel: the list has to scroll rather than clip the last one.
 assert "verticalScroll(rememberScrollState())" in drawer, (
     "the drawer's list scrolls, so the eighth destination is reachable"

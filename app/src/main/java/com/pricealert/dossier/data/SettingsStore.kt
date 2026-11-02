@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pricealert.dossier.ui.i18n.AppLanguage
 import com.pricealert.dossier.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -25,6 +26,7 @@ data class ProviderConfig(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
+    val language: AppLanguage = AppLanguage.EN,
     val hiddenPairs: List<String> = emptyList(),
     val activeProvider: String = "demo",
     val providers: Map<String, ProviderConfig> = emptyMap(),
@@ -47,6 +49,7 @@ class SettingsStore(private val context: Context) {
 
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
+        val LANGUAGE = stringPreferencesKey("ui_language")
         val HIDDEN_PAIRS = stringPreferencesKey("hidden_pairs")
         val ACTIVE_PROVIDER = stringPreferencesKey("active_provider")
         val TELEGRAM_TOKEN = stringPreferencesKey("telegram_bot_token")
@@ -66,6 +69,7 @@ class SettingsStore(private val context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(p[Keys.THEME] ?: ThemeMode.NIGHT.name)
             }.getOrDefault(ThemeMode.NIGHT),
+            language = AppLanguage.fromTag(p[Keys.LANGUAGE]),
             hiddenPairs = p[Keys.HIDDEN_PAIRS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
             activeProvider = p[Keys.ACTIVE_PROVIDER] ?: "demo",
@@ -80,6 +84,10 @@ class SettingsStore(private val context: Context) {
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
             checklist = p[Keys.CHECKLIST] ?: "{}",
         )
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.LANGUAGE] = language.tag }
     }
 
     suspend fun setTheme(mode: ThemeMode) {

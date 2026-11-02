@@ -283,7 +283,7 @@ textarea {
 }
 
 .brand__sub {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 10px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -308,10 +308,10 @@ textarea {
      panel over the menu button that opens it. */
   top: var(--topbar-h, 57px);
   bottom: 0;
-  left: 0;
+  inset-inline-start: 0;
   width: 300px;
   z-index: 60;
-  border-right: 1px solid var(--line-strong);
+  border-inline-end: 1px solid var(--line-strong);
   background: var(--panel);
   padding: 18px 16px 32px;
   overflow-y: auto;
@@ -406,7 +406,7 @@ textarea {
   border-radius: 10px;
   background: transparent;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   text-decoration: none;
   color: color-mix(in srgb, var(--bone) 84%, transparent);
   transition: background 0.16s ease, color 0.16s ease;
@@ -438,7 +438,7 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 13.5px;
   letter-spacing: 0.005em;
 }
@@ -453,7 +453,7 @@ textarea {
   border-radius: 8px;
   background: color-mix(in srgb, var(--bone) 7%, transparent);
   color: var(--muted);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   flex: none;
@@ -547,7 +547,7 @@ textarea {
 }
 
 .section-label__text {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 10px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -561,7 +561,7 @@ textarea {
 }
 
 .mono {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 10.5px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -612,7 +612,7 @@ textarea {
   border: 1px solid transparent;
   background: var(--bone);
   color: var(--bg);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 10.5px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -674,7 +674,7 @@ textarea {
 }
 
 .field__label {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 9.5px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -696,7 +696,7 @@ textarea {
 }
 
 .field textarea {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 12px;
   line-height: 1.6;
   resize: vertical;
@@ -727,7 +727,7 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: transparent;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 9.5px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -768,7 +768,7 @@ textarea {
   border-radius: 999px;
   background: var(--panel-2);
   border: 1px solid var(--line);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 9.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -827,10 +827,10 @@ table.dossier th {
   top: 0;
   z-index: 1;
   background: var(--panel);
-  text-align: left;
+  text-align: start;
   padding: 9px 12px;
   border-bottom: 1px solid var(--line-strong);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 9.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -855,8 +855,8 @@ table.dossier tbody tr:last-child td {
 
 table.dossier td.num,
 table.dossier th.num {
-  text-align: right;
-  font-family: 'JetBrains Mono', monospace;
+  text-align: end;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -867,7 +867,7 @@ td.pair {
 }
 
 td.mono-cell {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -948,7 +948,7 @@ td.mono-cell {
 
 .toasts {
   position: fixed;
-  right: 18px;
+  inset-inline-end: 18px;
   bottom: 18px;
   z-index: 1000;
   display: flex;
@@ -961,7 +961,7 @@ td.mono-cell {
   padding: 11px 14px;
   background: var(--panel);
   border: 1px solid var(--line-strong);
-  border-left: 2px solid var(--bone);
+  border-inline-start: 2px solid var(--bone);
   border-radius: 4px;
   box-shadow: var(--shadow);
   font-size: 12.5px;
@@ -970,15 +970,15 @@ td.mono-cell {
 }
 
 .toast--error {
-  border-left-color: var(--red);
+  border-inline-start-color: var(--red);
 }
 
 .toast--ok {
-  border-left-color: var(--up);
+  border-inline-start-color: var(--up);
 }
 
 .toast__title {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 9.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1049,26 +1049,26 @@ td.mono-cell {
 
 .chart__legend {
   position: absolute;
-  left: 12px;
+  inset-inline-start: 12px;
   top: 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   pointer-events: none;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 10.5px;
   letter-spacing: 0.06em;
 }
 
 .chart__crosshair {
   position: absolute;
-  right: 12px;
+  inset-inline-end: 12px;
   top: 10px;
   pointer-events: none;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 10.5px;
   color: var(--muted);
-  text-align: right;
+  text-align: end;
 }
 
 .chart__busy {
@@ -1079,7 +1079,7 @@ td.mono-cell {
   justify-content: center;
   gap: 10px;
   background: color-mix(in srgb, var(--panel-2) 72%, transparent);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 10.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1120,7 +1120,7 @@ td.mono-cell {
 }
 
 .kv__k {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 9px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1176,7 +1176,7 @@ td.mono-cell {
   gap: 12px;
   max-height: 60vh;
   overflow-y: auto;
-  padding-right: 4px;
+  padding-inline-end: 4px;
 }
 
 .message {
@@ -1210,7 +1210,7 @@ td.mono-cell {
 }
 
 .message__body code {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 12px;
   background: var(--bg);
   padding: 1px 4px;
@@ -1247,7 +1247,7 @@ td.mono-cell {
 }
 
 .gate__code {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
   font-size: 26px;
   letter-spacing: 0.42em;
   text-align: center;
@@ -1312,16 +1312,16 @@ td.mono-cell {
 .journal-filters { display: grid; gap: 10px; }
 .journal-filters__grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .journal-filters__grid .field { margin: 0; flex: 1 1 132px; min-width: 0; }
-.journal-filters__grid .field__label { display: block; margin-bottom: 4px; font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+.journal-filters__grid .field__label { display: block; margin-bottom: 4px; font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
 .journal-filters__grid select,
 .journal-filters__grid input { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font-size: 12.5px; }
 .journal-filters__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .journal-filters__foot .mono { color: var(--dim); font-size: 10px; letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; }
 .journal-trade { border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; background: var(--panel); display: flex; flex-direction: column; gap: 14px; }
 .journal-trade__line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.journal-trade__number { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.12em; color: var(--red); }
+.journal-trade__number { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 12px; letter-spacing: 0.12em; color: var(--red); }
 .journal-trade__pair { font: 700 26px 'Fraunces', serif; margin: 0; letter-spacing: -0.01em; }
-.journal-trade__strategies { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--red); }
+.journal-trade__strategies { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--red); }
 .journal-trade__pnl { font: 700 26px 'Fraunces', serif; white-space: nowrap; }
 .journal-charts { display: flex; flex-wrap: wrap; gap: 10px; }
 .journal-thumb { padding: 0; width: 140px; height: 95px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); cursor: pointer; }
@@ -1362,7 +1362,7 @@ td.mono-cell {
 
 /* Roomy dossier-style console: skills become a compact top strip. */
 .remote-ai { height: calc(100dvh - 170px); min-height: 700px; width: 100%; flex-direction: column; border-radius: 18px; background: var(--panel); }
-.remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 12px; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); max-height: none; }
+.remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 12px; padding: 8px 16px; border-inline-end: 0; border-bottom: 1px solid var(--line); max-height: none; }
 .remote-ai .ai-rail-head { padding: 0; flex-shrink: 0; }
 .remote-ai .ai-skill-list { display: flex; flex: 1; min-width: 0; gap: 8px; overflow-x: auto; padding: 4px; }
 .remote-ai .ai-skill { flex: 0 0 auto; width: auto; padding: 8px 12px; border-radius: 24px; gap: 8px; margin: 0; }
@@ -1382,7 +1382,7 @@ td.mono-cell {
 .markdown p { margin: 8px 0; }
 .markdown blockquote { border-inline-start: 3px solid var(--red); margin: 16px 0; padding: 10px 18px; border-radius: 8px; background: var(--panel-2); }
 .markdown pre { padding: 16px; border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; background: var(--panel-2); white-space: pre; }
-.markdown code { font-family: 'JetBrains Mono', monospace; font-size: .85em; }
+.markdown code { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: .85em; }
 .markdown-table { width: 100%; overflow-x: auto; margin: 16px 0; }
 .markdown table { width: 100%; border-collapse: collapse; }
 .markdown th, .markdown td { padding: 12px 16px; border: 1px solid var(--line); text-align: start; white-space: normal; }
@@ -1458,16 +1458,16 @@ td.mono-cell {
 
 .analysis-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .analysis-head__titles { display: grid; gap: 6px; min-width: 0; }
-.analysis-kicker { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.18em; color: var(--muted); }
+.analysis-kicker { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10px; letter-spacing: 0.18em; color: var(--muted); }
 .analysis-title { margin: 0; font: 700 clamp(32px, 4vw, 46px)/1.05 'Fraunces', serif; letter-spacing: -0.015em; color: var(--bone); }
-.analysis-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+.analysis-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
 .analysis-meta__part + .analysis-meta__part::before { content: '·'; margin-inline-end: 8px; color: var(--dim); }
 
 .analysis-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 /* One segmented control: three ranges and all time, the live one filled. */
 .analysis-range { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
-.analysis-range__chip { height: 34px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em; transition: background 0.15s ease, color 0.15s ease; }
+.analysis-range__chip { height: 34px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 11px; letter-spacing: 0.1em; transition: background 0.15s ease, color 0.15s ease; }
 .analysis-range__chip:hover { background: var(--panel-2); color: var(--bone); }
 .analysis-range__chip.is-on, .analysis-range__chip.is-on:hover { background: var(--filled); color: var(--on-filled); }
 
@@ -1476,7 +1476,7 @@ td.mono-cell {
 .analysis-strategy select { height: 44px; min-width: 170px; padding: 0 34px 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--bone); font-size: 13px; }
 
 .analysis-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.analysis-filters__label { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--dim); margin-inline-end: 2px; }
+.analysis-filters__label { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--dim); margin-inline-end: 2px; }
 .analysis-filters .field { margin: 0; }
 .analysis-filters .field__label { display: none; }
 .analysis-filters select, .analysis-filters input { height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--bone); font-size: 12px; }
@@ -1486,7 +1486,7 @@ td.mono-cell {
 
 .analysis-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .analysis-kpi { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-height: 112px; padding: 18px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line-faint); min-width: 0; }
-.analysis-kpi__label { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--muted); }
+.analysis-kpi__label { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--muted); }
 .analysis-kpi__value { font: 600 30px/1 'Inter', sans-serif; letter-spacing: -0.02em; color: var(--bone); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .analysis-kpi__foot { font-size: 11.5px; color: var(--muted); }
 
@@ -1502,8 +1502,8 @@ td.mono-cell {
 
 .analysis-card { display: grid; gap: 14px; padding: 20px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line-faint); min-width: 0; }
 .analysis-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.analysis-card__label { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--muted); }
-.analysis-card__aside { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; letter-spacing: 0.06em; color: var(--dim); }
+.analysis-card__label { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--muted); }
+.analysis-card__aside { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; letter-spacing: 0.06em; color: var(--dim); }
 .analysis-empty { margin: 0; font-size: 12.5px; color: var(--muted); }
 .analysis-note { margin: 4px 0 0; font-size: 10.5px; color: var(--dim); }
 
@@ -1552,8 +1552,8 @@ td.mono-cell {
 .analysis-column__bar { display: block; width: 100%; max-width: 46px; border-radius: 8px 8px 4px 4px; background: var(--up); min-height: 2px; }
 .analysis-column__bar.is-down { background: var(--red); }
 .analysis-column.is-flat .analysis-column__bar { background: color-mix(in srgb, var(--muted) 45%, transparent); }
-.analysis-column__tick { position: absolute; inset-inline: 0; bottom: 0; text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: var(--dim); }
-.analysis-column__count { position: absolute; inset-inline: 0; top: 0; text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: var(--muted); }
+.analysis-column__tick { position: absolute; inset-inline: 0; bottom: 0; text-align: center; font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; color: var(--dim); }
+.analysis-column__count { position: absolute; inset-inline: 0; top: 0; text-align: center; font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; color: var(--muted); }
 
 .analysis-sessions { grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; }
 .analysis-sessions__list { display: grid; gap: 16px; align-content: center; }
@@ -1576,21 +1576,21 @@ td.mono-cell {
 .analysis-calendar-card .button--icon:hover { background: var(--panel-2); color: var(--bone); }
 .analysis-calendar-card .button--icon svg { width: 14px; height: 14px; }
 .analysis-calendar-card .button--icon:first-of-type svg { transform: rotate(180deg); }
-.analysis-calendar__head { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 9px; color: var(--dim); padding-bottom: 2px; }
+.analysis-calendar__head { text-align: center; font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9px; color: var(--dim); padding-bottom: 2px; }
 .analysis-calendar__blank { min-height: 1px; }
 .analysis-calendar__cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; height: 46px; padding: 2px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--bone) 6%, transparent); color: var(--bone); cursor: pointer; transition: transform 0.12s ease; }
 .analysis-calendar__cell:hover:not(:disabled) { transform: translateY(-1px); }
 .analysis-calendar__cell.is-empty { background: transparent; cursor: default; }
 .analysis-calendar__cell.is-selected { outline: 2px solid var(--bone); outline-offset: 1px; }
-.analysis-calendar__day { font-family: 'JetBrains Mono', monospace; font-size: 9px; color: var(--muted); }
-.analysis-calendar__pnl { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.analysis-calendar__day { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9px; color: var(--muted); }
+.analysis-calendar__pnl { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; }
 
 /* -------------------------------------------------------- table & insights */
 
 .analysis-table { display: grid; }
 .analysis-table__head, .analysis-table__row { display: grid; grid-template-columns: minmax(0, 1.5fr) 64px 74px minmax(70px, 1fr) 84px 52px; align-items: center; gap: 10px; }
 .analysis-table__head { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.analysis-table__head span { font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.14em; color: var(--dim); text-align: end; }
+.analysis-table__head span { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9px; letter-spacing: 0.14em; color: var(--dim); text-align: end; }
 .analysis-table__head span:first-child { text-align: start; }
 .analysis-table__row { padding: 13px 0; border-bottom: 1px solid var(--line-faint); font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .analysis-table__row > span { text-align: end; }
@@ -1610,7 +1610,7 @@ td.mono-cell {
 
 .analysis-streaks { align-content: start; }
 .analysis-streaks__cells { display: flex; flex-wrap: wrap; gap: 4px; }
-.analysis-streaks__cell { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: color-mix(in srgb, var(--bone) 7%, transparent); font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); }
+.analysis-streaks__cell { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: color-mix(in srgb, var(--bone) 7%, transparent); font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10px; color: var(--muted); }
 .analysis-streaks__cell.is-up { background: color-mix(in srgb, var(--up) 22%, transparent); color: var(--up); }
 .analysis-streaks__cell.is-down { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red); }
 
@@ -1625,7 +1625,7 @@ td.mono-cell {
 .analysis-day__main strong { font: 600 14px 'Inter', sans-serif; color: var(--bone); }
 .analysis-day__side { display: flex; align-items: center; gap: 10px; }
 .analysis-day__pnl { font: 600 13px 'Inter', sans-serif; font-variant-numeric: tabular-nums; }
-.analysis-day__result { font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.12em; color: var(--dim); }
+.analysis-day__result { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9px; letter-spacing: 0.12em; color: var(--dim); }
 .analysis-day > .button { justify-self: start; }
 
 /* Wide enough for the mock's six-figure strip: six across, then three, then two. */
@@ -1748,11 +1748,11 @@ td.mono-cell {
 .chart-intervals .chip:hover { background: var(--panel-2); color: var(--bone); }
 .chart-intervals .chip--active, .chart-intervals .chip--active:hover { background: var(--filled); color: var(--on-filled); }
 .chart-select { position: relative; display: inline-flex; flex: 1 1 47%; min-width: 0; }
-.chart-select select { appearance: none; -webkit-appearance: none; width: 100%; height: 46px; padding: 0 44px 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font: 13px 'JetBrains Mono', monospace; letter-spacing: 0.02em; cursor: pointer; }
-.chart-select::after { content: ''; position: absolute; right: 18px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.chart-select select { appearance: none; -webkit-appearance: none; width: 100%; height: 46px; padding: 0 16px; padding-inline-end: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font: 13px 'JetBrains Mono', monospace; letter-spacing: 0.02em; cursor: pointer; }
+.chart-select::after { content: ''; position: absolute; inset-inline-end: 18px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 .chart-toolbar__tools { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .chart-card .chart-toolbar__tools > .button.button--icon { position: relative; width: 40px; height: 40px; border-radius: 12px; background: var(--panel-2); color: var(--bone); border: 1px solid var(--line); }
-.button__badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
+.button__badge { position: absolute; top: -6px; inset-inline-end: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
 .button__badge[hidden] { display: none; }
 /* The chart is the page: it takes most of the viewport, and the price axis on its
    right is a real scale you can scroll. */
@@ -1886,7 +1886,7 @@ body.is-chart-full { overflow: hidden; }
 .field--select::after {
   content: '';
   position: absolute;
-  right: 20px;
+  inset-inline-end: 20px;
   bottom: 20px;
   width: 8px;
   height: 8px;
@@ -2090,13 +2090,13 @@ body.is-chart-full { overflow: hidden; }
 .checklist-chips .field { display: inline-flex; }
 .checklist-chips .field__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .checklist-chips .field select {
-  appearance: none; -webkit-appearance: none; height: 34px; padding: 0 30px 0 14px;
+  appearance: none; -webkit-appearance: none; height: 34px; padding: 0 14px; padding-inline-end: 30px;
   border: 1px solid var(--line-strong); border-radius: 999px; background: transparent;
   color: var(--bone); font: 11px 'JetBrains Mono', monospace; letter-spacing: 0.04em; cursor: pointer;
 }
 .checklist-chips .field { position: relative; }
 .checklist-chips .field::after {
-  content: ''; position: absolute; right: 14px; top: 50%; width: 6px; height: 6px;
+  content: ''; position: absolute; inset-inline-end: 14px; top: 50%; width: 6px; height: 6px;
   border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
   transform: translateY(-70%) rotate(45deg); pointer-events: none;
 }
@@ -2193,3 +2193,73 @@ body.is-chart-full { overflow: hidden; }
   .checklist-groups { grid-template-columns: minmax(0, 1fr); }
   .checklist-title { font-size: 30px; }
 }
+
+
+/* ---------------------------------------------------------------- Persian / RTL
+   Vazirmatn is bundled and served by the phone, never fetched from a CDN.
+   Latin tracking and uppercase transforms are disabled for Persian prose;
+   numeric/technical islands below keep their own direction and monospace face. */
+:root { --drawer-sign: 1; }
+html[dir='rtl'] { --drawer-sign: -1; }
+html[dir='rtl'] .nav { transform: translateX(100%); }
+html[dir='rtl'] .nav.is-open { transform: none; }
+html[dir='rtl'] body,
+html[dir='rtl'] button,
+html[dir='rtl'] input,
+html[dir='rtl'] select,
+html[dir='rtl'] textarea,
+html[dir='rtl'] h1,
+html[dir='rtl'] h2,
+html[dir='rtl'] h3,
+html[dir='rtl'] h4,
+html[dir='rtl'] .display,
+html[dir='rtl'] .button,
+html[dir='rtl'] .chip,
+html[dir='rtl'] .field__label,
+html[dir='rtl'] .section-label__text,
+html[dir='rtl'] .settings-pane__copy strong,
+html[dir='rtl'] .hint,
+html[dir='rtl'] .state__title,
+html[dir='rtl'] .state__text,
+html[dir='rtl'] .nav__label,
+html[dir='rtl'] .toast,
+html[dir='rtl'] .mono,
+html[dir='rtl'] .pill,
+html[dir='rtl'] .kv__k,
+html[dir='rtl'] .settings-pane__subtitle,
+html[dir='rtl'] .kv__v {
+  font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+html[dir='rtl'] body { line-height: 1.8; }
+html[dir='rtl'] .display,
+html[dir='rtl'] h1 { line-height: 1.35; }
+html[dir='rtl'] .button { font-size: 12px; }
+html[dir='rtl'] .chip { font-size: 11px; }
+html[dir='rtl'] .field__label { font-size: 11px; }
+html[dir='rtl'] .section-label__text { font-size: 11px; }
+html[dir='rtl'] .settings-pane__chevron { transform: scaleX(-1); }
+html[dir='rtl'] .nav__item { text-align: start; }
+html[dir='rtl'] .brand__sub,
+html[dir='rtl'] .mono-cell,
+html[dir='rtl'] .num,
+html[dir='rtl'] .gate__code,
+html[dir='rtl'] .chart,
+html[dir='rtl'] .chart__legend,
+html[dir='rtl'] .chart__crosshair,
+html[dir='rtl'] code,
+html[dir='rtl'] pre,
+html[dir='rtl'] input[type='url'],
+html[dir='rtl'] input[type='email'],
+html[dir='rtl'] input[type='password'],
+html[dir='rtl'] input[inputmode='numeric'] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+html[dir='rtl'] .chart__legend { text-align: left; }
+html[dir='rtl'] .chart__crosshair { text-align: right; }
+.ltr-isolate { direction: ltr; unicode-bidi: isolate; }
+
+html[dir='rtl'] .msg-text,
+html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }

@@ -9,6 +9,7 @@ import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.remote.PairedDevice
 import com.pricealert.dossier.remote.PairingCode
 import com.pricealert.dossier.remote.QrCode
+import com.pricealert.dossier.remote.RemoteHostname
 import com.pricealert.dossier.remote.RemoteStore
 import com.pricealert.dossier.remote.ServerStatus
 import com.pricealert.dossier.remote.StartOutcome
@@ -60,7 +61,8 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
         // Once the engine binds, the address is known and the QR can be drawn.
         viewModelScope.launch {
             manager.status.collect { state ->
-                if (state.url != null && state.url != _pairingUrl.value) refresh()
+                val base = _pairingUrl.value?.substringBefore("/#")
+                if (state.url != null && state.url != base) refresh()
             }
         }
     }
@@ -72,6 +74,8 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Re-reads the network, the pairing code and the QR it encodes. */
     fun refresh() = viewModelScope.launch {
+        runCatching { manager.refreshConfiguration() }
+            .onFailure { note("Could not read Remote Access settings") }
         manager.refreshNetwork()
         val url = runCatching { manager.pairingUrl() }.getOrNull()
         _pairingUrl.value = url
@@ -147,6 +151,21 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
                 manager.refreshNetwork()
                 _flash.value = "Port $port saved — start the server to use it"
             }
+        } finally {
+            _busy.value = false
+        }
+    }
+
+    /** Renames the mDNS advertisement without restarting the HTTP listener. */
+    fun applyHostname(raw: String) = viewModelScope.launch {
+        _busy.value = true
+        try {
+            val name = manager.setHostname(raw)
+            val port = manager.status.value.boundPort.takeIf { it > 0 }
+                ?: manager.status.value.configuredPort
+            _flash.value = "Saved ${RemoteHostname.url(name, port)} — Android is updating the local name"
+        } catch (error: IllegalArgumentException) {
+            _flash.value = error.message ?: "Enter a valid local name"
         } finally {
             _busy.value = false
         }

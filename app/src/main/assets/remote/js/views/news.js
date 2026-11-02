@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 /**
  * News — the weekly economic calendar.
  *
@@ -126,17 +127,17 @@ export default async function newsView(ctx, container, feature, params) {
         onClick: () => move(1),
       }, el('span', { text: 'Next' }), icon('chevron')));
     if (payload.from == null) {
-      weekKicker.textContent = 'WEEK';
-      weekTitle.textContent = 'This week';
-      weekMeta.textContent = 'Requesting the calendar…';
+      weekKicker.textContent = t('WEEK');
+      weekTitle.textContent = t('This week');
+      weekMeta.textContent = t('Requesting the calendar…');
       return;
     }
-    weekKicker.textContent = `WEEK ${String(weekNumber(payload.from)).padStart(2, '0')}`;
+    weekKicker.textContent = t(`WEEK ${String(weekNumber(payload.from)).padStart(2, '0')}`);
     // The range ends on the last day the feed actually returned, so a Tehran user
     // never sees the week run into the following Monday.
     const lastDay = dayStarts.length ? dayStarts[dayStarts.length - 1] : payload.to - 1;
-    weekTitle.textContent = `${dateLabel(payload.from, { month: 'short', day: 'numeric' })} – ${dateLabel(lastDay, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-    weekMeta.textContent = metaLine(payload.count ?? 0);
+    weekTitle.textContent = t(`${dateLabel(payload.from, { month: 'short', day: 'numeric' })} – ${dateLabel(lastDay, { month: 'short', day: 'numeric', year: 'numeric' })}`);
+    weekMeta.textContent = t(metaLine(payload.count ?? 0));
   }
 
   /** `158 EVENTS · ASIA/TEHRAN · SAVED COPY`, the line under the week title. */
@@ -201,7 +202,7 @@ export default async function newsView(ctx, container, feature, params) {
     if (phase === 'loading' || phase === 'idle') return;
     if (phase === 'failed' && !events.length) { render(listRoot, failure); return; }
     const rows = visible();
-    weekMeta.textContent = metaLine(rows.length);
+    weekMeta.textContent = t(metaLine(rows.length));
     if (!rows.length && !dayStarts.length) {
       render(listRoot, state({
         title: events.length ? 'No events match this filter' : 'The feed returned no events for this week',

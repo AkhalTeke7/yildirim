@@ -36,13 +36,13 @@ assert "fun BottomNav(" not in shell and "fun NavRail(" not in shell, (
     "the bar and the rail are gone; there is one menu"
 )
 drawer = shell.split("private fun AppDrawer(", 1)[1]
-assert "Animatable(-widthPx)" in drawer, "the drawer starts off the screen, not narrowed"
+assert "Animatable(closedOffset)" in drawer and "val closedOffset = if (rtl) widthPx else -widthPx" in drawer, "the drawer starts off the screen on the correct side for LTR/RTL"
 assert "offset { IntOffset(" in drawer, "and is moved by offset, so the page keeps its width"
 assert "rememberDraggableState" in drawer and "Orientation.Horizontal" in drawer, (
     "it opens by being dragged sideways"
 )
 assert drawer.count("draggable(") == 1, "the panel itself is the grip; the page edge is not"
-assert "velocity > 700f" in drawer and "widthPx / 2f" in drawer, (
+assert "velocity > 700f" in drawer and "velocity < -700f" in drawer and "widthPx / 2f" in drawer, (
     "a release past the middle — or a flick — decides, not a tiny movement"
 )
 assert "settle(false)" in drawer.split("destinations.forEach", 1)[1], (
@@ -55,7 +55,7 @@ assert "DrawerItem(" in drawer and "destinations.forEach" in drawer, "one row pe
 assert "onDragStopped: suspend CoroutineScope.(Float) -> Unit" in drawer, (
     "draggable's onDragStopped is `suspend CoroutineScope.(Float) -> Unit`, not a plain lambda"
 )
-assert drawer.count(".align(Alignment.") >= 1, "the panel hangs off the left edge"
+assert drawer.count(".align(Alignment.") >= 1, "the panel hangs off the start edge"
 assert drawer.index("Box(Modifier.fillMaxSize()) {") < drawer.index(".align(Alignment."), (
     "those children live in a Box, or `align` does not resolve"
 )
@@ -92,7 +92,7 @@ assert "var menuOpen by remember { mutableStateOf(false) }" in shell, (
 assert "open = menuOpen," in shell and "onOpenChange = { menuOpen = it }" in shell, (
     "and the panel is told about it rather than keeping a second copy"
 )
-assert "LaunchedEffect(open, widthPx)" in drawer, (
+assert "LaunchedEffect(open, widthPx, rtl)" in drawer, (
     "the panel follows that one flag — a drag, a destination or the button all move it"
 )
 assert "onOpenChange(want)" in drawer, "a settled drag writes the same flag"

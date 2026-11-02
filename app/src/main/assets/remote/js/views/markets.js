@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 /**
  * Markets — live quotes, the shared candle chart and chart appearance.
  *
@@ -260,17 +261,17 @@ export default async function marketsView(ctx, container, feature) {
     const quote = quotes.get(snapshot.symbol);
     const label = intervals.find((entry) => entry.value === snapshot.interval)?.label
       || snapshot.interval || '—';
-    chartTicker.textContent = snapshot.symbol || 'no instrument';
-    chartPairTitle.textContent = pair?.pair || snapshot.symbol || 'No instrument';
+    chartTicker.textContent = t(snapshot.symbol || 'no instrument');
+    chartPairTitle.textContent = t(pair?.pair || snapshot.symbol || 'No instrument');
     const price = typeof quote?.display === 'string' && quote.display.trim()
       ? quote.display.trim()
       : Number.isFinite(quote?.price) ? quote.price.toFixed(pair?.fixed ?? 2) : '—';
-    chartPrice.textContent = price;
-    chartStripLabel.textContent = `PRICE CHART · ${String(label).toUpperCase()}`;
+    chartPrice.textContent = t(price);
+    chartStripLabel.textContent = t(`PRICE CHART · ${String(label).toUpperCase()}`);
     chartFeedDot.dataset.state = snapshot.candles?.length ? 'live' : 'idle';
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
     settingsBadge.hidden = armed === 0;
-    settingsBadge.textContent = String(armed);
+    settingsBadge.textContent = t(String(armed));
     settingsButton.title = armed
       ? `Chart appearance · ${armed} armed alert${armed === 1 ? '' : 's'}`
       : 'Chart appearance';

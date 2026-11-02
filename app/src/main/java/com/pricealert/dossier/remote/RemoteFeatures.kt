@@ -387,7 +387,7 @@ object RemoteFeatures {
                     title = "Application settings",
                     operations = listOf(
                         op("get", "Current settings (secrets masked)", "GET", "/api/settings", "read"),
-                        op("update", "Change settings", "PUT", "/api/settings", "write"),
+                        op("update", "Change settings (theme, language, watchlist, bots)", "PUT", "/api/settings", "write"),
                         op("themes", "Available themes", "GET", "/api/settings/themes", "read"),
                     ),
                 ),
@@ -423,6 +423,10 @@ object RemoteFeatures {
                         ),
                         op("newCode", "Mint a new pairing code", "POST", "/api/remote/pairing-code", "action"),
                         op("stop", "Stop the server", "POST", "/api/remote/stop", "action"),
+                        op(
+                            "hostname", "Set the local name", "PUT", "/api/remote/hostname", "write",
+                            "Advertises the <name>.local A record and HTTP service; keeps the IP fallback, port and pairings",
+                        ),
                     ),
                 ),
                 RemoteCapability(

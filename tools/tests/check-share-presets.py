@@ -274,9 +274,9 @@ assert 'BOS retest' not in web and 'STOIC' not in web, 'No demo trade values'
 
 # ------------------------------------------------------------------- the font
 assert (root / 'app/src/main/res/font/vazirmatn_regular.ttf').read_bytes().startswith(b'\x00\x01\x00\x00')
-assert '"vazirmatn.ttf" to R.font.vazirmatn_regular' in (root / 'app/src/main/java/com/pricealert/dossier/remote/ServerRoutes.kt').read_text()
+assert '"vazirmatn.ttf" to R.font.vazirmatn_variable' in (root / 'app/src/main/java/com/pricealert/dossier/remote/ServerRoutes.kt').read_text()
 assert "url('/fonts/vazirmatn.ttf')" in (assets / 'styles/dossier.css').read_text()
-assert 'vazirmatn_regular' in (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Type.kt').read_text()
+assert 'vazirmatn_variable' in (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Type.kt').read_text()
 assert 'R.font.vazirmatn_regular' in native
 
 # --------------------------------------------------- the whole card, in the preview

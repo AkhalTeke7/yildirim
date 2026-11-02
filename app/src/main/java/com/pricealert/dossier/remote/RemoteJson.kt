@@ -459,6 +459,7 @@ object RemoteJson {
         }
         return JSONObject()
             .put("themeMode", settings.themeMode.name)
+            .put("language", settings.language.tag)
             .put("hiddenPairs", JSONArray(settings.hiddenPairs))
             .put("activeProvider", settings.activeProvider)
             .put("providers", providers)

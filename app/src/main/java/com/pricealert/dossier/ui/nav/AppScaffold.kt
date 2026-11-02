@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -80,6 +80,8 @@ import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.i18n.AppLanguage
+import com.pricealert.dossier.ui.i18n.LocalAppLanguage
 import com.pricealert.dossier.ui.theme.DossierColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -198,7 +200,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     }
                     composable("settings") {
                         TabReveal {
-                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
+                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode, language = settings.language, onLanguage = appViewModel::setLanguage)
                         }
                     }
                 }
@@ -344,14 +346,16 @@ private fun AppDrawer(
     // Keyed on the width: a rotation recomputes the pixels rather than leaving the
     // drawer half off a screen it was not measured against.
     val widthPx = with(density) { DRAWER_WIDTH.toPx() }
+    val rtl = LocalAppLanguage.current == AppLanguage.FA
+    val closedOffset = if (rtl) widthPx else -widthPx
     // -widthPx is closed (the panel sits fully off the screen), 0 is open.
-    val offset = remember(widthPx) { Animatable(-widthPx) }
+    val offset = remember(widthPx) { Animatable(closedOffset) }
     // The flag lives in the scaffold, because the header's button owns the other end of
     // it. Everything that moves the panel — that button, a drag, choosing a destination —
     // moves the flag, and the panel follows it from wherever it happens to be.
-    LaunchedEffect(open, widthPx) {
+    LaunchedEffect(open, widthPx, rtl) {
         offset.animateTo(
-            targetValue = if (open) 0f else -widthPx,
+            targetValue = if (open) 0f else closedOffset,
             animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         )
     }
@@ -363,19 +367,19 @@ private fun AppDrawer(
         onOpenChange(want)
         scope.launch {
             offset.animateTo(
-                targetValue = if (want) 0f else -widthPx,
+                targetValue = if (want) 0f else closedOffset,
                 animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
             )
         }
     }
 
     val drag = rememberDraggableState { delta ->
-        scope.launch { offset.snapTo((offset.value + delta).coerceIn(-widthPx, 0f)) }
+        scope.launch { offset.snapTo((offset.value + if (rtl) -delta else delta).coerceIn(minOf(closedOffset, 0f), maxOf(closedOffset, 0f))) }
     }
     // `draggable` hands the release a suspended scope, so the signature has to say so.
     val onDragStopped: suspend CoroutineScope.(Float) -> Unit = { velocity ->
         // Past the middle, or flicked: the gesture decided, not the pixel count alone.
-        settle(offset.value > -widthPx / 2f || velocity > 700f)
+        settle(if (rtl) offset.value < widthPx / 2f || velocity < -700f else offset.value > -widthPx / 2f || velocity > 700f)
     }
 
     // Its own Box, so the pieces that hang off the left edge can say `align`.
@@ -384,7 +388,7 @@ private fun AppDrawer(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (1f + offset.value / widthPx).coerceIn(0f, 1f) }
+                .graphicsLayer { alpha = (1f - kotlin.math.abs(offset.value) / widthPx).coerceIn(0f, 1f) }
                 .background(palette.bg.copy(alpha = 0.62f))
                 .then(if (open) Modifier.clickable { settle(false) } else Modifier)
         )

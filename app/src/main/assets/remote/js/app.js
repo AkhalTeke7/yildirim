@@ -15,6 +15,7 @@
  */
 
 import * as bus from './bus.js';
+import { loadTranslations, setLanguage, t } from './i18n.js';
 import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket } from './socket.js';
 import { createRouter, takePairingCode } from './router.js';
@@ -59,6 +60,7 @@ boot();
 // ---------------------------------------------------------------------- boot
 
 async function boot() {
+  await loadTranslations();
   render(root, el('div', { class: 'gate' },
     el('div', { class: 'gate__card' },
       sectionLabel('𐰘', 'Yildirim · remote access'),
@@ -88,10 +90,11 @@ async function boot() {
   }
   ctx.features = features;
 
+  await applyTheme();
+  document.title = t('Yildirim · Remote Access');
   mountShell(status);
   startRouter();
   socket.connect();
-  applyTheme();
 }
 
 function unreachable(error) {
@@ -231,11 +234,12 @@ function wireMenu(scrim) {
 
   const move = (event) => {
     if (!dragging) return;
-    const delta = event.clientX - startX;
+    const sign = document.documentElement.dir === 'rtl' ? -1 : 1;
+    const delta = (event.clientX - startX) * sign;
     if (Math.abs(delta) > moved) moved = Math.abs(delta);
     if (moved > 6) event.preventDefault();
     revealed = Math.max(0, Math.min(width(), (startOpen ? width() : 0) + delta));
-    navEl.style.transform = `translateX(${revealed - width()}px)`;
+    navEl.style.transform = `translateX(${(revealed - width()) * sign}px)`;
   };
 
   const end = () => {
@@ -261,10 +265,11 @@ function wireMenu(scrim) {
   scrim.addEventListener('click', () => setMenu(false));
   navEl.addEventListener('pointerdown', (event) => { if (menuOpen) begin(event); });
 
-  // The window's own left edge: nothing there is a control, so a pull on it can only
-  // mean the menu.
+  // The menu edge follows the reading direction: left in English, right in Persian.
   window.addEventListener('pointerdown', (event) => {
-    if (dragging || menuOpen || event.clientX > EDGE) return;
+    const rtl = document.documentElement.dir === 'rtl';
+    const atEdge = rtl ? event.clientX < window.innerWidth - EDGE : event.clientX > EDGE;
+    if (dragging || menuOpen || atEdge) return;
     begin(event);
   }, { passive: true });
 
@@ -295,7 +300,7 @@ function mountShell(status) {
     onClick: () => setMenu(!menuOpen),
   }, icon('menu', 18));
 
-  const brandSub = el('span', { class: 'brand__sub', text: status.url || location.origin });
+  const brandSub = el('span', { class: 'brand__sub', dir: 'ltr', text: status.url || location.origin });
   const brand = el('div', { class: 'brand' },
     el('img', { class: 'brand__logo', src: '/images/app-icon.png', alt: 'Yildirim', width: '36', height: '36' }),
     el('span', { class: 'brand__name', text: 'Yildirim' }),
@@ -318,6 +323,7 @@ function mountShell(status) {
       },
     }));
 
+  deviceChip.querySelector('button')?.setAttribute('data-language-label', 'Unpair');
   const topbar = el('header', { class: 'topbar' },
     menuButton, brand, el('span', { class: 'topbar__spacer' }), liveEl, deviceChip);
 
@@ -349,10 +355,10 @@ function mountShell(status) {
     render(liveEl, pulse(tone), liveLabel);
   });
   bus.on('socket:latency', (value) => {
-    if (liveState === 'live' && typeof value === 'number') liveLabel.textContent = `live · ${Math.round(value)} ms`;
+    if (liveState === 'live' && typeof value === 'number') liveLabel.textContent = t(`live · ${Math.round(value)} ms`);
   });
   bus.on('server.status', (data) => {
-    if (data?.url) brandSub.textContent = data.url;
+    if (data?.url) brandSub.textContent = t(data.url);
   });
   bus.on('auth:required', (reason) => {
     socket.close();
@@ -557,16 +563,38 @@ async function applyTheme() {
   try {
     const settings = await api.get('/api/settings');
     setTheme(settings.themeMode);
+    setLanguage(settings.language);
   } catch (error) {
     setTheme('night');
   }
   bus.on('settings.changed', (data) => {
     if (data?.themeMode) setTheme(data.themeMode);
+    if (data?.language && setLanguage(data.language)) refreshLanguage();
   });
+  bus.on('language.changed', refreshLanguage);
 }
 
 function setTheme(mode) {
   mode = String(mode || '').toLowerCase();
   const value = ['night', 'day', 'dawn', 'navy'].includes(mode) ? mode : 'night';
   document.documentElement.dataset.theme = value;
+}
+
+
+/** Rebuild only navigation and the active view; the token, socket and route survive. */
+function refreshLanguage() {
+  document.title = t('Yildirim · Remote Access');
+  if (navEl) { buildNav(); markActive(router?.current?.id); }
+  document.querySelectorAll('[data-language-label]').forEach((node) => {
+    const label = t(node.getAttribute('data-language-label'));
+    const span = node.querySelector('span');
+    if (span) span.textContent = label;
+  });
+  if (liveLabel) liveLabel.textContent = t(liveText());
+  document.querySelectorAll('[data-menu-toggle]').forEach((toggle) => {
+    const label = t(menuOpen ? 'Close the menu' : 'Open the menu');
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('title', label);
+  });
+  router?.refresh();
 }

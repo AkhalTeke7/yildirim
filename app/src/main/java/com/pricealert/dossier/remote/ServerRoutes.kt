@@ -289,6 +289,22 @@ private fun Route.serverRoutes(deps: ServerDeps) {
         }
 
         route("remote") {
+            /** Rename the mDNS service without restarting HTTP or dropping pairings. */
+            put("hostname") {
+                call.require(deps) ?: return@put
+                val name = try {
+                    deps.manager.setHostname(call.bodyObject().text("hostname", 256))
+                } catch (error: IllegalArgumentException) {
+                    call.fail(HttpStatusCode.BadRequest, error.message ?: "Invalid local name")
+                    return@put
+                }
+                call.ok("Local name saved") {
+                    put("hostname", name)
+                    put("localHostname", RemoteHostname.host(name))
+                    put("status", deps.manager.statusJson())
+                }
+            }
+
             /** The same QR the phone shows, for pairing yet another device. */
             get("qr.png") {
                 call.require(deps) ?: return@get
@@ -303,6 +319,7 @@ private fun Route.serverRoutes(deps: ServerDeps) {
                     call.fail(HttpStatusCode.InternalServerError, "QR rendering failed")
                     return@get
                 }
+                call.response.headers.append(HttpHeaders.CacheControl, "no-store")
                 call.respondBytes(png, ContentType.Image.PNG)
             }
 
@@ -326,7 +343,8 @@ private fun Route.serverRoutes(deps: ServerDeps) {
                     JSONObject()
                         .put("code", code.code)
                         .put("expiresAt", code.expiresAt)
-                        .put("remainingSeconds", code.remainingSeconds),
+                        .put("remainingSeconds", code.remainingSeconds)
+                        .put("url", deps.manager.pairingUrl() ?: ""),
                 )
             }
 
@@ -406,7 +424,7 @@ private val DASHBOARD_FONTS = mapOf(
     "jetbrains-mono.ttf" to R.font.jetbrains_mono_variable,
     "orkhon.ttf" to R.font.noto_sans_old_turkic,
     "fraunces.ttf" to R.font.fraunces_variable,
-    "vazirmatn.ttf" to R.font.vazirmatn_regular,
+    "vazirmatn.ttf" to R.font.vazirmatn_variable,
 )
 
 private fun Route.dashboardAssets(deps: ServerDeps) {

@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 /**
  * Journal — trades, strategies, the Analyze numbers and the JSON backup.
  *
@@ -278,7 +279,7 @@ export default async function journalView(ctx, container, feature) {
 
   function renderTrades() {
     const rows = visibleTrades();
-    countLabel.textContent = trades.length ? `${rows.length} of ${trades.length}` : '';
+    countLabel.textContent = t(trades.length ? `${rows.length} of ${trades.length}` : '');
     render(tradeRows);
     if (!rows.length) {
       render(tradeRows, state({ title: trades.length ? 'No trade matches that filter' : 'The journal is empty', action: button('New trade', { icon: 'plus', onClick: () => openEditor(null) }) }));
@@ -350,7 +351,7 @@ export default async function journalView(ctx, container, feature) {
     const viewport = el('div', { class: 'journal-image-viewer' }, picture);
     const sizeButton = button('Actual size', { variant: 'ghost', onClick: () => {
       const actual = viewport.classList.toggle('journal-image-viewer--actual');
-      sizeButton.querySelector('span').textContent = actual ? 'Fit to window' : 'Actual size';
+      sizeButton.querySelector('span').textContent = t(actual ? 'Fit to window' : 'Actual size');
       sizeButton.setAttribute('aria-pressed', String(actual));
     } });
     sizeButton.setAttribute('aria-pressed', 'false');
@@ -448,7 +449,7 @@ export default async function journalView(ctx, container, feature) {
     const revisions = [0, 0, 0];
     const pending = new Set();
     const error = el('div', { class: 'journal-editor__error', role: 'alert' });
-    const fail = (text) => { error.textContent = text; };
+    const fail = (text) => { error.textContent = t(text); };
     const choiceRow = (names, key) => {
       const row = el('div', { class: 'row row--wrap' });
       const paint = () => render(row, names.map((name) => chip(name, {
@@ -482,11 +483,11 @@ export default async function journalView(ctx, container, feature) {
       const caption = field({ label: 'Caption · 0/120', value: slots[index]?.caption || '', onInput: (value) => {
         const clean = value.slice(0, 120);
         caption.input.value = clean;
-        caption.querySelector('.field__label').textContent = `Caption · ${clean.length}/120`;
+        caption.querySelector('.field__label').textContent = t(`Caption · ${clean.length}/120`);
         if (slots[index]) slots[index].caption = clean;
       } });
       caption.input.maxLength = 120;
-      caption.querySelector('.field__label').textContent = `Caption · ${caption.input.value.length}/120`;
+      caption.querySelector('.field__label').textContent = t(`Caption · ${caption.input.value.length}/120`);
       const paintPreview = () => render(preview, slots[index]
         ? el('button', { class: 'journal-thumb', type: 'button', title: 'View full-size chart', onClick: () => openImage(slots[index]) },
           el('img', { src: imageUrl(slots[index]), alt: caption.input.value || 'Journal chart' }))
@@ -535,9 +536,9 @@ export default async function journalView(ctx, container, feature) {
       const paintDrop = (name = '') => {
         const filled = Boolean(slots[index]?.src);
         drop.dataset.state = filled ? 'filled' : 'empty';
-        dropTitle.textContent = filled && name ? name : filled ? 'Chart image attached' : 'Choose chart image';
-        dropHint.textContent = filled ? 'Click to replace · or drop another file' : 'PNG or JPG · up to 3 MB · drop it here';
-        dropAction.textContent = filled ? 'Replace' : 'Browse';
+        dropTitle.textContent = t(filled && name ? name : filled ? 'Chart image attached' : 'Choose chart image');
+        dropHint.textContent = t(filled ? 'Click to replace · or drop another file' : 'PNG or JPG · up to 3 MB · drop it here');
+        dropAction.textContent = t(filled ? 'Replace' : 'Browse');
       };
       ['dragenter', 'dragover'].forEach((type) => drop.addEventListener(type, (event) => {
         event.preventDefault();
@@ -555,7 +556,7 @@ export default async function journalView(ctx, container, feature) {
         preview, drop, link, caption,
         button('Clear image', { variant: 'ghost', onClick: () => {
           revisions[index]++; slots[index] = null; link.input.value = ''; file.value = ''; caption.input.value = '';
-          caption.querySelector('.field__label').textContent = 'Caption · 0/120'; paintPreview(); paintDrop();
+          caption.querySelector('.field__label').textContent = t('Caption · 0/120'); paintPreview(); paintDrop();
         } }));
     });
     const body = el('div', { class: 'stack journal-editor' },

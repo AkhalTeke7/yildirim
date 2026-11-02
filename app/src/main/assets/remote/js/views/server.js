@@ -10,7 +10,7 @@
 
 import { api, logoutDevice, session } from '../api.js';
 import {
-  button, card, chip, copyText, el, fmt, iconButton, mono, pill, render, sectionLabel, state, table, toast,
+  button, card, chip, copyText, el, field, fmt, iconButton, mono, pill, render, sectionLabel, state, table, toast,
 } from '../ui.js';
 
 export default async function serverView(ctx, container, feature) {
@@ -23,6 +23,38 @@ export default async function serverView(ctx, container, feature) {
 
   const statusRoot = el('div', { class: 'stack' });
   const addressRoot = el('div', { class: 'stack' });
+  const hostnameRoot = el('div', { class: 'stack' });
+  const hostnameFeedback = el('div', { class: 'stack', style: { gap: '4px' } });
+  let hostnameDraft = null;
+  let hostnameSaving = false;
+  const hostnameInput = field({
+    label: 'Local name (.local)',
+    placeholder: 'yildirim',
+    onInput: (value) => { hostnameDraft = value; },
+  });
+  const hostnameSave = button('Save name', {
+    variant: 'ghost',
+    onClick: async () => {
+      hostnameSaving = true;
+      hostnameSave.disabled = true;
+      try {
+        const result = await api.put('/api/remote/hostname', { hostname: hostnameDraft ?? hostnameInput.input.value });
+        status = { ...status, ...result.status };
+        hostnameDraft = null;
+        hostnameInput.input.value = result.hostname;
+        renderStatus();
+        renderAddress();
+        renderHostname();
+        await loadPairing();
+        toast(`${result.localHostname} saved — Android is updating the advertisement`, { tone: 'ok' });
+      } catch (error) {
+        toast(error.message, { tone: 'error' });
+      } finally {
+        hostnameSaving = false;
+        hostnameSave.disabled = false;
+      }
+    },
+  });
   const pairingRoot = el('div', { class: 'stack' });
   const deviceRoot = el('div', { class: 'stack' });
   const sessionRoot = el('div', { class: 'stack' });
@@ -33,7 +65,7 @@ export default async function serverView(ctx, container, feature) {
     header(feature),
     card({ title: 'Server', rune: '𐱅', actions: actionRow }, statusRoot),
     el('div', { class: 'grid grid--2' },
-      card({ title: 'Address', rune: '𐱅' }, addressRoot),
+      card({ title: 'Address', rune: '𐱅' }, hostnameRoot, addressRoot),
       card({ title: 'Pairing', rune: '𐱅' }, pairingRoot)),
     el('div', { class: 'grid grid--2' },
       card({ title: 'Paired devices', rune: '𐱅' }, deviceRoot),
@@ -71,6 +103,7 @@ export default async function serverView(ctx, container, feature) {
     renderStatus();
     renderActions();
     renderAddress();
+    renderHostname();
     renderPairing();
     renderDevices();
     renderSessions();
@@ -180,15 +213,61 @@ export default async function serverView(ctx, container, feature) {
         'The listener accepts peers on the local network only, and a request whose Origin is not this host is refused before routing.'));
   }
 
+  function renderHostname() {
+    const name = status?.hostname || 'yildirim';
+    const port = status?.port || status?.configuredPort || 8080;
+    // Keep the input node while status packets arrive: a heartbeat must not steal
+    // focus or overwrite a name the user is still typing.
+    if (hostnameDraft === null && document.activeElement !== hostnameInput.input) {
+      hostnameInput.input.value = name;
+    }
+    const labels = {
+      READY: 'Advertised on this network · follows the phone’s current local IP',
+      REGISTERING: 'Advertising the name on this network…',
+      UNAVAILABLE: 'Name unavailable — the IP address still works',
+      STOPPED: 'Advertised when the server is running',
+    };
+    const hostsName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name) ? name : 'yildirim';
+    const hostsEntry = status?.address ? `${status.address} ${hostsName}.teke` : '';
+    render(hostnameFeedback,
+      mono(`http://${name}.local:${port}`),
+      el('div', {
+        class: 'hint',
+        style: { color: status?.hostnameState === 'UNAVAILABLE' ? 'var(--red)' : 'var(--muted)' },
+        text: status?.hostnameError || labels[status?.hostnameState] || labels.STOPPED,
+      }),
+      el('div', { class: 'hint hint--dim' },
+        'Same Wi-Fi and mDNS/Bonjour support required. Guest isolation or a VPN may block discovery. ' +
+        'Changing the name keeps the port and every pairing; the direct IP remains available below.'),
+      el('div', { class: 'hint hint--dim' },
+        `For ${hostsName}.teke, add a router DNS record or a hosts entry on each computer. ` +
+        'That suffix is not registered by the app. A hosts entry must be updated when the IP changes; .local follows it automatically.'),
+      hostsEntry
+        ? button('Copy .teke hosts entry', {
+          variant: 'quiet', icon: 'copy',
+          onClick: async () => {
+            const ok = await copyText(hostsEntry);
+            toast(ok ? 'Hosts entry copied — add it to the computer’s hosts file' : 'The browser refused the clipboard', { tone: ok ? 'ok' : 'error' });
+          },
+        })
+        : null);
+    if (!hostnameRoot.firstChild) {
+      render(hostnameRoot, hostnameInput,
+        el('div', { class: 'row row--wrap' }, hostnameSave), hostnameFeedback);
+    }
+    hostnameSave.disabled = hostnameSaving;
+  }
+
   function renderPairing() {
     const port = status?.port || status?.configuredPort || 8080;
-    const link = pairing?.url || (status?.url && pairing?.code ? `${status.url}/#pair=${pairing.code}` : '');
+    // Prefer live status over a code response fetched before a name/IP change.
+    const link = status?.url && pairing?.code ? `${status.url}/#pair=${pairing.code}` : (pairing?.url || '');
     render(pairingRoot,
       pairing?.code
         ? el('div', { class: 'stack', style: { gap: '10px', alignItems: 'center' } },
           el('img', {
             class: 'qr',
-            src: api.url(`/api/remote/qr.png?size=512`),
+            src: api.url(`/api/remote/qr.png?size=512&code=${encodeURIComponent(pairing.code)}&address=${encodeURIComponent(status?.url || '')}`),
             alt: 'QR code carrying the dashboard address and the pairing code',
           }),
           el('div', { class: 'gate__code', text: pairing.code }),
@@ -222,7 +301,7 @@ export default async function serverView(ctx, container, feature) {
           })
           : null),
       el('div', { class: 'hint hint--dim', style: { textAlign: 'center' } },
-        `A new device opens http://<phone-ip>:${port}, types this code, and receives a token. Five wrong attempts burn the code.`));
+        `A new device opens ${status?.url || `http://<phone-ip>:${port}`}, types this code, and receives a token. Five wrong attempts burn the code.`));
   }
 
   function renderDevices() {
@@ -336,10 +415,16 @@ export default async function serverView(ctx, container, feature) {
 
   off.push(ctx.bus.on('server.status', (data) => {
     if (!data) return;
-    status = { ...status, ...data };
+    const addressChanged = status?.url !== data.url;
+    // Broadcasts are shared, not personalized: retain this browser's identity
+    // and the session list from its authenticated /api/status response.
+    status = { ...status, ...data, device: status?.device, sessions: status?.sessions };
     renderStatus();
     renderActions();
     renderAddress();
+    renderHostname();
+    renderPairing();
+    if (addressChanged) loadPairing();
   }));
 
   off.push(ctx.bus.on('devices.changed', (data) => {

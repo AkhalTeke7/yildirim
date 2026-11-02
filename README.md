@@ -430,7 +430,8 @@ icon in the header switch back to panning.
 
 The app can host its own dashboard: a Ktor server (CIO engine) binds a port on the
 phone's local address and serves a plain HTML/CSS/JS client to any browser on the
-same Wi‑Fi or hotspot — `http://192.168.1.10:8080`. There is no VPS, no tunnel,
+same Wi‑Fi or hotspot — `http://yildirim.local:8080`, with the current IP such as
+`http://192.168.1.10:8080` always kept as a fallback. There is no VPS, no tunnel,
 no Cloudflare Worker and no third party in the path; the phone is the server and
 the PC is the client. It is **off by default** and only runs while the foreground
 service is alive.
@@ -441,7 +442,7 @@ service is alive.
 | Bind | `0.0.0.0`, default port `8080`, configurable `1024…65535`, up to five fallback probes when the port is taken |
 | Client | `app/src/main/assets/remote/` — 15 ES modules, one stylesheet, no framework, no Tailwind, no CDN, no build step |
 | Live channel | `GET /ws` (WebSocket), 25 s ping, up to 8 concurrent browsers |
-| Registry | `remote/RemoteFeatures.kt` — 8 feature groups, 83 operations, served by `GET /api/features` |
+| Registry | `remote/RemoteFeatures.kt` — 11 feature groups, 90 operations, served by `GET /api/features` |
 
 ### Starting and stopping it
 
@@ -477,15 +478,53 @@ worth showing.
   then the phone's own **hotspot** (`ap0`, `swlan0`), then **USB tethering**
   (`rndis0`, `usb0`, `ncm0` — Android hands itself `192.168.42.129` there), then **Ethernet**, then
   anything else, with a self-assigned `169.254.x` last. The first one is the
-  address in the pane, the notification and the QR code; the pane lists all of
-  them, so a laptop on the cable can pick the tethering address.
+  address in the direct-IP list; the pane lists all of them, so a laptop on the
+  cable can pick the tethering address. Once the local name is ready, that name
+  becomes the primary URL in the pane, notification and QR.
 * The list is re-read whenever Android attaches or drops a network (a
-  `NetworkCallback` registered while the engine is up), so switching on USB
-  tethering *after* starting the server fixes the URL by itself.
+  `NetworkCallback` registered while the engine is up, including link-property
+  changes), so switching on USB tethering *after* starting the server fixes the
+  URL by itself. The mDNS A record is rebound when the primary IPv4 changes.
 * On the phone itself the dashboard is at `http://127.0.0.1:<port>` — never
   `localhost`, which Chrome resolves to `::1` first while the listener is IPv4.
   That URL is the quickest way to tell "the server is not serving" from "that
   address is not reachable from here".
+
+### Language and RTL
+
+**Settings → Appearance → Language** offers **English** and **فارسی** in both the
+phone app and the browser dashboard. The choice is persisted on the phone and
+shared through the settings API/WebSocket, so changing it on either surface
+updates the other. Persian uses the bundled variable **Vazirmatn** font (SIL OFL),
+right-to-left layout, mirrored drawers and logical spacing. Market symbols,
+prices, URLs, pairing codes and chart coordinates remain left-to-right technical
+islands. The shared catalog is `app/src/main/assets/remote/i18n/fa.json`; user
+notes and unknown strings are never sent to a translation service.
+
+### A local name instead of an IP
+
+**Settings → Remote access → Local name** defaults to `yildirim`. Save `x` to use
+`http://x.local:8080` (or the actual bound port). The name is persisted, can be
+changed from the phone or the browser dashboard, and does not restart HTTP or
+remove pairings. `HostnameAdvertiser` uses JmDNS `3.5.12` to publish and probe the
+actual `x.local` A record plus an `_http._tcp` service. Android's `NsdManager`
+alone is not enough: naming a service instance does not name the host.
+
+* The client must be on the same local network and support mDNS/Bonjour. Guest
+  isolation, multicast filtering and some VPNs can prevent discovery. The pane
+  says **READY** only after announcement; until then, and on failure, it keeps
+  the direct IP. Name conflicts are reported rather than silently pointing at a
+  different device. Client DNS caches may take a moment to notice an IP change.
+* `yildirim.teke` is **not a public domain and is not registered by this app**.
+  To use that exact suffix, create a router/local-DNS record pointing at the
+  phone's current IP, or add a hosts entry on each computer. The pane/dashboard
+  offers **Copy .teke hosts entry** with the current IP. A hosts entry is a
+  snapshot and must be updated after an IP change; `.local` follows the phone.
+  For a stable router-DNS record, reserve the phone's DHCP address in the router.
+* The browser treats a name and an IP as different origins. Open the new name
+  and pair that browser origin once; existing device revocations are untouched.
+* `CHANGE_WIFI_MULTICAST_STATE` is a normal (non-runtime-dialog) permission. Its
+  multicast lock is held only while the name is advertised and released on stop.
 
 ### Security
 
@@ -493,7 +532,7 @@ worth showing.
   TTL, single use). A browser posts it to `POST /api/auth/pair {code, name}` and
   receives a 256-bit token; five wrong attempts burn the code, and repeated
   failures block the source address for a while. The QR the phone shows encodes
-  `http://<ip>:<port>/#pair=<code>`, so a new device lands on the gate with the
+  `http://<ready-local-name-or-ip>:<port>/#pair=<code>`, so a new device lands on the gate with the
   code already filled in.
 * **Tokens are stored hashed** (SHA-256) in the `remote_access` DataStore, never
   in Room and never in the response to a list call. The browser keeps its token in
@@ -506,12 +545,13 @@ worth showing.
   as authentication: every protected route still requires a valid token.
 * **Rate limited** per source address, and revoking a device closes its sockets
   immediately. Up to 24 pairings.
-* **No new permissions.** Addresses come from `NetworkInterface` enumeration
-  (IPv4 + unique-local IPv6 only, `fe80::` skipped) instead of `WifiManager`, and
-  the QR is drawn with `com.google.zxing:core`. The only manifest addition is the
-  service itself, `exported="false"`.
+* **Local discovery only.** Addresses come from `NetworkInterface` enumeration
+  (IPv4 + unique-local IPv6 only, `fe80::` skipped). The QR is drawn with
+  `com.google.zxing:core`; JmDNS serves the `.local` A record on the LAN. The
+  server remains `exported="false"`; only the normal multicast permission is
+  added for Wi-Fi discovery. No cloud, tunnel or public DNS is involved.
 * There is deliberately **no TLS**: the token crosses the LAN in clear. That is the
-  trade-off for a dependency-free local server — use it on a network you trust.
+  trade-off for this local-only server — use it on a network you trust.
 
 ### One implementation, two interfaces
 
@@ -570,7 +610,7 @@ Every page is full control, not a read-only mirror:
   and live sessions, and stopping the server.
 
 A ninth page, **Every endpoint**, prints the registry itself: capability, operation,
-method, path and note for all 83 operations, generated on the phone. A feature
+method, path and note for all 90 operations, generated on the phone. A feature
 group with no dedicated page renders that table instead of a stub, so the dashboard
 can never advertise an endpoint that does not exist.
 
@@ -588,8 +628,9 @@ can never advertise an endpoint that does not exist.
 | `remote/RemoteSync.kt` | flow collectors → coalesced WebSocket events |
 | `remote/RemoteFeatures.kt` | the registry `GET /api/features` serves and the nav is built from |
 | `remote/RemoteJson.kt` | the single encoder for every entity that crosses the wire |
-| `remote/RemoteStore.kt` | DataStore: port, auto-start, paired devices, pairing TTL |
+| `remote/RemoteStore.kt` | DataStore: port, local name, auto-start, paired devices, pairing TTL |
 | `remote/LocalNetwork.kt`, `remote/QrCode.kt` | interface enumeration; ZXing QR bitmap/PNG |
+| `remote/RemoteHostname.kt`, `remote/HostnameAdvertiser.kt` | name validation; the actual `.local` A record and HTTP service advertisement |
 | `ui/remote/RemoteAccessPane.kt`, `ui/remote/RemoteAccessViewModel.kt` | the Settings pane |
 | `assets/remote/` | `index.html`, `styles/dossier.css`, `js/*.js`, `js/views/*.js` |
 

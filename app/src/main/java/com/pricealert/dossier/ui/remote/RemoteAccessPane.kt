@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,9 +39,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pricealert.dossier.remote.HostnameState
 import com.pricealert.dossier.remote.LocalNetwork
 import com.pricealert.dossier.remote.PairedDevice
 import com.pricealert.dossier.remote.PairingCode
+import com.pricealert.dossier.remote.RemoteHostname
 import com.pricealert.dossier.remote.RemoteStore
 import com.pricealert.dossier.remote.ServerState
 import com.pricealert.dossier.remote.ServerStatus
@@ -83,6 +85,7 @@ fun RemoteAccessPane(
     val qr by viewModel.qr.collectAsState()
     val pairingUrl by viewModel.pairingUrl.collectAsState()
     var port by remember(status.configuredPort) { mutableStateOf(status.configuredPort.toString()) }
+    var hostname by remember(status.hostname) { mutableStateOf(status.hostname) }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
     LaunchedEffect(flash) {
@@ -156,6 +159,15 @@ fun RemoteAccessPane(
             status = status,
             onCopyAddress = { address, addressPort -> copy("the address", address.url(addressPort)) },
             onCopyLoopback = { value -> copy("the address", value) },
+        )
+
+        HostnameBlock(
+            hostname = hostname,
+            status = status,
+            busy = busy,
+            onHostnameChange = { hostname = it.lowercase(Locale.ROOT).take(RemoteHostname.MAX_LENGTH + RemoteHostname.SUFFIX.length) },
+            onApply = { viewModel.applyHostname(hostname) },
+            onCopyHosts = { entry -> copy("the .teke hosts entry", entry) },
         )
 
         PortBlock(
@@ -462,6 +474,90 @@ private fun AddressRow(url: String, label: String, highlighted: Boolean, onClick
         )
         Spacer(Modifier.width(8.dp))
         MonoLabel(text = label, color = palette.dim)
+    }
+}
+
+/** A saved name is not a reachable name: show readiness separately from the URL. */
+@Composable
+private fun HostnameBlock(
+    hostname: String,
+    status: ServerStatus,
+    busy: Boolean,
+    onHostnameChange: (String) -> Unit,
+    onApply: () -> Unit,
+    onCopyHosts: (String) -> Unit,
+) {
+    val palette = Dossier.colors
+    val port = status.boundPort.takeIf { it > 0 } ?: status.configuredPort
+    val preview = runCatching { RemoteHostname.url(hostname, port) }.getOrNull()
+    val savedHost = runCatching { RemoteHostname.normalize(hostname) }.getOrNull()
+    val hostsEntry = status.address?.let { address ->
+        savedHost?.let { name -> "$address $name.teke" }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        DossierTextField(
+            value = hostname,
+            onValueChange = onHostnameChange,
+            label = "LOCAL NAME (.LOCAL)",
+            placeholder = RemoteHostname.DEFAULT,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    preview ?: "Use letters, numbers and hyphens; the port is set separately below.",
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 11.sp,
+                    color = palette.bone,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    when (status.hostnameState) {
+                        HostnameState.READY -> "Name advertised · follows this phone’s current local IP"
+                        HostnameState.REGISTERING -> "Advertising the name on this network…"
+                        HostnameState.UNAVAILABLE -> status.hostnameError ?: "Name unavailable — use the IP address"
+                        HostnameState.STOPPED -> "Saved here; advertised when the server is running"
+                    },
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 10.5.sp,
+                    color = if (status.hostnameState == HostnameState.UNAVAILABLE) palette.red else palette.muted,
+                    lineHeight = 15.sp,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            DossierButton(
+                text = "Save name",
+                onClick = onApply,
+                variant = ButtonVariant.GHOST,
+                enabled = !busy && savedHost != null,
+            )
+        }
+        Text(
+            "Changing the name does not restart the server or remove pairings. Use the same Wi-Fi " +
+                "and a browser/OS with mDNS (Bonjour) support; guest-network isolation or a VPN can block it. " +
+                "The IP address below remains the fallback.",
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 10.5.sp,
+            color = palette.dim,
+            lineHeight = 15.sp,
+        )
+        Text(
+            "Want ${savedHost ?: "yildirim"}.teke? That suffix needs a router DNS record or a hosts entry " +
+                "on each computer — the app cannot register it globally. A hosts entry is a snapshot: " +
+                "update it when the phone’s IP changes. .local updates automatically.",
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 10.5.sp,
+            color = palette.dim,
+            lineHeight = 15.sp,
+        )
+        if (hostsEntry != null) {
+            DossierButton(
+                text = "Copy .teke hosts entry",
+                onClick = { onCopyHosts(hostsEntry) },
+                variant = ButtonVariant.GHOST,
+                enabled = !busy,
+            )
+        }
     }
 }
 

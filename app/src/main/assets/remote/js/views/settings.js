@@ -8,6 +8,7 @@
  */
 
 import { api } from '../api.js';
+import { language, setLanguage, t } from '../i18n.js';
 import { createProviderPanel } from '../providers.js';
 import {
   button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
@@ -22,6 +23,7 @@ export default async function settingsView(ctx, container, feature) {
   let pairs = [];
   let channels = [];
 
+  const languageRoot = el('div', { class: 'stack' });
   const themeRoot = el('div', { class: 'stack' });
   const watchlistRoot = el('div', { class: 'stack' });
   const messagingRoot = el('div', { class: 'stack' });
@@ -53,7 +55,7 @@ export default async function settingsView(ctx, container, feature) {
     el('header', { class: 'settings-heading' }, sectionLabel('—', 'Preferences & keys'),
       el('h1', { text: 'Settings' }), el('p', { text: 'Tap a section to open it. Only one stays open at a time.' })),
     mono('PREFERENCES'),
-    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [themeRoot,
+    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [languageRoot, themeRoot,
       el('details', {}, el('summary', { text: 'Watchlist & session details' }), watchlistRoot, summaryRoot)])),
     mono('ALERTS & MESSAGING'),
     el('div', { class: 'settings-group' }, pane('engine', 'Live alert engine', 'activity', engineRoot), pane('bots', 'Telegram & Bale bots', 'send', messagingRoot)),
@@ -66,14 +68,14 @@ export default async function settingsView(ctx, container, feature) {
     try {
       const payload = await api.get('/api/ai/skills');
       const custom = (payload.skills || []).filter((skill) => !skill.builtin);
-      paneSummaries.skills.textContent = custom.length ? `${custom.length} custom` : 'None yet';
+      paneSummaries.skills.textContent = t(custom.length ? `${custom.length} custom` : 'None yet');
       render(skillsRoot, custom.map((skill) => el('div', { class: 'row row--wrap' }, mono(skill.name),
         button('Delete', { variant: 'quiet', icon: 'trash', onClick: async () => {
           if (!window.confirm(`Delete skill “${skill.name}”?`)) return;
           try { await api.del(`/api/ai/skills/${encodeURIComponent(skill.id)}`); await loadSkills(); }
           catch (error) { toast(error.message, { tone: 'error' }); }
         } }))), button('Add custom skill', { icon: 'plus', variant: 'ghost', onClick: () => { location.hash = '#/ai?panel=skills'; } }));
-    } catch (error) { paneSummaries.skills.textContent = 'Unavailable'; render(skillsRoot, state({ title: 'Could not load skills', text: error.message })); }
+    } catch (error) { paneSummaries.skills.textContent = t('Unavailable'); render(skillsRoot, state({ title: 'Could not load skills', text: error.message })); }
   }
 
   async function load() {
@@ -102,12 +104,13 @@ export default async function settingsView(ctx, container, feature) {
   }
 
   function paint() {
-    paneSummaries.appearance.textContent = String(settings.themeMode || '—').toLowerCase().replace(/^./, (c) => c.toUpperCase());
-    paneSummaries.engine.textContent = 'No polling interval';
-    paneSummaries.bots.textContent = [settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected';
-    paneSummaries.providers.textContent = `${Object.values(settings.providers || {}).filter((p) => p.hasKey).length} with keys`;
-    paneSummaries.remote.textContent = ctx.status?.url || location.origin;
+    paneSummaries.appearance.textContent = `${t(String(settings.themeMode || '—').toLowerCase().replace(/^./, (c) => c.toUpperCase()))} · ${language() === 'fa' ? 'فارسی' : 'English'}`;
+    paneSummaries.engine.textContent = t('No polling interval');
+    paneSummaries.bots.textContent = t([settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected');
+    paneSummaries.providers.textContent = t(`${Object.values(settings.providers || {}).filter((p) => p.hasKey).length} with keys`);
+    paneSummaries.remote.textContent = t(ctx.status?.url || location.origin);
     renderSummary();
+    renderLanguage();
     renderTheme();
     renderWatchlist();
     renderMessaging();
@@ -126,6 +129,20 @@ export default async function settingsView(ctx, container, feature) {
 
   function cell(label, value) {
     return el('div', { class: 'stat' }, mono(label), el('span', { class: 'stat__value', style: { fontSize: '15px' }, text: String(value) }));
+  }
+
+  function renderLanguage() {
+    render(languageRoot,
+      sectionLabel('', 'Language'),
+      el('div', { class: 'row row--wrap', role: 'group', 'aria-label': t('Language') },
+        [['en', 'English'], ['fa', 'فارسی']].map(([id, label]) => chip(label, {
+          active: language() === id,
+          onClick: async () => {
+            if (language() === id) return;
+            await save({ language: id }, id === 'fa' ? 'Language set to Persian' : 'Language set to English');
+          },
+        }))),
+      el('p', { class: 'hint hint--dim', text: 'The language is shared with the phone. Persian uses right-to-left layout and the bundled Vazirmatn font.' }));
   }
 
   function renderTheme() {
@@ -261,7 +278,7 @@ export default async function settingsView(ctx, container, feature) {
   const providerPanel = createProviderPanel(providerRoot, (payload) => {
     const all = payload.providers || [];
     const keyed = all.filter((provider) => !provider.keyless);
-    paneSummaries.providers.textContent = `${keyed.filter((provider) => provider.hasKey).length} of ${keyed.length} with keys`;
+    paneSummaries.providers.textContent = t(`${keyed.filter((provider) => provider.hasKey).length} of ${keyed.length} with keys`);
   });
   function renderProvider() { providerPanel.reload(); }
 
@@ -269,6 +286,7 @@ export default async function settingsView(ctx, container, feature) {
     try {
       const result = await api.put('/api/settings', patch);
       settings = result.settings || settings;
+      if (patch.language && setLanguage(settings.language)) ctx.bus.emit('language.changed', settings.language);
       paint();
       toast(message || result.message || 'Settings updated', { tone: 'ok' });
     } catch (error) {
@@ -279,6 +297,7 @@ export default async function settingsView(ctx, container, feature) {
   off.push(ctx.bus.on('settings.changed', (data) => {
     if (!data) return;
     settings = { ...settings, ...data };
+    if (data.language) setLanguage(data.language);
     paint();
   }));
 

@@ -575,6 +575,8 @@ dependencies {
     implementation("io.ktor:ktor-server-status-pages:$ktor")
     // QR code for the Remote Access screen / pairing page (pure Java, no Android deps).
     implementation("com.google.zxing:core:3.5.3")
+    // Owns the actual <name>.local A record; NsdManager only names a service instance.
+    implementation("org.jmdns:jmdns:3.5.12")
 
 
     debugImplementation("androidx.compose.ui:ui-tooling")

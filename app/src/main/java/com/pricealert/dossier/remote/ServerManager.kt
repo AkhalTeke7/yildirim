@@ -2,6 +2,7 @@ package com.pricealert.dossier.remote
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkRequest
 import android.os.Build
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +38,14 @@ data class ServerStatus(
     /** Port actually bound — may differ from [configuredPort] after a conflict. */
     val boundPort: Int = 0,
     val address: String? = null,
+    /** Direct-IP fallback, kept even when the advertised name is ready. */
+    val ipUrl: String? = null,
+    val hostname: String = RemoteHostname.DEFAULT,
+    val hostnameState: HostnameState = HostnameState.STOPPED,
+    val hostnameUrl: String? = null,
+    val hostnameError: String? = null,
     val addresses: List<LocalNetwork.Address> = emptyList(),
+    /** Advertised name when ready, otherwise the direct-IP fallback. */
     val url: String? = null,
     val transport: String = "",
     val startedAt: Long = 0L,
@@ -73,12 +83,15 @@ class ServerManager(private val app: PriceAlertApp) {
     private val server = LocalServer(app, this)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val requestCount = AtomicLong()
+    private val configMutex = Mutex()
 
     /** Live while the engine is up: a network change re-reads the address list. */
     private var networkWatcher: ConnectivityManager.NetworkCallback? = null
 
     private val _status = MutableStateFlow(ServerStatus())
     val status: StateFlow<ServerStatus> = _status.asStateFlow()
+
+    private val hostnames = HostnameAdvertiser(app, ::onHostnameChanged)
 
     /** Called by the route interceptor for every request that reaches the app. */
     fun noteRequest() {
@@ -107,6 +120,10 @@ class ServerManager(private val app: PriceAlertApp) {
                 configuredPort = requested,
                 error = null,
                 autoStart = config.autoStart,
+                hostname = config.hostname,
+                hostnameUrl = null,
+                hostnameError = null,
+                hostnameState = HostnameState.STOPPED,
                 addresses = LocalNetwork.addresses(app),
             )
         }
@@ -121,6 +138,7 @@ class ServerManager(private val app: PriceAlertApp) {
                         configuredPort = requested,
                         boundPort = boundPort,
                         address = primary?.host,
+                        ipUrl = url,
                         addresses = LocalNetwork.addresses(app),
                         transport = primary?.transport.orEmpty(),
                         url = url,
@@ -133,12 +151,20 @@ class ServerManager(private val app: PriceAlertApp) {
                 }
                 sync.start()
                 watchNetwork()
+                refreshNetwork()
                 Log.i(TAG, "remote server listening on ${url ?: "port $boundPort"}")
                 StartOutcome.Started(boundPort, url)
             },
             onFailure = { error ->
                 val message = describe(error)
-                _status.update { it.copy(state = ServerState.FAILED, boundPort = 0, url = null, error = message) }
+                hostnames.stop()
+                _status.update {
+                    it.copy(
+                        state = ServerState.FAILED, boundPort = 0, url = null, ipUrl = null,
+                        hostnameUrl = null, hostnameError = null, hostnameState = HostnameState.STOPPED,
+                        error = message,
+                    )
+                }
                 Log.e(TAG, "remote server failed to start", error)
                 StartOutcome.Failed(message)
             },
@@ -148,6 +174,7 @@ class ServerManager(private val app: PriceAlertApp) {
     /** Releases the socket, the WebSocket clients and every collector. */
     suspend fun stopEngine(reason: String = "Server stopped") = withContext(Dispatchers.IO) {
         unwatchNetwork()
+        hostnames.stop()
         sync.stop()
         runCatching { sockets.closeAll(reason) }
         runCatching { server.stop() }
@@ -158,6 +185,10 @@ class ServerManager(private val app: PriceAlertApp) {
                 boundPort = 0,
                 address = null,
                 url = null,
+                ipUrl = null,
+                hostnameUrl = null,
+                hostnameError = null,
+                hostnameState = HostnameState.STOPPED,
                 startedAt = 0L,
                 clients = 0,
                 error = null,
@@ -218,8 +249,8 @@ class ServerManager(private val app: PriceAlertApp) {
     /** Brings the server back after a process restart, if the user left it on. */
     fun resumeIfEnabled(context: Context) {
         scope.launch {
-            val config = runCatching { store.configOnce() }.getOrNull() ?: return@launch
-            _status.update { it.copy(autoStart = config.autoStart, configuredPort = config.port) }
+            runCatching { refreshConfiguration() }.getOrNull() ?: return@launch
+            val config = store.configOnce()
             if (config.autoStart) requestStart(context, config.port)
         }
     }
@@ -232,6 +263,68 @@ class ServerManager(private val app: PriceAlertApp) {
     }
 
     // ------------------------------------------------------------------- helpers
+
+    /** Reads saved settings without restarting a healthy listener. */
+    suspend fun refreshConfiguration() = configMutex.withLock {
+        val config = store.configOnce()
+        _status.update {
+            val changed = it.hostname != config.hostname
+            it.copy(
+                autoStart = config.autoStart,
+                configuredPort = if (it.running) it.configuredPort else config.port,
+                hostname = config.hostname,
+                hostnameUrl = if (changed) null else it.hostnameUrl,
+                hostnameError = if (changed) null else it.hostnameError,
+                hostnameState = if (changed) HostnameState.STOPPED else it.hostnameState,
+                url = if (changed) it.ipUrl else it.url,
+            )
+        }
+        advertiseCurrentAddress()
+    }
+
+    /** Changes only the local name: no socket restart and no paired-device loss. */
+    suspend fun setHostname(raw: String): String = configMutex.withLock {
+        val name = RemoteHostname.normalize(raw)
+        store.setHostname(name)
+        _status.update {
+            it.copy(
+                hostname = name,
+                hostnameUrl = null,
+                hostnameError = null,
+                hostnameState = HostnameState.STOPPED,
+                url = it.ipUrl,
+            )
+        }
+        advertiseCurrentAddress()
+        publishStatus()
+        name
+    }
+
+    private fun advertiseCurrentAddress() {
+        val current = _status.value
+        val ipv4 = current.addresses.firstOrNull { !it.ipv6 }?.host
+        if (current.running && current.boundPort > 0 && ipv4 != null) {
+            hostnames.update(current.hostname, current.boundPort, ipv4)
+        } else {
+            hostnames.stop()
+        }
+    }
+
+    private fun onHostnameChanged(advertisement: HostnameAdvertisement) {
+        _status.update { current ->
+            // A late callback from an old name/port must not replace the new one.
+            if (!current.running || advertisement.port != current.boundPort ||
+                advertisement.name != current.hostname
+            ) return@update current
+            current.copy(
+                hostnameState = advertisement.state,
+                hostnameUrl = advertisement.url,
+                hostnameError = advertisement.error,
+                url = advertisement.url ?: current.ipUrl,
+            )
+        }
+        publishStatus()
+    }
 
     /**
      * Refreshes the address list and republishes the status.
@@ -247,16 +340,32 @@ class ServerManager(private val app: PriceAlertApp) {
         val all = LocalNetwork.addresses(app)
         _status.update { current ->
             val port = if (current.boundPort > 0) current.boundPort else current.configuredPort
+            val ipUrl = if (current.running) primary?.url(port) else null
+            val reachable = current.running && all.any { !it.ipv6 }
+            // Only the address actually advertised matters. A secondary USB/VPN
+            // interface appearing must not leave the healthy Wi-Fi name "registering".
+            val addressChanged = current.addresses.firstOrNull { !it.ipv6 }?.host !=
+                all.firstOrNull { !it.ipv6 }?.host
+            val hostnameUrl = current.hostnameUrl.takeIf { reachable && !addressChanged }
             current.copy(
                 addresses = all,
                 address = primary?.host,
+                ipUrl = ipUrl,
                 transport = primary?.transport.orEmpty(),
-                url = if (current.running) primary?.url(port) else null,
+                hostnameUrl = hostnameUrl,
+                hostnameState = when {
+                    !reachable -> HostnameState.STOPPED
+                    addressChanged -> HostnameState.REGISTERING
+                    else -> current.hostnameState
+                },
+                hostnameError = if (reachable) current.hostnameError else null,
+                url = hostnameUrl ?: ipUrl,
                 clients = sockets.clientCount,
                 devices = current.devices,
                 requestsServed = requestsServed,
             )
         }
+        advertiseCurrentAddress()
         publishStatus()
     }
 
@@ -274,6 +383,7 @@ class ServerManager(private val app: PriceAlertApp) {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = refreshNetwork()
             override fun onLost(network: Network) = refreshNetwork()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refreshNetwork()
         }
         runCatching { manager.registerNetworkCallback(NetworkRequest.Builder().build(), callback) }
             .onSuccess { networkWatcher = callback }
@@ -308,6 +418,12 @@ class ServerManager(private val app: PriceAlertApp) {
             .put("running", current.running)
             .put("port", port)
             .put("loopbackUrl", LocalNetwork.loopbackUrl(port))
+            .put("ipUrl", current.ipUrl ?: JSONObject.NULL)
+            .put("hostname", current.hostname)
+            .put("localHostname", RemoteHostname.host(current.hostname))
+            .put("hostnameState", current.hostnameState.name)
+            .put("hostnameUrl", current.hostnameUrl ?: JSONObject.NULL)
+            .put("hostnameError", current.hostnameError ?: JSONObject.NULL)
             .put("configuredPort", current.configuredPort)
             .put("address", current.address ?: JSONObject.NULL)
             .put("url", current.url ?: JSONObject.NULL)
@@ -339,10 +455,11 @@ class ServerManager(private val app: PriceAlertApp) {
 
     /** What the pairing QR encodes: the dashboard URL plus the code to type in. */
     suspend fun pairingUrl(): String? {
-        val port = _status.value.boundPort.takeIf { it > 0 } ?: store.configOnce().port
-        val host = _status.value.address ?: LocalNetwork.primary(app)?.host ?: return null
+        val current = _status.value
+        val port = current.boundPort.takeIf { it > 0 } ?: store.configOnce().port
+        // Never encode a name that failed registration or belongs to an old port.
+        val base = current.url ?: LocalNetwork.primary(app)?.url(port) ?: return null
         val code = auth.ensurePairingCode().code
-        val base = if (host.contains(':')) "http://[$host]:$port" else "http://$host:$port"
         return "$base/#pair=$code"
     }
 
@@ -366,6 +483,7 @@ class ServerManager(private val app: PriceAlertApp) {
         .put("defaultPort", RemoteStore.DEFAULT_PORT)
         .put("portRange", "${RemoteStore.PORT_RANGE.first}-${RemoteStore.PORT_RANGE.last}")
         .put("localOnly", true)
+        .put("discovery", "DNS-SD / mDNS (.local)")
         .put("maxClients", WebSocketManager.MAX_CLIENTS)
 
     companion object {

@@ -51,7 +51,16 @@ object AppFonts {
     )
 
     /** Persian/Arabic script for journal notes and Persian trade fields. */
-    val vazirmatn = FontFamily(Font(R.font.vazirmatn_regular))
+    val vazirmatn = FontFamily(
+        Font(R.font.vazirmatn_variable, FontWeight.Normal,
+            variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+        Font(R.font.vazirmatn_variable, FontWeight.Medium,
+            variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+        Font(R.font.vazirmatn_variable, FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+        Font(R.font.vazirmatn_variable, FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    )
 
     val orkhon = FontFamily(Font(R.font.noto_sans_old_turkic))
 }

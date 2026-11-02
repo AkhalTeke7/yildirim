@@ -94,6 +94,7 @@ class PriceAlertApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashReport.install(this)
+        com.pricealert.dossier.ui.i18n.AppStrings.install(this)
         val http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)

@@ -30,7 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
+import com.pricealert.dossier.ui.i18n.Text
+import com.pricealert.dossier.ui.i18n.tr
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +50,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -193,7 +196,7 @@ fun SectionLabel(rune: String, text: String, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            "· $text",
+            "· ${tr(text)}",
             fontFamily = Dossier.fonts.jetbrainsMono,
             color = palette.muted,
             fontSize = 11.sp,
@@ -438,6 +441,7 @@ fun DossierTextField(
         },
         singleLine = singleLine,
         minLines = minLines,
+        textStyle = TextStyle(textDirection = TextDirection.Content),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = trailing,
         shape = RoundedCornerShape(4.dp),

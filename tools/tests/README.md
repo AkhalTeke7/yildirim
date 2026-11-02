@@ -606,6 +606,41 @@ pair/outcome/search filters are the ones the journal already had.
 fields and their serialisation, the bucket gross legs, the session attribution,
 the feature registration, and that the stats route answers `?days=`.
 
+## Persian / RTL
+
+```sh
+python3 tools/tests/check-persian-rtl.py
+node --experimental-default-type=module tools/tests/remote-language.mjs
+```
+
+Settings → Appearance → Language offers English and فارسی. The choice is stored
+in the phone's `SettingsStore`, exposed through `GET/PUT /api/settings`, and pushed
+to browsers by `settings.changed`. Both surfaces read the same catalog at
+`assets/remote/i18n/fa.json`; unknown strings and user-authored notes are not
+machine-translated. Persian uses the bundled variable Vazirmatn (OFL), RTL layout,
+zero Latin letter-spacing and taller line boxes. URLs, symbols, prices, codes and
+charts remain LTR islands. The web drawer opens from the right in Persian; the
+native drawer mirrors its offset and drag direction. On a device, still check the
+language switch in both directions, long Persian labels at large font scale, and
+the AI composer with mixed Persian/English text.
+
+## Remote Access local name
+
+```sh
+python3 tools/tests/check-remote-hostname.py
+node --experimental-default-type=module tools/tests/remote-hostname.mjs
+```
+
+The source guard checks the real `.local` A-record advertiser (not a service-only
+NsdManager registration), multicast permission/lock, persisted name, IPv4 network
+refresh, authenticated rename endpoint, IP fallback and both settings surfaces.
+The DOM test edits the name while heartbeats arrive, checks the actual fallback
+port, pairing link/QR after readiness, a DHCP address change, and a name conflict.
+These fixtures do not replace an on-device test: connect a computer and phone to
+the same Wi-Fi, start Remote Access, wait for READY, open `http://yildirim.local:8080`,
+then change the phone's IP and confirm the name follows. Also verify Stop releases
+the multicast lock and the name stops resolving after the client's DNS cache expires.
+
 ## Kotlin without a compiler
 
 ```sh

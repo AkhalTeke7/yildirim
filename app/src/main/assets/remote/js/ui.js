@@ -11,6 +11,8 @@
  * rows, which is the scale this app has.
  */
 
+import { t } from './i18n.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const ICONS = {
@@ -83,12 +85,13 @@ export function el(tag, props = null, ...children) {
   Object.entries(props || {}).forEach(([key, value]) => {
     if (value === null || value === undefined || value === false) return;
     if (key === 'class') node.className = value;
-    else if (key === 'text') node.textContent = value;
+    else if (key === 'text') node.textContent = t(value);
     else if (key === 'html') node.innerHTML = value;
     else if (key === 'style' && typeof value === 'object') Object.assign(node.style, value);
     else if (key.startsWith('on') && typeof value === 'function') {
       node.addEventListener(key.slice(2).toLowerCase(), value);
     } else if (key === 'dataset') Object.assign(node.dataset, value);
+    else if (['title', 'aria-label', 'placeholder'].includes(key)) node.setAttribute(key, t(value));
     else node.setAttribute(key, value === true ? '' : String(value));
   });
   append(node, children);
@@ -98,7 +101,7 @@ export function el(tag, props = null, ...children) {
 export function append(parent, children) {
   children.flat(Infinity).forEach((child) => {
     if (child === null || child === undefined || child === false) return;
-    parent.appendChild(typeof child === 'object' ? child : document.createTextNode(String(child)));
+    parent.appendChild(typeof child === 'object' ? child : document.createTextNode(t(String(child))));
   });
   return parent;
 }
@@ -146,7 +149,7 @@ export function sectionLabel(rune, text, action = null) {
 }
 
 export function mono(text, tone = '') {
-  return el('span', { class: `mono${tone ? ` mono--${tone}` : ''}`, text: String(text ?? '') });
+  return el('span', { class: `mono${tone ? ` mono--${tone}` : ''}`, dir: 'auto', text: String(text ?? '') });
 }
 
 export function pulse(tone = 'live') {
@@ -170,7 +173,7 @@ export function chip(label, { active = false, onClick = null, tone = '', title =
 }
 
 export function pill(text, tone = '') {
-  return el('span', { class: `pill${tone ? ` ${tone}` : ''}`, text: String(text ?? '') });
+  return el('span', { class: `pill${tone ? ` ${tone}` : ''}`, dir: 'auto', text: String(text ?? '') });
 }
 
 export function button(label, {
@@ -244,6 +247,7 @@ export function field({
       onChange: (event) => onChange?.(event.target.value),
     });
     input.value = value ?? '';
+    input.dir = 'auto';
   } else {
     input = el('input', {
       type, placeholder, disabled, spellcheck: String(spellcheck),
@@ -251,6 +255,7 @@ export function field({
       onChange: (event) => onChange?.(event.target.value),
     });
     input.value = value ?? '';
+    input.dir = 'auto';
   }
   const node = el('label', { class: `field${invalid ? ' field--invalid' : ''}` },
     label ? el('span', { class: 'field__label', text: label }) : null,

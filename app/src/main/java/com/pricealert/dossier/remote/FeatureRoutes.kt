@@ -2033,6 +2033,17 @@ private fun Route.settingsRoutes(deps: ServerDeps) {
                 applied.put("themeMode")
             }
 
+            if (body.has("language")) {
+                val raw = body.text("language", 8)
+                val language = com.pricealert.dossier.ui.i18n.AppLanguage.fromTag(raw)
+                if (!raw.equals(language.tag, ignoreCase = true)) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown language '$raw' — use en or fa")
+                    return@put
+                }
+                deps.app.settings.setLanguage(language)
+                applied.put("language")
+            }
+
             if (body.has("hiddenPairs")) {
                 val known = TRACKED_PAIRS.map { it.pair }
                 val hidden = body.stringList("hiddenPairs", Limits.ITEMS, Limits.NAME)

@@ -30,6 +30,7 @@ class RemoteStore(private val context: Context) {
 
     private object Keys {
         val PORT = intPreferencesKey("server_port")
+        val HOSTNAME = stringPreferencesKey("server_hostname")
         val AUTO_START = booleanPreferencesKey("server_auto_start")
         val DEVICES = stringPreferencesKey("paired_devices_json")
         val PAIRING_TTL_SECONDS = intPreferencesKey("pairing_ttl_seconds")
@@ -38,6 +39,8 @@ class RemoteStore(private val context: Context) {
     val config: Flow<RemoteConfig> = context.remoteAccessStore.data.map { prefs ->
         RemoteConfig(
             port = (prefs[Keys.PORT] ?: DEFAULT_PORT).coerceIn(PORT_RANGE.first, PORT_RANGE.last),
+            hostname = runCatching { RemoteHostname.normalize(prefs[Keys.HOSTNAME] ?: RemoteHostname.DEFAULT) }
+                .getOrDefault(RemoteHostname.DEFAULT),
             autoStart = prefs[Keys.AUTO_START] ?: false,
             pairingTtlSeconds = (prefs[Keys.PAIRING_TTL_SECONDS] ?: DEFAULT_PAIRING_TTL_SECONDS)
                 .coerceIn(60, 3_600),
@@ -49,6 +52,11 @@ class RemoteStore(private val context: Context) {
     suspend fun setPort(port: Int) {
         val safe = port.coerceIn(PORT_RANGE.first, PORT_RANGE.last)
         context.remoteAccessStore.edit { it[Keys.PORT] = safe }
+    }
+
+    suspend fun setHostname(raw: String) {
+        val name = RemoteHostname.normalize(raw)
+        context.remoteAccessStore.edit { it[Keys.HOSTNAME] = name }
     }
 
     suspend fun setAutoStart(enabled: Boolean) {
@@ -147,9 +155,10 @@ class RemoteStore(private val context: Context) {
     }
 }
 
-/** What the server listens on, and whether it comes back after a process restart. */
+/** What the server listens on, its local name, and whether it comes back. */
 data class RemoteConfig(
     val port: Int = RemoteStore.DEFAULT_PORT,
+    val hostname: String = RemoteHostname.DEFAULT,
     val autoStart: Boolean = false,
     val pairingTtlSeconds: Int = RemoteStore.DEFAULT_PAIRING_TTL_SECONDS,
 )

@@ -43,12 +43,29 @@ export default async function marketsView(ctx, container, feature) {
           dialog.close();
         } })] });
   };
+  const editPosition = () => {
+    if (!selectedDrawing || !['long', 'short'].includes(selectedDrawing.tool) || selectedDrawing.locked) return;
+    const id = selectedDrawing.id;
+    let entry = String(selectedDrawing.p1), target = String(selectedDrawing.p2), stop = String(selectedDrawing.stopPrice);
+    const error = el('p', { role: 'alert', style: { color: 'var(--red)' } });
+    const dialog = modal({ title: 'Position levels', body: el('div', {},
+      field({ label: 'Entry price', value: entry, onInput: value => { entry = value; } }),
+      field({ label: 'Target price', value: target, onInput: value => { target = value; } }),
+      field({ label: 'Stop price', value: stop, onInput: value => { stop = value; } }), error),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save levels', { onClick: () => {
+          if (selectedDrawing?.id !== id || ![entry, target, stop].every(v => v.trim()) ||
+              !chart.setSelectedPosition({ entry: Number(entry), target: Number(target), stop: Number(stop) })) {
+            error.textContent = 'Enter finite prices with stop and target on the correct sides of entry.'; return;
+          }
+          dialog.close();
+        } })] });
+  };
   const selectionGrip = el('div', { class: 'chart-selection__grip', title: 'Drag toolbar', 'aria-label': 'Drag toolbar' }, '⠿');
   const selectedColor = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Drawing color', 'aria-label': 'Selected drawing color',
     onInput: event => chart.setSelectedStyle({ color: event.target.value }) });
   const selectedFill = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Fill color', 'aria-label': 'Selected drawing fill color',
-    onInput: event => chart.setSelectedStyle({ fillColor: event.target.value,
-      ...(selectedDrawing?.tool === 'ellipse' && selectedDrawing.fillOpacity == null ? { fillOpacity: 0.16 } : {}) }) });
+    onInput: event => chart.setSelectedStyle({ fillColor: event.target.value }) });
   const selectedOpacity = el('input', { class: 'chart-selection__opacity', type: 'range', min: '0', max: '100', step: '1', value: '15', title: 'Fill opacity', 'aria-label': 'Selected drawing fill opacity',
     onInput: event => chart.setSelectedStyle({ fillOpacity: Number(event.target.value) / 100 }) });
   const selectedWidth = el('select', { class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Selected drawing width',
@@ -56,14 +73,23 @@ export default async function marketsView(ctx, container, feature) {
     [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
   const opacityText = el('span', { text: '16%' });
   const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
-  const lineSwatch = el('label', { class: 'chart-selection__swatch' }, el('span', { text: 'Line' }), selectedColor);
-  const fillSwatch = el('label', { class: 'chart-selection__swatch' }, el('span', { text: 'Fill' }), selectedFill);
-  const widthControl = el('label', { class: 'chart-selection__swatch chart-selection__width' }, el('span', { text: 'Width' }), selectedWidth);
+  const lineLabel = el('span', { text: 'Line' }), fillLabel = el('span', { text: 'Fill' }), widthLabel = el('span', { text: 'Width' });
+  const lineSwatch = el('label', { class: 'chart-selection__swatch' }, lineLabel, selectedColor);
+  const fillSwatch = el('label', { class: 'chart-selection__swatch' }, fillLabel, selectedFill);
+  const widthControl = el('label', { class: 'chart-selection__swatch chart-selection__width' }, widthLabel, selectedWidth);
+  const selectionCount = el('span', { class: 'chart-selection__count', hidden: true });
   const selectionActions = el('div', { class: 'chart-selection__actions' });
-  selectionActions.append(
-    iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote }),
-    iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() }));
-  selectionBar.append(selectionGrip, lineSwatch, fillSwatch, opacityControl, widthControl, selectionActions);
+  const duplicateDrawing = iconButton('copy', { title: 'Duplicate selected drawing', onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } });
+  const lockDrawing = iconButton('lock', { title: 'Lock drawing position', onClick: () => chart.toggleSelectedLock() });
+  const deleteDrawing = iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() });
+  const positionButton = iconButton('sliders', { title: 'Edit position levels', onClick: editPosition });
+  const editTextButton = iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote });
+  const groupButton = iconButton('group', { title: 'Group selected drawings', onClick: () => {
+    if (!chart.groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' });
+  } });
+  const ungroupButton = iconButton('ungroup', { title: 'Ungroup selected drawings', onClick: () => chart.ungroupSelected() });
+  selectionActions.append(positionButton, editTextButton, duplicateDrawing, lockDrawing, groupButton, ungroupButton, deleteDrawing);
+  selectionBar.append(selectionGrip, selectionCount, lineSwatch, fillSwatch, opacityControl, widthControl, selectionActions);
   let toolbarDrag = null;
   selectionGrip.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
@@ -160,16 +186,28 @@ export default async function marketsView(ctx, container, feature) {
   // Web drawing rail: the phone chart is untouched; these tools live in the browser.
   const drawingButtons = new Map();
   const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools' });
-  DRAWING_TOOLS.forEach((entry) => {
-    const node = iconButton(entry.icon, {
-      title: entry.label,
-      onClick: () => selectDrawingTool(entry.id),
+  // Group the existing working tools; no placeholder controls for later phases.
+  const drawingGroups = [
+    ['Pointer', ['none', 'erase']],
+    ['Lines', ['trend', 'ray', 'line', 'h', 'v']],
+    ['Shapes', ['rect', 'ellipse', 'fib', 'channel']],
+    ['Positions', ['long', 'short']],
+    ['Annotate', ['brush', 'text', 'measure']],
+  ];
+  for (const [label, ids] of drawingGroups) {
+    const buttons = el('div', { class: 'chart-drawing-group__tools' });
+    ids.forEach(id => {
+      const entry = DRAWING_TOOLS.find(item => item.id === id);
+      if (!entry) return;
+      const node = iconButton(entry.icon, { title: entry.label, onClick: () => selectDrawingTool(entry.id) });
+      node.dataset.tool = entry.id;
+      node.setAttribute('aria-pressed', String(entry.id === 'none'));
+      drawingButtons.set(entry.id, node);
+      buttons.appendChild(node);
     });
-    node.dataset.tool = entry.id;
-    node.setAttribute('aria-pressed', String(entry.id === 'none'));
-    drawingButtons.set(entry.id, node);
-    drawingRail.appendChild(node);
-  });
+    drawingRail.appendChild(el('section', { class: 'chart-drawing-group', 'aria-label': label },
+      el('div', { class: 'chart-drawing-group__label', text: label }), buttons));
+  }
   const drawingColor = el('input', {
     class: 'chart-drawing-color', type: 'color', value: '#f0b90b', title: 'Drawing colour',
     'aria-label': 'Drawing colour',
@@ -181,9 +219,23 @@ export default async function marketsView(ctx, container, feature) {
   }, [1, 1.6, 2.4, 3.2].map((w) => el('option', { value: String(w), selected: w === 1.6, text: `${w}px` })));
   const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
-  const clearDrawingsButton = iconButton('trash', { title: 'Clear drawings', onClick: () => chart.clearDrawings() });
+  const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
   const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, undoButton, redoButton, clearDrawingsButton);
   const drawingName = el('span', { class: 'chart-drawing-menu__selection', text: 'Tools' });
+  let multiSelecting = false;
+  const multiSelectButton = iconButton('multiselect', { title: 'Select multiple drawings', onClick: () => {
+    multiSelecting = !multiSelecting;
+    if (multiSelecting) {
+      selectDrawingTool('none');
+      alertPicking = false;
+      chart.setAlertMode(false);
+      alertButton.setAttribute('aria-pressed', 'false');
+    }
+    multiSelectButton.setAttribute('aria-pressed', String(multiSelecting));
+    chart.setMultiSelectMode(multiSelecting);
+    toast(multiSelecting ? 'Tap drawings to add or remove them from the selection.' : 'Multiple selection mode off');
+  } });
+  multiSelectButton.setAttribute('aria-pressed', 'false');
   const drawingMenu = el('details', { class: 'chart-drawing-menu' },
     el('summary', { class: 'chart-drawing-menu__toggle' }, icon('brush', 16),
       el('span', { text: 'Draw' }), drawingName, icon('chevron', 13)),
@@ -191,6 +243,11 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-drawing-menu__heading', text: 'Drawing tools' }),
       drawingRail, drawingStyle));
   function selectDrawingTool(id) {
+    if (id !== 'none' && multiSelecting) {
+      multiSelecting = false;
+      multiSelectButton.setAttribute('aria-pressed', 'false');
+      chart.setMultiSelectMode(false);
+    }
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
     drawingName.textContent = id === 'none' ? 'Tools' : (DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Tools');
@@ -344,15 +401,37 @@ export default async function marketsView(ctx, container, feature) {
     onAlert: reviewAlert,
     onDrawingsChange: persistDrawings,
     onToolChange: selectDrawingTool,
-    onSelectionChange: (drawing) => {
+    onSelectionChange: (drawing, selection = []) => {
       selectedDrawing = drawing;
+      const multi = selection.length > 1;
+      selectionCount.hidden = !multi;
+      selectionCount.textContent = `${selection.length} selected`;
+      lineSwatch.hidden = false; widthControl.hidden = false;
+      editTextButton.hidden = multi;
+      positionButton.hidden = multi || !drawing || !['long', 'short'].includes(drawing.tool) || !!drawing.locked;
+      duplicateDrawing.hidden = false; lockDrawing.hidden = multi;
+      duplicateDrawing.title = multi ? 'Duplicate selected drawings' : 'Duplicate selected drawing';
+      duplicateDrawing.setAttribute('aria-label', duplicateDrawing.title);
+      groupButton.hidden = selection.length < 2;
+      ungroupButton.hidden = !selection.some(d => d.groupId);
       if (drawing) {
+        lockDrawing.title = drawing.locked ? 'Unlock drawing position' : 'Lock drawing position';
+        lockDrawing.setAttribute('aria-label', lockDrawing.title);
+        lockDrawing.setAttribute('aria-pressed', String(!!drawing.locked));
+        deleteDrawing.disabled = selection.some(d => d.locked);
         selectedColor.value = /^#[0-9a-f]{6}$/i.test(drawing.color || '') ? drawing.color : '#f0b90b';
-        const hasFill = ['rect', 'ellipse', 'channel'].includes(drawing.tool);
+        const hasFill = selection.some(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
         fillSwatch.hidden = !hasFill; opacityControl.hidden = !hasFill;
-        selectedFill.value = /^#[0-9a-f]{6}$/i.test(drawing.fillColor || '') ? drawing.fillColor : selectedColor.value;
-        selectedOpacity.value = String(Math.round(100 * (Number.isFinite(drawing.fillOpacity) ? drawing.fillOpacity : drawing.tool === 'rect' ? 0.16 : drawing.tool === 'channel' ? 0.12 : 0)));
-        opacityText.textContent = `${selectedOpacity.value}%`;
+        const fills = selection.filter(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
+        const fillDrawing = fills.at(-1) || drawing;
+        const fillOpacity = d => Number.isFinite(d.fillOpacity) ? d.fillOpacity : d.tool === 'rect' ? 0.16 : d.tool === 'channel' ? 0.12 : 0;
+        const mixed = (items, value) => new Set(items.map(value)).size > 1;
+        lineLabel.textContent = mixed(selection, d => d.color || '') ? 'Line (mixed)' : 'Line';
+        fillLabel.textContent = mixed(fills, d => d.fillColor || d.color || '') ? 'Fill (mixed)' : 'Fill';
+        widthLabel.textContent = mixed(selection, d => Number(d.width || 1.6)) ? 'Width (mixed)' : 'Width';
+        selectedFill.value = /^#[0-9a-f]{6}$/i.test(fillDrawing.fillColor || '') ? fillDrawing.fillColor : (/^#[0-9a-f]{6}$/i.test(fillDrawing.color || '') ? fillDrawing.color : '#f0b90b');
+        selectedOpacity.value = String(Math.round(100 * fillOpacity(fillDrawing)));
+        opacityText.textContent = mixed(fills, fillOpacity) ? 'Mixed' : `${selectedOpacity.value}%`;
         const width = Number(drawing.width || 1.6);
         selectedWidth.querySelector('[data-custom-width]')?.remove();
         if (![...selectedWidth.options].some(o => Number(o.value) === width)) {
@@ -395,7 +474,7 @@ export default async function marketsView(ctx, container, feature) {
     el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
     el('div', { class: 'chart-controls' },
       drawingMenu,
-      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, indicatorButton, alertButton)),
+      el('div', { class: 'chart-toolbar__tools' }, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton)),
     chartRoot);
   render(container, chartCard);
 
@@ -634,7 +713,9 @@ export default async function marketsView(ctx, container, feature) {
       ),
       sectionLabel('', 'Candle presets'),
       el('div', { class: 'row row--wrap' }, themes.map((theme) => {
-        const active = theme.bull === candleColors.bull && theme.bear === candleColors.bear;
+        const preset = theme.appearance || { bodyUp: theme.bull, bodyDown: theme.bear, borderUp: theme.bull, borderDown: theme.bear, wickUp: theme.bull, wickDown: theme.bear };
+        const active = ['bodyUp', 'bodyDown', 'borderUp', 'borderDown', 'wickUp', 'wickDown']
+          .every(key => (candleAppearance[key] || (key.endsWith('Up') ? candleColors.bull : candleColors.bear))?.toLowerCase() === preset[key]?.toLowerCase());
         return el('button', {
           class: `chip chip--button${active ? ' chip--active' : ''}`,
           type: 'button',

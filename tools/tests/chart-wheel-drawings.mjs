@@ -121,7 +121,13 @@ assert(!strokes.some(({ path }) => path.some((p, i) => i > 0 && p[0] === 'line' 
 chart.setDrawings([{ id: 'h1', tool: 'h', color: '#abcdef', t1: candles[200].t, t2: candles[200].t, p1: 111, p2: 111 }]);
 chart.setAlerts([{ target: 111.5 }]); strokes.length = 0; await wait();
 assert(strokes.some((stroke) => stroke.style === '#abcdef' && stroke.path.length === 2), 'user-drawn horizontal lines are preserved');
-assert(strokes.some((stroke) => stroke.style === '#3bc47a' && stroke.path.length === 2), 'alert levels are preserved');
+assert(strokes.some((stroke) => stroke.style === '#3bc47a' && stroke.path.length === 2), 'existing alert levels are preserved');
+chart.setAlertMode(true); strokes.length = 0; pointer('pointerdown', 350, 210); await wait();
+assert(strokes.some((stroke) => stroke.style === '#000000' && stroke.path.length === 2), 'the new alert placement line is black');
+assert(strokes.some((stroke) => stroke.style === '#3bc47a' && stroke.path.length === 2), 'a saved alert keeps its original style during placement');
+chart.setStyle({ accent: '#abcdef' }); strokes.length = 0; await wait();
+assert(strokes.some((stroke) => stroke.style === '#000000' && stroke.path.length === 2), 'alert placement remains black across themes');
+pointer('pointerup', 350, 210); chart.setAlertMode(false); chart.setStyle({ accent: '#3bc47a' });
 chart.setDrawings([]); chart.setAlerts([]); await wait();
 chart.setTool('v');
 pointer('pointerdown', 320, 200); pointer('pointerup', 320, 200); await wait();

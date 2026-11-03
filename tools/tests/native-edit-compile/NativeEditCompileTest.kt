@@ -1,7 +1,7 @@
 package com.pricealert.dossier.ui.markets
 
 // Minimal pointer stand-ins; the gesture block itself is extracted from PriceChart.kt.
-data class ChartDrawing(val id: String, val value: Float = 0f)
+data class ChartDrawing(val id: String, val value: Float = 0f, val locked: Boolean = false)
 data class Position(val x: Float, val y: Float) {
     operator fun minus(other: Position) = Position(x - other.x, y - other.y)
     fun getDistance() = kotlin.math.sqrt(x * x + y * y)
@@ -42,6 +42,8 @@ fun main() {
     check(updates.isEmpty() && editDraft == null)
     run(drawing, event(20f, 10f, true, multi = true), event(20f, 10f, false))
     check(updates.isEmpty() && editDraft == null)
+    run(drawing.copy(locked = true), event(20f, 10f, true), event(20f, 10f, false))
+    check(updates.isEmpty() && selectedId == drawing.id)
     run(null)
     check(updates.isEmpty() && selectedId == null)
     println("OK — production selection/edit gesture compiles and handles drag, tap, cancellation and multitouch")

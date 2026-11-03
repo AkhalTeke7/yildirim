@@ -7,6 +7,10 @@
  * it mirrors its geometry so a zoomed chart can still be dragged in X and Y.
  */
 
+import { DrawingHistory, sameDrawings } from './drawing/history.js';
+import { editDrawing, isPosition, positionLevels, positionRatio } from './drawing/geometry.js';
+import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
+
 const TOP_MARGIN = 0.06;
 const BOTTOM_MARGIN = 0.04;
 const AXIS_WIDTH = 70;
@@ -46,6 +50,7 @@ const TIME_STEPS = [
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const RIGHT_GAP_BARS = 9;
 const MIN_BARS = 4;
+const MAX_TIME_SLOTS = 10000;
 
 export const DRAWING_TOOLS = [
   { id: 'none', label: 'Cursor', icon: 'cursor' },
@@ -61,9 +66,11 @@ export const DRAWING_TOOLS = [
   { id: 'brush', label: 'Freehand', icon: 'brush' },
   { id: 'text', label: 'Text note', icon: 'text' },
   { id: 'measure', label: 'Measure', icon: 'measure' },
+  { id: 'long', label: 'Long Position', icon: 'longPosition' },
+  { id: 'short', label: 'Short Position', icon: 'shortPosition' },
   { id: 'erase', label: 'Eraser', icon: 'eraser' },
 ];
-const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect']);
+const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const DRAWING_STYLE_KEY = 'yildirim.chart.drawingStyles.v1';
 const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !== 'none' && id !== 'erase'));
@@ -125,7 +132,10 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   let style = defaultStyle();
   let drawings = [];
   let draft = null;
+  let awaitingSecondPoint = false;
   let selectedId = null;
+  let selectedIds = new Set();
+  let multiSelectMode = false;
   let editDraft = null;
   let tool = 'none';
   const drawingStyles = loadDrawingStyles();
@@ -135,14 +145,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     try { window.localStorage.setItem(DRAWING_STYLE_KEY, JSON.stringify(drawingStyles)); }
     catch { /* Private browsing or storage denied: keep the choice for this session. */ }
   }
-  let undoStack = [];
-  let redoStack = [];
+  const drawingHistory = new DrawingHistory();
   let cursor = null;
   let ratio = 1;
   let forcedRatio = 0;
   let frame = 0;
   let geometry = null;
   let barsVisible = 70;
+  let manualTimeScale = false;
   let offsetBars = 0;
   // Keep a temporarily clipped pan until a loading timeframe has enough data.
   let pendingOffset = null;
@@ -171,6 +181,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const requested = barsVisible > 0 ? barsVisible : n;
     return clamp(Math.ceil(requested), Math.min(MIN_BARS, n), n);
   }
+  // Slots may exceed loaded candles: the extra space is empty, not fake data.
+  // Before the first gesture, partial feeds retain the old fit-to-data behavior.
+  function timeSlots() {
+    const n = total();
+    if (!n) return 0;
+    return manualTimeScale ? Math.max(1, Math.ceil(barsVisible)) : visibleCount();
+  }
+  function timeScaleValue() { return manualTimeScale ? barsVisible : Math.min(barsVisible, total()); }
   function windowRange() {
     const n = total();
     const count = visibleCount();
@@ -181,7 +199,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   function clampOffset(count = visibleCount()) {
     const n = total();
     const maxOffset = Math.max(0, n - count);
-    const slack = count * 0.75;
+    const slack = Math.max(count, timeSlots()) * 0.75;
     offsetBars = clamp(offsetBars, -slack, maxOffset + slack);
   }
   function gapBars() {
@@ -223,6 +241,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     // Keep the requested default even if the first feed is empty or partial;
     // visibleCount() limits it to the candles available without losing it.
     barsVisible = 70;
+    manualTimeScale = false;
     offsetBars = 0;
     pendingOffset = null;
     userSpan = null;
@@ -240,8 +259,9 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     plot.height = Math.max(10, plot.bottom - plot.top);
     const [start, end] = windowRange();
     const count = Math.max(1, end - start);
-    const slot = plot.width / (count + gapBars());
-    const shift = start - (total() - count - offsetBars);
+    const slots = Math.max(count, timeSlots());
+    const slot = plot.width / (slots + gapBars());
+    const shift = start - (total() - slots - offsetBars);
     const band = priceBand(plot);
     const { low, span, fitted } = activeRange();
     const xAt = (index) => plot.left + slot * (index - start + 0.5 + shift);
@@ -280,7 +300,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const { plot, band, start, slot, shift, low, span, timeForIndex } = geometry;
     const index = start + (x - plot.left) / slot - 0.5 - shift;
     const price = low + ((band.bottom - clamp(y, plot.top, plot.bottom)) / band.height) * span;
-    return { t: timeForIndex(index), p: price };
+    return { t: Math.round(timeForIndex(index)), p: price };
   }
   function regionOf(x, y) {
     if (!geometry) return 'plot';
@@ -293,8 +313,11 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     pendingOffset = null; // The user's new zoom supersedes any pending pan.
     const n = total();
     if (!n) return;
-    barsVisible = clamp(newCountRaw, Math.min(MIN_BARS, n), n);
-    const count = visibleCount();
+    const { low, span } = activeRange();
+    userSpan = span; userMid = low + span / 2;
+    barsVisible = clamp(newCountRaw, Math.min(MIN_BARS, n), Math.max(MAX_TIME_SLOTS, n));
+    manualTimeScale = true;
+    const count = timeSlots();
     // xAt() also includes the half-slot and a right-hand gap that shrinks as
     // the user pans away from the latest bar. Solve for the new offset in all
     // three gap regions so the candle under the pointer stays anchored.
@@ -306,10 +329,10 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     } else {
       offsetBars = (base + pivotFraction * RIGHT_GAP_BARS) / (1 + pivotFraction);
     }
-    clampOffset(count);
+    clampOffset(visibleCount());
   }
   function pivotOf(x) {
-    const count = visibleCount();
+    const count = timeSlots();
     const fraction = clamp((x - geometry.plot.left) / geometry.plot.width, 0, 1);
     const anchor = total() - count - offsetBars - 0.5 + fraction * (count + gapBars());
     return { anchor, fraction };
@@ -317,12 +340,12 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   function zoomTime(ratio, pivotX) {
     if (!geometry || !(ratio > 0)) return;
     const { anchor, fraction } = pivotOf(pivotX);
-    applyTimeScale(barsVisible / ratio, anchor, fraction);
+    applyTimeScale(timeScaleValue() / ratio, anchor, fraction);
   }
   function zoomTimeFromDrag(dx, pivotX) {
-    if (!geometry) return;
+    if (!geometry || !dx) return;
     const { anchor, fraction } = pivotOf(pivotX);
-    applyTimeScale(barsVisible * Math.exp(dx * 0.006), anchor, fraction);
+    applyTimeScale(timeScaleValue() * Math.exp(dx * 0.006), anchor, fraction);
   }
   function scalePrice(dy, pivotY) {
     if (!geometry || dy === 0) return;
@@ -343,7 +366,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       const count = visibleCount();
       const n = total();
       const maxOffset = Math.max(0, n - count);
-      const slack = count * 0.75;
+      const slack = Math.max(count, timeSlots()) * 0.75;
       offsetBars = clamp(offsetBars + dx / geometry.slot, -slack, maxOffset + slack);
     }
     if (dy !== 0) {
@@ -358,11 +381,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const box = canvas.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
-  function pushHistory() {
-    undoStack.push(JSON.stringify(drawings));
-    if (undoStack.length > 100) undoStack.shift();
-    redoStack = [];
-  }
+  function pushHistory() { drawingHistory.record(drawings); }
   function emitDrawings() {
     onDrawingsChange?.(drawings.map((d) => ({ ...d })));
     schedule();
@@ -372,25 +391,40 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   }
   function buildDrawing(kind, a, b) {
     const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, ...drawingStyles.tools[kind], t1: a.t, p1: a.p, t2: b.t, p2: b.p };
+    if (isPosition(kind)) return { ...base, ...positionLevels(kind, a.p, b.p, geometry.span * 0.05) };
     if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
     if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
     return base;
   }
 
   function selectedDrawing() { return drawings.find((drawing) => drawing.id === selectedId) || null; }
-  function selectDrawing(drawing) {
-    const id = drawing?.id || null;
-    if (selectedId === id) return;
-    selectedId = id;
-    onSelectionChange?.(drawing || null);
+  function selectedDrawings() { return drawings.filter(d => selectedIds.has(d.id)); }
+  function notifySelection() { onSelectionChange?.(selectedDrawing(), selectedDrawings()); }
+  function setSelection(ids, preferred = null) {
+    selectedIds = expandSelection(drawings, ids);
+    selectedId = preferred && selectedIds.has(preferred) ? preferred : [...selectedIds][0] || null;
+    notifySelection();
     schedule();
   }
-  function handles(d) {
-    if (!geometry || !d) return [];
+  function selectDrawing(drawing, additive = false) {
+    if (!drawing) return setSelection([]);
+    if (additive) return setSelection(toggleUnit(drawings, selectedIds, drawing.id), drawing.id);
+    if (!selectedIds.has(drawing.id)) return setSelection(unitIds(drawings, drawing.id), drawing.id);
+    selectedId = drawing.id;
+    notifySelection(); schedule();
+  }
+  function handles(d, includeLocked = false) {
+    if (!geometry || !d || (d.locked && !includeLocked)) return [];
     const { xOfTime, yAt, plot } = geometry;
     const x1 = xOfTime(d.t1), x2 = xOfTime(d.t2), y1 = yAt(d.p1), y2 = yAt(d.p2);
     if (d.tool === 'h') return [{ part: 'h', x: clamp(x1, plot.left + 10, plot.right - 10), y: y1 }];
     if (d.tool === 'v') return [{ part: 'v', x: x1, y: clamp(y1, plot.top + 10, plot.bottom - 10) }];
+    if (isPosition(d.tool) && Number.isFinite(d.stopPrice)) return [
+      { part: 'position-entry', x: (x1 + x2) / 2, y: y1 },
+      { part: 'position-target', x: (x1 + x2) / 2, y: y2 },
+      { part: 'position-stop', x: (x1 + x2) / 2, y: yAt(d.stopPrice) },
+      { part: 'position-start', x: x1, y: y1 }, { part: 'position-end', x: x2, y: y1 },
+    ];
     if (d.tool === 'text') return [{ part: 'move', x: x1, y: y1 }];
     if (d.tool === 'brush') {
       const points = d.points || [];
@@ -400,50 +434,47 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         { part: 'brush-se', x: Math.max(...xs), y: Math.max(...ys) }];
     }
     const corners = d.tool === 'rect' || d.tool === 'ellipse' || d.tool === 'fib';
-    const result = [{ part: 'a', x: x1, y: y1 }, { part: 'b', x: x2, y: y2 }];
+    const result = [];
+    if (d.tool === 'rect') result.push(
+      { part: 'edge-left', x: Math.min(x1, x2), y: (y1 + y2) / 2 },
+      { part: 'edge-right', x: Math.max(x1, x2), y: (y1 + y2) / 2 },
+      { part: 'edge-top', x: (x1 + x2) / 2, y: Math.min(y1, y2) },
+      { part: 'edge-bottom', x: (x1 + x2) / 2, y: Math.max(y1, y2) },
+    );
+    result.push({ part: 'a', x: x1, y: y1 }, { part: 'b', x: x2, y: y2 });
     if (corners) result.push({ part: 'ab', x: x1, y: y2 }, { part: 'ba', x: x2, y: y1 });
     return result;
   }
-  function resizeDrawing(original, part, start, point) {
-    const d = { ...original };
-    if (part === 'move') {
-      const dt = point.t - start.t, dp = point.p - start.p;
-      if (d.tool !== 'h') { d.t1 += dt; d.t2 += dt; }
-      if (d.tool !== 'v') { d.p1 += dp; d.p2 += dp; }
-      if (d.points) d.points = d.points.map(pt => ({ ...pt, t: pt.t + dt, p: pt.p + dp }));
-    } else if (part === 'h') d.p1 = d.p2 = point.p;
-    else if (part === 'v') d.t1 = d.t2 = point.t;
-    else if (part.startsWith('brush-')) {
-      const pts = d.points || [];
-      const minT = Math.min(...pts.map(pt => pt.t)), maxT = Math.max(...pts.map(pt => pt.t));
-      const minP = Math.min(...pts.map(pt => pt.p)), maxP = Math.max(...pts.map(pt => pt.p));
-      // Screen NW is the highest price; SE is the lowest.
-      const nw = part === 'brush-nw';
-      const fixedT = nw ? maxT : minT, movingT = nw ? minT : maxT;
-      const fixedP = nw ? minP : maxP, movingP = nw ? maxP : minP;
-      d.points = pts.map(pt => ({ ...pt,
-        t: fixedT + (pt.t - fixedT) * (movingT === fixedT ? 1 : (point.t - fixedT) / (movingT - fixedT)),
-        p: fixedP + (pt.p - fixedP) * (movingP === fixedP ? 1 : (point.p - fixedP) / (movingP - fixedP)),
-      }));
-      if (d.points.length) { d.t1 = d.points[0].t; d.p1 = d.points[0].p; d.t2 = d.points.at(-1).t; d.p2 = d.points.at(-1).p; }
-    } else {
-      if (part === 'a' || part === 'ab') d.t1 = point.t;
-      if (part === 'b' || part === 'ba') d.t2 = point.t;
-      if (part === 'a' || part === 'ba') d.p1 = point.p;
-      if (part === 'b' || part === 'ab') d.p2 = point.p;
-    }
-    return d;
+  // The frame is calculated in time/price, then projected with the candle viewport.
+  function groupFrame(items) {
+    if (!geometry || items.length < 2) return null;
+    const bounds = drawingBounds(items);
+    if (!bounds) return null;
+    const left = geometry.xOfTime(bounds.minT), right = geometry.xOfTime(bounds.maxT);
+    const top = geometry.yAt(bounds.maxP), bottom = geometry.yAt(bounds.minP);
+    const x = (left + right) / 2, y = (top + bottom) / 2;
+    const horizontal = bounds.maxT > bounds.minT, vertical = bounds.maxP - bounds.minP > 1e-12;
+    const anchors = [];
+    if (horizontal) anchors.push({ part: 'group-left', x: left, y }, { part: 'group-right', x: right, y });
+    if (vertical) anchors.push({ part: 'group-top', x, y: top }, { part: 'group-bottom', x, y: bottom });
+    if (horizontal && vertical) anchors.push(
+      { part: 'group-top-left', x: left, y: top }, { part: 'group-top-right', x: right, y: top },
+      { part: 'group-bottom-left', x: left, y: bottom }, { part: 'group-bottom-right', x: right, y: bottom },
+    );
+    return { bounds, left, right, top, bottom, anchors };
   }
   function deleteSelected() {
-    if (!selectedDrawing()) return;
+    const chosen = selectedDrawings();
+    if (!chosen.length || chosen.some(d => d.locked)) return;
     pushHistory();
-    drawings = drawings.filter(d => d.id !== selectedId);
+    drawings = drawings.filter(d => !selectedIds.has(d.id));
     selectDrawing(null);
     emitDrawings();
   }
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== undefined && event.button !== 0) return;
+    canvas.focus({ preventScroll: true });
     const p = localPoint(event);
     pointers.set(event.pointerId, p);
     canvas.setPointerCapture?.(event.pointerId);
@@ -452,6 +483,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       pinch = { span: Math.max(1, Math.abs(a.x - b.x)), pivot: (a.x + b.x) / 2 };
       gesture = null;
       draft = null;
+      awaitingSecondPoint = false;
       editDraft = null;
       return;
     }
@@ -465,9 +497,11 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     }
     if (tool === 'erase') {
       const hit = hitTest(p.x, p.y);
-      if (hit) {
+      const unit = hit ? unitIds(drawings, hit.id) : [];
+      if (unit.length && !drawings.some(d => unit.includes(d.id) && d.locked)) {
         pushHistory();
-        drawings = drawings.filter((d) => d.id !== hit.id);
+        drawings = drawings.filter(d => !unit.includes(d.id));
+        setSelection([...selectedIds].filter(id => !unit.includes(id)));
         emitDrawings();
       }
       return;
@@ -486,21 +520,41 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (tool !== 'none') {
       const anchor = pointOf(p.x, p.y);
       if (!anchor) return;
-      draft = buildDrawing(tool, anchor, anchor);
-      if (tool === 'brush') draft.points = [{ t: anchor.t, p: anchor.p }];
-      gesture = { mode: 'draw' };
+      const secondClick = awaitingSecondPoint && draft?.tool === tool;
+      if (secondClick) {
+        draft.t2 = anchor.t; draft.p2 = anchor.p;
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+      } else {
+        draft = buildDrawing(tool, anchor, anchor);
+        if (tool === 'brush') draft.points = [{ t: anchor.t, p: anchor.p }];
+      }
+      gesture = { mode: 'draw', x: p.x, y: p.y, moved: false, secondClick };
       schedule();
       return;
     }
     const region = regionOf(p.x, p.y);
     if (region === 'plot') {
       const selected = selectedDrawing();
-      const handle = handles(selected).find(h => Math.hypot(p.x - h.x, p.y - h.y) <= 13);
+      const originals = selectedDrawings();
+      const group = !event.shiftKey && !multiSelectMode && !originals.some(d => d.locked) ? groupFrame(originals) : null;
+      const groupHandle = group?.anchors.map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+      if (groupHandle) {
+        gesture = { mode: 'edit', originals, part: groupHandle.part, bounds: group.bounds,
+          start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false };
+        schedule();
+        return;
+      }
+      const handle = (selectedIds.size === 1 && !event.shiftKey && !multiSelectMode ? handles(selected) : []).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
       const hit = handle ? selected : hitTest(p.x, p.y);
       if (hit) {
-        selectDrawing(hit);
+        const additive = event.shiftKey || multiSelectMode;
+        selectDrawing(hit, additive);
+        if (additive) return;
         const start = pointOf(p.x, p.y);
-        gesture = { mode: 'edit', original: hit, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false };
+        const originals = selectedDrawings();
+        if (!originals.some(d => d.locked)) gesture = { mode: 'edit', originals, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false };
         canvas.focus({ preventScroll: true });
         schedule();
         return;
@@ -520,13 +574,21 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       const span = Math.max(1, Math.abs(a.x - b.x));
       const pivot = (a.x + b.x) / 2;
       const ratio = clamp(span / pinch.span, 0.5, 2);
-      if (Math.abs(ratio - 1) > 0.002) zoomTime(ratio, pivot);
-      pinch = { span, pivot };
+      if (Math.abs(ratio - 1) > 0.002) {
+        zoomTime(ratio, pivot);
+        pinch = { span, pivot };
+      }
       schedule();
       return;
     }
     if (!geometry) { schedule(); return; }
     if (!gesture) {
+      if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
+        const anchor = pointOf(p.x, p.y);
+        draft.t2 = anchor.t; draft.p2 = anchor.p;
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+        schedule();
+      }
       const region = regionOf(p.x, p.y);
       canvas.style.cursor = tool !== 'none' ? 'crosshair' : region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab';
       schedule();
@@ -535,7 +597,9 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (gesture.mode === 'edit') {
       if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
       const point = pointOf(p.x, p.y);
-      if (gesture.moved && point && gesture.start) editDraft = resizeDrawing(gesture.original, gesture.part, gesture.start, point);
+      if (gesture.moved && point && gesture.start) editDraft = gesture.part.startsWith('group-')
+        ? resizeGroup(gesture.originals, gesture.bounds, gesture.part, point)
+        : gesture.originals.map(d => editDrawing(d, gesture.part, gesture.start, point));
       schedule();
       return;
     }
@@ -546,11 +610,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       return;
     }
     if (gesture.mode === 'draw' && draft) {
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
       const anchor = pointOf(p.x, p.y);
       if (anchor) {
         if (draft.tool === 'brush') draft.points.push({ t: anchor.t, p: anchor.p });
         else {
           draft.t2 = anchor.t; draft.p2 = anchor.p;
+          if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
           if (draft.tool === 'h') { draft.p1 = anchor.p; draft.t2 = draft.t1; }
           if (draft.tool === 'v') { draft.t1 = anchor.t; draft.t2 = anchor.t; }
         }
@@ -572,6 +638,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     gesture = null;
     pinch = null;
     draft = null;
+    awaitingSecondPoint = false;
     editDraft = null;
     draftPrice = null;
   }
@@ -583,9 +650,10 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (pointers.size < 2) pinch = null;
     if (gesture?.mode === 'edit' && editDraft) {
       pushHistory();
-      drawings = drawings.map(d => d.id === selectedId ? editDraft : d);
+      const changed = new Map(editDraft.map(d => [d.id, d]));
+      drawings = drawings.map(d => changed.get(d.id) || d);
       editDraft = null;
-      onSelectionChange?.(selectedDrawing());
+      notifySelection();
       emitDrawings();
     }
     if (gesture?.mode === 'alert') {
@@ -596,17 +664,22 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       const singlePoint = draft.tool === 'v' || draft.tool === 'h';
       const moved = draft.tool === 'brush' ? (draft.points?.length || 0) > 2
         : Math.abs(draft.t2 - draft.t1) > 0 || Math.abs(draft.p2 - draft.p1) > 1e-12;
-      if (singlePoint || moved) {
+      const complete = singlePoint || (moved && (gesture.moved || gesture.secondClick));
+      if (complete) {
+        if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + intervalMs() * 10;
         pushHistory();
         drawings.push(draft);
         emitDrawings();
-      }
-      const placedVertical = draft.tool === 'v' && (singlePoint || moved);
-      draft = null;
-      gesture = null;
-      if (placedVertical) {
-        tool = 'none';
-        onToolChange?.('none');
+        const placedVertical = draft.tool === 'v';
+        draft = null;
+        awaitingSecondPoint = false;
+        if (placedVertical) { tool = 'none'; onToolChange?.('none'); }
+      } else if (!gesture.moved && !gesture.secondClick && draft.tool !== 'brush') {
+        // First click: preview follows the cursor until the second click.
+        awaitingSecondPoint = true;
+      } else {
+        draft = null;
+        awaitingSecondPoint = false;
       }
     }
     gesture = null;
@@ -627,13 +700,46 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     onToolChange?.('none');
     schedule();
   });
-  canvas.addEventListener('keydown', (event) => {
-    if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawing()) {
+  function undoDrawings() {
+    const previous = drawingHistory.undo(drawings);
+    if (!previous) return;
+    drawings = previous;
+    setSelection([...selectedIds], selectedId);
+    emitDrawings();
+  }
+  function redoDrawings() {
+    const next = drawingHistory.redo(drawings);
+    if (!next) return;
+    drawings = next;
+    setSelection([...selectedIds], selectedId);
+    emitDrawings();
+  }
+  function onChartKey(event) {
+    if (event.defaultPrevented) return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
+      event.preventDefault();
+      if (key === 'y' || event.shiftKey) redoDrawings(); else undoDrawings();
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawing()) {
       event.preventDefault(); deleteSelected();
-    } else if (event.key === 'Escape' && selectedDrawing()) {
-      event.preventDefault(); selectDrawing(null);
+    } else if (event.key === 'Escape' && (gesture || draft || selectedId || tool !== 'none')) {
+      event.preventDefault();
+      for (const id of pointers.keys()) if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+      cancelGesture();
+      if (tool !== 'none') { tool = 'none'; onToolChange?.('none'); }
+      selectDrawing(null);
+      canvas.style.cursor = 'grab';
+      schedule();
     }
-  });
+  }
+  canvas.addEventListener('keydown', onChartKey);
+  const onWorkspaceKey = event => {
+    if (event.defaultPrevented || event.target === canvas) return;
+    const target = event.target;
+    if (!root.closest('.chart-card')?.contains(target) || target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    onChartKey(event);
+  };
+  document.addEventListener('keydown', onWorkspaceKey);
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', () => { cancelGesture(); schedule(); });
   canvas.addEventListener('lostpointercapture', (event) => {
@@ -678,7 +784,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       let distance = Infinity;
       if (d.tool === 'h') distance = Math.abs(y - y1);
       else if (d.tool === 'v') distance = Math.abs(x - x1);
-      else if (d.tool === 'channel') {
+      else if (isPosition(d.tool) && Number.isFinite(d.stopPrice)) {
+        const left = Math.min(x1, x2), right = Math.max(x1, x2);
+        const top = Math.min(y2, geometry.yAt(d.stopPrice)), bottom = Math.max(y2, geometry.yAt(d.stopPrice));
+        distance = x >= left && x <= right && y >= top && y <= bottom ? 0 : Math.min(
+          distanceToSegment(x, y, left, top, right, top), distanceToSegment(x, y, left, bottom, right, bottom),
+          distanceToSegment(x, y, left, top, left, bottom), distanceToSegment(x, y, right, top, right, bottom));
+      } else if (d.tool === 'channel') {
         const offset = (y2 - y1) * 0.5 || 24;
         distance = Math.min(distanceToSegment(x, y, x1, y1, x2, y2),
           distanceToSegment(x, y, x1, y1 + offset, x2, y2 + offset));
@@ -1086,7 +1198,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
 
   function drawDrawings() {
     if (!geometry) return;
-    const base = editDraft ? drawings.map(d => d.id === selectedId ? editDraft : d) : drawings;
+    const changed = editDraft ? new Map(editDraft.map(d => [d.id, d])) : null;
+    const base = changed ? drawings.map(d => changed.get(d.id) || d) : drawings;
     const all = draft ? [...base, draft] : base;
     if (!all.length) return;
     const { plot, xOfTime, yAt } = geometry;
@@ -1163,6 +1276,22 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           ctx.font = '12px "JetBrains Mono", monospace';
           ctx.fillText(d.text || '', x1, y1);
           break;
+        case 'long': case 'short': {
+          if (!Number.isFinite(d.stopPrice)) break;
+          const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
+          ctx.globalAlpha = 0.20; ctx.fillStyle = '#22a86d'; ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
+          ctx.fillStyle = '#e34f57'; ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
+          ctx.globalAlpha = 0.95; ctx.strokeStyle = d.color || style.accent; ctx.fillStyle = d.color || style.axisText;
+          [y1, y2, ys].forEach(y => { ctx.moveTo(left, y); ctx.lineTo(right, y); });
+          ctx.moveTo(left, Math.min(y2, ys)); ctx.lineTo(left, Math.max(y2, ys));
+          ctx.moveTo(right, Math.min(y2, ys)); ctx.lineTo(right, Math.max(y2, ys));
+          const prec = axisPrecision(geometry.span), ratio = positionRatio(d);
+          ctx.font = '11px "JetBrains Mono", monospace';
+          ctx.fillText(`Target ${d.p2.toFixed(prec)}`, left + 4, y2 - 4);
+          ctx.fillText(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, left + 4, y1 - 4);
+          ctx.fillText(`Stop ${d.stopPrice.toFixed(prec)}`, left + 4, ys - 4);
+          break;
+        }
         case 'measure': {
           ctx.setLineDash([4, 3]);
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
@@ -1195,29 +1324,41 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         const noteY = d.tool === 'v' ? clamp(y1, plot.top + 20, plot.bottom) : y1;
         ctx.fillText(d.note, noteX + 6, noteY - 8);
       }
-      if (d.id === selectedId && tool === 'none') {
+      if (selectedIds.has(d.id) && tool === 'none' && selectedIds.size === 1) {
         handles(d).forEach(h => {
-          ctx.fillStyle = style.background; ctx.strokeStyle = d.color || style.accent;
+          ctx.fillStyle = style.background; ctx.strokeStyle = d.locked ? style.axisText : (d.color || style.accent);
           ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         });
       }
     });
+    const chosen = all.filter(d => selectedIds.has(d.id));
+    const frame = tool === 'none' ? groupFrame(chosen) : null;
+    if (frame) {
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = style.accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.rect(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top); ctx.stroke();
+      ctx.setLineDash([]);
+      if (!chosen.some(d => d.locked)) frame.anchors.forEach(h => {
+        ctx.fillStyle = style.background; ctx.strokeStyle = style.accent; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      });
+    }
     ctx.restore();
   }
 
   function drawAlerts() {
     if (!geometry) return;
     const { plot, band, yAt, span } = geometry;
-    const levels = alerts.map((a) => ({ price: Number(a.targetPrice ?? a.target), label: 'Alert' }));
-    if (draftPrice != null) levels.push({ price: draftPrice, label: 'New alert' });
+    const levels = alerts.map((a) => ({ price: Number(a.targetPrice ?? a.target), label: 'Alert', color: style.accent }));
+    if (draftPrice != null) levels.push({ price: draftPrice, label: 'New alert', color: '#000000' });
     ctx.save();
     ctx.font = font(11.5, 600);
-    levels.forEach(({ price, label }) => {
+    levels.forEach(({ price, label, color }) => {
       if (!Number.isFinite(price)) return;
       const y = yAt(price);
       if (y < plot.top || y > plot.bottom) return;
-      ctx.strokeStyle = style.accent;
-      ctx.fillStyle = style.accent;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
       ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
       ctx.setLineDash([]);
@@ -1381,7 +1522,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       } else liveTransition.reset();
       // Changing timeframe must retain the user's candle width, pan and manual
       // price scale. A different instrument still starts with a fresh view.
-      if (symbolChanged) resetView();
+      if (symbolChanged) { drawingHistory.clear(); resetView(); }
       else if (pendingOffset !== null && total() > 1) {
         // A partial initial feed may be too short for the old pan. Use the
         // available range for now and retry until the feed completes.
@@ -1404,43 +1545,95 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     setDrawings(next) {
       // Never replace the underlying object halfway through a drag.
       if (gesture?.mode === 'edit') return;
-      drawings = Array.isArray(next) ? next.map((d) => ({ ...d })) : [];
-      if (selectedId && !selectedDrawing()) selectDrawing(null);
-      else if (selectedId) onSelectionChange?.(selectedDrawing());
+      const incoming = Array.isArray(next) ? next.map((d) => ({ ...d })) : [];
+      // Undo snapshots must never overwrite newer changes from another device.
+      if (!sameDrawings(incoming, drawings)) drawingHistory.clear();
+      drawings = incoming;
+      setSelection([...selectedIds], selectedId);
       schedule();
     },
     setTool(next) { cancelGesture(); tool = next || 'none'; if (tool !== 'none') selectDrawing(null); canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
     deleteSelected,
+    setMultiSelectMode(active) { multiSelectMode = !!active; },
+    groupSelected() {
+      const selected = selectedDrawings();
+      if (selected.length < 2) return false;
+      // Avoid a group whose other members cannot travel to the phone.
+      if (new Set(selected.map(d => SUPPORTED_SYNC.has(d.tool))).size > 1) return false;
+      pushHistory();
+      drawings = groupSelection(drawings, selectedIds, newId());
+      setSelection([...selectedIds], selectedId); emitDrawings(); return true;
+    },
+    ungroupSelected() {
+      if (!selectedDrawings().some(d => d.groupId)) return false;
+      pushHistory();
+      drawings = ungroupSelection(drawings, selectedIds);
+      setSelection([...selectedIds], selectedId); emitDrawings(); return true;
+    },
+    toggleSelectedLock() {
+      const selected = selectedDrawing();
+      if (!selected || selectedIds.size !== 1) return;
+      pushHistory();
+      const next = { ...selected, locked: !selected.locked };
+      drawings = drawings.map(d => d.id === selected.id ? next : d);
+      notifySelection(); emitDrawings();
+    },
+    duplicateSelected() {
+      const chosen = selectedDrawings();
+      if (!chosen.length) return false;
+      // The shared endpoint has a 400-item limit. Do not send a lossy list.
+      if (drawings.filter(d => SUPPORTED_SYNC.has(d.tool)).length + chosen.filter(d => SUPPORTED_SYNC.has(d.tool)).length > 400) return false;
+      pushHistory();
+      const copies = duplicateDrawings(chosen, newId);
+      drawings.push(...copies);
+      setSelection(copies.map(d => d.id), copies[0].id);
+      emitDrawings(); return true;
+    },
+    setSelectedPosition({ entry, target, stop } = {}) {
+      const d = selectedDrawing();
+      if (!d || d.locked || selectedIds.size !== 1 || !isPosition(d.tool) ||
+          ![entry, target, stop].every(Number.isFinite) ||
+          (d.tool === 'long' ? !(stop < entry && entry < target) : !(target < entry && entry < stop))) return false;
+      if (entry === d.p1 && target === d.p2 && stop === d.stopPrice) return true;
+      pushHistory();
+      drawings = drawings.map(item => item.id === d.id ? { ...item, p1: entry, p2: target, stopPrice: stop } : item);
+      notifySelection(); emitDrawings(); return true;
+    },
     setSelectedNote(text) {
       const selected = selectedDrawing();
-      if (!selected) return;
+      if (!selected || selectedIds.size !== 1) return;
       const note = String(text ?? '').trim().slice(0, 160);
       if (note === (selected.note || '')) return;
       pushHistory();
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
-      onSelectionChange?.(selectedDrawing()); emitDrawings();
+      notifySelection(); emitDrawings();
     },
     setSelectedStyle({ color, width, fillColor, fillOpacity } = {}) {
-      const selected = selectedDrawing();
-      if (!selected) return;
-      const next = { ...selected };
-      if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) next.color = color.toLowerCase();
-      if (Number.isFinite(width)) next.width = clamp(width, 1, 6);
-      if (typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) next.fillColor = fillColor.toLowerCase();
-      if (Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
-      if (next.color === selected.color && next.width === selected.width && next.fillColor === selected.fillColor && next.fillOpacity === selected.fillOpacity) return;
-      const changed = {};
-      for (const key of ['color', 'width', 'fillColor', 'fillOpacity']) {
-        if (next[key] !== selected[key]) changed[key] = next[key];
+      const selected = selectedDrawings();
+      if (!selected.length) return;
+      const changed = new Map();
+      for (const d of selected) {
+        const next = { ...d };
+        if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) next.color = color.toLowerCase();
+        if (Number.isFinite(width)) next.width = clamp(width, 1, 6);
+        const supportsFill = ['rect', 'ellipse', 'channel'].includes(d.tool);
+        if (supportsFill && typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) {
+          next.fillColor = fillColor.toLowerCase();
+          if (d.tool === 'ellipse' && d.fillOpacity == null && !Number.isFinite(fillOpacity)) next.fillOpacity = 0.16;
+        }
+        if (supportsFill && Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
+        const keys = ['color', 'width', 'fillColor', 'fillOpacity'];
+        const patch = {};
+        for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
+        if (!Object.keys(patch).length) continue;
+        changed.set(d.id, next);
+        if (STYLE_TOOLS.has(d.tool)) drawingStyles.tools[d.tool] = { ...drawingStyles.tools[d.tool], ...patch };
       }
-      if (STYLE_TOOLS.has(selected.tool)) {
-        drawingStyles.tools[selected.tool] = { ...drawingStyles.tools[selected.tool], ...changed };
-        saveDrawingStyles();
-      }
+      if (!changed.size) return;
+      saveDrawingStyles();
       pushHistory();
-      drawings = drawings.map(d => d.id === selectedId ? next : d);
-      onSelectionChange?.(next);
-      emitDrawings();
+      drawings = drawings.map(d => changed.get(d.id) || d);
+      notifySelection(); emitDrawings();
     },
     getDrawingStyle() { return { color: drawColor, width: drawWidth }; },
     setDrawingStyle({ color, width } = {}) {
@@ -1454,27 +1647,17 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       saveDrawingStyles();
       schedule();
     },
-    undo() {
-      if (!undoStack.length) return;
-      redoStack.push(JSON.stringify(drawings));
-      drawings = JSON.parse(undoStack.pop());
-      if (selectedId && !selectedDrawing()) selectDrawing(null); else if (selectedId) onSelectionChange?.(selectedDrawing());
-      emitDrawings();
-    },
-    redo() {
-      if (!redoStack.length) return;
-      undoStack.push(JSON.stringify(drawings));
-      drawings = JSON.parse(redoStack.pop());
-      if (selectedId && !selectedDrawing()) selectDrawing(null); else if (selectedId) onSelectionChange?.(selectedDrawing());
-      emitDrawings();
-    },
+    undo: undoDrawings,
+    redo: redoDrawings,
     clearDrawings() {
       cancelGesture();
       if (tool === 'v') { tool = 'none'; canvas.style.cursor = 'grab'; onToolChange?.('none'); }
-      if (!drawings.length) { schedule(); return; }
+      const protectedGroups = new Set(drawings.filter(d => d.locked && d.groupId).map(d => d.groupId));
+      const keep = d => d.locked || (d.groupId && protectedGroups.has(d.groupId));
+      if (!drawings.some(d => !keep(d))) { schedule(); return; }
       pushHistory();
-      drawings = [];
-      selectDrawing(null);
+      drawings = drawings.filter(keep);
+      setSelection([...selectedIds], selectedId);
       emitDrawings();
     },
     supportedSyncTools: SUPPORTED_SYNC,
@@ -1496,6 +1679,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     },
     destroy() {
       observer.disconnect();
+      document.removeEventListener('keydown', onWorkspaceKey);
       resolutionQuery?.removeEventListener?.('change', onResolutionChange);
       resolutionQuery?.removeListener?.(onResolutionChange);
       if (frame) window.cancelAnimationFrame(frame);

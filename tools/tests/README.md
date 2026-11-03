@@ -816,3 +816,47 @@ The JVM and source guards are not Android device, Compose rendering, or live Tra
 - `node --experimental-default-type=module tools/tests/indicator-chart-errors.mjs` checks that chart indicator execution and connection errors are visible, other successful overlays still render, and errors clear after recovery or a timeframe change. These are mocked API tests, not tests of a user's Pine script.
 - `node --experimental-default-type=module tools/tests/chart-drawing-preferences.mjs` verifies per-tool line/fill/opacity/width defaults across chart recreation, global overrides, and corrupt browser storage. `chart-drawing-browser.cjs desktop|mobile` exercises real selection, reload, new shape inheritance and a compact responsive toolbar. These preferences are local to the browser/origin, not phone settings.
 - `chart-device-resolution.mjs` also checks indicator box borders against the physical pixel grid at fractional and high DPRs; `chart-device-resolution-browser.cjs` checks actual Chromium canvas sizing and export.
+
+### Pine array iteration
+
+`JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-pine-for-in.sh` compiles the actual Pine engine and exercises v5/v6 `for value in array` and `for [index, value] in array` statement loops: empty arrays, nested/shadowed loop variables, break/continue, live array mutations, boxes, invalid inputs and execution limits. The test fixtures are not the user's Order Block script; they cannot establish that the rest of that script is supported.
+
+### Horizontal chart compression and six-colour preset
+
+- `node --experimental-default-type=module tools/tests/chart-horizontal-compression.mjs` and `node tools/tests/chart-horizontal-compression-browser.cjs desktop|mobile` test time-axis dragging, wheel, pinch, compression beyond the loaded data and reversal without creating candles.
+- `JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-native-time-scale.sh` compiles the production time-scale math and exercises incremental drag/pinch, anchor stability, bounds and price-scale preservation. This is not an Android UI/device test.
+- `bash tools/tests/run-candle-theme.sh` tests the real preset/model with a JSON compile stub; `chart-appearance-browser.cjs desktop|mobile` checks the six swatches and active-state behavior using a mocked phone API. A real Android/DataStore/HTTP integration test remains necessary.
+- `chart-wheel-drawings.mjs` checks that the in-progress alert placement line remains black across theme accents, without changing saved alert or drawing colours. `python3 tools/tests/check-alert-placement-color.py` guards native placement line/chip wiring; it is not an Android rendering test.
+
+### Drawing Phase 1 additions
+
+- `node --experimental-default-type=module tools/tests/drawing-phase1.mjs` tests the web data-space geometry and bounded history modules.
+- `node --experimental-default-type=module tools/tests/chart-drawing-edit.mjs` exercises canvas interaction, eight rectangle handles, keyboard undo/redo and two-click placement using jsdom.
+- `bash tools/tests/run-drawing-phase1-native.sh` compiles the real Android-free drawing geometry, timestamp mapping and history against a small Kotlin model stub. Set `KOTLINC` and `JAVA_HOME` as needed. This is not an Android build or device test.
+- `node tools/tests/chart-drawing-browser.cjs [mobile]` exercises mocked desktop/mobile Chromium, including two-point mouse/touch placement. It does not test the real Android HTTP server or concurrent edits.
+
+Architecture and outstanding Phase 1 release blockers are documented in `docs/drawing-phase1.md`.
+
+### Drawing management (Phase 2 progress)
+
+`chart-drawing-edit.mjs` checks position lock, protected deletion, duplicate IDs,
+clear-unlocked and undo. `chart-drawing-browser.cjs` checks lock/unlock and
+duplicate through the selection toolbar with mocked HTTP responses on desktop
+and mobile. `run-native-edit-compile.sh` also tests the locked gesture guard.
+These are not Android UI or live cross-device persistence tests; see
+`docs/drawing-phase2.md`.
+
+### Drawing multiple selection and groups
+
+- `node --experimental-default-type=module tools/tests/drawing-phase1.mjs` covers group bounds, all eight resize directions, degenerate axes, clamping, lock, cloned IDs/group partition, brush data and history comparison.
+- `node --experimental-default-type=module tools/tests/chart-drawing-edit.mjs` covers selection, group moves, resize and cancellation, duplicate and shared count limit, bulk style, protected locked groups, grouping, ungrouping, undo/redo and rejecting groups with mixed synchronization scopes.
+- `node tools/tests/chart-drawing-browser.cjs [mobile]` exercises multi-select, resize, bulk style, duplication, grouping, mocked API payloads and reload in Chromium; mobile uses touch emulation.
+- `bash tools/tests/run-drawing-phase1-native.sh` tests the production Kotlin group operations against model stubs. `bash tools/tests/run-native-group-gesture.sh` compiles and tests the production group/multi-select and resize gesture extracted with pointer stubs. Neither substitutes for an Android build/device test.
+
+See `docs/drawing-phase3.md` for behavior, sync restrictions and verification limits.
+
+### Long and short position drawings
+
+- `node --experimental-default-type=module tools/tests/chart-position.mjs` covers long/short math, level handles, clamping, locking, group resizing, history, cancellation and canvas placement/labels.
+- `node tools/tests/chart-drawing-browser.cjs [mobile]` additionally creates both position tools, tests numeric validation and mocked API reload in Chromium; mobile uses touch emulation.
+- `bash tools/tests/run-drawing-phase1-native.sh` covers production position and group geometry; `bash tools/tests/run-native-position-placement.sh` compiles the native placement builder extracted from `PriceChart.kt`. `JSON_CLASSES=... bash tools/tests/run-chart-drawing-edit.sh` checks the real native JSON model, including long/short persistence and invalid position rejection. None of these is an Android build, device interaction, real HTTP/DataStore or broker test. See `docs/drawing-positions.md`.

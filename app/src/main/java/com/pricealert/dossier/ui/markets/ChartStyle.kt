@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.markets
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.pricealert.dossier.data.CandleAppearance
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,7 +12,20 @@ data class CandleTheme(
     val label: String,
     val bull: Long,
     val bear: Long,
-)
+    val borderUp: Long = bull,
+    val borderDown: Long = bear,
+    val wickUp: Long = borderUp,
+    val wickDown: Long = borderDown,
+) {
+    fun applyTo(current: CandleAppearance): CandleAppearance = current.copy(
+        bodyUp = bull, bodyDown = bear, borderUp = borderUp, borderDown = borderDown,
+        wickUp = wickUp, wickDown = wickDown,
+    )
+    fun matches(current: CandleAppearance): Boolean =
+        current.bodyUp == bull && current.bodyDown == bear &&
+            current.borderUp == borderUp && current.borderDown == borderDown &&
+            current.wickUp == wickUp && current.wickDown == wickDown
+}
 
 /**
  * Pre-baked candle colour schemes. Values are stored as ARGB longs so they can be
@@ -20,6 +34,8 @@ data class CandleTheme(
 val CANDLE_THEMES: List<CandleTheme> = listOf(
     // First and default: the reference pair — vivid green against ink black.
     CandleTheme("ink", "Green / Ink", 0xFF0AB312, 0xFF0F0F0F),
+    CandleTheme("green-charcoal", "Green / Charcoal", 0xFF0AB312, 0xFF2E2E2E,
+        borderUp = 0xFF1B5E20, borderDown = 0xFF0F0F0F),
     CandleTheme("terminal", "Terminal Green / Red", 0xFF0ECB81, 0xFFF6465D),
     CandleTheme("classic", "Green / Red", 0xFF2FB86B, 0xFFD13B2F),
     CandleTheme("teal", "Teal / Coral", 0xFF17B3B0, 0xFFF2683C),
@@ -42,6 +58,8 @@ enum class DrawingTool(val id: String, val label: String) {
     FIB("fib", "Fibonacci"),
     CHANNEL("channel", "Parallel channel"),
     MEASURE("measure", "Measure"),
+    LONG("long", "Long Position"),
+    SHORT("short", "Short Position"),
     HLINE("h", "Horizontal"),
     VLINE("v", "Vertical"),
     RECT("rect", "Box"),
@@ -70,6 +88,10 @@ data class ChartDrawing(
     val width: Float? = null,
     val fillColor: String? = null,
     val fillOpacity: Float? = null,
+    val locked: Boolean = false,
+    val groupId: String = "",
+    // Position tools use p1=entry, p2=target and stopPrice for the stop.
+    val stopPrice: Double? = null,
 )
 
 /**
@@ -106,7 +128,15 @@ object ChartDrawings {
                         t2 = o.optLong("t2"), p2 = o.optDouble("p2"), note = o.optString("note").take(160),
                         color = color(o.optString("color")), width = width(o.optDouble("width")),
                         fillColor = color(o.optString("fillColor")), fillOpacity = opacity(o.optDouble("fillOpacity")),
+                        locked = o.optBoolean("locked", false),
+                        groupId = o.optString("groupId").take(100),
+                        stopPrice = if (tool == DrawingTool.LONG || tool == DrawingTool.SHORT)
+                            o.optDouble("stopPrice").takeIf { it.isFinite() } else null,
                     )
+                    if (tool in setOf(DrawingTool.LONG, DrawingTool.SHORT) &&
+                        (item.stopPrice == null || !item.p1.isFinite() || !item.p2.isFinite() ||
+                            if (tool == DrawingTool.LONG) !(item.stopPrice < item.p1 && item.p1 < item.p2)
+                            else !(item.p2 < item.p1 && item.p1 < item.stopPrice))) continue
                     val existing = result.firstOrNull { it.id == item.id }
                     if (existing == item) continue
                     if (existing != null) {
@@ -138,7 +168,10 @@ object ChartDrawings {
                     .put("color", color(d.color))
                     .put("width", d.width?.toString()?.toDouble())
                     .put("fillColor", color(d.fillColor))
-                    .put("fillOpacity", d.fillOpacity?.toString()?.toDouble()),
+                    .put("fillOpacity", d.fillOpacity?.toString()?.toDouble())
+                    .put("locked", d.locked)
+                    .put("groupId", d.groupId.take(100))
+                    .put("stopPrice", d.stopPrice),
             )
         }
         root.put(key, array)

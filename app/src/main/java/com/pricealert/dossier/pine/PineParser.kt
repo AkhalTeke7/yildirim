@@ -360,9 +360,28 @@ class PineParser(
         return stmts
     }
 
-    private fun parseFor(): ForStmt {
+    private fun parseFor(): Stmt {
         val start = expect(TokType.KEYWORD, "'for'")
+        if (match(TokType.LBRACKET)) {
+            val index = expect(TokType.IDENT, "an index variable name")
+            expect(TokType.COMMA, "','")
+            val value = expect(TokType.IDENT, "an element variable name")
+            expect(TokType.RBRACKET, "']'")
+            if (index.text == value.text && index.text != "_") {
+                throw PineError(value.line, value.col, "Loop index and element names must differ")
+            }
+            if (!match(TokType.KEYWORD, "in")) {
+                val t = peek()
+                throw PineError(t.line, t.col, "Expected 'in' but found '${describe(t)}'")
+            }
+            val iterable = parseExpression()
+            return ForInStmt(index.text, value.text, iterable, parseBlock(), start.line, start.col)
+        }
         val nameTok = expect(TokType.IDENT, "a loop variable name")
+        if (match(TokType.KEYWORD, "in")) {
+            val iterable = parseExpression()
+            return ForInStmt(null, nameTok.text, iterable, parseBlock(), start.line, start.col)
+        }
         expectOp("=")
         val from = parseExpression()
         if (!check(TokType.KEYWORD, "to")) {

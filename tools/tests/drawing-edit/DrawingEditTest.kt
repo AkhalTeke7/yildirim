@@ -35,5 +35,11 @@ fun main() {
     val vm = editChartDrawing(v, "move", origin, target)
     check(vm.t1 == 1500L && vm.t2 == 1500L && vm.p1 == v.p1 && vm.p2 == v.p2)
     check(ChartDrawings.decode(ChartDrawings.encode(encoded, key, emptyList()), key).isEmpty())
+    val longPosition = ChartDrawing(id = "long", tool = DrawingTool.LONG, t1 = 1000L, t2 = 2000L, p1 = 100.0, p2 = 110.0, stopPrice = 95.0, groupId = "position-group")
+    val shortPosition = longPosition.copy(id = "short", tool = DrawingTool.SHORT, p2 = 90.0, stopPrice = 105.0)
+    val positionJson = ChartDrawings.encode(encoded, key, listOf(longPosition, shortPosition))
+    check(ChartDrawings.decode(positionJson, key) == listOf(longPosition, shortPosition))
+    val invalid = positionJson.replace("\"stopPrice\":95", "\"stopPrice\":105")
+    check(ChartDrawings.decode(invalid, key).none { it.id == "long" })
     println("OK — legacy drawings, note persistence, individual geometry edits, and clear")
 }

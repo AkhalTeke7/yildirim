@@ -341,7 +341,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 .put("label", theme.label)
                                 .put("bull", color(theme.bull))
                                 .put("bear", color(theme.bear))
-                                .put("active", theme.bull == settings.candleBull && theme.bear == settings.candleBear)
+                                .put("appearance", candleAppearanceJson(theme.applyTo(settings.candleAppearance)))
+                                .put("active", theme.matches(settings.candleAppearance))
                         },
                     ),
             )
@@ -361,9 +362,11 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 return@put
             }
             deps.app.settings.updateCandleAppearance { old ->
-                val base = if (theme != null || body.has("bull") || body.has("bear")) {
-                    old.withColors(theme?.bull ?: parseArgb(body.text("bull", 12), old.bodyUp),
-                        theme?.bear ?: parseArgb(body.text("bear", 12), old.bodyDown))
+                val base = if (theme != null) {
+                    theme.applyTo(old)
+                } else if (body.has("bull") || body.has("bear")) {
+                    old.withColors(parseArgb(body.text("bull", 12), old.bodyUp),
+                        parseArgb(body.text("bear", 12), old.bodyDown))
                 } else old
                 base.copy(
                     bodyUp = parseArgb(body.text("bodyUp", 12), base.bodyUp),
@@ -451,6 +454,10 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 return@put
             }
             val array = body.optJSONArray("drawings") ?: JSONArray()
+            if (array.length() > Limits.ITEMS) {
+                call.fail(HttpStatusCode.BadRequest, "At most ${Limits.ITEMS} shared drawings are allowed per instrument")
+                return@put
+            }
             val drawings = mutableListOf<ChartDrawing>()
             for (index in 0 until minOf(array.length(), Limits.ITEMS)) {
                 val item = array.optJSONObject(index) ?: continue
@@ -460,7 +467,20 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 val p1 = item.optDouble("p1")
                 val t2 = if (item.isNull("t2")) t1 else item.optLong("t2")
                 val p2 = if (item.isNull("p2")) p1 else item.optDouble("p2")
-                if (t1 <= 0L || !p1.isFinite() || !p2.isFinite()) continue
+                if (t1 <= 0L || !p1.isFinite() || !p2.isFinite()) {
+                    if (tool == DrawingTool.LONG || tool == DrawingTool.SHORT) {
+                        call.fail(HttpStatusCode.BadRequest, "Position drawings require valid time and prices")
+                        return@put
+                    }
+                    continue
+                }
+                val stopPrice = if (tool == DrawingTool.LONG || tool == DrawingTool.SHORT)
+                    item.optDouble("stopPrice").takeIf { it.isFinite() } else null
+                if ((tool == DrawingTool.LONG && (stopPrice == null || stopPrice >= p1 || p2 <= p1)) ||
+                    (tool == DrawingTool.SHORT && (stopPrice == null || stopPrice <= p1 || p2 >= p1))) {
+                    call.fail(HttpStatusCode.BadRequest, "Position drawings require valid entry, target and stop prices")
+                    return@put
+                }
                 drawings += ChartDrawing(
                     id = item.optString("id").trim().ifBlank { UUID.randomUUID().toString() },
                     tool = tool,
@@ -473,6 +493,9 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                     width = ChartDrawings.width(item.optDouble("width")),
                     fillColor = ChartDrawings.color(item.optString("fillColor")),
                     fillOpacity = ChartDrawings.opacity(item.optDouble("fillOpacity")),
+                    locked = item.optBoolean("locked", false),
+                    groupId = item.optString("groupId").take(100),
+                    stopPrice = stopPrice,
                 )
             }
             val key = ChartDrawings.key(symbol, interval)
@@ -544,7 +567,7 @@ private fun parseArgb(raw: String, fallback: Long): Long {
         .getOrDefault(fallback)
 }
 
-private val sharedDrawingTools = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT)
+private val sharedDrawingTools = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
 
 private fun drawingsJson(all: String, symbol: String, interval: String): JSONArray =
     jsonArray(ChartDrawings.decode(all, ChartDrawings.key(symbol, interval)).filter { it.tool in sharedDrawingTools }) { drawing ->
@@ -561,6 +584,9 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .put("width", drawing.width?.toString()?.toDouble())
             .put("fillColor", drawing.fillColor)
             .put("fillOpacity", drawing.fillOpacity?.toString()?.toDouble())
+            .put("locked", drawing.locked)
+            .put("groupId", drawing.groupId)
+            .put("stopPrice", drawing.stopPrice)
     }
 
 // ======================================================================== alerts

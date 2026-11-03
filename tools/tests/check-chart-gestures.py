@@ -25,7 +25,7 @@ assert "geometry.plot.right" in region and "geometry.plot.bottom" in region
 
 # 2. Free pan: fractional offset with slack on both sides, not a rounded clamp to zero.
 assert "let offsetBars = 0;" in chart
-assert "const slack = count * 0.75;" in chart
+assert "const slack = Math.max(count, timeSlots()) * 0.75;" in chart
 assert "offsetBars = clamp(offsetBars + dx / geometry.slot, -slack, maxOffset + slack);" in chart
 assert "userSpan = span;" in chart and "userMid = newLow + span / 2;" in chart
 assert "function pan(dx, dy)" in chart
@@ -55,7 +55,7 @@ assert "backgroundColor: Long = 0L" in native
 # 6. Advanced browser drawing tools, undo/redo, and persistence.
 for tool in ("'ray'", "'line'", "'ellipse'", "'fib'", "'channel'", "'brush'", "'text'", "'measure'", "'erase'"):
     assert tool in chart, tool
-assert "undo()" in chart and "redo()" in chart and "clearDrawings()" in chart
+assert "undo: undoDrawings" in chart and "redo: redoDrawings" in chart and "clearDrawings()" in chart
 assert "onDrawingsChange" in chart and "persistDrawings" in markets
 assert "DRAWING_TOOLS" in markets and "chart-drawing-rail" in css
 assert "class: 'chart-drawing-menu'" in markets and "drawingMenu.open = active" in markets

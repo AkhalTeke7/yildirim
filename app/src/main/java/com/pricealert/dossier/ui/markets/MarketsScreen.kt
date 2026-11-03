@@ -44,10 +44,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Fullscreen
@@ -56,6 +64,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
@@ -80,6 +90,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,6 +101,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import android.widget.Toast
 import android.view.WindowManager
 import android.view.Gravity
 import android.view.View
@@ -168,9 +180,6 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     val settings: StateFlow<AppSettings> = container.settings.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    fun setCandleColors(bull: Long, bear: Long) = viewModelScope.launch {
-        container.settings.setCandleColors(bull, bear)
-    }
 
     fun updateCandleAppearance(transform: (CandleAppearance) -> CandleAppearance) = viewModelScope.launch {
         container.settings.updateCandleAppearance(transform)
@@ -187,9 +196,26 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Replaces the drawing list for one chart ("SYMBOL|INTERVAL"). */
+    private val drawingHistories = mutableMapOf<String, DrawingHistory>()
+
     fun updateDrawings(key: String, transform: (List<ChartDrawing>) -> List<ChartDrawing>) = viewModelScope.launch {
         container.settings.updateChartDrawings { all ->
-            ChartDrawings.encode(all, key, transform(ChartDrawings.decode(all, key)))
+            val history = drawingHistories.getOrPut(key) { DrawingHistory() }
+            ChartDrawings.encode(all, key, history.change(ChartDrawings.decode(all, key), transform))
+        }
+    }
+
+    fun undoDrawing(key: String) = viewModelScope.launch {
+        container.settings.updateChartDrawings { all ->
+            val history = drawingHistories.getOrPut(key) { DrawingHistory() }
+            ChartDrawings.encode(all, key, history.undo(ChartDrawings.decode(all, key)))
+        }
+    }
+
+    fun redoDrawing(key: String) = viewModelScope.launch {
+        container.settings.updateChartDrawings { all ->
+            val history = drawingHistories.getOrPut(key) { DrawingHistory() }
+            ChartDrawings.encode(all, key, history.redo(ChartDrawings.decode(all, key)))
         }
     }
 
@@ -421,11 +447,12 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                             viewModel.selectChart(selectedMarket.symbol, it)
                         },
                         onIndicators = { indicatorsOpen = true },
-                        onCandleColors = viewModel::setCandleColors,
                         onCandleAppearance = viewModel::updateCandleAppearance,
                         onSkin = viewModel::setChartSkin,
                         onBackground = viewModel::setChartBackground,
                         onDrawings = viewModel::updateDrawings,
+                        onUndoDrawing = viewModel::undoDrawing,
+                        onRedoDrawing = viewModel::redoDrawing,
                         onCreate = viewModel::createChartAlert,
                         onBars = viewModel::setRequestedBars,
                     )
@@ -458,15 +485,17 @@ private fun MarketCard(
     settings: AppSettings,
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
-    onCandleColors: (Long, Long) -> Unit,
     onCandleAppearance: ((CandleAppearance) -> CandleAppearance) -> Unit,
     onSkin: (ChartSkinColors) -> Unit,
     onBackground: (Long) -> Unit = {},
     onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
+    onUndoDrawing: (String) -> Unit,
+    onRedoDrawing: (String) -> Unit,
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit = {},
 ) {
     val palette = Dossier.colors
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     val chartHeight = if (landscape) 300.dp else 336.dp
@@ -482,14 +511,66 @@ private fun MarketCard(
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
     }
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var multiSelectMode by remember(drawingKey) { mutableStateOf(false) }
+    var duplicateSelectionIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
+    var positionEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var noteEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var drawingColorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var drawingFillId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    var groupLineIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
+    var groupFillIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
     val selectedDrawing = drawings.firstOrNull { it.id == selectedDrawingId }
+    LaunchedEffect(drawings, selectedDrawingId, selectedDrawingIds, duplicateSelectionIds) {
+        val pending = duplicateSelectionIds
+        if (pending != null && drawings.map { it.id }.toSet().containsAll(pending)) {
+            selectedDrawingIds = expandDrawingSelection(drawings, pending)
+            selectedDrawingId = pending.firstOrNull()
+            duplicateSelectionIds = null
+        } else {
+            val next = expandDrawingSelection(drawings, selectedDrawingIds)
+            if (next != selectedDrawingIds) selectedDrawingIds = next
+            if (selectedDrawingId != null && selectedDrawingId !in next) selectedDrawingId = next.firstOrNull()
+        }
+    }
+    LaunchedEffect(duplicateSelectionIds) {
+        val pending = duplicateSelectionIds
+        if (pending != null) {
+            delay(8_000)
+            if (duplicateSelectionIds == pending) {
+                duplicateSelectionIds = null
+                Toast.makeText(context, "Could not confirm the copy. Check the chart before retrying.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val selectDrawing: (String?) -> Unit = { id ->
+        duplicateSelectionIds = null
+        if (id == null) { selectedDrawingId = null; selectedDrawingIds = emptySet() }
+        else {
+            if (id !in selectedDrawingIds) selectedDrawingIds = drawingUnitIds(drawings, id)
+            selectedDrawingId = id
+        }
+    }
+    val toggleSelection: (String) -> Unit = { id ->
+        duplicateSelectionIds = null
+        val next = toggleDrawingUnit(drawings, selectedDrawingIds, id)
+        selectedDrawingIds = next
+        selectedDrawingId = if (id in next) id else next.firstOrNull()
+    }
+    val selectedDrawings = drawings.filter { it.id in selectedDrawingIds }
     val updateDrawing: (ChartDrawing) -> Unit = { updated ->
         onDrawings(drawingKey) { current -> current.map {
-            if (it.id == updated.id) it.copy(t1 = updated.t1, p1 = updated.p1, t2 = updated.t2, p2 = updated.p2) else it
+            if (it.id == updated.id && !it.locked) it.copy(t1 = updated.t1, p1 = updated.p1, t2 = updated.t2, p2 = updated.p2, stopPrice = updated.stopPrice) else it
         } }
+    }
+    val updateDrawingGroup: (List<ChartDrawing>) -> Unit = { updated ->
+        onDrawings(drawingKey) { current ->
+            val byId = updated.associateBy { it.id }
+            val currentMembers = current.filter { it.id in byId }
+            if (currentMembers.size != updated.size || expandDrawingSelection(current, byId.keys) != byId.keys ||
+                currentMembers.any { it.locked || it.groupId != byId[it.id]?.groupId }) current
+            else current.map { item -> byId[item.id]?.let { item.copy(t1 = it.t1, p1 = it.p1, t2 = it.t2, p2 = it.p2, stopPrice = it.stopPrice) } ?: item }
+        }
     }
     val updateWidth: (ChartDrawing) -> Unit = { selected ->
         val widths = listOf(1f, 1.6f, 2f, 2.4f, 3.2f, 4f, 6f)
@@ -506,8 +587,84 @@ private fun MarketCard(
         onDrawings(drawingKey) { current -> current + added }
     }
     val removeDrawing: (ChartDrawing) -> Unit = { removed ->
-        onDrawings(drawingKey) { current -> current.filterNot { it.id == removed.id } }
-        if (selectedDrawingId == removed.id) selectedDrawingId = null
+        onDrawings(drawingKey) { current -> deleteDrawingUnits(current, setOf(removed.id)) }
+    }
+
+    val toggleDrawingLock: (ChartDrawing) -> Unit = { selected ->
+        onDrawings(drawingKey) { current -> current.map { if (it.id == selected.id) it.copy(locked = !it.locked) else it } }
+    }
+    val duplicateDrawing: (ChartDrawing) -> Unit = { selected ->
+        val id = java.util.UUID.randomUUID().toString()
+        val shared = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
+        if (selected.tool in shared && drawings.count { it.tool in shared } >= 400) {
+            Toast.makeText(context, "The phone supports up to 400 shared drawings per instrument.", Toast.LENGTH_LONG).show()
+        } else {
+            duplicateSelectionIds = setOf(id)
+            onDrawings(drawingKey) { current ->
+                val item = current.firstOrNull { it.id == selected.id }
+                if (item == null || (item.tool in shared && current.count { it.tool in shared } >= 400)) current
+                else current + item.copy(id = id, locked = false, groupId = "")
+            }
+        }
+    }
+    val duplicateSelection: () -> Unit = {
+        val originals = selectedDrawings
+        val shared = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
+        if (originals.isNotEmpty()) {
+            if (drawings.count { it.tool in shared } + originals.count { it.tool in shared } > 400) {
+                Toast.makeText(context, "The phone supports up to 400 shared drawings per instrument.", Toast.LENGTH_LONG).show()
+            } else {
+                val copies = duplicateDrawingUnits(originals) { java.util.UUID.randomUUID().toString() }
+                duplicateSelectionIds = copies.map { it.id }.toSet()
+                val ids = originals.map { it.id }.toSet()
+                onDrawings(drawingKey) { current ->
+                    if (current.filter { it.id in ids } != originals || expandDrawingSelection(current, ids) != ids ||
+                        current.count { it.tool in shared } + copies.count { it.tool in shared } > 400) current else current + copies
+                }
+            }
+        }
+    }
+
+    val groupColor: () -> Unit = { groupLineIds = selectedDrawingIds }
+    val groupFill: () -> Unit = { groupFillIds = selectedDrawingIds }
+    val groupWidth: () -> Unit = {
+        val ids = selectedDrawingIds
+        val widths = listOf(1f, 1.6f, 2f, 2.4f, 3.2f, 4f, 6f)
+        val width = selectedDrawings.firstOrNull()?.width ?: 2f
+        val next = widths[(widths.indexOf(width).coerceAtLeast(0) + 1) % widths.size]
+        onDrawings(drawingKey) { current -> current.map { if (it.id in ids) it.copy(width = next) else it } }
+    }
+    val groupOpacity: () -> Unit = {
+        val ids = selectedDrawingIds
+        val fillTools = setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
+        val first = selectedDrawings.firstOrNull { it.tool in fillTools }
+        if (first != null) {
+            val values = listOf(0f, 0.15f, 0.3f, 0.5f, 0.75f, 1f)
+            val opacity = first.fillOpacity ?: if (first.tool == DrawingTool.RECT) 0.1f else 0f
+            val next = values.firstOrNull { it > opacity + 0.001f } ?: 0f
+            onDrawings(drawingKey) { current -> current.map { if (it.id in ids && it.tool in fillTools) it.copy(fillOpacity = next) else it } }
+        }
+    }
+
+    val groupSelected: () -> Unit = {
+        val ids = selectedDrawingIds
+        val sharedTools = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
+        if (selectedDrawings.map { it.tool in sharedTools }.distinct().size <= 1) {
+            val groupId = java.util.UUID.randomUUID().toString()
+            onDrawings(drawingKey) { current -> groupDrawings(current, ids, groupId) }
+        }
+    }
+    val ungroupSelected: () -> Unit = {
+        val ids = selectedDrawingIds
+        onDrawings(drawingKey) { current -> ungroupDrawings(current, ids) }
+    }
+    val deleteSelection: () -> Unit = {
+        val ids = selectedDrawingIds
+        onDrawings(drawingKey) { current -> deleteDrawingUnits(current, ids) }
+    }
+    val toggleMultiSelection: () -> Unit = {
+        multiSelectMode = !multiSelectMode
+        if (multiSelectMode) { tool = DrawingTool.NONE; drawOpen = false }
     }
 
     // Rotating the phone is a request for the chart, whole screen. The activity
@@ -596,6 +753,9 @@ private fun MarketCard(
                 contentDescription = "Chart look",
                 onClick = { colorSheet = true },
             )
+            ChartAction(icon = Icons.Filled.SelectAll, contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = toggleMultiSelection)
+            ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = { onUndoDrawing(drawingKey) })
+            ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = { onRedoDrawing(drawingKey) })
             ChartAction(
                 icon = Icons.Filled.Timeline,
                 active = tool != DrawingTool.NONE,
@@ -625,8 +785,12 @@ private fun MarketCard(
                 onAddDrawing = addDrawing,
                 onRemoveDrawing = removeDrawing,
                 selectedDrawingId = selectedDrawingId,
-                onSelectDrawing = { selectedDrawingId = it },
+                selectedDrawingIds = selectedDrawingIds,
+                multiSelectMode = multiSelectMode,
+                onSelectDrawing = selectDrawing,
+                onToggleSelection = toggleSelection,
                 onUpdateDrawing = updateDrawing,
+                onUpdateDrawingGroup = updateDrawingGroup,
                 symbol = market.symbol,
                 timeframeLabel = intervalLabel(interval),
                 intervalMs = intervalMillis(interval),
@@ -642,7 +806,11 @@ private fun MarketCard(
                     null
                 },
             )
-            if (selectedDrawing != null && tool == DrawingTool.NONE) {
+            if (selectedDrawings.size > 1 && tool == DrawingTool.NONE) {
+                MultipleDrawingToolbar(selectedDrawings, chartSize, onGroup = groupSelected, onUngroup = ungroupSelected,
+                    onDuplicate = duplicateSelection, onDelete = deleteSelection, onColor = groupColor, onFill = groupFill,
+                    onWidth = groupWidth, onOpacity = groupOpacity)
+            } else if (selectedDrawing != null && tool == DrawingTool.NONE) {
                 FloatingDrawingToolbar(selectedDrawing, chartSize,
                     fallbackColor = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText,
                     onColor = { drawingColorId = selectedDrawing.id },
@@ -650,6 +818,10 @@ private fun MarketCard(
                     onOpacity = { updateOpacity(selectedDrawing) },
                     onWidth = { updateWidth(selectedDrawing) },
                     onEditText = { noteEditorId = selectedDrawing.id },
+                    onEditPosition = { positionEditorId = selectedDrawing.id },
+                    onLock = { toggleDrawingLock(selectedDrawing) },
+                    onUngroup = ungroupSelected,
+                    onDuplicate = { duplicateDrawing(selectedDrawing) },
                     onDelete = { removeDrawing(selectedDrawing) })
             }
             if (chart.candles.isEmpty()) {
@@ -668,8 +840,10 @@ private fun MarketCard(
             Spacer(Modifier.height(8.dp))
             DrawingToolStrip(
                 tool = tool,
-                onTool = { tool = it },
-                onClear = { onDrawings(drawingKey) { emptyList() } },
+                onTool = { tool = it; if (it != DrawingTool.NONE) multiSelectMode = false },
+                onClear = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
+                onUndo = { onUndoDrawing(drawingKey) },
+                onRedo = { onRedoDrawing(drawingKey) },
             )
         }
 
@@ -709,14 +883,32 @@ private fun MarketCard(
             onAddDrawing = addDrawing,
             onRemoveDrawing = removeDrawing,
             selectedDrawingId = selectedDrawingId,
-            onSelectDrawing = { selectedDrawingId = it },
+            selectedDrawingIds = selectedDrawingIds,
+            multiSelectMode = multiSelectMode,
+            onToggleMultiSelect = toggleMultiSelection,
+            onSelectDrawing = selectDrawing,
+            onToggleSelection = toggleSelection,
             onUpdateDrawing = updateDrawing,
+            onUpdateDrawingGroup = updateDrawingGroup,
+            onGroupSelected = groupSelected,
+            onUngroupSelected = ungroupSelected,
+            onDuplicateSelection = duplicateSelection,
+            onDeleteSelection = deleteSelection,
+            onGroupColor = groupColor,
+            onGroupFill = groupFill,
+            onGroupWidth = groupWidth,
+            onGroupOpacity = groupOpacity,
             onEditText = { noteEditorId = it.id },
+            onEditPosition = { positionEditorId = it.id },
             onEditColor = { drawingColorId = it.id },
             onEditFill = { drawingFillId = it.id },
             onOpacity = updateOpacity,
             onWidth = updateWidth,
-            onClearDrawings = { selectedDrawingId = null; onDrawings(drawingKey) { emptyList() } },
+            onClearDrawings = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
+            onLockDrawing = toggleDrawingLock,
+            onDuplicateDrawing = duplicateDrawing,
+            onUndoDrawing = { onUndoDrawing(drawingKey) },
+            onRedoDrawing = { onRedoDrawing(drawingKey) },
             // The indicator panel lives on the markets screen, so leave full screen
             // first — otherwise it would open behind the dialog.
             onOpenAppearance = { colorSheet = true },
@@ -737,19 +929,38 @@ private fun MarketCard(
                 onBackground(color)
                 colorSheet = false
             },
-            bull = settings.candleBull,
-            bear = settings.candleBear,
             appearance = settings.candleAppearance,
             onAppearance = onCandleAppearance,
             onPickSkin = { skin ->
                 onSkin(skin)
                 colorSheet = false
             },
-            onPick = { nextBull, nextBear ->
-                onCandleColors(nextBull, nextBear)
-            },
             onClose = { colorSheet = false },
         )
+    }
+
+    groupLineIds?.let { ids ->
+        val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
+        val color = drawings.firstOrNull { it.id in ids }?.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
+        CandleColorDialog(value = color, title = "Selected drawings color", onDismiss = { groupLineIds = null }, onPick = { selectedColor ->
+            val hex = String.format(Locale.US, "#%06x", selectedColor and 0xFFFFFF)
+            onDrawings(drawingKey) { current -> current.map { if (it.id in ids) it.copy(color = hex) else it } }
+            groupLineIds = null
+        })
+    }
+    groupFillIds?.let { ids ->
+        val fillTools = setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
+        val first = drawings.firstOrNull { it.id in ids && it.tool in fillTools }
+        val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
+        val color = (first?.fillColor ?: first?.color)?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
+        CandleColorDialog(value = color, title = "Selected drawings fill color", onDismiss = { groupFillIds = null }, onPick = { selectedColor ->
+            val hex = String.format(Locale.US, "#%06x", selectedColor and 0xFFFFFF)
+            onDrawings(drawingKey) { current -> current.map {
+                if (it.id in ids && it.tool in fillTools) it.copy(fillColor = hex,
+                    fillOpacity = it.fillOpacity ?: if (it.tool == DrawingTool.RECT) null else 0.15f) else it
+            } }
+            groupFillIds = null
+        })
     }
 
     val colorDrawing = drawings.firstOrNull { it.id == drawingColorId }
@@ -772,6 +983,41 @@ private fun MarketCard(
                 fillOpacity = it.fillOpacity ?: if (it.tool == DrawingTool.RECT) null else 0.15f) else it } }
             drawingFillId = null
         })
+    }
+    val positionDrawing = drawings.firstOrNull { it.id == positionEditorId && isPosition(it.tool) }
+    if (positionDrawing != null) {
+        var entry by remember(positionDrawing.id) { mutableStateOf(positionDrawing.p1.toString()) }
+        var target by remember(positionDrawing.id) { mutableStateOf(positionDrawing.p2.toString()) }
+        var stop by remember(positionDrawing.id) { mutableStateOf(positionDrawing.stopPrice?.toString() ?: "") }
+        var invalid by remember(positionDrawing.id) { mutableStateOf(false) }
+        Dialog(onDismissRequest = { positionEditorId = null }) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel)
+                .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Position levels", fontFamily = Dossier.fonts.inter, color = palette.bone)
+                DossierTextField(value = entry, onValueChange = { entry = it }, label = "Entry price")
+                DossierTextField(value = target, onValueChange = { target = it }, label = "Target price")
+                DossierTextField(value = stop, onValueChange = { stop = it }, label = "Stop price")
+                if (invalid) Text("Enter finite prices with stop and target on the correct sides of entry.", color = palette.red, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DossierButton("Cancel", { positionEditorId = null }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+                    DossierButton("Save levels", {
+                        val e = entry.toDoubleOrNull()?.takeIf { it.isFinite() }
+                        val t = target.toDoubleOrNull()?.takeIf { it.isFinite() }
+                        val s = stop.toDoubleOrNull()?.takeIf { it.isFinite() }
+                        if (e == null || t == null || s == null ||
+                            (positionDrawing.tool == DrawingTool.LONG && !(s < e && e < t)) ||
+                            (positionDrawing.tool == DrawingTool.SHORT && !(t < e && e < s))) invalid = true
+                        else {
+                            onDrawings(drawingKey) { current -> current.map {
+                                if (it.id == positionDrawing.id && it.tool == positionDrawing.tool && !it.locked)
+                                    it.copy(p1 = e, p2 = t, stopPrice = s) else it
+                            } }
+                            positionEditorId = null
+                        }
+                    }, modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
     val noteDrawing = drawings.firstOrNull { it.id == noteEditorId }
     if (noteDrawing != null) {
@@ -805,6 +1051,10 @@ private fun FloatingDrawingToolbar(
     onOpacity: () -> Unit,
     onWidth: () -> Unit,
     onEditText: () -> Unit,
+    onEditPosition: () -> Unit,
+    onLock: () -> Unit,
+    onUngroup: () -> Unit,
+    onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val palette = Dossier.colors
@@ -816,7 +1066,9 @@ private fun FloatingDrawingToolbar(
     Row(
         Modifier.offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
             .onSizeChanged { toolbarSize = it }.clip(RoundedCornerShape(9.dp))
-            .background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(9.dp)).padding(3.dp),
+            .background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(9.dp))
+            .widthIn(max = with(LocalDensity.current) { bounds.width.coerceAtLeast(1).toDp() })
+            .horizontalScroll(rememberScrollState()).padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).semantics { contentDescription = "Drag drawing toolbar" }
@@ -848,8 +1100,64 @@ private fun FloatingDrawingToolbar(
         }
         Text("${drawing.width ?: 2f}px", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onWidth).padding(6.dp)
             .semantics { contentDescription = "Drawing width" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, color = palette.bone)
+        if (isPosition(drawing.tool) && !drawing.locked) ChartAction(Icons.Filled.Tune, "Edit position levels", onClick = onEditPosition)
         ChartAction(Icons.Filled.TextFields, "Edit drawing text", onClick = onEditText)
-        ChartAction(Icons.Filled.Delete, "Delete selected drawing", onClick = onDelete)
+        ChartAction(Icons.Filled.ContentCopy, "Duplicate selected drawing", onClick = onDuplicate)
+        if (drawing.groupId.isNotBlank()) ChartAction(Icons.Filled.LinkOff, "Ungroup selected drawings", onClick = onUngroup)
+        ChartAction(if (drawing.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+            if (drawing.locked) "Unlock drawing position" else "Lock drawing position", onClick = onLock)
+        if (!drawing.locked) ChartAction(Icons.Filled.Delete, "Delete selected drawing", onClick = onDelete)
+    }
+}
+
+/** Actions for a set of selected drawings; single-drawing controls stay separate. */
+@Composable
+private fun MultipleDrawingToolbar(
+    drawings: List<ChartDrawing>, bounds: IntSize,
+    onGroup: () -> Unit, onUngroup: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
+    onColor: () -> Unit, onFill: () -> Unit, onWidth: () -> Unit, onOpacity: () -> Unit,
+) {
+    val palette = Dossier.colors
+    val shared = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
+    val sameStorage = drawings.map { it.tool in shared }.distinct().size <= 1
+    var x by remember { mutableStateOf(8f) }
+    var y by remember { mutableStateOf(8f) }
+    var toolbarSize by remember { mutableStateOf(IntSize.Zero) }
+    val maxX = (bounds.width - toolbarSize.width).coerceAtLeast(0).toFloat()
+    val maxY = (bounds.height - toolbarSize.height).coerceAtLeast(0).toFloat()
+    Row(
+        Modifier.offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
+            .onSizeChanged { toolbarSize = it }.widthIn(max = with(LocalDensity.current) { bounds.width.coerceAtLeast(1).toDp() })
+            .clip(RoundedCornerShape(9.dp)).background(palette.panel)
+            .border(1.dp, palette.line, RoundedCornerShape(9.dp))
+            .horizontalScroll(rememberScrollState()).padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp).semantics { contentDescription = "Drag drawing toolbar" }
+            .pointerInput(maxX, maxY) {
+                detectDragGestures { change, delta ->
+                    change.consume()
+                    x = (x + delta.x).coerceIn(0f, maxX)
+                    y = (y + delta.y).coerceIn(0f, maxY)
+                }
+            }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
+        }
+        Text("${drawings.size} selected", Modifier.padding(horizontal = 8.dp), fontSize = 11.sp, color = palette.bone)
+        ChartAction(Icons.Filled.Palette, "Selected drawings color", onClick = onColor)
+        Text("WIDTH", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onWidth)
+            .padding(6.dp).semantics { contentDescription = "Selected drawings width" }, fontSize = 10.sp, color = palette.bone)
+        if (drawings.any { it.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL) }) {
+            Text("FILL", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onFill).padding(6.dp)
+                .semantics { contentDescription = "Selected drawings fill color" }, fontSize = 10.sp, color = palette.bone)
+            Text("OPACITY", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpacity).padding(6.dp)
+                .semantics { contentDescription = "Selected drawings fill opacity" }, fontSize = 10.sp, color = palette.bone)
+        }
+        if (sameStorage) ChartAction(Icons.Filled.Link, "Group selected drawings", onClick = onGroup)
+        else Text("Group shared or local tools separately", Modifier.padding(horizontal = 4.dp), fontSize = 10.sp, color = palette.muted)
+        if (drawings.any { it.groupId.isNotBlank() }) ChartAction(Icons.Filled.LinkOff, "Ungroup selected drawings", onClick = onUngroup)
+        ChartAction(Icons.Filled.ContentCopy, "Duplicate selected drawings", onClick = onDuplicate)
+        if (drawings.none { it.locked }) ChartAction(Icons.Filled.Delete, "Delete selected drawings", onClick = onDelete)
     }
 }
 
@@ -931,7 +1239,7 @@ private fun ImmersiveSystemBars(enabled: Boolean) {
     }
 }
 
-private val advancedDrawingTools = setOf(DrawingTool.RAY, DrawingTool.LINE, DrawingTool.ELLIPSE, DrawingTool.FIB, DrawingTool.CHANNEL, DrawingTool.MEASURE)
+private val advancedDrawingTools = setOf(DrawingTool.RAY, DrawingTool.LINE, DrawingTool.ELLIPSE, DrawingTool.FIB, DrawingTool.CHANNEL, DrawingTool.MEASURE, DrawingTool.LONG, DrawingTool.SHORT)
 private fun drawingAbbreviation(tool: DrawingTool): String = when (tool) {
     DrawingTool.RAY -> "RAY"
     DrawingTool.LINE -> "LINE"
@@ -939,6 +1247,8 @@ private fun drawingAbbreviation(tool: DrawingTool): String = when (tool) {
     DrawingTool.FIB -> "FIB"
     DrawingTool.CHANNEL -> "CH"
     DrawingTool.MEASURE -> "MEAS"
+    DrawingTool.LONG -> "LONG"
+    DrawingTool.SHORT -> "SHORT"
     else -> tool.label
 }
 
@@ -948,6 +1258,8 @@ private fun DrawingToolStrip(
     tool: DrawingTool,
     onTool: (DrawingTool) -> Unit,
     onClear: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = Dossier.colors
@@ -963,6 +1275,8 @@ private fun DrawingToolStrip(
         DrawingTool.FIB to Icons.Filled.MoreVert,
         DrawingTool.CHANNEL to Icons.Filled.Timeline,
         DrawingTool.MEASURE to Icons.Filled.Timeline,
+        DrawingTool.LONG to Icons.Filled.ArrowUpward,
+        DrawingTool.SHORT to Icons.Filled.ArrowDownward,
         DrawingTool.ERASER to Icons.Filled.Delete,
     )
     Row(
@@ -988,8 +1302,10 @@ private fun DrawingToolStrip(
             }
         }
         Spacer(Modifier.width(6.dp))
+        ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = onUndo)
+        ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = onRedo)
         Text(
-            "CLEAR",
+            "CLEAR UNLOCKED",
             Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClear)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             fontFamily = Dossier.fonts.jetbrainsMono,
@@ -1006,12 +1322,9 @@ private fun ChartLookDialog(
     skinId: String,
     backgroundColor: Long,
     onPickBackground: (Long) -> Unit,
-    bull: Long,
-    bear: Long,
     appearance: CandleAppearance,
     onAppearance: ((CandleAppearance) -> CandleAppearance) -> Unit,
     onPickSkin: (ChartSkinColors) -> Unit,
-    onPick: (Long, Long) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = Dossier.colors
@@ -1145,12 +1458,12 @@ private fun ChartLookDialog(
             MonoLabel("CANDLE PRESETS")
             Spacer(Modifier.height(8.dp))
             CANDLE_THEMES.forEach { theme ->
-                val selected = theme.bull == bull && theme.bear == bear
+                val selected = theme.matches(appearance)
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (selected) palette.panel2 else Color.Transparent)
-                        .clickable { onPick(theme.bull, theme.bear) }
+                        .clickable { onAppearance { theme.applyTo(it) } }
                         .padding(horizontal = 8.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1243,14 +1556,32 @@ private fun FullscreenChartDialog(
     onAddDrawing: (ChartDrawing) -> Unit,
     onRemoveDrawing: (ChartDrawing) -> Unit,
     selectedDrawingId: String?,
+    selectedDrawingIds: Set<String>,
+    multiSelectMode: Boolean,
+    onToggleMultiSelect: () -> Unit,
     onSelectDrawing: (String?) -> Unit,
+    onToggleSelection: (String) -> Unit,
     onUpdateDrawing: (ChartDrawing) -> Unit,
+    onUpdateDrawingGroup: (List<ChartDrawing>) -> Unit,
+    onGroupSelected: () -> Unit,
+    onUngroupSelected: () -> Unit,
+    onDuplicateSelection: () -> Unit,
+    onDeleteSelection: () -> Unit,
+    onGroupColor: () -> Unit,
+    onGroupFill: () -> Unit,
+    onGroupWidth: () -> Unit,
+    onGroupOpacity: () -> Unit,
     onEditText: (ChartDrawing) -> Unit,
+    onEditPosition: (ChartDrawing) -> Unit,
     onEditColor: (ChartDrawing) -> Unit,
     onEditFill: (ChartDrawing) -> Unit,
     onOpacity: (ChartDrawing) -> Unit,
     onWidth: (ChartDrawing) -> Unit,
     onClearDrawings: () -> Unit,
+    onLockDrawing: (ChartDrawing) -> Unit,
+    onDuplicateDrawing: (ChartDrawing) -> Unit,
+    onUndoDrawing: () -> Unit,
+    onRedoDrawing: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenIndicators: () -> Unit,
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
@@ -1361,10 +1692,15 @@ private fun FullscreenChartDialog(
                         onTool = { picked ->
                             localTool = picked
                             if (picked != DrawingTool.NONE) {
+                                if (multiSelectMode) onToggleMultiSelect()
                                 alertArmed = false
                             }
                         },
                         onClear = onClearDrawings,
+                        multiSelectMode = multiSelectMode,
+                        onToggleMultiSelect = { localTool = DrawingTool.NONE; if (!multiSelectMode) alertArmed = false; onToggleMultiSelect() },
+                        onUndo = onUndoDrawing,
+                        onRedo = onRedoDrawing,
                         alertArmed = alertArmed,
                         onAlertLine = {
                             alertArmed = !alertArmed
@@ -1397,8 +1733,12 @@ private fun FullscreenChartDialog(
                             onAddDrawing = onAddDrawing,
                             onRemoveDrawing = onRemoveDrawing,
                             selectedDrawingId = selectedDrawingId,
+                            selectedDrawingIds = selectedDrawingIds,
+                            multiSelectMode = multiSelectMode,
                             onSelectDrawing = onSelectDrawing,
+                            onToggleSelection = onToggleSelection,
                             onUpdateDrawing = onUpdateDrawing,
+                            onUpdateDrawingGroup = onUpdateDrawingGroup,
                             symbol = market.symbol,
                             timeframeLabel = intervalLabel(interval),
                             intervalMs = intervalMillis(interval),
@@ -1411,10 +1751,17 @@ private fun FullscreenChartDialog(
                                 null
                             },
                         )
-                        drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
+                        val selected = drawings.filter { it.id in selectedDrawingIds }
+                        if (selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
+                            MultipleDrawingToolbar(selected, chartSize, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
+                                onDuplicate = onDuplicateSelection, onDelete = onDeleteSelection, onColor = onGroupColor,
+                                onFill = onGroupFill, onWidth = onGroupWidth, onOpacity = onGroupOpacity)
+                        } else drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
                             if (localTool == DrawingTool.NONE && !alertArmed) {
                                 FloatingDrawingToolbar(selected, chartSize, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
                                     onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected) }, onWidth = { onWidth(selected) }, onEditText = { onEditText(selected) },
+                                    onEditPosition = { onEditPosition(selected) },
+                                    onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },
                                     onDelete = { onRemoveDrawing(selected) })
                             }
                         }
@@ -1504,6 +1851,10 @@ private fun DrawingRail(
     tool: DrawingTool,
     onTool: (DrawingTool) -> Unit,
     onClear: () -> Unit,
+    multiSelectMode: Boolean,
+    onToggleMultiSelect: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     alertArmed: Boolean,
     onAlertLine: () -> Unit,
     onIndicators: () -> Unit,
@@ -1524,6 +1875,8 @@ private fun DrawingRail(
         DrawingTool.FIB to Icons.Filled.MoreVert,
         DrawingTool.CHANNEL to Icons.Filled.Timeline,
         DrawingTool.MEASURE to Icons.Filled.Timeline,
+        DrawingTool.LONG to Icons.Filled.ArrowUpward,
+        DrawingTool.SHORT to Icons.Filled.ArrowDownward,
         DrawingTool.ERASER to Icons.Filled.Delete,
     )
     Column(
@@ -1579,6 +1932,9 @@ private fun DrawingRail(
             onClick = onIndicators,
         )
         ChartAction(icon = Icons.Filled.Palette, contentDescription = "Chart appearance", onClick = onAppearance)
+        ChartAction(icon = Icons.Filled.SelectAll, contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = onToggleMultiSelect)
+        ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = onUndo)
+        ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = onRedo)
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier
@@ -1589,7 +1945,7 @@ private fun DrawingRail(
         ) {
             Icon(
                 Icons.Filled.Delete,
-                contentDescription = "Clear drawings",
+                contentDescription = "Clear unlocked drawings",
                 tint = palette.dim,
                 modifier = Modifier.size(17.dp),
             )

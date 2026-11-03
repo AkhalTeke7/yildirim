@@ -159,6 +159,7 @@ class PineInterpreter(
             }
             is IfStmt -> execIf(stmt)
             is ForStmt -> execFor(stmt)
+            is ForInStmt -> execForIn(stmt)
             is WhileStmt -> execWhile(stmt)
             is SwitchStmt -> execSwitch(stmt)
             is BreakStmt -> throw LoopSignal(true)
@@ -219,6 +220,39 @@ class PineInterpreter(
             if (steps > maxSteps) break
         }
         if (!wasVar) slot.value = 0.0
+        return null
+    }
+
+    private fun execForIn(stmt: ForInStmt): Any? {
+        val array = eval(stmt.iterable) as? PineArray
+            ?: throw PineError(stmt.iterable.line, stmt.iterable.col, "for...in expects an array")
+        // Loop variables are local. Preserve the complete outer slot, including
+        // its history and `var` state, for nested loops or shadowed names.
+        val names = listOfNotNull(stmt.indexName, stmt.valueName).filter { it != "_" }.distinct()
+        val previous = names.associateWith { vars[it] }
+        val indexSlot = stmt.indexName?.takeIf { it != "_" }?.let { VarSlot(null, false, "int").also { slot -> vars[it] = slot } }
+        val valueSlot = stmt.valueName.takeIf { it != "_" }?.let { VarSlot(null, false, null).also { slot -> vars[it] = slot } }
+        try {
+            var index = 0
+            while (index < array.items.size) {
+                if (index >= 100_000) {
+                    throw PineError(stmt.line, stmt.col, "Loop exceeded 100,000 iterations", "Infinite loop protection.")
+                }
+                tick(stmt.line)
+                indexSlot?.let { it.value = index.toDouble(); it.initialized = true }
+                valueSlot?.let { it.value = array.items[index]; it.initialized = true }
+                try {
+                    executeBlock(stmt.body)
+                } catch (signal: LoopSignal) {
+                    if (signal.brk) break
+                }
+                index++
+            }
+        } finally {
+            for ((name, slot) in previous) {
+                if (slot == null) vars.remove(name) else vars[name] = slot
+            }
+        }
         return null
     }
 

@@ -234,14 +234,16 @@ api.get = async (path) => {
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 3);
+assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 4);
+assert(root.querySelector('[title="Select multiple drawings"]'));
 assert(!root.querySelector('[title="Candle look"]'), 'duplicate candle look control is removed');
 // The card is compact: ticker + instrument select, no big pair/quote row, no
 // strip label and no Find/feed/drawings drawer — the chart owns the space.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
 const drawingMenu = root.querySelector('.chart-drawing-menu');
 assert(drawingMenu && !drawingMenu.open, 'drawing controls start in a compact, discoverable menu');
-assert.equal(drawingMenu.querySelectorAll('[data-tool]').length, 14, 'all drawing tools remain available');
+assert.equal(drawingMenu.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
+assert(drawingMenu.querySelector('[data-tool="long"]') && drawingMenu.querySelector('[data-tool="short"]'), 'position tools are present');
 drawingMenu.querySelector('summary').click();
 assert(drawingMenu.open, 'the drawing menu opens');
 drawingMenu.querySelector('[data-tool="v"]').click();

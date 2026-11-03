@@ -97,6 +97,16 @@ class ForStmt(
     override val col: Int,
 ) : Stmt()
 
+/** Iteration over array values, optionally exposing their zero-based index. */
+class ForInStmt(
+    val indexName: String?,
+    val valueName: String,
+    val iterable: Expr,
+    val body: List<Stmt>,
+    override val line: Int,
+    override val col: Int,
+) : Stmt()
+
 class WhileStmt(
     val cond: Expr,
     val body: List<Stmt>,

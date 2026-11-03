@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -151,6 +152,11 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     /** Switches the chart surface and the candle pair that belongs with it. */
     fun setChartSkin(skin: ChartSkinColors) = viewModelScope.launch {
         container.settings.setChartSkin(skin.id, skin.bull, skin.bear)
+    }
+
+    /** Paints the chart on another background; 0 returns to the skin's own surface. */
+    fun setChartBackground(argb: Long) = viewModelScope.launch {
+        container.settings.setChartBackground(argb)
     }
 
     /** Replaces the drawing list for one chart ("SYMBOL|INTERVAL"). */
@@ -376,6 +382,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         onIndicators = { indicatorsOpen = true },
                         onCandleColors = viewModel::setCandleColors,
                         onSkin = viewModel::setChartSkin,
+                        onBackground = viewModel::setChartBackground,
                         onDrawings = viewModel::setDrawings,
                         onCreate = viewModel::createChartAlert,
                         onBars = viewModel::setRequestedBars,
@@ -411,6 +418,7 @@ private fun MarketCard(
     onIndicators: () -> Unit,
     onCandleColors: (Long, Long) -> Unit,
     onSkin: (ChartSkinColors) -> Unit,
+    onBackground: (Long) -> Unit = {},
     onDrawings: (String, List<ChartDrawing>) -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit = {},
@@ -498,7 +506,7 @@ private fun MarketCard(
         // Timeframes are one rail, the way the terminal lays them out: five equal
         // cells in a single bordered box with the active one filled.
         IntervalRail(
-            skin = OpenChartSkin.of(settings.chartSkin),
+            skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground),
             interval = interval,
             onInterval = onInterval,
         )
@@ -550,6 +558,7 @@ private fun MarketCard(
                 timeframeLabel = intervalLabel(interval),
                 intervalMs = intervalMillis(interval),
                 skinId = settings.chartSkin,
+                backgroundColor = settings.chartBackground,
                 // While the alert line is armed the chart places it on its own
                 // price scale; nothing is drawn in a separate overlay layer, so
                 // the line and the alert value always agree.
@@ -605,6 +614,11 @@ private fun MarketCard(
     if (colorSheet) {
         ChartLookDialog(
             skinId = settings.chartSkin,
+            backgroundColor = settings.chartBackground,
+            onPickBackground = { color ->
+                onBackground(color)
+                colorSheet = false
+            },
             bull = settings.candleBull,
             bear = settings.candleBear,
             onPickSkin = { skin ->
@@ -781,6 +795,8 @@ private fun DrawingToolStrip(
 @Composable
 private fun ChartLookDialog(
     skinId: String,
+    backgroundColor: Long,
+    onPickBackground: (Long) -> Unit,
     bull: Long,
     bear: Long,
     onPickSkin: (ChartSkinColors) -> Unit,
@@ -844,6 +860,53 @@ private fun ChartLookDialog(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            MonoLabel("BACKGROUND")
+            Spacer(Modifier.height(8.dp))
+            // Swatches: the first clears the override (the skin's own surface).
+            CHART_BACKGROUNDS.chunked(5).forEach { rowItems ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowItems.forEach { option ->
+                        val selected = option.color == backgroundColor
+                        val shown = if (option.color == 0L) OpenChartSkin.of(skinId).background else Color(option.color)
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(shown)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) palette.red else palette.bone.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(6.dp),
+                                )
+                                .clickable { onPickBackground(option.color) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (option.color == 0L) {
+                                Text(
+                                    "AUTO",
+                                    fontFamily = Dossier.fonts.inter,
+                                    fontSize = 9.sp,
+                                    color = if (shown.luminance() > 0.4f) Color(0xFF15181A) else Color(0xFFE9ECF2),
+                                )
+                            } else if (selected) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    null,
+                                    tint = if (shown.luminance() > 0.4f) Color(0xFF15181A) else Color(0xFFE9ECF2),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                    // Keep the last row's cells the same width as the full rows.
+                    repeat(5 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
             MonoLabel("CANDLE COLOURS")
             Spacer(Modifier.height(8.dp))
             CANDLE_THEMES.forEach { theme ->
@@ -905,7 +968,7 @@ private fun FullscreenChartDialog(
     onClose: () -> Unit,
 ) {
     val palette = Dossier.colors
-    val skin = OpenChartSkin.of(settings.chartSkin)
+    val skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)
     var localTool by remember(tool) { mutableStateOf(tool) }
     LaunchedEffect(localTool) { onTool(localTool) }
 
@@ -1032,6 +1095,7 @@ private fun FullscreenChartDialog(
                     timeframeLabel = intervalLabel(interval),
                     intervalMs = intervalMillis(interval),
                     skinId = settings.chartSkin,
+                    backgroundColor = settings.chartBackground,
                     alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
                     onPlaceAlert = if (alertArmed) {
                         { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }

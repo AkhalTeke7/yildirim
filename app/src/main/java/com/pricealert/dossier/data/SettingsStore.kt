@@ -39,6 +39,8 @@ data class AppSettings(
     val candleBear: Long = 0xFF0F0F0F,
     /** Chart surface: `steel` (light grey) or `night` (dark). */
     val chartSkin: String = "steel",
+    /** ARGB colour behind the candles; 0 = the skin's own surface. */
+    val chartBackground: Long = 0L,
     /** User drawings per "SYMBOL|INTERVAL" as one JSON object. */
     val chartDrawings: String = "{}",
     /** The pre-trade checklist sheet: pair, setup, timeframe and ticked answers. */
@@ -61,6 +63,7 @@ class SettingsStore(private val context: Context) {
         val CANDLE_BEAR = longPreferencesKey("candle_bear_color")
         val CHART_DRAWINGS = stringPreferencesKey("chart_drawings_json")
         val CHART_SKIN = stringPreferencesKey("chart_skin")
+        val CHART_BACKGROUND = longPreferencesKey("chart_background")
         val CHECKLIST = stringPreferencesKey("pre_trade_checklist_json")
     }
 
@@ -81,6 +84,7 @@ class SettingsStore(private val context: Context) {
             candleBull = p[Keys.CANDLE_BULL] ?: 0xFF0AB312,
             candleBear = p[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F,
             chartSkin = p[Keys.CHART_SKIN] ?: "steel",
+            chartBackground = p[Keys.CHART_BACKGROUND] ?: 0L,
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
             checklist = p[Keys.CHECKLIST] ?: "{}",
         )
@@ -96,6 +100,13 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.CHART_SKIN] = id
             prefs[Keys.CANDLE_BULL] = bull
             prefs[Keys.CANDLE_BEAR] = bear
+        }
+    }
+
+    /** Chart background override; 0 goes back to the skin's own surface. */
+    suspend fun setChartBackground(argb: Long) {
+        context.dataStore.edit { prefs ->
+            if (argb == 0L) prefs.remove(Keys.CHART_BACKGROUND) else prefs[Keys.CHART_BACKGROUND] = argb
         }
     }
 

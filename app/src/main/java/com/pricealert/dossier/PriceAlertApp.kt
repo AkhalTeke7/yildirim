@@ -4,6 +4,7 @@ import android.app.Application
 import com.pricealert.dossier.alert.AlarmPlayer
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.alert.AlertEngine
+import com.pricealert.dossier.alert.StructureMonitor
 import com.pricealert.dossier.data.SettingsStore
 import com.pricealert.dossier.data.ai.AiChatRunner
 import com.pricealert.dossier.data.ai.AiEngine
@@ -49,6 +50,8 @@ class PriceAlertApp : Application() {
     lateinit var db: DossierDatabase
         private set
     lateinit var alertEngine: AlertEngine
+        private set
+    lateinit var structureMonitor: StructureMonitor
         private set
     /** Pine indicator library + per-chart attachments. */
     lateinit var indicators: IndicatorStore
@@ -117,6 +120,8 @@ class PriceAlertApp : Application() {
         aiTools = AiTools(this)
         aiChat = AiChatRunner(this)
         alertEngine = AlertEngine(this)
+        structureMonitor = StructureMonitor(this, http)
+        structureMonitor.start()
 
         runCatching { AlarmPlayer.ensureChannel(this) }
             .onFailure { Log.e("Yildirim", "notification channel setup failed", it) }

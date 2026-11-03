@@ -20,7 +20,7 @@ val LocalDossier = staticCompositionLocalOf { NightPalette }
 @Composable
 fun PriceAlertTheme(
     mode: ThemeMode,
-    language: AppLanguage = AppLanguage.FA,
+    language: AppLanguage = AppLanguage.EN,
     content: @Composable () -> Unit,
 ) {
     val palette = when (mode) {
@@ -58,9 +58,9 @@ fun PriceAlertTheme(
             error = palette.red,
         )
     }
-    val bodyFont = if (language == AppLanguage.FA) AppFonts.vazirmatn else AppFonts.inter
-    val titleFont = if (language == AppLanguage.FA) AppFonts.vazirmatn else AppFonts.spaceGrotesk
-    val labelFont = if (language == AppLanguage.FA) AppFonts.vazirmatn else AppFonts.jetbrainsMono
+    val bodyFont = AppFonts.inter
+    val titleFont = AppFonts.spaceGrotesk
+    val labelFont = AppFonts.jetbrainsMono
     val typography = Typography(
         bodyLarge = TextStyle(fontFamily = bodyFont, fontSize = 15.sp, lineHeight = 22.sp),
         bodyMedium = TextStyle(fontFamily = bodyFont, fontSize = 13.sp, lineHeight = 19.sp),

@@ -8,7 +8,7 @@
  */
 
 import { api } from '../api.js';
-import { language, setLanguage, t } from '../i18n.js';
+import { t } from '../i18n.js';
 import { createProviderPanel } from '../providers.js';
 import {
   button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
@@ -23,7 +23,6 @@ export default async function settingsView(ctx, container, feature) {
   let pairs = [];
   let channels = [];
 
-  const languageRoot = el('div', { class: 'stack' });
   const themeRoot = el('div', { class: 'stack' });
   const watchlistRoot = el('div', { class: 'stack' });
   const messagingRoot = el('div', { class: 'stack' });
@@ -55,7 +54,7 @@ export default async function settingsView(ctx, container, feature) {
     el('header', { class: 'settings-heading' }, sectionLabel('—', 'Preferences & keys'),
       el('h1', { text: 'Settings' }), el('p', { text: 'Tap a section to open it. Only one stays open at a time.' })),
     mono('PREFERENCES'),
-    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [languageRoot, themeRoot,
+    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [themeRoot,
       el('details', {}, el('summary', { text: 'Watchlist & session details' }), watchlistRoot, summaryRoot)])),
     mono('ALERTS & MESSAGING'),
     el('div', { class: 'settings-group' }, pane('engine', 'Live alert engine', 'activity', engineRoot), pane('bots', 'Telegram & Bale bots', 'send', messagingRoot)),
@@ -104,13 +103,12 @@ export default async function settingsView(ctx, container, feature) {
   }
 
   function paint() {
-    paneSummaries.appearance.textContent = `${t(String(settings.themeMode || '—').toLowerCase().replace(/^./, (c) => c.toUpperCase()))} · ${language() === 'fa' ? 'فارسی' : 'English'}`;
+    paneSummaries.appearance.textContent = t(String(settings.themeMode || '—').toLowerCase().replace(/^./, (c) => c.toUpperCase()));
     paneSummaries.engine.textContent = t('No polling interval');
     paneSummaries.bots.textContent = t([settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected');
     paneSummaries.providers.textContent = t(`${Object.values(settings.providers || {}).filter((p) => p.hasKey).length} with keys`);
     paneSummaries.remote.textContent = t(ctx.status?.url || location.origin);
     renderSummary();
-    renderLanguage();
     renderTheme();
     renderWatchlist();
     renderMessaging();
@@ -129,20 +127,6 @@ export default async function settingsView(ctx, container, feature) {
 
   function cell(label, value) {
     return el('div', { class: 'stat' }, mono(label), el('span', { class: 'stat__value', style: { fontSize: '15px' }, text: String(value) }));
-  }
-
-  function renderLanguage() {
-    render(languageRoot,
-      sectionLabel('', 'Language'),
-      el('div', { class: 'row row--wrap', role: 'group', 'aria-label': t('Language') },
-        [['en', 'English'], ['fa', 'فارسی']].map(([id, label]) => chip(label, {
-          active: language() === id,
-          onClick: async () => {
-            if (language() === id) return;
-            await save({ language: id }, id === 'fa' ? 'Language set to Persian' : 'Language set to English');
-          },
-        }))),
-      el('p', { class: 'hint hint--dim', text: 'The language is shared with the phone. Persian uses right-to-left layout and the bundled Vazirmatn font.' }));
   }
 
   function renderTheme() {
@@ -286,7 +270,6 @@ export default async function settingsView(ctx, container, feature) {
     try {
       const result = await api.put('/api/settings', patch);
       settings = result.settings || settings;
-      if (patch.language && setLanguage(settings.language)) ctx.bus.emit('language.changed', settings.language);
       paint();
       toast(message || result.message || 'Settings updated', { tone: 'ok' });
     } catch (error) {
@@ -297,7 +280,6 @@ export default async function settingsView(ctx, container, feature) {
   off.push(ctx.bus.on('settings.changed', (data) => {
     if (!data) return;
     settings = { ...settings, ...data };
-    if (data.language) setLanguage(data.language);
     paint();
   }));
 

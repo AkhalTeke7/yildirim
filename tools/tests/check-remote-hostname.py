@@ -34,6 +34,11 @@ assert "JmDNS.create(InetAddress.getByName(next.address), next.name)" in adverti
 assert "org.jmdns:jmdns:3.5.12" in gradle
 assert "android.permission.CHANGE_WIFI_MULTICAST_STATE" in manifest
 assert "createMulticastLock" in advertiser and "release()" in advertiser
+assert "aResponder.start(next.name, next.port)" in advertiser
+responder = read("app/src/main/java/com/pricealert/dossier/remote/LocalMdnsResponder.kt")
+assert "created.reuseAddress = true" in responder and "created.bind(InetSocketAddress(MDNS_PORT))" in responder
+assert "joinGroup(InetSocketAddress(group, MDNS_PORT), iface)" in responder
+assert "name != hostName" in responder and "qtype != 1 && qtype != 255" in responder
 assert "waitForAnnounced" in advertiser and "HostnameState.READY" in advertiser
 assert "actualHost != RemoteHostname.host(next.name)" in advertiser
 assert "@Volatile private var desired" in advertiser

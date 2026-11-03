@@ -2278,3 +2278,16 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-card--full .chart-toolbar__tools > .button:not(.button--icon) svg { width: 18px; height: 18px; }
 .chart-card--full .chart-card__head { padding: 2px 4px; }
 .chart-card--full .chart-head__ticker { font-size: 11px; }
+
+/* Web drawing rail: browser-side tools, the phone chart is unchanged. */
+.chart-drawing-rail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chart-drawing-rail .button.button--icon { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
+.chart-drawing-rail .button.button--icon[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); border-color: var(--filled); }
+.chart-drawing-style { display: flex; align-items: center; gap: 6px; }
+.chart-drawing-color { width: 34px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); cursor: pointer; }
+.chart-drawing-width { height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: var(--bone); font: 11px 'JetBrains Mono', monospace; padding: 0 6px; }
+.chart-card--full { z-index: 950; height: 100dvh; width: 100vw; }
+.chart-card--full .chart-controls { overflow-y: auto; }
+.chart-card--full .chart-drawing-rail { flex-direction: column; flex-wrap: nowrap; }
+.chart-card--full .chart-drawing-style { flex-direction: column; }
+.chart-card--full .chart-drawing-width { width: 40px; }

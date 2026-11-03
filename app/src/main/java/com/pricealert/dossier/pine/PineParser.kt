@@ -235,6 +235,7 @@ class PineParser(
                 k++
             }
         }
+        if (peek(k).type == TokType.LBRACKET && peek(k + 1).type == TokType.RBRACKET) k += 2
         return peek(k).type == TokType.IDENT &&
             peek(k + 1).type == TokType.OP && peek(k + 1).text == "="
     }
@@ -257,6 +258,9 @@ class PineParser(
                 }
             }
         }
+        if (check(TokType.LBRACKET) && peek(1).type == TokType.RBRACKET) {
+            advance(); advance(); sb.append("[]")
+        }
         return sb.toString()
     }
 
@@ -269,7 +273,8 @@ class PineParser(
         }
         var declaredType: String? = null
         if (check(TokType.IDENT) && (peek(1).type == TokType.IDENT ||
-                (peek(1).type == TokType.OP && peek(1).text == "<"))
+                (peek(1).type == TokType.OP && peek(1).text == "<") ||
+                (peek(1).type == TokType.LBRACKET && peek(2).type == TokType.RBRACKET))
         ) {
             declaredType = parseTypeName()
         }
@@ -417,7 +422,8 @@ class PineParser(
                 var typeName: String? = null
                 if (check(TokType.IDENT) &&
                     (peek(1).type == TokType.IDENT ||
-                        (peek(1).type == TokType.OP && peek(1).text == "<"))
+                        (peek(1).type == TokType.OP && peek(1).text == "<") ||
+                        (peek(1).type == TokType.LBRACKET && peek(2).type == TokType.RBRACKET))
                 ) {
                     typeName = parseTypeName()
                 }

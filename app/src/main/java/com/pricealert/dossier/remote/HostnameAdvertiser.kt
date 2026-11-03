@@ -48,6 +48,7 @@ class HostnameAdvertiser(
     private var active: Publication? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private val aResponder = LocalMdnsResponder()
 
     private data class Target(val name: String, val port: Int, val address: String)
     private data class Publication(val target: Target, val dns: JmDNS)
@@ -111,7 +112,14 @@ class HostnameAdvertiser(
                             "Choose another name; the IP address still works.",
                     )
                 }
-                else -> onChange(HostnameAdvertisement(next.name, next.port, HostnameState.READY))
+                else -> {
+                    // Start the explicit A-record fallback only after JmDNS has
+                    // finished probing, so it cannot answer JmDNS's own probe and
+                    // force a rename. Some Android builds drop JmDNS replies even
+                    // while the service announcement reports READY.
+                    aResponder.start(next.name, next.port)
+                    onChange(HostnameAdvertisement(next.name, next.port, HostnameState.READY))
+                }
             }
         } catch (error: Exception) {
             closeActive()
@@ -147,6 +155,7 @@ class HostnameAdvertiser(
     }
 
     private fun closeActive() {
+        aResponder.stop()
         val current = active
         active = null
         runCatching { current?.dns?.close() }

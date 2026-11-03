@@ -117,7 +117,13 @@ object AlarmPlayer {
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(event.pair.ifBlank { "Yildirim alert" })
             .setContentText(
-                listOf(event.target, event.note.ifBlank { "target reached" })
+                listOf(event.target, event.note.ifBlank {
+                    when (event.source) {
+                        "bearish_mss_5m" -> "Bearish MSS confirmed on 5m"
+                        "bullish_mss_5m" -> "Bullish MSS confirmed on 5m"
+                        else -> "target reached"
+                    }
+                })
                     .filter { it.isNotBlank() }.joinToString(" — ")
             )
             .setStyle(

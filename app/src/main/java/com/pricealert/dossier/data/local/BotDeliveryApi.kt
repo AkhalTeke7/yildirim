@@ -39,6 +39,8 @@ class BotDeliveryApi(
             append("Yildirim alert triggered\n")
             append("Market: ").append(event.pair).append('\n')
             append("Target: ").append(event.target)
+            if (event.source == "bearish_mss_5m") append("\nConfirmation: bearish MSS on 5m")
+            if (event.source == "bullish_mss_5m") append("\nConfirmation: bullish MSS on 5m")
             if (event.note.isNotBlank()) append("\nNote: ").append(event.note)
             append("\nTime: ").append(event.triggeredAt)
         }

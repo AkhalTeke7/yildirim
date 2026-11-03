@@ -58,7 +58,8 @@ data class ChartSnapshot(
  * same reachable neighbourhood. Anything that goes wrong leaves the UI on the
  * live tick chart instead of an empty box.
  */
-class TradingViewChartFeed(http: OkHttpClient) {
+class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompletion: Boolean = false) {
+    private var initialSeriesComplete = false
 
     private val client: OkHttpClient = http.newBuilder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -97,6 +98,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
         val count = (bars ?: requestedBars).coerceIn(300, 5000)
         if (attached && this.symbol == symbol && this.interval == interval && requestedBars == count) return
         requestedBars = count
+        initialSeriesComplete = false
         this.symbol = symbol
         this.interval = interval
         attached = true
@@ -135,6 +137,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
     }
 
     private fun connect() {
+        initialSeriesComplete = false
         session = "cs_" + UUID.randomUUID().toString().replace("-", "").take(12)
         val endpoint = TradingViewEndpoints.CHART[endpointIndex % TradingViewEndpoints.CHART.size]
         val request = Request.Builder()
@@ -183,7 +186,14 @@ class TradingViewChartFeed(http: OkHttpClient) {
     private fun handlePacket(packet: JSONObject) {
         when (packet.optString("m")) {
             "timescale_update", "du", "series_timeframe" -> mergeBars(packet)
-            "series_completed", "symbol_resolved", "series_loading" -> Unit
+            "series_completed" -> {
+                initialSeriesComplete = true
+                if (requireSeriesCompletion && _state.value.candles.isNotEmpty()) {
+                    _state.value = _state.value.copy(loading = false, failed = false,
+                        status = "Live · ${_state.value.candles.size} bars")
+                }
+            }
+            "symbol_resolved", "series_loading" -> Unit
             "symbol_error", "series_error", "critical_error", "protocol_error", "error" -> {
                 val method = packet.optString("m").replace('_', ' ')
                 _state.value = _state.value.copy(
@@ -217,7 +227,7 @@ class TradingViewChartFeed(http: OkHttpClient) {
             candles = candles,
             requestedBars = requestedBars,
             status = "Live · ${candles.size} bars",
-            loading = false,
+            loading = requireSeriesCompletion && !initialSeriesComplete,
             failed = false,
         )
     }

@@ -1,5 +1,6 @@
 package com.pricealert.dossier.remote
 
+import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.EconEvent
 import com.pricealert.dossier.data.PairMeta
@@ -119,6 +120,11 @@ object RemoteJson {
         .num("currentPrice", alert.currentPrice)
         .put("enabled", alert.enabled == 1)
         .put("createdAt", alert.createdAt)
+        .put("phase", if (alert.enabled != 1) "paused" else if (alert.armedAt > 0L) "confirmation" else "zone")
+        .put("armedAt", alert.armedAt)
+        .put("lastClosedBarTime", alert.lastClosedBarTime)
+        .put("structureStatus", alert.lastStructureEvent)
+        .put("confirmationConfig", JSONObject(StructureCodec.config(StructureCodec.config(alert.confirmationConfig))))
 
     fun triggered(event: TriggeredEntity): JSONObject = JSONObject()
         .put("id", event.id)
@@ -459,7 +465,7 @@ object RemoteJson {
         }
         return JSONObject()
             .put("themeMode", settings.themeMode.name)
-            .put("language", settings.language.tag)
+            .put("language", "en")
             .put("hiddenPairs", JSONArray(settings.hiddenPairs))
             .put("activeProvider", settings.activeProvider)
             .put("providers", providers)

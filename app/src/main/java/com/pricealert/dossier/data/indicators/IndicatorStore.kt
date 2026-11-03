@@ -56,18 +56,26 @@ class IndicatorStore(
                 ?.takeIf { it.isNotBlank() }
                 ?: file.removeSuffix(".pine").replace('_', ' ')
             val id = "builtin-${file.removeSuffix(".pine")}"
-            if (scriptDao.byId(id) != null) return@forEachIndexed
-            scriptDao.upsert(
-                IndicatorScriptEntity(
-                    id = id,
-                    name = name,
-                    code = code,
-                    version = PineEngine.detectVersion(code),
-                    builtIn = true,
-                    createdAt = now + index,
-                    updatedAt = now + index,
-                ),
+            val existing = scriptDao.byId(id)
+            // Bundled code is authoritative: an app update replaces a stale bundled
+            // snapshot (the retired OB-PD adaptation) instead of leaving it installed
+            // forever. User-created copies are never touched.
+            if (existing != null && (!existing.builtIn || existing.code == code)) return@forEachIndexed
+            val entity = IndicatorScriptEntity(
+                id = id,
+                name = name,
+                code = code,
+                version = PineEngine.detectVersion(code),
+                builtIn = true,
+                createdAt = existing?.createdAt ?: (now + index),
+                updatedAt = now + index,
             )
+            scriptDao.upsert(entity)
+            if (existing != null && existing.code != code) {
+                attachDao.allOnce()
+                    .filter { it.scriptId == id && it.code == existing.code }
+                    .forEach { attachDao.update(it.copy(code = code, title = name)) }
+            }
         }
     }
 
@@ -79,19 +87,32 @@ class IndicatorStore(
     suspend fun ensureDefaultOn(symbol: String, interval: String) {
         if (symbol.isBlank()) return
         val prefs = context.getSharedPreferences("price_alert_settings", Context.MODE_PRIVATE)
-        // Removing the bundled study is a decision: it never comes back on its own.
-        if (prefs.getBoolean(KEY_DEFAULT_REMOVED, false)) return
+        val key = defaultKey(symbol, interval)
+        // Removing the bundled study is a decision per symbol/timeframe: detaching
+        // it on 5m must not hide it on 15m/1h, and it never comes back on the key
+        // where the user removed it.
+        val removed = prefs.getStringSet(KEY_DEFAULT_REMOVED_KEYS, emptySet()) ?: emptySet()
+        if (key in removed) return
         if (attachDao.listFor(symbol, interval).isNotEmpty()) return
         val script = scriptDao.byId(DEFAULT_SCRIPT_ID) ?: return
         attach(script, symbol, interval)
     }
 
     /** Called when the user removes an indicator so the default can step aside. */
-    fun noteDetached(scriptId: String?) {
+    fun noteDetached(scriptId: String?, symbol: String = "", interval: String = "") {
         if (scriptId != DEFAULT_SCRIPT_ID) return
-        context.getSharedPreferences("price_alert_settings", Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_DEFAULT_REMOVED, true).apply()
+        val prefs = context.getSharedPreferences("price_alert_settings", Context.MODE_PRIVATE)
+        if (symbol.isBlank() || interval.isBlank()) {
+            prefs.edit().putBoolean(KEY_DEFAULT_REMOVED, true).apply()
+            return
+        }
+        val key = defaultKey(symbol, interval)
+        val removed = (prefs.getStringSet(KEY_DEFAULT_REMOVED_KEYS, emptySet()) ?: emptySet()).toMutableSet()
+        removed += key
+        prefs.edit().putStringSet(KEY_DEFAULT_REMOVED_KEYS, removed).apply()
     }
+
+    private fun defaultKey(symbol: String, interval: String): String = "$symbol|$interval"
 
     suspend fun saveScript(name: String, code: String, id: String? = null): IndicatorScriptEntity {
         val now = System.currentTimeMillis()
@@ -176,6 +197,7 @@ class IndicatorStore(
 
     companion object {
         private const val KEY_DEFAULT_REMOVED = "indicator_default_removed"
+        private const val KEY_DEFAULT_REMOVED_KEYS = "indicator_default_removed_keys"
         private const val DEFAULT_SCRIPT_ID = "builtin-ict_order_block"
     }
 

@@ -196,10 +196,8 @@ class PineInterpreter(
     private fun execFor(stmt: ForStmt): Any? {
         val from = num(eval(stmt.from)) ?: 0.0
         val to = num(eval(stmt.to)) ?: 0.0
-        // Pine counts down automatically when `to` is below `from`.
-        // Pine's `for i = 0 to n - 1` runs zero times when n == 0; the default
-        // step is always +1. Only an explicit `by` may walk backwards.
-        var by = stmt.step?.let { num(eval(it)) } ?: 1.0
+        // Pine chooses the direction from the bounds when no step is supplied.
+        var by = stmt.step?.let { num(eval(it)) } ?: if (from <= to) 1.0 else -1.0
         if (by == 0.0) by = 1.0
         if ((to - from) * by < 0) return null
         val iterations = kotlin.math.abs((to - from) / by) + 1
@@ -327,10 +325,10 @@ class PineInterpreter(
             }
             "==" -> valuesEqual(l, r)
             "!=" -> !valuesEqual(l, r)
-            ">" -> compare(l, r) > 0
-            "<" -> compare(l, r) < 0
-            ">=" -> compare(l, r) >= 0
-            "<=" -> compare(l, r) <= 0
+            ">" -> l != null && r != null && compare(l, r) > 0
+            "<" -> l != null && r != null && compare(l, r) < 0
+            ">=" -> l != null && r != null && compare(l, r) >= 0
+            "<=" -> l != null && r != null && compare(l, r) <= 0
             else -> throw PineError(expr.line, expr.col, "Unsupported operator '${expr.op}'")
         }
     }
@@ -579,8 +577,7 @@ class PineInterpreter(
             }
             if (base in NAMESPACES && baseValue == null) return callNamespace(base, fn, call)
         }
-        callNamespace("", name, call)
-        return null
+        return callNamespace("", name, call)
     }
 
     /** Binds parameters, runs the body, then restores the caller's bindings. */
@@ -760,7 +757,7 @@ class PineInterpreter(
             "array" -> {
                 val name = fn
                 return when (name) {
-                    "new" -> {
+                    "new", "new_label", "new_line", "new_box", "new_float", "new_int", "new_bool", "new_string" -> {
                         val generic = call.callee.substringAfter('<', "").substringBefore('>')
                         PineArray(mutableListOf(), generic)
                     }
@@ -1127,7 +1124,7 @@ class PineInterpreter(
         } else {
             srcExpr = NameExpr(if (isHigh) "high" else "low", call.line, call.col)
         }
-        val center = seriesAt(srcExpr, left) ?: return null
+        val center = seriesAt(srcExpr, right) ?: return null
         for (k in 0..(left + right)) {
             val v = seriesAt(srcExpr, k) ?: return null
             if (isHigh) { if (v > center) return null } else { if (v < center) return null }
@@ -1395,7 +1392,7 @@ class PineInterpreter(
                     price = y,
                     text = strArg(call, 2, "text", ""),
                     textColor = colorLong(arg(call, 5, "textcolor")) ?: 0xFFE8E4DA,
-                    small = toStr(arg(call, 8, "size")) == "size.small" || toStr(arg(call, 8, "size")) == "size.tiny",
+                    small = toStr(arg(call, 8, "size")) in setOf("small", "tiny", "size.small", "size.tiny"),
                     above = style.contains("label_down"),
                 )
                 trimDrawings()
@@ -1427,6 +1424,10 @@ class PineInterpreter(
                 null
             }
             "get_text" -> labels[handleId(arg(call, 0, "id"))]?.text
+            "get_y" -> labels[handleId(arg(call, 0, "id"))]?.price
+            "get_x" -> labels[handleId(arg(call, 0, "id"))]?.time?.let { time ->
+                bars.indexOfFirst { it.time == time }.takeIf { it >= 0 }?.toDouble()
+            }
             else -> throw PineError(call.line, call.col, "Unsupported label function 'label.$fn'")
         }
     }

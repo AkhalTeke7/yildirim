@@ -45,9 +45,9 @@ fun Text(
     onTextLayout: (TextLayoutResult) -> Unit = {},
     style: TextStyle = LocalTextStyle.current,
 ) {
-    val language = LocalAppLanguage.current
-    val localized = AppStrings.translate(text, language)
-    val isPersian = language == AppLanguage.FA && PERSIAN.containsMatchIn(localized)
+    val localized = text
+    // The UI is English; only user-authored text may contain Persian/Arabic script.
+    val isPersian = PERSIAN.containsMatchIn(localized)
     val resolvedFamily = if (isPersian) AppFonts.vazirmatn else fontFamily
     val resolvedTracking = if (isPersian) 0.sp else letterSpacing
     val technical = !isPersian && Regex("^(?:https?://|\\d|[A-Z0-9]{2,}[/._-]).*").containsMatchIn(localized)

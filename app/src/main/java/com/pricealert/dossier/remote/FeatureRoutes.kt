@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.alert.AlertFactory
+import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
@@ -513,6 +514,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 body.text("note", Limits.NOTE),
                 body.text("channel", Limits.NAME),
                 body.text("id", 64).ifBlank { null },
+                body.optJSONObject("confirmationConfig")?.let { StructureCodec.config(it.toString()) },
             ).fold(
                 onSuccess = { alert ->
                     syncMonitor(deps.app)
@@ -533,6 +535,23 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 return@put
             }
             val body = call.bodyObject()
+            // A pause toggle must not recreate the alert or erase its checkpoint.
+            if (body.length() == 1 && body.has("enabled")) {
+                val enabled = body.bool("enabled", true)
+                val dao = deps.app.db.alertDao()
+                if (dao.setEnabled(id, if (enabled) 1 else 0) == 0) {
+                    call.fail(HttpStatusCode.NotFound, "Alert is no longer active")
+                    return@put
+                }
+                val stored = dao.byId(id)
+                if (stored == null) {
+                    call.fail(HttpStatusCode.NotFound, "Alert is no longer active")
+                    return@put
+                }
+                syncMonitor(deps.app)
+                call.json(RemoteJson.alert(stored).put("saved", true))
+                return@put
+            }
             val result = AlertFactory.create(
                 deps.app,
                 body.text("pair", Limits.NAME).ifBlank { existing.pair },
@@ -541,6 +560,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 if (body.has("note")) body.text("note", Limits.NOTE) else existing.note,
                 if (body.has("channel")) body.text("channel", Limits.NAME) else existing.channel,
                 editingId = id,
+                confirmationConfig = body.optJSONObject("confirmationConfig")?.let { StructureCodec.config(it.toString()) },
             )
             val updated = result.getOrElse { error ->
                 call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Alert rejected")
@@ -611,7 +631,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                     return@post
                 }
             val recent = deps.app.db.triggeredDao().allOnce().take(20)
-            call.ok(if (fired == 0) "No target crossed" else "$fired alert(s) fired") {
+            call.ok(if (fired == 0) "Zones checked; confirmation awaits closed 5m candles" else "$fired alert(s) fired") {
                 put("fired", fired)
                 put("triggered", jsonArray(recent, RemoteJson::triggered))
             }
@@ -1674,6 +1694,17 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             call.json(RemoteJson.attachment(attached).put("attached", true))
         }
 
+        get("chart/{id}") {
+            call.require(deps) ?: return@get
+            val id = call.parameters["id"].orEmpty()
+            val item = deps.app.db.chartIndicatorDao().byId(id)
+            if (item == null) {
+                call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$id'")
+                return@get
+            }
+            call.json(RemoteJson.attachment(item))
+        }
+
         put("chart/{id}") {
             call.require(deps) ?: return@put
             val id = call.parameters["id"].orEmpty()
@@ -1720,7 +1751,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 return@delete
             }
             // Same pair of calls the panel makes, in the same order.
-            deps.app.indicators.noteDetached(item.scriptId)
+            deps.app.indicators.noteDetached(item.scriptId, item.symbol, item.interval)
             deps.app.indicators.detach(id)
             broadcastAttachments(deps, item.symbol, item.interval)
             call.ok("'${item.title}' removed from ${item.symbol} · ${item.interval}")
@@ -1728,8 +1759,10 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
 
         /**
          * Runs a script over the candles the shared chart feed already loaded, with
-         * the on-device interpreter. No candles means no run — the answer says so
-         * instead of inventing a series.
+         * the on-device interpreter. `attachmentId` is the safe path for a chart
+         * attachment: the list payload omits code, so the server resolves the stored
+         * snapshot, its own symbol/timeframe and its inputs instead of asking the
+         * browser to resend code it never received.
          */
         post("run") {
             call.require(deps) ?: return@post
@@ -1742,7 +1775,17 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 )
                 return@post
             }
-            val symbol = body.text("symbol", Limits.NAME).ifBlank { snapshot.symbol }
+            val attachmentId = body.text("attachmentId", 64)
+            val attachment = if (attachmentId.isNotBlank()) {
+                val item = deps.app.db.chartIndicatorDao().byId(attachmentId)
+                if (item == null) {
+                    call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$attachmentId'")
+                    return@post
+                }
+                item
+            } else null
+            val symbol = body.text("symbol", Limits.NAME)
+                .ifBlank { attachment?.symbol ?: snapshot.symbol }
             if (!symbol.equals(snapshot.symbol, ignoreCase = true)) {
                 call.fail(
                     HttpStatusCode.Conflict,
@@ -1750,25 +1793,40 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 )
                 return@post
             }
-            val interval = body.text("interval", 8).ifBlank { snapshot.interval }
-            val scriptId = body.text("scriptId", 64)
-            val code = if (scriptId.isNotBlank()) {
-                val script = deps.app.db.indicatorScriptDao().byId(scriptId)
-                if (script == null) {
-                    call.fail(HttpStatusCode.NotFound, "No script with id '$scriptId'")
-                    return@post
-                }
-                script.code
-            } else body.rawText("code", Limits.CODE)
-            if (code.isBlank()) {
-                call.fail(HttpStatusCode.BadRequest, "Either 'scriptId' or 'code' is required")
+            val interval = body.text("interval", 8)
+                .ifBlank { attachment?.interval ?: snapshot.interval }
+            if (interval != snapshot.interval) {
+                call.fail(
+                    HttpStatusCode.Conflict,
+                    "The chart feed is on ${snapshot.interval}; open $interval before running a script on it",
+                )
                 return@post
             }
+            val scriptId = body.text("scriptId", 64)
+            val code = when {
+                attachment != null -> attachment.code
+                scriptId.isNotBlank() -> {
+                    val script = deps.app.db.indicatorScriptDao().byId(scriptId)
+                    if (script == null) {
+                        call.fail(HttpStatusCode.NotFound, "No script with id '$scriptId'")
+                        return@post
+                    }
+                    script.code
+                }
+                else -> body.rawText("code", Limits.CODE)
+            }
+            if (code.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "Either 'attachmentId', 'scriptId' or 'code' is required")
+                return@post
+            }
+            val settings = if (attachment != null) {
+                IndicatorSettings.decode(attachment.settingsJson) + body.stringMap("settings", 40)
+            } else body.stringMap("settings", 40)
             val bars = snapshot.candles.map { candle ->
                 PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume)
             }
             val outcome = withContext(Dispatchers.Default) {
-                PineEngine.execute(code, bars, body.stringMap("settings", 40), interval, symbol)
+                PineEngine.execute(code, bars, settings, interval, symbol)
             }
             call.json(
                 JSONObject()
@@ -2035,12 +2093,10 @@ private fun Route.settingsRoutes(deps: ServerDeps) {
 
             if (body.has("language")) {
                 val raw = body.text("language", 8)
-                val language = com.pricealert.dossier.ui.i18n.AppLanguage.fromTag(raw)
-                if (!raw.equals(language.tag, ignoreCase = true)) {
-                    call.fail(HttpStatusCode.BadRequest, "Unknown language '$raw' — use en or fa")
+                if (!raw.equals("en", ignoreCase = true)) {
+                    call.fail(HttpStatusCode.BadRequest, "The UI is English-only; language '$raw' is not available")
                     return@put
                 }
-                deps.app.settings.setLanguage(language)
                 applied.put("language")
             }
 

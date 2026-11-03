@@ -860,3 +860,15 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 - `node --experimental-default-type=module tools/tests/chart-position.mjs` covers long/short math, level handles, clamping, locking, group resizing, history, cancellation and canvas placement/labels.
 - `node tools/tests/chart-drawing-browser.cjs [mobile]` additionally creates both position tools, tests numeric validation and mocked API reload in Chromium; mobile uses touch emulation.
 - `bash tools/tests/run-drawing-phase1-native.sh` covers production position and group geometry; `bash tools/tests/run-native-position-placement.sh` compiles the native placement builder extracted from `PriceChart.kt`. `JSON_CLASSES=... bash tools/tests/run-chart-drawing-edit.sh` checks the real native JSON model, including long/short persistence and invalid position rejection. None of these is an Android build, device interaction, real HTTP/DataStore or broker test. See `docs/drawing-positions.md`.
+
+### Pine array sorting
+
+`JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-pine-sort.sh` compiles the Pine engine and tests numeric/string `array.sort` and `array.sort_indices`, including both `order.*` constants, method/named calls, default order, missing/empty values, validation and execution budget. User-defined-type sorting/`sort_field` is not implemented. This fixture is not the user's device-stored indicator, and does not establish that the rest of it is supported.
+
+### Position price-following display
+
+`node --experimental-default-type=module tools/tests/chart-position-trace.mjs` tests entry-touch inference, current-price arrow, live updates, neutral/hover/selected fills, and absence of a position perimeter using mocked canvas data. `node tools/tests/chart-position-trace-browser.cjs` exercises hover and tracking in real Chromium with fixture candles. `bash tools/tests/run-native-position-trace.sh` compiles the production touch helper and `bash tools/tests/run-native-position-render.sh` compiles the actual position-rendering branch with drawing stubs. None of these verifies an Android Compose build/device or the live feed. See `docs/drawing-positions.md` for OHLC/history limitations.
+
+### Historical data / backtest groundwork
+
+`python3 tools/tests/histdata-prepare.py` tests the standalone HistData offline preparer using synthetic data. `bash tools/tests/run-backtest-simulation.sh` compiles and tests the pure Kotlin simulation with a stub Candle. Neither is connected to the chart; see `docs/backtest-history.md` for scope and assumptions.

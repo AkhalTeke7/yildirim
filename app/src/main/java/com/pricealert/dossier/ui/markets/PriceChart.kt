@@ -162,6 +162,7 @@ internal fun PriceChart(
     // for scales, legends, indicators, alerts and historical candles.
     val liveTransition = remember(resetKey) { LiveCandleTransition() }
     var visualClose by remember(resetKey) { mutableStateOf<Pair<Long, Double>?>(null) }
+    val positionTraceCache = remember(candles, intervalMs) { mutableMapOf<Pair<Long, Double>, PositionTrace?>() }
     val liveCandle = candles.lastOrNull()
     LaunchedEffect(resetKey, liveCandle?.time, liveCandle?.close) {
         if (liveCandle == null || !liveCandle.close.isFinite()) {
@@ -1015,6 +1016,12 @@ internal fun PriceChart(
                 else editDraft?.let { edit -> drawings.map { if (it.id == edit.id) edit else it } } ?: drawings
             val visibleDrawings = if (draft != null) editedDrawings + draft!! else editedDrawings
             visibleDrawings.forEach { drawing ->
+                val trace = if (isPosition(drawing.tool) && drawing.id != draft?.id) {
+                    if (positionTraceCache.size > 512) positionTraceCache.clear()
+                    val key = drawing.t1 to drawing.p1
+                    if (!positionTraceCache.containsKey(key)) positionTraceCache[key] = positionTrace(candles, drawing.t1, drawing.p1, intervalMs)
+                    positionTraceCache[key]
+                } else null
                 drawOneDrawing(
                     drawing = drawing,
                     candles = candles,
@@ -1030,6 +1037,9 @@ internal fun PriceChart(
                     yOf = { value -> yOf(value) },
                     thin = false,
                     pricePrecision = axisScale.decimals,
+                    selected = drawing.id in selectedDrawingIds,
+                    trace = trace,
+                    visualPrice = visualClose?.takeIf { it.first == candles.lastOrNull()?.time }?.second,
                 )
                 if (drawing.id in selectedDrawingIds && selectedDrawingIds.size == 1 && tool == DrawingTool.NONE && !drawing.locked) {
                     drawingHandles(drawing, box).forEach { (_, handle) ->
@@ -1341,6 +1351,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     yOf: (Double) -> Float,
     thin: Boolean,
     pricePrecision: Int,
+    selected: Boolean,
+    trace: PositionTrace?,
+    visualPrice: Double?,
 ) {
     fun xOf(time: Long): Float =
         plotLeft + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
@@ -1385,20 +1398,37 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val left = minOf(xOf(drawing.t1), xOf(drawing.t2)); val right = maxOf(xOf(drawing.t1), xOf(drawing.t2))
             val entry = yOf(drawing.p1); val target = yOf(drawing.p2); val stopY = yOf(stop)
             val width = (right - left).coerceAtLeast(1f)
-            drawRect(Color(0xFF22A86D).copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
-            drawRect(Color(0xFFE34F57).copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
-            listOf(entry, target, stopY).forEach { y -> drawLine(color, Offset(left, y), Offset(right, y), strokeWidth = stroke) }
-            drawLine(color, Offset(left, minOf(target, stopY)), Offset(left, maxOf(target, stopY)), strokeWidth = stroke)
-            drawLine(color, Offset(right, minOf(target, stopY)), Offset(right, maxOf(target, stopY)), strokeWidth = stroke)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = drawingColor.toArgb(); textSize = 11.sp.toPx(); typeface = Typeface.create("monospace", Typeface.NORMAL)
+            val rewardColor = if (selected) Color(0xFF22A86D) else Color(0xFF676A6E)
+            val riskColor = if (selected) Color(0xFFE34F57) else Color(0xFF676A6E)
+            drawRect(rewardColor.copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
+            drawRect(riskColor.copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
+            if (trace != null) {
+                val price = visualPrice?.takeIf { it.isFinite() } ?: trace.price
+                val progress = yOf(price.coerceIn(minOf(drawing.p2, stop), maxOf(drawing.p2, stop)))
+                drawRect(Color(0xFF20242A).copy(alpha = 0.16f), Offset(left, minOf(entry, progress)), Size(width, abs(progress - entry)))
+                val from = Offset(xOf(trace.touchTime), entry); val to = Offset(xOf(trace.priceTime), yOf(price))
+                val arrowColor = Color.White.copy(alpha = 0.95f)
+                drawLine(arrowColor, from, to, strokeWidth = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+                val angle = kotlin.math.atan2((to.y - from.y).toDouble(), (to.x - from.x).toDouble())
+                val length = 7.dp.toPx()
+                val a = Offset(to.x - length * kotlin.math.cos(angle - 0.5).toFloat(), to.y - length * kotlin.math.sin(angle - 0.5).toFloat())
+                val b = Offset(to.x - length * kotlin.math.cos(angle + 0.5).toFloat(), to.y - length * kotlin.math.sin(angle + 0.5).toFloat())
+                drawLine(arrowColor, a, to, strokeWidth = 1.2.dp.toPx())
+                drawLine(arrowColor, to, b, strokeWidth = 1.2.dp.toPx())
             }
-            val risk = abs(drawing.p1 - stop)
-            val ratio = if (risk > 0.0) abs(drawing.p2 - drawing.p1) / risk else 0.0
-            val canvas = drawContext.canvas.nativeCanvas
-            canvas.drawText("Target ${formatPrice(drawing.p2, pricePrecision)}", left + 4.dp.toPx(), target - 4.dp.toPx(), paint)
-            canvas.drawText("Entry ${formatPrice(drawing.p1, pricePrecision)} · R:R ${String.format(Locale.US, "%.2f", ratio)}", left + 4.dp.toPx(), entry - 4.dp.toPx(), paint)
-            canvas.drawText("Stop ${formatPrice(stop, pricePrecision)}", left + 4.dp.toPx(), stopY - 4.dp.toPx(), paint)
+            // Only the entry line; the position has no perimeter border.
+            drawLine(color, Offset(left, entry), Offset(right, entry), strokeWidth = stroke)
+            if (selected) {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = drawingColor.toArgb(); textSize = 11.sp.toPx(); typeface = Typeface.create("monospace", Typeface.NORMAL)
+                }
+                val risk = abs(drawing.p1 - stop)
+                val ratio = if (risk > 0.0) abs(drawing.p2 - drawing.p1) / risk else 0.0
+                val canvas = drawContext.canvas.nativeCanvas
+                canvas.drawText("Target ${formatPrice(drawing.p2, pricePrecision)}", left + 4.dp.toPx(), target - 4.dp.toPx(), paint)
+                canvas.drawText("Entry ${formatPrice(drawing.p1, pricePrecision)} · R:R ${String.format(Locale.US, "%.2f", ratio)}", left + 4.dp.toPx(), entry - 4.dp.toPx(), paint)
+                canvas.drawText("Stop ${formatPrice(stop, pricePrecision)}", left + 4.dp.toPx(), stopY - 4.dp.toPx(), paint)
+            }
         }
         DrawingTool.ELLIPSE -> {
             val x1 = xOf(drawing.t1); val x2 = xOf(drawing.t2)

@@ -41,9 +41,10 @@ const candles=Array.from({length:300},(_,i)=>({t:1700000000000+i*60000,o:100,c:1
 chart.update({symbol:'XAUUSD',interval:'1',candles});await wait();
 chart.setTool('long');p('pointerdown',220,220);p('pointermove',420,160);p('pointerup',420,160);await wait();
 let saved=changes.at(-1)[0];assert.equal(saved.tool,'long');assert(saved.stopPrice<saved.p1 && saved.p1<saved.p2);
+assert(fills.some(f=>f.color==='#676a6e'),'unselected position uses neutral fill');
+chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
 assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
 assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'));
-chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
 let targetHandle=arcs.at(-4);p('pointerdown',targetHandle.x,targetHandle.y);p('pointermove',targetHandle.x,targetHandle.y-25);p('pointerup',targetHandle.x,targetHandle.y-25);await wait();
 assert(changes.at(-1)[0].p2>saved.p2);saved=changes.at(-1)[0];
 assert.equal(chart.setSelectedPosition({entry:100,target:90,stop:95}),false);

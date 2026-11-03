@@ -469,6 +469,10 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                     t2 = t2,
                     p2 = p2,
                     note = item.optString("note").take(160),
+                    color = ChartDrawings.color(item.optString("color")),
+                    width = ChartDrawings.width(item.optDouble("width")),
+                    fillColor = ChartDrawings.color(item.optString("fillColor")),
+                    fillOpacity = ChartDrawings.opacity(item.optDouble("fillOpacity")),
                 )
             }
             val key = ChartDrawings.key(symbol, interval)
@@ -553,6 +557,10 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .put("t2", drawing.t2)
             .num("p2", drawing.p2)
             .put("note", drawing.note)
+            .put("color", drawing.color)
+            .put("width", drawing.width?.toString()?.toDouble())
+            .put("fillColor", drawing.fillColor)
+            .put("fillOpacity", drawing.fillOpacity?.toString()?.toDouble())
     }
 
 // ======================================================================== alerts

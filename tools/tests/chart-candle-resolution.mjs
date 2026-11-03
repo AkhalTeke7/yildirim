@@ -22,7 +22,7 @@ chart.update({ symbol: 'XAUUSD', interval: '1', candles: Array.from({length: 200
 const cv = root.querySelector('canvas');
 function draw() { const next = queue; queue = []; fills.length = 0; next.forEach(fn => fn(window.performance.now())); }
 draw();
-assert.equal(cv.width, 2400, '1x screens use a 2x backing canvas');
+assert.equal(cv.width, 1200, '1x screens use a 1:1 backing canvas');
 for (let i = 0; i < 23; i++) { cv.dispatchEvent(new window.WheelEvent('wheel', {clientX: 550, clientY: 200, deltaY: -100, cancelable: true})); draw(); }
 const bodies = fills.filter(f => f.color === '#00ee00' && f.args[2] > 5).map(f => f.args);
 assert(bodies.length >= 4, 'zoomed candles have visible filled bodies');
@@ -30,6 +30,6 @@ const bodyWidth = bodies[0][2], centres = bodies.map(a => a[0] + a[2]/2).sort((a
 const slot = centres[1] - centres[0];
 assert(bodyWidth > 18, `zoomed bodies scale beyond old 18px cap: ${bodyWidth}`);
 assert(bodyWidth / slot > 0.7 && bodyWidth / slot < 0.8, `body occupies roughly 74% of slot: ${bodyWidth}/${slot}`);
-for (const body of bodies) for (const value of body) assert(Math.abs(value * 2 - Math.round(value * 2)) < 1e-7, 'body edges use backing-pixel precision');
+for (const body of bodies) for (const value of body) assert(Math.abs(value - Math.round(value)) < 1e-7, 'body edges use backing-pixel precision');
 chart.destroy();
-console.log('OK — high-resolution backing pixels and proportional zoomed candle bodies');
+console.log('OK — display-pixel alignment and proportional zoomed candle bodies');

@@ -12,10 +12,8 @@ const VOLUME_LANE = 0.16;
 const BOTTOM_MARGIN = 0.04;
 const AXIS_WIDTH = 70;
 const TIME_HEIGHT = 24;
-// The backing store is never rendered below this device-pixel ratio. On a 1x
-// desktop screen the canvas is drawn at 2x and down-sampled by the browser, which
-// is what makes text and candles (and screenshots of them) look crisp.
-const MIN_RESOLUTION = 2;
+// Display at the actual device-pixel ratio to avoid browser resampling of the
+// bitmap. PNG export is rendered independently at its requested higher scale.
 const MAX_RESOLUTION = 4;
 const FONT_STACK = '"Trebuchet MS", -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
 const font = (size, weight = 400) => `${weight} ${size}px ${FONT_STACK}`;
@@ -699,8 +697,39 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     return best;
   }
 
-  const observer = new ResizeObserver(() => schedule());
+  // Prefer the browser's exact physical-pixel content box where available.
+  // Observe the root as well: older browsers may silently ignore the box option.
+  let devicePixels = null;
+  const observer = new ResizeObserver((entries) => {
+    const entry = entries.find(item => item.target === canvas);
+    if (entry) {
+      const sizes = entry.devicePixelContentBoxSize;
+      const box = Array.isArray(sizes) ? sizes[0] : sizes;
+      devicePixels = box && box.inlineSize > 0 && box.blockSize > 0
+        ? { width: box.inlineSize, height: box.blockSize } : null;
+    } else if (entries.length) devicePixels = null;
+    schedule();
+  });
   observer.observe(root);
+  try { observer.observe(canvas, { box: 'device-pixel-content-box' }); }
+  catch { observer.observe(canvas); }
+
+  // A fixed-size chart can retain its CSS size when zoom/DPR changes. Re-arm a
+  // media query for each new ratio, rather than relying on a resize alone.
+  let resolutionQuery = null;
+  const onResolutionChange = () => {
+    devicePixels = null;
+    watchResolution();
+    schedule();
+  };
+  function watchResolution() {
+    resolutionQuery?.removeEventListener?.('change', onResolutionChange);
+    resolutionQuery?.removeListener?.(onResolutionChange);
+    resolutionQuery = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`) || null;
+    if (resolutionQuery?.addEventListener) resolutionQuery.addEventListener('change', onResolutionChange);
+    else resolutionQuery?.addListener?.(onResolutionChange);
+  }
+  watchResolution();
   function schedule() {
     if (frame) return;
     frame = window.requestAnimationFrame(() => {
@@ -710,23 +739,30 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     });
   }
   function resize() {
-    // `ratio` is the real screen's pixel ratio: lines are snapped to it so a
-    // 1px wick is one crisp screen pixel. The backing store itself is drawn at
-    // least 2x, which smooths text and gives screenshots real resolution.
-    const deviceRatio = Math.max(1, window.devicePixelRatio || 1);
-    const backing = forcedRatio || Math.min(MAX_RESOLUTION, Math.max(deviceRatio, MIN_RESOLUTION));
-    // Snap candle edges to the actual backing pixels, not to the coarser screen
-    // pixels. This retains the detail provided by the 2x+ backing store.
-    ratio = backing;
-    const width = Math.max(1, root.clientWidth);
-    const height = Math.max(1, root.clientHeight);
-    const pixelsW = Math.round(width * backing);
-    const pixelsH = Math.round(height * backing);
+    const reportedRatio = window.devicePixelRatio;
+    const deviceRatio = Number.isFinite(reportedRatio) && reportedRatio > 0 ? reportedRatio : 1;
+    ratio = forcedRatio || Math.min(MAX_RESOLUTION, deviceRatio);
+    // Use the canvas's fractional CSS size when possible, so drawing coordinates
+    // and pointer hit testing stay in the same space at non-integral zoom levels.
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(1, rect.width || root.clientWidth);
+    const height = Math.max(1, rect.height || root.clientHeight);
+    // For ratios above the cap, scale the reported size too: never allocate an
+    // uncapped bitmap or make the chart geometry larger than its CSS box.
+    // Some browsers (and some device emulators) report CSS pixels instead of
+    // physical pixels, or briefly deliver the previous size during a zoom.
+    const validDevicePixels = devicePixels
+      && Math.abs(devicePixels.width - width * deviceRatio) <= 2
+      && Math.abs(devicePixels.height - height * deviceRatio) <= 2;
+    const pixelsW = forcedRatio || !validDevicePixels ? Math.round(width * ratio)
+      : Math.round(devicePixels.width * ratio / deviceRatio);
+    const pixelsH = forcedRatio || !validDevicePixels ? Math.round(height * ratio)
+      : Math.round(devicePixels.height * ratio / deviceRatio);
     if (canvas.width !== pixelsW || canvas.height !== pixelsH) {
       canvas.width = pixelsW;
       canvas.height = pixelsH;
     }
-    ctx.setTransform(backing, 0, 0, backing, 0, 0);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.lineJoin = 'miter';
@@ -1069,13 +1105,20 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
         case 'rect':
-          ctx.globalAlpha = 0.16;
+          ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.16;
+          ctx.fillStyle = d.fillColor || d.color || style.accent;
           ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          ctx.fillStyle = d.color || style.accent;
           ctx.globalAlpha = 0.95;
           ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
           break;
         case 'ellipse':
           ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(1, Math.abs(x2 - x1) / 2), Math.max(1, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
+          if (d.fillOpacity > 0) {
+            ctx.fillStyle = d.fillColor || d.color || style.accent;
+            ctx.globalAlpha = clamp(d.fillOpacity, 0, 1); ctx.fill();
+            ctx.globalAlpha = 0.95; ctx.fillStyle = d.color || style.accent;
+          }
           break;
         case 'fib': {
           const left = Math.min(x1, x2); const right = Math.max(x1, x2);
@@ -1093,10 +1136,12 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           const offset = (y2 - y1) * 0.5 || 24;
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           ctx.moveTo(x1, y1 + offset); ctx.lineTo(x2, y2 + offset);
-          ctx.globalAlpha = 0.12;
+          ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.12;
+          ctx.fillStyle = d.fillColor || d.color || style.accent;
           ctx.beginPath();
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 + offset); ctx.lineTo(x1, y1 + offset); ctx.closePath();
           ctx.fill();
+          ctx.fillStyle = d.color || style.accent;
           ctx.globalAlpha = 0.95;
           break;
         }
@@ -1369,6 +1414,20 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       onSelectionChange?.(selectedDrawing()); emitDrawings();
     },
+    setSelectedStyle({ color, width, fillColor, fillOpacity } = {}) {
+      const selected = selectedDrawing();
+      if (!selected) return;
+      const next = { ...selected };
+      if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) next.color = color.toLowerCase();
+      if (Number.isFinite(width)) next.width = clamp(width, 1, 6);
+      if (typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) next.fillColor = fillColor.toLowerCase();
+      if (Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
+      if (next.color === selected.color && next.width === selected.width && next.fillColor === selected.fillColor && next.fillOpacity === selected.fillOpacity) return;
+      pushHistory();
+      drawings = drawings.map(d => d.id === selectedId ? next : d);
+      onSelectionChange?.(next);
+      emitDrawings();
+    },
     setDrawingStyle({ color, width } = {}) {
       if (color) drawColor = color;
       if (Number.isFinite(width)) drawWidth = clamp(width, 1, 6);
@@ -1416,6 +1475,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     },
     destroy() {
       observer.disconnect();
+      resolutionQuery?.removeEventListener?.('change', onResolutionChange);
+      resolutionQuery?.removeListener?.(onResolutionChange);
       if (frame) window.cancelAnimationFrame(frame);
       canvas.remove();
     },

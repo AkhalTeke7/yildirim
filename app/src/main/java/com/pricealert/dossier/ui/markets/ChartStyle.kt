@@ -65,6 +65,11 @@ data class ChartDrawing(
     val t2: Long,
     val p2: Double,
     val note: String = "",
+    // Null preserves the original theme-dependent appearance of legacy drawings.
+    val color: String? = null,
+    val width: Float? = null,
+    val fillColor: String? = null,
+    val fillOpacity: Float? = null,
 )
 
 /**
@@ -72,6 +77,9 @@ data class ChartDrawing(
  * `{"XAUUSD|*":[{…}]}` — one list per symbol; legacy timeframe lists are merged.
  */
 object ChartDrawings {
+    fun color(value: String?): String? = value?.takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }?.lowercase()
+    fun width(value: Double): Float? = value.takeIf { it.isFinite() && it in 1.0..6.0 }?.toFloat()
+    fun opacity(value: Double): Float? = value.takeIf { it.isFinite() && it in 0.0..1.0 }?.toFloat()
 
     /** One sheet per instrument, independent of timeframe. */
     fun key(symbol: String, @Suppress("UNUSED_PARAMETER") interval: String): String = "$symbol|*"
@@ -96,6 +104,8 @@ object ChartDrawings {
                     var item = ChartDrawing(
                         id = originalId, tool = tool, t1 = o.optLong("t1"), p1 = o.optDouble("p1"),
                         t2 = o.optLong("t2"), p2 = o.optDouble("p2"), note = o.optString("note").take(160),
+                        color = color(o.optString("color")), width = width(o.optDouble("width")),
+                        fillColor = color(o.optString("fillColor")), fillOpacity = opacity(o.optDouble("fillOpacity")),
                     )
                     val existing = result.firstOrNull { it.id == item.id }
                     if (existing == item) continue
@@ -124,7 +134,11 @@ object ChartDrawings {
                     .put("p1", d.p1)
                     .put("t2", d.t2)
                     .put("p2", d.p2)
-                    .put("note", d.note.take(160)),
+                    .put("note", d.note.take(160))
+                    .put("color", color(d.color))
+                    .put("width", d.width?.toString()?.toDouble())
+                    .put("fillColor", color(d.fillColor))
+                    .put("fillOpacity", d.fillOpacity?.toString()?.toDouble()),
             )
         }
         root.put(key, array)

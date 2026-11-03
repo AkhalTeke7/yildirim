@@ -1,0 +1,50 @@
+/** npm install --no-save --package-lock=false jsdom
+ * node --experimental-default-type=module tools/tests/chart-device-resolution.mjs */
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://chart.test' });
+for (const key of ['window','document','navigator']) Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
+let dpr = 1; Object.defineProperty(window, 'devicePixelRatio', { get: () => dpr, configurable: true });
+const observers = [];
+globalThis.ResizeObserver = class {
+  constructor(cb) { this.cb = cb; this.targets = []; observers.push(this); }
+  observe(target, options) { this.targets.push({ target, options }); }
+  disconnect() { this.disconnected = true; }
+};
+const queries = [];
+window.matchMedia = query => {
+  const item = { media: query, addEventListener: (_name, fn) => { item.change = fn; }, removeEventListener: (_name, fn) => { if (item.change === fn) item.change = null; } };
+  queries.push(item); return item;
+};
+let frames = []; window.requestAnimationFrame = fn => (frames.push(fn), frames.length); window.cancelAnimationFrame = () => {};
+let transforms = [], fills = [];
+const raw = { measureText: () => ({width: 20}), getImageData: () => ({data: [0,0,0,255]}),
+  setTransform: (...a) => transforms.push(a), fillRect: (...a) => fills.push({color: raw.fillStyle, args: a}) };
+const context = new Proxy(raw, { get: (o,k) => o[k] ?? (()=>{}), set: (o,k,v) => (o[k]=v,true) });
+dom.window.HTMLCanvasElement.prototype.getContext = () => context;
+let exported; dom.window.HTMLCanvasElement.prototype.toBlob = function(cb) { exported = [this.width, this.height]; cb(new Uint8Array([1])); };
+const {createChart} = await import('../../app/src/main/assets/remote/js/chart.js');
+const root = document.createElement('div'); Object.defineProperties(root, {clientWidth:{value:800},clientHeight:{value:400}}); document.body.append(root);
+const chart = createChart(root), canvas = root.querySelector('canvas');
+let cssWidth = 800.4, cssHeight = 400.2;
+canvas.getBoundingClientRect = () => ({left:0,top:0,width:cssWidth,height:cssHeight,right:cssWidth,bottom:cssHeight});
+const observer = observers[0]; assert(observer.targets.some(t => t.target === canvas && t.options?.box === 'device-pixel-content-box'));
+chart.setStyle({bull:'#00ee00'}); chart.update({symbol:'X',interval:'1',candles:Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:100,c:101,h:102,l:99,v:0}))});
+function flush() { let pending=frames;frames=[];fills=[];pending.forEach(fn=>fn(window.performance.now())); }
+function notify(width,height) { observer.cb([{ target:canvas, devicePixelContentBoxSize:[{inlineSize:width,blockSize:height}] }]); }
+flush(); assert.equal(canvas.width,800); assert.equal(canvas.height,400); assert.equal(transforms.at(-1)[0],1);
+// Exact device-pixel content size wins over rounded CSS sizes.
+notify(801,401);flush();assert.equal(canvas.width,801);assert.equal(canvas.height,401);
+// A fixed-size chart redraws on zoom even when ResizeObserver does not fire.
+for (const value of [0.8,1.25,1.5,2,3,5]) {
+  const previous = queries.at(-1); dpr=value; previous.change(); assert.equal(previous.change,null,'old media query is detached'); flush();
+  const ratio=Math.min(4,value); assert.equal(transforms.at(-1)[0],ratio);assert.equal(canvas.width,Math.round(cssWidth*ratio));
+  notify(Math.round(cssWidth*value),Math.round(cssHeight*value));flush();
+  assert.equal(canvas.width,Math.round(Math.round(cssWidth*value)*ratio/value));
+  const body=fills.find(f=>f.color==='#00ee00'&&f.args[2]>1);assert(body,`candle painted at DPR ${value}`);
+  for(const coordinate of body.args) assert(Math.abs(coordinate*ratio-Math.round(coordinate*ratio))<1e-6,`candle aligns to backing grid at DPR ${value}`);
+}
+assert(canvas.width<=Math.ceil(cssWidth*4),'DPR above cap does not allocate an uncapped bitmap');
+await chart.exportImage(3);assert.deepEqual(exported,[Math.round(cssWidth*3),Math.round(cssHeight*3)]);assert.equal(transforms.at(-1)[0],4,'display transform restored after export');
+const query=queries.at(-1);chart.destroy();assert(observer.disconnected);assert.equal(query.change,null);
+console.log('OK — device-pixel sizing, zoom/DPR changes, capped ratios, crisp candles and independent PNG export');

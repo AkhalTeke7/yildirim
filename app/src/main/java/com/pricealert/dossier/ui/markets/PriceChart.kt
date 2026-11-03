@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
@@ -899,7 +900,7 @@ internal fun PriceChart(
                     plotRight = plotRight,
                     plotTop = priceTop,
                     plotBottom = priceBottom,
-                    color = skin.axisText,
+                    color = drawing.color?.let { Color(android.graphics.Color.parseColor(it)) } ?: skin.axisText,
                     yOf = { value -> yOf(value) },
                     thin = false,
                 )
@@ -1200,8 +1201,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     fun xOf(time: Long): Float =
         plotLeft + slot * (indexOfTime(candles, time) - start + 0.5f + shift)
 
-    val stroke = if (thin) 1.5.dp.toPx() else 2.dp.toPx()
+    val stroke = drawing.width?.dp?.toPx() ?: if (thin) 1.5.dp.toPx() else 2.dp.toPx()
     val drawingColor = color
+    val fill = drawing.fillColor?.let { Color(android.graphics.Color.parseColor(it)) } ?: color
     when (drawing.tool) {
         DrawingTool.HLINE -> {
             val y = yOf(drawing.p1)
@@ -1237,6 +1239,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         DrawingTool.ELLIPSE -> {
             val x1 = xOf(drawing.t1); val x2 = xOf(drawing.t2)
             val y1 = yOf(drawing.p1); val y2 = yOf(drawing.p2)
+            val fillAlpha = drawing.fillOpacity ?: 0f
+            if (fillAlpha > 0f) drawOval(fill.copy(alpha = fillAlpha), Offset(minOf(x1, x2), minOf(y1, y2)),
+                Size(abs(x2 - x1).coerceAtLeast(1f), abs(y2 - y1).coerceAtLeast(1f)))
             drawOval(color.copy(alpha = 0.9f), Offset(minOf(x1, x2), minOf(y1, y2)),
                 Size(abs(x2 - x1).coerceAtLeast(1f), abs(y2 - y1).coerceAtLeast(1f)),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
@@ -1258,6 +1263,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val a = Offset(xOf(drawing.t1), yOf(drawing.p1))
             val b = Offset(xOf(drawing.t2), yOf(drawing.p2))
             val dy = ((b.y - a.y) * 0.5f).let { if (abs(it) < 0.5f) 24.dp.toPx() else it }
+            val fillAlpha = drawing.fillOpacity ?: 0f
+            if (fillAlpha > 0f) {
+                val path = Path().apply { moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(b.x, b.y + dy); lineTo(a.x, a.y + dy); close() }
+                drawPath(path, fill.copy(alpha = fillAlpha))
+            }
             drawLine(color.copy(alpha = 0.9f), a, b, strokeWidth = stroke)
             drawLine(color.copy(alpha = 0.9f), a + Offset(0f, dy), b + Offset(0f, dy), strokeWidth = stroke)
         }
@@ -1267,7 +1277,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val y1 = minOf(yOf(drawing.p1), yOf(drawing.p2))
             val y2 = maxOf(yOf(drawing.p1), yOf(drawing.p2))
             drawRect(
-                color.copy(alpha = 0.10f),
+                fill.copy(alpha = drawing.fillOpacity ?: 0.10f),
                 Offset(x1, y1),
                 Size((x2 - x1).coerceAtLeast(1f), (y2 - y1).coerceAtLeast(1f)),
             )

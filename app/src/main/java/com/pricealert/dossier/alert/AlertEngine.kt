@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Zone touch arms the watch; only a confirmed, opposite-direction 5m MSS fires. */
+/** Normal alerts fire on a target crossing; conditional alerts wait for a closed 1m MSS. */
 class AlertEngine(private val app: PriceAlertApp) {
     private val evaluationLock = Mutex()
     private val deliveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -32,34 +32,44 @@ class AlertEngine(private val app: PriceAlertApp) {
     suspend fun evaluateSnapshot(): Int {
         if (!hasEnabledAlerts()) return 0
         val prices = runCatching { app.priceApi.fetchPrices() }.getOrNull().orEmpty()
-        if (prices.isNotEmpty()) evaluate(prices)
-        return 0 // Zone touches do not fire a notification.
+        return if (prices.isNotEmpty()) evaluate(prices) else 0
     }
 
     private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
         val dao = app.db.alertDao()
+        var fired = 0
         for (alert in dao.enabledOnce()) {
             if (alert.armedAt > 0L) continue
             val quote = prices[alert.symbol] ?: continue
-            if (!quote.price.isFinite()) continue
-            val radius = StructureCodec.config(alert.confirmationConfig).zoneRadius
+            if (!quote.price.isFinite() || quote.price <= 0.0) continue
+            // Only the explicit structure condition has a zone radius. Ordinary
+            // alerts use the original target crossing with no second stage.
+            val radius = if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M)
+                StructureCodec.config(alert.confirmationConfig).zoneRadius else 0.0
             val compared = BigDecimal.valueOf(quote.price)
                 .setScale(alert.targetPrecision.coerceIn(0, 8), RoundingMode.HALF_UP).toDouble()
             val touched = if (alert.state == "down") compared <= alert.target + radius
                 else compared >= alert.target - radius
-            if (touched) dao.arm(alert.id, System.currentTimeMillis(), "Zone reached · waiting for closed 5m MSS",
-                alert.target, alert.state, alert.confirmationConfig)
+            if (!touched) continue
+            when (alert.confirmationMode) {
+                StructureConfirmationConfig.MODE_NONE ->
+                    if (fire(alert, quote.price, "price", conditional = false)) fired++
+                StructureConfirmationConfig.MODE_MSS_1M ->
+                    dao.arm(alert.id, System.currentTimeMillis(), "Zone reached · waiting for closed 1m MSS",
+                        alert.target, alert.state, alert.confirmationConfig)
+                // Unknown modes fail closed rather than accidentally notifying.
+            }
         }
-        0
+        fired
     }
 
-    /** Called only by an independent 5m feed with closed candles in time order. */
+    /** Called only by an independent 1m feed with closed candles in time order. */
     suspend fun processClosedCandles(symbol: String, candles: List<Candle>): Int = evaluationLock.withLock {
         if (candles.isEmpty()) return@withLock 0
         val bars = candles.distinctBy { it.time }.sortedBy { it.time }
         val dao = app.db.alertDao()
         var fired = 0
-        for (alert in dao.enabledOnce().filter { it.symbol == symbol && it.armedAt > 0L }) {
+        for (alert in dao.enabledOnce().filter { it.symbol == symbol && it.armedAt > 0L && it.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M }) {
             val cfg = StructureCodec.config(alert.confirmationConfig)
             val expected = if (alert.state == "down") 1 else -1
             var state = StructureCodec.decode(alert.structureState)
@@ -72,21 +82,21 @@ class AlertEngine(private val app: PriceAlertApp) {
             if (state == null) {
                 // If even the oldest available bar starts after arming, context was lost.
                 if (bars.first().time > alert.armedAt) {
-                    if (alert.lastStructureEvent != "5m history unavailable · waiting")
-                        dao.saveStructure(alert.id, alert.armedAt, 0L, "", "5m history unavailable · waiting")
+                    if (alert.lastStructureEvent != "1m history unavailable · waiting")
+                        dao.saveStructure(alert.id, alert.armedAt, 0L, "", "1m history unavailable · waiting")
                     continue
                 }
                 state = MarketStructureDetector.warmUp(bars, cfg, expected, alert.armedAt)
             } else if (state.lastBarTime >= 0 && bars.first().time > state.lastBarTime &&
                 bars.none { it.time == state.lastBarTime }) {
                 // Never silently bridge an unknown history gap after a long outage.
-                if (alert.lastStructureEvent != "5m history gap · edit alert to restart")
+                if (alert.lastStructureEvent != "1m history gap · edit alert to restart")
                     dao.saveStructure(alert.id, alert.armedAt, state.lastBarTime, alert.structureState,
-                        "5m history gap · edit alert to restart")
+                        "1m history gap · edit alert to restart")
                 continue
             }
             var activeState: MarketStructureState = state ?: continue
-            var status = alert.lastStructureEvent.ifBlank { "Waiting for closed 5m MSS" }
+            var status = alert.lastStructureEvent.ifBlank { "Waiting for closed 1m MSS" }
             var matched: StructureEvent? = null
             for (bar in bars) {
                 if (bar.time <= activeState.lastBarTime) continue
@@ -99,7 +109,7 @@ class AlertEngine(private val app: PriceAlertApp) {
                 if (matched != null) break
             }
             if (matched != null) {
-                if (fire(alert, matched)) fired++
+                if (fire(alert, matched.close, if (matched.direction < 0) "bearish_mss_1m" else "bullish_mss_1m", conditional = true)) fired++
             } else if (activeState.lastBarTime > alert.lastClosedBarTime || alert.structureState.isEmpty()) {
                 dao.saveStructure(alert.id, alert.armedAt, activeState.lastBarTime, StructureCodec.encode(activeState), status)
             }
@@ -107,20 +117,24 @@ class AlertEngine(private val app: PriceAlertApp) {
         fired
     }
 
-    private suspend fun fire(alert: AlertEntity, signal: StructureEvent): Boolean {
+    private suspend fun fire(alert: AlertEntity, close: Double, source: String, conditional: Boolean): Boolean {
         val eventId = UUID.randomUUID().toString()
         val image = withContext(Dispatchers.IO) {
             AlertChartRenderer.render(app, eventId, alert.pair, alert.symbol, alert.target,
-                signal.close, app.tradingViewFeed.historyFor(alert.symbol))
+                close, app.tradingViewFeed.historyFor(alert.symbol))
         }
         val event = TriggeredEntity(
             id = eventId, pair = alert.pair, target = alert.targetInputValue.ifBlank { alert.target.toString() },
             note = alert.note, channel = alert.channel,
-            source = if (signal.direction < 0) "bearish_mss_5m" else "bullish_mss_5m",
+            source = source,
             triggeredAt = isoNow(), chartImagePath = image,
         )
         val claimed = app.db.withTransaction {
-            if (app.db.alertDao().deleteIfArmed(alert.id, alert.armedAt) == 1) {
+            val dao = app.db.alertDao()
+            val deleted = if (conditional) dao.deleteIfArmed(alert.id, alert.armedAt)
+                else dao.deleteIfPriceAlert(alert.id, alert.target, alert.state, alert.targetPrecision,
+                    alert.targetInputValue, alert.note, alert.channel, alert.symbol)
+            if (deleted == 1) {
                 app.db.triggeredDao().insert(event)
                 true
             } else false

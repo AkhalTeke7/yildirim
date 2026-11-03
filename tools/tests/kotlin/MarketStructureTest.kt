@@ -5,7 +5,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
-private const val STEP = 300_000L
+private const val STEP = 60_000L
 private fun bar(i: Int, o: Double, h: Double, l: Double, c: Double) = Candle(i * STEP, o, h, l, c)
 
 fun main() {
@@ -51,7 +51,7 @@ fun main() {
         val o = price; val c = o + rnd.nextGaussian() * 2; val h = max(o, c) + rnd.nextDouble()
         val l = min(o, c) - rnd.nextDouble(); price = c; PineBar(i * STEP, o, h, l, c)
     }
-    val result = PineEngine.execute(source, bars, emptyMap(), "5", "TEST")
+    val result = PineEngine.execute(source, bars, emptyMap(), "1", "TEST")
     check(result.error == null) { result.error?.pretty ?: "pine failed" }
     check(result.result!!.drawings.lines.isNotEmpty())
     check(result.result!!.drawings.labels.any { it.text == "MSS" })
@@ -81,7 +81,7 @@ if bar_index == 1
         if label.get_x(lbl) == 0 and label.get_y(lbl) == 100
             label.set_text(lbl, "merged")
 """
-    val merged = PineEngine.execute(merge, bars.take(2), emptyMap(), "5", "TEST")
+    val merged = PineEngine.execute(merge, bars.take(2), emptyMap(), "1", "TEST")
     check(merged.error == null) { merged.error?.pretty ?: "merge failed" }
     check(merged.result!!.drawings.labels.first().text == "merged")
     println("OK — MSS directions, FVG, sweep, break filter, no warm-up/duplicate signal, Pine drawings and label merge")

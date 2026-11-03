@@ -8,7 +8,7 @@ import kotlin.math.max
  * Closed-candle ICT market-structure confirmation for two-stage alerts.
  *
  * The detector is an incremental state machine: the monitor pushes exactly one
- * closed 5-minute candle at a time and persists the returned state. Historical
+ * closed 1-minute candle at a time and persists the returned state. Historical
  * candles are used only as warm-up; they can never fire an alert.
  *
  * It follows the supplied "ICT Market Structure Mechanics" specification
@@ -44,8 +44,9 @@ data class StructureConfirmationConfig(
     }
 
     companion object {
-        const val MODE_MSS_5M = "mss5m"
-        val MSS_5M = StructureConfirmationConfig()
+        const val MODE_NONE = "none"
+        const val MODE_MSS_1M = "mss1m"
+        val MSS_1M = StructureConfirmationConfig()
     }
 }
 
@@ -96,7 +97,7 @@ data class StructureStep(
 
 object MarketStructureDetector {
 
-    const val INTERVAL_MS: Long = 5 * 60 * 1000L
+    const val INTERVAL_MS: Long = 60 * 1000L
     private const val ATR_LENGTH = 14
 
     fun initialState(config: StructureConfirmationConfig, expectedDirection: Int): MarketStructureState {

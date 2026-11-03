@@ -950,7 +950,7 @@ td.mono-cell {
   position: fixed;
   inset-inline-end: 18px;
   bottom: 18px;
-  z-index: 1000;
+  z-index: 1200;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1002,7 +1002,7 @@ td.mono-cell {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 800;
+  z-index: 1100;
   background: rgba(5, 5, 5, 0.62);
   backdrop-filter: blur(3px);
   display: flex;
@@ -2202,7 +2202,8 @@ body.is-chart-full { overflow: hidden; }
 /* The list editor: one dialog, three groups, every question a field. */
 .check-editor { display: grid; gap: 18px; max-height: min(62vh, 520px); overflow: auto; }
 .check-editor__group { display: grid; gap: 8px; }
-.check-editor__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.check-editor__head { display: flex; align-items: end; justify-content: space-between; gap: 10px; }
+.check-editor__head .field { flex: 1; min-width: 0; }
 .check-editor__row { display: flex; align-items: end; gap: 8px; }
 .check-editor__row .field { flex: 1; }
 .check-editor__add { display: flex; align-items: end; gap: 8px; padding-top: 4px; border-top: 1px dashed var(--line); }
@@ -2316,7 +2317,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-card:not(.chart-card--full) .chart-topbar { grid-column: 1; }
 .chart-card:not(.chart-card--full) .chart-controls { grid-column: 2; justify-content: flex-end; }
 .chart-card:not(.chart-card--full) > .chart { grid-column: 1 / -1; }
-.chart-card .chart-intervals { flex: 0 1 auto; grid-auto-columns: minmax(48px, 1fr); border-radius: 11px; background: var(--panel-2); }
+.chart-card .chart-intervals { flex: 0 1 auto; min-width: 0; overflow-x: auto; grid-auto-columns: minmax(48px, 1fr); border-radius: 11px; background: var(--panel-2); }
 .chart-card .chart-intervals .chip { height: 30px; border-radius: 8px; letter-spacing: .04em; }
 .chart-card .chart-topbar .chart-select { flex: 0 0 142px; }
 .chart-card .chart-topbar .chart-select select { height: 40px; border-radius: 10px; font-size: 12px; padding-left: 12px; }
@@ -2359,7 +2360,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 @media (max-width: 480px) {
   .chart-card.chart-card:not(.chart-card--full) { padding: 16px; }
   .chart-card .chart-topbar .chart-select { flex-basis: 112px; }
-  .chart-card .chart-intervals { flex: 1 1 0; min-width: 0; grid-auto-columns: minmax(0, 1fr); }
+  .chart-card .chart-intervals { flex: 1 1 0; min-width: 0; grid-auto-columns: minmax(38px, 1fr); }
   .chart-card .chart-intervals .chip { font-size: 10px; }
   .chart-drawing-menu__selection { max-width: 60px; }
 }

@@ -165,9 +165,14 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                unpack(text).forEach { frame ->
-                    if (frame.startsWith("~h~")) sendRaw(frame)
-                    else runCatching { JSONObject(frame) }.getOrNull()?.let(::handlePacket)
+                synchronized(this@TradingViewChartFeed) {
+                    // A closed socket can still deliver an already queued frame
+                    // after a symbol/timeframe switch. Never merge it into the new series.
+                    if (socket !== webSocket || !attached) return
+                    unpack(text).forEach { frame ->
+                        if (frame.startsWith("~h~")) sendRaw(frame)
+                        else runCatching { JSONObject(frame) }.getOrNull()?.let(::handlePacket)
+                    }
                 }
             }
 

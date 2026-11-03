@@ -10,6 +10,7 @@ import { t } from '../i18n.js';
  */
 
 import { api, query } from '../api.js';
+import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
 import {
   button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -60,6 +61,7 @@ export default async function marketsView(ctx, container, feature) {
   let quotes = new Map();
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle', loading: false };
   let intervals = [];
+  let renderedIntervalKey = null;
   let skins = [];
   let themes = [];
   let activeSkin = '';
@@ -177,10 +179,13 @@ export default async function marketsView(ctx, container, feature) {
     const sourceSymbol = snapshot.symbol;
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
     if (!pair) { chart.setAlertMode(false); return; }
-    const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '' };
+    const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '', confirmationMode: 'none' };
+    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode) });
     const dialog = modal({ title: 'Create price alert', onClose: () => { alertDialog = null; chart.setAlertMode(false); }, body: [
       mono(pair.pair), field({ label: 'Target price', value: draft.target, onInput: (v) => { draft.target = v; } }),
       field({ label: 'Channel', value: draft.channel, options: alertChannels.map((c) => [c, c]), onChange: (v) => { draft.channel = v; } }),
+      field({ label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS, onChange: (v) => { draft.confirmationMode = v; help.textContent = conditionHelp(v); } }),
+      help,
       field({ label: 'Note', value: '', onInput: (v) => { draft.note = v; } }),
     ], actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }), button('Save alert', { icon: 'check', onClick: async (event) => {
       const target = Number(draft.target);
@@ -301,10 +306,23 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function renderIntervals() {
-    render(intervalRow, intervals.map((entry) => chip(entry.label, {
-      active: entry.value === snapshot.interval,
-      onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
-    })));
+    const key = JSON.stringify([snapshot.interval, intervals]);
+    if (key !== renderedIntervalKey) {
+      renderedIntervalKey = key;
+      render(intervalRow, intervals.map((entry) => chip(entry.label, {
+        active: entry.value === snapshot.interval,
+        onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
+      })));
+      const selected = intervalRow.querySelector('.chip--active');
+      // Reveal the active interval inside the rail without scrolling the page.
+      if (selected && intervalRow.clientWidth > 0) {
+        const rail = intervalRow.getBoundingClientRect();
+        const item = selected.getBoundingClientRect();
+        if (item.left < rail.left) intervalRow.scrollLeft -= rail.left - item.left;
+        else if (item.right > rail.right) intervalRow.scrollLeft += item.right - rail.right;
+      }
+    }
+    // Do not rebuild or auto-scroll the rail on every incoming price tick.
     renderStatus();
   }
 
@@ -677,7 +695,7 @@ export default async function marketsView(ctx, container, feature) {
   // Escape leaves the full-screen chart, and the browser's own fullscreen exit
   // has to put the card back too.
   const onKey = (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.defaultPrevented || event.key !== 'Escape') return;
     if (drawingMenu.open && !chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
     else if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
   };

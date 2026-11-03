@@ -121,6 +121,7 @@ object RemoteJson {
         .put("enabled", alert.enabled == 1)
         .put("createdAt", alert.createdAt)
         .put("phase", if (alert.enabled != 1) "paused" else if (alert.armedAt > 0L) "confirmation" else "zone")
+        .put("confirmationMode", alert.confirmationMode)
         .put("armedAt", alert.armedAt)
         .put("lastClosedBarTime", alert.lastClosedBarTime)
         .put("structureStatus", alert.lastStructureEvent)

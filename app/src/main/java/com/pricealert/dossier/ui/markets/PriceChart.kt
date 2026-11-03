@@ -79,6 +79,7 @@ internal fun PriceChart(
     drawings: List<ChartDrawing> = emptyList(),
     tool: DrawingTool = DrawingTool.NONE,
     onAddDrawing: (ChartDrawing) -> Unit = {},
+    onToolChange: (DrawingTool) -> Unit = {},
     onRemoveDrawing: (ChartDrawing) -> Unit = {},
     /** Shown in the chart watermark and the top-left legend (`OANDA:XAUUSD`). */
     symbol: String = "",
@@ -128,6 +129,26 @@ internal fun PriceChart(
         while (true) {
             nowTick = System.currentTimeMillis()
             kotlinx.coroutines.delay(1_000L)
+        }
+    }
+
+    // Only the visual close is animated. The real OHLC list remains the source
+    // for scales, legends, indicators, alerts and historical candles.
+    val liveTransition = remember(resetKey) { LiveCandleTransition() }
+    var visualClose by remember(resetKey) { mutableStateOf<Pair<Long, Double>?>(null) }
+    val liveCandle = candles.lastOrNull()
+    LaunchedEffect(resetKey, liveCandle?.time, liveCandle?.close) {
+        if (liveCandle == null || !liveCandle.close.isFinite()) {
+            liveTransition.reset()
+            visualClose = null
+        } else {
+            var frame = androidx.compose.runtime.withFrameNanos { it }
+            liveTransition.update(liveCandle.time, liveCandle.close, frame)
+            visualClose = liveCandle.time to (liveTransition.value(frame) ?: liveCandle.close)
+            while (liveTransition.running(frame)) {
+                frame = androidx.compose.runtime.withFrameNanos { it }
+                visualClose = liveCandle.time to (liveTransition.value(frame) ?: liveCandle.close)
+            }
         }
     }
 
@@ -189,6 +210,7 @@ internal fun PriceChart(
     // silently replace the previous drawing. That is why only one shape could be
     // drawn; reading the latest callback keeps appending instead.
     val addDrawingState by rememberUpdatedState(onAddDrawing)
+    val toolChangeState by rememberUpdatedState(onToolChange)
     val removeDrawingState by rememberUpdatedState(onRemoveDrawing)
 
     /**
@@ -495,24 +517,37 @@ internal fun PriceChart(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val box = boxOf(size.width.toFloat(), size.height.toFloat())
 
-                    if (tool != DrawingTool.NONE && tool != DrawingTool.ERASER) {
+                    // Leave eraser taps unconsumed for detectTapGestures below.
+                    if (tool == DrawingTool.ERASER) return@awaitEachGesture
+                    if (tool != DrawingTool.NONE) {
                         val anchor = pointOf(down.position, box) ?: return@awaitEachGesture
                         var current = buildDrawing(tool, anchor, anchor)
+                        var moved = false
+                        var multiTouch = false
+                        var completed = false
                         draft = current
-                        do {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.pressed } ?: event.changes.first()
-                            pointOf(change.position, box)?.let { point ->
-                                current = buildDrawing(tool, anchor, point)
-                                draft = current
-                            }
-                            change.consume()
-                        } while (event.changes.any { it.pressed })
-                        draft = null
-                        addDrawingState(current)
-                        // The tool stays armed on purpose: drawing several shapes
-                        // in a row is the normal case, and the strip has its own
-                        // way to switch back to cursor mode.
+                        try {
+                            do {
+                                val event = awaitPointerEvent()
+                                if (event.changes.count { it.pressed } > 1) multiTouch = true
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed && change.previousPressed) completed = true
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                pointOf(change.position, box)?.let { point ->
+                                    current = buildDrawing(tool, anchor, point)
+                                    draft = current
+                                }
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        } finally {
+                            draft = null
+                        }
+                        val pointTool = tool == DrawingTool.HLINE || tool == DrawingTool.VLINE
+                        if (completed && !multiTouch && (pointTool || moved)) {
+                            addDrawingState(current)
+                            // One placement completes the selected tool on touch.
+                            toolChangeState(DrawingTool.NONE)
+                        }
                         return@awaitEachGesture
                     }
 
@@ -587,7 +622,10 @@ internal fun PriceChart(
                 if (tool == DrawingTool.ERASER) {
                     detectTapGestures { position ->
                         val box = boxOf(size.width.toFloat(), size.height.toFloat())
-                        hitTest(position, box)?.let { removeDrawingState(it) }
+                        hitTest(position, box)?.let {
+                            removeDrawingState(it)
+                            toolChangeState(DrawingTool.NONE)
+                        }
                     }
                 }
             }
@@ -681,17 +719,6 @@ internal fun PriceChart(
         if ((bodyPx - wickPx) % 2 != 0) bodyPx += 1
         val axisScale = priceTicks(low, high, priceHeight, with(density) { 44.dp.toPx() }, precision)
 
-        // Grid: solid hairlines, low contrast, on whole prices.
-        axisScale.values.forEach { price ->
-            val y = crisp(yOf(price), lineW)
-            drawLine(
-                skin.grid,
-                Offset(plotLeft, y),
-                Offset(plotRight, y),
-                strokeWidth = lineW,
-            )
-        }
-
         // Script backgrounds first (behind the candles), exactly like bgcolor().
         clipRect(left = plotLeft, top = priceTop, right = plotRight, bottom = priceBottom) {
             drawPineBackgrounds(layers, geometry)
@@ -734,11 +761,14 @@ internal fun PriceChart(
             window.forEachIndexed { index, candle ->
                 val rawX = plotLeft + slot * (index + 0.5f + shift)
                 val cx = if (wickPx % 2 == 1) floor(rawX) + 0.5f else rawX.roundToInt().toFloat()
-                val color = if (candle.close >= candle.open) bull else bear
-                val wickTop = yOf(candle.high).roundToInt().toFloat()
-                val wickBottom = maxOf(wickTop + 1f, yOf(candle.low).roundToInt().toFloat())
-                val bodyTop = yOf(maxOf(candle.open, candle.close)).roundToInt().toFloat()
-                val bodyBottom = maxOf(bodyTop + 1f, yOf(minOf(candle.open, candle.close)).roundToInt().toFloat())
+                val shownClose = if (start + index == total - 1) {
+                    visualClose?.takeIf { it.first == candle.time }?.second ?: candle.close
+                } else candle.close
+                val color = if (shownClose >= candle.open) bull else bear
+                val wickTop = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
+                val wickBottom = maxOf(wickTop + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
+                val bodyTop = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
+                val bodyBottom = maxOf(bodyTop + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
                 // A candle colour that melts into the surface (ink on night, bone on
                 // steel) gets a thin rim so every theme stays readable.
                 if (abs(color.luminance() - backgroundLuma) < 0.06f) {
@@ -776,19 +806,12 @@ internal fun PriceChart(
             }
         }
 
-        // Last price: a dotted guide plus the price chip on the axis. The label
-        // is dark or light depending on the candle colour, so pale themes work too.
+        // Last-price chip only; no horizontal price guide across the plot.
         val last = window.last()
         val lastPrice = last.close
-        val lastY = yOf(lastPrice).coerceIn(priceTop, priceBottom)
-        val tagColor = if (last.close < last.open) bear else bull
-        drawLine(
-            tagColor.copy(alpha = 0.85f),
-            Offset(plotLeft, crisp(lastY, lineW)),
-            Offset(plotRight, crisp(lastY, lineW)),
-            strokeWidth = lineW,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(lineW, lineW * 3f), 0f),
-        )
+        val shownLastPrice = if (end == total) visualClose?.takeIf { it.first == last.time }?.second ?: lastPrice else lastPrice
+        val lastY = yOf(shownLastPrice).coerceIn(priceTop, priceBottom)
+        val tagColor = if (shownLastPrice < last.open) bear else bull
         val chipTop = (lastY - chipHeight / 2f)
             .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
             .roundToInt().toFloat()
@@ -1302,7 +1325,7 @@ private const val MINUTE_MS = 60_000L
 private const val HOUR_MS = 3_600_000L
 private const val DAY_MS = 86_400_000L
 private val TIME_STEPS = longArrayOf(
-    MINUTE_MS, 5 * MINUTE_MS, 15 * MINUTE_MS, 30 * MINUTE_MS,
+    MINUTE_MS, 3 * MINUTE_MS, 5 * MINUTE_MS, 15 * MINUTE_MS, 30 * MINUTE_MS,
     HOUR_MS, 2 * HOUR_MS, 4 * HOUR_MS, 6 * HOUR_MS, 12 * HOUR_MS,
     DAY_MS, 2 * DAY_MS, 7 * DAY_MS, 30 * DAY_MS, 90 * DAY_MS, 365 * DAY_MS,
 )
@@ -1328,7 +1351,9 @@ private fun timeTicks(window: List<Candle>, slot: Float, minSpacing: Float): Lis
         if (cursor >= window.size) break
         if (cursor != lastIndex && window[cursor].time - time < step) {
             lastIndex = cursor
-            calendar.timeInMillis = time
+            // The label belongs to the candle at this position, even if the
+            // selected tick step does not divide the candle interval evenly.
+            calendar.timeInMillis = window[cursor].time
             val hour = calendar.get(Calendar.HOUR_OF_DAY)
             val minute = calendar.get(Calendar.MINUTE)
             val day = calendar.get(Calendar.DAY_OF_MONTH)

@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /**
@@ -304,25 +306,34 @@ class RemoteSync(
     private fun <T> Flow<T>.coalesced(windowMs: Long): Flow<T> = channelFlow {
         var lastSent = 0L
         var pending: Any? = NOTHING
+        val lock = Mutex()
         val flusher = launch {
             while (isActive) {
                 delay(windowMs)
-                val value = pending
-                if (value === NOTHING) continue
-                pending = NOTHING
-                lastSent = System.currentTimeMillis()
-                @Suppress("UNCHECKED_CAST")
-                send(value as T)
+                lock.withLock {
+                    val value = pending
+                    if (value !== NOTHING) {
+                        pending = NOTHING
+                        lastSent = System.nanoTime() / 1_000_000L
+                        @Suppress("UNCHECKED_CAST")
+                        send(value as T)
+                    }
+                }
             }
         }
         try {
             collect { value ->
-                val now = System.currentTimeMillis()
-                if (now - lastSent >= windowMs) {
-                    lastSent = now
-                    send(value)
-                } else {
-                    pending = value
+                lock.withLock {
+                    val now = System.nanoTime() / 1_000_000L
+                    if (lastSent == 0L || now - lastSent >= windowMs) {
+                        // A newer leading value supersedes any queued trailing value.
+                        // Otherwise the next flush can send an older chart snapshot.
+                        pending = NOTHING
+                        lastSent = now
+                        send(value)
+                    } else {
+                        pending = value
+                    }
                 }
             }
         } finally {

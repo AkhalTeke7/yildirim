@@ -18,29 +18,42 @@ export default async function checklistView(ctx, container, feature) {
   const page = el('div', { class: 'checklist-page' });
   let sheet = null;
   let busy = false;
+  let loadVersion = 0;
+  let refreshAfterWrite = false;
 
   render(container, header(feature), page);
 
   async function load({ quiet = false } = {}) {
     if (!quiet) render(page, state({ title: 'Reading the sheet', spin: true }));
+    const version = ++loadVersion;
     try {
-      paint(await api.get('/api/checklist'));
+      const view = await api.get('/api/checklist');
+      if (version === loadVersion && !busy) paint(view);
     } catch (error) {
-      render(page, state({ title: 'Could not read the checklist', text: error.message, tone: 'error' }));
+      if (version === loadVersion && !busy && !quiet)
+        render(page, state({ title: 'Could not read the checklist', text: error.message, tone: 'error' }));
     }
   }
 
   /** One write at a time; the answer replaces the sheet, it is never merged. */
   async function send(body, message = '') {
-    if (busy) return;
+    if (busy) return false;
     busy = true;
+    ++loadVersion; // An older in-flight GET must not overwrite this write.
     try {
       paint(await api.put('/api/checklist', body));
       if (message) toast(message, { tone: 'ok' });
+      return true;
     } catch (error) {
+      if (sheet) paint(sheet); // Undo the optimistic tick if the write failed.
       toast(error.message, { tone: 'error', title: 'Not saved' });
+      return false;
     } finally {
       busy = false;
+      if (refreshAfterWrite) {
+        refreshAfterWrite = false;
+        load({ quiet: true });
+      }
     }
   }
 
@@ -112,13 +125,11 @@ export default async function checklistView(ctx, container, feature) {
     // Paint the answer before asking, so the animation is not waiting on the phone.
     node.classList.toggle('is-checked', !wasChecked);
     node.querySelector('.check-row__main').setAttribute('aria-pressed', String(!wasChecked));
-    const ids = checkedIds(sheet).filter((id) => id !== itemId);
-    if (!wasChecked) ids.push(itemId);
-    send({ checked: ids });
+    send({ toggleItem: itemId });
   }
 
   /**
-   * The list itself. One dialog for all three groups: every question is an input
+   * The list itself. One dialog for all groups: every question is an input
    * (rename), a bin (remove), and each group ends with a line to add one. Saving
    * sends the whole list, so the phone validates it once and answers with the sheet.
    */
@@ -131,6 +142,7 @@ export default async function checklistView(ctx, container, feature) {
       draft: '',
     }));
     const body = el('div', { class: 'check-editor' });
+    const editor = { newGroup: '' };
     const dialog = modal({
       title: 'The questions on this sheet',
       body,
@@ -143,53 +155,73 @@ export default async function checklistView(ctx, container, feature) {
         }),
         button('Save list', {
           icon: 'check',
-          onClick: () => {
-            dialog.close();
+          onClick: async (event) => {
+            if (rows.some((group) => !group.title.trim())) {
+              toast('Every group needs a name', { tone: 'error' });
+              return;
+            }
+            const groups = rows.map((group) => ({ id: group.id, title: group.title.trim() }));
             const items = rows.flatMap((group) => group.items
               .filter((item) => item.label.trim())
               .map((item) => ({ id: item.id, group: group.id, label: item.label.trim() })));
-            send({ items }, 'Sheet saved');
+            const saveButton = event.currentTarget;
+            saveButton.disabled = true;
+            if (await send({ groups, items }, 'Sheet saved')) dialog.close();
+            else saveButton.disabled = false;
           },
         }),
       ],
     });
-    paintEditor(body, rows);
+    paintEditor(body, rows, editor);
     return dialog;
   }
 
-  function paintEditor(body, rows) {
-    render(body, rows.map((group) => el('section', { class: 'check-editor__group' },
-      el('div', { class: 'check-editor__head' }, mono(group.title), mono(`${group.items.length}`)),
+  function paintEditor(body, rows, editor) {
+    const refresh = () => paintEditor(body, rows, editor);
+    const nextId = (prefix, used) => {
+      let id;
+      do { id = prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+      while (used.has(id));
+      return id;
+    };
+    renderKeepingPlace(body, rows.map((group) => el('section', { class: 'check-editor__group' },
+      el('div', { class: 'check-editor__head' },
+        field({ label: 'Group name', value: group.title,
+          onInput: (value) => { group.title = value.slice(0, 60); } }),
+        mono(`${group.items.length}`),
+        iconButton('trash', { title: 'Remove group', onClick: () => {
+          const name = group.title.trim() || 'this group';
+          if (!window.confirm(`Remove ${name} and its ${group.items.length} question(s)? Their ticks will also be removed when you save.`)) return;
+          rows.splice(rows.indexOf(group), 1); refresh();
+        } })),
       group.items.length
         ? group.items.map((item, index) => el('div', { class: 'check-editor__row' },
-          field({
-            label: 'Question',
-            value: item.label,
-            onInput: (value) => { item.label = value.slice(0, 60); },
-          }),
-          iconButton('trash', {
-            title: 'Remove this question',
-            onClick: () => { group.items.splice(index, 1); paintEditor(body, rows); },
-          })))
+          field({ label: 'Question', value: item.label, onInput: (value) => { item.label = value.slice(0, 60); } }),
+          iconButton('trash', { title: 'Remove this question', onClick: () => { group.items.splice(index, 1); refresh(); } })))
         : el('p', { class: 'hint', text: 'No questions in this group yet.' }),
       el('div', { class: 'check-editor__add' },
-        field({
-          label: 'New question',
-          value: group.draft,
-          placeholder: 'e.g. Volume agrees with the break',
-          onInput: (value) => { group.draft = value.slice(0, 60); },
-        }),
-        iconButton('plus', {
-          title: 'Add this question',
-          onClick: () => {
-            const label = group.draft.trim();
-            if (!label) return;
-            group.items.push({ id: `u${Date.now().toString(36)}${group.items.length}`, label });
-            group.draft = '';
-            paintEditor(body, rows);
-          },
-        })))) ,
-    el('p', { class: 'hint hint--dim', text: 'Ticking a question never changes this list — only this dialog does.' }));
+        field({ label: 'New question', value: group.draft, placeholder: 'e.g. Volume agrees with the break',
+          onInput: (value) => { group.draft = value.slice(0, 60); } }),
+        iconButton('plus', { title: 'Add this question', onClick: () => {
+          const label = group.draft.trim();
+          if (!label) return;
+          if (rows.reduce((sum, row) => sum + row.items.length, 0) >= (sheet.limit || 40)) {
+            toast('Maximum number of questions reached', { tone: 'error' }); return;
+          }
+          group.items.push({ id: nextId('u', new Set(rows.flatMap((row) => row.items.map((item) => item.id)))), label });
+          group.draft = ''; refresh();
+        } })))),
+      el('div', { class: 'check-editor__add' },
+        field({ label: 'New group', value: editor.newGroup, placeholder: 'e.g. Psychology',
+          onInput: (value) => { editor.newGroup = value.slice(0, 60); } }),
+        iconButton('plus', { title: 'Add group', onClick: () => {
+          const title = editor.newGroup.trim();
+          if (!title) return;
+          if (rows.length >= (sheet.groupLimit || 20)) { toast('Maximum number of groups reached', { tone: 'error' }); return; }
+          rows.push({ id: nextId('g', new Set(rows.map((row) => row.id))), title, items: [], draft: '' });
+          editor.newGroup = ''; refresh();
+        } })),
+      el('p', { class: 'hint hint--dim', text: 'Changes are applied when you save the list.' }));
   }
 
   function score(view) {
@@ -217,7 +249,7 @@ export default async function checklistView(ctx, container, feature) {
           })),
         el('span', {
           class: 'checklist-left',
-          text: view.remaining === 0 ? 'SHEET COMPLETE' : `${view.remaining} LEFT TO CHECK`,
+          text: view.ready ? 'SHEET COMPLETE' : view.total === 0 ? 'NO QUESTIONS' : `${view.remaining} LEFT TO CHECK`,
         })));
   }
 
@@ -289,8 +321,10 @@ export default async function checklistView(ctx, container, feature) {
 
   // The route that wrote the sheet answers with the whole of it; a tick made on the
   // phone arrives as a bare signal, so the page re-reads instead of guessing.
-  off.push(ctx.bus.on('checklist.changed', (data) => {
-    if (data?.groups) paint(data);
+  off.push(ctx.bus.on('checklist.changed', () => {
+    // Broadcast snapshots can arrive out of order across writers. Re-read the
+    // current state and never let a stale GET interrupt an in-flight PUT.
+    if (busy) refreshAfterWrite = true;
     else load({ quiet: true });
   }));
 

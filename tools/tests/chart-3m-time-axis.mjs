@@ -1,0 +1,27 @@
+/** The three-minute axis labels the actual bar, not an intervening clock tick. */
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+process.env.TZ = 'UTC';
+const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://phone.test' });
+for (const key of ['window', 'document', 'navigator']) Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
+window.cancelAnimationFrame = window.clearTimeout;
+const text = [];
+const drawing = { measureText: () => ({ width: 30 }), fillText: (value, x, y) => text.push({ value, x, y }), getImageData: () => ({ data: [0, 0, 0, 255] }) };
+const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
+dom.window.HTMLCanvasElement.prototype.getContext = () => context;
+const { createChart } = await import('../../app/src/main/assets/remote/js/chart.js');
+const root = document.createElement('div');
+Object.defineProperties(root, { clientWidth: { value: 1100 }, clientHeight: { value: 400 } });
+document.body.append(root);
+const chart = createChart(root);
+const start = Date.UTC(2024, 0, 1);
+const candles = Array.from({ length: 5 }, (_, index) => ({ t: start + index * 180000, o: 10, c: 11, h: 12, l: 9, v: 0 }));
+chart.update({ symbol: 'XAUUSD', interval: '3', candles });
+await new Promise((resolve) => setTimeout(resolve, 20));
+const axisLabels = text.filter((item) => item.y > 375).map((item) => item.value);
+assert(axisLabels.includes('00:06'), `tick at 00:05 is anchored to the 00:06 candle and should say 00:06: ${axisLabels}`);
+assert(!axisLabels.includes('00:05'), 'a nonexistent 00:05 candle must not be labelled');
+chart.destroy();
+console.log('OK — 3-minute axis labels match candle times');

@@ -146,9 +146,19 @@ export function renderKeepingPlace(node, ...children) {
   const y = window.scrollY;
   const active = document.activeElement;
   const place = active?.dataset?.place || '';
+  // A modal or the app shell may scroll independently of the window. Emptying
+  // the node can clamp those scroll offsets just as it can clamp window.scrollY.
+  const containers = [];
+  for (let current = node; current; current = current.parentElement) {
+    containers.push({ node: current, top: current.scrollTop, left: current.scrollLeft });
+  }
   render(node, ...children);
+  for (const saved of containers.reverse()) {
+    saved.node.scrollTop = saved.top;
+    saved.node.scrollLeft = saved.left;
+  }
   if (place) {
-    const again = node.querySelector(`[data-place="${place}"]`);
+    const again = [...node.querySelectorAll('[data-place]')].find((element) => element.dataset.place === place);
     if (again && typeof again.focus === 'function') again.focus({ preventScroll: true });
   }
   if (window.scrollX !== x || window.scrollY !== y) window.scrollTo(x, y);

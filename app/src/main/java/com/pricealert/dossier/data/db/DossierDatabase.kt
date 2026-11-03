@@ -116,13 +116,13 @@ data class AlertEntity(
     val currentPrice: Double?,
     val enabled: Int = 1,
     val createdAt: String,
-    /** Two-stage confirmation mode; zone touch never fires by itself. */
-    @ColumnInfo(defaultValue = "'mss5m'") val confirmationMode: String = "mss5m",
+    /** The SQL default stays unchanged for Room schema compatibility; new alerts use none. */
+    @ColumnInfo(defaultValue = "'mss5m'") val confirmationMode: String = "none",
     /** JSON encoding of StructureConfirmationConfig (zone radius + pivot filters). */
     @ColumnInfo(defaultValue = "'{}'") val confirmationConfig: String = "{}",
     /** Epoch ms when the zone was reached; 0 = still waiting for the zone. */
     @ColumnInfo(defaultValue = "0") val armedAt: Long = 0L,
-    /** Open time of the last closed 5m candle pushed into the detector. */
+    /** Open time of the last closed 1m candle pushed into the detector. */
     @ColumnInfo(defaultValue = "0") val lastClosedBarTime: Long = 0L,
     /** Persisted MarketStructureState JSON; empty until the first warm-up. */
     @ColumnInfo(defaultValue = "''") val structureState: String = "",
@@ -154,7 +154,7 @@ interface AlertDao {
     @Query(
         "UPDATE alerts SET armedAt = :armedAt, lastClosedBarTime = 0, structureState = '', " +
             "lastStructureEvent = :status WHERE id = :id AND enabled = 1 AND armedAt = 0 " +
-            "AND target = :target AND state = :direction AND confirmationConfig = :config"
+            "AND target = :target AND state = :direction AND confirmationConfig = :config AND confirmationMode = 'mss1m'"
     )
     suspend fun arm(id: String, armedAt: Long, status: String, target: Double, direction: String, config: String): Int
 
@@ -170,13 +170,24 @@ interface AlertDao {
 
     @Query(
         "UPDATE alerts SET lastClosedBarTime = :barTime, structureState = :state, " +
-            "lastStructureEvent = :status WHERE id = :id AND enabled = 1 AND armedAt = :armedAt"
+            "lastStructureEvent = :status WHERE id = :id AND enabled = 1 AND armedAt = :armedAt AND confirmationMode = 'mss1m'"
     )
     suspend fun saveStructure(id: String, armedAt: Long, barTime: Long, state: String, status: String): Int
 
     /** Claim-on-fire: only the caller that deletes the still-armed row may notify. */
-    @Query("DELETE FROM alerts WHERE id = :id AND enabled = 1 AND armedAt = :armedAt")
+    @Query("DELETE FROM alerts WHERE id = :id AND enabled = 1 AND armedAt = :armedAt AND confirmationMode = 'mss1m'")
     suspend fun deleteIfArmed(id: String, armedAt: Long): Int
+
+    /** Claim a normal price crossing only if its evaluated settings are still current. */
+    @Query(
+        "DELETE FROM alerts WHERE id = :id AND enabled = 1 AND armedAt = 0 AND confirmationMode = 'none' " +
+            "AND target = :target AND state = :direction AND targetPrecision = :precision " +
+            "AND targetInputValue = :targetInput AND note = :note AND channel = :channel AND symbol = :symbol"
+    )
+    suspend fun deleteIfPriceAlert(
+        id: String, target: Double, direction: String, precision: Int,
+        targetInput: String, note: String, channel: String, symbol: String,
+    ): Int
 
     @Query("DELETE FROM alerts WHERE id = :id")
     suspend fun delete(id: String)
@@ -277,7 +288,7 @@ interface AiMessageDao {
     IndicatorScriptEntity::class,
     ChartIndicatorEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -395,6 +406,17 @@ abstract class DossierDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE alerts ADD COLUMN lastClosedBarTime INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE alerts ADD COLUMN structureState TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE alerts ADD COLUMN lastStructureEvent TEXT NOT NULL DEFAULT ''")
+                // Pre-v8 alerts were ordinary price alerts, not explicit MSS choices.
+                db.execSQL("UPDATE alerts SET confirmationMode = 'none'")
+            }
+        }
+
+        /** v8 had no opt-in selector: existing alerts return to ordinary price alerts. */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE alerts SET confirmationMode = 'none', armedAt = 0, " +
+                    "lastClosedBarTime = 0, structureState = '', lastStructureEvent = '' " +
+                    "WHERE confirmationMode = 'mss5m'")
             }
         }
 
@@ -413,6 +435,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

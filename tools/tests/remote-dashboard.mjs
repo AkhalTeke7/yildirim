@@ -202,7 +202,7 @@ assert(!root.textContent.includes('Loading the calendar'));
 dispose();
 api.get = async (path) => {
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold / USD', symbol: 'XAUUSD' }, { pair: 'EUR / USD', symbol: 'EURUSD' }] };
-  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '5', label: '5m' }], candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '1', label: '1M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '1H', label: '1H' }, { value: '4H', label: '4H' }, { value: '1D', label: '1D' }], candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
   if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }], background: 'default', style: { background: '#dce1e6ff' }, backgrounds: [{ id: 'default', label: 'Skin default', color: '' }, { id: 'navy', label: 'Navy', color: '#10243a' }] };
   return { themes: [] };
 };
@@ -305,6 +305,29 @@ const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.al
 assert(box, 'the order block is filled with its own colour and alpha');
 assert(rects.some((entry) => entry.fill === '#123456' && entry.alpha === 0.4), 'indicator backgrounds reach the canvas');
 assert(canvasText.includes('OB Dashboard'), 'the returned indicator table reaches the canvas');
+const oneMinute = [...root.querySelectorAll('.chart-intervals button')].find((b) => b.textContent.trim() === '1M');
+assert(oneMinute, 'one-minute chart interval is offered');
+oneMinute.click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(runCalls.findLast((entry) => entry.path === '/api/markets/chart/open').body.interval, '1', 'one-minute selection requests the real one-minute series');
+assert(root.querySelector('.chart-intervals .chip--active')?.textContent.trim() === '1M', 'selected one-minute interval is active');
+for (const [label, interval] of [['3M', '3'], ['30M', '30']]) {
+  const button = [...root.querySelectorAll('.chart-intervals button')].find((b) => b.textContent.trim() === label);
+  assert(button, `${label} is offered`);
+  button.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(runCalls.findLast((entry) => entry.path === '/api/markets/chart/open').body.interval, interval, `${label} requests the correct candle series`);
+  assert.equal(root.querySelector('.chart-intervals .chip--active')?.textContent.trim(), label);
+}
+const rail = root.querySelector('.chart-intervals');
+const retainedButton = rail.querySelector('.chip--active');
+rail.scrollLeft = 25;
+emit('chart.update', { symbol: 'XAUUSD', interval: '30', status: 'Live · 200 bars', loading: false, failed: false });
+assert.equal(rail.querySelector('.chip--active'), retainedButton, 'live ticks do not rebuild the interval controls');
+assert.equal(rail.scrollLeft, 25, 'live ticks do not reset the user’s horizontal scroll position');
+
+
+
 // A timeframe switch must fetch the same attachment and execute it against the
 // new chart feed, even while frequent live updates continue to arrive.
 for (let i = 0; i < 7; i += 1) {
@@ -341,15 +364,20 @@ dispose = await alertsView(ctx, root, {});
 assert(root.textContent.includes('Gold / USD'));
 assert(!alertFetches.some((path) => path.includes('/triggered')), 'no crossing archive request');
 assert(!root.textContent.toLowerCase().includes('crossing'), 'no past/triggered alerts section');
-assert(root.textContent.includes('waiting for zone'), 'first stage is shown');
+assert(root.textContent.includes('waiting for target'), 'normal alerts wait for price');
 root.querySelector('button[title="Edit alert"]').click();
 const alertEditor = document.querySelector('.modal-backdrop');
 assert(alertEditor.textContent.includes('Minimum pivot separation (ATR)'));
 assert(alertEditor.textContent.includes('Minimum break distance (ATR)'));
-assert(alertEditor.textContent.includes('closed 5-minute candles'));
+const condition = [...alertEditor.querySelectorAll('label')].find((l) => l.textContent.startsWith('Condition')).querySelector('select');
+assert.equal(condition.value, 'none', 'ordinary alert is the default');
+assert.equal([...alertEditor.querySelectorAll('label')].find((l) => l.textContent.includes('Minimum pivot separation (ATR)')).parentElement.style.display, 'none');
+pick(condition, 'mss1m');
+assert(alertEditor.textContent.includes('closed 1-minute candles'));
+assert.equal([...alertEditor.querySelectorAll('label')].find((l) => l.textContent.includes('Minimum pivot separation (ATR)')).parentElement.style.display, '');
 alertEditor.querySelector('button[aria-label="Close"]').click();
-emit('alerts.changed', { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', target: 3900, enabled: true, phase: 'confirmation', channel: 'Phone' }] });
-assert(root.textContent.includes('waiting for 5m MSS'), 'second stage is shown');
+emit('alerts.changed', { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', target: 3900, enabled: true, phase: 'confirmation', channel: 'Phone', confirmationMode: 'mss1m' }] });
+assert(root.textContent.includes('waiting for 1m MSS'), 'second stage is shown');
 dispose();
 
 // Market sessions: the windows and the overlap come from the phone, and every bar
@@ -433,6 +461,8 @@ api.put = async (path, body) => {
   writes.push(body);
   if (body.reset) return sheet([]);
   if (body.checked) return sheet(body.checked);
+  if (body.toggleItem) return sheet(['trend', 'news', 'bos', 'stop'].filter(id => id !== body.toggleItem));
+  if (body.groups && body.items) return sheet(['news', 'bos', 'stop'], { groups: body.groups.map(g => ({...g, done: 0, total: body.items.filter(i => i.group === g.id).length, items: body.items.filter(i => i.group === g.id).map(i => ({...i, checked: false}))})) });
   return sheet(['trend', 'news', 'bos', 'stop'], body);
 };
 dispose = await checklistView(ctx, root, {});

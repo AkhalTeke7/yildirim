@@ -1,7 +1,10 @@
 package com.pricealert.dossier.backtest
 import java.io.File
 class Candle(val time:Long, val close:Double=100.0)
+class HistDataPeriodUnavailable(message:String): java.io.IOException(message)
+class HistDataHttpException(val code:Int): java.io.IOException()
 object HistDataProtocol {
+ fun supported(symbol:String)=symbol=="XAUUSD"
  fun providerSymbol(symbol:String):String?=if(symbol=="OANDA:XAUUSD") "XAUUSD" else null
 }
 class HistDataDownload {

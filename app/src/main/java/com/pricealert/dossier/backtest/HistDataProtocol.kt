@@ -45,6 +45,29 @@ internal object HistDataProtocol {
         return result
     }
 
+    /** The upstream client's catalog gives the first available month per symbol. */
+    fun catalogStart(html: String, symbol: String): java.time.YearMonth {
+        require(supported(symbol))
+        val row = Regex("""<a\b[^>]*href=[\"'](/download-free-forex-historical-data/\?/ascii/1-minute-bar-quotes/([A-Za-z0-9]+))[\"'][^>]*>.*?</a\s*>\s*<br\s*/?>\s*\(([^)]+)\)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val matches = row.findAll(html).filter { it.groupValues[2].equals(symbol, true) }.toList()
+        require(matches.size == 1) { "HistData catalog has no unique start date for $symbol" }
+        val formatter = java.time.format.DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern("uuuu/MMMM").toFormatter(Locale.US)
+        return try { java.time.YearMonth.parse(matches.single().groupValues[3].trim(), formatter) }
+        catch (_: java.time.DateTimeException) { throw IllegalArgumentException("Invalid HistData catalog date for $symbol") }
+    }
+
+    /** Historical full years, then months in the current year, as in histdata-fetcher. */
+    fun plannedPeriods(start: java.time.YearMonth, today: java.time.LocalDate): List<String> {
+        val from = maxOf(start, java.time.YearMonth.of(2000, 1))
+        val last = java.time.YearMonth.from(today)
+        require(from <= last) { "No HistData periods available yet" }
+        val periods = mutableListOf<String>()
+        for (year in from.year until last.year) periods.add(year.toString())
+        val firstMonth = if (from.year == last.year) from.monthValue else 1
+        for (month in firstMonth..last.monthValue) periods.add("%04d%02d".format(Locale.US, last.year, month))
+        return periods
+    }
+
     private fun attributes(tag: String): Map<String, String> = attribute.findAll(tag).associate { match ->
         match.groupValues[1].lowercase(Locale.US) to match.groupValues[3].replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
     }
@@ -53,7 +76,7 @@ internal object HistDataProtocol {
     fun downloadFields(html: String, symbol: String, period: String): Map<String, String> {
         require(supported(symbol) && period.matches(Regex("\\d{4}(?:\\d{2})?")))
         val form = forms.findAll(html).singleOrNull { attributes(it.groupValues[1])["id"] == "file_down" }
-            ?: error("HistData download form missing or ambiguous")
+            ?: throw HistDataPeriodUnavailable("HistData download form missing or ambiguous for $period")
         val fields = inputs.findAll(form.groupValues[2]).map { attributes(it.value) }
             .mapNotNull { a -> a["name"]?.let { it to a["value"].orEmpty() } }.toList()
         val required = listOf("tk", "date", "datemonth", "platform", "timeframe", "fxpair")

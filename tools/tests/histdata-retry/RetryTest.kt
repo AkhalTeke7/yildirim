@@ -14,5 +14,11 @@ fun main() {
  attempts=0
  try { retryHistDataTimeout({if (attempts>0) throw IllegalStateException("cancelled")}, {}) {attempts++;throw SocketTimeoutException()} }
  catch (_: IllegalStateException) {check(attempts==1)}
- println("OK — retry timeouts only, bounded attempts and cancellation")
+ attempts=0
+ retryHistDataTimeout({}, {}) { if (++attempts < 3) throw HistDataHttpException(503) else "ok" }
+ check(attempts==3)
+ attempts=0
+ try { retryHistDataTimeout({}, {}) { attempts++; throw HistDataHttpException(403) }; error("expected error") }
+ catch (_: HistDataHttpException) {check(attempts==1)}
+ println("OK — timeout and transient HTTP retry, bounded attempts and cancellation")
 }

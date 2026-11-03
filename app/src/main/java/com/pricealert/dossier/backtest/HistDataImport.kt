@@ -1,0 +1,53 @@
+package com.pricealert.dossier.backtest
+
+import java.io.File
+import java.util.Locale
+
+internal data class HistDataImportResult(val imported: Int, val missing: List<String>)
+
+/** Retry an unavailable yearly file as twelve monthly units, preserving per-unit transactions. */
+internal fun importHistDataPeriod(
+    symbol: String,
+    period: String,
+    cacheDir: File,
+    alreadyDownloaded: (String) -> Boolean,
+    download: (String, File) -> Unit,
+    importArchive: (String, File) -> Unit,
+    checkCancelled: () -> Unit,
+    pause: () -> Unit = { Thread.sleep(300) },
+): HistDataImportResult {
+    require(HistDataProtocol.supported(symbol) && period.matches(Regex("\\d{4}(?:\\d{2})?")))
+    var imported = 0
+    val missing = mutableListOf<String>()
+    fun unit(label: String) {
+        checkCancelled()
+        if (alreadyDownloaded(label) || (label.length == 6 && alreadyDownloaded(label.take(4)))) return
+        pause()
+        checkCancelled()
+        val file = File.createTempFile("histdata-", ".zip", cacheDir)
+        try {
+            download(label, file)
+            checkCancelled()
+            importArchive(label, file)
+            imported++
+        } finally { file.delete() }
+    }
+    try {
+        unit(period)
+    } catch (e: java.io.IOException) {
+        if (period.length == 6) {
+            if (e is HistDataPeriodUnavailable) missing.add(period) else throw e
+        } else {
+            // Large annual archives can time out even when monthly files work.
+            // Once in monthly mode, abort on a network/server failure instead of
+            // multiplying a provider outage by twelve; saved months are retained.
+            if (e !is HistDataPeriodUnavailable && e !is java.net.SocketTimeoutException &&
+                (e !is HistDataHttpException || e.code !in setOf(500, 502, 503, 504))) throw e
+            for (month in 1..12) {
+                val label = period + "%02d".format(Locale.US, month)
+                try { unit(label) } catch (_: HistDataPeriodUnavailable) { missing.add(label) }
+            }
+        }
+    }
+    return HistDataImportResult(imported, missing)
+}

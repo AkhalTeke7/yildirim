@@ -26,5 +26,5 @@ fun Route.testHistoryRoutes(deps:ServerDeps) {
 PY
 compiler="${KOTLINC:-node_modules/kotlin-compiler/bin/kotlinc}"
 lib="$(dirname "$compiler")/../lib/kotlinx-coroutines-core-jvm.jar"
-bash "$compiler" -nowarn -cp "$lib" tools/tests/history-route/*.kt "$tmp/Route.kt" -include-runtime -d "$tmp/test.jar"
+bash "$compiler" -nowarn -cp "$lib" tools/tests/history-route/*.kt app/src/main/java/com/pricealert/dossier/backtest/HistDataImport.kt "$tmp/Route.kt" -include-runtime -d "$tmp/test.jar"
 "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$tmp/test.jar:$lib" com.pricealert.dossier.remote.HistoryRouteTestKt

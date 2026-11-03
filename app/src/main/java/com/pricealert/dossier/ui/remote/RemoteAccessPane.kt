@@ -103,16 +103,6 @@ fun RemoteAccessPane(
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
-        Text(
-            "Serve this phone's own dashboard to a browser on the same Wi-Fi. No cloud, " +
-                "no tunnel, no account: the listener is local-network only and every " +
-                "request needs a token minted by a pairing code shown here.",
-            fontFamily = Dossier.fonts.inter,
-            fontSize = 12.sp,
-            color = palette.muted,
-            lineHeight = 18.sp,
-        )
-
         StatusBlock(status)
 
         status.error?.let { message ->
@@ -532,24 +522,6 @@ private fun HostnameBlock(
                 enabled = !busy && savedHost != null,
             )
         }
-        Text(
-            "Changing the name does not restart the server or remove pairings. Use the same Wi-Fi " +
-                "and a browser/OS with mDNS (Bonjour) support; guest-network isolation or a VPN can block it. " +
-                "The IP address below remains the fallback.",
-            fontFamily = Dossier.fonts.inter,
-            fontSize = 10.5.sp,
-            color = palette.dim,
-            lineHeight = 15.sp,
-        )
-        Text(
-            "Want ${savedHost ?: "yildirim"}.teke? That suffix needs a router DNS record or a hosts entry " +
-                "on each computer — the app cannot register it globally. A hosts entry is a snapshot: " +
-                "update it when the phone’s IP changes. .local updates automatically.",
-            fontFamily = Dossier.fonts.inter,
-            fontSize = 10.5.sp,
-            color = palette.dim,
-            lineHeight = 15.sp,
-        )
         if (hostsEntry != null) {
             DossierButton(
                 text = "Copy .teke hosts entry",

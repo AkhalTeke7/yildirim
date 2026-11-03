@@ -26,7 +26,7 @@ data class ProviderConfig(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
-    val language: AppLanguage = AppLanguage.EN,
+    val language: AppLanguage = AppLanguage.FA,
     val hiddenPairs: List<String> = emptyList(),
     val activeProvider: String = "demo",
     val providers: Map<String, ProviderConfig> = emptyMap(),

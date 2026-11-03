@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
@@ -52,6 +54,7 @@ import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.checklist.ChecklistItem
 import com.pricealert.dossier.data.checklist.ChecklistState
 import com.pricealert.dossier.data.checklist.PreTradeChecklist
+import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierCard
 import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.LineIcon
@@ -104,6 +107,9 @@ class ChecklistViewModel(app: Application) : AndroidViewModel(app) {
 
     fun restoreDefaults() = write(sheet.value.restoreDefaults())
 
+    /** Saves the whole edited list in one write, exactly like the web editor. */
+    fun replaceItems(items: List<ChecklistItem>) = write(sheet.value.withItems(items))
+
     fun setPair(pair: String) = write(sheet.value.copy(pair = pair))
 
     fun setSetup(setup: String) = write(sheet.value.copy(setup = setup))
@@ -144,25 +150,7 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
 
     // The editor's own state: the mode, the question being renamed, what can be put
     // back, and the draft that is about to become a question.
-    var editing by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<String?>(null) }
-    var renameDraft by remember { mutableStateOf("") }
-    var removed by remember { mutableStateOf<RemovedQuestion?>(null) }
-    var draft by remember { mutableStateOf("") }
-    var draftGroup by remember { mutableStateOf(PreTradeChecklist.GROUP_IDS.first()) }
-
-    // UNDO is a courtesy, not a second editor: it goes away on its own.
-    LaunchedEffect(removed) {
-        if (removed != null) {
-            kotlinx.coroutines.delay(6_000)
-            removed = null
-        }
-    }
-
-    val add = { label: String, group: String ->
-        viewModel.addItem(group, label)
-        draft = ""
-    }
+    var editorOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column {
@@ -172,13 +160,8 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
-                SheetAction(
-                    label = if (editing) "DONE" else "EDIT",
-                    icon = if (editing) "check" else "pencil",
-                    active = editing,
-                ) {
-                    editing = !editing
-                    renaming = null
+                SheetAction(label = "EDIT LIST", icon = "pencil", active = editorOpen) {
+                    editorOpen = true
                 }
                 Spacer(Modifier.width(6.dp))
                 SheetAction(label = "RESET", icon = "refresh", active = false) { viewModel.reset() }
@@ -250,139 +233,6 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
             ScoreCard(done = view.done, total = view.total, ready = view.ready)
         }
 
-        // ---- the add section: open, always, above the questions it feeds
-        DossierCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MonoLabel("ADD A QUESTION", palette.dim, Modifier.weight(1f))
-                Text(
-                    "${view.total} / ${view.limit}",
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.5.sp,
-                    color = palette.muted,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) {
-                    DossierTextField(
-                        value = draft,
-                        onValueChange = { draft = it.take(PreTradeChecklist.MAX_LABEL) },
-                        label = "Question",
-                        placeholder = "e.g. Volume agrees with the break",
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                AddButton(enabled = draft.isNotBlank() && view.total < view.limit) { add(draft, draftGroup) }
-            }
-            Spacer(Modifier.height(10.dp))
-            // Where the new question is filed — the three headings the sheet prints.
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PreTradeChecklist.GROUPS.forEach { group ->
-                    val picked = group.id == draftGroup
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (picked) palette.accent.copy(alpha = 0.16f) else Color.Transparent)
-                            .border(
-                                1.dp,
-                                if (picked) palette.accent else palette.lineStrong,
-                                RoundedCornerShape(999.dp),
-                            )
-                            .clickable { draftGroup = group.id }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            group.title,
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 8.5.sp,
-                            letterSpacing = 1.sp,
-                            color = if (picked) palette.bone else palette.muted,
-                        )
-                    }
-                }
-            }
-            val offers = PreTradeChecklist.suggestions(state.items).take(6)
-            if (offers.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                MonoLabel("SUGGESTED", palette.dim)
-                Spacer(Modifier.height(6.dp))
-                // Two to a line: no horizontal scroller, so nothing on this screen slides.
-                offers.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        pair.forEach { offer ->
-                            Row(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .border(1.dp, palette.line, RoundedCornerShape(6.dp))
-                                    .clickable { add(offer.label, offer.group) }
-                                    .padding(horizontal = 9.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                LineIcon("plus", size = 12.dp, tint = palette.accent)
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    offer.label,
-                                    fontFamily = Dossier.fonts.inter,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                    color = palette.bone,
-                                )
-                            }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            if (view.total >= view.limit) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "The sheet is full — remove a question to add another.",
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 11.5.sp,
-                    color = palette.muted,
-                )
-            }
-        }
-
-        // ---- UNDO, beside the list it just changed
-        removed?.let { gone ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(palette.panel2)
-                    .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Removed · ${gone.item.label.take(28)}",
-                    Modifier.weight(1f),
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 11.5.sp,
-                    color = palette.muted,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "UNDO",
-                    Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable {
-                            viewModel.restoreItem(gone.item, gone.index)
-                            removed = null
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.5.sp,
-                    letterSpacing = 1.sp,
-                    color = palette.bone,
-                )
-            }
-        }
-
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             view.groups.forEach { group ->
                 DossierCard {
@@ -399,29 +249,12 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
                         CheckRow(
                             label = item.label,
                             checked = item.id in group.checked,
-                            editing = editing,
-                            renaming = renaming == item.id,
-                            renameDraft = renameDraft,
-                            onRenameDraft = { renameDraft = it.take(PreTradeChecklist.MAX_LABEL) },
                             onToggle = { viewModel.toggle(item.id) },
-                            onStartRename = { renaming = item.id; renameDraft = item.label },
-                            onCommitRename = {
-                                viewModel.renameItem(item.id, renameDraft)
-                                renaming = null
-                            },
-                            onCancelRename = { renaming = null },
-                            onRemove = {
-                                removed = RemovedQuestion(
-                                    item = item,
-                                    index = state.items.indexOfFirst { it.id == item.id },
-                                )
-                                viewModel.removeItem(item.id)
-                            },
                         )
                     }
                     if (group.items.isEmpty()) {
                         Text(
-                            if (editing) "Nothing here yet — add one above." else "No questions in this group yet.",
+                            "No questions in this group yet.",
                             fontFamily = Dossier.fonts.inter,
                             fontSize = 12.sp,
                             color = palette.dim,
@@ -432,14 +265,6 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
             }
         }
 
-        if (editing) {
-            Text(
-                "Tap the pencil to reword a question, the bin to remove it. Ticking is untouched.",
-                fontFamily = Dossier.fonts.inter,
-                fontSize = 11.5.sp,
-                color = palette.dim,
-            )
-        }
         if (!state.isDefault) {
             Text(
                 "Restore the default nine",
@@ -452,6 +277,21 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
                 fontSize = 9.5.sp,
                 letterSpacing = 0.6.sp,
                 color = palette.bone,
+            )
+        }
+
+        if (editorOpen) {
+            ChecklistEditorDialog(
+                state = state,
+                onDismiss = { editorOpen = false },
+                onSave = { items ->
+                    viewModel.replaceItems(items)
+                    editorOpen = false
+                },
+                onRestore = {
+                    viewModel.restoreDefaults()
+                    editorOpen = false
+                },
             )
         }
 
@@ -480,7 +320,6 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
 }
 
 /** A question that was just removed, and where it came from. */
-private data class RemovedQuestion(val item: ChecklistItem, val index: Int)
 
 /** One control in the sheet's header: a drawn icon and a word, inside a real border. */
 @Composable
@@ -545,15 +384,7 @@ private fun AddButton(enabled: Boolean, onClick: () -> Unit) {
 private fun CheckRow(
     label: String,
     checked: Boolean,
-    editing: Boolean,
-    renaming: Boolean,
-    renameDraft: String,
-    onRenameDraft: (String) -> Unit,
     onToggle: () -> Unit,
-    onStartRename: () -> Unit,
-    onCommitRename: () -> Unit,
-    onCancelRename: () -> Unit,
-    onRemove: () -> Unit,
 ) {
     val palette = Dossier.colors
     val tick by animateFloatAsState(
@@ -577,27 +408,6 @@ private fun CheckRow(
         label = "label",
     )
     val strike = palette.red
-
-    if (renaming) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f)) {
-                DossierTextField(
-                    value = renameDraft,
-                    onValueChange = onRenameDraft,
-                    label = "Question",
-                    placeholder = "What must be true?",
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            RowIcon("check", "Save the new wording", palette.up, onCommitRename)
-            RowIcon("close", "Leave the question as it was", palette.muted, onCancelRename)
-        }
-        return
-    }
-
     Row(
         Modifier
             .fillMaxWidth()
@@ -618,46 +428,120 @@ private fun CheckRow(
                 Icon(
                     Icons.Filled.Check,
                     contentDescription = null,
-                    tint = palette.bg.copy(alpha = tick.coerceIn(0f, 1f)),
-                    modifier = Modifier.size(13.dp),
+                    tint = palette.bg,
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             label,
-            modifier = Modifier.weight(1f).drawWithContent {
-                drawContent()
-                if (tick > 0f) {
-                    val y = size.height * 0.55f
-                    drawLine(
-                        color = strike.copy(alpha = tick.coerceIn(0f, 1f)),
-                        start = Offset(0f, y),
-                        end = Offset(size.width * tick.coerceIn(0f, 1f), y),
-                        strokeWidth = 1.6.dp.toPx(),
-                    )
-                }
-            },
             fontFamily = Dossier.fonts.inter,
             fontSize = 13.sp,
             lineHeight = 18.sp,
             color = labelColor,
+            modifier = Modifier
+                .weight(1f)
+                .drawWithContent {
+                    drawContent()
+                    if (tick > 0.01f) {
+                        val y = size.height / 2f
+                        drawLine(
+                            color = strike,
+                            start = Offset(0f, y),
+                            end = Offset(size.width * tick, y),
+                            strokeWidth = 1.5.dp.toPx(),
+                        )
+                    }
+                },
         )
-        if (editing) {
-            Spacer(Modifier.width(6.dp))
-            RowIcon("pencil", "Reword this question", palette.muted, onStartRename)
-            RowIcon("trash", "Remove this question", palette.red, onRemove)
-        }
     }
 }
 
 /**
- * A row action with a thumb-sized target and the browser's drawing in it.
- *
- * The old remove control was a 26dp box around a 14dp filled cross — small enough to
- * miss and impossible to read as "delete". These are 32dp of tappable area around a
- * 15dp line icon, and the bin is red.
+ * The list editor — same structure as the web dialog: every group, every question
+ * as a field with a bin, a new-question line per group, and one Save for the lot.
  */
+@Composable
+private fun ChecklistEditorDialog(
+    state: ChecklistState,
+    onDismiss: () -> Unit,
+    onSave: (List<ChecklistItem>) -> Unit,
+    onRestore: () -> Unit,
+) {
+    val palette = Dossier.colors
+    val groups = remember(state) {
+        PreTradeChecklist.GROUPS.map { group ->
+            group.id to state.items.filter { it.group == group.id }.toMutableList()
+        }.toMap()
+    }
+    var revision by remember { mutableStateOf(0) }
+    val drafts = remember { PreTradeChecklist.GROUP_IDS.associateWith { "" }.toMutableMap() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.panel)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionLabel(rune = "𐰔", text = "The questions on this sheet")
+            PreTradeChecklist.GROUPS.forEach { group ->
+                val items = if (revision >= 0) groups[group.id].orEmpty() else emptyList()
+                MonoLabel(group.title, palette.dim)
+                items.forEachIndexed { index, item ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            DossierTextField(
+                                value = item.label,
+                                onValueChange = { value ->
+                                    items[index] = item.copy(label = value.take(PreTradeChecklist.MAX_LABEL))
+                                    revision++
+                                },
+                                label = "Question",
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        RowIcon("trash", "Remove this question", palette.red) {
+                            items.removeAt(index)
+                            revision++
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        DossierTextField(
+                            value = drafts[group.id].orEmpty(),
+                            onValueChange = { drafts[group.id] = it.take(PreTradeChecklist.MAX_LABEL); revision++ },
+                            label = "New question",
+                            placeholder = "e.g. Volume agrees with the break",
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    RowIcon("plus", "Add this question", palette.up) {
+                        val label = drafts[group.id].orEmpty().trim()
+                        if (label.isNotBlank()) {
+                            items.add(ChecklistItem(ChecklistState.newItemId(state.items + items), label, group.id))
+                            drafts[group.id] = ""
+                            revision++
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DossierButton("Cancel", onDismiss, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+                DossierButton("Restore defaults", onRestore, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+                DossierButton("Save list", {
+                    revision
+                    onSave(PreTradeChecklist.GROUP_IDS.flatMap { groups[it].orEmpty() })
+                }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 @Composable
 private fun RowIcon(name: String, description: String, tint: Color, onClick: () -> Unit) {
     Box(

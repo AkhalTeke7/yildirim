@@ -47,6 +47,7 @@ class HostnameAdvertiser(
     @Volatile private var desired: Target? = null
     private var active: Publication? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private data class Target(val name: String, val port: Int, val address: String)
     private data class Publication(val target: Target, val dns: JmDNS)
@@ -137,6 +138,12 @@ class HostnameAdvertiser(
         lock.setReferenceCounted(false)
         lock.acquire()
         multicastLock = lock
+        // High-perf Wi-Fi lock keeps the radio out of power-save while the
+        // responder is active; multicast lock alone is not enough on some OEMs.
+        val wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Yildirim.RemoteHostnameWifi")
+        wifiLock.setReferenceCounted(false)
+        wifiLock.acquire()
+        this.wifiLock = wifiLock
     }
 
     private fun closeActive() {
@@ -147,6 +154,8 @@ class HostnameAdvertiser(
         runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
             .onFailure { Log.w(TAG, "multicast lock release failed", it) }
         multicastLock = null
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        wifiLock = null
     }
 
     private companion object {

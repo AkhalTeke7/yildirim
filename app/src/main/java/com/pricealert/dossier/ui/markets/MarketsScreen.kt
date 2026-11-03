@@ -71,6 +71,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import android.view.WindowManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -933,26 +935,35 @@ private fun FullscreenChartDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        // The dialog has its own window: hide its system bars too, otherwise the
+        // activity goes immersive but the dialog still stops at the status bar.
+        val dialogView = LocalView.current
+        DisposableEffect(dialogView) {
+            val window = (dialogView.parent as? DialogWindowProvider)?.window
+            if (window != null) {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                val controller = WindowCompat.getInsetsController(window, dialogView)
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {
+                if (window != null) WindowCompat.getInsetsController(window, dialogView).show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
         Column(frameModifier.background(palette.bg)) {
-            // Quote row: instrument, price, the history length and the exit.
+            // Compact quote row: symbol, price and the exit only.
             Row(
                 Modifier.fillMaxWidth().then(sideInsets)
-                    .padding(start = 12.dp, end = 4.dp, top = if (landscape) 2.dp else 6.dp, bottom = 4.dp),
+                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
-                    MonoLabel(market.symbol, palette.red)
-                    Text(
-                        market.quote?.display ?: "— — —",
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = if (landscape) 15.sp else 19.sp,
-                        color = palette.bone,
-                    )
-                }
-                BarCountSelect(
-                    bars = chart.requestedBars,
-                    onBars = onBars,
-                    modifier = Modifier.widthIn(max = 168.dp),
+                MonoLabel(market.symbol, palette.red, Modifier.weight(1f))
+                Text(
+                    market.quote?.display ?: "— — —",
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 13.sp,
+                    color = palette.bone,
                 )
                 ChartAction(
                     icon = Icons.Filled.Close,
@@ -960,15 +971,27 @@ private fun FullscreenChartDialog(
                     onClick = onClose,
                 )
             }
-            // Timeframes sit across the top, exactly like the terminal's toolbar.
-            IntervalRail(
-                skin = skin,
-                interval = interval,
-                onInterval = onInterval,
-                modifier = Modifier.then(sideInsets).padding(horizontal = 10.dp),
-                onDark = true,
-            )
-            Spacer(Modifier.height(6.dp))
+            // Timeframes + candle count share one compact top bar.
+            Row(
+                Modifier.fillMaxWidth().then(sideInsets).padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IntervalRail(
+                    skin = skin,
+                    interval = interval,
+                    onInterval = onInterval,
+                    modifier = Modifier.weight(1f),
+                    onDark = true,
+                )
+                Spacer(Modifier.width(6.dp))
+                BarCountSelect(
+                    bars = chart.requestedBars,
+                    onBars = onBars,
+                    modifier = Modifier.widthIn(max = 120.dp),
+                    compact = true,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 // Tools and actions live in a rail on the left, not under the plot.
                 DrawingRail(
@@ -1348,6 +1371,7 @@ private fun BarCountSelect(
     bars: Int,
     onBars: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val palette = Dossier.colors
     var open by remember { mutableStateOf(false) }
@@ -1359,13 +1383,13 @@ private fun BarCountSelect(
                 .clip(RoundedCornerShape(12.dp))
                 .border(1.dp, palette.lineStrong, RoundedCornerShape(12.dp))
                 .clickable { open = true }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = if (compact) 8.dp else 14.dp, vertical = if (compact) 6.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "$count candles",
                 fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 12.sp,
+                fontSize = if (compact) 10.sp else 12.sp,
                 color = palette.bone,
                 modifier = Modifier.weight(1f),
             )

@@ -33,12 +33,9 @@ export default async function marketsView(ctx, container, feature) {
   const indicatorRoot = el('div');
   let indicatorDispose = null;
   let indicatorDialog = null;
-  let queryText = '';
   const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
   const instrumentField = el('label', { class: 'field field--select' },
     el('span', { class: 'field__label', text: 'Instrument' }), instrumentSelect);
-  const search = field({ label: 'Find instrument', placeholder: 'Search symbol or currency…', onInput: (value) => { queryText = value; renderPairs(); } });
-  const chartStatus = el('div', { class: 'chart-status', role: 'status' });
   const indicatorButton = iconButton('indicators', { title: 'Chart indicators', onClick: async () => {
     if (indicatorDialog) return;
     let closed = false;
@@ -49,12 +46,8 @@ export default async function marketsView(ctx, container, feature) {
       if (closed) dispose?.(); else indicatorDispose = dispose;
     } catch (error) { if (!closed) render(indicatorRoot, state({ title: 'Could not load indicators', text: error.message, tone: 'error' })); }
   } });
-  const drawingRow = el('div', { class: 'row row--wrap' });
   const chartCard = el('section', { class: 'card chart-card' });
   const chartTicker = el('span', { class: 'chart-head__ticker' });
-  const chartPairTitle = el('h2', { class: 'chart-head__pair' });
-  const chartPrice = el('div', { class: 'chart-head__quote' });
-  const chartStripLabel = el('span', { class: 'chart-strip__label' });
   const chartFeedDot = el('span', { class: 'chart-head__dot', title: 'Feed status' });
   const settingsButton = iconButton('sliders', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
@@ -62,7 +55,6 @@ export default async function marketsView(ctx, container, feature) {
   const lookRoot = el('div', { class: 'stack' });
   const lookButton = iconButton('smile', { title: 'Candle look', onClick: () => openLook() });
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
-  const chartDrawer = el('details', { class: 'chart-drawer' });
 
   let pairs = [];
   let quotes = new Map();
@@ -140,22 +132,13 @@ export default async function marketsView(ctx, container, feature) {
         el('span', { class: 'chart-head__kicker-label', text: 'Chart instrument' }),
         chartTicker,
         instrumentSelect),
-      chartFeedDot),
-    // The instrument and its price share one line: vertical space belongs to the
-    // chart, not to the heading above it.
-    el('div', { class: 'chart-head__row' }, chartPairTitle, chartPrice),
-    el('div', { class: 'chart-strip' }, chartStripLabel,
-      el('div', { class: 'chart-strip__tools' }, chartActions, expandButton)),
-    intervalRow,
-    el('div', { class: 'chart-controls' }, historyWrap,
-      el('div', { class: 'chart-toolbar__tools' }, settingsButton, lookButton, indicatorButton)),
-    chartRoot,
-    el('div', { class: 'chart-draw' }, alertButton),
-    chartDrawer);
-  render(chartDrawer,
-    el('summary', { class: 'chart-drawer__summary' }, mono('Find, feed & drawings')),
-    el('div', { class: 'chart-drawer__body' }, search, chartStatus, drawingRow));
-  render(container, header(feature), chartCard);
+      chartFeedDot,
+      expandButton),
+    el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
+    el('div', { class: 'chart-controls' },
+      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, lookButton, indicatorButton, alertButton)),
+    chartRoot);
+  render(container, chartCard);
 
   // ------------------------------------------------------------------ loading
 
@@ -223,7 +206,7 @@ export default async function marketsView(ctx, container, feature) {
   // ------------------------------------------------------------------- tables
 
   function renderPairs() {
-    const matching = pairs.filter((pair) => `${pair.pair} ${pair.symbol}`.toLowerCase().includes(queryText.toLowerCase()));
+    const matching = pairs;
     render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === snapshot.symbol, text: pair.pair })));
     instrumentSelect.disabled = !matching.length;
   }
@@ -238,10 +221,8 @@ export default async function marketsView(ctx, container, feature) {
 
   /** The dot line under the controls: instrument, then what the feed is doing. */
   function renderStatus(message = '') {
-    const bars = snapshot.candles?.length || 0;
-    render(chartStatus,
-      el('span', { class: `chart-status__dot${bars && !message ? ' chart-status__dot--live' : ''}${message ? ' chart-status__dot--warn' : ''}` }),
-      mono(message || `${snapshot.symbol || 'no instrument'} · ${snapshot.status || 'idle'}${bars ? ` · ${bars} bars` : ''}`));
+    chartFeedDot.title = message || snapshot.status || 'Feed status';
+    chartFeedDot.dataset.state = message ? 'warn' : (snapshot.candles?.length ? 'live' : 'idle');
   }
 
   function renderChartActions() {
@@ -258,16 +239,7 @@ export default async function marketsView(ctx, container, feature) {
 
   function renderHead() {
     const pair = pairs.find((entry) => entry.symbol === snapshot.symbol);
-    const quote = quotes.get(snapshot.symbol);
-    const label = intervals.find((entry) => entry.value === snapshot.interval)?.label
-      || snapshot.interval || '—';
     chartTicker.textContent = t(snapshot.symbol || 'no instrument');
-    chartPairTitle.textContent = t(pair?.pair || snapshot.symbol || 'No instrument');
-    const price = typeof quote?.display === 'string' && quote.display.trim()
-      ? quote.display.trim()
-      : Number.isFinite(quote?.price) ? quote.price.toFixed(pair?.fixed ?? 2) : '—';
-    chartPrice.textContent = t(price);
-    chartStripLabel.textContent = t(`PRICE CHART · ${String(label).toUpperCase()}`);
     chartFeedDot.dataset.state = snapshot.candles?.length ? 'live' : 'idle';
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
     settingsBadge.hidden = armed === 0;
@@ -317,30 +289,7 @@ export default async function marketsView(ctx, container, feature) {
     }
   }
 
-  function renderDrawings(drawings) {
-    clear(drawingRow);
-    render(drawingRow,
-      mono(`drawings · ${drawings.length}`),
-      drawings.slice(0, 6).map((drawing) => pill(`${drawing.label || drawing.tool} ${fmt.dateTime(drawing.t1)}`)),
-      drawings.length
-        ? button('Clear drawings', {
-          variant: 'quiet',
-          icon: 'trash',
-          onClick: async () => {
-            try {
-              await api.put('/api/markets/drawings', {
-                symbol: snapshot.symbol,
-                interval: snapshot.interval,
-                drawings: [],
-              });
-              toast('Drawings cleared for this chart', { tone: 'ok' });
-            } catch (error) {
-              toast(error.message, { tone: 'error' });
-            }
-          },
-        })
-        : null);
-  }
+  function renderDrawings(drawings) { /* drawings are managed on the canvas */ }
 
   function renderAppearance() {
     render(appearanceRoot,
@@ -576,12 +525,4 @@ export default async function marketsView(ctx, container, feature) {
     indicatorDialog?.close();
     chart.destroy();
   };
-}
-
-function header(feature) {
-  return el('div', { class: 'stack', style: { gap: '4px' } },
-    sectionLabel(feature.rune || '𐱅', feature.title || 'Markets'),
-    el('div', { class: 'row row--wrap' },
-      el('span', { class: 'hint grow', text: feature.summary || '' }),
-      pill(`mirrors ${feature.screen || 'MarketsScreen'}`)));
 }

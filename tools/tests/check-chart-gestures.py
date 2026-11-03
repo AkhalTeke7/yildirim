@@ -107,28 +107,29 @@ assert "priceShift = drag.priceShift" not in chart, (
 )
 
 # 6. The chart got its room: the page heading shrank and the canvas grew.
-head = re.search(r"\.chart-head__row \{([^}]*)\}", css)
-assert head and "display: flex" in head.group(1), "the pair and the price share one line"
-assert "align-items: baseline" in head.group(1)
-assert re.search(r"\.chart-head__pair \{[^}]*font: 700 24px", css), (
-    "the pair is no longer the biggest thing on the card"
-)
-assert re.search(r"\.chart-head__quote \{[^}]*font: 600 38px", css), (
-    "the quote shrank with it"
-)
+assert ".chart-topbar" in css, "the compact top bar is styled"
 canvas = re.search(r"\.chart-card \.chart \{ height: ([^;]+);", css)
 assert canvas, "the card sizes its canvas"
 height = canvas.group(1)
 minimum = int(re.search(r"clamp\((\d+)px", height).group(1))
 if_viewport = int(re.search(r"(\d+)vh", height).group(1))
-assert minimum >= 380, f"the chart is at least 380px tall on a phone ({height})"
-assert if_viewport >= 60, f"and takes most of a tall viewport ({height})"
-assert "el('div', { class: 'chart-head__row' }, chartPairTitle, chartPrice)" in markets, (
-    "the view actually builds that shared line"
+assert minimum >= 460, f"the chart is at least 380px tall on a phone ({height})"
+assert if_viewport >= 70, f"and takes most of a tall viewport ({height})"
+assert "chart-head__row" not in markets and "chart-strip__label" not in markets, (
+    "the big pair/quote row and the PRICE CHART strip are gone"
 )
+assert "chart-topbar" in markets, "timeframes and history share one compact top bar"
 assert chart.strip().count("\n") > 400, "the renderer is still the full one, not a stub"
 
 print(
     "OK — the price axis owns the vertical gesture, the time axis owns the horizontal "
     "one, both anchor on the pointer, and the chart is taller than the heading above it"
 )
+
+
+# Native: price-axis drag is inverted (drag down zooms out) and the plot pans
+# freely in all four directions, including empty space past the newest candle.
+native = (root / "app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt").read_text(encoding="utf-8")
+assert "exp(dyPixels * 0.006f)" in native, "price-axis drag direction is inverted"
+assert "panShift" in native and "-slack, maxOffset + slack" in native, "free four-direction pan"
+assert "Stroke(width = 1.4.dp.toPx())" in native, "bullish candles are hollow"

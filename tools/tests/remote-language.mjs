@@ -11,8 +11,9 @@ globalThis.fetch = async (url) => {
 };
 const i18n = await import('../../app/src/main/assets/remote/js/i18n.js');
 await i18n.loadTranslations();
-assert.equal(i18n.t('Settings'), 'Settings');
-assert.equal(i18n.setLanguage('fa'), true);
+assert.equal(i18n.language(), 'fa', 'Persian is the default language');
+assert.equal(i18n.t('Settings'), 'تنظیمات');
+assert.equal(i18n.setLanguage('fa'), false);
 assert.equal(document.documentElement.lang, 'fa');
 assert.equal(document.documentElement.dir, 'rtl');
 assert.equal(i18n.t('Settings'), 'تنظیمات');

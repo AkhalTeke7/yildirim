@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.net.wifi.WifiManager
 import androidx.core.content.ContextCompat
 import com.pricealert.dossier.PriceAlertApp
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +23,8 @@ import kotlinx.coroutines.launch
 /** Keeps the shared TradingView quote feed alive while one or more alerts are armed. */
 class TradingViewStreamService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +49,20 @@ class TradingViewStreamService : Service() {
         }
 
         val app = application as? PriceAlertApp ?: return
+        // Keep the CPU and Wi-Fi radio awake while alerts are armed so a locked
+        // screen does not silently stop the quote WebSocket.
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Yildirim:AlertFeed").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Yildirim:AlertWifi").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
         runCatching { app.tradingViewFeed.acquire(this) }
         scope.launch {
             app.tradingViewFeed.status.collect { status ->
@@ -89,6 +107,10 @@ class TradingViewStreamService : Service() {
 
     override fun onDestroy() {
         (application as? PriceAlertApp)?.tradingViewFeed?.release(this)
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
+        wifiLock = null
         scope.cancel()
         super.onDestroy()
     }

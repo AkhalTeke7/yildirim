@@ -61,6 +61,6 @@ assert "api.put('/api/remote/hostname'" in browser
 assert "Save name" in pane and "Save name" in browser
 assert "viewModel.applyHostname" in pane and "manager.setHostname" in viewmodel
 assert ".teke" in pane and ".teke" in browser
-assert "router DNS" in pane and "router DNS" in browser
+assert "router DNS" not in pane, "the Remote Access pane no longer carries the chat-style filler"
 assert "CacheControl, \"no-store\"" in routes
 print("OK — local hostname validation, real A-record advertisement, IPv4 refresh, fallback, lifecycle, API and both UIs")

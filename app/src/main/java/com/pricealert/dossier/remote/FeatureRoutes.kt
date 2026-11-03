@@ -44,7 +44,10 @@ import com.pricealert.dossier.ui.journal.parseJournalDate
 import com.pricealert.dossier.ui.markets.CANDLE_THEMES
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.ChartDrawings
+import com.pricealert.dossier.ui.markets.CHART_BACKGROUNDS
+import com.pricealert.dossier.ui.markets.ChartBackground
 import com.pricealert.dossier.ui.markets.ChartSkinColors
+import com.pricealert.dossier.ui.markets.withBackground
 import com.pricealert.dossier.ui.markets.DrawingTool
 import com.pricealert.dossier.ui.markets.OpenChartSkin
 import com.pricealert.dossier.ui.news.COUNTRIES
@@ -191,7 +194,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             call.json(
                 RemoteJson.chart(snapshot)
                     .put("intervals", intervalsJson(snapshot.interval))
-                    .put("skin", skinJson(OpenChartSkin.of(settings.chartSkin)))
+                    .put("skin", skinJson(OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)))
                     // Not "candles": RemoteJson.chart() already uses that key for the
                     // bar array, and JSONObject.put would replace it with the colours.
                     .put(
@@ -252,8 +255,47 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             call.json(
                 JSONObject()
                     .put("active", settings.chartSkin)
-                    .put("skins", jsonArray(OpenChartSkin.all, ::skinJson)),
+                    .put("skins", jsonArray(OpenChartSkin.all, ::skinJson))
+                    // The active skin as it is painted right now (background applied).
+                    .put("style", skinJson(OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)))
+                    .put("background", backgroundId(settings.chartBackground))
+                    .put("backgroundColor", if (settings.chartBackground == 0L) "" else color(settings.chartBackground))
+                    .put("backgrounds", jsonArray(CHART_BACKGROUNDS, ::backgroundJson)),
             )
+        }
+
+        /**
+         * Chart background: a preset (`{"id":"navy"}`), any CSS colour
+         * (`{"color":"#10243a"}`), or `{"id":"default"}` for the skin's own surface.
+         * The grid, scale text and chips follow the colour's brightness.
+         */
+        put("background") {
+            call.require(deps) ?: return@put
+            val body = call.bodyObject()
+            val id = body.text("id", Limits.NAME)
+            val raw = body.text("color", 12)
+            val preset = CHART_BACKGROUNDS.firstOrNull { it.id == id }
+            val value: Long? = when {
+                preset != null -> preset.color
+                raw.isNotBlank() -> runCatching {
+                    (android.graphics.Color.parseColor(raw).toLong() and 0xFFFFFFFFL) or 0xFF000000L
+                }.getOrNull()
+                else -> null
+            }
+            if (value == null) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Pass a preset id (${CHART_BACKGROUNDS.joinToString { it.id }}) or a CSS colour like #10243a",
+                )
+                return@put
+            }
+            deps.app.settings.setChartBackground(value)
+            val settings = deps.app.settings.settings.first()
+            val style = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)
+            call.ok(if (value == 0L) "Chart background reset" else "Chart background applied") {
+                put("background", backgroundId(settings.chartBackground))
+                put("style", skinJson(style))
+            }
         }
 
         /** A skin carries its own candle pair, exactly like picking it on the phone. */
@@ -270,7 +312,11 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 return@put
             }
             deps.app.settings.setChartSkin(skin.id, skin.bull, skin.bear)
-            call.ok("Chart skin '${skin.label}' applied") { put("skin", skinJson(skin)) }
+            val background = deps.app.settings.settings.first().chartBackground
+            call.ok("Chart skin '${skin.label}' applied") {
+                put("skin", skinJson(skin))
+                put("style", skinJson(skin.withBackground(background)))
+            }
         }
 
         get("candle-themes") {
@@ -426,6 +472,14 @@ private fun intervalsJson(active: String): JSONArray {
     }
     return array
 }
+
+private fun backgroundId(value: Long): String =
+    CHART_BACKGROUNDS.firstOrNull { it.color == value }?.id ?: "custom"
+
+private fun backgroundJson(background: ChartBackground): JSONObject = JSONObject()
+    .put("id", background.id)
+    .put("label", background.label)
+    .put("color", if (background.color == 0L) "" else color(background.color))
 
 private fun skinJson(skin: ChartSkinColors): JSONObject = JSONObject()
     .put("id", skin.id)
@@ -2119,6 +2173,20 @@ private fun Route.settingsRoutes(deps: ServerDeps) {
                 }
                 deps.app.settings.setChartSkin(skin.id, skin.bull, skin.bear)
                 applied.put("chartSkin")
+            }
+
+            if (body.has("chartBackground")) {
+                val key = body.text("chartBackground", 12)
+                val preset = CHART_BACKGROUNDS.firstOrNull { it.id == key }
+                val value = preset?.color ?: runCatching {
+                    (android.graphics.Color.parseColor(key).toLong() and 0xFFFFFFFFL) or 0xFF000000L
+                }.getOrNull()
+                if (value == null) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown chart background '$key'")
+                    return@put
+                }
+                deps.app.settings.setChartBackground(value)
+                applied.put("chartBackground")
             }
 
             if (body.has("candleBull") || body.has("candleBear")) {

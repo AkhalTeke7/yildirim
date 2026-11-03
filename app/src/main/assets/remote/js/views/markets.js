@@ -63,6 +63,10 @@ export default async function marketsView(ctx, container, feature) {
   let skins = [];
   let themes = [];
   let activeSkin = '';
+  let backgrounds = [];
+  let activeBackground = 'default';
+  let customBackground = '#101010';
+  let activeStyle = null;
   let candleColors = { bull: '', bear: '' };
   let hidden = [];
   let alertDialog = null;
@@ -233,6 +237,10 @@ export default async function marketsView(ctx, container, feature) {
       applyChart(chartPayload);
       skins = skinsPayload.skins || [];
       activeSkin = skinsPayload.active || 'steel';
+      backgrounds = skinsPayload.backgrounds || [];
+      activeBackground = skinsPayload.background || 'default';
+      activeStyle = skinsPayload.style || null;
+      if (skinsPayload.backgroundColor) customBackground = skinsPayload.backgroundColor;
       themes = themesPayload.themes || [];
       candleColors = {
         bull: chartPayload.candleColors?.bull || themesPayload.bull,
@@ -371,6 +379,31 @@ export default async function marketsView(ctx, container, feature) {
         active: skin.id === activeSkin,
         onClick: () => applySkin(skin),
       }))),
+      sectionLabel('', 'Chart background'),
+      el('div', { class: 'row row--wrap', role: 'group', 'aria-label': 'Chart background' }, [
+        ...backgrounds.map((option) => {
+          const active = option.id === activeBackground;
+          const shown = option.color || activeStyle?.background || '#101010';
+          return el('button', {
+            class: `chip chip--button${active ? ' chip--active' : ''}`,
+            type: 'button',
+            'aria-pressed': String(active),
+            title: option.label,
+            onClick: () => applyBackground({ id: option.id }),
+          },
+          el('span', { style: { width: '14px', height: '14px', borderRadius: '3px', background: shown, border: '1px solid rgba(128,128,128,.6)' } }),
+          el('span', { text: option.label }));
+        }),
+        el('label', { class: `chip chip--button${activeBackground === 'custom' ? ' chip--active' : ''}`, title: 'Pick any colour' },
+          el('span', { text: 'Custom' }),
+          el('input', {
+            type: 'color',
+            value: /^#[0-9a-f]{6}$/i.test(customBackground) ? customBackground : '#101010',
+            style: { width: '22px', height: '18px', padding: '0', border: '0', background: 'none', cursor: 'pointer' },
+            'aria-label': 'Custom chart background colour',
+            onChange: (event) => applyBackground({ color: event.target.value }),
+          })),
+      ]),
       sectionLabel('', 'Candle colours'),
       el('div', { class: 'row row--wrap' }, themes.map((theme) => {
         const active = theme.bull === candleColors.bull && theme.bear === candleColors.bear;
@@ -395,6 +428,7 @@ export default async function marketsView(ctx, container, feature) {
         })),
       el('div', { class: 'hint hint--dim' },
         'A skin also sets its own candle pair, exactly like picking it on the phone. ',
+        'The background is separate: grid, scale text and labels follow its brightness. ',
         'Hidden instruments stay in the tracked list — they are only folded away.'));
   }
 
@@ -488,9 +522,38 @@ export default async function marketsView(ctx, container, feature) {
       if (result.skin) {
         candleColors = { bull: result.skin.bull, bear: result.skin.bear };
       }
+      activeStyle = result.style || null;
       paintChartStyle();
       renderAppearance();
       toast(`Skin '${skin.label}' applied on the phone too`, { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  /** The phone changed skin or background: pull the style it is painting now. */
+  async function refreshStyle() {
+    try {
+      const payload = await api.get('/api/markets/skins');
+      activeSkin = payload.active || activeSkin;
+      backgrounds = payload.backgrounds || backgrounds;
+      activeBackground = payload.background || 'default';
+      activeStyle = payload.style || null;
+      if (payload.backgroundColor) customBackground = payload.backgroundColor;
+      paintChartStyle();
+      renderAppearance();
+    } catch { /* keep the style that is on screen */ }
+  }
+
+  async function applyBackground(choice) {
+    try {
+      const result = await api.put('/api/markets/background', choice);
+      activeBackground = result.background || 'default';
+      activeStyle = result.style || null;
+      if (choice.color) customBackground = choice.color;
+      paintChartStyle();
+      renderAppearance();
+      toast('Chart background updated on the phone too', { tone: 'ok' });
     } catch (error) {
       toast(error.message, { tone: 'error' });
     }
@@ -510,7 +573,7 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function paintChartStyle() {
-    const skin = skins.find((entry) => entry.id === activeSkin) || skins[0] || {};
+    const skin = activeStyle || skins.find((entry) => entry.id === activeSkin) || skins[0] || {};
     chart.setStyle({
       background: skin.background || '#101010',
       grid: skin.grid || 'rgba(233,228,214,0.08)',
@@ -574,6 +637,7 @@ export default async function marketsView(ctx, container, feature) {
     renderPairs();
     renderAppearance();
     renderLook();
+    refreshStyle();
   }));
 
   off.push(bus.on('alerts.changed', () => loadAlerts()));

@@ -23,14 +23,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.res.ResourcesCompat
-import com.pricealert.dossier.R
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.indicators.IndicatorLayer
 import com.pricealert.dossier.ui.indicators.PlotGeometry
@@ -40,11 +38,16 @@ import com.pricealert.dossier.ui.indicators.drawPineBackgrounds
 import com.pricealert.dossier.ui.indicators.paneRange
 import com.pricealert.dossier.ui.theme.Dossier
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -86,6 +89,8 @@ internal fun PriceChart(
     intervalMs: Long = 0L,
     /** Which surface to paint: `steel` (light) or `night` (dark). */
     skinId: String = "steel",
+    /** ARGB background override from settings; 0 keeps the skin's own surface. */
+    backgroundColor: Long = 0L,
     /**
      * Price of the alert line being placed. Drawn with the chart's own price
      * transform, so the chip value and the pixel row can never disagree.
@@ -96,15 +101,11 @@ internal fun PriceChart(
 ) {
     val palette = Dossier.colors
     val density = LocalDensity.current
-    val context = LocalContext.current
-    // The terminal's scales and legend are set in JetBrains Mono; the app ships
-    // the variable font, so the canvas can use the real thing, not `monospace`.
-    val mono = remember(context) {
-        runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_variable) }
-            .getOrNull() ?: Typeface.MONOSPACE
-    }
-    val monoBold = remember(mono) { Typeface.create(mono, Typeface.BOLD) }
-    val skin = OpenChartSkin.of(skinId)
+    // Scales and legend use the system sans (Roboto) like TradingView, with
+    // tabular figures so prices keep their column while they tick.
+    val mono = remember { Typeface.create("sans-serif", Typeface.NORMAL) }
+    val monoBold = remember { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    val skin = remember(skinId, backgroundColor) { OpenChartSkin.of(skinId).withBackground(backgroundColor) }
     val bull = bullColor?.let { Color(it) } ?: skin.bull.let { Color(it) }
     val bear = bearColor?.let { Color(it) } ?: skin.bear.let { Color(it) }
 
@@ -369,37 +370,49 @@ internal fun PriceChart(
 
     // Axis / legend typography follows the terminal: JetBrains Mono everywhere,
     // 9.5sp on the scales and 10–12sp in the legend.
-    val axisPaint = remember(density, mono, monoBold) {
+    val axisPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.axisText.toArgb()
-            textSize = with(density) { 9.5.sp.toPx() }
+            textSize = with(density) { 11.sp.toPx() }
             typeface = mono
+            fontFeatureSettings = "tnum"
         }
     }
-    val axisPaintRight = remember(density, mono, monoBold) {
+    val axisPaintBold = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.axisText.toArgb()
-            textSize = with(density) { 9.5.sp.toPx() }
+            textSize = with(density) { 11.sp.toPx() }
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+        }
+    }
+    val axisPaintRight = remember(density, mono, monoBold, skin) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = skin.axisText.toArgb()
+            textSize = with(density) { 11.sp.toPx() }
             typeface = mono
+            fontFeatureSettings = "tnum"
             textAlign = Paint.Align.RIGHT
         }
     }
-    val chipPaint = remember(density, mono, monoBold) {
+    val chipPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.chipText.toArgb()
-            textSize = with(density) { 9.sp.toPx() }
+            textSize = with(density) { 11.sp.toPx() }
             typeface = monoBold
+            fontFeatureSettings = "tnum"
         }
     }
-    val chipPaintCenter = remember(density, mono, monoBold) {
+    val chipPaintCenter = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.chipText.toArgb()
-            textSize = with(density) { 9.sp.toPx() }
+            textSize = with(density) { 11.sp.toPx() }
             typeface = monoBold
+            fontFeatureSettings = "tnum"
             textAlign = Paint.Align.CENTER
         }
     }
-    val watermarkPaint = remember(density, mono, monoBold) {
+    val watermarkPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.watermark.toArgb()
             textSize = with(density) { 30.sp.toPx() }
@@ -407,34 +420,36 @@ internal fun PriceChart(
             textAlign = Paint.Align.CENTER
         }
     }
-    val legendTitlePaint = remember(density, mono, monoBold) {
+    val legendTitlePaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.legendTitle.toArgb()
-            textSize = with(density) { 12.sp.toPx() }
-            typeface = monoBold
+            textSize = with(density) { 13.sp.toPx() }
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
         }
     }
-    val legendTfPaint = remember(density, mono, monoBold) {
+    val legendTfPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.axisText.toArgb()
-            textSize = with(density) { 10.sp.toPx() }
+            textSize = with(density) { 11.sp.toPx() }
             typeface = mono
         }
     }
-    val legendLabelPaint = remember(density, mono, monoBold) {
+    val legendLabelPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.legendLabel.toArgb()
-            textSize = with(density) { 9.5.sp.toPx() }
+            textSize = with(density) { 10.5.sp.toPx() }
             typeface = mono
+            fontFeatureSettings = "tnum"
         }
     }
-    val legendValuePaint = remember(density, mono, monoBold) {
+    val legendValuePaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = with(density) { 9.5.sp.toPx() }
+            textSize = with(density) { 10.5.sp.toPx() }
             typeface = monoBold
+            fontFeatureSettings = "tnum"
         }
     }
-    val emptyPaint = remember(density, mono, monoBold) {
+    val emptyPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.axisText.toArgb()
             textSize = with(density) { 9.5.sp.toPx() }
@@ -442,7 +457,7 @@ internal fun PriceChart(
             textAlign = Paint.Align.CENTER
         }
     }
-    val overlayPaint = remember(density, mono, monoBold) {
+    val overlayPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFE8E4DA.toInt()
             textSize = with(density) { 9.sp.toPx() }
@@ -631,21 +646,30 @@ internal fun PriceChart(
         )
 
         val nativeCanvas = drawContext.canvas.nativeCanvas
-        val dotted = PathEffect.dashPathEffect(floatArrayOf(1f, 4f), 0f)
         val dashed = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f)
         val axisWidthPx = with(density) { AXIS_WIDTH.toPx() }
-        val chipHeight = with(density) { 15.dp.toPx() }
+        val chipHeight = with(density) { 18.dp.toPx() }
         val chipRadius = CornerRadius(with(density) { 3.dp.toPx() })
+        // One CSS-like pixel of line, in whole device pixels, so a hairline is
+        // never smeared across two rows.
+        val lineW = with(density) { 1.dp.toPx() }.roundToInt().coerceAtLeast(1).toFloat()
+        fun baseline(top: Float, paint: Paint): Float = top + chipHeight / 2f + paint.textSize * 0.35f
+        // Candle geometry in whole device pixels: wick = one line width, body
+        // parity matched to it so the wick sits dead centre on the body.
+        val wickPx = lineW.roundToInt()
+        val bodyCap = with(density) { 16.dp.toPx() }
+        var bodyPx = (slot * 0.74f).coerceAtMost(bodyCap).roundToInt().coerceAtLeast(wickPx)
+        if ((bodyPx - wickPx) % 2 != 0) bodyPx += 1
+        val axisScale = priceTicks(low, high, priceHeight, with(density) { 44.dp.toPx() }, precision)
 
-        // Grid: dotted, low contrast, exactly like the terminal.
-        for (row in 0..4) {
-            val y = priceTop + priceHeight * row / 4
+        // Grid: solid hairlines, low contrast, on whole prices.
+        axisScale.values.forEach { price ->
+            val y = crisp(yOf(price), lineW)
             drawLine(
                 skin.grid,
                 Offset(plotLeft, y),
                 Offset(plotRight, y),
-                strokeWidth = 1f,
-                pathEffect = dotted,
+                strokeWidth = lineW,
             )
         }
 
@@ -670,44 +694,43 @@ internal fun PriceChart(
         if (volumeLane > 0f) {
             val peak = window.maxOf { it.volume }
             if (peak > 0.0) {
-                val barWidth = (slot * 0.66f).coerceAtLeast(1.6f)
                 window.forEachIndexed { index, candle ->
-                    val height = (candle.volume / peak * volumeLane * 0.88).toFloat()
+                    val height = (candle.volume / peak * volumeLane * 0.88).toFloat().roundToInt().toFloat()
                     if (height <= 0f) return@forEachIndexed
                     val cx = plotLeft + slot * (index + 0.5f + shift)
+                    val left = floor(cx - bodyPx / 2f + 0.5f)
                     val tint = if (candle.close >= candle.open) bull else bear
                     drawRect(
                         tint.copy(alpha = OpenChartSkin.VOLUME_ALPHA),
-                        Offset(cx - barWidth / 2f, indBottom - height),
-                        Size(barWidth, height),
+                        Offset(left, indBottom.roundToInt() - height),
+                        Size(bodyPx.toFloat(), height),
                     )
                 }
             }
         }
 
         clipRect(left = plotLeft, top = priceTop, right = plotRight, bottom = priceBottom) {
-            val bodyWidth = (slot * 0.66f).coerceAtLeast(1.6f)
-            val wick = if (slot > 6f) 1.4.dp.toPx() else 1.dp.toPx()
+            val rim = skin.axisText.copy(alpha = 0.9f)
+            val backgroundLuma = skin.background.luminance()
             window.forEachIndexed { index, candle ->
-                val cx = plotLeft + slot * (index + 0.5f + shift)
+                val rawX = plotLeft + slot * (index + 0.5f + shift)
+                val cx = if (wickPx % 2 == 1) floor(rawX) + 0.5f else rawX.roundToInt().toFloat()
                 val color = if (candle.close >= candle.open) bull else bear
-                drawLine(color, Offset(cx, yOf(candle.high)), Offset(cx, yOf(candle.low)), strokeWidth = wick)
-                val top = minOf(yOf(candle.open), yOf(candle.close))
-                val bottom = maxOf(yOf(candle.open), yOf(candle.close))
-                val bodyHeight = (bottom - top).coerceAtLeast(1.4.dp.toPx())
-                if (candle.close >= candle.open && bodyWidth > 3f) {
-                    drawRect(
-                        color,
-                        Offset(cx - bodyWidth / 2f, top),
-                        Size(bodyWidth, bodyHeight),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx()),
-                    )
-                } else {
-                    drawRect(
-                        color,
-                        Offset(cx - bodyWidth / 2f, top),
-                        Size(bodyWidth, bodyHeight),
-                    )
+                val wickTop = yOf(candle.high).roundToInt().toFloat()
+                val wickBottom = maxOf(wickTop + 1f, yOf(candle.low).roundToInt().toFloat())
+                val bodyTop = yOf(maxOf(candle.open, candle.close)).roundToInt().toFloat()
+                val bodyBottom = maxOf(bodyTop + 1f, yOf(minOf(candle.open, candle.close)).roundToInt().toFloat())
+                // A candle colour that melts into the surface (ink on night, bone on
+                // steel) gets a thin rim so every theme stays readable.
+                if (abs(color.luminance() - backgroundLuma) < 0.06f) {
+                    drawRect(rim, Offset(cx - wickPx / 2f - 1f, wickTop - 1f), Size(wickPx + 2f, wickBottom - wickTop + 2f))
+                    if (bodyPx > wickPx) {
+                        drawRect(rim, Offset(cx - bodyPx / 2f - 1f, bodyTop - 1f), Size(bodyPx + 2f, bodyBottom - bodyTop + 2f))
+                    }
+                }
+                drawRect(color, Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
+                if (bodyPx > wickPx) {
+                    drawRect(color, Offset(cx - bodyPx / 2f, bodyTop), Size(bodyPx.toFloat(), bodyBottom - bodyTop))
                 }
             }
 
@@ -734,72 +757,72 @@ internal fun PriceChart(
             }
         }
 
-        // Last price: a dashed guide plus the price chip on the axis.
+        // Last price: a dotted guide plus the price chip on the axis. The label
+        // is dark or light depending on the candle colour, so pale themes work too.
         val last = window.last()
         val lastPrice = last.close
         val lastY = yOf(lastPrice).coerceIn(priceTop, priceBottom)
         val tagColor = if (last.close < last.open) bear else bull
         drawLine(
             tagColor.copy(alpha = 0.85f),
-            Offset(plotLeft, lastY),
-            Offset(plotRight, lastY),
-            strokeWidth = 1f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(1f, 3f), 0f),
+            Offset(plotLeft, crisp(lastY, lineW)),
+            Offset(plotRight, crisp(lastY, lineW)),
+            strokeWidth = lineW,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(lineW, lineW * 3f), 0f),
         )
         val chipTop = (lastY - chipHeight / 2f)
             .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
+            .roundToInt().toFloat()
         drawRoundRect(
             tagColor,
-            Offset(plotRight + 2.dp.toPx(), chipTop),
-            Size((axisWidthPx - 4.dp.toPx()).coerceAtLeast(1f), chipHeight),
+            Offset(plotRight + 1.dp.toPx(), chipTop),
+            Size((axisWidthPx - 2.dp.toPx()).coerceAtLeast(1f), chipHeight),
             cornerRadius = chipRadius,
         )
-        val tagText = formatPrice(lastPrice, precision)
+        val tagText = formatPrice(lastPrice, axisScale.decimals)
+        chipPaint.color = onColorArgb(tagColor)
         nativeCanvas.drawText(
             tagText,
-            fitTextX(chipPaint, tagText, start = plotRight + 6.dp.toPx(), width = size.width),
-            chipTop + chipHeight * 0.72f,
+            fitTextX(chipPaint, tagText, start = plotRight + 7.dp.toPx(), width = size.width),
+            baseline(chipTop, chipPaint),
             chipPaint,
         )
+        chipPaint.color = skin.chipText.toArgb()
 
         // Right price scale.
         drawLine(
             skin.grid,
-            Offset(plotRight, plotTop),
-            Offset(plotRight, plotBottom),
-            strokeWidth = 1f,
+            Offset(crisp(plotRight, lineW), plotTop),
+            Offset(crisp(plotRight, lineW), plotBottom),
+            strokeWidth = lineW,
         )
-        for (row in 0..4) {
-            val y = priceTop + priceHeight * row / 4
-            if (abs(y - lastY) < chipHeight * 0.8f) continue
-            val text = formatPrice(high - span * row / 4, precision)
+        axisScale.values.forEach { price ->
+            val y = yOf(price)
+            if (abs(y - lastY) < chipHeight * 0.8f) return@forEach
+            val text = formatPrice(price, axisScale.decimals)
             nativeCanvas.drawText(
                 text,
-                fitTextX(axisPaint, text, plotRight + 6.dp.toPx(), size.width),
-                y + 3.dp.toPx(),
+                fitTextX(axisPaint, text, plotRight + 7.dp.toPx(), size.width),
+                y.roundToInt() + axisPaint.textSize * 0.35f,
                 axisPaint,
             )
         }
 
-        // Time scale.
+        // Time scale: ticks on round clock values (06:00, 12:00, day numbers).
         drawLine(
             skin.grid,
-            Offset(plotLeft, plotBottom),
-            Offset(plotRight, plotBottom),
-            strokeWidth = 1f,
+            Offset(plotLeft, crisp(plotBottom, lineW)),
+            Offset(plotRight, crisp(plotBottom, lineW)),
+            strokeWidth = lineW,
         )
-        val timeFormat = SimpleDateFormat(
-            if (window.last().time - window.first().time > 3L * 86_400_000L) "MMM d" else "HH:mm",
-            Locale.US,
-        )
-        val labelEvery = (window.size / 4).coerceAtLeast(1)
-        for (index in window.indices.reversed() step labelEvery) {
-            val bar = window[index]
-            val x = plotLeft + slot * (index + 0.5f + shift)
-            val text = timeFormat.format(Date(bar.time))
-            val width = axisPaint.measureText(text)
-            if (x - width / 2f < plotLeft || x + width / 2f > plotRight) continue
-            nativeCanvas.drawText(text, x - width / 2f, plotBottom + 12.dp.toPx(), axisPaint)
+        val crossTimeFormat = SimpleDateFormat("EEE dd MMM ''yy  HH:mm", Locale.US)
+        val timeBaseline = plotBottom + box.time / 2f + axisPaint.textSize * 0.35f
+        timeTicks(window, slot, with(density) { 62.dp.toPx() }).forEach { tick ->
+            val x = plotLeft + slot * (tick.index + 0.5f + shift)
+            val paint = if (tick.strong) axisPaintBold else axisPaint
+            val width = paint.measureText(tick.label)
+            if (x - width / 2f < plotLeft || x + width / 2f > plotRight) return@forEach
+            nativeCanvas.drawText(tick.label, x - width / 2f, timeBaseline, paint)
         }
 
         // ── Alert line (placed from the panel or by dragging) ─────────────────
@@ -821,21 +844,24 @@ internal fun PriceChart(
             )
             // The value is printed from the price that produced this row, so the
             // chip cannot disagree with the line.
-            val alertText = formatPrice(alertValue, precision)
+            val alertText = formatPrice(alertValue, axisScale.decimals)
             val alertChipTop = (alertY - chipHeight / 2f)
                 .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
+                .roundToInt().toFloat()
             drawRoundRect(
                 alertColor,
-                Offset(plotRight + 2.dp.toPx(), alertChipTop),
-                Size((axisWidthPx - 4.dp.toPx()).coerceAtLeast(1f), chipHeight),
+                Offset(plotRight + 1.dp.toPx(), alertChipTop),
+                Size((axisWidthPx - 2.dp.toPx()).coerceAtLeast(1f), chipHeight),
                 cornerRadius = chipRadius,
             )
+            chipPaint.color = onColorArgb(alertColor)
             nativeCanvas.drawText(
                 alertText,
-                fitTextX(chipPaint, alertText, start = plotRight + 6.dp.toPx(), width = size.width),
-                alertChipTop + chipHeight * 0.72f,
+                fitTextX(chipPaint, alertText, start = plotRight + 7.dp.toPx(), width = size.width),
+                baseline(alertChipTop, chipPaint),
                 chipPaint,
             )
+            chipPaint.color = skin.chipText.toArgb()
         }
 
         // ── Crosshair ────────────────────────────────────────────────────────
@@ -849,39 +875,43 @@ internal fun PriceChart(
             val cy = crossPoint.y.coerceIn(priceTop, priceBottom)
             // Full-bleed, the way the reference chart draws it: the dashed lines
             // run edge to edge across the whole surface, not just the plot.
-            drawLine(skin.crosshair, Offset(cx, 0f), Offset(cx, size.height), 1f, pathEffect = dashed)
-            drawLine(skin.crosshair, Offset(0f, cy), Offset(size.width, cy), 1f, pathEffect = dashed)
+            val crispX = crisp(cx, lineW)
+            val crispY = crisp(cy, lineW)
+            drawLine(skin.crosshair, Offset(crispX, 0f), Offset(crispX, size.height), lineW, pathEffect = dashed)
+            drawLine(skin.crosshair, Offset(0f, crispY), Offset(size.width, crispY), lineW, pathEffect = dashed)
 
             val crossPrice = low + ((priceBottom - cy) / priceHeight).toDouble() * span
-            val priceText = formatPrice(crossPrice, precision)
+            val priceText = formatPrice(crossPrice, axisScale.decimals)
             val chipY = (cy - chipHeight / 2f)
                 .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
+                .roundToInt().toFloat()
             drawRoundRect(
                 skin.crosshairChip,
-                Offset(plotRight + 2.dp.toPx(), chipY),
-                Size((axisWidthPx - 4.dp.toPx()).coerceAtLeast(1f), chipHeight),
+                Offset(plotRight + 1.dp.toPx(), chipY),
+                Size((axisWidthPx - 2.dp.toPx()).coerceAtLeast(1f), chipHeight),
                 cornerRadius = chipRadius,
             )
             nativeCanvas.drawText(
                 priceText,
-                fitTextX(chipPaint, priceText, start = plotRight + 6.dp.toPx(), width = size.width),
-                chipY + chipHeight * 0.72f,
+                fitTextX(chipPaint, priceText, start = plotRight + 7.dp.toPx(), width = size.width),
+                baseline(chipY, chipPaint),
                 chipPaint,
             )
 
-            val timeText = timeFormat.format(Date(window[crossIndex].time))
-            val timeWidth = chipPaintCenter.measureText(timeText) + 12.dp.toPx()
-            val chipLeft = (cx - timeWidth / 2f).coerceIn(plotLeft, plotRight - timeWidth)
+            val timeText = crossTimeFormat.format(Date(window[crossIndex].time))
+            val timeWidth = chipPaintCenter.measureText(timeText) + 16.dp.toPx()
+            val chipLeft = (cx - timeWidth / 2f).coerceIn(plotLeft, plotRight - timeWidth).roundToInt().toFloat()
+            val timeChipTop = (plotBottom + (box.time - chipHeight) / 2f).roundToInt().toFloat()
             drawRoundRect(
                 skin.crosshairChip,
-                Offset(chipLeft, plotBottom + 1.dp.toPx()),
+                Offset(chipLeft, timeChipTop),
                 Size(timeWidth, chipHeight),
                 cornerRadius = chipRadius,
             )
             nativeCanvas.drawText(
                 timeText,
                 chipLeft + timeWidth / 2f,
-                plotBottom + 1.dp.toPx() + chipHeight * 0.72f,
+                baseline(timeChipTop, chipPaintCenter),
                 chipPaintCenter,
             )
         }
@@ -1070,8 +1100,8 @@ private const val GESTURE_BODY = 0
 private const val GESTURE_PRICE_AXIS = 1
 private const val GESTURE_TIME_AXIS = 2
 
-private val AXIS_WIDTH = 56.dp
-private val TIME_BAND = 24.dp
+private val AXIS_WIDTH = 62.dp
+private val TIME_BAND = 26.dp
 
 /** Empty bars reserved on the right so the live candle is never under the axis. */
 private const val RIGHT_GAP_BARS = 9f
@@ -1156,6 +1186,96 @@ private fun effectiveRange(
     val span = userSpan ?: (fittedHigh - fittedLow).coerceAtLeast(1e-9)
     val mid = userMid ?: ((fittedLow + fittedHigh) / 2.0)
     return (mid - span / 2.0) to span
+}
+
+/** Snap a line centre so a [width]-px line covers whole device pixels. */
+private fun crisp(value: Float, width: Float): Float =
+    if (width.roundToInt() % 2 == 1) floor(value) + 0.5f else value.roundToInt().toFloat()
+
+/** Black or white, whichever reads on [background] (pale candle themes need dark text). */
+private fun onColorArgb(background: Color): Int =
+    if (background.luminance() > 0.55f) 0xFF0B0E14.toInt() else 0xFFFFFFFF.toInt()
+
+private class PriceTicks(val values: List<Double>, val decimals: Int)
+
+/** 1-2-5 price ticks, about one per [spacing] px, so the scale reads 4085, 4090… not 4084.59. */
+private fun priceTicks(low: Double, high: Double, pixels: Float, spacing: Float, precision: Int): PriceTicks {
+    val target = (pixels / spacing).toInt().coerceAtLeast(3)
+    val raw = ((high - low) / target).coerceAtLeast(1e-12)
+    val magnitude = 10.0.pow(floor(log10(raw)))
+    val norm = raw / magnitude
+    val step = when {
+        norm < 1.5 -> 1.0
+        norm < 3.5 -> 2.0
+        norm < 7.5 -> 5.0
+        else -> 10.0
+    } * magnitude
+    val values = ArrayList<Double>()
+    var price = ceil(low / step) * step
+    var guard = 0
+    while (price <= high + step * 1e-9 && guard++ < 64) {
+        values += price
+        price += step
+    }
+    val stepDecimals = ceil(-log10(step) - 1e-9).toInt().coerceAtLeast(0)
+    val reference = abs(high)
+    val cap = when {
+        reference >= 1000.0 -> 2
+        reference >= 100.0 -> 3
+        reference >= 10.0 -> 4
+        else -> 5
+    }
+    return PriceTicks(values, maxOf(stepDecimals, minOf(precision, cap)).coerceAtMost(6))
+}
+
+private class TimeTick(val index: Int, val label: String, val strong: Boolean)
+
+private const val MINUTE_MS = 60_000L
+private const val HOUR_MS = 3_600_000L
+private const val DAY_MS = 86_400_000L
+private val TIME_STEPS = longArrayOf(
+    MINUTE_MS, 5 * MINUTE_MS, 15 * MINUTE_MS, 30 * MINUTE_MS,
+    HOUR_MS, 2 * HOUR_MS, 4 * HOUR_MS, 6 * HOUR_MS, 12 * HOUR_MS,
+    DAY_MS, 2 * DAY_MS, 7 * DAY_MS, 30 * DAY_MS, 90 * DAY_MS, 365 * DAY_MS,
+)
+private val MONTH_NAMES = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+/** Ticks at round clock times; a day change prints the day number in bold. */
+private fun timeTicks(window: List<Candle>, slot: Float, minSpacing: Float): List<TimeTick> {
+    if (window.size < 2) return emptyList()
+    val barMs = (window[1].time - window[0].time).coerceAtLeast(1L)
+    val pxPerMs = slot.toDouble() / barMs
+    val step = TIME_STEPS.firstOrNull { it * pxPerMs >= minSpacing } ?: TIME_STEPS.last()
+    val zone = TimeZone.getDefault()
+    val calendar = Calendar.getInstance(zone)
+    val firstTime = window.first().time
+    val endTime = window.last().time
+    val offset = zone.getOffset(firstTime).toLong()
+    var time = ((firstTime + offset + step - 1) / step) * step - offset
+    val ticks = ArrayList<TimeTick>()
+    var cursor = 0
+    var lastIndex = -1
+    while (time <= endTime && ticks.size < 64) {
+        while (cursor < window.size && window[cursor].time < time) cursor++
+        if (cursor >= window.size) break
+        if (cursor != lastIndex && window[cursor].time - time < step) {
+            lastIndex = cursor
+            calendar.timeInMillis = time
+            val hour = calendar.get(Calendar.HOUR_OF_DAY)
+            val minute = calendar.get(Calendar.MINUTE)
+            val day = calendar.get(Calendar.DAY_OF_MONTH)
+            val strong = step >= DAY_MS || (hour == 0 && minute == 0)
+            val label = when {
+                step >= 365 * DAY_MS -> calendar.get(Calendar.YEAR).toString()
+                strong && day == 1 -> MONTH_NAMES[calendar.get(Calendar.MONTH)]
+                strong -> day.toString()
+                else -> String.format(Locale.US, "%02d:%02d", hour, minute)
+            }
+            ticks += TimeTick(cursor, label, strong)
+        }
+        time += step
+    }
+    return ticks
 }
 
 private fun formatPrice(value: Double, precision: Int): String =

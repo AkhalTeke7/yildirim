@@ -1,6 +1,7 @@
 package com.pricealert.dossier.ui.markets
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -184,4 +185,66 @@ object OpenChartSkin {
     const val TOP_MARGIN = 0.06f
     const val VOLUME_LANE = 0.16f
     const val BOTTOM_MARGIN = 0.04f
+}
+
+/**
+ * A selectable chart background. [color] == 0 means "use the skin's own surface";
+ * any other value is an opaque ARGB colour painted behind the candles.
+ */
+data class ChartBackground(
+    val id: String,
+    val label: String,
+    val color: Long,
+)
+
+val CHART_BACKGROUNDS: List<ChartBackground> = listOf(
+    ChartBackground("default", "Skin default", 0L),
+    ChartBackground("white", "White", 0xFFFFFFFFL),
+    ChartBackground("paper", "Paper", 0xFFF3EFE4L),
+    ChartBackground("mist", "Mist", 0xFFDDE3EAL),
+    ChartBackground("steel", "Steel", 0xFFB9BCBFL),
+    ChartBackground("sand", "Sand", 0xFFD9CDB4L),
+    ChartBackground("slate", "Slate", 0xFF2A2E35L),
+    ChartBackground("graphite", "Graphite", 0xFF16181DL),
+    ChartBackground("night", "Night", 0xFF0B0E14L),
+    ChartBackground("navy", "Navy", 0xFF0E1B2EL),
+    ChartBackground("forest", "Forest", 0xFF0C1F19L),
+    ChartBackground("wine", "Wine", 0xFF1E0F16L),
+    ChartBackground("black", "Black", 0xFF000000L),
+)
+
+/**
+ * Re-paints a skin on another surface. Grid, scale text, crosshair, chips and the
+ * legend are derived from the background's luminance, so every background gets
+ * readable lines and labels instead of the colours of the skin it replaced.
+ * `0` (or null) leaves the skin untouched.
+ */
+fun ChartSkinColors.withBackground(argb: Long?): ChartSkinColors {
+    if (argb == null || argb == 0L) return this
+    val surface = Color(argb or 0xFF000000L)
+    return if (surface.luminance() > 0.4f) {
+        copy(
+            background = surface,
+            grid = Color(0x33000000L),
+            axisText = Color(0xFF4A4E52L),
+            crosshair = Color(0xAA101010L),
+            crosshairChip = Color(0xFF2B2E31L),
+            chipText = Color(0xFFF7F8F9L),
+            legendTitle = Color(0xFF15181AL),
+            legendLabel = Color(0xFF4A4F53L),
+            watermark = Color(0x14000000L),
+        )
+    } else {
+        copy(
+            background = surface,
+            grid = Color(0x1AFFFFFFL),
+            axisText = Color(0xFF9298A5L),
+            crosshair = Color(0xFF6B7280L),
+            crosshairChip = Color(0xFF363A45L),
+            chipText = Color(0xFFF2F4F8L),
+            legendTitle = Color(0xFFE9ECF2L),
+            legendLabel = Color(0xFF858C9AL),
+            watermark = Color(0x0DFFFFFFL),
+        )
+    }
 }

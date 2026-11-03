@@ -105,6 +105,7 @@ object RemoteFeatures {
                     operations = listOf(
                         op("skins", "Available chart skins", "GET", "/api/markets/skins", "read"),
                         op("setSkin", "Apply a chart skin", "PUT", "/api/markets/skin", "write"),
+                        op("setBackground", "Set chart background", "PUT", "/api/markets/background", "write"),
                         op("candleThemes", "Candle colour pairs", "GET", "/api/markets/candle-themes", "read"),
                         op("setCandles", "Set candle colours", "PUT", "/api/markets/candles", "write"),
                         op("hidden", "Hidden instruments", "GET", "/api/markets/hidden", "read"),

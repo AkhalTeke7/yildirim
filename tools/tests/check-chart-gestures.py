@@ -45,11 +45,11 @@ for forbidden in ("userSpan", "userMid"):
 assert "pinch = { span: Math.max(1, Math.abs(a.x - b.x)), pivot: (a.x + b.x) / 2 };" in chart
 assert "zoomTime(ratio, pivot)" in chart
 
-# 5. Filled candle bodies on the web; the native file is untouched by this guard.
-assert "// Filled bodies on both sides" in chart
-assert "ctx.fillRect(x - bodyWidth / 2, top, bodyWidth, Math.max(1.4, bottom - top));" in chart
-assert "strokeRect" not in chart.split("function drawCandles(", 1)[1].split("\n  }", 1)[0]
-assert "Stroke(width = 1.4.dp.toPx())" in native, "native reference still exists; this task does not edit it"
+# 5. Filled candle bodies remain filled with the supplied pixel-snapped renderer.
+candles = chart.split("function drawCandles(", 1)[1].split("\n  }", 1)[0]
+assert "ctx.fillRect((centre - bodyDev / 2) / ratio" in candles
+assert "strokeRect" not in candles
+assert "backgroundColor: Long = 0L" in native
 
 # 6. Advanced browser drawing tools, undo/redo, and persistence.
 for tool in ("'ray'", "'line'", "'ellipse'", "'fib'", "'channel'", "'brush'", "'text'", "'measure'", "'erase'"):

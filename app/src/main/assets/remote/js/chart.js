@@ -10,8 +10,43 @@
 const TOP_MARGIN = 0.06;
 const VOLUME_LANE = 0.16;
 const BOTTOM_MARGIN = 0.04;
-const AXIS_WIDTH = 64;
+const AXIS_WIDTH = 70;
 const TIME_HEIGHT = 24;
+// The backing store is never rendered below this device-pixel ratio. On a 1x
+// desktop screen the canvas is drawn at 2x and down-sampled by the browser, which
+// is what makes text and candles (and screenshots of them) look crisp.
+const MIN_RESOLUTION = 2;
+const MAX_RESOLUTION = 4;
+const FONT_STACK = '"Trebuchet MS", -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+const font = (size, weight = 400) => `${weight} ${size}px ${FONT_STACK}`;
+const lumaCache = new Map();
+let lumaContext = null;
+/** Relative luminance 0..1 of any CSS colour, so light and dark themes can both be labelled. */
+function luminance(css) {
+  if (lumaCache.has(css)) return lumaCache.get(css);
+  let value = 0.5;
+  try {
+    lumaContext = lumaContext || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    lumaContext.clearRect(0, 0, 1, 1);
+    lumaContext.fillStyle = '#000';
+    lumaContext.fillStyle = css;
+    lumaContext.fillRect(0, 0, 1, 1);
+    const [r, g, b] = lumaContext.getImageData(0, 0, 1, 1).data;
+    const lin = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    value = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  } catch { /* keep the neutral default */ }
+  lumaCache.set(css, value);
+  return value;
+}
+/** Black or white label, whichever reads on [background]. */
+const onColor = (background) => (luminance(background) > 0.4 ? '#0b0e14' : '#ffffff');
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
+const TIME_STEPS = [
+  60000, 5 * 60000, 15 * 60000, 30 * 60000, HOUR, 2 * HOUR, 4 * HOUR, 6 * HOUR, 12 * HOUR,
+  DAY, 2 * DAY, 7 * DAY, 30 * DAY, 90 * DAY, 365 * DAY,
+];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const RIGHT_GAP_BARS = 9;
 const MIN_BARS = 4;
 
@@ -54,6 +89,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   let undoStack = [];
   let redoStack = [];
   let cursor = null;
+  let ratio = 1;
+  let forcedRatio = 0;
   let frame = 0;
   let geometry = null;
   let barsVisible = 70;
@@ -475,15 +512,106 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     frame = window.requestAnimationFrame(() => { frame = 0; draw(); });
   }
   function resize() {
-    const ratio = window.devicePixelRatio || 1;
+    // `ratio` is the real screen's pixel ratio: lines are snapped to it so a
+    // 1px wick is one crisp screen pixel. The backing store itself is drawn at
+    // least 2x, which smooths text and gives screenshots real resolution.
+    ratio = forcedRatio || Math.max(1, window.devicePixelRatio || 1);
+    const backing = forcedRatio || Math.min(MAX_RESOLUTION, Math.max(ratio, MIN_RESOLUTION));
     const width = Math.max(1, root.clientWidth);
     const height = Math.max(1, root.clientHeight);
-    if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
+    const pixelsW = Math.round(width * backing);
+    const pixelsH = Math.round(height * backing);
+    if (canvas.width !== pixelsW || canvas.height !== pixelsH) {
+      canvas.width = pixelsW;
+      canvas.height = pixelsH;
     }
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.setTransform(backing, 0, 0, backing, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.lineJoin = 'miter';
+    ctx.textRendering = 'optimizeLegibility';
     return { width, height };
+  }
+
+  /** Snap a CSS coordinate so a [w]-wide line lands exactly on device pixels. */
+  function crisp(value, w = 1) {
+    const dev = Math.max(1, Math.round(w * ratio));
+    const half = (dev % 2) / 2;
+    return (Math.round(value * ratio - half) + half) / ratio;
+  }
+
+  /** Snap an edge (for fills) to the device pixel grid. */
+  function edge(value) {
+    return Math.round(value * ratio) / ratio;
+  }
+
+  // ------------------------------------------------------------ tick helpers
+
+  function decimalsOf(value) {
+    if (!Number.isFinite(value)) return 0;
+    const text = value.toFixed(6).replace(/0+$/, '');
+    const dot = text.indexOf('.');
+    return dot < 0 ? 0 : text.length - dot - 1;
+  }
+
+  /** Decimals the instrument actually quotes, read off the newest candles. */
+  function dataDecimals() {
+    const all = snapshot.candles || [];
+    let decimals = 0;
+    for (let index = Math.max(0, all.length - 30); index < all.length; index += 1) {
+      decimals = Math.max(decimals, decimalsOf(Number(all[index].c)));
+    }
+    // Keep about six significant digits: 3913.36, 152.341, 1.12033.
+    const price = Math.abs(Number(all[all.length - 1]?.c)) || 0;
+    const cap = price >= 1000 ? 2 : price >= 100 ? 3 : price >= 10 ? 4 : 5;
+    return Math.min(cap, decimals);
+  }
+
+  /** 1-2-5 price ticks, roughly one every 44px, the way a terminal spaces them. */
+  function priceTicks(low, high, pixels) {
+    const target = Math.max(3, Math.floor(pixels / 44));
+    const raw = (high - low) / target;
+    const magnitude = 10 ** Math.floor(Math.log10(raw));
+    const norm = raw / magnitude;
+    const step = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * magnitude;
+    const values = [];
+    for (let price = Math.ceil(low / step) * step; price <= high + step * 1e-9; price += step) {
+      values.push(Number(price.toPrecision(12)));
+    }
+    const decimals = Math.min(6, Math.max(decimalsOf(step), dataDecimals()));
+    return { values, step, decimals };
+  }
+
+  /** Time ticks on round clock values (18:00, 06:00, day numbers) not on every Nth candle. */
+  function timeTicks(candles, barWidth) {
+    if (candles.length < 2) return [];
+    const barMs = Math.max(1, candles[1].t - candles[0].t);
+    const pxPerMs = barWidth / barMs;
+    const step = TIME_STEPS.find((value) => value * pxPerMs >= 96) || TIME_STEPS[TIME_STEPS.length - 1];
+    const offset = new Date(candles[0].t).getTimezoneOffset() * 60000;
+    const ticks = [];
+    let cursorIndex = 0;
+    let last = -1;
+    const first = Math.ceil((candles[0].t - offset) / step) * step + offset;
+    for (let time = first; time <= candles[candles.length - 1].t; time += step) {
+      while (cursorIndex < candles.length && candles[cursorIndex].t < time) cursorIndex += 1;
+      if (cursorIndex >= candles.length) break;
+      if (cursorIndex === last || candles[cursorIndex].t - time >= step) continue;
+      last = cursorIndex;
+      const date = new Date(time);
+      const midnight = date.getHours() === 0 && date.getMinutes() === 0;
+      let label;
+      let strong = false;
+      if (step >= DAY || midnight) {
+        strong = true;
+        label = date.getDate() === 1 ? MONTHS[date.getMonth()] : String(date.getDate());
+        if (step >= 365 * DAY) label = String(date.getFullYear());
+      } else {
+        label = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+      }
+      ticks.push({ index: cursorIndex, label, strong });
+    }
+    return ticks;
   }
 
   function draw() {
@@ -508,7 +636,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     drawDrawings();
     drawAlerts();
     drawAxis(width, low, span, yAt);
-    drawTimeAxis(candles, xAt, plot, height);
+    drawTimeAxis(candles, xAt, plot, height, slot);
     drawLegend(width);
     drawCrosshair(width);
   }
@@ -517,47 +645,74 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     ctx.save();
     ctx.strokeStyle = style.grid;
     ctx.lineWidth = 1;
-    for (let i = 0; i <= 5; i += 1) {
-      const price = low + (span * i) / 5;
-      const y = Math.round(yAt(price)) + 0.5;
-      ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
-    }
+    ctx.beginPath();
+    priceTicks(low, low + span, geometry.band.height).values.forEach((price) => {
+      const y = crisp(yAt(price));
+      ctx.moveTo(plot.left, y);
+      ctx.lineTo(plot.right, y);
+    });
+    ctx.stroke();
     ctx.restore();
   }
+
   function drawVolume(candles, slot, plot, band, maxVolume) {
     if (!maxVolume) return;
-    const lane = plot.bottom - band.volumeTop;
-    if (lane <= 0) return;
+    const barWidth = slot;
+    const bodyWidth = Math.max(1, Math.min(barWidth * 0.74, 18));
+    const volumeTop = band.volumeTop;
     ctx.save();
-    ctx.globalAlpha = 0.18;
-    const bodyWidth = Math.max(1.6, slot * 0.66);
+    ctx.globalAlpha = 0.18; // OpenChartSkin.VOLUME_ALPHA
     candles.forEach((candle, index) => {
-      const height = ((candle.v || 0) / maxVolume) * lane * 0.88;
-      if (height <= 0) return;
-      const x = geometry.xAt(index + geometry.start);
-      ctx.fillStyle = candle.c >= candle.o ? style.bull : style.bear;
-      ctx.fillRect(x - bodyWidth / 2, plot.bottom - height, bodyWidth, height);
+      const up = candle.c >= candle.o;
+      ctx.fillStyle = up ? style.bull : style.bear;
+      const height = ((candle.v || 0) / maxVolume) * (plot.bottom - volumeTop);
+      const left = edge(geometry.xAt(index + geometry.start) - barWidth / 2 + (barWidth - bodyWidth) / 2);
+      const right = edge(geometry.xAt(index + geometry.start) - barWidth / 2 + (barWidth + bodyWidth) / 2);
+      const top = edge(plot.bottom - height);
+      ctx.fillRect(left, top, Math.max(1 / ratio, right - left), edge(plot.bottom) - top);
     });
     ctx.restore();
   }
+
   function drawCandles(candles, slot, xAt, yAt) {
+    const bodyWidth = Math.max(1, Math.min(slot * 0.74, 18));
     ctx.save();
-    const bodyWidth = Math.max(1.6, slot * 0.66);
-    const wick = slot > 6 ? 1.4 : 1;
+    // Wick = 1 CSS px, body parity matched to it so the wick sits dead centre and
+    // every edge lands on a device pixel (no blurry half-covered columns).
+    const wickDev = Math.max(1, Math.round(ratio));
+    const backgroundLuma = luminance(style.background);
+    const bullFlat = Math.abs(luminance(style.bull) - backgroundLuma) < 0.06;
+    const bearFlat = Math.abs(luminance(style.bear) - backgroundLuma) < 0.06;
     candles.forEach((candle, index) => {
-      const x = xAt(index + geometry.start);
-      const color = candle.c >= candle.o ? style.bull : style.bear;
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = wick;
-      ctx.beginPath(); ctx.moveTo(x, yAt(candle.h)); ctx.lineTo(x, yAt(candle.l)); ctx.stroke();
-      const top = yAt(Math.max(candle.o, candle.c));
-      const bottom = yAt(Math.min(candle.o, candle.c));
-      // Filled bodies on both sides: green is solid, exactly like the requested ink pair.
-      ctx.fillRect(x - bodyWidth / 2, top, bodyWidth, Math.max(1.4, bottom - top));
+      const up = candle.c >= candle.o;
+      ctx.fillStyle = up ? style.bull : style.bear;
+      const flat = up ? bullFlat : bearFlat;
+      let bodyDev = Math.max(wickDev, Math.round(bodyWidth * ratio));
+      if ((bodyDev - wickDev) % 2) bodyDev += 1;
+      const half = (wickDev % 2) / 2;
+      const centre = Math.round(xAt(index + geometry.start) * ratio - half) + half;
+      const wickTop = Math.round(yAt(candle.h) * ratio);
+      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(candle.l) * ratio));
+      const bodyTop = Math.round(yAt(Math.max(candle.o, candle.c)) * ratio);
+      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, candle.c)) * ratio));
+      if (flat) {
+        // Colour is the same as the surface (ink on night, bone on steel): add a
+        // thin rim so the candle stays visible in every theme.
+        ctx.fillStyle = style.axisText;
+        ctx.fillRect((centre - wickDev / 2 - 1) / ratio, (wickTop - 1) / ratio, (wickDev + 2) / ratio, (wickBottom - wickTop + 2) / ratio);
+        if (bodyDev > wickDev) {
+          ctx.fillRect((centre - bodyDev / 2 - 1) / ratio, (bodyTop - 1) / ratio, (bodyDev + 2) / ratio, (bodyBottom - bodyTop + 2) / ratio);
+        }
+        ctx.fillStyle = up ? style.bull : style.bear;
+      }
+      ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
+      if (bodyDev > wickDev) {
+        ctx.fillRect((centre - bodyDev / 2) / ratio, bodyTop / ratio, bodyDev / ratio, (bodyBottom - bodyTop) / ratio);
+      }
     });
     ctx.restore();
   }
+
 
   function drawInsights() {
     if (!geometry) return;
@@ -627,7 +782,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     (insights.labels || []).forEach((label) => {
       const x = xOfTime(label.time); const y = yAt(label.price);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !label.text) return;
-      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.font = font(10.5, 600);
       const width = ctx.measureText(label.text).width + 8;
       const top = label.above === false ? y + 4 : y - 16;
       ctx.fillStyle = style.crosshairChip;
@@ -743,7 +898,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const levels = alerts.map((a) => ({ price: Number(a.targetPrice ?? a.target), label: 'Alert' }));
     if (draftPrice != null) levels.push({ price: draftPrice, label: 'New alert' });
     ctx.save();
-    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.font = font(11.5, 600);
     levels.forEach(({ price, label }) => {
       if (!Number.isFinite(price)) return;
       const y = yAt(price);
@@ -753,67 +908,85 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillText(`${label} · ${price.toFixed(axisPrecision(span))}`, plot.left + 8, y - 6);
+      ctx.fillText(`${label} · ${price.toFixed(priceTicks(geometry.low, geometry.low + span, band.height).decimals)}`, plot.left + 8, y - 6);
     });
     ctx.restore();
   }
   function drawAxis(width, low, span, yAt) {
+    const { plot, band } = geometry;
+    const high = low + span;
     ctx.save();
     ctx.fillStyle = style.axisText;
-    ctx.font = '10px "JetBrains Mono", monospace';
+    ctx.font = font(12);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const fixed = axisPrecision(span);
-    for (let i = 0; i <= 5; i += 1) {
-      const price = low + (span * i) / 5;
-      ctx.fillText(price.toFixed(fixed), width - AXIS_WIDTH + 8, yAt(price));
-    }
+    const { values, decimals } = priceTicks(low, high, band.height);
+    values.forEach((price) => {
+      ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, Math.round(yAt(price)) + 0.5);
+    });
+    // Last-price tag: coloured by the direction of the newest candle, with a
+    // dotted level line running back across the plot.
     const last = snapshot.candles?.[snapshot.candles.length - 1];
     const close = Number(last?.c);
-    if (Number.isFinite(close)) {
-      const y = yAt(close);
-      if (y >= geometry.band.top && y <= geometry.band.bottom) {
-        const boxX = width - AXIS_WIDTH + 4;
-        ctx.fillStyle = style.crosshairChip;
-        ctx.fillRect(boxX, y - 9, AXIS_WIDTH - 10, 18);
-        ctx.fillStyle = style.chipText;
-        ctx.fillText(close.toFixed(fixed), boxX + 6, y);
-      }
+    if (Number.isFinite(close) && close >= low && close <= high) {
+      const y = crisp(yAt(close));
+      const colour = last.c >= last.o ? style.bull : style.bear;
+      ctx.save();
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([1, 3]);
+      ctx.beginPath();
+      ctx.moveTo(plot.left, y);
+      ctx.lineTo(width - AXIS_WIDTH, y);
+      ctx.stroke();
+      ctx.restore();
+      const boxH = 20;
+      const boxX = width - AXIS_WIDTH;
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(boxX, y - boxH / 2, AXIS_WIDTH - 2, boxH, 3);
+      else ctx.rect(boxX, y - boxH / 2, AXIS_WIDTH - 2, boxH);
+      ctx.fill();
+      ctx.fillStyle = onColor(colour);
+      ctx.font = font(12, 600);
+      ctx.fillText(close.toFixed(decimals), boxX + 8, y + 0.5);
     }
     ctx.restore();
   }
-  function drawTimeAxis(candles, xAt, plot, height) {
+
+  function drawTimeAxis(candles, xAt, plot, height, barWidth) {
     ctx.save();
     ctx.fillStyle = style.axisText;
-    ctx.font = '10px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    const target = Math.max(2, Math.floor(plot.width / 110));
-    const every = Math.max(1, Math.ceil(candles.length / target));
-    for (let index = candles.length - 1; index >= 0; index -= every) {
-      const candle = candles[index];
-      const label = new Date(candle.t).toLocaleString('en-GB', {
-        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-      });
-      ctx.fillText(label, xAt(index + geometry.start), height - TIME_HEIGHT + 6);
-    }
+    ctx.textBaseline = 'middle';
+    const y = plot.bottom + TIME_HEIGHT / 2 + 1;
+    timeTicks(candles, barWidth).forEach(({ index, label, strong }) => {
+      const x = xAt(index + geometry.start);
+      if (x < plot.left + 14 || x > plot.right - 14) return;
+      ctx.font = font(12, strong ? 700 : 400);
+      ctx.fillText(label, x, y);
+    });
+    void height;
     ctx.restore();
   }
+
   function drawLegend(width) {
     ctx.save();
-    ctx.font = '11px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = style.legendTitle;
-    ctx.fillText(snapshot.symbol || '—', 14, 12);
+    ctx.font = font(13, 700);
+    ctx.fillText(snapshot.symbol || '\u2014', 14, 11);
     ctx.fillStyle = style.legendLabel;
-    ctx.fillText(`${snapshot.interval || ''} · ${total()} bars`, 14, 27);
-    ctx.restore();
+    ctx.font = font(11.5);
+    ctx.fillText(`${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`, 14, 29);
     void width;
+    ctx.restore();
   }
+
   function drawCrosshair(width) {
     if (!cursor || !geometry) return;
-    const { plot, band, start, slot, low, span, xAt, yAt } = geometry;
+    const { plot, band, start, slot, low, span, xAt } = geometry;
     if (cursor.x < plot.left || cursor.x > plot.right || cursor.y < plot.top || cursor.y > plot.bottom) {
       onHover?.(null);
       return;
@@ -822,32 +995,54 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const candle = snapshot.candles[index];
     if (!candle) return;
     const price = low + ((band.bottom - clamp(cursor.y, band.top, band.bottom)) / band.height) * span;
-    const x = xAt(index);
+    const x = crisp(xAt(index));
+    const y = crisp(cursor.y);
     ctx.save();
     ctx.strokeStyle = style.crosshair;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(x, plot.top); ctx.lineTo(x, plot.bottom);
-    ctx.moveTo(plot.left, cursor.y); ctx.lineTo(plot.right, cursor.y);
+    ctx.moveTo(x, plot.top);
+    ctx.lineTo(x, plot.bottom);
+    ctx.moveTo(plot.left, y);
+    ctx.lineTo(plot.right, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    const label = price.toFixed(axisPrecision(span));
-    ctx.font = '10px "JetBrains Mono", monospace';
-    const labelWidth = ctx.measureText(label).width + 12;
+
+    const { decimals } = priceTicks(low, low + span, band.height);
+    const roundRect = (rx, ry, rw, rh) => {
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(rx, ry, rw, rh, 3);
+      else ctx.rect(rx, ry, rw, rh);
+      ctx.fill();
+    };
+    ctx.font = font(12);
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = style.crosshairChip;
-    ctx.fillRect(width - AXIS_WIDTH + 4, cursor.y - 9, labelWidth, 18);
+    roundRect(width - AXIS_WIDTH, y - 10, AXIS_WIDTH - 2, 20, 3);
     ctx.fillStyle = style.chipText;
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, width - AXIS_WIDTH + 10, cursor.y);
+    ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y + 0.5);
+
+    // Time chip on the time axis under the vertical line.
+    const stamp = new Date(candle.t).toLocaleString('en-GB', {
+      weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).replace(',', '');
+    const chipW = ctx.measureText(stamp).width + 16;
+    const chipX = Math.max(plot.left, Math.min(plot.right - chipW, x - chipW / 2));
+    ctx.fillStyle = style.crosshairChip;
+    roundRect(chipX, plot.bottom + 2, chipW, TIME_HEIGHT - 3);
+    ctx.fillStyle = style.chipText;
+    ctx.textAlign = 'center';
+    ctx.fillText(stamp, chipX + chipW / 2, plot.bottom + TIME_HEIGHT / 2 + 1);
     ctx.restore();
     onHover?.({ candle, price, index });
   }
+
   function watermark(width, height, text) {
     ctx.save();
     ctx.fillStyle = style.axisText;
-    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.font = font(12);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, width / 2, height / 2);
@@ -904,6 +1099,21 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     },
     supportedSyncTools: SUPPORTED_SYNC,
     redraw: schedule,
+    /** Render the current view at [scale]x (default 3x) and resolve a PNG blob. */
+    exportImage(scale = 3) {
+      const savedCursor = cursor;
+      cursor = null;
+      forcedRatio = Math.max(1, Math.min(6, scale));
+      draw();
+      return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          forcedRatio = 0;
+          cursor = savedCursor;
+          draw();
+          if (blob) resolve(blob); else reject(new Error('PNG export failed.'));
+        }, 'image/png');
+      });
+    },
     destroy() {
       observer.disconnect();
       if (frame) window.cancelAnimationFrame(frame);

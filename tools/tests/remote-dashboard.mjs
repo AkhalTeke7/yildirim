@@ -201,8 +201,16 @@ dispose();
 api.get = async (path) => {
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold / USD', symbol: 'XAUUSD' }, { pair: 'EUR / USD', symbol: 'EURUSD' }] };
   if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '5', label: '5m' }], candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
-  if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }] };
+  if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }], background: 'default', style: { background: '#dce1e6ff' }, backgrounds: [{ id: 'default', label: 'Skin default', color: '' }, { id: 'navy', label: 'Navy', color: '#10243a' }] };
   return { themes: [] };
+};
+const backgroundCalls = [];
+api.put = async (path, body) => {
+  if (path === '/api/markets/background') {
+    backgroundCalls.push(body);
+    return { background: body.id || 'custom', style: { background: body.color || '#10243a' } };
+  }
+  return {};
 };
 const runCalls = [];
 const orderBlock = { leftTime: 600000, rightTime: 1200000, top: 12, bottom: 9, fill: '#26A69A', fillAlpha: 0.2, border: '#26A69A', borderAlpha: 1, borderWidth: 1, dashed: false, extendRight: true };
@@ -233,6 +241,19 @@ assert(root.querySelector('.chart-topbar [aria-label="Requested candle history"]
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));
+root.querySelector('[aria-label="Chart appearance"]').click();
+const backgroundGroup = document.querySelector('[aria-label="Chart background"]');
+assert(backgroundGroup, 'appearance includes shared background presets');
+[...backgroundGroup.querySelectorAll('button')].find((b) => b.textContent.includes('Navy')).click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(backgroundCalls.at(-1), { id: 'navy' });
+assert.equal(document.querySelector('[aria-label="Chart background"] button[aria-pressed="true"]').textContent.trim(), 'Navy');
+const colorPicker = document.querySelector('[aria-label="Custom chart background colour"]');
+colorPicker.value = '#254b70'; colorPicker.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(backgroundCalls.at(-1), { color: '#254b70' });
+assert(document.querySelector('[aria-label="Custom chart background colour"]').closest('label').classList.contains('chip--active'));
+document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
 const canvas = root.querySelector('canvas');
 canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100, cancelable: true }));
 await new Promise((resolve) => setTimeout(resolve, 10));

@@ -478,6 +478,7 @@ object RemoteJson {
             .put("candleBull", color(settings.candleBull))
             .put("candleBear", color(settings.candleBear))
             .put("chartSkin", settings.chartSkin)
+            .put("chartBackground", if (settings.chartBackground == 0L) "default" else color(settings.chartBackground))
             .put("drawingKeys", runCatching {
                 JSONArray(JSONObject(settings.chartDrawings).keys().asSequence().toList())
             }.getOrDefault(JSONArray()))

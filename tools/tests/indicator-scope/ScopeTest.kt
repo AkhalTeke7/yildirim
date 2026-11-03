@@ -51,6 +51,46 @@ fun main() = runBlocking {
     check(scripts.byId(saved.id) == saved) { "saved v5 must stay byte-for-byte intact" }
     store.seedBuiltIns()
     check(scripts.byId("builtin-ict_order_block") == null) { "retired asset must not be re-seeded" }
+    // Only the precisely known user v5 source is unified. Existing code and
+    // settings remain on disk; edited/unrelated scripts are never guessed at.
+    val source = java.io.File("tools/tests/order-block-script/user-original.pine").readText()
+    val exact = IndicatorScriptEntity("exact-v5", "My Order Blocks", source, 5, false, 1, 3)
+    val duplicate = exact.copy(id = "exact-v5-copy", name = "My copy")
+    scripts.upsert(exact); scripts.upsert(duplicate)
+    val visibleLibrary = store.libraryOnce()
+    check(visibleLibrary.count { it.id == exact.id || it.id == duplicate.id || it.id == "builtin-smc_order_blocks_v5_confirmed" } == 1)
+    check(store.observeLibrary().first() == visibleLibrary)
+    check(scripts.byId(exact.id) == exact && scripts.byId(duplicate.id) == duplicate)
+    check(store.executionCode(source).contains("SMC Order Blocks v5 | Confirmed 15m"))
+    check(store.executionCode(source + "\n// edited") == source + "\n// edited")
+    val legacySettings = mapOf("bool:show_info_table:23_16" to "false", "int:max_legs:9_16" to "3")
+    val savedSnapshot = row("exact-attachment", "*", code = source, settings = IndicatorSettings.encode(legacySettings), symbol = "OBTEST")
+    attachments.upsert(savedSnapshot)
+    val projected = store.chartOnce("OBTEST", "15").single()
+    check(IndicatorSettings.decode(projected.settingsJson)["bool:show_info_table:21_16"] == "false")
+    check(store.executionSettings(source, legacySettings)["int:max_legs:9_16"] == "3")
+    check(attachments.byId(savedSnapshot.id) == savedSnapshot)
+    check(store.executionNotices(source, store.executionCode(source), "5", 300, 0).any { it.contains("15 minutes") })
+    check(store.executionNotices(source, store.executionCode(source), "15", 300, 0).any { it.contains("no valid blocks") })
+    check(store.executionNotices("other", "other", "5", 300, 0).isEmpty())
+    val duplicateSnapshot = row("fixed-attachment", "*", code = store.executionCode(source), symbol = "OBTEST")
+    attachments.upsert(duplicateSnapshot)
+    check(store.chartOnce("OBTEST", "15").single().id == savedSnapshot.id)
+    check(store.observeChart("OBTEST", "15").first().size == 1)
+    check(attachments.byId(duplicateSnapshot.id) == duplicateSnapshot)
+    val newAttempt = store.attach(exact, "OBTEST", "15")
+    check(newAttempt.id == savedSnapshot.id && attachments.listFor("OBTEST", "*").size == 2)
+    store.setVisible(projected, false)
+    check(attachments.byId(savedSnapshot.id) == savedSnapshot.copy(visible = false))
+    check(store.chartOnce("OBTEST", "15").single().id == savedSnapshot.id)
+    store.detach(savedSnapshot.id)
+    check(store.chartOnce("OBTEST", "15").isEmpty())
+    check(attachments.byId(duplicateSnapshot.id) == duplicateSnapshot) { "hidden backup was destroyed" }
+    check(IndicatorStore(context, scripts, attachments).chartOnce("OBTEST", "15").isEmpty())
+    check(store.attach(exact, "OBTEST", "15").id != savedSnapshot.id)
+    check(store.chartOnce("OBTEST", "15").size == 1)
+    scripts.delete(exact.id); scripts.delete(duplicate.id)
+    attachments.rows.values.filter { it.symbol == "OBTEST" }.toList().forEach { attachments.delete(it.id) }
     // Same attachment across timeframes folds together; intentional duplicates in
     // one timeframe and distinct settings/code/visibility survive independently.
     val original = listOf(row("a", "5"), row("b", "5"), row("c", "15"),

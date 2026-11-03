@@ -46,7 +46,7 @@ data class IndicatorRuntime(
         overlay = overlay,
         visible = attachment.visible,
         drawings = drawings,
-        error = if (hasError) errorMessage else null,
+        error = if (hasError) errorMessage else warnings.firstOrNull { it.startsWith("Order Blocks:") },
     )
 }
 
@@ -162,8 +162,9 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
                 val previous = _runtimes.value.first { it.attachment.id == item.id }
                 return@map previous.copy(attachment = item)
             }
+            val code = store.executionCode(item.code)
             val outcome = withContext(Dispatchers.Default) {
-                PineEngine.execute(item.code, bars, settings, currentInterval, currentSymbol)
+                PineEngine.execute(code, bars, store.executionSettings(item.code, settings), currentInterval, currentSymbol)
             }
             cache[item.id] = key
             val result = outcome.result
@@ -186,7 +187,9 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
                     drawings = result?.drawings ?: PineDrawings(),
                     overlay = result?.overlay ?: item.overlay,
                     title = result?.title ?: item.title,
-                    warnings = result?.warnings ?: emptyList(),
+                    warnings = (result?.warnings ?: emptyList()) + store.executionNotices(
+                        item.code, code, currentInterval, bars.size,
+                        result?.drawings?.boxes?.count { it.text.contains(" OB ") } ?: 0),
                     version = outcome.version,
                 )
             }

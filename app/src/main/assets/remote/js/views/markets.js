@@ -810,6 +810,9 @@ export default async function marketsView(ctx, container, feature) {
         const result = answer?.result;
         if (!result) { issues.push(`${item.title || 'Indicator'}: No result returned`); continue; }
         if (result.overlay === false) continue;
+        for (const warning of result.warnings || []) {
+          if (warning.startsWith('Order Blocks:')) issues.push(warning);
+        }
         Object.keys(merged).filter((key) => key !== 'tables').forEach((key) => { merged[key].push(...(result[key] || [])); });
         if (result.table) merged.tables.push(result.table);
       }

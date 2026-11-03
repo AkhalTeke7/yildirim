@@ -6,7 +6,7 @@ indicator("SMC Order Blocks v5 | Confirmed 15m", shorttitle="OB-PD", overlay=tru
 // =====================================================================
 swLen         = input.int(5,      "Swing Length",                 minval=1, group="ZigZag / Legs")
 minLegAtr     = input.float(4.0,  "Min Leg Size (x ATR)",         minval=0.5, step=0.5, group="ZigZag / Legs")
-maxLegs       = input.int(2,      "Max Legs",                     minval=1, maxval=15, group="ZigZag / Legs")
+maxLegs       = input.int(10,     "Max Legs",                     minval=1, maxval=15, group="ZigZag / Legs")
 atrLen        = input.int(14,     "ATR Period",                   minval=1, group="ZigZag / Legs")
 bufAtr        = input.float(0.2,  "Premium/Discount Buffer (xATR)", minval=0.0, step=0.05, group="ZigZag / Legs")
 

@@ -8,6 +8,7 @@ import com.pricealert.dossier.data.db.IndicatorScriptEntity
 import com.pricealert.dossier.pine.PineEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,15 +29,56 @@ class IndicatorStore(
 
     private val scopeMutex = Mutex()
 
-    fun observeLibrary(): Flow<List<IndicatorScriptEntity>> = scriptDao.observeAll()
+    fun observeLibrary(): Flow<List<IndicatorScriptEntity>> = scriptDao.observeAll().map(OrderBlockCompatibility::library)
 
     fun observeChart(symbol: String, interval: String): Flow<List<ChartIndicatorEntity>> =
-        attachDao.observeFor(symbol, SHARED_INTERVAL)
+        attachDao.observeFor(symbol, SHARED_INTERVAL).map(::presentChart)
 
-    suspend fun libraryOnce(): List<IndicatorScriptEntity> = scriptDao.allOnce()
+    suspend fun libraryOnce(): List<IndicatorScriptEntity> = OrderBlockCompatibility.library(scriptDao.allOnce())
 
     suspend fun chartOnce(symbol: String, interval: String): List<ChartIndicatorEntity> =
-        prepareScope(symbol, interval).let { attachDao.listFor(symbol, SHARED_INTERVAL) }
+        prepareScope(symbol, interval).let { presentChart(attachDao.listFor(symbol, SHARED_INTERVAL)) }
+
+    /** Original snapshots stay intact; known original v5 executes the repaired v5 copy. */
+    private val repairedOrderBlock: String by lazy {
+        context.assets.open("pine/smc_order_blocks_v5_confirmed.pine").bufferedReader().use { it.readText() }
+    }
+    fun executionCode(code: String): String = if (OrderBlockCompatibility.isOriginal(code)) repairedOrderBlock else code
+
+    fun executionNotices(original: String, executed: String, interval: String, bars: Int, orderBlocks: Int): List<String> {
+        if (executed != repairedOrderBlock) return emptyList()
+        val notices = mutableListOf<String>()
+        if (interval != "15") notices.add("Order Blocks: switch the chart to 15 minutes; other intervals are not calculated.")
+        else if (bars < 30) notices.add("Order Blocks: insufficient 15-minute candles; load more history.")
+        else if (orderBlocks == 0) notices.add("Order Blocks: no valid blocks; increase Max Legs or candle count, or review filters.")
+        if (original != executed) notices.add("Saved v5 source preserved; its corrected v5 execution copy is used.")
+        return notices
+    }
+
+    fun executionSettings(code: String, settings: Map<String, String>): Map<String, String> =
+        OrderBlockCompatibility.settings(code, settings)
+
+    private fun projectSettings(item: ChartIndicatorEntity): ChartIndicatorEntity {
+        val values = IndicatorSettings.decode(item.settingsJson)
+        val mapped = executionSettings(item.code, values)
+        return if (mapped == values) item else item.copy(settingsJson = IndicatorSettings.encode(mapped))
+    }
+
+    private fun isManagedOrderBlock(code: String): Boolean =
+        OrderBlockCompatibility.isOriginal(code) || code == repairedOrderBlock
+
+    /** Keep snapshots in Room, but present only one of the known duplicate versions. */
+    private fun presentChart(items: List<ChartIndicatorEntity>): List<ChartIndicatorEntity> {
+        val prefs = context.getSharedPreferences("indicator_order_block_display", Context.MODE_PRIVATE)
+        val active = items.filterNot { prefs.getBoolean("hidden:${it.id}", false) }
+        val candidates = active.filter { isManagedOrderBlock(it.code) }
+        val chosen = candidates.firstOrNull { prefs.getBoolean("primary:${it.id}", false) }
+            ?: candidates.firstOrNull { it.visible } ?: candidates.firstOrNull()
+        if (chosen != null && !prefs.getBoolean("primary:${chosen.id}", false)) {
+            check(prefs.edit().putBoolean("primary:${chosen.id}", true).commit()) { "Could not save order block selection" }
+        }
+        return active.filter { !isManagedOrderBlock(it.code) || it.id == chosen?.id }.map(::projectSettings)
+    }
 
     /**
      * Ships the bundled samples. Idempotent per asset id, so a new sample apppears
@@ -162,6 +204,9 @@ class IndicatorStore(
     ): ChartIndicatorEntity {
         prepareScope(symbol, interval)
         val existing = attachDao.listFor(symbol, SHARED_INTERVAL)
+        if (isManagedOrderBlock(code)) {
+            presentChart(existing).firstOrNull { isManagedOrderBlock(it.code) }?.let { return it }
+        }
         val entity = ChartIndicatorEntity(
             id = UUID.randomUUID().toString(),
             scriptId = scriptId,
@@ -179,10 +224,26 @@ class IndicatorStore(
         return entity
     }
 
-    suspend fun detach(id: String) = attachDao.delete(id)
+    suspend fun detach(id: String) {
+        val selected = attachDao.byId(id)
+        if (selected != null && selected.interval == SHARED_INTERVAL && isManagedOrderBlock(selected.code)) {
+            // When the user removes the single presented indicator, prevent its
+            // hidden duplicates reappearing. Keep those snapshots as backups.
+            val others = attachDao.listFor(selected.symbol, SHARED_INTERVAL).filter { it.id != id && isManagedOrderBlock(it.code) }
+            if (others.isNotEmpty()) {
+                val prefs = context.getSharedPreferences("indicator_order_block_display", Context.MODE_PRIVATE)
+                val edit = prefs.edit()
+                others.forEach { edit.putBoolean("hidden:${it.id}", true) }
+                check(edit.commit()) { "Could not save order block removal" }
+            }
+        }
+        attachDao.delete(id)
+    }
 
-    suspend fun setVisible(item: ChartIndicatorEntity, visible: Boolean) =
-        attachDao.update(item.copy(visible = visible))
+    suspend fun setVisible(item: ChartIndicatorEntity, visible: Boolean) {
+        val stored = attachDao.byId(item.id) ?: return
+        attachDao.update(stored.copy(visible = visible))
+    }
 
     suspend fun updateSettings(item: ChartIndicatorEntity, settings: Map<String, String>) =
         attachDao.update(item.copy(settingsJson = IndicatorSettings.encode(settings)))
@@ -207,11 +268,15 @@ class IndicatorStore(
         return name ?: fallback
     }
 
-    suspend fun updateAttachmentCode(item: ChartIndicatorEntity, code: String) =
-        attachDao.update(item.copy(code = code, title = item.title))
+    suspend fun updateAttachmentCode(item: ChartIndicatorEntity, code: String) {
+        val stored = attachDao.byId(item.id) ?: return
+        attachDao.update(stored.copy(code = code, title = item.title))
+    }
 
-    suspend fun updateOverlay(item: ChartIndicatorEntity, overlay: Boolean) =
-        attachDao.update(item.copy(overlay = overlay))
+    suspend fun updateOverlay(item: ChartIndicatorEntity, overlay: Boolean) {
+        val stored = attachDao.byId(item.id) ?: return
+        attachDao.update(stored.copy(overlay = overlay))
+    }
 
     /** Everything attached to a symbol, regardless of timeframe (used by alerts-free tools). */
     suspend fun allAttachments(): List<ChartIndicatorEntity> = attachDao.allOnce()

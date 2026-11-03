@@ -18,8 +18,8 @@ class SharedPreferences {
     fun getBoolean(key: String, fallback: Boolean): Boolean = values[key] ?: fallback
     fun edit() = Editor(values)
     class Editor(private val values: MutableMap<String, Boolean>) {
-        private var pair: Pair<String, Boolean>? = null
-        fun putBoolean(key: String, value: Boolean) = apply { pair = key to value }
-        fun commit(): Boolean { pair?.let { values[it.first] = it.second }; return true }
+        private val pending = mutableMapOf<String, Boolean>()
+        fun putBoolean(key: String, value: Boolean) = apply { pending[key] = value }
+        fun commit(): Boolean { values.putAll(pending); return true }
     }
 }

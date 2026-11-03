@@ -1277,6 +1277,22 @@ internal fun PriceChart(
             legendCell(legendValuePaint, compactVolume(legendBar.volume))
         }
 
+        // Do not leave a failed or empty indicator looking like an invisible overlay.
+        layers.firstOrNull { it.visible && !it.error.isNullOrBlank() }?.error?.let { issue ->
+            val message = issue.take(110)
+            val x = plotLeft + 6.dp.toPx()
+            val top = plotTop + 24.dp.toPx()
+            val width = (legendLabelPaint.measureText(message) + 12.dp.toPx()).coerceAtMost((plotRight - x).coerceAtLeast(1f))
+            val height = legendLabelPaint.textSize + 8.dp.toPx()
+            drawRoundRect(Color(0xDD222222), Offset(x, top), Size(width, height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            val priorColor = legendLabelPaint.color
+            legendLabelPaint.color = android.graphics.Color.WHITE
+            clipRect(left = x, top = top, right = x + width, bottom = top + height) {
+                nativeCanvas.drawText(message, x + 6.dp.toPx(), top + 4.dp.toPx() + legendLabelPaint.textSize, legendLabelPaint)
+            }
+            legendLabelPaint.color = priorColor
+        }
+
         // Indicators with `overlay = false` get their own auto-scaled pane.
         if (paneLayers.isNotEmpty()) {
             val paneTop = plotBottom - paneHeight + 2.dp.toPx()

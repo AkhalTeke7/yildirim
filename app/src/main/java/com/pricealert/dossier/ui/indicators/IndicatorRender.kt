@@ -18,6 +18,7 @@ import com.pricealert.dossier.pine.PineLabel
 import com.pricealert.dossier.pine.PineLine
 import com.pricealert.dossier.pine.PinePlot
 import com.pricealert.dossier.pine.PineTable
+import com.pricealert.dossier.pine.PineTableLayout
 import kotlin.math.abs
 
 /** One indicator's output, ready to be painted on the chart. */
@@ -270,17 +271,27 @@ private fun DrawScope.drawLabel(
 
 private fun DrawScope.drawTable(table: PineTable, geometry: PlotGeometry, textPaint: Paint, bgPaint: Paint) {
     if (table.cells.isEmpty()) return
+    val grid = PineTableLayout(table)
     val cellPad = 4f
     textPaint.textSize = textPaint.textSize.coerceAtMost(28f)
     val rowHeight = textPaint.textSize + cellPad * 2
     val colWidths = FloatArray(table.columns) { 26f }
-    table.cells.forEach { cell ->
-        if (cell.column in 0 until table.columns) {
-            val w = textPaint.measureText(cell.text) + cellPad * 2
-            if (w > colWidths[cell.column]) colWidths[cell.column] = w
+    val visible = table.cells.filter { it.column in 0 until table.columns && it.row in 0 until table.rows && !grid.covered(it.column, it.row) }
+    visible.forEach { cell ->
+        val merge = grid.anchor(cell.column, cell.row)
+        if (merge == null || merge.endColumn == cell.column) {
+            colWidths[cell.column] = maxOf(colWidths[cell.column], textPaint.measureText(cell.text) + cellPad * 2)
         }
     }
-    val totalWidth = colWidths.sum()
+    visible.forEach { cell ->
+        val merge = grid.anchor(cell.column, cell.row) ?: return@forEach
+        val width = (merge.startColumn..merge.endColumn).sumOf { colWidths[it].toDouble() }.toFloat()
+        val deficit = textPaint.measureText(cell.text) + cellPad * 2 - width
+        if (deficit > 0) for (column in merge.startColumn..merge.endColumn) colWidths[column] += deficit / (merge.endColumn - merge.startColumn + 1)
+    }
+    val xOffsets = FloatArray(table.columns + 1)
+    for (c in 0 until table.columns) xOffsets[c + 1] = xOffsets[c] + colWidths[c]
+    val totalWidth = xOffsets.last()
     val totalHeight = rowHeight * table.rows
     val x0 = when {
         table.position.contains("left") -> geometry.left + 6f
@@ -293,35 +304,32 @@ private fun DrawScope.drawTable(table: PineTable, geometry: PlotGeometry, textPa
         else -> geometry.top + 6f
     }
     bgPaint.color = 0xE614110D.toInt()
-    drawRect(
-        color = Color(0xE614110DL.toInt()),
-        topLeft = Offset(x0, y0),
-        size = Size(totalWidth, totalHeight),
-    )
-    table.cells.forEach { cell ->
-        if (cell.row !in 0 until table.rows || cell.column !in 0 until table.columns) return@forEach
-        var cx = x0
-        for (c in 0 until cell.column) cx += colWidths[c]
+    drawRect(Color(0xE614110DL.toInt()), Offset(x0, y0), Size(totalWidth, totalHeight))
+    visible.forEach { cell ->
+        val merge = grid.anchor(cell.column, cell.row)
+        val endColumn = merge?.endColumn ?: cell.column
+        val endRow = merge?.endRow ?: cell.row
+        val cx = x0 + xOffsets[cell.column]
         val cy = y0 + rowHeight * cell.row
+        cell.backgroundColor?.let { background ->
+            drawRect(Color(background.toInt()), Offset(cx, cy), Size(xOffsets[endColumn + 1] - xOffsets[cell.column], rowHeight * (endRow - cell.row + 1)))
+        }
         textPaint.color = cell.textColor.toInt()
-        drawContext.canvas.nativeCanvas.drawText(
-            cell.text,
-            cx + cellPad,
-            cy + textPaint.textSize + cellPad * 0.5f,
-            textPaint,
-        )
+        drawContext.canvas.nativeCanvas.drawText(cell.text, cx + cellPad, cy + textPaint.textSize + cellPad * 0.5f, textPaint)
     }
-    // grid
-    var gx = x0
-    for (c in 0 until table.columns) {
-        drawLine(Color(table.borderColor.toInt()), Offset(gx, y0), Offset(gx, y0 + totalHeight), 1f)
-        gx += colWidths[c]
+    val border = Color(table.borderColor.toInt())
+    for (boundary in 0..table.columns) for (row in 0 until table.rows) {
+        if (!grid.hideVertical(boundary, row)) {
+            val x = x0 + xOffsets[boundary]
+            drawLine(border, Offset(x, y0 + row * rowHeight), Offset(x, y0 + (row + 1) * rowHeight), 1f)
+        }
     }
-    for (r in 0..table.rows) {
-        val gy = y0 + rowHeight * r
-        drawLine(Color(table.borderColor.toInt()), Offset(x0, gy), Offset(x0 + totalWidth, gy), 1f)
+    for (boundary in 0..table.rows) for (column in 0 until table.columns) {
+        if (!grid.hideHorizontal(column, boundary)) {
+            val y = y0 + boundary * rowHeight
+            drawLine(border, Offset(x0 + xOffsets[column], y), Offset(x0 + xOffsets[column + 1], y), 1f)
+        }
     }
-    drawLine(Color(table.borderColor.toInt()), Offset(x0 + totalWidth, y0), Offset(x0 + totalWidth, y0 + totalHeight), 1f)
 }
 
 /** Auto-scale for a non-overlay pane: min/max of every plotted series. */

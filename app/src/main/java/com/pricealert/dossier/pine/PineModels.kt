@@ -98,7 +98,10 @@ data class PineHLine(val price: Double, val color: Long, val dashed: Boolean)
 
 data class PineBgColor(val time: Long, val color: Long)
 
-data class PineTableCell(val column: Int, val row: Int, val text: String, val textColor: Long)
+data class PineTableCell(val column: Int, val row: Int, val text: String, val textColor: Long, val backgroundColor: Long? = null)
+
+/** Inclusive rectangle; its top-left cell supplies the displayed content and style. */
+data class PineTableMerge(val startColumn: Int, val startRow: Int, val endColumn: Int, val endRow: Int)
 
 data class PineTable(
     val position: String,
@@ -106,6 +109,7 @@ data class PineTable(
     val rows: Int,
     val cells: List<PineTableCell>,
     val borderColor: Long,
+    val merges: List<PineTableMerge> = emptyList(),
 )
 
 /** Everything a script produced on one run. */
@@ -140,7 +144,7 @@ object PineCompatibility {
         "Operators: + - * / %, comparisons, and/or/not, ?: ternary, history `[]` on series and vars",
         "Namespaces: math.*, ta.atr/pivothigh/pivotlow/sma/ema/rsi/highest/lowest/change/crossover/crossunder",
         "input.bool / int / float / string / color / timeframe (with `options` pickers)",
-        "Drawing: plot, plotshape, plotchar, bgcolor, hline, fill(basic), line.new, box.new, label.new, table.new",
+        "Drawing: plot, plotshape, plotchar, bgcolor, hline, fill(basic), line.new, box.new, label.new, table.new/merge_cells",
         "Colours and enums: color.new, #hex literals, position.*, extend.*, size.*, line.style_*, label.style_*",
         "Arrays: array.new/push/get/set/size/remove/shift/pop/clear/from",
         "Strings: str.tostring, str.tostring(n, fmt), str.length, str.contains",
@@ -148,6 +152,7 @@ object PineCompatibility {
     )
 
     val NOT_SUPPORTED = listOf(
+        "Multiple simultaneous tables and complete table styling (the table renderer is limited to one 12 × 30 table)",
         "strategy.* — back-testing and order execution",
         "request.security() — other symbols/timeframes (only the chart's own data is available)",
         "Methods (`method` keyword) and library imports (`import`)",

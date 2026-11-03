@@ -39,6 +39,10 @@ fun main() {
     renderPosition(p, true, PositionTrace(1200, 3000, 105.0), 104.0)
     check(fills[0].argb == 0xff22a86d && fills[1].argb == 0xffe34f57 && fills.size == 3)
     check(lines.size == 4 && texts.any { it.contains("R:R") }) // entry, dashed shaft, two arrowhead lines
+    check(lines[1].second.y == 104f) // open endpoint uses visual price
+    fills.clear(); lines.clear(); texts.clear()
+    renderPosition(p, true, PositionTrace(1200, 3000, 110.0, true), 104.0)
+    check(lines[1].second.y == 110f) // closed endpoint ignores visual price
     fills.clear(); lines.clear(); texts.clear()
     renderPosition(p.copy(tool = DrawingTool.SHORT, p2 = 90.0, stopPrice = 105.0), true, PositionTrace(1200, 3000, 95.0), null)
     check(fills[0].argb == 0xff22a86d && fills[1].argb == 0xffe34f57 && lines.size == 4)

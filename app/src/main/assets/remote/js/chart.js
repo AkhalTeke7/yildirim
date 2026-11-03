@@ -10,6 +10,8 @@
 import { DrawingHistory, sameDrawings } from './drawing/history.js';
 import { editDrawing, isPosition, positionLevels, positionRatio } from './drawing/geometry.js';
 import { positionTrace } from './drawing/position-trace.js';
+import { tableLayout } from './pine-table-layout.js';
+import { candleCountdown, candleIntervalMs } from './candle-countdown.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 
 const TOP_MARGIN = 0.06;
@@ -673,19 +675,24 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       draftPrice = null;
     }
     if (gesture?.mode === 'draw' && draft) {
-      const singlePoint = draft.tool === 'v' || draft.tool === 'h';
+      const singlePoint = draft.tool === 'v' || draft.tool === 'h' || isPosition(draft.tool);
       const moved = draft.tool === 'brush' ? (draft.points?.length || 0) > 2
         : Math.abs(draft.t2 - draft.t1) > 0 || Math.abs(draft.p2 - draft.p1) > 1e-12;
       const complete = singlePoint || (moved && (gesture.moved || gesture.secondClick));
       if (complete) {
-        if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + intervalMs() * 10;
+        if (isPosition(draft.tool) && !gesture.moved) {
+          Object.assign(draft, positionLevels(draft.tool, draft.p1, draft.p1, geometry.span * 0.05));
+          draft.t2 = draft.t1 + positionIntervalMs() * 10;
+        } else if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + positionIntervalMs() * 10;
         pushHistory();
         drawings.push(draft);
+        const placedPosition = isPosition(draft.tool);
+        if (placedPosition) setSelection([draft.id], draft.id);
         emitDrawings();
         const placedVertical = draft.tool === 'v';
         draft = null;
         awaitingSecondPoint = false;
-        if (placedVertical) { tool = 'none'; onToolChange?.('none'); }
+        if (placedVertical || placedPosition) { tool = 'none'; onToolChange?.('none'); }
       } else if (!gesture.moved && !gesture.secondClick && draft.tool !== 'brush') {
         // First click: preview follows the cursor until the second click.
         awaitingSecondPoint = true;
@@ -885,6 +892,21 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       if (liveTransition.running(window.performance.now())) schedule();
     });
   }
+  let countdownTimer = null;
+  function refreshCountdownTimer() {
+    if (countdownTimer != null) window.clearTimeout(countdownTimer);
+    countdownTimer = null;
+    const last = snapshot.candles?.at(-1);
+    if (document.hidden || snapshot.loading || snapshot.failed ||
+        !candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now())) return;
+    countdownTimer = window.setTimeout(() => {
+      countdownTimer = null;
+      schedule();
+      refreshCountdownTimer();
+    }, 1000 - Date.now() % 1000);
+  }
+  const onVisibilityChange = () => { refreshCountdownTimer(); schedule(); };
+  document.addEventListener('visibilitychange', onVisibilityChange);
   function resize() {
     const reportedRatio = window.devicePixelRatio;
     const deviceRatio = Number.isFinite(reportedRatio) && reportedRatio > 0 ? reportedRatio : 1;
@@ -1091,37 +1113,59 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     (insights.tables || []).forEach((table) => {
       const cols = Math.min(20, Math.max(0, Number(table.columns) || 0));
       const rows = Math.min(100, Math.max(0, Number(table.rows) || 0));
-      if (!cols || !rows || !Array.isArray(table.cells)) return;
+      if (!Number.isInteger(cols) || !Number.isInteger(rows) || !cols || !rows || !Array.isArray(table.cells)) return;
+      const grid = tableLayout(table, cols, rows);
+      const visible = table.cells.filter((cell) => Number.isInteger(cell.column) && Number.isInteger(cell.row) &&
+        cell.column >= 0 && cell.column < cols && cell.row >= 0 && cell.row < rows && !grid.covered(cell.column, cell.row));
       ctx.font = font(10);
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       const widths = Array(cols).fill(26);
-      table.cells.forEach((cell) => {
-        if (Number.isInteger(cell.column) && cell.column >= 0 && cell.column < cols) {
-          widths[cell.column] = Math.max(widths[cell.column], ctx.measureText(String(cell.text || '')).width + 8);
-        }
+      visible.forEach((cell) => {
+        const merge = grid.anchor(cell.column, cell.row);
+        if (!merge || merge.endColumn === cell.column) widths[cell.column] = Math.max(widths[cell.column], ctx.measureText(String(cell.text || '')).width + 8);
       });
-      const width = widths.reduce((sum, item) => sum + item, 0);
+      visible.forEach((cell) => {
+        const merge = grid.anchor(cell.column, cell.row);
+        if (!merge) return;
+        const oldWidth = widths.slice(merge.startColumn, merge.endColumn + 1).reduce((sum, item) => sum + item, 0);
+        const deficit = ctx.measureText(String(cell.text || '')).width + 8 - oldWidth;
+        if (deficit > 0) for (let col = merge.startColumn; col <= merge.endColumn; col += 1) widths[col] += deficit / (merge.endColumn - merge.startColumn + 1);
+      });
+      const offsets = [0]; widths.forEach((width) => offsets.push(offsets.at(-1) + width));
+      const width = offsets.at(-1);
       const height = rows * 18;
       const position = table.position || '';
       const x = position.includes('left') ? plot.left + 6 : position.includes('center') ? plot.left + (plot.width - width) / 2 : plot.right - width - 6;
       const y = position.includes('bottom') ? plot.bottom - height - 6 : position.includes('middle') ? plot.top + (plot.height - height) / 2 : plot.top + 6;
       ctx.fillStyle = 'rgba(20,17,13,0.9)'; ctx.fillRect(x, y, width, height);
+      visible.forEach((cell) => {
+        if (!cell.background) return;
+        const merge = grid.anchor(cell.column, cell.row);
+        const endColumn = merge?.endColumn ?? cell.column;
+        const endRow = merge?.endRow ?? cell.row;
+        ctx.fillStyle = cell.background;
+        ctx.globalAlpha = Number.isFinite(cell.backgroundAlpha) ? clamp(cell.backgroundAlpha, 0, 1) : 1;
+        ctx.fillRect(x + offsets[cell.column], y + cell.row * 18, offsets[endColumn + 1] - offsets[cell.column], (endRow - cell.row + 1) * 18);
+      });
       ctx.strokeStyle = table.border || '#5b584f';
       ctx.globalAlpha = Number.isFinite(table.borderAlpha) ? clamp(table.borderAlpha, 0, 1) : 1;
       ctx.lineWidth = 1; ctx.beginPath();
-      let cursorX = x;
-      widths.forEach((columnWidth) => { ctx.moveTo(cursorX, y); ctx.lineTo(cursorX, y + height); cursorX += columnWidth; });
-      ctx.moveTo(cursorX, y); ctx.lineTo(cursorX, y + height);
-      for (let row = 0; row <= rows; row += 1) { ctx.moveTo(x, y + row * 18); ctx.lineTo(x + width, y + row * 18); }
+      for (let boundary = 0; boundary <= cols; boundary += 1) for (let row = 0; row < rows; row += 1) {
+        if (grid.hideVertical(boundary, row)) continue;
+        ctx.moveTo(x + offsets[boundary], y + row * 18); ctx.lineTo(x + offsets[boundary], y + (row + 1) * 18);
+      }
+      for (let boundary = 0; boundary <= rows; boundary += 1) for (let col = 0; col < cols; col += 1) {
+        if (grid.hideHorizontal(col, boundary)) continue;
+        ctx.moveTo(x + offsets[col], y + boundary * 18); ctx.lineTo(x + offsets[col + 1], y + boundary * 18);
+      }
       ctx.stroke(); ctx.globalAlpha = 1;
-      table.cells.forEach((cell) => {
-        if (!Number.isInteger(cell.column) || !Number.isInteger(cell.row) || cell.column < 0 || cell.column >= cols || cell.row < 0 || cell.row >= rows) return;
-        const cellX = x + widths.slice(0, cell.column).reduce((sum, item) => sum + item, 0);
+      visible.forEach((cell) => {
         ctx.fillStyle = cell.color || '#fff';
-        ctx.fillText(String(cell.text || ''), cellX + 4, y + cell.row * 18 + 9);
+        ctx.fillText(String(cell.text || ''), x + offsets[cell.column] + 4, y + cell.row * 18 + 9);
       });
     });
   }
+
 
   function drawInsights() {
     if (!geometry) return;
@@ -1297,12 +1341,12 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
           ctx.fillStyle = active ? '#e34f57' : '#676a6e';
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
-          const cacheKey = `${d.t1}|${d.p1}`;
+          const cacheKey = `${d.t1}|${d.p1}|${d.p2}|${d.stopPrice}`;
           if (positionTraceCache.size > 512) positionTraceCache.clear();
-          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, d.t1, d.p1, positionIntervalMs()));
+          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, d.t1, d.p1, d.p2, d.stopPrice, positionIntervalMs()));
           const trace = d === draft ? null : positionTraceCache.get(cacheKey);
           if (trace) {
-            const shownPrice = Number.isFinite(liveClose) ? liveClose : trace.price;
+            const shownPrice = !trace.closed && Number.isFinite(liveClose) ? liveClose : trace.price;
             const progressY = yAt(clamp(shownPrice, Math.min(d.p2, d.stopPrice), Math.max(d.p2, d.stopPrice)));
             ctx.globalAlpha = 0.16; ctx.fillStyle = '#20242a';
             ctx.fillRect(left, Math.min(y1, progressY), width, Math.abs(progressY - y1));
@@ -1409,26 +1453,38 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const { values, decimals } = priceTicks(low, high, band.height);
-    values.forEach((price) => {
-      ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, Math.round(yAt(price)) + 0.5);
-    });
-    // Keep the last-price chip without drawing a horizontal guide on the plot.
-    const last = snapshot.candles?.[snapshot.candles.length - 1];
+    const last = snapshot.candles?.at(-1);
     const close = Number(last?.c);
+    const clock = !snapshot.loading && !snapshot.failed
+      ? candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now()) : null;
+    let chip = null;
     if (Number.isFinite(close) && close >= low && close <= high) {
       const shownClose = liveClose == null ? close : liveClose;
       const y = crisp(yAt(clamp(shownClose, low, high)));
-      const colour = shownClose >= last.o ? style.bull : style.bear;
-      const boxH = 20;
+      const height = clock ? 34 : 20;
+      const top = clamp(y - 10, plot.top, Math.max(plot.top, plot.bottom - height));
+      chip = { top, height, colour: shownClose >= last.o ? style.bull : style.bear };
+    }
+    values.forEach((price) => {
+      const y = Math.round(yAt(price)) + 0.5;
+      if (chip && y >= chip.top - 6 && y <= chip.top + chip.height + 6) return;
+      ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y);
+    });
+    // No horizontal price guide; keep the current price and its timer together.
+    if (chip) {
       const boxX = width - AXIS_WIDTH;
-      ctx.fillStyle = colour;
+      ctx.fillStyle = chip.colour;
       ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') ctx.roundRect(boxX, y - boxH / 2, AXIS_WIDTH - 2, boxH, 3);
-      else ctx.rect(boxX, y - boxH / 2, AXIS_WIDTH - 2, boxH);
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(boxX, chip.top, AXIS_WIDTH - 2, chip.height, 3);
+      else ctx.rect(boxX, chip.top, AXIS_WIDTH - 2, chip.height);
       ctx.fill();
-      ctx.fillStyle = onColor(colour);
+      ctx.fillStyle = onColor(chip.colour);
       ctx.font = font(12, 600);
-      ctx.fillText(close.toFixed(decimals), boxX + 8, y + 0.5);
+      ctx.fillText(close.toFixed(decimals), boxX + 8, chip.top + 10);
+      if (clock) {
+        ctx.font = font(10);
+        ctx.fillText(clock, boxX + 8, chip.top + 25);
+      }
     }
     ctx.restore();
   }
@@ -1550,6 +1606,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         onHover?.(null);
       }
       snapshot = next || snapshot;
+      refreshCountdownTimer();
       positionTraceCache.clear();
       const latest = snapshot.candles?.[snapshot.candles.length - 1];
       if (latest && Number.isFinite(latest.c)) {
@@ -1715,6 +1772,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     destroy() {
       observer.disconnect();
       document.removeEventListener('keydown', onWorkspaceKey);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (countdownTimer != null) window.clearTimeout(countdownTimer);
       resolutionQuery?.removeEventListener?.('change', onResolutionChange);
       resolutionQuery?.removeListener?.(onResolutionChange);
       if (frame) window.cancelAnimationFrame(frame);

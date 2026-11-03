@@ -56,6 +56,8 @@ class PineInterpreter(
     private val plotMeta = LinkedHashMap<String, PinePlot>()
     private var table: PineTable? = null
     private val tableCells = LinkedHashMap<String, PineTableCell>()
+    private val tableMerges = mutableListOf<PineTableMerge>()
+    private var activeTableId: Long? = null
 
     private var nextId = 1L
     private var barIndex = 0
@@ -124,7 +126,7 @@ class PineInterpreter(
             plots = plotList,
             hlines = hlines.toList(),
             bgcolors = bgcolors.toList(),
-            table = table?.copy(cells = tableCells.values.toList()),
+            table = table?.copy(cells = tableCells.values.toList(), merges = tableMerges.toList()),
         )
         if (alerts.isNotEmpty()) {
             warnings.add("alertcondition/alert are recorded but not fired: ${alerts.joinToString("; ")}")
@@ -663,6 +665,9 @@ class PineInterpreter(
         bindAndRun(fn.params, argsMap(call), call.args, null, fn.body)
 
     private fun callMethodOnValue(target: Any, fn: String, call: CallExpr): Any? {
+        if (target is Handle && target.kind == "table" && fn == "merge_cells") {
+            return mergeTableCells(call, target)
+        }
         if (target is PineArray) {
             if (fn == "sort" || fn == "sort_indices") {
                 val orderExpr = argExpr(call, 0, "order")
@@ -1536,6 +1541,10 @@ class PineInterpreter(
                 val position = toStr(arg(call, 0, "position")).ifBlank { "position.top_right" }
                 val columns = (numArg(call, 1, "columns") ?: 1.0).toInt().coerceIn(1, 12)
                 val rows = (numArg(call, 2, "rows") ?: 1.0).toInt().coerceIn(1, 30)
+                tableCells.clear()
+                tableMerges.clear()
+                val id = nextId++
+                activeTableId = id
                 table = PineTable(
                     position = position,
                     columns = columns,
@@ -1543,24 +1552,57 @@ class PineInterpreter(
                     cells = emptyList(),
                     borderColor = colorLong(arg(call, 4, "border_color")) ?: 0x40787B86L,
                 )
-                Handle("table", 1L)
+                Handle("table", id)
             }
             "cell" -> {
                 val column = (numArg(call, 1, "column") ?: 0.0).toInt()
                 val row = (numArg(call, 2, "row") ?: 0.0).toInt()
                 val text = strArg(call, 3, "text", "")
-                val color = colorLong(arg(call, 4, "text_color")) ?: 0xFFE8E4DA
-                tableCells["$row:$column"] = PineTableCell(column, row, text, color)
+                val color = colorLong(arg(call, 6, "text_color")) ?: 0xFFE8E4DA
+                val background = colorLong(arg(call, 10, "bgcolor"))
+                tableCells["$row:$column"] = PineTableCell(column, row, text, color, background)
                 null
             }
+            "merge_cells" -> mergeTableCells(call, null)
             "clear" -> { tableCells.clear(); null }
-            "delete" -> { table = null; tableCells.clear(); null }
+            "delete" -> { table = null; activeTableId = null; tableCells.clear(); tableMerges.clear(); null }
             "set_border_color" -> {
                 table?.let { table = it.copy(borderColor = colorLong(arg(call, 1, "color")) ?: it.borderColor) }
                 null
             }
             else -> throw PineError(call.line, call.col, "Unsupported table function 'table.$fn'")
         }
+    }
+
+    /** Pine merge coordinates are inclusive; only the top-left cell is displayed. */
+    private fun mergeTableCells(call: CallExpr, receiver: Handle?): Any? {
+        val target = receiver ?: (arg(call, 0, "table_id") as? Handle)
+        val current = table
+        if (target == null || target.kind != "table" || target.id != activeTableId || current == null) {
+            throw PineError(call.line, call.col, "table.merge_cells expects the active table")
+        }
+        val shift = if (receiver == null) 0 else 1
+        fun index(i: Int, name: String): Int {
+            val raw = arg(call, i - shift, name)
+            val value = (if (raw is Boolean) null else num(raw))
+                ?: throw PineError(call.line, call.col, "table.merge_cells requires integer $name")
+            if (!value.isFinite() || value < 0 || value > Int.MAX_VALUE || value != kotlin.math.floor(value)) {
+                throw PineError(call.line, call.col, "table.merge_cells requires valid nonnegative integer coordinates")
+            }
+            return value.toInt()
+        }
+        val merge = PineTableMerge(index(1, "start_column"), index(2, "start_row"), index(3, "end_column"), index(4, "end_row"))
+        if (merge.startColumn > merge.endColumn || merge.startRow > merge.endRow ||
+            merge.endColumn >= current.columns || merge.endRow >= current.rows) {
+            throw PineError(call.line, call.col, "table.merge_cells range is outside the table or reversed")
+        }
+        if (merge.startColumn == merge.endColumn && merge.startRow == merge.endRow) return null
+        if (tableMerges.any { it.startColumn <= merge.endColumn && it.endColumn >= merge.startColumn &&
+                it.startRow <= merge.endRow && it.endRow >= merge.startRow }) {
+            throw PineError(call.line, call.col, "table.merge_cells range overlaps an existing merge")
+        }
+        tableMerges.add(merge)
+        return null
     }
 
     private fun trimDrawings() {

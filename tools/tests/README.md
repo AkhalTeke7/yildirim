@@ -857,7 +857,7 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Long and short position drawings
 
-- `node --experimental-default-type=module tools/tests/chart-position.mjs` covers long/short math, level handles, clamping, locking, group resizing, history, cancellation and canvas placement/labels.
+- `node --experimental-default-type=module tools/tests/chart-position.mjs` covers one-click 1:1 long/short placement, level handles, clamping, locking, group resizing, history, cancellation and canvas labels.
 - `node tools/tests/chart-drawing-browser.cjs [mobile]` additionally creates both position tools, tests numeric validation and mocked API reload in Chromium; mobile uses touch emulation.
 - `bash tools/tests/run-drawing-phase1-native.sh` covers production position and group geometry; `bash tools/tests/run-native-position-placement.sh` compiles the native placement builder extracted from `PriceChart.kt`. `JSON_CLASSES=... bash tools/tests/run-chart-drawing-edit.sh` checks the real native JSON model, including long/short persistence and invalid position rejection. None of these is an Android build, device interaction, real HTTP/DataStore or broker test. See `docs/drawing-positions.md`.
 
@@ -867,8 +867,20 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Position price-following display
 
-`node --experimental-default-type=module tools/tests/chart-position-trace.mjs` tests entry-touch inference, current-price arrow, live updates, neutral/hover/selected fills, and absence of a position perimeter using mocked canvas data. `node tools/tests/chart-position-trace-browser.cjs` exercises hover and tracking in real Chromium with fixture candles. `bash tools/tests/run-native-position-trace.sh` compiles the production touch helper and `bash tools/tests/run-native-position-render.sh` compiles the actual position-rendering branch with drawing stubs. None of these verifies an Android Compose build/device or the live feed. See `docs/drawing-positions.md` for OHLC/history limitations.
+`node --experimental-default-type=module tools/tests/chart-position-trace.mjs` tests entry and first stop/target touch inference, stop-first ambiguity, gaps, frozen exits, cache invalidation, live updates, neutral/hover/selected fills, and absence of a position perimeter using mocked canvas data. `node tools/tests/chart-position-trace-browser.cjs` exercises hover and tracking in real Chromium with fixture candles. `bash tools/tests/run-native-position-trace.sh` compiles the production touch helper and `bash tools/tests/run-native-position-render.sh` compiles the actual position-rendering branch with drawing stubs. None of these verifies an Android Compose build/device or the live feed. See `docs/drawing-positions.md` for OHLC/history limitations.
 
 ### Historical data / backtest groundwork
 
 `python3 tools/tests/histdata-prepare.py` tests the standalone HistData offline preparer using synthetic data. `bash tools/tests/run-backtest-simulation.sh` compiles and tests the pure Kotlin simulation with a stub Candle. Neither is connected to the chart; see `docs/backtest-history.md` for scope and assumptions.
+
+### Android on-device historical replay
+
+`bash tools/tests/run-histdata-protocol.sh` tests the user-provided EURUSD 2000 ZIP, HTML parsing, local fake HTTP download, input validation and reveal-only aggregation. `python3 tools/tests/histdata-sqlite.py` exercises the production schema and SQLite query/rollback assumptions. `bash tools/tests/run-histdata-ui-compile.sh` compiles Android/replay Kotlin against stubs; it is not an Android build. See `docs/backtest-history.md` for limitations and unverified real-device/network behavior.
+
+### Pine table merging
+
+`bash tools/tests/run-pine-table-merge.sh` exercises the production v5/v6 interpreter with positional/named/method merges, rectangle validation, table recreation and layout semantics. `bash tools/tests/run-native-pine-table.sh` compiles the production drawing branch with stubs and checks covered cells and borders; it is not an Android build. `node --experimental-default-type=module tools/tests/chart-pine-table-merge.mjs` exercises the browser chart with a mocked canvas. The user's device-only indicator has not been executed by these fixtures.
+
+### Candle-close clock and compact mobile count
+
+`node --experimental-default-type=module tools/tests/candle-countdown.mjs` and `bash tools/tests/run-native-candle-countdown.sh` check the clock calculations, boundary, stale/future bars and intraday intervals. `node tools/tests/chart-countdown-browser.cjs` uses fixture candles in Chromium to check ticking, expiry, position on the price axis and the actual loaded Fraunces KPI font. `bash tools/tests/run-native-candle-render.sh` compiles the extracted price-chip rendering code against JVM stubs; `python3 tools/tests/check-chart-clock-ui.py` is a source guard for the compact count and native clock wiring. They are not a Compose/Android device test. The countdown uses the device clock and the nominal intraday bar duration; it disappears when the newest bar expires or has a future timestamp. Daily bars and historical replay have no clock because exchange-session closes are not supplied, and gaps, interruptions and session boundaries can differ from nominal durations.

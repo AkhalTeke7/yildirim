@@ -9,6 +9,7 @@
  */
 
 import { api, query } from '../api.js';
+import { tableLayout } from '../pine-table-layout.js';
 import {
   button, card, chip, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast,
 } from '../ui.js';
@@ -506,7 +507,7 @@ export default async function indicatorsView(ctx, container, feature) {
       run.table?.cells?.length
         ? el('div', { class: 'stack', style: { gap: '4px' } },
           mono(`table · ${run.table.position}`),
-          el('div', { class: 'row row--wrap' }, run.table.cells.map((cell) => pill(cell.text))))
+          el('div', { class: 'row row--wrap' }, run.table.cells.filter((cell) => !tableLayout(run.table, run.table.columns, run.table.rows).covered(cell.column, cell.row)).map((cell) => pill(cell.text))))
         : null,
       (run.warnings || []).length
         ? el('div', { class: 'stack', style: { gap: '4px' } },

@@ -15,7 +15,7 @@ from pathlib import Path
 
 PAIRS = set('EURUSD GBPUSD USDJPY USDCHF USDCAD AUDUSD NZDUSD EURGBP EURJPY EURCHF EURCAD EURAUD EURNZD GBPJPY GBPCHF GBPCAD GBPAUD GBPNZD AUDJPY AUDCHF AUDCAD AUDNZD NZDJPY NZDCHF NZDCAD CADJPY CADCHF CHFJPY XAUUSD'.split())
 NAME = re.compile(r'^DAT_(ASCII|NT)_([A-Z]{6})_M1_(\d{4}(?:\d{2})?)\.csv$', re.I)
-ZIP_NAME = re.compile(r'^HISTDATA_COM_(ASCII|NT)_([A-Z]{6})_M1_(\d{4}(?:\d{2})?)\.zip$', re.I)
+ZIP_NAME = re.compile(r'^HISTDATA_COM_(ASCII|NT)_([A-Z]{6})_M1_?(\d{4}(?:\d{2})?)\.zip$', re.I)
 FIXED_EST = dt.timezone(dt.timedelta(hours=-5))
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;

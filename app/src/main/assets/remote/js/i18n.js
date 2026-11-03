@@ -9,8 +9,8 @@ let catalog = Object.freeze({});
 let current = readSavedLanguage();
 
 function readSavedLanguage() {
-  try { return localStorage.getItem(LANGUAGE_KEY) === 'fa' ? 'fa' : 'en'; }
-  catch { return 'en'; }
+  try { return localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'fa'; }
+  catch { return 'fa'; }
 }
 
 export async function loadTranslations() {

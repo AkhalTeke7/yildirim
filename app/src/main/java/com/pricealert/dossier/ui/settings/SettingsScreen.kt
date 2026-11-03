@@ -391,8 +391,14 @@ fun SettingsScreen(
                 summary = if (configured.isEmpty()) "not connected" else configured.joinToString(" · "),
                 onToggle = { openPane = if (openPane == SettingsPane.BOTS) null else SettingsPane.BOTS },
             ) {
-                MonoLabel("Telegram", palette.red)
-                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Telegram",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = palette.bone,
+                )
+                Spacer(Modifier.height(10.dp))
                 DossierTextField(
                     value = telegramToken,
                     onValueChange = { telegramToken = it },
@@ -414,8 +420,14 @@ fun SettingsScreen(
                 Spacer(Modifier.height(7.dp))
                 DossierButton("Save Telegram", { viewModel.saveTelegram(telegramToken, telegramChat) }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(18.dp))
-                MonoLabel("Bale", palette.red)
-                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Bale",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = palette.bone,
+                )
+                Spacer(Modifier.height(10.dp))
                 DossierTextField(
                     value = baleToken,
                     onValueChange = { baleToken = it },

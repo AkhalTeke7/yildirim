@@ -100,6 +100,7 @@ class PriceAlertApp : Application() {
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .pingInterval(20, TimeUnit.SECONDS)
             .build()
         settings = SettingsStore(this)
         botDelivery = BotDeliveryApi(http, settings)

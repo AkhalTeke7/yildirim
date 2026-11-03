@@ -107,19 +107,18 @@ assert "A tick survives only while its question does" in checklist, (
 # 2c. Both surfaces offer the edit affordances the user asked for: add, rename, remove,
 #     restore the nine — plus the animated tick with a red strike.
 checklist_screen = (src / "ui/checklist/ChecklistScreen.kt").read_text(encoding="utf-8")
-for affordance in ("EDIT", "DONE", "Restore the default nine", "ADD A QUESTION", "SUGGESTED"):
+for affordance in ("EDIT LIST", "Restore the default nine", "ChecklistEditorDialog", "Save list", "Restore defaults"):
     assert affordance in checklist_screen, f"the phone's sheet offers {affordance!r}"
-assert "renameItem" in checklist_screen and "insertItem" in checklist_screen, (
-    "the phone can rename a question and put a removed one back"
+assert "ADD A QUESTION" not in checklist_screen and "SUGGESTED" not in checklist_screen, (
+    "the external add-question card is gone; editing lives in one dialog like the web"
 )
-assert "PreTradeChecklist.suggestions(" in checklist_screen, "the add section reads the bank"
-assert 'RowIcon("trash"' in checklist_screen and 'RowIcon("pencil"' in checklist_screen, (
-    "remove and rename are drawn as icons on the row, not hidden behind a word"
+assert "replaceItems" in checklist_screen and "withItems" in checklist_screen, (
+    "the editor saves the whole list in one write, the same contract as the web"
+)
+assert 'RowIcon("trash"' in checklist_screen and 'RowIcon("plus"' in checklist_screen, (
+    "remove and add are drawn as icons inside the editor"
 )
 assert "semanticsDescription(" in checklist_screen, "an icon-only control still says what it does"
-assert "RemovedQuestion" in checklist_screen and "restoreItem(" in checklist_screen, (
-    "a removal can be undone, so pruning the sheet is not a gamble"
-)
 assert "animateFloatAsState" in checklist_screen and "animateColorAsState" in checklist_screen, (
     "a tick animates instead of snapping"
 )

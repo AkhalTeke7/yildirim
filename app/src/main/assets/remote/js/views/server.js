@@ -205,12 +205,8 @@ export default async function serverView(ctx, container, feature) {
           }),
         })
         : el('div', { class: 'hint', text: 'No local address yet. Put the phone on the same Wi-Fi as this computer, or turn on USB tethering / hotspot — the list fills in by itself the moment Android brings a network up.' }),
-      loopback
-        ? el('div', { class: 'hint hint--dim' },
-          `On the phone itself the dashboard is at ${loopback} (never "localhost": a browser resolves that to ::1 and the listener is IPv4). If that opens and this page does not, the server is fine and the address is the problem.`)
-        : null,
-      el('div', { class: 'hint hint--dim' },
-        'The listener accepts peers on the local network only, and a request whose Origin is not this host is refused before routing.'));
+      loopback ? el('div', { class: 'hint hint--dim' }, `On the phone: ${loopback}`) : null,
+    );
   }
 
   function renderHostname() {
@@ -236,12 +232,6 @@ export default async function serverView(ctx, container, feature) {
         style: { color: status?.hostnameState === 'UNAVAILABLE' ? 'var(--red)' : 'var(--muted)' },
         text: status?.hostnameError || labels[status?.hostnameState] || labels.STOPPED,
       }),
-      el('div', { class: 'hint hint--dim' },
-        'Same Wi-Fi and mDNS/Bonjour support required. Guest isolation or a VPN may block discovery. ' +
-        'Changing the name keeps the port and every pairing; the direct IP remains available below.'),
-      el('div', { class: 'hint hint--dim' },
-        `For ${hostsName}.teke, add a router DNS record or a hosts entry on each computer. ` +
-        'That suffix is not registered by the app. A hosts entry must be updated when the IP changes; .local follows it automatically.'),
       hostsEntry
         ? button('Copy .teke hosts entry', {
           variant: 'quiet', icon: 'copy',

@@ -197,9 +197,11 @@ class PineInterpreter(
         val from = num(eval(stmt.from)) ?: 0.0
         val to = num(eval(stmt.to)) ?: 0.0
         // Pine counts down automatically when `to` is below `from`.
-        var by = stmt.step?.let { num(eval(it)) } ?: if (to < from) -1.0 else 1.0
-        if (by == 0.0) by = if (to < from) -1.0 else 1.0
-        if ((to - from) * by < 0) by = -by
+        // Pine's `for i = 0 to n - 1` runs zero times when n == 0; the default
+        // step is always +1. Only an explicit `by` may walk backwards.
+        var by = stmt.step?.let { num(eval(it)) } ?: 1.0
+        if (by == 0.0) by = 1.0
+        if ((to - from) * by < 0) return null
         val iterations = kotlin.math.abs((to - from) / by) + 1
         if (iterations > 100_000) {
             throw PineError(stmt.line, stmt.col, "Loop too large ($iterations iterations)", "Cap is 100,000 iterations per loop.")

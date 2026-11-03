@@ -13,8 +13,8 @@ enum class AppLanguage(val tag: String, val label: String) {
 
     companion object {
         fun fromTag(value: String?): AppLanguage =
-            entries.firstOrNull { it.tag.equals(value?.trim(), ignoreCase = true) } ?: EN
+            entries.firstOrNull { it.tag.equals(value?.trim(), ignoreCase = true) } ?: FA
     }
 }
 
-val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.EN }
+val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.FA }

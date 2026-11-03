@@ -154,6 +154,10 @@ internal fun PriceChart(
         return windowRange(total, count, offsetBars)
     }
 
+    /** Pixel shift (in bars) when the viewport is panned into empty space. */
+    fun panShift(count: Int, start: Int): Float =
+        start - (total - count - offsetBars)
+
     /**
      * Empty slots reserved at the right edge so the live candle is not glued to
      * the price axis. It melts away as soon as the user scrolls back in time.
@@ -219,7 +223,9 @@ internal fun PriceChart(
         )
         val newStart = anchorBar - pivotFraction * newCount
         barsVisible = newCount
-        offsetBars = (total - newStart - newCount).coerceIn(0f, (total - newCount).coerceAtLeast(0f))
+        val maxOffset = (total - newCount).coerceAtLeast(0f)
+        val slack = newCount * 0.75f
+        offsetBars = (total - newStart - newCount).coerceIn(-slack, maxOffset + slack)
     }
 
     fun pivotOf(box: ChartBox, x: Float): Pair<Float, Float> {
@@ -245,14 +251,14 @@ internal fun PriceChart(
     }
 
     /**
-     * Dragging the price axis down stretches the chart vertically (zoom in), the
-     * same direction TradingView uses.
+     * Dragging the price axis down zooms out (the range grows); dragging up
+     * zooms in. This is the inverse of the old behaviour and matches the web.
      */
     fun scalePrice(dyPixels: Float, pivotY: Float, box: ChartBox) {
         if (dyPixels == 0f) return
         val (low, span) = activeRange()
         val fittedSpan = abs(currentFitted().second - currentFitted().first).coerceAtLeast(1e-9)
-        val factor = exp(-dyPixels * 0.006f)
+        val factor = exp(dyPixels * 0.006f)
         val newSpan = (span * factor).coerceIn(fittedSpan * 0.02, fittedSpan * 40.0)
         val pivotFraction = ((box.priceBottom - pivotY) / box.priceHeight).coerceIn(0f, 1f)
         val pivotPrice = low + pivotFraction * span
@@ -267,8 +273,9 @@ internal fun PriceChart(
             val (start, end) = currentWindow()
             val count = (end - start).coerceAtLeast(1)
             val barWidth = slotOf(box, count)
-            offsetBars = (offsetBars + dx / barWidth)
-                .coerceIn(0f, (total - count).toFloat().coerceAtLeast(0f))
+            val maxOffset = (total - count).toFloat().coerceAtLeast(0f)
+            val slack = count * 0.75f
+            offsetBars = (offsetBars + dx / barWidth).coerceIn(-slack, maxOffset + slack)
         }
         if (dy != 0f) {
             val (low, span) = activeRange()
@@ -286,7 +293,8 @@ internal fun PriceChart(
         val count = end - start
         if (count < 2) return null
         val slot = slotOf(box, count)
-        val index = start + ((position.x - box.left) / slot) - 0.5f
+        val shift = panShift(count, start)
+        val index = start + ((position.x - box.left) / slot) - 0.5f - shift
         val barIndex = index.roundToInt().coerceIn(0, total - 1)
         val band = priceBand(box, hasPanes, hasVolume)
         val (low, span) = activeRange()
@@ -316,7 +324,8 @@ internal fun PriceChart(
         val slot = slotOf(box, count)
         val (low, span) = activeRange()
         val band = priceBand(box, hasPanes, hasVolume)
-        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time) - start + 0.5f)
+        val shift = panShift(count, start)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time) - start + 0.5f + shift)
         fun yOf(price: Double): Float =
             band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
 
@@ -609,12 +618,13 @@ internal fun PriceChart(
             priceBottom - (((value - low) / span).toFloat() * priceHeight)
 
         val slot = plotWidth / (window.size + gapBars())
+        val shift = panShift(count, start)
         val geometry = PlotGeometry(
             left = plotLeft,
             top = priceTop,
             right = plotRight,
             bottom = priceBottom,
-            startIndex = start.toFloat(),
+            startIndex = start.toFloat() - shift,
             barWidth = slot,
             candles = candles,
             yOfPrice = { value -> yOf(value) },
@@ -664,7 +674,7 @@ internal fun PriceChart(
                 window.forEachIndexed { index, candle ->
                     val height = (candle.volume / peak * volumeLane * 0.88).toFloat()
                     if (height <= 0f) return@forEachIndexed
-                    val cx = plotLeft + slot * (index + 0.5f)
+                    val cx = plotLeft + slot * (index + 0.5f + shift)
                     val tint = if (candle.close >= candle.open) bull else bear
                     drawRect(
                         tint.copy(alpha = OpenChartSkin.VOLUME_ALPHA),
@@ -679,16 +689,26 @@ internal fun PriceChart(
             val bodyWidth = (slot * 0.66f).coerceAtLeast(1.6f)
             val wick = if (slot > 6f) 1.4.dp.toPx() else 1.dp.toPx()
             window.forEachIndexed { index, candle ->
-                val cx = plotLeft + slot * (index + 0.5f)
+                val cx = plotLeft + slot * (index + 0.5f + shift)
                 val color = if (candle.close >= candle.open) bull else bear
                 drawLine(color, Offset(cx, yOf(candle.high)), Offset(cx, yOf(candle.low)), strokeWidth = wick)
                 val top = minOf(yOf(candle.open), yOf(candle.close))
                 val bottom = maxOf(yOf(candle.open), yOf(candle.close))
-                drawRect(
-                    color,
-                    Offset(cx - bodyWidth / 2f, top),
-                    Size(bodyWidth, (bottom - top).coerceAtLeast(1.4.dp.toPx())),
-                )
+                val bodyHeight = (bottom - top).coerceAtLeast(1.4.dp.toPx())
+                if (candle.close >= candle.open && bodyWidth > 3f) {
+                    drawRect(
+                        color,
+                        Offset(cx - bodyWidth / 2f, top),
+                        Size(bodyWidth, bodyHeight),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4.dp.toPx()),
+                    )
+                } else {
+                    drawRect(
+                        color,
+                        Offset(cx - bodyWidth / 2f, top),
+                        Size(bodyWidth, bodyHeight),
+                    )
+                }
             }
 
             // Overlays use the same transform as the candles.
@@ -701,6 +721,7 @@ internal fun PriceChart(
                     drawing = drawing,
                     candles = candles,
                     start = start,
+                    shift = shift,
                     slot = slot,
                     plotLeft = plotLeft,
                     plotRight = plotRight,
@@ -774,7 +795,7 @@ internal fun PriceChart(
         val labelEvery = (window.size / 4).coerceAtLeast(1)
         for (index in window.indices.reversed() step labelEvery) {
             val bar = window[index]
-            val x = plotLeft + slot * (index + 0.5f)
+            val x = plotLeft + slot * (index + 0.5f + shift)
             val text = timeFormat.format(Date(bar.time))
             val width = axisPaint.measureText(text)
             if (x - width / 2f < plotLeft || x + width / 2f > plotRight) continue
@@ -820,11 +841,11 @@ internal fun PriceChart(
         // ── Crosshair ────────────────────────────────────────────────────────
         val crossPoint = crosshair
         val crossIndex = crossPoint?.let { point ->
-            val index = ((point.x - plotLeft) / slot).toInt()
+            val index = ((point.x - plotLeft) / slot - shift).toInt()
             if (index in window.indices) index else null
         }
         if (crossPoint != null && crossIndex != null) {
-            val cx = plotLeft + slot * (crossIndex + 0.5f)
+            val cx = plotLeft + slot * (crossIndex + 0.5f + shift)
             val cy = crossPoint.y.coerceIn(priceTop, priceBottom)
             // Full-bleed, the way the reference chart draws it: the dashed lines
             // run edge to edge across the whole surface, not just the plot.
@@ -936,7 +957,7 @@ internal fun PriceChart(
                         top = paneTop,
                         right = plotRight,
                         bottom = plotBottom,
-                        startIndex = start.toFloat(),
+                        startIndex = start.toFloat() - shift,
                         barWidth = slot,
                         candles = candles,
                         yOfPrice = { value ->
@@ -977,6 +998,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     drawing: ChartDrawing,
     candles: List<Candle>,
     start: Int,
+    shift: Float = 0f,
     slot: Float,
     plotLeft: Float,
     plotRight: Float,
@@ -987,7 +1009,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     thin: Boolean,
 ) {
     fun xOf(time: Long): Float =
-        plotLeft + slot * (indexOfTime(candles, time) - start + 0.5f)
+        plotLeft + slot * (indexOfTime(candles, time) - start + 0.5f + shift)
 
     val stroke = if (thin) 1.5.dp.toPx() else 2.dp.toPx()
     when (drawing.tool) {

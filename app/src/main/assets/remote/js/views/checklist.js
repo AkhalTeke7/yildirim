@@ -74,59 +74,11 @@ export default async function checklistView(ctx, container, feature) {
               onClick: () => openPlan(),
             }, el('span', { text: view.setupLabel })))),
         score(view)),
-      addSection(view),
       el('div', { class: 'checklist-groups' }, view.groups.map((group) => el('section', { class: 'check-group' },
         el('div', { class: 'check-group__head' },
           mono(group.title),
           mono(`${group.done} / ${group.total}`)),
         group.items.map((item) => row(item))))));
-  }
-
-  /**
-   * The add section — open all the time, between the score and the questions, because
-   * a sheet you cannot see how to extend is a sheet you stop using. One field, the
-   * heading it will be filed under, and the phone's own bank of suggestions a tap away.
-   * The phone filters that bank against the sheet, so nothing is ever offered twice.
-   */
-  function addSection(view) {
-    const draft = { group: view.groups[0]?.id || 'market', label: '' };
-    const question = field({
-      label: 'Question',
-      placeholder: 'e.g. Volume agrees with the break',
-      onInput: (value) => { draft.label = value.slice(0, 60); },
-    });
-    const groups = el('div', { class: 'check-add__groups' });
-
-    const add = (label, group) => {
-      const clean = String(label || '').trim().slice(0, 60);
-      if (!clean) return;
-      draft.label = '';
-      question.input.value = '';
-      send({ addItem: { group, label: clean } }, 'Question added');
-    };
-
-    const paintGroups = () => render(groups, view.groups.map((group) => chip(group.title, {
-      active: draft.group === group.id,
-      onClick: () => { draft.group = group.id; paintGroups(); },
-    })));
-    paintGroups();
-
-    const offers = (view.suggestions || []).slice(0, 6);
-    return el('section', { class: 'check-add' },
-      el('div', { class: 'check-add__head' },
-        mono('ADD A QUESTION'),
-        mono(`${view.total} / ${view.limit ?? 40}`)),
-      el('div', { class: 'check-add__row' },
-        question,
-        button('Add', { icon: 'plus', onClick: () => add(draft.label, draft.group) })),
-      groups,
-      offers.length
-        ? el('div', { class: 'check-add__suggest' },
-          mono('SUGGESTED'),
-          el('div', { class: 'check-add__chips' }, offers.map((offer) => chip(offer.label, {
-            onClick: () => add(offer.label, offer.group),
-          }))))
-        : null);
   }
 
   /**

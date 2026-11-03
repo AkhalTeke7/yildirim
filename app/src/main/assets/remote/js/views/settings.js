@@ -204,7 +204,7 @@ export default async function settingsView(ctx, container, feature) {
       baleChatId: settings.baleChatId || '',
     };
     render(messagingRoot,
-      sectionLabel('', 'Telegram'),
+      el('h3', { class: 'bot-provider-title', text: t('Telegram') }),
       el('div', { class: 'row row--wrap' },
         settings.telegramConfigured ? chip('configured', { tone: 'up' }) : chip('not configured', { tone: 'red' }),
         mono(`stored token ${settings.telegramBotToken || '—'}`)),
@@ -219,7 +219,7 @@ export default async function settingsView(ctx, container, feature) {
         value: draft.telegramChatId,
         onInput: (value) => { draft.telegramChatId = value; },
       }),
-      sectionLabel('', 'Bale'),
+      el('h3', { class: 'bot-provider-title', text: t('Bale') }),
       el('div', { class: 'row row--wrap' },
         settings.baleConfigured ? chip('configured', { tone: 'up' }) : chip('not configured', { tone: 'red' }),
         mono(`stored token ${settings.baleBotToken || '—'}`)),

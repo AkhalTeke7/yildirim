@@ -20,7 +20,7 @@ val LocalDossier = staticCompositionLocalOf { NightPalette }
 @Composable
 fun PriceAlertTheme(
     mode: ThemeMode,
-    language: AppLanguage = AppLanguage.EN,
+    language: AppLanguage = AppLanguage.FA,
     content: @Composable () -> Unit,
 ) {
     val palette = when (mode) {

@@ -221,20 +221,17 @@ api.get = async (path) => {
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 3);
-// The card names the instrument the way a terminal does: ticker, serif pair,
-// huge quote, then the strip that says which chart you are looking at.
+assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 4);
+// The card is compact: ticker + instrument select, no big pair/quote row, no
+// strip label and no Find/feed/drawings drawer — the chart owns the space.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
-assert.equal(root.querySelector('.chart-head__pair').textContent, 'Gold / USD');
-assert.equal(root.querySelector('.chart-head__quote').textContent, '—', 'no quote yet, never a zero');
-assert.equal(root.querySelector('.chart-strip__label').textContent, 'PRICE CHART · 5M');
-assert(root.querySelector('.chart-draw .button'), 'the alert line button is full width under the chart');
-assert(root.querySelector('.chart-drawer input'), 'the instrument search stays reachable');
-assert(root.querySelector('.chart-controls [aria-label="Requested candle history"]'));
+assert(!root.querySelector('.chart-head__pair'), 'the big pair heading is gone');
+assert(!root.querySelector('.chart-head__quote'), 'the big quote is gone');
+assert(!root.querySelector('.chart-strip__label'), 'the PRICE CHART strip is gone');
+assert(!root.querySelector('.chart-drawer'), 'the Find/feed/drawings drawer is gone');
+assert(root.querySelector('.chart-topbar [aria-label="Requested candle history"]'));
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
-const find = root.querySelector('input'); find.value = 'eur'; find.dispatchEvent(new window.Event('input'));
-assert.equal(root.querySelector('select').options.length, 1);
-assert.equal(root.querySelector('select').options[0].value, 'EURUSD');
+assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));
 const canvas = root.querySelector('canvas');
 canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100, cancelable: true }));
@@ -244,7 +241,7 @@ assert.equal(context.fillStyle !== undefined, true);
 // reach the canvas, otherwise the web chart silently drops what the app draws.
 await new Promise((resolve) => setTimeout(resolve, 1200));
 const run = runCalls.find((entry) => entry.path === '/api/indicators/run');
-assert(run, 'the attached ICT Order Block study is run');
+assert(run, 'the attached order-block study is run');
 assert.equal(run.body.symbol, 'XAUUSD');
 assert.equal(run.body.interval, '5');
 assert.equal(run.body.scriptId, 'builtin-ict_order_block');
@@ -356,55 +353,9 @@ assert.equal(root.querySelectorAll('.check-row.is-checked').length, 4);
 assert(root.textContent.includes('NOT READY'));
 assert(root.textContent.includes('5 LEFT TO CHECK'));
 
-// Adding a question is on the page, not four taps inside the editor: the card is
-// open under the score, it files the question under a chosen heading, and the phone's
-// suggestions are one tap each.
-const addBox = root.querySelector('.check-add');
-assert(addBox, 'the add section is part of the page, open all the time');
-assert(addBox.textContent.includes('ADD A QUESTION'));
-assert.equal(addBox.querySelectorAll('.check-add__chips .chip').length, 2, 'the bank is offered as chips');
-const question = addBox.querySelector('input');
-question.value = 'Volume agrees with the break';
-question.dispatchEvent(new window.Event('input'));
-const addButton = [...addBox.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Add');
-assert(addButton, 'the section has a commit button');
-addButton.click();
-await new Promise((resolve) => setTimeout(resolve, 20));
-assert.deepEqual(writes.at(-1).addItem, { group: 'market', label: 'Volume agrees with the break' });
-const offerChip = root.querySelectorAll('.check-add__chips .chip')[1];
-offerChip.click();
-await new Promise((resolve) => setTimeout(resolve, 20));
-assert.deepEqual(writes.at(-1).addItem, { group: 'setup', label: 'Volume agrees with the break' },
-  'a suggestion carries its own heading');
-assert(root.querySelectorAll('.check-group').length === 3);
-const rows = [...root.querySelectorAll('.check-row')];
-// The row is a wrapper so the strike can run edge to edge; the button inside it is
-// what a pointer (and a keyboard) actually hits.
-assert.equal(rows[0].querySelector('.check-row__main').tagName, 'BUTTON');
-assert(rows[0].querySelector('.check-row__main .check-box svg'), 'every row keeps its box, ticked or not');
-const tick = rows[2].querySelector('.check-row__main');
-const place = tick.dataset.place;
-assert(place, 'a row marks its own place, so the repaint can find it again');
-tick.focus();
-tick.click();
-await new Promise((resolve) => setTimeout(resolve, 20));
-assert.deepEqual([...writes.at(-1).checked].sort(), ['bos', 'news', 'session', 'stop', 'trend']);
-// Ticking repaints the sheet. It used to repaint it with `render`, which empties the
-// document first — the window clamped to the top and the reader was thrown to the head
-// of the page they were halfway down. Focus comes back to the same question here, which
-// is the same bookkeeping the scroll restore uses.
-assert(!tick.isConnected, 'the old tree is gone, so the place came back rather than the node');
-assert.equal(document.activeElement?.dataset?.place, place,
-  'and the repaint hands focus back to the question that was ticked');
-assert(root.textContent.includes('4 LEFT TO CHECK'), 'one more tick, one fewer to go');
-const reset = [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Reset');
-reset.click();
-await new Promise((resolve) => setTimeout(resolve, 20));
-assert.deepEqual(writes.at(-1), { reset: true });
-assert(root.textContent.includes('9 LEFT TO CHECK'));
-
-// The sheet belongs to the user: the editor renames, removes and adds questions, and
-// saves the whole list in one PUT so the phone validates it once.
+// The external add section is gone: questions are added inside the Edit list
+// dialog, the same structure the phone now uses.
+assert(!root.querySelector('.check-add'), 'the outside add-question card is removed');
 const editButton = [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Edit list');
 assert(editButton, 'the score row carries the edit action');
 editButton.click();

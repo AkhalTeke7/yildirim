@@ -137,7 +137,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
             _runtimes.value = emptyList()
             return
         }
-        val bars = candles.map {
+        val bars = candles.mapIndexed { index, it ->
             PineBar(
                 time = it.time,
                 open = it.open,
@@ -145,6 +145,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
                 low = it.low,
                 close = it.close,
                 volume = it.volume,
+                confirmed = index < candles.lastIndex,
             )
         }
         val results = items.map { item ->
@@ -262,9 +263,10 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Validates a snippet without attaching it, for the editor's "Check" button. */
     suspend fun validate(code: String): PineError? = withContext(Dispatchers.Default) {
-        val bars = candles
-            .take(120)
-            .map { PineBar(it.time, it.open, it.high, it.low, it.close, it.volume) }
+        val sample = candles.takeLast(120)
+        val bars = sample.mapIndexed { index, candle ->
+            PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume, index < sample.lastIndex)
+        }
         PineEngine.execute(code, bars, emptyMap(), interval.ifBlank { "5" }, symbol.ifBlank { "TEST" }).error
     }
 }

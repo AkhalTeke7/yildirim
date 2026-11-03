@@ -173,10 +173,15 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const total = () => snapshot.candles?.length || 0;
   const intervalMs = () => {
+    const interval = String(snapshot.interval || '').toUpperCase();
+    const hours = interval.match(/^(\d+)H$/);
+    if (hours && Number(hours[1]) > 0) return Number(hours[1]) * HOUR;
+    const days = interval.match(/^(\d+)D$/);
+    if (days && Number(days[1]) > 0) return Number(days[1]) * 24 * HOUR;
+    const minutes = Number(interval);
+    if (Number.isFinite(minutes) && minutes > 0) return minutes * 60_000;
     const all = snapshot.candles || [];
-    if (all.length > 1) return Math.max(1, all[all.length - 1].t - all[all.length - 2].t);
-    const minutes = Number(snapshot.interval);
-    return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 900_000;
+    return all.length > 1 ? Math.max(1, all[all.length - 1].t - all[all.length - 2].t) : 900_000;
   };
 
   // Use the requested timeframe, not the gap between the two newest candles
@@ -1200,6 +1205,18 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         ctx.strokeRect(l, t, Math.max(0, r - l), Math.max(0, b - t));
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
+      }
+      if (box.text && bottom - top >= 13 && right - left >= 10) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+        ctx.fillStyle = box.textColor || '#fff';
+        ctx.globalAlpha = Number.isFinite(box.textAlpha) ? clamp(box.textAlpha, 0, 1) : 1;
+        ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+        const textRight = Math.min(right, plot.right) - 4;
+        String(box.text).split('\n').forEach((line, index) => {
+          if (top + 2 + index * 13 + 11 <= bottom) ctx.fillText(line, textRight, top + 2 + index * 13);
+        });
+        ctx.restore();
       }
     });
     (insights.hlines || []).forEach((line) => {

@@ -888,3 +888,7 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 ### Web historical replay
 
 `history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the separate replay panel and fullscreen entry with mock APIs. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks gap confirmation and download resume. `run-histdata-retry.sh` tests timeout-only retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
+
+### User-derived Pine v5 Order Blocks
+
+`JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-pine-order-block.sh` executes the separate bundled adaptation of the user's supplied v5 script with synthetic candles and optional local historical EURUSD data. `run-pine-order-block-engine.sh`, `run-pine-geometry.sh` and `run-native-pine-box.sh` test the interpreter and extracted native rendering with JVM stubs. `node --experimental-default-type=module tools/tests/chart-pine-ob-box.mjs` tests web rendering with a mocked canvas. The original user source is retained at `order-block-script/user-original.pine`. See `docs/order-block-v5.md` for close-confirmation, retrospective/no-lookahead limitations, 15m chart requirement and device-test limitations.

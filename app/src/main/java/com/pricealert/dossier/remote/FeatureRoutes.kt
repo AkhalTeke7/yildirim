@@ -2023,8 +2023,8 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             val settings = if (attachment != null) {
                 IndicatorSettings.decode(attachment.settingsJson) + body.stringMap("settings", 40)
             } else body.stringMap("settings", 40)
-            val bars = snapshot.candles.map { candle ->
-                PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume)
+            val bars = snapshot.candles.mapIndexed { index, candle ->
+                PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume, index < snapshot.candles.lastIndex)
             }
             val outcome = withContext(Dispatchers.Default) {
                 PineEngine.execute(code, bars, settings, interval, symbol)

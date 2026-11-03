@@ -14,6 +14,9 @@ data class PineBar(
     val low: Double,
     val close: Double,
     val volume: Double = 0.0,
+    // Chart feeds do not expose a definitive close event. Their newest bar is
+    // conservatively unconfirmed until a newer bar arrives.
+    val confirmed: Boolean = true,
 )
 
 enum class PineInputKind { BOOL, INT, FLOAT, STRING, COLOR, TIMEFRAME, SOURCE }
@@ -59,6 +62,8 @@ data class PineBox(
     var borderWidth: Int = 1,
     var dashed: Boolean = false,
     var extendRight: Boolean = false,
+    var text: String = "",
+    var textColor: Long = 0xFFFFFFFFL,
 )
 
 data class PineLabel(
@@ -149,6 +154,7 @@ object PineCompatibility {
         "Arrays: array.new/push/get/set/size/remove/shift/pop/clear/from",
         "Strings: str.tostring, str.tostring(n, fmt), str.length, str.contains",
         "bar_index, time, open/high/low/close/volume series, barstate.islast/isnew/isconfirmed",
+        "hour(time, timezone) with an explicit IANA/UTC timezone; max_bars_back up to 5000",
     )
 
     val NOT_SUPPORTED = listOf(

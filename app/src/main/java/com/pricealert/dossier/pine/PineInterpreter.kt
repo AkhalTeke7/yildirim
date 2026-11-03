@@ -61,6 +61,8 @@ class PineInterpreter(
 
     private var nextId = 1L
     private var barIndex = 0
+    // Preserve series history requested by the script, within a hard memory cap.
+    private var historyLimit = 512
     private var steps = 0L
     private var quiet = false
 
@@ -81,6 +83,11 @@ class PineInterpreter(
             scriptTitle = (named["title"] ?: header.args.firstOrNull()?.value)
                 ?.let { eval(it) as? String } ?: "Indicator"
             overlay = truthy(named["overlay"]?.let { eval(it) }, false)
+            val requestedHistory = named["max_bars_back"]?.let { num(eval(it)) }?.toInt()
+            if (requestedHistory != null) {
+                historyLimit = requestedHistory.coerceIn(512, 5000)
+                if (requestedHistory > historyLimit) warnings.add("max_bars_back is capped at $historyLimit bars by this engine.")
+            }
             if (header.callee == "strategy") {
                 warnings.add("strategy.* back-testing is not supported — only the drawings are evaluated.")
             }
@@ -208,21 +215,25 @@ class PineInterpreter(
         if (iterations > 100_000) {
             throw PineError(stmt.line, stmt.col, "Loop too large ($iterations iterations)", "Cap is 100,000 iterations per loop.")
         }
-        val slot = vars.getOrPut(stmt.varName) { VarSlot(0.0, false, "int") }
-        val wasVar = slot.isVar
-        var i = from
-        while (if (by > 0) i <= to + 1e-9 else i >= to - 1e-9) {
-            slot.value = if (i == kotlin.math.floor(i)) i else i
-            slot.initialized = true
-            try {
-                executeBlock(stmt.body)
-            } catch (e: LoopSignal) {
-                if (e.brk) break
+        val previous = vars[stmt.varName]
+        val slot = VarSlot(0.0, false, "int")
+        vars[stmt.varName] = slot
+        try {
+            var i = from
+            while (if (by > 0) i <= to + 1e-9 else i >= to - 1e-9) {
+                slot.value = i
+                slot.initialized = true
+                try {
+                    executeBlock(stmt.body)
+                } catch (e: LoopSignal) {
+                    if (e.brk) break
+                }
+                i += by
+                if (steps > maxSteps) break
             }
-            i += by
-            if (steps > maxSteps) break
+        } finally {
+            if (previous == null) vars.remove(stmt.varName) else vars[stmt.varName] = previous
         }
-        if (!wasVar) slot.value = 0.0
         return null
     }
 
@@ -291,7 +302,7 @@ class PineInterpreter(
     private fun commitBar() {
         for (slot in vars.values) {
             slot.history.addFirst(slot.value)
-            while (slot.history.size > 512) slot.history.removeLast()
+            while (slot.history.size > historyLimit) slot.history.removeLast()
         }
     }
 
@@ -474,7 +485,7 @@ class PineInterpreter(
             "barstate.islast" -> cursor() == bars.size - 1
             "barstate.isfirst" -> cursor() == 0
             "barstate.isnew" -> true
-            "barstate.isconfirmed" -> true
+            "barstate.isconfirmed" -> bars.getOrNull(cursor())?.confirmed ?: false
             "barstate.isrealtime" -> false
             "barstate.ishistory" -> true
             "syminfo.ticker" -> symbol.substringBefore(":")
@@ -627,36 +638,30 @@ class PineInterpreter(
         receiver: PineObject?,
         body: List<Stmt>,
     ): Any? {
-        val missing = BooleanArray(1)
-        val restore = ArrayList<Triple<String, Boolean, Any?>>()
-        params.forEachIndexed { index, p ->
-            val slotExisted = vars.containsKey(p.name)
-            val oldValue = vars[p.name]?.value
-            val value = when {
-                p.name == "this" && receiver != null -> receiver
+        // Evaluate all arguments in the caller's scope before introducing any
+        // parameter bindings; f(y, x) must not evaluate x after shadowing it.
+        val positional = args.filter { it.name == null }
+        val values = params.mapIndexed { index, p ->
+            val argumentIndex = index - if (receiver != null) 1 else 0
+            when {
+                index == 0 && receiver != null -> receiver
                 named.containsKey(p.name) -> eval(named[p.name]!!)
-                index < args.size -> eval(args[index].value)
+                argumentIndex in positional.indices -> eval(positional[argumentIndex].value)
                 p.default != null -> eval(p.default)
                 else -> null
             }
-            val slot = vars.getOrPut(p.name) { VarSlot(null, false, p.typeName) }
-            slot.value = value
-            slot.initialized = true
-            slot.typeName = p.typeName ?: slot.typeName
-            restore.add(Triple(p.name, slotExisted, oldValue))
         }
-        missing[0] = false
+        val previous = params.associate { it.name to vars[it.name] }
+        params.forEachIndexed { index, p ->
+            vars[p.name] = VarSlot(values[index], false, p.typeName).also { it.initialized = true }
+        }
         return try {
             executeBlock(body)
         } catch (e: LoopSignal) {
             null
         } finally {
-            for ((name, existed, old) in restore) {
-                if (existed) {
-                    vars[name]?.value = old
-                } else {
-                    vars.remove(name)
-                }
+            for ((name, slot) in previous) {
+                if (slot == null) vars.remove(name) else vars[name] = slot
             }
         }
     }
@@ -824,6 +829,16 @@ class PineInterpreter(
         // Drawing calls are usually written without a namespace: plot(...), box.new(...)
         if (ns.isEmpty()) {
             when (fn) {
+                "hour" -> {
+                    val timestamp = numArg(call, 0, "time") ?: return null
+                    if (!timestamp.isFinite()) return null
+                    val zone = arg(call, 1, "timezone") as? String
+                        ?: throw PineError(call.line, call.col, "hour() requires an explicit timezone", "The exchange timezone is not available to this engine.")
+                    val tz = try { java.time.ZoneId.of(zone) } catch (_: Exception) {
+                        throw PineError(call.line, call.col, "Invalid timezone '$zone'")
+                    }
+                    return java.time.Instant.ofEpochMilli(timestamp.toLong()).atZone(tz).hour.toDouble()
+                }
                 "plot" -> return plotFn(call)
                 "plotshape" -> return plotShapeFn(call, "shape")
                 "plotchar" -> return plotShapeFn(call, "char")
@@ -1180,7 +1195,7 @@ class PineInterpreter(
         } else {
             (state[0] * (length - 1) + tr) / length
         }
-        return state[0]
+        return if (state[1] < length) null else state[0]
     }
 
     /**
@@ -1420,11 +1435,21 @@ class PineInterpreter(
                     dashed = toStr(arg(call, 8, "border_style")).contains("dashed") ||
                         toStr(arg(call, 8, "border_style")).contains("dotted"),
                     extendRight = extend == "right" || extend == "both",
+                    text = strArg(call, 10, "text", ""),
+                    textColor = colorLong(arg(call, 12, "text_color")) ?: 0xFFFFFFFFL,
                 )
                 trimDrawings()
                 Handle("box", id)
             }
             "delete" -> { boxes.remove(handleId(arg(call, 0, "id"))); null }
+            "set_text" -> {
+                boxes[handleId(arg(call, 0, "id"))]?.let { it.text = strArg(call, 1, "text", "") }
+                null
+            }
+            "set_text_color" -> {
+                boxes[handleId(arg(call, 0, "id"))]?.let { it.textColor = colorLong(arg(call, 1, "text_color")) ?: it.textColor }
+                null
+            }
             "set_bgcolor" -> {
                 boxes[handleId(arg(call, 0, "id"))]?.let { it.fillColor = colorLong(arg(call, 1, "color")) ?: it.fillColor }
                 null
@@ -1637,8 +1662,17 @@ class PineInterpreter(
     }
 
     private fun barsStep(): Long {
+        // Future bar-index drawings must use the chart interval, not an average
+        // that includes weekends, market closures and missing data.
+        timeframe.toLongOrNull()?.takeIf { it in 1..100_000 }?.let { return it * 60_000L }
+        Regex("^(\\d+)([HD])$").matchEntire(timeframe.uppercase())?.let { match ->
+            val amount = match.groupValues[1].toLongOrNull()
+            if (amount != null && amount in 1..100_000) {
+                return amount * if (match.groupValues[2] == "H") 3_600_000L else 86_400_000L
+            }
+        }
         if (bars.size < 2) return 60_000L
-        return (bars.last().time - bars.first().time) / (bars.size - 1)
+        return (bars.last().time - bars[bars.lastIndex - 1].time).coerceAtLeast(1L)
     }
 
     // ------------------------------------------------------------- input API

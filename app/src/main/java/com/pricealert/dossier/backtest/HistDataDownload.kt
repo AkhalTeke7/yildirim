@@ -35,12 +35,18 @@ internal class HistDataDownload(private val origin: String = "https://www.histda
         } finally { c.disconnect() }
     }
 
-    fun availablePeriods(symbol: String): List<String> {
+    fun availablePeriods(symbol: String, checkCancelled: () -> Unit = {}): List<String> {
         require(HistDataProtocol.supported(symbol))
-        return HistDataProtocol.periods(page("$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}"), symbol)
+        return retryHistDataTimeout(checkCancelled) {
+            HistDataProtocol.periods(page("$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}"), symbol)
+        }
     }
 
     fun download(symbol: String, period: String, destination: File, checkCancelled: () -> Unit) {
+        retryHistDataTimeout(checkCancelled) { downloadOnce(symbol, period, destination, checkCancelled) }
+    }
+
+    private fun downloadOnce(symbol: String, period: String, destination: File, checkCancelled: () -> Unit) {
         require(HistDataProtocol.supported(symbol) && period.matches(Regex("\\d{4}(?:\\d{2})?")))
         val suffix = if (period.length == 4) period else "${period.take(4)}/${period.takeLast(2).toInt()}"
         val url = "$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}/$suffix"

@@ -15,6 +15,7 @@ import {
   button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS } from '../chart.js';
+import { openHistoricalBacktest } from './historical-backtest.js';
 
 export default async function marketsView(ctx, container, feature) {
   const { bus } = ctx;
@@ -147,6 +148,14 @@ export default async function marketsView(ctx, container, feature) {
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
+  let historyDialog = null;
+  const historyButton = button('Historical backtest', { variant: 'ghost', icon: 'clock', title: 'Historical backtest', onClick: () => {
+    if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
+    historyDialog?.close();
+    historyDialog = openHistoricalBacktest(snapshot.symbol);
+  } });
+  historyButton.classList.add('history-open');
+  historyButton.setAttribute('aria-label', 'Historical backtest');
 
   let pairs = [];
   let quotes = new Map();
@@ -473,6 +482,7 @@ export default async function marketsView(ctx, container, feature) {
       expandButton),
     el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
     el('div', { class: 'chart-controls' },
+      historyButton,
       drawingMenu,
       el('div', { class: 'chart-toolbar__tools' }, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton)),
     chartRoot);
@@ -1034,6 +1044,7 @@ export default async function marketsView(ctx, container, feature) {
     off.forEach((dispose) => dispose());
     alertDialog?.close();
     indicatorDialog?.close();
+    historyDialog?.close();
     chart.destroy();
   };
 }

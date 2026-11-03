@@ -1,0 +1,21 @@
+package com.pricealert.dossier.backtest
+import java.io.File
+class Candle(val time:Long, val close:Double=100.0)
+object HistDataProtocol {
+ fun providerSymbol(symbol:String):String?=if(symbol=="OANDA:XAUUSD") "XAUUSD" else null
+}
+class HistDataDownload {
+ fun availablePeriods(symbol:String, cancel:()->Unit):List<String> { cancel(); return listOf("2020","2021") }
+ fun download(symbol:String, period:String, file:File, cancel:()->Unit) {cancel();file.writeText("fixture")}
+}
+class HistDataStore {
+ val bars=listOf(Candle(1577854800000),Candle(1577854980000))
+ val saved=mutableSetOf<String>()
+ fun first(symbol:String)=bars.firstOrNull()
+ fun atOrAfter(symbol:String,start:Long)=bars.firstOrNull {it.time>=start}
+ fun next(symbol:String,start:Long)=bars.firstOrNull {it.time>start}
+ fun window(symbol:String,time:Long,limit:Int)=bars.filter{it.time<=time}.takeLast(limit)
+ fun downloaded(symbol:String,period:String)=period in saved
+ fun importArchive(symbol:String,period:String,file:File,cancel:()->Unit) {cancel();saved.add(period)}
+ companion object { val store=HistDataStore(); fun instance(app:Any)=store }
+}

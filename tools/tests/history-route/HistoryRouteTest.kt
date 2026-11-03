@@ -1,0 +1,30 @@
+package com.pricealert.dossier.remote
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.Handler
+import io.ktor.server.application.ApplicationCall
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.json.JSONArray
+import com.pricealert.dossier.backtest.HistDataStore
+
+fun main() = runBlocking {
+ val route=Route();route.testHistoryRoutes(ServerDeps())
+ suspend fun get(symbol:String,auth:Boolean=true):ApplicationCall { val c=ApplicationCall(auth,mapOf("symbol" to symbol));route.gets.getValue("history").invoke(Handler(c));return c }
+ suspend fun post(symbol:String,action:String,extra:JSONObject.()->Unit={}):ApplicationCall {val body=JSONObject().put("symbol",symbol).put("action",action).apply(extra);val c=ApplicationCall(body=body);route.posts.getValue("history").invoke(Handler(c));return c}
+ val symbol="OANDA:XAUUSD"
+ check(get(symbol,false).status==401)
+ check(get("OANDA:BTCUSD").status==400)
+ check(get(symbol).result?.get("available")==true)
+ val open=post(symbol,"open"){put("date","2020-01-01")};check(open.status==200 && open.result?.get("found")==true)
+ val opened=(open.result?.get("candles") as JSONArray).values;check(opened.size==1)
+ val first=HistDataStore.store.bars.first().time
+ val gap=post(symbol,"next"){put("after",first);put("positionOpen",true)}
+ check(gap.result?.get("gap")==true && (gap.result?.get("candles") as JSONArray).values.isEmpty())
+ val next=post(symbol,"next"){put("after",first);put("positionOpen",true);put("allowGap",true)}
+ check((next.result?.get("candles") as JSONArray).values.size==1)
+ check(post(symbol,"open"){put("date","not-a-date")}.status==400)
+ check(post(symbol,"download"){put("period","bad")}.status==400)
+ check(post(symbol,"download"){put("period","2020")}.status==200)
+ check((post(symbol,"periods").result?.get("periods") as JSONArray).values==listOf("2021"))
+ println("OK — extracted authenticated history routes, gap privacy, download and invalid input")
+}

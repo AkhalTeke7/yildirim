@@ -376,6 +376,9 @@ object RemoteJson {
                         .put("borderWidth", box.borderWidth)
                         .put("dashed", box.dashed)
                         .put("extendRight", box.extendRight)
+                        .put("text", box.text)
+                        .put("textColor", color(box.textColor))
+                        .num("textAlpha", alpha(box.textColor))
                 },
             )
             .put(

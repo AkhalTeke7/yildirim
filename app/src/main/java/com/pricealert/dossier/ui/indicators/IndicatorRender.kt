@@ -42,6 +42,7 @@ internal class PlotGeometry(
     /** Pixels per bar. */
     val barWidth: Float,
     val candles: List<Candle>,
+    val intervalMs: Long,
     val yOfPrice: (Double) -> Float,
 ) {
     /** Fractional bar position for a price-relative x (0 = left edge). */
@@ -52,18 +53,22 @@ internal class PlotGeometry(
         if (candles.isEmpty()) return null
         val first = candles.first().time
         val last = candles.last().time
+        val firstStep = if (intervalMs > 0L) intervalMs else
+            if (candles.size > 1) (candles[1].time - first).coerceAtLeast(1L) else 60_000L
+        val lastStep = if (intervalMs > 0L) intervalMs else
+            if (candles.size > 1) (last - candles[candles.lastIndex - 1].time).coerceAtLeast(1L) else 60_000L
         val approxBar = when {
-            time <= first -> 0f
-            time >= last -> (candles.size - 1).toFloat()
+            time <= first -> ((time - first).toDouble() / firstStep).toFloat()
+            time >= last -> (candles.lastIndex + (time - last).toDouble() / lastStep).toFloat()
             else -> {
-                // Bars are evenly spaced in practice; find the closest by binary search.
                 var lo = 0
-                var hi = candles.size - 1
-                while (lo < hi) {
+                var hi = candles.lastIndex
+                while (lo + 1 < hi) {
                     val mid = (lo + hi) / 2
-                    if (candles[mid].time < time) lo = mid + 1 else hi = mid
+                    if (candles[mid].time <= time) lo = mid else hi = mid
                 }
-                lo.toFloat()
+                val span = (candles[hi].time - candles[lo].time).coerceAtLeast(1L)
+                (lo + (time - candles[lo].time).toDouble() / span).toFloat()
             }
         }
         return xOfBar(approxBar)
@@ -114,7 +119,7 @@ internal fun DrawScope.drawLayerBody(
     paneMode: Boolean,
 ) {
     // zones first, then lines, then plots, then labels on top
-    drawings.boxes.forEach { box -> drawBox(box, geometry) }
+    drawings.boxes.forEach { box -> drawBox(box, geometry, textPaint) }
     drawings.hlines.forEach { line -> drawHLine(line, geometry) }
     drawings.lines.forEach { line -> drawSeriesLine(line, geometry) }
     drawings.plots.forEach { plot -> drawPlot(plot, geometry, paneMode) }
@@ -122,7 +127,7 @@ internal fun DrawScope.drawLayerBody(
     drawings.table?.let { table -> drawTable(table, geometry, textPaint, labelBgPaint) }
 }
 
-private fun DrawScope.drawBox(box: PineBox, geometry: PlotGeometry) {
+private fun DrawScope.drawBox(box: PineBox, geometry: PlotGeometry, textPaint: Paint) {
     val x1 = geometry.xOfTime(box.leftTime) ?: return
     val x2 = if (box.extendRight || box.rightTime >= Long.MAX_VALUE / 8) {
         geometry.right
@@ -154,6 +159,22 @@ private fun DrawScope.drawBox(box: PineBox, geometry: PlotGeometry) {
         size = Size(right - left, height),
         style = stroke,
     )
+    if (box.text.isNotBlank() && height >= textPaint.textSize + 2f && right - left >= 10f) {
+        val canvas = drawContext.canvas.nativeCanvas
+        val oldColor = textPaint.color
+        val oldAlign = textPaint.textAlign
+        val save = canvas.save()
+        canvas.clipRect(left, top, right, bottom)
+        textPaint.color = box.textColor.toInt()
+        textPaint.textAlign = Paint.Align.RIGHT
+        box.text.split('\n').forEachIndexed { i, line ->
+            val baseline = top + textPaint.textSize * (i + 1) + 2f
+            if (baseline <= bottom) canvas.drawText(line, right - 4f, baseline, textPaint)
+        }
+        canvas.restoreToCount(save)
+        textPaint.color = oldColor
+        textPaint.textAlign = oldAlign
+    }
 }
 
 private fun DrawScope.drawHLine(line: PineHLine, geometry: PlotGeometry) {

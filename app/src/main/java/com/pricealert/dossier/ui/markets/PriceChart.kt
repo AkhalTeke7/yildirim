@@ -942,6 +942,7 @@ internal fun PriceChart(
             startIndex = start.toFloat() - shift,
             barWidth = slot,
             candles = candles,
+            intervalMs = intervalMs,
             yOfPrice = { value -> yOf(value) },
         )
 
@@ -1297,6 +1298,7 @@ internal fun PriceChart(
                         startIndex = start.toFloat() - shift,
                         barWidth = slot,
                         candles = candles,
+                        intervalMs = intervalMs,
                         yOfPrice = { value ->
                             plotBottom - (((value - paneLow) / paneSpan).toFloat() * paneExtent)
                         },

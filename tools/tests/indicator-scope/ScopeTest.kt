@@ -41,7 +41,12 @@ fun main() = runBlocking {
     val saved = IndicatorScriptEntity("saved-v5", "ICT Order Block", "//@version=5\nuser code", 5, false, 1, 2)
     scripts.upsert(saved)
     scripts.upsert(IndicatorScriptEntity("builtin-ict_order_block", "ICT Order Block", "old bundled code", 6, true, 1, 2))
+    val preserved = row("preserved", "*", code = "private user snapshot")
+    attachments.upsert(preserved)
     store.seedBuiltIns()
+    check(attachments.byId(preserved.id) == preserved) { "saved attachment snapshot changed" }
+    check(scripts.byId("builtin-smc_order_blocks_v5_confirmed")?.code?.contains("//@version=5") == true)
+    attachments.delete(preserved.id)
     check(scripts.byId("builtin-ict_order_block") == null)
     check(scripts.byId(saved.id) == saved) { "saved v5 must stay byte-for-byte intact" }
     store.seedBuiltIns()

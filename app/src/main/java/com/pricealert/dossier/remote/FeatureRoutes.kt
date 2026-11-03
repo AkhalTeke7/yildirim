@@ -11,6 +11,7 @@ import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.checklist.ChecklistItem
+import com.pricealert.dossier.data.checklist.ChecklistCategory
 import com.pricealert.dossier.data.checklist.ChecklistState
 import com.pricealert.dossier.data.checklist.PreTradeChecklist
 import com.pricealert.dossier.data.sessions.MarketSessions
@@ -113,8 +114,11 @@ private const val TAG = "Yildirim.Remote"
 
 /** Timeframes the chart feed speaks — the same list the phone's chart offers. */
 private val REMOTE_CHART_INTERVALS = listOf(
+    "1" to "1M",
+    "3" to "3M",
     "5" to "5M",
     "15" to "15M",
+    "30" to "30M",
     "1H" to "1H",
     "4H" to "4H",
     "1D" to "1D",
@@ -572,6 +576,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 body.text("channel", Limits.NAME),
                 body.text("id", 64).ifBlank { null },
                 body.optJSONObject("confirmationConfig")?.let { StructureCodec.config(it.toString()) },
+                if (body.has("confirmationMode")) body.text("confirmationMode", 32) else null,
             ).fold(
                 onSuccess = { alert ->
                     syncMonitor(deps.app)
@@ -618,6 +623,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 if (body.has("channel")) body.text("channel", Limits.NAME) else existing.channel,
                 editingId = id,
                 confirmationConfig = body.optJSONObject("confirmationConfig")?.let { StructureCodec.config(it.toString()) },
+                confirmationMode = if (body.has("confirmationMode")) body.text("confirmationMode", 32) else null,
             )
             val updated = result.getOrElse { error ->
                 call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Alert rejected")
@@ -688,7 +694,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                     return@post
                 }
             val recent = deps.app.db.triggeredDao().allOnce().take(20)
-            call.ok(if (fired == 0) "Zones checked; confirmation awaits closed 5m candles" else "$fired alert(s) fired") {
+            call.ok(if (fired == 0) "Targets checked; conditional alerts await closed 1m candles" else "$fired alert(s) fired") {
                 put("fired", fired)
                 put("triggered", jsonArray(recent, RemoteJson::triggered))
             }
@@ -2000,63 +2006,75 @@ private fun Route.checklistRoutes(deps: ServerDeps) {
         put {
             call.require(deps) ?: return@put
             val body = call.bodyObject()
-            var next = ChecklistState.decode(
-                deps.app.settings.settings.first().checklist,
-                TRACKED_PAIRS.first().pair,
-            )
-            val current = next
-
-            // The list first: a tick that arrives with an edit is filtered against
-            // the questions that exist afterwards.
-            if (body.optBoolean("restoreDefaults", false)) next = next.restoreDefaults()
-            body.optString("removeItem").takeIf { it.isNotBlank() }?.let { id -> next = next.removeItem(id) }
-            body.optJSONObject("renameItem")?.let { edit ->
-                next = next.renameItem(edit.optString("id"), edit.optString("label"))
-            }
-            body.optJSONArray("items")?.let { array ->
-                val list = mutableListOf<ChecklistItem>()
-                for (index in 0 until array.length()) {
-                    val row = array.optJSONObject(index) ?: continue
-                    val group = row.optString("group").trim().lowercase(Locale.ROOT)
-                    val label = row.optString("label").trim()
-                    if (group !in PreTradeChecklist.GROUP_IDS || label.isBlank()) continue
-                    val id = row.optString("id").trim().ifBlank { "u${index}" }
-                    list += ChecklistItem(id = id, label = label, group = group)
+            var changed = false
+            try {
+                deps.app.settings.updateChecklist { raw ->
+                    var next = ChecklistState.decode(raw, TRACKED_PAIRS.first().pair)
+                    val current = next
+                    if (body.optBoolean("restoreDefaults", false)) next = next.restoreDefaults()
+                    body.optString("removeItem").takeIf { it.isNotBlank() }?.let { id -> next = next.removeItem(id) }
+                    body.optJSONObject("renameItem")?.let { edit ->
+                        next = next.renameItem(edit.optString("id"), edit.optString("label"))
+                    }
+                    if (body.has("groups") || body.has("items")) {
+                        val requestedGroups = if (body.has("groups")) {
+                            val array = body.optJSONArray("groups") ?: throw IllegalArgumentException("Groups must be an array")
+                            if (array.length() > PreTradeChecklist.MAX_GROUPS) throw IllegalArgumentException("Too many groups")
+                            (0 until array.length()).map { index ->
+                                val group = array.optJSONObject(index) ?: throw IllegalArgumentException("Invalid group")
+                                val id = group.optString("id").trim().lowercase(Locale.ROOT)
+                                val title = group.optString("title").trim()
+                                if (id.isBlank() || id.length > 64 || !id.matches(Regex("[a-z0-9_-]+")) || title.isBlank() || title.length > PreTradeChecklist.MAX_LABEL)
+                                    throw IllegalArgumentException("Every group needs a valid id and name")
+                                ChecklistCategory(id, title)
+                            }.also { groups -> if (groups.map { it.id }.distinct().size != groups.size) throw IllegalArgumentException("Duplicate group id") }
+                        } else next.groups
+                        val groupIds = requestedGroups.map { it.id }.toSet()
+                        val requestedItems = if (body.has("items")) {
+                            val array = body.optJSONArray("items") ?: throw IllegalArgumentException("Items must be an array")
+                            if (array.length() > PreTradeChecklist.MAX_ITEMS) throw IllegalArgumentException("Too many questions")
+                            (0 until array.length()).map { index ->
+                                val row = array.optJSONObject(index) ?: throw IllegalArgumentException("Invalid question")
+                                val group = row.optString("group").trim().lowercase(Locale.ROOT)
+                                val label = row.optString("label").trim()
+                                val id = row.optString("id").trim().ifBlank { "u$index" }
+                                if (group !in groupIds || label.isBlank() || label.length > PreTradeChecklist.MAX_LABEL)
+                                    throw IllegalArgumentException("Every question needs a valid group and label")
+                                ChecklistItem(id, label, group)
+                            }.also { items -> if (items.map { it.id }.distinct().size != items.size) throw IllegalArgumentException("Duplicate question id") }
+                        } else next.items.filter { it.group in groupIds }
+                        next = next.withSheet(requestedGroups, requestedItems)
+                    }
+                    body.optJSONObject("addItem")?.let { edit ->
+                        next = next.addItem(group = edit.optString("group").trim().lowercase(Locale.ROOT), label = edit.optString("label"))
+                    }
+                    if (body.has("pair")) {
+                        val pair = body.text("pair", 80).trim()
+                        if (pair.isNotBlank()) next = next.copy(pair = pair)
+                    }
+                    if (body.has("setup")) next = next.copy(setup = body.text("setup", 80).trim())
+                    if (body.has("timeframe")) {
+                        val timeframe = body.text("timeframe", 8).uppercase(Locale.ROOT)
+                        if (timeframe in PreTradeChecklist.TIMEFRAMES) next = next.copy(timeframe = timeframe)
+                    }
+                    if (body.has("checked")) {
+                        val array = body.optJSONArray("checked") ?: JSONArray()
+                        val known = next.items.map { it.id }.toSet()
+                        val wanted = (0 until array.length()).map { array.optString(it) }.filter { it in known }.toSet()
+                        next = next.copy(checked = wanted)
+                    }
+                    if (body.has("toggleItem")) next = next.toggle(body.optString("toggleItem"))
+                    if (body.optBoolean("reset", false)) next = next.copy(checked = emptySet())
+                    if (body.optBoolean("resetPlan", false)) next = next.copy(setup = "", timeframe = PreTradeChecklist.TIMEFRAMES.first())
+                    changed = next != current
+                    next.encode()
                 }
-                next = next.withItems(list)
+            } catch (error: IllegalArgumentException) {
+                call.fail(HttpStatusCode.BadRequest, error.message ?: "Invalid checklist")
+                return@put
             }
-            body.optJSONObject("addItem")?.let { edit ->
-                next = next.addItem(
-                    group = edit.optString("group").trim().lowercase(Locale.ROOT),
-                    label = edit.optString("label"),
-                )
-            }
-
-            if (body.has("pair")) {
-                val pair = body.text("pair", 80).trim()
-                if (pair.isNotBlank()) next = next.copy(pair = pair)
-            }
-            if (body.has("setup")) next = next.copy(setup = body.text("setup", 80).trim())
-            if (body.has("timeframe")) {
-                val timeframe = body.text("timeframe", 8).uppercase(Locale.ROOT)
-                if (timeframe in PreTradeChecklist.TIMEFRAMES) next = next.copy(timeframe = timeframe)
-            }
-            if (body.has("checked")) {
-                val array = body.optJSONArray("checked") ?: JSONArray()
-                val wanted = mutableSetOf<String>()
-                val known = next.items.map { it.id }.toSet()
-                for (index in 0 until array.length()) {
-                    val id = array.optString(index)
-                    if (id in known) wanted += id
-                }
-                next = next.copy(checked = wanted)
-            }
-            if (body.optBoolean("reset", false)) next = next.copy(checked = emptySet())
-            if (body.optBoolean("resetPlan", false)) next = next.copy(setup = "", timeframe = PreTradeChecklist.TIMEFRAMES.first())
-
-            if (next != current) deps.app.settings.setChecklist(next.encode())
             deps.sockets.broadcast("checklist.changed", checklistJson(deps), topic = "checklist")
-            call.json(checklistJson(deps).put("saved", next != current))
+            call.json(checklistJson(deps).put("saved", changed))
         }
     }
 }
@@ -2091,7 +2109,7 @@ private suspend fun checklistJson(deps: ServerDeps): JSONObject {
         })
         // The add section's bank, filtered against the sheet: the browser offers exactly
         // the questions the phone offers, because the phone is the one that knows them.
-        .put("suggestions", jsonArray(PreTradeChecklist.suggestions(state.items)) { item ->
+        .put("suggestions", jsonArray(PreTradeChecklist.suggestions(state.items).filter { item -> state.groups.any { it.id == item.group } }) { item ->
             JSONObject()
                 .put("id", item.id)
                 .put("label", item.label)
@@ -2103,6 +2121,7 @@ private suspend fun checklistJson(deps: ServerDeps): JSONObject {
         .put("editable", true)
         .put("isDefault", view.isDefault)
         .put("limit", view.limit)
+        .put("groupLimit", PreTradeChecklist.MAX_GROUPS)
 }
 
 // ====================================================================== settings

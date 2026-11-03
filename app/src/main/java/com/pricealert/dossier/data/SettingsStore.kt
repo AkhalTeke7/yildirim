@@ -122,6 +122,13 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs -> prefs[Keys.CHECKLIST] = json }
     }
 
+    /** Read and modify the shared checklist in one DataStore transaction. */
+    suspend fun updateChecklist(transform: (String) -> String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CHECKLIST] = transform(prefs[Keys.CHECKLIST] ?: "{}")
+        }
+    }
+
     /** Stores the whole drawing map (one JSON object keyed by symbol + interval). */
     suspend fun setChartDrawings(json: String) {
         context.dataStore.edit { prefs -> prefs[Keys.CHART_DRAWINGS] = json }

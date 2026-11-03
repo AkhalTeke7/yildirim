@@ -43,7 +43,7 @@ const onColor = (background) => (luminance(background) > 0.4 ? '#0b0e14' : '#fff
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const TIME_STEPS = [
-  60000, 5 * 60000, 15 * 60000, 30 * 60000, HOUR, 2 * HOUR, 4 * HOUR, 6 * HOUR, 12 * HOUR,
+  60000, 3 * 60000, 5 * 60000, 15 * 60000, 30 * 60000, HOUR, 2 * HOUR, 4 * HOUR, 6 * HOUR, 12 * HOUR,
   DAY, 2 * DAY, 7 * DAY, 30 * DAY, 90 * DAY, 365 * DAY,
 ];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -69,6 +69,28 @@ export const DRAWING_TOOLS = [
 const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect']);
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 
+// Visual-only interpolation: the feed, OHLC legend, indicators and alerts use
+// the unmodified candle. Retarget from the current frame, not the previous tick.
+export class LiveCandleTransition {
+  constructor(duration = 220) { this.duration = duration; this.reset(); }
+  reset() { this.time = null; this.from = 0; this.target = 0; this.started = 0; }
+  update(time, close, now, snap = false) {
+    if (!Number.isFinite(close) || time == null) { this.reset(); return; }
+    if (snap || this.time !== time) {
+      this.time = time; this.from = close; this.target = close; this.started = now;
+    } else if (this.target !== close) {
+      this.from = this.value(now); this.target = close; this.started = now;
+    }
+  }
+  value(now) {
+    if (this.time == null) return null;
+    const progress = Math.max(0, Math.min(1, (now - this.started) / Math.max(1, this.duration)));
+    const eased = 1 - (1 - progress) ** 2;
+    return this.from + (this.target - this.from) * eased;
+  }
+  running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
+}
+
 export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null, onToolChange = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
@@ -80,6 +102,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   const ctx = canvas.getContext('2d');
 
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
+  const liveTransition = new LiveCandleTransition();
   let style = defaultStyle();
   let drawings = [];
   let draft = null;
@@ -240,28 +263,36 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   function applyTimeScale(newCountRaw, anchorBar, pivotFraction) {
     const n = total();
     if (!n) return;
-    const newCount = clamp(newCountRaw, Math.min(MIN_BARS, n), n);
-    const newStart = anchorBar - pivotFraction * newCount;
-    barsVisible = newCount;
-    const maxOffset = Math.max(0, n - newCount);
-    const slack = newCount * 0.75;
-    offsetBars = clamp(n - newStart - newCount, -slack, maxOffset + slack);
+    barsVisible = clamp(newCountRaw, Math.min(MIN_BARS, n), n);
+    const count = visibleCount();
+    // xAt() also includes the half-slot and a right-hand gap that shrinks as
+    // the user pans away from the latest bar. Solve for the new offset in all
+    // three gap regions so the candle under the pointer stays anchored.
+    const base = n - count - 0.5 + pivotFraction * count - anchorBar;
+    if (base + pivotFraction * RIGHT_GAP_BARS <= 0) {
+      offsetBars = base + pivotFraction * RIGHT_GAP_BARS;
+    } else if (base >= RIGHT_GAP_BARS) {
+      offsetBars = base;
+    } else {
+      offsetBars = (base + pivotFraction * RIGHT_GAP_BARS) / (1 + pivotFraction);
+    }
+    clampOffset(count);
   }
   function pivotOf(x) {
-    const [start] = windowRange();
     const count = visibleCount();
     const fraction = clamp((x - geometry.plot.left) / geometry.plot.width, 0, 1);
-    return { anchor: start + fraction * count, fraction };
+    const anchor = total() - count - offsetBars - 0.5 + fraction * (count + gapBars());
+    return { anchor, fraction };
   }
   function zoomTime(ratio, pivotX) {
     if (!geometry || !(ratio > 0)) return;
     const { anchor, fraction } = pivotOf(pivotX);
-    applyTimeScale(visibleCount() / ratio, anchor, fraction);
+    applyTimeScale(barsVisible / ratio, anchor, fraction);
   }
   function zoomTimeFromDrag(dx, pivotX) {
     if (!geometry) return;
     const { anchor, fraction } = pivotOf(pivotX);
-    applyTimeScale(visibleCount() * Math.exp(dx * 0.006), anchor, fraction);
+    applyTimeScale(barsVisible * Math.exp(dx * 0.006), anchor, fraction);
   }
   function scalePrice(dy, pivotY) {
     if (!geometry || dy === 0) return;
@@ -427,6 +458,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   }
 
   function endPointer(event) {
+    // A secondary-button release is not the end of a primary drawing drag.
+    if (event.button !== undefined && event.button !== 0) return;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
     if (gesture?.mode === 'alert') {
@@ -454,6 +487,20 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     canvas.style.cursor = tool !== 'none' ? 'crosshair' : 'grab';
     schedule();
   }
+  canvas.addEventListener('contextmenu', (event) => {
+    if (tool === 'none') return;
+    // Right-click is a cancellation, never a drawing or a deletion. Preserve
+    // completed drawings, discard only the draft, and return to cursor mode.
+    event.preventDefault();
+    for (const id of pointers.keys()) {
+      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+    }
+    cancelGesture();
+    tool = 'none';
+    canvas.style.cursor = 'grab';
+    onToolChange?.('none');
+    schedule();
+  });
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', () => { cancelGesture(); schedule(); });
   canvas.addEventListener('lostpointercapture', (event) => {
@@ -467,9 +514,17 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (!geometry) return;
     const p = localPoint(event);
     if (!event.deltaY) return;
-    // Wheel changes price scale only, symmetrically in either direction. Horizontal
-    // time scaling remains available by dragging the time axis or pinching.
-    scalePrice(Math.sign(event.deltaY) * 18, p.y);
+    if (p.y < geometry.plot.bottom && p.x >= geometry.plot.right) {
+      // Price axis: wheel up stretches the price scale, down contracts it.
+      scalePrice(Math.sign(event.deltaY) * 18, p.y);
+    } else {
+      // Plot and time axis: zoom time around the pointer, keeping price fixed.
+      // Otherwise auto-fit can unexpectedly change Y when the visible bars change.
+      const { low, span } = activeRange();
+      userSpan = span;
+      userMid = low + span / 2;
+      zoomTime(Math.exp(-Math.sign(event.deltaY) * 0.108), p.x);
+    }
     schedule();
   }, { passive: false });
 
@@ -526,14 +581,21 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   observer.observe(root);
   function schedule() {
     if (frame) return;
-    frame = window.requestAnimationFrame(() => { frame = 0; draw(); });
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      draw();
+      if (liveTransition.running(window.performance.now())) schedule();
+    });
   }
   function resize() {
     // `ratio` is the real screen's pixel ratio: lines are snapped to it so a
     // 1px wick is one crisp screen pixel. The backing store itself is drawn at
     // least 2x, which smooths text and gives screenshots real resolution.
-    ratio = forcedRatio || Math.max(1, window.devicePixelRatio || 1);
-    const backing = forcedRatio || Math.min(MAX_RESOLUTION, Math.max(ratio, MIN_RESOLUTION));
+    const deviceRatio = Math.max(1, window.devicePixelRatio || 1);
+    const backing = forcedRatio || Math.min(MAX_RESOLUTION, Math.max(deviceRatio, MIN_RESOLUTION));
+    // Snap candle edges to the actual backing pixels, not to the coarser screen
+    // pixels. This retains the detail provided by the 2x+ backing store.
+    ratio = backing;
     const width = Math.max(1, root.clientWidth);
     const height = Math.max(1, root.clientHeight);
     const pixelsW = Math.round(width * backing);
@@ -615,7 +677,9 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       if (cursorIndex >= candles.length) break;
       if (cursorIndex === last || candles[cursorIndex].t - time >= step) continue;
       last = cursorIndex;
-      const date = new Date(time);
+      // Label the actual candle under the tick, even when the chosen clock
+      // interval is not a multiple of the chart's candle interval (e.g. 3m).
+      const date = new Date(candles[cursorIndex].t);
       const midnight = date.getHours() === 0 && date.getMinutes() === 0;
       let label;
       let strong = false;
@@ -646,39 +710,26 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const { plot, band, start, end, slot, low, span, xAt, yAt } = geometry;
     const candles = snapshot.candles.slice(start, end);
     const maxVolume = candles.reduce((m, c) => Math.max(m, c.v || 0), 0);
-    drawGrid(plot, low, span, yAt);
     drawInsightBackgrounds();
     drawVolume(candles, slot, plot, band, maxVolume);
-    drawCandles(candles, slot, xAt, yAt);
+    const liveClose = liveTransition.value(window.performance.now());
+    drawCandles(candles, slot, xAt, yAt, liveClose);
     drawInsights();
     drawDrawings();
     drawAlerts();
-    drawAxis(width, low, span, yAt);
+    drawAxis(width, low, span, yAt, liveClose);
     drawTimeAxis(candles, xAt, plot, height, slot);
     drawLegend(width);
     drawCrosshair(width);
   }
 
-  function drawGrid(plot, low, span, yAt) {
-    ctx.save();
-    ctx.strokeStyle = style.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    priceTicks(low, low + span, geometry.band.height).values.forEach((price) => {
-      const y = crisp(yAt(price));
-      ctx.moveTo(plot.left, y);
-      ctx.lineTo(plot.right, y);
-    });
-    ctx.stroke();
-    ctx.restore();
-  }
-
   function drawVolume(candles, slot, plot, band, maxVolume) {
     if (!maxVolume) return;
     const barWidth = slot;
-    const bodyWidth = Math.max(1, Math.min(barWidth * 0.74, 18));
+    const bodyWidth = Math.max(1 / ratio, barWidth * 0.74);
     const volumeTop = band.volumeTop;
     ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, volumeTop, plot.width, plot.bottom - volumeTop); ctx.clip();
     ctx.globalAlpha = 0.18; // OpenChartSkin.VOLUME_ALPHA
     candles.forEach((candle, index) => {
       const up = candle.c >= candle.o;
@@ -692,27 +743,31 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     ctx.restore();
   }
 
-  function drawCandles(candles, slot, xAt, yAt) {
-    const bodyWidth = Math.max(1, Math.min(slot * 0.74, 18));
+  function drawCandles(candles, slot, xAt, yAt, liveClose) {
+    const bodyWidth = Math.max(1 / ratio, slot * 0.74);
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(geometry.plot.left, geometry.band.top, geometry.plot.width, geometry.band.height);
+    ctx.clip();
     // Wick = 1 CSS px, body parity matched to it so the wick sits dead centre and
-    // every edge lands on a device pixel (no blurry half-covered columns).
+    // every edge lands on a backing pixel (no blurry half-covered columns).
     const wickDev = Math.max(1, Math.round(ratio));
     const backgroundLuma = luminance(style.background);
     const bullFlat = Math.abs(luminance(style.bull) - backgroundLuma) < 0.06;
     const bearFlat = Math.abs(luminance(style.bear) - backgroundLuma) < 0.06;
     candles.forEach((candle, index) => {
-      const up = candle.c >= candle.o;
+      const shownClose = index + geometry.start === total() - 1 && liveClose != null ? liveClose : candle.c;
+      const up = shownClose >= candle.o;
       ctx.fillStyle = up ? style.bull : style.bear;
       const flat = up ? bullFlat : bearFlat;
       let bodyDev = Math.max(wickDev, Math.round(bodyWidth * ratio));
       if ((bodyDev - wickDev) % 2) bodyDev += 1;
       const half = (wickDev % 2) / 2;
       const centre = Math.round(xAt(index + geometry.start) * ratio - half) + half;
-      const wickTop = Math.round(yAt(candle.h) * ratio);
-      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(candle.l) * ratio));
-      const bodyTop = Math.round(yAt(Math.max(candle.o, candle.c)) * ratio);
-      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, candle.c)) * ratio));
+      const wickTop = Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio);
+      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio));
+      const bodyTop = Math.round(yAt(Math.max(candle.o, shownClose)) * ratio);
+      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, shownClose)) * ratio));
       if (flat) {
         // Colour is the same as the surface (ink on night, bone on steel): add a
         // thin rim so the candle stays visible in every theme.
@@ -983,7 +1038,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     });
     ctx.restore();
   }
-  function drawAxis(width, low, span, yAt) {
+  function drawAxis(width, low, span, yAt, liveClose) {
     const { plot, band } = geometry;
     const high = low + span;
     ctx.save();
@@ -995,22 +1050,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     values.forEach((price) => {
       ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, Math.round(yAt(price)) + 0.5);
     });
-    // Last-price tag: coloured by the direction of the newest candle, with a
-    // dotted level line running back across the plot.
+    // Keep the last-price chip without drawing a horizontal guide on the plot.
     const last = snapshot.candles?.[snapshot.candles.length - 1];
     const close = Number(last?.c);
     if (Number.isFinite(close) && close >= low && close <= high) {
-      const y = crisp(yAt(close));
-      const colour = last.c >= last.o ? style.bull : style.bear;
-      ctx.save();
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([1, 3]);
-      ctx.beginPath();
-      ctx.moveTo(plot.left, y);
-      ctx.lineTo(width - AXIS_WIDTH, y);
-      ctx.stroke();
-      ctx.restore();
+      const shownClose = liveClose == null ? close : liveClose;
+      const y = crisp(yAt(clamp(shownClose, low, high)));
+      const colour = shownClose >= last.o ? style.bull : style.bear;
       const boxH = 20;
       const boxX = width - AXIS_WIDTH;
       ctx.fillStyle = colour;
@@ -1057,29 +1103,25 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
 
   function drawCrosshair(width) {
     if (!cursor || !geometry) return;
-    const { plot, band, start, slot, low, span, xAt } = geometry;
+    const { plot, band, start, slot, low, span, timeForIndex } = geometry;
     if (cursor.x < plot.left || cursor.x > plot.right || cursor.y < plot.top || cursor.y > plot.bottom) {
       onHover?.(null);
       return;
     }
-    const index = clamp(Math.floor((cursor.x - plot.left) / slot + start - geometry.shift), start, geometry.end - 1);
-    const candle = snapshot.candles[index];
-    if (!candle) return;
+    const index = Math.round(start + (cursor.x - plot.left) / slot - 0.5 - geometry.shift);
+    const candle = index >= start && index < geometry.end ? snapshot.candles[index] : null;
+    const cursorTime = candle?.t ?? timeForIndex(index);
     const price = low + ((band.bottom - clamp(cursor.y, band.top, band.bottom)) / band.height) * span;
-    const x = crisp(xAt(index));
+    const x = crisp(cursor.x);
     const y = crisp(cursor.y);
     ctx.save();
     ctx.strokeStyle = style.crosshair;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    // A hovering crosshair must not look like a vertical level still attached to
-    // the pointer after placement or deletion. Show its vertical guide only while
-    // a drawing is actively being dragged.
-    if (gesture?.mode === 'draw') {
-      ctx.moveTo(x, plot.top);
-      ctx.lineTo(x, plot.bottom);
-    }
+    // Both guides follow the pointer, including the blank space past the last bar.
+    ctx.moveTo(x, plot.top);
+    ctx.lineTo(x, plot.bottom);
     ctx.moveTo(plot.left, y);
     ctx.lineTo(plot.right, y);
     ctx.stroke();
@@ -1101,7 +1143,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y + 0.5);
 
     // Time chip on the time axis under the vertical line.
-    const stamp = new Date(candle.t).toLocaleString('en-GB', {
+    const stamp = new Date(cursorTime).toLocaleString('en-GB', {
       weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
     }).replace(',', '');
     const chipW = ctx.measureText(stamp).width + 16;
@@ -1112,7 +1154,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     ctx.textAlign = 'center';
     ctx.fillText(stamp, chipX + chipW / 2, plot.bottom + TIME_HEIGHT / 2 + 1);
     ctx.restore();
-    onHover?.({ candle, price, index });
+    onHover?.(candle ? { candle, price, index } : null);
   }
 
   function watermark(width, height, text) {
@@ -1137,6 +1179,10 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     update(next) {
       const changed = next && (next.symbol !== snapshot.symbol || next.interval !== snapshot.interval);
       snapshot = next || snapshot;
+      const latest = snapshot.candles?.[snapshot.candles.length - 1];
+      if (latest && Number.isFinite(latest.c)) {
+        liveTransition.update(latest.t, latest.c, window.performance.now(), changed || !!snapshot.loading || !!snapshot.failed);
+      } else liveTransition.reset();
       if (changed) resetView();
       schedule();
     },

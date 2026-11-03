@@ -121,6 +121,8 @@ object AlarmPlayer {
                     when (event.source) {
                         "bearish_mss_5m" -> "Bearish MSS confirmed on 5m"
                         "bullish_mss_5m" -> "Bullish MSS confirmed on 5m"
+                        "bearish_mss_1m" -> "Bearish MSS confirmed on 1m"
+                        "bullish_mss_1m" -> "Bullish MSS confirmed on 1m"
                         else -> "target reached"
                     }
                 })

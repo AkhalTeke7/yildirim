@@ -15,11 +15,12 @@ import java.util.Locale
 data class ChecklistItem(
     val id: String,
     val label: String,
-    /** `market`, `setup` or `risk` — the group the item is listed under. */
+    /** Stable id of the user-editable group the item is listed under. */
     val group: String,
 )
 
 data class ChecklistGroup(val id: String, val title: String, val items: List<ChecklistItem>)
+data class ChecklistCategory(val id: String, val title: String)
 
 /** The saved sheet: what is being planned, what has been ticked off, and the list. */
 data class ChecklistState(
@@ -29,16 +30,17 @@ data class ChecklistState(
     val checked: Set<String> = emptySet(),
     /** The sheet's own questions. Defaults until the user edits the list. */
     val items: List<ChecklistItem> = PreTradeChecklist.DEFAULT_ITEMS,
+    val groups: List<ChecklistCategory> = PreTradeChecklist.DEFAULT_GROUPS,
 ) {
     /** True while the sheet is still the one the app ships with. */
-    val isDefault: Boolean get() = items == PreTradeChecklist.DEFAULT_ITEMS
+    val isDefault: Boolean get() = items == PreTradeChecklist.DEFAULT_ITEMS && groups == PreTradeChecklist.DEFAULT_GROUPS
 
     fun toggle(itemId: String): ChecklistState =
-        if (itemId in checked) copy(checked = checked - itemId) else copy(checked = checked + itemId)
+        if (items.none { it.id == itemId }) this else if (itemId in checked) copy(checked = checked - itemId) else copy(checked = checked + itemId)
 
     fun addItem(group: String, label: String, id: String = newItemId(items)): ChecklistState {
         val clean = label.trim().take(PreTradeChecklist.MAX_LABEL)
-        if (clean.isBlank() || group !in PreTradeChecklist.GROUP_IDS) return this
+        if (clean.isBlank() || groups.none { it.id == group }) return this
         if (items.size >= PreTradeChecklist.MAX_ITEMS) return this
         if (items.any { it.id == id }) return this
         return copy(items = items + ChecklistItem(id, clean, group))
@@ -56,11 +58,22 @@ data class ChecklistState(
      */
     fun withItems(list: List<ChecklistItem>): ChecklistState {
         val clean = list
-            .filter { it.group in PreTradeChecklist.GROUP_IDS && it.label.isNotBlank() }
+            .filter { groups.any { group -> group.id == it.group } && it.label.isNotBlank() }
             .map { it.copy(label = it.label.trim().take(PreTradeChecklist.MAX_LABEL)) }
             .distinctBy { it.id }
             .take(PreTradeChecklist.MAX_ITEMS)
         return copy(items = clean, checked = checked.filter { id -> clean.any { it.id == id } }.toSet())
+    }
+
+    /** Replace groups and questions together; removed groups also remove their ticks. */
+    fun withSheet(newGroups: List<ChecklistCategory>, newItems: List<ChecklistItem>): ChecklistState {
+        val cleanGroups = newGroups.mapNotNull { group ->
+            val id = group.id.trim().lowercase(Locale.ROOT)
+            val title = group.title.trim().take(PreTradeChecklist.MAX_LABEL)
+            if (id.isBlank() || id.length > 64 || !id.matches(Regex("[a-z0-9_-]+")) || title.isBlank()) null
+            else ChecklistCategory(id, title)
+        }.distinctBy { it.id }.take(PreTradeChecklist.MAX_GROUPS)
+        return copy(groups = cleanGroups).withItems(newItems)
     }
 
     /**
@@ -71,7 +84,7 @@ data class ChecklistState(
         if (items.size >= PreTradeChecklist.MAX_ITEMS) return this
         if (items.any { it.id == item.id }) return this
         val clean = item.copy(label = item.label.trim().take(PreTradeChecklist.MAX_LABEL))
-        if (clean.label.isBlank() || clean.group !in PreTradeChecklist.GROUP_IDS) return this
+        if (clean.label.isBlank() || groups.none { it.id == clean.group }) return this
         val slot = index.coerceIn(0, items.size)
         return copy(items = items.toMutableList().apply { add(slot, clean) })
     }
@@ -86,6 +99,7 @@ data class ChecklistState(
         val defaults = PreTradeChecklist.DEFAULT_ITEMS
         return copy(
             items = defaults,
+            groups = PreTradeChecklist.DEFAULT_GROUPS,
             checked = checked.filter { id -> defaults.any { it.id == id } }.toSet(),
         )
     }
@@ -99,6 +113,9 @@ data class ChecklistState(
         // A default sheet writes no list at all, so a later version can improve the
         // shipped questions without overwriting anyone who never edited them.
         if (!isDefault) {
+            root.put("groups", JSONArray(groups.map { group ->
+                JSONObject().put("id", group.id).put("title", group.title)
+            }))
             root.put("items", JSONArray(items.map { item ->
                 JSONObject().put("id", item.id).put("group", item.group).put("label", item.label)
             }))
@@ -120,13 +137,24 @@ data class ChecklistState(
                         array.optString(index).takeIf { it.isNotBlank() }?.let(checked::add)
                     }
                 }
+                // Older sheets have no group list; keep their three default groups.
+                val groups = if (root.has("groups")) {
+                    val array = root.optJSONArray("groups") ?: JSONArray()
+                    (0 until array.length()).mapNotNull { index ->
+                        val row = array.optJSONObject(index) ?: return@mapNotNull null
+                        val id = row.optString("id").trim().lowercase(Locale.ROOT)
+                        val title = row.optString("title").trim().take(PreTradeChecklist.MAX_LABEL)
+                        if (id.isBlank() || id.length > 64 || !id.matches(Regex("[a-z0-9_-]+")) || title.isBlank()) null
+                        else ChecklistCategory(id, title)
+                    }.distinctBy { it.id }.take(PreTradeChecklist.MAX_GROUPS)
+                } else PreTradeChecklist.DEFAULT_GROUPS
                 val items = if (root.has("items")) {
                     val array = root.optJSONArray("items") ?: JSONArray()
                     (0 until array.length()).mapNotNull { index ->
                         val row = array.optJSONObject(index) ?: return@mapNotNull null
                         val label = row.optString("label").trim().take(PreTradeChecklist.MAX_LABEL)
                         val group = row.optString("group").trim().lowercase(Locale.ROOT)
-                        if (label.isBlank() || group !in PreTradeChecklist.GROUP_IDS) return@mapNotNull null
+                        if (label.isBlank() || groups.none { it.id == group }) return@mapNotNull null
                         ChecklistItem(
                             id = row.optString("id").ifBlank { "u$index" },
                             label = label,
@@ -134,7 +162,7 @@ data class ChecklistState(
                         )
                     }.distinctBy { it.id }.take(PreTradeChecklist.MAX_ITEMS)
                 } else {
-                    PreTradeChecklist.DEFAULT_ITEMS
+                    PreTradeChecklist.DEFAULT_ITEMS.filter { item -> groups.any { it.id == item.group } }
                 }
                 ChecklistState(
                     pair = root.optString("pair").ifBlank { fallbackPair },
@@ -143,6 +171,7 @@ data class ChecklistState(
                     // A tick survives only while its question does.
                     checked = checked.filter { id -> items.any { it.id == id } }.toSet(),
                     items = items,
+                    groups = groups,
                 )
             }.getOrDefault(EMPTY.copy(pair = fallbackPair))
         }
@@ -193,6 +222,7 @@ object PreTradeChecklist {
     val TIMEFRAMES: List<String> = listOf("5M", "15M", "1H", "4H", "1D")
 
     const val MAX_ITEMS = 40
+    const val MAX_GROUPS = 20
     const val MAX_LABEL = 60
 
     val GROUPS: List<ChecklistGroup> = listOf(
@@ -226,6 +256,7 @@ object PreTradeChecklist {
     )
 
     val GROUP_IDS: List<String> = GROUPS.map { it.id }
+    val DEFAULT_GROUPS: List<ChecklistCategory> = GROUPS.map { ChecklistCategory(it.id, it.title) }
 
     /**
      * Questions worth asking that are *not* shipped on the sheet.
@@ -275,7 +306,7 @@ object PreTradeChecklist {
     fun view(state: ChecklistState, pairFallback: String = ""): ChecklistView {
         val pair = state.pair.ifBlank { pairFallback }
         val items = state.items
-        val groups = GROUPS.map { group ->
+        val groups = state.groups.map { group ->
             val rows = items.filter { it.group == group.id }
             ChecklistGroupView(
                 id = group.id,

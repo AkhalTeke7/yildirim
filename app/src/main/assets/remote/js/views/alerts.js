@@ -11,6 +11,7 @@
  */
 
 import { api } from '../api.js';
+import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
 import {
   button, card, chip, el, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast, field,
 } from '../ui.js';
@@ -139,7 +140,7 @@ export default async function alertsView(ctx, container, feature) {
             type: 'button',
             'aria-pressed': String(alert.enabled),
             onClick: () => toggle(alert),
-            text: !alert.enabled ? 'paused' : alert.phase === 'confirmation' ? 'waiting for 5m MSS' : 'waiting for zone',
+            text: !alert.enabled ? 'paused' : alert.phase === 'confirmation' ? 'waiting for 1m MSS' : alert.confirmationMode === 'mss1m' ? 'waiting for zone' : 'waiting for target',
             title: alert.structureStatus || 'Click to pause or resume',
           }),
           actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
@@ -193,34 +194,17 @@ export default async function alertsView(ctx, container, feature) {
       target: alert?.targetInput || '',
       note: alert?.note || '',
       channel: alert?.channel || channels[0] || 'Phone',
+      confirmationMode: alert?.confirmationMode || 'none',
       confirmationConfig: { zoneRadius: 0, pivotLength: 5, displacementLookback: 10, minPivotAtr: 0.75, minPivotBars: 5, minBreakAtr: 0.10, requireDisplacement: true, ...(alert?.confirmationConfig || {}) },
     };
-    const body = el('div', { class: 'stack' },
-      field({
-        label: 'Instrument',
-        value: draft.pair,
-        options: pairs.map((pair) => [pair, pair]),
-        onChange: (value) => { draft.pair = value; },
-      }),
-      field({
-        label: 'Target price',
-        value: draft.target,
-        placeholder: 'e.g. 2685.40',
-        onInput: (value) => { draft.target = value; },
-      }),
-      field({
-        label: 'Delivery channel',
-        value: draft.channel,
-        options: channels.map((channel) => [channel, channel]),
-        onChange: (value) => { draft.channel = value; },
-      }),
+    const configFields = el('div', { class: 'stack' },
       field({
         label: 'Zone radius (price units)',
         value: String(draft.confirmationConfig.zoneRadius),
         onInput: (value) => { draft.confirmationConfig.zoneRadius = value; },
       }),
       field({
-        label: 'Pivot length (5m bars)',
+        label: 'Pivot length (1m bars)',
         value: String(draft.confirmationConfig.pivotLength),
         onInput: (value) => { draft.confirmationConfig.pivotLength = value; },
       }),
@@ -244,6 +228,38 @@ export default async function alertsView(ctx, container, feature) {
         value: String(draft.confirmationConfig.displacementLookback),
         onInput: (value) => { draft.confirmationConfig.displacementLookback = value; },
       }),
+    );
+    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode) });
+    function updateCondition() {
+      configFields.style.display = draft.confirmationMode === 'mss1m' ? '' : 'none';
+      help.textContent = conditionHelp(draft.confirmationMode);
+    }
+    updateCondition();
+    const body = el('div', { class: 'stack' },
+      field({
+        label: 'Instrument',
+        value: draft.pair,
+        options: pairs.map((pair) => [pair, pair]),
+        onChange: (value) => { draft.pair = value; },
+      }),
+      field({
+        label: 'Target price',
+        value: draft.target,
+        placeholder: 'e.g. 2685.40',
+        onInput: (value) => { draft.target = value; },
+      }),
+      field({
+        label: 'Delivery channel',
+        value: draft.channel,
+        options: channels.map((channel) => [channel, channel]),
+        onChange: (value) => { draft.channel = value; },
+      }),
+      field({
+        label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS,
+        onChange: (value) => { draft.confirmationMode = value; updateCondition(); },
+      }),
+      help,
+      configFields,
       field({
         label: 'Note',
         value: draft.note,
@@ -251,9 +267,7 @@ export default async function alertsView(ctx, container, feature) {
         placeholder: 'Why this level matters',
         onInput: (value) => { draft.note = value; },
       }),
-      el('div', { class: 'hint hint--dim' },
-        'Touching the zone starts monitoring, not the alarm. A rising approach waits for bearish MSS; '
-        + 'a falling approach waits for bullish MSS. Only closed 5-minute candles confirm it. Pivot separation compares successive highs or successive lows; break distance is measured beyond that level. Editing restarts the watch.'));
+      alert ? el('div', { class: 'hint hint--dim', text: 'Editing restarts the watch.' }) : null);
 
     const dialog = modal({
       title: alert ? `Edit · ${alert.pair}` : 'New alert',

@@ -112,7 +112,7 @@ for affordance in ("EDIT LIST", "Restore the default nine", "ChecklistEditorDial
 assert "ADD A QUESTION" not in checklist_screen and "SUGGESTED" not in checklist_screen, (
     "the external add-question card is gone; editing lives in one dialog like the web"
 )
-assert "replaceItems" in checklist_screen and "withItems" in checklist_screen, (
+assert "replaceSheet" in checklist_screen and "withSheet" in checklist_screen, (
     "the editor saves the whole list in one write, the same contract as the web"
 )
 assert 'RowIcon("trash"' in checklist_screen and 'RowIcon("plus"' in checklist_screen, (
@@ -122,17 +122,15 @@ assert "semanticsDescription(" in checklist_screen, "an icon-only control still 
 assert "import com.pricealert.dossier.ui.components.DossierButton" in checklist_screen, (
     "the editor's Cancel/Restore/Save buttons resolve"
 )
-assert "var groups by remember(state)" in checklist_screen and "var drafts by remember" in checklist_screen, (
-    "the editor keeps observable immutable snapshots, not a mutable list behind a revision counter"
-)
-assert "groups = groups + (group.id to" in checklist_screen and "drafts = drafts + (group.id to" in checklist_screen, (
-    "list edits replace state so Compose recomposes and Kotlin never calls add/removeAt/set on a read-only List"
-)
+assert "var groups by remember" in checklist_screen and "ChecklistEditorGroup" in checklist_screen
+assert "key(group.id)" in checklist_screen and "key(item.id)" in checklist_screen
+assert "Remove group?" in checklist_screen and "New group" in checklist_screen
+assert "updateChecklist" in checklist_screen and "updateChecklist" in store
 assert "animateFloatAsState" in checklist_screen and "animateColorAsState" in checklist_screen, (
     "a tick animates instead of snapping"
 )
 assert "drawWithContent" in checklist_screen, "the strike is drawn across the label, edge to edge"
-assert "restoreDefaults" in checklist_screen and "addItem" in checklist_screen, (
+assert "restoreDefaults" in checklist_screen and "Add this question" in checklist_screen, (
     "the screen can grow and reset the sheet it renders"
 )
 
@@ -216,7 +214,7 @@ assert "api.put('/api/checklist'" in checklist_js, "every tick is a write to the
 assert "function openEditor(" in checklist_js and "function paintEditor(" in checklist_js, (
     "the web has the same editor as the phone"
 )
-assert "send({ items }" in checklist_js, "the editor saves the whole list in one write"
+assert "send({ groups, items }" in checklist_js, "the editor saves the whole list in one write"
 assert "restoreDefaults: true" in checklist_js, "and can put the nine back"
 assert "check-row__main" in checklist_js, "the row wrapper carries a real button inside it"
 

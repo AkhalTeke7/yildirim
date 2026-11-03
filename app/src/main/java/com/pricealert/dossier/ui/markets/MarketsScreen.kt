@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,6 +75,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -81,6 +84,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import android.view.WindowManager
 import android.view.Gravity
+import android.view.View
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +95,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.alert.AlertFactory
+import com.pricealert.dossier.alert.StructureConfirmationConfig
+import com.pricealert.dossier.ui.alerts.AlertConditionPicker
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.PriceQuote
 import com.pricealert.dossier.data.local.ChartSnapshot
@@ -171,20 +177,15 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.updateChartDrawings { all -> ChartDrawings.encode(all, key, drawings) }
     }
 
-    private var chartSymbol: String? = null
-    private var chartInterval: String = DEFAULT_CHART_INTERVAL
-
-    /** Requested candle history for the open chart (300…5000 bars). */
+    /** Requested candle history for the active shared chart (300…5000 bars). */
     fun setRequestedBars(bars: Int) {
-        val symbol = chartSymbol ?: return
-        container.chartFeed.open(symbol, chartInterval, bars)
+        val active = container.chartFeed.state.value
+        if (active.symbol.isBlank()) return
+        container.chartFeed.open(active.symbol, active.interval, bars)
     }
 
-    /** Point the native chart at the selected market; replaces the previous socket. */
+    /** Point the shared chart feed at the selected market. */
     fun selectChart(symbol: String, interval: String) {
-        if (chartSymbol == symbol && chartInterval == interval) return
-        chartSymbol = symbol
-        chartInterval = interval
         container.chartFeed.open(symbol, interval)
     }
 
@@ -259,9 +260,10 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         targetRaw: String,
         note: String,
         channel: String,
+        confirmationMode: String,
         onResult: (ok: Boolean, message: String) -> Unit,
     ) = viewModelScope.launch {
-        val result = AlertFactory.create(container, pair, targetRaw, note, channel)
+        val result = AlertFactory.create(container, pair, targetRaw, note, channel, confirmationMode = confirmationMode)
         result.onSuccess {
             onResult(true, "Created — engine armed")
         }.onFailure {
@@ -293,8 +295,15 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     val isOnline = selectedMarket?.online == true
 
     LaunchedEffect(viewModel) { viewModel.refresh() }
-    LaunchedEffect(selectedMarket?.symbol, interval) {
-        selectedMarket?.let { viewModel.selectChart(it.symbol, interval) }
+    // The feed is shared with the web. Follow remote symbol/timeframe changes
+    // instead of relabelling 1-minute candles as the phone's previous timeframe.
+    LaunchedEffect(chart.symbol, chart.interval) {
+        if (chart.symbol.isBlank()) {
+            selectedMarket?.let { viewModel.selectChart(it.symbol, interval) }
+        } else {
+            TRACKED_PAIRS.firstOrNull { it.symbol == chart.symbol }?.let { selectedPair = it.pair }
+            if (chart.interval.isNotBlank()) interval = chart.interval
+        }
     }
     LaunchedEffect(selectedMarket?.symbol, interval) {
         selectedMarket?.let { indicatorsVm.bindChart(it.symbol, interval) }
@@ -344,7 +353,11 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                     TRACKED_PAIRS.forEach { meta ->
                         DropdownMenuItem(
                             text = { Text(meta.pair, fontFamily = Dossier.fonts.inter) },
-                            onClick = { selectedPair = meta.pair; pairMenuOpen = false },
+                            onClick = {
+                                selectedPair = meta.pair
+                                pairMenuOpen = false
+                                viewModel.selectChart(meta.symbol, interval)
+                            },
                         )
                     }
                 }
@@ -381,12 +394,16 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                 FadeUp {
                     MarketCard(
                         market = selectedMarket.copy(online = isOnline),
-                        chart = chart,
+                        chart = if (chart.symbol == selectedMarket.symbol && chart.interval == interval) chart
+                            else chart.copy(candles = emptyList(), loading = true, failed = false),
                         interval = interval,
                         indicators = indicatorLayers,
                         indicatorCount = attachedIndicators.size,
                         settings = settings,
-                        onInterval = { interval = it },
+                        onInterval = {
+                            interval = it
+                            viewModel.selectChart(selectedMarket.symbol, it)
+                        },
                         onIndicators = { indicatorsOpen = true },
                         onCandleColors = viewModel::setCandleColors,
                         onSkin = viewModel::setChartSkin,
@@ -428,7 +445,7 @@ private fun MarketCard(
     onSkin: (ChartSkinColors) -> Unit,
     onBackground: (Long) -> Unit = {},
     onDrawings: (String, List<ChartDrawing>) -> Unit,
-    onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
+    onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit = {},
 ) {
     val palette = Dossier.colors
@@ -511,7 +528,7 @@ private fun MarketCard(
         }
 
         Spacer(Modifier.height(12.dp))
-        // Timeframes are one rail, the way the terminal lays them out: five equal
+        // Timeframes are one rail, the way the terminal lays them out: compact
         // cells in a single bordered box with the active one filled.
         IntervalRail(
             skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground),
@@ -560,6 +577,7 @@ private fun MarketCard(
                 bearColor = settings.candleBear,
                 drawings = drawings,
                 tool = tool,
+                onToolChange = { tool = it },
                 onAddDrawing = addDrawing,
                 onRemoveDrawing = removeDrawing,
                 symbol = market.symbol,
@@ -612,8 +630,8 @@ private fun MarketCard(
                 targetText = targetText,
                 onTargetText = { targetText = it },
                 onClose = { drawOpen = false },
-                onCreate = { target, note, channel, cb ->
-                    onCreate(market.pair, target, note, channel, cb)
+                onCreate = { target, note, channel, condition, cb ->
+                    onCreate(market.pair, target, note, channel, condition, cb)
                 },
             )
         }
@@ -987,7 +1005,7 @@ private fun FullscreenChartDialog(
     onRemoveDrawing: (ChartDrawing) -> Unit,
     onClearDrawings: () -> Unit,
     onOpenIndicators: () -> Unit,
-    onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
+    onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -1000,7 +1018,8 @@ private fun FullscreenChartDialog(
     // arm the tool, place the line on the plot, confirm in the panel below.
     var alertArmed by remember { mutableStateOf(false) }
     var targetText by remember { mutableStateOf("") }
-    var alertMessage by remember { mutableStateOf<String?>(null) }
+    var alertEditorOpen by remember { mutableStateOf(false) }
+    var alertSaved by remember { mutableStateOf(false) }
 
     // The dialog owns the whole window in both orientations — the chart reaches the
     // glass edge and only the controls keep the cutout/status-bar insets.
@@ -1029,134 +1048,180 @@ private fun FullscreenChartDialog(
         // activity goes immersive but the dialog still stops at the status bar.
         val dialogView = LocalView.current
         DisposableEffect(dialogView) {
-            val window = (dialogView.parent as? DialogWindowProvider)?.window
+            val dialogRoot = dialogView.parent as? View
+            val window = (dialogRoot as? DialogWindowProvider)?.window
+            // Compose's dialog root normally reserves elevation/shadow space. It
+            // must not inset a chart that is intended to cover the whole window.
+            dialogRoot?.elevation = 0f
+            val fillWindow = Runnable {
+                window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            }
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
-                // Compose's dialog uses a transparent window by default. Make the
-                // entire window opaque and size it after the dialog is attached,
-                // so neither the activity nor dialog margins show through.
                 window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 window.setGravity(Gravity.TOP or Gravity.START)
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                window.decorView.setPadding(0, 0, 0, 0)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     window.attributes = window.attributes.apply {
                         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     }
                 }
                 window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                // Dialog setup/measurement may initially reset its height to
+                // WRAP_CONTENT. Apply the full-screen size after it is shown too.
+                window.decorView.post(fillWindow)
                 val controller = WindowCompat.getInsetsController(window, dialogView)
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             }
             onDispose {
+                window?.decorView?.removeCallbacks(fillWindow)
                 if (window != null) WindowCompat.getInsetsController(window, dialogView).show(WindowInsetsCompat.Type.systemBars())
             }
         }
-        Column(frameModifier.background(palette.bg)) {
-            // The plot already has its own symbol/price legend. Keep only one
-            // compact control row, leaving the rest of the window for the plot.
-            Row(
-                Modifier.fillMaxWidth().then(sideInsets).padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IntervalRail(
-                    skin = skin,
-                    interval = interval,
-                    onInterval = onInterval,
-                    modifier = Modifier.weight(1f),
-                    onDark = true,
-                    compact = true,
-                )
-                Spacer(Modifier.width(4.dp))
-                BarCountSelect(
-                    bars = chart.requestedBars,
-                    onBars = onBars,
-                    modifier = Modifier.width(84.dp),
-                    compact = true,
-                )
-                ChartAction(icon = Icons.Filled.Close, contentDescription = "Close", onClick = onClose)
-            }
-            Row(Modifier.fillMaxWidth().weight(1f)) {
-                // Tools and actions live in a rail on the left, not under the plot.
-                DrawingRail(
-                    tool = localTool,
-                    onTool = { picked ->
-                        localTool = picked
-                        if (picked != DrawingTool.NONE) {
-                            alertArmed = false
-                        }
-                    },
-                    onClear = onClearDrawings,
-                    alertArmed = alertArmed,
-                    onAlertLine = {
-                        alertArmed = !alertArmed
-                        if (alertArmed) {
-                            localTool = DrawingTool.NONE
-                            onTool(DrawingTool.NONE)
-                        }
-                        alertMessage = null
-                    },
-                    onIndicators = onOpenIndicators,
-                    indicatorCount = indicators.size,
-                    sideInsets = railInsets,
-                )
-                PriceChart(
-                    candles = chart.candles,
-                    precision = precision,
-                    modifier = Modifier.fillMaxSize().weight(1f),
-                    layers = indicators,
-                    resetKey = market.symbol + interval + "full",
-                    bullColor = settings.candleBull,
-                    bearColor = settings.candleBear,
-                    drawings = drawings,
-                    tool = localTool,
-                    onAddDrawing = onAddDrawing,
-                    onRemoveDrawing = onRemoveDrawing,
-                    symbol = market.symbol,
-                    timeframeLabel = intervalLabel(interval),
-                    intervalMs = intervalMillis(interval),
-                    skinId = settings.chartSkin,
-                    backgroundColor = settings.chartBackground,
-                    alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
-                    onPlaceAlert = if (alertArmed) {
-                        { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }
-                    } else {
-                        null
-                    },
-                )
-            }
-            if (alertArmed) {
+        Box(frameModifier.background(palette.bg)) {
+            Column(Modifier.fillMaxSize()) {
+                // The plot already has its own symbol/price legend. Keep only one
+                // compact control row, leaving the rest of the window for the plot.
                 Row(
-                    Modifier.fillMaxWidth().then(bottomInsets)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().then(sideInsets).padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        alertMessage ?: "Drag on the plot to place the alert line at a price.",
-                        fontFamily = Dossier.fonts.inter,
-                        fontSize = 11.sp,
-                        color = if (alertMessage == null) palette.muted else palette.up,
+                    IntervalRail(
+                        skin = skin,
+                        interval = interval,
+                        onInterval = onInterval,
                         modifier = Modifier.weight(1f),
+                        onDark = true,
+                        compact = true,
                     )
-                    if (targetText.isNotBlank()) {
+                    Spacer(Modifier.width(4.dp))
+                    BarCountSelect(
+                        bars = chart.requestedBars,
+                        onBars = onBars,
+                        modifier = Modifier.width(84.dp),
+                        compact = true,
+                    )
+                    ChartAction(icon = Icons.Filled.Close, contentDescription = "Close", onClick = onClose)
+                }
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    // Tools and actions live in a rail on the left, not under the plot.
+                    DrawingRail(
+                        tool = localTool,
+                        onTool = { picked ->
+                            localTool = picked
+                            if (picked != DrawingTool.NONE) {
+                                alertArmed = false
+                            }
+                        },
+                        onClear = onClearDrawings,
+                        alertArmed = alertArmed,
+                        onAlertLine = {
+                            alertArmed = !alertArmed
+                            if (alertArmed) {
+                                localTool = DrawingTool.NONE
+                                onTool(DrawingTool.NONE)
+                            }
+                        },
+                        onIndicators = onOpenIndicators,
+                        indicatorCount = indicators.size,
+                        sideInsets = railInsets,
+                    )
+                    PriceChart(
+                        candles = chart.candles,
+                        precision = precision,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        layers = indicators,
+                        resetKey = market.symbol + interval + "full",
+                        bullColor = settings.candleBull,
+                        bearColor = settings.candleBear,
+                        drawings = drawings,
+                        tool = localTool,
+                        onToolChange = { localTool = it },
+                        onAddDrawing = onAddDrawing,
+                        onRemoveDrawing = onRemoveDrawing,
+                        symbol = market.symbol,
+                        timeframeLabel = intervalLabel(interval),
+                        intervalMs = intervalMillis(interval),
+                        skinId = settings.chartSkin,
+                        backgroundColor = settings.chartBackground,
+                        alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
+                        onPlaceAlert = if (alertArmed) {
+                            { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }
+                        } else {
+                            null
+                        },
+                    )
+                }
+                if (alertArmed) {
+                    Row(
+                        Modifier.fillMaxWidth().then(bottomInsets)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            "SAVE ALERT",
+                            "Drag on the plot to place the alert line, or enter a price.",
+                            fontFamily = Dossier.fonts.inter,
+                            fontSize = 11.sp,
+                            color = palette.muted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "NEW ALERT",
                             Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(palette.filled)
-                                .clickable {
-                                    onCreate(market.pair, targetText, "", "Phone") { ok, message ->
-                                        alertMessage = message
-                                        if (ok) {
-                                            targetText = ""
-                                            alertArmed = false
-                                        }
-                                    }
-                                }
+                                .clickable { alertEditorOpen = true }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             fontFamily = Dossier.fonts.jetbrainsMono,
                             fontSize = 9.5.sp,
                             letterSpacing = 0.8.sp,
                             color = palette.onFilled,
+                        )
+                    }
+                }
+            }
+            if (alertEditorOpen) {
+                BackHandler {
+                    alertEditorOpen = false
+                    if (alertSaved) {
+                        alertArmed = false
+                        targetText = ""
+                        alertSaved = false
+                    }
+                }
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f))
+                        .imePadding().then(sideInsets).then(bottomInsets).padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.widthIn(max = 560.dp).fillMaxWidth().fillMaxHeight(0.95f)
+                            .clip(RoundedCornerShape(12.dp)).background(palette.bg)
+                            .verticalScroll(rememberScrollState()).padding(16.dp),
+                    ) {
+                        SectionLabel("", "New alert")
+                        AlertDrawPanel(
+                            market = market,
+                            targetText = targetText,
+                            inOverlay = true,
+                            onTargetText = { targetText = it },
+                            onClose = {
+                                alertEditorOpen = false
+                                if (alertSaved) {
+                                    alertArmed = false
+                                    targetText = ""
+                                    alertSaved = false
+                                }
+                            },
+                            onCreate = { target, note, channel, condition, callback ->
+                                onCreate(market.pair, target, note, channel, condition) { ok, message ->
+                                    if (ok) alertSaved = true
+                                    callback(ok, message)
+                                }
+                            },
                         )
                     }
                 }
@@ -1279,13 +1344,15 @@ private fun AlertDrawPanel(
     targetText: String,
     onTargetText: (String) -> Unit,
     onClose: () -> Unit,
-    onCreate: (target: String, note: String, channel: String, cb: (Boolean, String) -> Unit) -> Unit,
+    onCreate: (target: String, note: String, channel: String, condition: String, cb: (Boolean, String) -> Unit) -> Unit,
+    inOverlay: Boolean = false,
 ) {
     val palette = Dossier.colors
     val live = market.quote?.price
 
     var note by remember(market.symbol) { mutableStateOf("") }
     var channel by remember(market.symbol) { mutableStateOf(AlertFactory.CHANNELS.first()) }
+    var confirmationMode by remember(market.symbol) { mutableStateOf(StructureConfirmationConfig.MODE_NONE) }
     var status by remember(market.symbol) { mutableStateOf<String?>(null) }
     var statusOk by remember(market.symbol) { mutableStateOf(true) }
     val targetDouble = targetText.toDoubleOrNull()
@@ -1310,11 +1377,13 @@ private fun AlertDrawPanel(
             placeholder = "e.g. ${market.quote?.display ?: "—"}",
         )
         Text(
-            "Tap or drag on the chart to place the line.",
+            if (inOverlay) "Close this form to adjust the line on the chart." else "Tap or drag on the chart to place the line.",
             fontFamily = Dossier.fonts.inter,
             fontSize = 10.5.sp,
             color = palette.muted,
         )
+        Spacer(Modifier.height(10.dp))
+        AlertConditionPicker(confirmationMode) { confirmationMode = it }
         Spacer(Modifier.height(10.dp))
         MonoLabel("Channel", palette.dim)
         Spacer(Modifier.height(6.dp))
@@ -1356,7 +1425,7 @@ private fun AlertDrawPanel(
                 text = "Create Alert",
                 onClick = {
                     val finalNote = note.ifBlank { "Chart $targetText" }
-                    onCreate(targetText, finalNote, channel) { ok, msg ->
+                    onCreate(targetText, finalNote, channel, confirmationMode) { ok, msg ->
                         statusOk = ok
                         status = msg
                     }
@@ -1383,8 +1452,11 @@ private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateCompat() =
 
 /** Timeframes offered above the chart, mirroring TradingView's shortcodes. */
 private val CHART_INTERVALS = listOf(
+    "1" to "1M",
+    "3" to "3M",
     "5" to "5M",
     "15" to "15M",
+    "30" to "30M",
     "1H" to "1H",
     "4H" to "4H",
     "1D" to "1D",
@@ -1399,6 +1471,7 @@ private fun intervalLabel(interval: String): String =
  */
 private fun intervalMillis(interval: String): Long = when (interval.uppercase()) {
     "1" -> 60_000L
+    "3" -> 180_000L
     "5" -> 300_000L
     "15" -> 900_000L
     "30" -> 1_800_000L
@@ -1412,7 +1485,7 @@ private fun intervalMillis(interval: String): Long = when (interval.uppercase())
  * teal chip with near-black text, the rest are quiet mono labels.
  */
 /**
- * The timeframe rail: one bordered box, five equal cells, the active one filled.
+ * The timeframe rail: one bordered box, compact cells, the active one filled.
  * Same control on the card and in the full-screen chart.
  */
 @Composable
@@ -1427,19 +1500,38 @@ private fun IntervalRail(
     val palette = Dossier.colors
     val fill = if (onDark) palette.bone else skin.accent
     val ink = if (onDark) palette.bg else skin.onAccent
+    val scroll = rememberScrollState()
+    val cellWidth = if (compact) 38.dp else 42.dp
+    val cellPixels = with(LocalDensity.current) { cellWidth.roundToPx() }
+    LaunchedEffect(interval, scroll.maxValue, cellPixels) {
+        val index = CHART_INTERVALS.indexOfFirst { it.first == interval }
+        if (index >= 0) {
+            val contentWidth = cellPixels * CHART_INTERVALS.size
+            val viewportWidth = (contentWidth - scroll.maxValue).coerceIn(0, contentWidth)
+            val start = index * cellPixels
+            val end = start + cellPixels
+            val target = when {
+                start < scroll.value -> start
+                end > scroll.value + viewportWidth -> end - viewportWidth
+                else -> scroll.value
+            }
+            scroll.scrollTo(target.coerceIn(0, scroll.maxValue))
+        }
+    }
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .border(1.dp, palette.lineStrong, RoundedCornerShape(14.dp))
-            .padding(if (compact) 2.dp else 4.dp),
+            .padding(if (compact) 2.dp else 4.dp)
+            .horizontalScroll(scroll),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CHART_INTERVALS.forEach { option ->
             val active = option.first == interval
             Box(
                 Modifier
-                    .weight(1f)
+                    .width(cellWidth)
                     .height(if (compact) 28.dp else 38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (active) fill else Color.Transparent)
@@ -1450,8 +1542,10 @@ private fun IntervalRail(
                     option.second,
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    fontSize = 10.sp,
-                    letterSpacing = 0.6.sp,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    letterSpacing = if (compact) 0.sp else 0.4.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (active) ink else palette.muted,
                 )
             }

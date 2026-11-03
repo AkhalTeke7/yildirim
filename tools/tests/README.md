@@ -694,24 +694,36 @@ With the local `kotlin-compiler` npm package and a Java runtime available, run:
 ```sh
 npm install --no-save --package-lock=false kotlin-compiler
 bash tools/tests/run-market-structure.sh
+bash tools/tests/run-alert-engine.sh
 python3 tools/tests/check-two-stage-alerts.py
+node --experimental-default-type=module tools/tests/alert-conditions.mjs
 ```
 
 The pure Kotlin fixture checks both MSS directions, sweep/invalid-break rejection,
 FVG and break-distance filters, pivot separation, duplicate candles, and parity with
 the bundled Pine study on seeded synthetic bars. It also checks the Pine smart-label
-and descending-loop support. The Python check exercises the 7→8 migration SQL in
-SQLite and verifies the supplied Pine file's hash. These are not Android device,
-network-feed, Room instrumentation, or notification delivery tests.
+and descending-loop support. `run-alert-engine.sh` runs the production factory and
+engine against in-memory adapters: ordinary crossings, conditional arming, both MSS
+directions, no duplicate/stale firing, and partial-edit mode preservation. The
+Python check exercises the 7→8→9 migration and claim SQL in SQLite and verifies
+the supplied Pine file's hash. The jsdom test checks both web form choices and
+create/edit payloads. These are not Android device, network-feed, Room
+instrumentation, or notification delivery tests.
 
 The library study is the supplied Pine source unchanged. Alerts use its market
 structure and FVG rules plus additional alert-only filters: minimum spacing between
 successive same-side pivots (ATR and bars), and minimum close distance past the
-level (ATR). The alert starts after zone touch and uses independent five-minute
-feeds, never the chart feed. It treats the candle containing the touch as warm-up
+level (ATR). Condition defaults to none, so a normal price crossing fires without
+structure confirmation. When selected, the alert starts after zone touch and uses
+independent one-minute feeds, never the chart feed. It treats the candle containing
+the touch as warm-up
 and waits for the next bar as proof of a completed candle. A long feed outage that
 exceeds the 5,000-bar history window is flagged instead of silently skipping bars;
 editing an alert starts a new watch. Resuming a paused alert also starts a new watch.
+The v8 release had no condition selector: at upgrade its alerts return to ordinary
+price mode and any old five-minute checkpoint is cleared. Pre-v8 price alerts
+upgrading directly also remain ordinary alerts. Existing targets that have already
+been reached may therefore fire on the next price check.
 
 ## Indicator library and timeframe scope
 
@@ -729,10 +741,19 @@ not Android Room instrumentation or live-feed tests.
 ## Chart wheel and vertical drawing
 
 `node --experimental-default-type=module tools/tests/chart-wheel-drawings.mjs`
-exercises reversible price-axis wheel zoom over all chart regions, verifies that
-the time viewport does not jump, and checks single-click placement, pointer
-cancellation, deletion and the hover guide for vertical levels. Requires jsdom;
-it is not a real-browser pointer-capture or touch-device test.
+checks horizontal wheel zoom on the plot/time axis (including anchoring and
+preserving prices), vertical wheel zoom on the price axis, an unrestricted mouse
+crosshair past the last candle, a clean plot, and preservation of user drawings
+and alerts. It also checks placement and cancellation of vertical levels.
+`chart-candle-resolution.mjs` checks backing-pixel alignment and proportional
+candle widths at high zoom. These require jsdom; they are not touch-device tests.
+`chart-fullscreen-browser.cjs [desktop|mobile] [real|fallback]` uses Playwright
+and @sparticuz/chromium to exercise the fullscreen chart alert dialog, Escape and
+saving with a mock API, both in browser fullscreen and the CSS fallback. System
+libraries required by the Chromium package must be present; this is not an Android
+app test or a live-backend test. `python3 tools/tests/check-chart-fullscreen.py`
+checks the native dialog and alert overlay wiring at source level only; window
+coverage, cutouts, keyboard and orientation still require an Android device.
 
 ## Market toolbar and Remote Access
 
@@ -744,3 +765,19 @@ are removed.
 
 - `JAVA_HOME=... tools/tests/run-native-drawing.sh` compiles the native extended-line and Fibonacci geometry with a small JVM Offset stub. This does not replace an Android build or touch/fullscreen test on a device.
 - `node tools/tests/chart-background.mjs` checks indicator table text and per-bar background alpha in the real web canvas renderer, as well as the chart background/export resolution. `remote-dashboard.mjs` also checks these indicator outputs reach that renderer from the view's run response.
+
+### Live chart and minute intervals
+
+- `node tools/tests/chart-live-transition.mjs` runs the real canvas renderer on controlled animation frames, checking visual retargeting, actual price labels, rollover/timeframe snaps and idle cleanup.
+- `JAVA_HOME=... tools/tests/run-live-candle.sh` tests the native interpolation math with Kotlin/JVM, including double precision and retargeting.
+- `JAVA_HOME=... tools/tests/run-coalesced.sh` exercises the production coalescer with the real coroutines runtime and checks that live events stay ordered and the latest is flushed.
+- `python3 tools/tests/check-live-chart.py` checks native/server interval and shared-selection wiring. `remote-dashboard.mjs` checks selection of 1M, 3M and 30M, and stability of the scrollable interval rail on live ticks.
+- `node tools/tests/chart-3m-time-axis.mjs` checks that time-axis labels match the actual 3-minute candle times.
+
+The JVM and source guards are not Android device, Compose rendering, or live TradingView feed tests.
+
+### Editable checklist groups and drawing cancellation
+
+- `JSON_CLASSES=/path/to/org-json-classes JAVA_HOME=... bash tools/tests/run-checklist.sh` exercises the production Kotlin model with a compiled org.json dependency: legacy/default/custom JSON, round trips, group deletion and ticks, empty groups and restore. Android provides org.json at runtime.
+- `node tools/tests/checklist-browser.cjs` uses Playwright and Chromium with a mock API to test nested scrolling on tick/editor edits, group changes and confirmation, and save failure/retry.
+- `chart-wheel-drawings.mjs` also exercises right-click cancellation and preservation of existing drawings. Native gesture behavior still requires an Android device.

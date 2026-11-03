@@ -119,6 +119,15 @@ assert 'RowIcon("trash"' in checklist_screen and 'RowIcon("plus"' in checklist_s
     "remove and add are drawn as icons inside the editor"
 )
 assert "semanticsDescription(" in checklist_screen, "an icon-only control still says what it does"
+assert "import com.pricealert.dossier.ui.components.DossierButton" in checklist_screen, (
+    "the editor's Cancel/Restore/Save buttons resolve"
+)
+assert "var groups by remember(state)" in checklist_screen and "var drafts by remember" in checklist_screen, (
+    "the editor keeps observable immutable snapshots, not a mutable list behind a revision counter"
+)
+assert "groups = groups + (group.id to" in checklist_screen and "drafts = drafts + (group.id to" in checklist_screen, (
+    "list edits replace state so Compose recomposes and Kotlin never calls add/removeAt/set on a read-only List"
+)
 assert "animateFloatAsState" in checklist_screen and "animateColorAsState" in checklist_screen, (
     "a tick animates instead of snapping"
 )

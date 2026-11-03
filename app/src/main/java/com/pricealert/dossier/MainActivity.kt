@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 val appViewModel: AppViewModel = viewModel()
                 val settings by appViewModel.settings.collectAsState()
-                PriceAlertTheme(mode = settings.themeMode, language = settings.language) {
+                PriceAlertTheme(mode = settings.themeMode) {
                     // NOTE: no try/catch here on purpose. The Compose compiler
                     // rejects "try catch around composable function invocations",
                     // so a composition failure cannot be caught at this level. The

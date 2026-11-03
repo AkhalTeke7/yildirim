@@ -15,7 +15,7 @@
  */
 
 import * as bus from './bus.js';
-import { loadTranslations, setLanguage, t } from './i18n.js';
+import { loadTranslations, t } from './i18n.js';
 import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket } from './socket.js';
 import { createRouter, takePairingCode } from './router.js';
@@ -563,15 +563,12 @@ async function applyTheme() {
   try {
     const settings = await api.get('/api/settings');
     setTheme(settings.themeMode);
-    setLanguage(settings.language);
   } catch (error) {
     setTheme('night');
   }
   bus.on('settings.changed', (data) => {
     if (data?.themeMode) setTheme(data.themeMode);
-    if (data?.language && setLanguage(data.language)) refreshLanguage();
   });
-  bus.on('language.changed', refreshLanguage);
 }
 
 function setTheme(mode) {

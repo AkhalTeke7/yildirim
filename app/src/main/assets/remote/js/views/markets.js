@@ -11,9 +11,9 @@ import { t } from '../i18n.js';
 
 import { api, query } from '../api.js';
 import {
-  button, chip, clear, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
+  button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
-import { createChart } from '../chart.js';
+import { createChart, DRAWING_TOOLS } from '../chart.js';
 
 export default async function marketsView(ctx, container, feature) {
   const { bus } = ctx;
@@ -36,7 +36,7 @@ export default async function marketsView(ctx, container, feature) {
   const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
   const instrumentField = el('label', { class: 'field field--select' },
     el('span', { class: 'field__label', text: 'Instrument' }), instrumentSelect);
-  const indicatorButton = iconButton('indicators', { title: 'Chart indicators', onClick: async () => {
+  const indicatorButton = iconButton('function', { title: 'Chart indicators', onClick: async () => {
     if (indicatorDialog) return;
     let closed = false;
     indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
@@ -80,6 +80,74 @@ export default async function marketsView(ctx, container, feature) {
     alertButton.setAttribute('aria-pressed', String(alertPicking));
     toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
   } });
+
+  // Web drawing rail: the phone chart is untouched; these tools live in the browser.
+  const drawingButtons = new Map();
+  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools' });
+  DRAWING_TOOLS.forEach((entry) => {
+    const node = iconButton(entry.icon, {
+      title: entry.label,
+      onClick: () => selectDrawingTool(entry.id),
+    });
+    node.dataset.tool = entry.id;
+    node.setAttribute('aria-pressed', String(entry.id === 'none'));
+    drawingButtons.set(entry.id, node);
+    drawingRail.appendChild(node);
+  });
+  const drawingColor = el('input', {
+    class: 'chart-drawing-color', type: 'color', value: '#f0b90b', title: 'Drawing colour',
+    'aria-label': 'Drawing colour',
+    onInput: (event) => chart.setDrawingStyle({ color: event.target.value }),
+  });
+  const drawingWidth = el('select', {
+    class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Drawing width',
+    onChange: (event) => chart.setDrawingStyle({ width: Number(event.target.value) }),
+  }, [1, 1.6, 2.4, 3.2].map((w) => el('option', { value: String(w), selected: w === 1.6, text: `${w}px` })));
+  const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
+  const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
+  const clearDrawingsButton = iconButton('trash', { title: 'Clear drawings', onClick: () => chart.clearDrawings() });
+  const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, undoButton, redoButton, clearDrawingsButton);
+  let activeDrawingTool = 'none';
+  function selectDrawingTool(id) {
+    activeDrawingTool = id;
+    chart.setTool(id);
+    drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
+    if (id !== 'none') {
+      alertPicking = false;
+      chart.setAlertMode(false);
+      alertButton.setAttribute('aria-pressed', 'false');
+    }
+  }
+  function drawingStorageKey() {
+    return `yildirim.webDrawings.${snapshot.symbol || ''}|${snapshot.interval || ''}`;
+  }
+  function readLocalDrawings() {
+    try {
+      const raw = localStorage.getItem(drawingStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }
+  function mergeDrawings(shared, local) {
+    const byId = new Map();
+    (shared || []).forEach((d) => byId.set(d.id, d));
+    (local || []).forEach((d) => { if (!byId.has(d.id)) byId.set(d.id, d); });
+    return [...byId.values()];
+  }
+  let drawingSyncTimer = 0;
+  function persistDrawings(list) {
+    try { localStorage.setItem(drawingStorageKey(), JSON.stringify(list)); } catch { /* private mode */ }
+    window.clearTimeout(drawingSyncTimer);
+    drawingSyncTimer = window.setTimeout(async () => {
+      if (!snapshot.symbol || !snapshot.interval) return;
+      const supported = list.filter((d) => chart.supportedSyncTools.has(d.tool));
+      try {
+        await api.put('/api/markets/drawings', { symbol: snapshot.symbol, interval: snapshot.interval, drawings: supported });
+      } catch (error) {
+        renderStatus(`Drawings saved in this browser; phone sync failed: ${error.message}`);
+      }
+    }, 350);
+  }
   async function loadAlerts() {
     try {
       const payload = await api.get('/api/alerts');
@@ -112,6 +180,7 @@ export default async function marketsView(ctx, container, feature) {
 
   const chart = createChart(chartRoot, {
     onAlert: reviewAlert,
+    onDrawingsChange: persistDrawings,
     onHover: (hover) => {
       if (!hover) {
         render(chartCrosshair, '');
@@ -136,7 +205,9 @@ export default async function marketsView(ctx, container, feature) {
       expandButton),
     el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
     el('div', { class: 'chart-controls' },
-      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, lookButton, indicatorButton, alertButton)),
+      drawingRail,
+      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, lookButton, indicatorButton, alertButton),
+      drawingStyle),
     chartRoot);
   render(container, chartCard);
 
@@ -289,7 +360,9 @@ export default async function marketsView(ctx, container, feature) {
     }
   }
 
-  function renderDrawings(drawings) { /* drawings are managed on the canvas */ }
+  function renderDrawings(drawings) {
+    chart.setDrawings(mergeDrawings(drawings, readLocalDrawings()));
+  }
 
   function renderAppearance() {
     render(appearanceRoot,
@@ -352,10 +425,9 @@ export default async function marketsView(ctx, container, feature) {
       const attached = (payload.attached || []).filter((item) => item.visible !== false);
       const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [] };
       for (const item of attached) {
-        const body = { symbol, interval, settings: item.settings || {} };
-        if (item.scriptId) body.scriptId = item.scriptId; else body.code = item.code || '';
-        if (!body.scriptId && !body.code) continue;
-        // One failing study must not blank the ones around it.
+        // The list payload omits code on purpose; the server resolves the stored
+        // attachment snapshot by id, so "Run" never sends an empty code field.
+        const body = { attachmentId: item.id, symbol, interval, settings: item.settings || {} };
         const answer = await api.post('/api/indicators/run', body).catch(() => null);
         if (version !== insightGeneration) return;
         const result = answer?.result;
@@ -460,7 +532,7 @@ export default async function marketsView(ctx, container, feature) {
     if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
     chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
     chart.update(snapshot);
-    chart.setDrawings(payload.drawings || []);
+    renderDrawings(payload.drawings || []);
     renderIntervals();
     renderHead();
     renderChartActions();

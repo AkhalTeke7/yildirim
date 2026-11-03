@@ -26,7 +26,7 @@ data class ProviderConfig(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
-    val language: AppLanguage = AppLanguage.FA,
+    val language: AppLanguage = AppLanguage.EN,
     val hiddenPairs: List<String> = emptyList(),
     val activeProvider: String = "demo",
     val providers: Map<String, ProviderConfig> = emptyMap(),
@@ -84,10 +84,6 @@ class SettingsStore(private val context: Context) {
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
             checklist = p[Keys.CHECKLIST] ?: "{}",
         )
-    }
-
-    suspend fun setLanguage(language: AppLanguage) {
-        context.dataStore.edit { it[Keys.LANGUAGE] = language.tag }
     }
 
     suspend fun setTheme(mode: ThemeMode) {

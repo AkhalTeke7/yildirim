@@ -208,7 +208,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun detach(item: ChartIndicatorEntity) = viewModelScope.launch {
         withContext(Dispatchers.IO) {
-            store.noteDetached(item.scriptId)
+            store.noteDetached(item.scriptId, item.symbol, item.interval)
             store.detach(item.id)
         }
         cache.remove(item.id)

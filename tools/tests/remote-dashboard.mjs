@@ -244,7 +244,7 @@ const run = runCalls.find((entry) => entry.path === '/api/indicators/run');
 assert(run, 'the attached order-block study is run');
 assert.equal(run.body.symbol, 'XAUUSD');
 assert.equal(run.body.interval, '5');
-assert.equal(run.body.scriptId, 'builtin-ict_order_block');
+assert.equal(run.body.attachmentId, 'a1');
 const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.alpha ?? 1) - 0.2) < 0.001);
 assert(box, 'the order block is filled with its own colour and alpha');
 dispose();
@@ -438,7 +438,7 @@ Object.defineProperties(chartRoot, { clientWidth: { value: 900 }, clientHeight: 
 document.body.append(chartRoot);
 let picked = null;
 const chart = createChart(chartRoot, { onAlert: (price) => { picked = price; } });
-chart.update({ symbol: 'XAUUSD', interval: '5', candles: [{ t: 1, o: 10, c: 11, h: 12, l: 9 }] });
+chart.update({ symbol: 'XAUUSD', interval: '5', candles: [{ t: 1, o: 10, c: 11, h: 12, l: 9 }, { t: 60001, o: 11, c: 10.5, h: 12, l: 9.5 }] });
 await new Promise((resolve) => setTimeout(resolve, 10));
 const cv = chartRoot.querySelector('canvas');
 const pointer = (type, x, y) => cv.dispatchEvent(new window.MouseEvent(type, { button: 0, clientX: x, clientY: y }));

@@ -1,229 +1,479 @@
 /**
- * The candle chart — a canvas component drawn with the phone's own chart rules.
+ * Web candle chart — the phone chart's viewport rules, drawn on a browser canvas.
  *
- * Layout constants mirror `OpenChartSkin` (top margin 0.06, volume lane 0.16,
- * bottom margin 0.04), colours come from `GET /api/markets/chart` (the active skin
- * plus the stored candle pair), and drawings are the same data-space anchors the
- * app stores, so a trend line drawn on the phone shows up here at the same bar.
- *
- * It is a component, not a view: the markets page owns one instance and feeds it
- * whatever the WebSocket pushes.
+ * The native chart is the reference: fractional bar offsets with empty-space
+ * slack, an explicit price window once the user moves it, separate price/time
+ * axis gestures, and filled candle bodies. This file does not change the phone;
+ * it mirrors its geometry so a zoomed chart can still be dragged in X and Y.
  */
 
 const TOP_MARGIN = 0.06;
 const VOLUME_LANE = 0.16;
 const BOTTOM_MARGIN = 0.04;
 const AXIS_WIDTH = 64;
-const TIME_HEIGHT = 20;
-// Empty bars kept to the right of the newest candle, like a terminal's right
-// margin: the last price never sits against the axis.
-const RIGHT_GAP_BARS = 8;
+const TIME_HEIGHT = 24;
+const RIGHT_GAP_BARS = 9;
+const MIN_BARS = 4;
 
-export function createChart(root, { onHover = null, onAlert = null } = {}) {
+export const DRAWING_TOOLS = [
+  { id: 'none', label: 'Cursor', icon: 'cursor' },
+  { id: 'trend', label: 'Trend line', icon: 'trend' },
+  { id: 'ray', label: 'Ray', icon: 'ray' },
+  { id: 'line', label: 'Extended line', icon: 'extended' },
+  { id: 'h', label: 'Horizontal level', icon: 'hline' },
+  { id: 'v', label: 'Vertical level', icon: 'vline' },
+  { id: 'rect', label: 'Box', icon: 'rect' },
+  { id: 'ellipse', label: 'Ellipse', icon: 'ellipse' },
+  { id: 'fib', label: 'Fibonacci retracement', icon: 'fib' },
+  { id: 'channel', label: 'Parallel channel', icon: 'channel' },
+  { id: 'brush', label: 'Freehand', icon: 'brush' },
+  { id: 'text', label: 'Text note', icon: 'text' },
+  { id: 'measure', label: 'Measure', icon: 'measure' },
+  { id: 'erase', label: 'Eraser', icon: 'eraser' },
+];
+const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect']);
+const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+
+export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
+  canvas.style.touchAction = 'none';
+  canvas.style.cursor = 'grab';
+  canvas.setAttribute('aria-label', 'Candle chart');
   root.appendChild(canvas);
   const ctx = canvas.getContext('2d');
 
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   let style = defaultStyle();
   let drawings = [];
+  let draft = null;
+  let tool = 'none';
+  let drawColor = '#f0b90b';
+  let drawWidth = 1.6;
+  let undoStack = [];
+  let redoStack = [];
   let cursor = null;
   let frame = 0;
   let geometry = null;
-  let visibleCount = 120;
-  let offset = 0;
-  let drag = null;
-  let priceShift = 0;
-  // Vertical scale of the price axis, 1 = the visible range as it comes from the
-  // candles. Only the wheel over the price axis touches it.
-  let priceZoom = 1;
+  let barsVisible = 70;
+  let offsetBars = 0;
+  let userSpan = null;
+  let userMid = null;
   let alertMode = false;
-  let alertDrag = false;
   let draftPrice = null;
   let alerts = [];
-  // Indicator output for this chart (order blocks, plots, levels), run on the
-  // phone through POST /api/indicators/run.
   let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [] };
-  function pointerPrice(event) {
-    if (!geometry) return null;
-    const box = canvas.getBoundingClientRect();
-    const y = event.clientY - box.top;
-    const x = event.clientX - box.left;
-    const { plot, high, low, volumeTop } = geometry;
-    if (x < plot.left || x > plot.right || y < plot.top || y > volumeTop) return null;
-    return high - (y - plot.top) / (volumeTop - plot.top) * (high - low);
+  const pointers = new Map();
+  let gesture = null;
+  let pinch = null;
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const total = () => snapshot.candles?.length || 0;
+  const intervalMs = () => {
+    const all = snapshot.candles || [];
+    if (all.length > 1) return Math.max(1, all[all.length - 1].t - all[all.length - 2].t);
+    const minutes = Number(snapshot.interval);
+    return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 900_000;
+  };
+
+  function visibleCount() {
+    const n = total();
+    if (!n) return 0;
+    const requested = barsVisible > 0 ? barsVisible : n;
+    return clamp(Math.ceil(requested), Math.min(MIN_BARS, n), n);
   }
-  canvas.style.touchAction = 'none';
-  canvas.style.cursor = 'grab';
-  function clampViewport() {
-    const count = snapshot.candles?.length || 0;
-    visibleCount = Math.min(Math.max(10, visibleCount), Math.max(10, count));
-    offset = Math.max(0, Math.min(offset, Math.max(0, count - visibleCount)));
+  function windowRange() {
+    const n = total();
+    const count = visibleCount();
+    if (!n || !count) return [0, 0];
+    const end = clamp(Math.round(n - offsetBars), count, n);
+    return [end - count, end];
   }
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !geometry) return;
-    if (alertMode) {
-      const price = pointerPrice(event);
-      if (price == null) return;
-      draftPrice = price;
-      alertDrag = true;
-      canvas.setPointerCapture(event.pointerId);
-      schedule();
-      return;
+  function clampOffset(count = visibleCount()) {
+    const n = total();
+    const maxOffset = Math.max(0, n - count);
+    const slack = count * 0.75;
+    offsetBars = clamp(offsetBars, -slack, maxOffset + slack);
+  }
+  function gapBars() {
+    return RIGHT_GAP_BARS * (1 - clamp(offsetBars / RIGHT_GAP_BARS, 0, 1));
+  }
+  function priceBand(plot) {
+    const frameHeight = Math.max(1, plot.bottom - plot.top);
+    const hasVolume = (snapshot.candles || []).some((c) => (c.v || 0) > 0);
+    const area = frameHeight;
+    const volumeLane = hasVolume ? area * VOLUME_LANE : 0;
+    const top = plot.top + area * TOP_MARGIN;
+    const bottom = Math.max(top + 1, plot.bottom - volumeLane - area * BOTTOM_MARGIN);
+    return { top, bottom, height: Math.max(1, bottom - top), volumeTop: plot.bottom - volumeLane };
+  }
+  function fittedRange(start, end) {
+    const all = snapshot.candles || [];
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = start; i < end; i += 1) {
+      const c = all[i];
+      if (!c) continue;
+      if (Number.isFinite(c.l)) low = Math.min(low, c.l);
+      if (Number.isFinite(c.h)) high = Math.max(high, c.h);
     }
-    // Which axis the drag belongs to is decided where it starts, once: a pointer on
-    // the price scale resizes vertically, anywhere else walks through time. Mixing
-    // the two was what made the chart feel like it was scrolled by a wrong hand.
-    const box = canvas.getBoundingClientRect();
-    const onPriceAxis = event.clientX - box.left >= geometry.plot.right;
-    drag = onPriceAxis
-      ? { mode: 'price', y: event.clientY, zoom: priceZoom }
-      : { mode: 'time', x: event.clientX, offset };
-    canvas.setPointerCapture(event.pointerId);
-    canvas.style.cursor = onPriceAxis ? 'ns-resize' : 'grabbing';
-  });
-  canvas.addEventListener('pointermove', (event) => {
-    if (alertDrag) {
-      draftPrice = pointerPrice(event) ?? draftPrice;
-      schedule();
-      return;
+    if (!Number.isFinite(low) || !Number.isFinite(high)) return null;
+    if (high - low < 1e-9) {
+      const pad = high !== 0 ? Math.abs(high) * 0.001 : 1e-4;
+      low -= pad; high += pad;
     }
-    if (!geometry) return;
-    if (!drag) {
-      canvas.style.cursor = wheelRegion(event) === 'price' ? 'ns-resize' : 'grab';
-      return;
-    }
-    if (drag.mode === 'price') {
-      // Drag up to tighten the range, down to open it out; time is untouched.
-      const factor = Math.exp((event.clientY - drag.y) / Math.max(80, geometry.plot.height));
-      const next = Math.max(0.4, Math.min(6, drag.zoom / factor));
-      if (next !== priceZoom) {
-        applyPriceZoom(next, event.clientY);
-        schedule();
+    const margin = (high - low) * 0.08;
+    return { low: low - margin, high: high + margin };
+  }
+  function activeRange() {
+    const [start, end] = windowRange();
+    const fitted = fittedRange(start, end) || { low: 0, high: 1 };
+    const span = userSpan ?? Math.max(1e-9, fitted.high - fitted.low);
+    const mid = userMid ?? (fitted.low + fitted.high) / 2;
+    return { low: mid - span / 2, span, fitted };
+  }
+  function resetView() {
+    barsVisible = Math.min(Math.max(total(), MIN_BARS), 70);
+    offsetBars = 0;
+    userSpan = null;
+    userMid = null;
+  }
+
+  function makeGeometry(width, height) {
+    const plot = {
+      left: 8,
+      right: Math.max(20, width - AXIS_WIDTH),
+      top: 8,
+      bottom: Math.max(20, height - TIME_HEIGHT),
+    };
+    plot.width = Math.max(10, plot.right - plot.left);
+    plot.height = Math.max(10, plot.bottom - plot.top);
+    const [start, end] = windowRange();
+    const count = Math.max(1, end - start);
+    const slot = plot.width / (count + gapBars());
+    const shift = start - (total() - count - offsetBars);
+    const band = priceBand(plot);
+    const { low, span, fitted } = activeRange();
+    const xAt = (index) => plot.left + slot * (index - start + 0.5 + shift);
+    const yAt = (price) => band.bottom - ((price - low) / span) * band.height;
+    const indexForTime = (time) => {
+      const all = snapshot.candles || [];
+      if (!all.length) return 0;
+      if (time <= all[0].t) return (time - all[0].t) / intervalMs();
+      const last = all.length - 1;
+      if (time >= all[last].t) return last + (time - all[last].t) / intervalMs();
+      let lo = 0; let hi = last;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (all[mid].t <= time) lo = mid; else hi = mid - 1;
       }
-      return;
-    }
-    offset = Math.round(drag.offset + (event.clientX - drag.x) / geometry.barWidth);
-    clampViewport();
-    schedule();
-  });
-  const endDrag = () => { drag = null; canvas.style.cursor = 'grab'; };
-  canvas.addEventListener('pointerup', () => {
-    if (alertDrag) {
-      alertDrag = false;
-      if (draftPrice != null) onAlert?.(draftPrice);
-    }
-    endDrag();
-  });
-  canvas.addEventListener('pointercancel', () => { alertDrag = false; draftPrice = null; endDrag(); schedule(); });
-  canvas.addEventListener('lostpointercapture', endDrag);
-  /**
-   * The wheel belongs to whatever the pointer is over:
-   *
-   *  - the price axis on the right scales the chart vertically (and nothing else),
-   *  - the time axis along the bottom walks through time,
-   *  - the plot itself zooms time, keeping the candle under the cursor in place.
-   *
-   * That split is the whole point: the price scale and the time scale are separate
-   * axes, so one gesture must never quietly change the other.
-   */
-  function wheelRegion(event) {
-    const box = canvas.getBoundingClientRect();
-    const x = event.clientX - box.left;
-    const y = event.clientY - box.top;
+      const a = all[lo]; const b = all[Math.min(last, lo + 1)];
+      const frac = b.t === a.t ? 0 : (time - a.t) / (b.t - a.t);
+      return lo + clamp(frac, 0, 1);
+    };
+    const timeForIndex = (index) => {
+      const all = snapshot.candles || [];
+      if (!all.length) return 0;
+      const i = clamp(Math.floor(index), 0, all.length - 1);
+      const j = clamp(i + 1, 0, all.length - 1);
+      const frac = index - i;
+      if (index < 0) return all[0].t + index * intervalMs();
+      if (index > all.length - 1) return all[all.length - 1].t + (index - (all.length - 1)) * intervalMs();
+      return all[i].t + (all[j].t - all[i].t) * frac;
+    };
+    const xOfTime = (time) => xAt(indexForTime(time));
+    return { plot, band, start, end, count, slot, shift, low, span, fitted, xAt, yAt, xOfTime, timeForIndex, indexForTime };
+  }
+
+  function pointOf(x, y) {
+    if (!geometry || total() < 2) return null;
+    const { plot, band, start, slot, shift, low, span, timeForIndex } = geometry;
+    const index = start + (x - plot.left) / slot - 0.5 - shift;
+    const price = low + ((band.bottom - clamp(y, band.top, band.bottom)) / band.height) * span;
+    return { t: timeForIndex(index), p: price };
+  }
+  function regionOf(x, y) {
     if (!geometry) return 'plot';
     if (x >= geometry.plot.right) return 'price';
     if (y >= geometry.plot.bottom) return 'time';
     return 'plot';
   }
 
+  function applyTimeScale(newCountRaw, anchorBar, pivotFraction) {
+    const n = total();
+    if (!n) return;
+    const newCount = clamp(newCountRaw, Math.min(MIN_BARS, n), n);
+    const newStart = anchorBar - pivotFraction * newCount;
+    barsVisible = newCount;
+    const maxOffset = Math.max(0, n - newCount);
+    const slack = newCount * 0.75;
+    offsetBars = clamp(n - newStart - newCount, -slack, maxOffset + slack);
+  }
+  function pivotOf(x) {
+    const [start] = windowRange();
+    const count = visibleCount();
+    const fraction = clamp((x - geometry.plot.left) / geometry.plot.width, 0, 1);
+    return { anchor: start + fraction * count, fraction };
+  }
+  function zoomTime(ratio, pivotX) {
+    if (!geometry || !(ratio > 0)) return;
+    const { anchor, fraction } = pivotOf(pivotX);
+    applyTimeScale(visibleCount() / ratio, anchor, fraction);
+  }
+  function zoomTimeFromDrag(dx, pivotX) {
+    if (!geometry) return;
+    const { anchor, fraction } = pivotOf(pivotX);
+    applyTimeScale(visibleCount() * Math.exp(dx * 0.006), anchor, fraction);
+  }
+  function scalePrice(dy, pivotY) {
+    if (!geometry || dy === 0) return;
+    const { low, span, fitted } = activeRange();
+    const fittedSpan = Math.max(1e-9, fitted.high - fitted.low);
+    const factor = Math.exp(dy * 0.006);
+    const newSpan = clamp(span * factor, fittedSpan * 0.02, fittedSpan * 40);
+    const fraction = clamp((geometry.band.bottom - pivotY) / geometry.band.height, 0, 1);
+    const pivotPrice = low + fraction * span;
+    const newLow = pivotPrice - fraction * newSpan;
+    userSpan = newSpan;
+    userMid = newLow + newSpan / 2;
+  }
+  function pan(dx, dy) {
+    if (!geometry) return;
+    if (dx !== 0) {
+      const count = visibleCount();
+      const n = total();
+      const maxOffset = Math.max(0, n - count);
+      const slack = count * 0.75;
+      offsetBars = clamp(offsetBars + dx / geometry.slot, -slack, maxOffset + slack);
+    }
+    if (dy !== 0) {
+      const { low, span } = activeRange();
+      const newLow = low + (dy * span) / geometry.band.height;
+      userSpan = span;
+      userMid = newLow + span / 2;
+    }
+  }
+
+  function localPoint(event) {
+    const box = canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+  function pushHistory() {
+    undoStack.push(JSON.stringify(drawings));
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack = [];
+  }
+  function emitDrawings() {
+    onDrawingsChange?.(drawings.map((d) => ({ ...d })));
+    schedule();
+  }
+  function newId() {
+    return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+  function buildDrawing(kind, a, b) {
+    const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, t1: a.t, p1: a.p, t2: b.t, p2: b.p };
+    if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
+    if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
+    return base;
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    const p = localPoint(event);
+    pointers.set(event.pointerId, p);
+    canvas.setPointerCapture?.(event.pointerId);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { span: Math.max(1, Math.abs(a.x - b.x)), pivot: (a.x + b.x) / 2 };
+      gesture = null;
+      draft = null;
+      return;
+    }
+    if (!geometry) return;
+    if (alertMode) {
+      const anchor = pointOf(p.x, p.y);
+      if (anchor) draftPrice = anchor.p;
+      gesture = { mode: 'alert' };
+      schedule();
+      return;
+    }
+    if (tool === 'erase') {
+      const hit = hitTest(p.x, p.y);
+      if (hit) {
+        pushHistory();
+        drawings = drawings.filter((d) => d.id !== hit.id);
+        emitDrawings();
+      }
+      return;
+    }
+    if (tool === 'text') {
+      const anchor = pointOf(p.x, p.y);
+      if (!anchor) return;
+      const text = window.prompt('Text note');
+      if (text && text.trim()) {
+        pushHistory();
+        drawings.push({ ...buildDrawing('text', anchor, anchor), text: text.trim().slice(0, 160) });
+        emitDrawings();
+      }
+      return;
+    }
+    if (tool !== 'none') {
+      const anchor = pointOf(p.x, p.y);
+      if (!anchor) return;
+      draft = buildDrawing(tool, anchor, anchor);
+      if (tool === 'brush') draft.points = [{ t: anchor.t, p: anchor.p }];
+      gesture = { mode: 'draw' };
+      schedule();
+      return;
+    }
+    const region = regionOf(p.x, p.y);
+    gesture = { mode: region, x: p.x, y: p.y };
+    canvas.style.cursor = region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grabbing';
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    const p = localPoint(event);
+    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, p);
+    cursor = p;
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const span = Math.max(1, Math.abs(a.x - b.x));
+      const pivot = (a.x + b.x) / 2;
+      const ratio = clamp(span / pinch.span, 0.5, 2);
+      if (Math.abs(ratio - 1) > 0.002) zoomTime(ratio, pivot);
+      pinch = { span, pivot };
+      schedule();
+      return;
+    }
+    if (!geometry) { schedule(); return; }
+    if (!gesture) {
+      const region = regionOf(p.x, p.y);
+      canvas.style.cursor = tool !== 'none' ? 'crosshair' : region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab';
+      schedule();
+      return;
+    }
+    if (gesture.mode === 'alert') {
+      const anchor = pointOf(p.x, p.y);
+      if (anchor) draftPrice = anchor.p;
+      schedule();
+      return;
+    }
+    if (gesture.mode === 'draw' && draft) {
+      const anchor = pointOf(p.x, p.y);
+      if (anchor) {
+        if (draft.tool === 'brush') draft.points.push({ t: anchor.t, p: anchor.p });
+        else {
+          draft.t2 = anchor.t; draft.p2 = anchor.p;
+          if (draft.tool === 'h') { draft.p1 = anchor.p; draft.t2 = draft.t1; }
+          if (draft.tool === 'v') { draft.t1 = anchor.t; draft.t2 = anchor.t; }
+        }
+      }
+      schedule();
+      return;
+    }
+    const dx = p.x - gesture.x;
+    const dy = p.y - gesture.y;
+    if (gesture.mode === 'price') scalePrice(dy, p.y);
+    else if (gesture.mode === 'time') zoomTimeFromDrag(dx, p.x);
+    else pan(dx, dy);
+    gesture.x = p.x; gesture.y = p.y;
+    schedule();
+  });
+
+  function endPointer(event) {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (gesture?.mode === 'alert') {
+      if (draftPrice != null) onAlert?.(draftPrice);
+      draftPrice = null;
+    }
+    if (gesture?.mode === 'draw' && draft) {
+      const moved = draft.tool === 'brush' ? (draft.points?.length || 0) > 2
+        : Math.abs(draft.t2 - draft.t1) > 0 || Math.abs(draft.p2 - draft.p1) > 1e-12;
+      if (moved) {
+        pushHistory();
+        drawings.push(draft);
+        emitDrawings();
+      }
+      draft = null;
+    }
+    gesture = null;
+    canvas.style.cursor = tool !== 'none' ? 'crosshair' : 'grab';
+    schedule();
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('lostpointercapture', (event) => { pointers.delete(event.pointerId); if (!pointers.size) { gesture = null; pinch = null; } });
+  canvas.addEventListener('mouseleave', () => { cursor = null; onHover?.(null); schedule(); });
+  canvas.addEventListener('dblclick', () => { resetView(); schedule(); });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
+    if (!geometry) return;
+    const p = localPoint(event);
+    const region = regionOf(p.x, p.y);
     const dir = event.deltaY > 0 ? 1 : -1;
-    const region = wheelRegion(event);
-    if (region === 'price') {
-      zoomPrice(event, dir);
-    } else if (region === 'time') {
-      offset += dir * Math.max(1, Math.round(visibleCount * 0.08));
-      clampViewport();
-    } else {
-      zoomTime(event, dir);
-    }
+    if (region === 'price') scalePrice(dir * 18, p.y);
+    else if (region === 'time') { offsetBars += dir * Math.max(1, visibleCount() * 0.08); clampOffset(); }
+    else zoomTime(dir > 0 ? 1 / 1.15 : 1.15, p.x);
     schedule();
   }, { passive: false });
 
-  /**
-   * Vertical zoom, anchored on the price under the cursor: the candle at the pointer
-   * stays at the pointer while the range around it grows or shrinks.
-   */
-  function zoomPrice(event, dir) {
-    const next = Math.max(0.4, Math.min(6, priceZoom * (dir > 0 ? 0.88 : 1 / 0.88)));
-    applyPriceZoom(next, event.clientY);
+  function hitTest(x, y) {
+    if (!geometry) return null;
+    const threshold = 14;
+    let best = null;
+    let bestDistance = Infinity;
+    const distanceToSegment = (px, py, x1, y1, x2, y2) => {
+      const dx = x2 - x1; const dy = y2 - y1;
+      const len = dx * dx + dy * dy;
+      const t = len ? clamp(((px - x1) * dx + (py - y1) * dy) / len, 0, 1) : 0;
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+    drawings.forEach((d) => {
+      const x1 = geometry.xOfTime(d.t1); const y1 = geometry.yAt(d.p1);
+      const x2 = geometry.xOfTime(d.t2); const y2 = geometry.yAt(d.p2);
+      let distance = Infinity;
+      if (d.tool === 'h') distance = Math.abs(y - y1);
+      else if (d.tool === 'v') distance = Math.abs(x - x1);
+      else if (d.tool === 'rect' || d.tool === 'channel') {
+        const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+        const top = Math.min(y1, y2); const bottom = Math.max(y1, y2);
+        distance = Math.min(
+          distanceToSegment(x, y, left, top, right, top),
+          distanceToSegment(x, y, left, bottom, right, bottom),
+          distanceToSegment(x, y, left, top, left, bottom),
+          distanceToSegment(x, y, right, top, right, bottom),
+        );
+      } else if (d.tool === 'ellipse') {
+        const cx = (x1 + x2) / 2; const cy = (y1 + y2) / 2;
+        const rx = Math.max(1, Math.abs(x2 - x1) / 2); const ry = Math.max(1, Math.abs(y2 - y1) / 2);
+        distance = Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
+      } else if (d.tool === 'fib') {
+        distance = Math.min(...FIB_LEVELS.map((level) => Math.abs(y - (y1 + (y2 - y1) * level))));
+      } else if (d.tool === 'brush') {
+        const pts = d.points || [];
+        for (let i = 1; i < pts.length; i += 1) {
+          distance = Math.min(distance, distanceToSegment(x, y,
+            geometry.xOfTime(pts[i - 1].t), geometry.yAt(pts[i - 1].p),
+            geometry.xOfTime(pts[i].t), geometry.yAt(pts[i].p)));
+        }
+      } else if (d.tool === 'text' || d.tool === 'measure') {
+        distance = Math.hypot(x - x1, y - y1);
+      } else {
+        distance = distanceToSegment(x, y, x1, y1, x2, y2);
+      }
+      if (distance < threshold && distance < bestDistance) { best = d; bestDistance = distance; }
+    });
+    return best;
   }
-
-  /** Scales the price range to `next`, keeping the price under `clientY` in place. */
-  function applyPriceZoom(next, clientY) {
-    if (!geometry || next === priceZoom) return;
-    const { plot, high, low, volumeTop, baseCentre, baseSpan } = geometry;
-    const box = canvas.getBoundingClientRect();
-    const y = Math.max(plot.top, Math.min(volumeTop, clientY - box.top));
-    const fraction = (y - plot.top) / Math.max(1, volumeTop - plot.top);
-    const anchor = high - fraction * (high - low);
-    const nextSpan = (high - low) * (priceZoom / next);
-    const nextHigh = anchor + fraction * nextSpan;
-    const nextCentre = nextHigh - nextSpan / 2;
-    priceShift = (nextCentre - baseCentre) / Math.max(1e-9, baseSpan);
-    priceZoom = next;
-  }
-
-  /** Horizontal zoom, anchored on the candle under the cursor. */
-  function zoomTime(event, dir) {
-    if (!geometry) return;
-    const count = snapshot.candles?.length || 0;
-    if (!count) return;
-    const { plot, barWidth, startIndex } = geometry;
-    const box = canvas.getBoundingClientRect();
-    const x = Math.max(plot.left, Math.min(plot.right, event.clientX - box.left));
-    const hovered = startIndex + Math.floor((x - plot.left) / Math.max(1e-9, barWidth));
-    const fromRight = (count - offset) - hovered;
-    const next = Math.round(visibleCount * (dir > 0 ? 1.15 : 0.85));
-    const clamped = Math.max(10, Math.min(Math.max(10, count), next));
-    if (clamped === visibleCount) return;
-    const scaled = fromRight * (clamped / visibleCount);
-    visibleCount = clamped;
-    offset = Math.round(count - (hovered + scaled));
-    clampViewport();
-  }
-  canvas.addEventListener('dblclick', () => {
-    offset = 0; visibleCount = 120; priceShift = 0; priceZoom = 1;
-    clampViewport();
-    schedule();
-  });
 
   const observer = new ResizeObserver(() => schedule());
   observer.observe(root);
-
-  canvas.addEventListener('mousemove', (event) => {
-    const box = canvas.getBoundingClientRect();
-    cursor = { x: event.clientX - box.left, y: event.clientY - box.top };
-    schedule();
-  });
-  canvas.addEventListener('mouseleave', () => {
-    cursor = null;
-    onHover?.(null);
-    schedule();
-  });
-
   function schedule() {
     if (frame) return;
-    frame = window.requestAnimationFrame(() => {
-      frame = 0;
-      draw();
-    });
+    frame = window.requestAnimationFrame(() => { frame = 0; draw(); });
   }
-
   function resize() {
     const ratio = window.devicePixelRatio || 1;
     const width = Math.max(1, root.clientWidth);
@@ -241,154 +491,96 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = style.background;
     ctx.fillRect(0, 0, width, height);
-
-    clampViewport();
-    const allCandles = snapshot.candles || [];
-    const end = allCandles.length - offset;
-    const candles = allCandles.slice(Math.max(0, end - visibleCount), end);
-    const plot = {
-      left: 8,
-      right: width - AXIS_WIDTH,
-      top: height * TOP_MARGIN,
-      bottom: height * (1 - BOTTOM_MARGIN) - TIME_HEIGHT,
-    };
-    plot.width = Math.max(10, plot.right - plot.left);
-    plot.height = Math.max(10, plot.bottom - plot.top);
-
-    if (!candles.length) {
-      watermark(width, height, snapshot.status || 'No candles');
+    if (total() < 2) {
       geometry = null;
+      watermark(width, height, snapshot.status || 'Waiting for candles…');
       return;
     }
+    clampOffset();
+    geometry = makeGeometry(width, height);
+    const { plot, band, start, end, slot, low, span, xAt, yAt } = geometry;
+    const candles = snapshot.candles.slice(start, end);
+    const maxVolume = candles.reduce((m, c) => Math.max(m, c.v || 0), 0);
+    drawGrid(plot, low, span, yAt);
+    drawVolume(candles, slot, plot, band, maxVolume);
+    drawCandles(candles, slot, xAt, yAt);
+    drawInsights();
+    drawDrawings();
+    drawAlerts();
+    drawAxis(width, low, span, yAt);
+    drawTimeAxis(candles, xAt, plot, height);
+    drawLegend(width);
+    drawCrosshair(width);
+  }
 
-    let low = Infinity;
-    let high = -Infinity;
-    let maxVolume = 0;
-    candles.forEach((candle) => {
-      low = Math.min(low, candle.l);
-      high = Math.max(high, candle.h);
-      maxVolume = Math.max(maxVolume, candle.v || 0);
-    });
-    if (!Number.isFinite(low) || !Number.isFinite(high)) {
-      watermark(width, height, 'Waiting for candles');
-      return;
-    }
-    const span = high - low || Math.max(high * 0.001, 0.0001);
-    low -= span * 0.04;
-    high += span * 0.04;
-    // The range before pan and zoom: the wheel maths works in these units, so a
-    // vertical zoom can be expressed as a shift of the same base range.
-    const baseCentre = (low + high) / 2;
-    const baseSpan = high - low;
-    const shift = span * priceShift;
-    low += shift;
-    high += shift;
-    if (priceZoom !== 1) {
-      // Scale around the middle of the range, so zooming in tightens the candles
-      // instead of sliding them off the plot.
-      const centre = (low + high) / 2;
-      const half = ((high - low) / 2) / priceZoom;
-      low = centre - half;
-      high = centre + half;
-    }
-
-    const volumeTop = plot.bottom - plot.height * VOLUME_LANE;
-    const barWidth = plot.width / (candles.length + RIGHT_GAP_BARS);
-    const bodyWidth = Math.max(1, Math.min(barWidth * 0.68, 14));
-
-    const xAt = (index) => plot.left + barWidth * index + barWidth / 2;
-    const yAt = (price) => plot.top + ((high - price) / (high - low)) * (volumeTop - plot.top);
-
-    // `startIndex` is the global index of the first visible bar, so indicator
-    // anchors in time land on the same candle while the chart pans.
-    const startIndex = Math.max(0, end - candles.length);
-    geometry = {
-      plot, candles, low, high, xAt, yAt, barWidth, volumeTop, maxVolume,
-      all: allCandles, startIndex, baseCentre, baseSpan,
-    };
-
-    drawGrid(plot, low, high, yAt, width);
-    drawVolume(candles, barWidth, bodyWidth, plot, volumeTop, maxVolume);
-    drawCandles(candles, barWidth, bodyWidth, xAt, yAt);
-    drawInsights(plot, high, low, yAt, allCandles);
-    drawDrawings(xAt, yAt, plot);
+  function drawGrid(plot, low, span, yAt) {
     ctx.save();
-    ctx.font = '11px "JetBrains Mono", monospace';
-    const levels = alerts.map((a) => ({ price: Number(a.targetPrice ?? a.target), label: 'Alert' }));
-    if (draftPrice != null) levels.push({ price: draftPrice, label: 'New alert' });
-    levels.forEach(({ price, label }) => {
-      const y = yAt(price);
-      if (!Number.isFinite(price) || y < plot.top || y > volumeTop) return;
-      ctx.strokeStyle = style.accent;
-      ctx.fillStyle = style.accent;
-      ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = style.grid;
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 5; i += 1) {
+      const price = low + (span * i) / 5;
+      const y = Math.round(yAt(price)) + 0.5;
       ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
-      ctx.fillText(`${label} · ${price.toFixed(axisPrecision(high - low))}`, plot.left + 8, y - 6);
+    }
+    ctx.restore();
+  }
+  function drawVolume(candles, slot, plot, band, maxVolume) {
+    if (!maxVolume) return;
+    const lane = plot.bottom - band.volumeTop;
+    if (lane <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    const bodyWidth = Math.max(1.6, slot * 0.66);
+    candles.forEach((candle, index) => {
+      const height = ((candle.v || 0) / maxVolume) * lane * 0.88;
+      if (height <= 0) return;
+      const x = geometry.xAt(index + geometry.start);
+      ctx.fillStyle = candle.c >= candle.o ? style.bull : style.bear;
+      ctx.fillRect(x - bodyWidth / 2, plot.bottom - height, bodyWidth, height);
     });
     ctx.restore();
-    drawAxis(plot, low, high, yAt, width, height);
-    drawTimeAxis(candles, xAt, plot, height, barWidth);
-    drawLegend(width);
-    drawCrosshair(width, height);
   }
-
-  /**
-   * Last bar index whose time is <= [time], so an indicator box anchored in
-   * time stays on the same candle while the chart pans.
-   */
-  function barAtTime(all, time) {
-    if (!all.length) return -1;
-    let lo = 0;
-    let hi = all.length - 1;
-    if (time <= all[0].t) return 0;
-    if (time >= all[hi].t) return hi;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (all[mid].t <= time) lo = mid; else hi = mid - 1;
-    }
-    return lo;
-  }
-
-  function drawInsights(plot, high, low, yAt, all) {
-    const scale = plot.height / Math.max(1e-9, high - low);
-    const xOfTime = (time, startIndex) => {
-      const index = barAtTime(all, time);
-      if (index < 0) return null;
-      return plot.left + (index - startIndex + 0.5) * geometry.barWidth;
-    };
-    const startIndex = geometry.startIndex;
-    const yOf = (price) => {
-      if (!Number.isFinite(price)) return null;
-      const y = yAt(price);
-      return Math.max(plot.top - 4, Math.min(plot.bottom + 4, y));
-    };
+  function drawCandles(candles, slot, xAt, yAt) {
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
-    ctx.clip();
-    // zones → levels → series → labels, the same order the phone paints
+    const bodyWidth = Math.max(1.6, slot * 0.66);
+    const wick = slot > 6 ? 1.4 : 1;
+    candles.forEach((candle, index) => {
+      const x = xAt(index + geometry.start);
+      const color = candle.c >= candle.o ? style.bull : style.bear;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = wick;
+      ctx.beginPath(); ctx.moveTo(x, yAt(candle.h)); ctx.lineTo(x, yAt(candle.l)); ctx.stroke();
+      const top = yAt(Math.max(candle.o, candle.c));
+      const bottom = yAt(Math.min(candle.o, candle.c));
+      // Filled bodies on both sides: green is solid, exactly like the requested ink pair.
+      ctx.fillRect(x - bodyWidth / 2, top, bodyWidth, Math.max(1.4, bottom - top));
+    });
+    ctx.restore();
+  }
+
+  function drawInsights() {
+    if (!geometry) return;
+    const { plot, xOfTime, yAt } = geometry;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
     (insights.boxes || []).forEach((box) => {
-      const x1 = xOfTime(box.leftTime, startIndex);
-      if (x1 == null) return;
+      const x1 = xOfTime(box.leftTime);
       const open = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8;
-      const x2 = open ? plot.right : xOfTime(box.rightTime, startIndex);
-      if (x2 == null) return;
-      const left = Math.min(x1, x2);
-      const right = Math.max(x1, x2);
-      if (right - left < 1) return;
-      const top = yOf(Math.max(box.top, box.bottom));
-      const bottom = yOf(Math.min(box.top, box.bottom));
-      if (top == null || bottom == null) return;
+      const x2 = open ? plot.right : xOfTime(box.rightTime);
+      const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+      const top = yAt(Math.max(box.top, box.bottom));
+      const bottom = yAt(Math.min(box.top, box.bottom));
+      if (!Number.isFinite(left) || !Number.isFinite(top) || right - left < 1) return;
       const fillAlpha = Number.isFinite(box.fillAlpha) ? box.fillAlpha : 0.18;
-      if (fillAlpha > 0.01) {
+      if (fillAlpha > 0.01 && box.fill) {
         ctx.globalAlpha = Math.min(1, fillAlpha);
-        ctx.fillStyle = box.fill || 'transparent';
+        ctx.fillStyle = box.fill;
         ctx.fillRect(left, top, right - left, Math.max(1, bottom - top));
         ctx.globalAlpha = 1;
       }
-      const borderAlpha = Number.isFinite(box.borderAlpha) ? box.borderAlpha : 1;
-      if (borderAlpha > 0.01 && box.border) {
-        ctx.globalAlpha = Math.min(1, borderAlpha);
+      if (box.border) {
+        ctx.globalAlpha = Number.isFinite(box.borderAlpha) ? Math.min(1, box.borderAlpha) : 1;
         ctx.strokeStyle = box.border;
         ctx.lineWidth = Math.max(1, Math.min(4, box.borderWidth || 1));
         ctx.setLineDash(box.dashed ? [5, 3] : []);
@@ -398,54 +590,43 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
       }
     });
     (insights.hlines || []).forEach((line) => {
-      const y = yOf(line.price);
-      if (y == null) return;
+      const y = yAt(line.price);
+      if (!Number.isFinite(y)) return;
       ctx.strokeStyle = line.color || style.grid;
       ctx.lineWidth = 1;
       ctx.setLineDash(line.dashed ? [5, 3] : []);
-      ctx.beginPath();
-      ctx.moveTo(plot.left, y);
-      ctx.lineTo(plot.right, y);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
       ctx.setLineDash([]);
     });
     (insights.lines || []).forEach((line) => {
-      const x1 = xOfTime(line.startTime, startIndex);
-      const y1 = yOf(line.startPrice);
-      if (x1 == null || y1 == null) return;
+      const x1 = xOfTime(line.startTime); const y1 = yAt(line.startPrice);
       const open = line.endTime >= Number.MAX_SAFE_INTEGER / 8;
-      const x2 = open ? plot.right : xOfTime(line.endTime, startIndex);
-      const y2 = yOf(line.endPrice);
-      if (x2 == null || y2 == null) return;
+      const x2 = open ? plot.right : xOfTime(line.endTime); const y2 = yAt(line.endPrice);
+      if (![x1, y1, x2, y2].every(Number.isFinite)) return;
       ctx.strokeStyle = line.color || style.accent;
       ctx.lineWidth = Math.max(1, Math.min(4, line.width || 1));
       ctx.setLineDash(line.dashed ? [5, 3] : []);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       ctx.setLineDash([]);
     });
-    (insights.plots || []).forEach((plot_) => {
-      const values = plot_.values || [];
+    (insights.plots || []).forEach((series) => {
+      const values = series.values || [];
       if (!values.length) return;
-      ctx.strokeStyle = plot_.color || style.accent;
-      ctx.lineWidth = Math.max(1, Math.min(4, plot_.width || 1));
+      ctx.strokeStyle = series.color || style.accent;
+      ctx.lineWidth = Math.max(1, Math.min(4, series.width || 1));
       ctx.beginPath();
       let started = false;
       values.forEach((value, index) => {
         if (!Number.isFinite(value)) { started = false; return; }
-        const x = plot.left + (index - startIndex + 0.5) * geometry.barWidth;
-        const y = yOf(value);
-        if (y == null || x < plot.left - 2 || x > plot.right + 2) { started = false; return; }
+        const x = geometry.xAt(index); const y = yAt(value);
+        if (x < plot.left - 2 || x > plot.right + 2) { started = false; return; }
         if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
       });
       ctx.stroke();
     });
     (insights.labels || []).forEach((label) => {
-      const x = xOfTime(label.time, startIndex);
-      const y = yOf(label.price);
-      if (x == null || y == null || !label.text) return;
+      const x = xOfTime(label.time); const y = yAt(label.price);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !label.text) return;
       ctx.font = '10px "JetBrains Mono", monospace';
       const width = ctx.measureText(label.text).width + 8;
       const top = label.above === false ? y + 4 : y - 16;
@@ -457,167 +638,151 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     ctx.restore();
   }
 
-  function drawGrid(plot, low, high, yAt, width) {
+  function drawDrawings() {
+    if (!geometry) return;
+    const all = draft ? [...drawings, draft] : drawings;
+    if (!all.length) return;
+    const { plot, xOfTime, yAt } = geometry;
     ctx.save();
-    ctx.strokeStyle = style.grid;
-    ctx.lineWidth = 1;
-    const steps = 5;
-    for (let index = 0; index <= steps; index += 1) {
-      const price = low + ((high - low) * index) / steps;
-      const y = Math.round(yAt(price)) + 0.5;
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+    all.forEach((d) => {
+      const x1 = xOfTime(d.t1); const y1 = yAt(d.p1);
+      const x2 = xOfTime(d.t2); const y2 = yAt(d.p2);
+      ctx.strokeStyle = d.color || style.accent;
+      ctx.fillStyle = d.color || style.accent;
+      ctx.lineWidth = d.width || 1.6;
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.95;
       ctx.beginPath();
-      ctx.moveTo(plot.left, y);
-      ctx.lineTo(width - AXIS_WIDTH, y);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawVolume(candles, barWidth, bodyWidth, plot, volumeTop, maxVolume) {
-    if (!maxVolume) return;
-    ctx.save();
-    ctx.globalAlpha = 0.18; // OpenChartSkin.VOLUME_ALPHA
-    candles.forEach((candle, index) => {
-      const up = candle.c >= candle.o;
-      ctx.fillStyle = up ? style.bull : style.bear;
-      const height = ((candle.v || 0) / maxVolume) * (plot.bottom - volumeTop);
-      const x = plot.left + barWidth * index + (barWidth - bodyWidth) / 2;
-      ctx.fillRect(x, plot.bottom - height, bodyWidth, height);
-    });
-    ctx.restore();
-  }
-
-  function drawCandles(candles, barWidth, bodyWidth, xAt, yAt) {
-    ctx.save();
-    candles.forEach((candle, index) => {
-      const up = candle.c >= candle.o;
-      ctx.strokeStyle = up ? style.bull : style.bear;
-      ctx.fillStyle = up ? style.bull : style.bear;
-      const x = Math.round(xAt(index)) + 0.5;
-      ctx.lineWidth = Math.max(1, bodyWidth > 4 ? 1.2 : 1);
-      ctx.beginPath();
-      ctx.moveTo(x, yAt(candle.h));
-      ctx.lineTo(x, yAt(candle.l));
-      ctx.stroke();
-      const top = yAt(Math.max(candle.o, candle.c));
-      const bottom = yAt(Math.min(candle.o, candle.c));
-      const bodyHeight = Math.max(1, bottom - top);
-      const left = x - bodyWidth / 2;
-      if (up && bodyWidth > 3) {
-        ctx.strokeRect(Math.round(left) + 0.5, Math.round(top) + 0.5, Math.round(bodyWidth), Math.round(bodyHeight));
-      } else {
-        ctx.fillRect(left, top, bodyWidth, bodyHeight);
-      }
-    });
-    ctx.restore();
-  }
-
-  /** Data-space anchors -> pixels, with the same tool set the phone offers. */
-  function drawDrawings(xAt, yAt, plot) {
-    if (!drawings.length) return;
-    const candles = snapshot.candles || [];
-    const startIndex = Math.max(0, candles.length - offset - visibleCount);
-    if (!candles.length) return;
-    const timeAt = (index) => candles[index]?.t ?? 0;
-    const indexOfTime = (time) => {
-      let best = 0;
-      let bestDistance = Infinity;
-      candles.forEach((candle, index) => {
-        const distance = Math.abs(candle.t - time);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = index;
-        }
-      });
-      return best - startIndex;
-    };
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(plot.left, plot.top, plot.width, plot.height);
-    ctx.clip();
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = style.accent;
-    ctx.fillStyle = style.accent;
-    drawings.forEach((drawing) => {
-      const x1 = xAt(indexOfTime(drawing.t1));
-      const y1 = yAt(drawing.p1);
-      const x2 = xAt(indexOfTime(drawing.t2));
-      const y2 = yAt(drawing.p2);
-      ctx.globalAlpha = 0.9;
-      ctx.beginPath();
-      switch (drawing.tool) {
+      switch (d.tool) {
         case 'h':
-          ctx.moveTo(plot.left, y1);
-          ctx.lineTo(plot.right, y1);
           ctx.setLineDash([5, 4]);
+          ctx.moveTo(plot.left, y1); ctx.lineTo(plot.right, y1);
           break;
         case 'v':
-          ctx.moveTo(x1, plot.top);
-          ctx.lineTo(x1, plot.bottom);
           ctx.setLineDash([5, 4]);
+          ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
         case 'rect':
-          ctx.setLineDash([]);
           ctx.globalAlpha = 0.16;
           ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
-          ctx.globalAlpha = 0.9;
+          ctx.globalAlpha = 0.95;
           ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
           break;
+        case 'ellipse':
+          ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(1, Math.abs(x2 - x1) / 2), Math.max(1, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
+          break;
+        case 'fib': {
+          const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+          FIB_LEVELS.forEach((level) => {
+            const y = y1 + (y2 - y1) * level;
+            ctx.globalAlpha = level === 0.5 ? 0.95 : 0.6;
+            ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+            ctx.font = '10px "JetBrains Mono", monospace';
+            ctx.fillText(`${(level * 100).toFixed(1)}%`, right + 4, y + 3);
+          });
+          ctx.globalAlpha = 0.95;
+          break;
+        }
+        case 'channel': {
+          const offset = (y2 - y1) * 0.5 || 24;
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+          ctx.moveTo(x1, y1 + offset); ctx.lineTo(x2, y2 + offset);
+          ctx.globalAlpha = 0.12;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 + offset); ctx.lineTo(x1, y1 + offset); ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 0.95;
+          break;
+        }
+        case 'brush': {
+          const pts = d.points || [];
+          pts.forEach((pt, i) => {
+            const x = xOfTime(pt.t); const y = yAt(pt.p);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          break;
+        }
+        case 'text':
+          ctx.font = '12px "JetBrains Mono", monospace';
+          ctx.fillText(d.text || '', x1, y1);
+          break;
+        case 'measure': {
+          ctx.setLineDash([4, 3]);
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+          const bars = Math.round((d.t2 - d.t1) / intervalMs());
+          const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;
+          ctx.font = '11px "JetBrains Mono", monospace';
+          ctx.fillText(`${bars} bars · ${(d.p2 - d.p1).toFixed(axisPrecision(geometry.span))} · ${pct.toFixed(2)}%`, x2 + 6, y2 - 6);
+          break;
+        }
+        case 'ray': {
+          const dx = x2 - x1; const dy = y2 - y1;
+          const scale = dx === 0 && dy === 0 ? 1 : Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
+          ctx.moveTo(x1, y1); ctx.lineTo(x1 + dx * Math.max(1, scale), y1 + dy * Math.max(1, scale));
+          break;
+        }
+        case 'line': {
+          const dx = x2 - x1; const dy = y2 - y1;
+          const scale = Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
+          ctx.moveTo(x1 - dx * scale, y1 - dy * scale); ctx.lineTo(x2 + dx * scale, y2 + dy * scale);
+          break;
+        }
         default:
-          ctx.setLineDash([]);
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
       }
       ctx.stroke();
       ctx.setLineDash([]);
-      void timeAt;
     });
     ctx.restore();
   }
 
-  function drawAxis(plot, low, high, yAt, width, height) {
+  function drawAlerts() {
+    if (!geometry) return;
+    const { plot, band, yAt, span } = geometry;
+    const levels = alerts.map((a) => ({ price: Number(a.targetPrice ?? a.target), label: 'Alert' }));
+    if (draftPrice != null) levels.push({ price: draftPrice, label: 'New alert' });
+    ctx.save();
+    ctx.font = '11px "JetBrains Mono", monospace';
+    levels.forEach(({ price, label }) => {
+      if (!Number.isFinite(price)) return;
+      const y = yAt(price);
+      if (y < band.top || y > band.bottom) return;
+      ctx.strokeStyle = style.accent;
+      ctx.fillStyle = style.accent;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillText(`${label} · ${price.toFixed(axisPrecision(span))}`, plot.left + 8, y - 6);
+    });
+    ctx.restore();
+  }
+  function drawAxis(width, low, span, yAt) {
     ctx.save();
     ctx.fillStyle = style.axisText;
     ctx.font = '10px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const steps = 5;
-    const fixed = axisPrecision(high - low);
-    for (let index = 0; index <= steps; index += 1) {
-      const price = low + ((high - low) * index) / steps;
+    const fixed = axisPrecision(span);
+    for (let i = 0; i <= 5; i += 1) {
+      const price = low + (span * i) / 5;
       ctx.fillText(price.toFixed(fixed), width - AXIS_WIDTH + 8, yAt(price));
     }
-    // Last-price tag: the newest close sits in the axis, the way a terminal
-    // marks the level still in play.
     const last = snapshot.candles?.[snapshot.candles.length - 1];
     const close = Number(last?.c);
-    if (Number.isFinite(close) && close >= low && close <= high) {
+    if (Number.isFinite(close)) {
       const y = yAt(close);
-      const boxX = width - AXIS_WIDTH + 4;
-      const boxW = AXIS_WIDTH - 10;
-      const boxH = 18;
-      ctx.fillStyle = style.crosshairChip;
-      if (typeof ctx.roundRect === 'function') {
-        ctx.beginPath();
-        ctx.roundRect(boxX, y - boxH / 2, boxW, boxH, 4);
-        ctx.fill();
-      } else {
-        ctx.fillRect(boxX, y - boxH / 2, boxW, boxH);
+      if (y >= geometry.band.top && y <= geometry.band.bottom) {
+        const boxX = width - AXIS_WIDTH + 4;
+        ctx.fillStyle = style.crosshairChip;
+        ctx.fillRect(boxX, y - 9, AXIS_WIDTH - 10, 18);
+        ctx.fillStyle = style.chipText;
+        ctx.fillText(close.toFixed(fixed), boxX + 6, y);
       }
-      ctx.beginPath();
-      ctx.arc(boxX, y, 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = style.chipText;
-      ctx.fill();
-      ctx.fillStyle = style.chipText;
-      ctx.font = '10px "JetBrains Mono", monospace';
-      ctx.fillText(close.toFixed(fixed), boxX + 8, y);
     }
-    void plot;
-    void height;
     ctx.restore();
   }
-
-  function drawTimeAxis(candles, xAt, plot, height, barWidth) {
+  function drawTimeAxis(candles, xAt, plot, height) {
     ctx.save();
     ctx.fillStyle = style.axisText;
     ctx.font = '10px "JetBrains Mono", monospace';
@@ -630,12 +795,10 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
       const label = new Date(candle.t).toLocaleString('en-GB', {
         month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
       });
-      ctx.fillText(label, xAt(index), height * (1 - BOTTOM_MARGIN) - TIME_HEIGHT + 6);
+      ctx.fillText(label, xAt(index + geometry.start), height - TIME_HEIGHT + 6);
     }
-    void barWidth;
     ctx.restore();
   }
-
   function drawLegend(width) {
     ctx.save();
     ctx.font = '11px "JetBrains Mono", monospace';
@@ -644,34 +807,32 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     ctx.fillStyle = style.legendTitle;
     ctx.fillText(snapshot.symbol || '—', 14, 12);
     ctx.fillStyle = style.legendLabel;
-    ctx.fillText(`${snapshot.interval || ''} · ${snapshot.candles?.length || 0} bars`, 14, 27);
-    void width;
+    ctx.fillText(`${snapshot.interval || ''} · ${total()} bars`, 14, 27);
     ctx.restore();
+    void width;
   }
-
-  function drawCrosshair(width, height) {
+  function drawCrosshair(width) {
     if (!cursor || !geometry) return;
-    const { plot, candles, low, high, barWidth, yAt } = geometry;
+    const { plot, band, start, slot, low, span, xAt, yAt } = geometry;
     if (cursor.x < plot.left || cursor.x > plot.right || cursor.y < plot.top || cursor.y > plot.bottom) {
       onHover?.(null);
       return;
     }
-    const index = Math.max(0, Math.min(candles.length - 1, Math.floor((cursor.x - plot.left) / barWidth)));
-    const candle = candles[index];
-    const price = high - ((cursor.y - plot.top) / (geometry.volumeTop - plot.top)) * (high - low);
+    const index = clamp(Math.floor((cursor.x - plot.left) / slot + start - geometry.shift), start, geometry.end - 1);
+    const candle = snapshot.candles[index];
+    if (!candle) return;
+    const price = low + ((band.bottom - clamp(cursor.y, band.top, band.bottom)) / band.height) * span;
+    const x = xAt(index);
     ctx.save();
     ctx.strokeStyle = style.crosshair;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(Math.round(plot.left + barWidth * index + barWidth / 2) + 0.5, plot.top);
-    ctx.lineTo(Math.round(plot.left + barWidth * index + barWidth / 2) + 0.5, plot.bottom);
-    ctx.moveTo(plot.left, Math.round(cursor.y) + 0.5);
-    ctx.lineTo(plot.right, Math.round(cursor.y) + 0.5);
+    ctx.moveTo(x, plot.top); ctx.lineTo(x, plot.bottom);
+    ctx.moveTo(plot.left, cursor.y); ctx.lineTo(plot.right, cursor.y);
     ctx.stroke();
     ctx.setLineDash([]);
-
-    const label = price.toFixed(axisPrecision(high - low));
+    const label = price.toFixed(axisPrecision(span));
     ctx.font = '10px "JetBrains Mono", monospace';
     const labelWidth = ctx.measureText(label).width + 12;
     ctx.fillStyle = style.crosshairChip;
@@ -681,10 +842,8 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     ctx.textBaseline = 'middle';
     ctx.fillText(label, width - AXIS_WIDTH + 10, cursor.y);
     ctx.restore();
-    void yAt;
     onHover?.({ candle, price, index });
   }
-
   function watermark(width, height, text) {
     ctx.save();
     ctx.fillStyle = style.axisText;
@@ -694,7 +853,6 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
     ctx.fillText(text, width / 2, height / 2);
     ctx.restore();
   }
-
   function axisPrecision(span) {
     if (span >= 1000) return 0;
     if (span >= 100) return 1;
@@ -704,34 +862,47 @@ export function createChart(root, { onHover = null, onAlert = null } = {}) {
   }
 
   schedule();
-
   return {
     update(next) {
-      if (next && (next.symbol !== snapshot.symbol || next.interval !== snapshot.interval)) {
-        offset = 0; visibleCount = 120; priceShift = 0; priceZoom = 1;
-      }
+      const changed = next && (next.symbol !== snapshot.symbol || next.interval !== snapshot.interval);
       snapshot = next || snapshot;
+      if (changed) resetView();
       schedule();
     },
-    setStyle(next) {
-      style = { ...style, ...(next || {}) };
-      schedule();
-    },
+    setStyle(next) { style = { ...style, ...(next || {}) }; schedule(); },
     setAlertMode(enabled) {
-      alertMode = enabled; alertDrag = false; draftPrice = null;
+      alertMode = enabled; draftPrice = null;
       canvas.style.cursor = enabled ? 'crosshair' : 'grab';
       schedule();
     },
     setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
-    /** Boxes, levels, series and labels from the indicators attached to this chart. */
-    setInsights(next) {
-      insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], ...(next || {}) };
+    setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], ...(next || {}) }; schedule(); },
+    setDrawings(next) { drawings = Array.isArray(next) ? next.map((d) => ({ ...d })) : []; schedule(); },
+    setTool(next) { tool = next || 'none'; draft = null; canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
+    setDrawingStyle({ color, width } = {}) {
+      if (color) drawColor = color;
+      if (Number.isFinite(width)) drawWidth = clamp(width, 1, 6);
       schedule();
     },
-    setDrawings(next) {
-      drawings = Array.isArray(next) ? next : [];
-      schedule();
+    undo() {
+      if (!undoStack.length) return;
+      redoStack.push(JSON.stringify(drawings));
+      drawings = JSON.parse(undoStack.pop());
+      emitDrawings();
     },
+    redo() {
+      if (!redoStack.length) return;
+      undoStack.push(JSON.stringify(drawings));
+      drawings = JSON.parse(redoStack.pop());
+      emitDrawings();
+    },
+    clearDrawings() {
+      if (!drawings.length) return;
+      pushHistory();
+      drawings = [];
+      emitDrawings();
+    },
+    supportedSyncTools: SUPPORTED_SYNC,
     redraw: schedule,
     destroy() {
       observer.disconnect();

@@ -110,10 +110,10 @@ export default async function indicatorsView(ctx, container, feature) {
           lines: script.lines,
           updated: mono(fmt.relative(script.updatedAt)),
           actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
-            iconButton('eye', { title: 'Open the code', onClick: () => openScript(script) }),
-            iconButton('chart', { title: 'Attach to the open chart', onClick: () => attach(script) }),
-            iconButton('copy', { title: 'Edit', onClick: () => openEditor(script) }),
-            iconButton('book', { title: 'Rename', onClick: () => renameScript(script) }),
+            iconButton('code', { title: 'Open the code', onClick: () => openScript(script) }),
+            iconButton('attach', { title: 'Attach to the open chart', onClick: () => attach(script) }),
+            iconButton('pencil', { title: 'Edit', onClick: () => openEditor(script) }),
+            iconButton('text', { title: 'Rename', onClick: () => renameScript(script) }),
             iconButton('trash', { title: 'Delete', danger: true, onClick: () => removeScript(script) })),
         }),
       }));
@@ -151,8 +151,8 @@ export default async function indicatorsView(ctx, container, feature) {
           }),
         ],
         actions: [
-          button('Attach to chart', { variant: 'ghost', icon: 'chart', onClick: () => attach(full) }),
-          button('Edit a copy', { icon: 'copy', onClick: () => openEditor(full) }),
+          button('Attach to chart', { variant: 'ghost', icon: 'attach', onClick: () => attach(full) }),
+          button('Edit a copy', { icon: 'pencil', onClick: () => openEditor(full) }),
         ],
       });
     } catch (error) {
@@ -290,8 +290,8 @@ export default async function indicatorsView(ctx, container, feature) {
           overlay: toggleChip(item.overlay, () => update(item, { overlay: !item.overlay })),
           inputs: Object.keys(item.settings || {}).length,
           actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
-            iconButton('copy', { title: 'Inputs and code', onClick: () => openAttachment(item) }),
-            iconButton('bolt', { title: 'Run it now', onClick: () => runScript(null, item.code) }),
+            iconButton('sliders', { title: 'Inputs and code', onClick: () => openAttachment(item) }),
+            iconButton('play', { title: 'Run it now', onClick: (event) => runAttachment(event.currentTarget, item) }),
             iconButton('trash', { title: 'Detach', danger: true, onClick: () => detach(item) })),
         }),
       }));
@@ -326,18 +326,25 @@ export default async function indicatorsView(ctx, container, feature) {
     }
   }
 
-  function openAttachment(item) {
-    const entries = Object.entries(item.settings || {});
-    const draft = { settings: { ...item.settings }, code: item.code || '', codeTouched: Boolean(item.code) };
+  async function openAttachment(item) {
+    let full = item;
+    try {
+      full = await api.get(`/api/indicators/chart/${encodeURIComponent(item.id)}`);
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Could not load the attachment' });
+      return;
+    }
+    const entries = Object.entries(full.settings || {});
+    const draft = { settings: { ...(full.settings || {}) }, code: full.code || '', codeTouched: false };
     const dialog = modal({
-      title: item.title,
+      title: full.title,
       rune: '𐰀',
       body: el('div', { class: 'stack' },
         el('div', { class: 'row row--wrap' },
-          pill(`${item.symbol} · ${item.interval}`),
-          chip(item.overlay ? 'overlay' : 'separate pane'),
-          chip(item.visible ? 'visible' : 'hidden'),
-          mono(`attached ${fmt.relative(item.createdAt)}`)),
+          pill(`${full.symbol} · ${full.interval}`),
+          chip(full.overlay ? 'overlay' : 'separate pane'),
+          chip(full.visible ? 'visible' : 'hidden'),
+          mono(`attached ${fmt.relative(full.createdAt)}`)),
         entries.length
           ? el('div', { class: 'grid grid--2' }, entries.map(([key, value]) => field({
             label: key,
@@ -350,7 +357,7 @@ export default async function indicatorsView(ctx, container, feature) {
           value: draft.code,
           rows: 10,
           spellcheck: false,
-          placeholder: item.code ? '' : 'The list payload omits code — paste a script here only to replace the snapshot',
+          placeholder: 'Paste a script here only to replace the stored snapshot',
           onInput: (value) => { draft.code = value; draft.codeTouched = true; },
         })),
       actions: [
@@ -392,7 +399,7 @@ export default async function indicatorsView(ctx, container, feature) {
         : mono('the library is empty — add a script first'),
       el('div', { class: 'row row--wrap' },
         button('Run over the loaded candles', {
-          icon: 'bolt',
+          icon: 'play',
           disabled: !options.length,
           onClick: (event) => runScript(event.currentTarget, null, scriptId),
         }),
@@ -402,6 +409,24 @@ export default async function indicatorsView(ctx, container, feature) {
         text: 'A run executes the script on the phone, over the candles the chart feed already loaded — up to 320 bars, with no extra network call.',
       }));
     render(runRoot, body);
+  }
+
+  async function runAttachment(buttonNode, item) {
+    if (buttonNode) buttonNode.disabled = true;
+    try {
+      const result = await api.post('/api/indicators/run', {
+        attachmentId: item.id,
+        symbol: item.symbol || target.symbol,
+        interval: item.interval || target.interval,
+        settings: item.settings || {},
+      });
+      lastRun = result;
+      renderRun();
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Run failed' });
+    } finally {
+      if (buttonNode) buttonNode.disabled = false;
+    }
   }
 
   async function runScript(buttonNode, code, scriptId) {

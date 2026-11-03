@@ -80,8 +80,6 @@ import com.pricealert.dossier.ui.news.NewsScreen
 import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
-import com.pricealert.dossier.ui.i18n.AppLanguage
-import com.pricealert.dossier.ui.i18n.LocalAppLanguage
 import com.pricealert.dossier.ui.theme.DossierColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -200,7 +198,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     }
                     composable("settings") {
                         TabReveal {
-                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode, language = settings.language, onLanguage = appViewModel::setLanguage)
+                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
                         }
                     }
                 }
@@ -346,7 +344,7 @@ private fun AppDrawer(
     // Keyed on the width: a rotation recomputes the pixels rather than leaving the
     // drawer half off a screen it was not measured against.
     val widthPx = with(density) { DRAWER_WIDTH.toPx() }
-    val rtl = LocalAppLanguage.current == AppLanguage.FA
+    val rtl = false
     val closedOffset = if (rtl) widthPx else -widthPx
     // -widthPx is closed (the panel sits fully off the screen), 0 is open.
     val offset = remember(widthPx) { Animatable(closedOffset) }

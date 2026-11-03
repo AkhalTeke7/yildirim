@@ -73,7 +73,6 @@ import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.PulseDot
 import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.remote.RemoteAccessPane
-import com.pricealert.dossier.ui.i18n.AppLanguage
 import com.pricealert.dossier.ui.i18n.tr
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
@@ -102,9 +101,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearFlash() { _flash.value = null }
 
-    fun setLanguage(language: AppLanguage) = viewModelScope.launch {
-        container.settings.setLanguage(language)
-    }
 
     fun setTheme(mode: ThemeMode) = viewModelScope.launch {
         container.settings.setTheme(mode)
@@ -242,8 +238,6 @@ private fun systemProxyDescription(): String = runCatching {
 fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
     themeMode: ThemeMode,
-    language: AppLanguage = AppLanguage.EN,
-    onLanguage: (AppLanguage) -> Unit = {},
     viewModel: SettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
 ) {
     val palette = Dossier.colors
@@ -296,28 +290,9 @@ fun SettingsScreen(
             SettingsPaneCard(
                 pane = SettingsPane.APPEARANCE,
                 open = openPane == SettingsPane.APPEARANCE,
-                summary = "${tr(themeMode.name.lowercase().replaceFirstChar { it.uppercase() })} · ${language.label}",
+                summary = tr(themeMode.name.lowercase().replaceFirstChar { it.uppercase() }),
                 onToggle = { openPane = if (openPane == SettingsPane.APPEARANCE) null else SettingsPane.APPEARANCE },
             ) {
-                MonoLabel("LANGUAGE", palette.muted)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Choose the app and web dashboard language. Persian uses right-to-left layout and Vazirmatn.",
-                    fontSize = 12.sp, color = palette.muted,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppLanguage.entries.forEach { option ->
-                        val active = option == language
-                        DossierButton(
-                            text = option.label,
-                            onClick = { onLanguage(option) },
-                            variant = if (active) ButtonVariant.BONE else ButtonVariant.GHOST,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
                 MonoLabel("THEME", palette.muted)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.clip(RoundedCornerShape(14.dp)).background(palette.panel2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

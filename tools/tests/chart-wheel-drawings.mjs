@@ -81,6 +81,29 @@ wheel(870, 200, 100); await wait(); const restoredVertical = await probe();
 assert(restoredVertical.span > zoomedVertical.span, 'wheel down on price axis contracts prices');
 assert.equal(restoredVertical.index, beforeVertical.index);
 assert(Math.abs(restoredVertical.top - beforeVertical.top) < 1e-8 && Math.abs(restoredVertical.bottom - beforeVertical.bottom) < 1e-8, 'opposite wheel steps reverse price zoom');
+// Deep price-axis compression is not stopped at the old 40x ceiling, and
+// remains anchored at the pointer. Opposite steps restore the original scale.
+cv.dispatchEvent(new window.MouseEvent('dblclick', { clientX: 300, clientY: 200 })); await wait();
+const baseline = await probe();
+pointer('pointermove', 250, 200); await wait(); const anchor = hover.price;
+for (let i = 0; i < 55; i++) wheel(870, 200, 100);
+await wait(); const compressed = await probe();
+assert(compressed.span / baseline.span > 100, 'price axis can compress well beyond the old 40x limit');
+pointer('pointermove', 250, 200); await wait(); assert(Math.abs(hover.price - anchor) < 1e-7, 'price pivot stays anchored during deep compression');
+for (let i = 0; i < 55; i++) wheel(870, 200, -100);
+await wait(); const expanded = await probe();
+assert(Math.abs(expanded.span - baseline.span) < 1e-7, 'price scale can zoom back in');
+
+// The margin is part of the visible price plot, not a dead zone where
+// crosshair prices or drawing anchors are clamped to the former candle band.
+cv.dispatchEvent(new window.MouseEvent('dblclick', { clientX: 300, clientY: 200 })); await wait();
+pointer('pointermove', 250, 450); await wait(); const aboveMargin = hover.price;
+pointer('pointermove', 250, 470); await wait(); const marginPrice = hover.price;
+assert(marginPrice < aboveMargin, 'crosshair price continues changing through the bottom margin');
+chart.setTool('h');pointer('pointerdown', 250, 470);pointer('pointerup', 250, 470);await wait();
+assert(Math.abs(lastDrawings.at(-1).p1 - marginPrice) < 1e-8, 'drawing anchor agrees with crosshair in the bottom margin');
+chart.clearDrawings();chart.setTool('none');
+
 // The crosshair follows the pointer beyond the last candle instead of sticking to it.
 cv.dispatchEvent(new window.MouseEvent('dblclick', { clientX: 300, clientY: 200 })); await wait();
 for (const x of [770, 810]) {

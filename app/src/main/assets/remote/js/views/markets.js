@@ -26,6 +26,9 @@ export default async function marketsView(ctx, container, feature) {
   const chartCrosshair = el('div', { class: 'chart__crosshair' });
   const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
     el('div', { class: 'spinner' }), el('span', { text: 'requesting candles' }));
+  const indicatorIssueText = el('span');
+  const indicatorIssue = el('div', { class: 'chart-indicator-issue', role: 'status', hidden: true }, indicatorIssueText,
+    el('button', { type: 'button', class: 'chart-indicator-issue__open', text: 'Indicators', onClick: () => indicatorButton.click() }));
   const selectionBar = el('div', { class: 'chart-selection', style: { display: 'none' }, role: 'toolbar', 'aria-label': 'Selected drawing' });
   let selectedDrawing = null;
   const editDrawingNote = () => {
@@ -52,12 +55,15 @@ export default async function marketsView(ctx, container, feature) {
     onChange: event => chart.setSelectedStyle({ width: Number(event.target.value) }) },
     [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
   const opacityText = el('span', { text: '16%' });
-  const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, opacityText, selectedOpacity);
+  const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
   const lineSwatch = el('label', { class: 'chart-selection__swatch' }, el('span', { text: 'Line' }), selectedColor);
   const fillSwatch = el('label', { class: 'chart-selection__swatch' }, el('span', { text: 'Fill' }), selectedFill);
-  selectionBar.append(selectionGrip, lineSwatch, fillSwatch, opacityControl, selectedWidth,
+  const widthControl = el('label', { class: 'chart-selection__swatch chart-selection__width' }, el('span', { text: 'Width' }), selectedWidth);
+  const selectionActions = el('div', { class: 'chart-selection__actions' });
+  selectionActions.append(
     iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote }),
     iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() }));
+  selectionBar.append(selectionGrip, lineSwatch, fillSwatch, opacityControl, widthControl, selectionActions);
   let toolbarDrag = null;
   selectionGrip.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
@@ -87,7 +93,7 @@ export default async function marketsView(ctx, container, feature) {
   const toolbarObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampToolbar);
   toolbarObserver?.observe(chartRoot);
   off.push(() => toolbarObserver?.disconnect());
-  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar);
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar, indicatorIssue);
 
   const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' });
   const chartActions = el('div', { class: 'row row--wrap' });
@@ -371,6 +377,12 @@ export default async function marketsView(ctx, container, feature) {
         el('div', { text: `cursor ${price.toFixed(5)}` }));
     },
   });
+  const initialDrawingStyle = chart.getDrawingStyle();
+  drawingColor.value = initialDrawingStyle.color;
+  if (![...drawingWidth.options].some(option => Number(option.value) === initialDrawingStyle.width)) {
+    drawingWidth.appendChild(el('option', { value: String(initialDrawingStyle.width), text: `${initialDrawingStyle.width}px` }));
+  }
+  drawingWidth.value = String(initialDrawingStyle.width);
 
   render(chartCard,
     el('div', { class: 'chart-card__head' },
@@ -665,11 +677,17 @@ export default async function marketsView(ctx, container, feature) {
     }, delay);
   }
 
+  function showIndicatorIssues(issues) {
+    indicatorIssue.hidden = issues.length === 0;
+    indicatorIssueText.textContent = issues.slice(0, 2).join(' · ') + (issues.length > 2 ? ` · +${issues.length - 2} more` : '');
+  }
+
   async function loadInsights() {
     const symbol = snapshot.symbol;
     const interval = snapshot.interval;
     if (!symbol || !interval || !(snapshot.candles || []).length) {
       chart.setInsights(null);
+      showIndicatorIssues([]);
       return;
     }
     const version = ++insightGeneration;
@@ -679,21 +697,38 @@ export default async function marketsView(ctx, container, feature) {
       if (version !== insightGeneration) return;
       const attached = (payload.attached || []).filter((item) => item.visible !== false);
       const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
+      const issues = [];
       for (const item of attached) {
         // The list payload omits code on purpose; the server resolves the stored
         // attachment snapshot by id, so "Run" never sends an empty code field.
         const body = { attachmentId: item.id, symbol, interval, settings: item.settings || {} };
-        const answer = await api.post('/api/indicators/run', body).catch(() => null);
+        let answer;
+        try { answer = await api.post('/api/indicators/run', body); }
+        catch (error) {
+          if (version !== insightGeneration) return;
+          issues.push(`${item.title || 'Indicator'}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+          continue;
+        }
         if (version !== insightGeneration) return;
+        if (answer?.error) {
+          const error = answer.error;
+          const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
+          issues.push(`${item.title || 'Indicator'}${location}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+          continue;
+        }
         const result = answer?.result;
-        if (!result || result.overlay === false) continue;
+        if (!result) { issues.push(`${item.title || 'Indicator'}: No result returned`); continue; }
+        if (result.overlay === false) continue;
         Object.keys(merged).filter((key) => key !== 'tables').forEach((key) => { merged[key].push(...(result[key] || [])); });
         if (result.table) merged.tables.push(result.table);
       }
       chart.setInsights(merged);
+      showIndicatorIssues(issues);
     } catch (error) {
-      // The candles stay; the note under the chart says the studies did not run.
-      if (!disposed && version === insightGeneration) renderStatus(error.message);
+      if (!disposed && version === insightGeneration) {
+        chart.setInsights(null);
+        showIndicatorIssues([`Indicators: ${String(error.message || 'Could not load indicators').slice(0, 200)}`]);
+      }
     } finally {
       insightLoading = false;
       if (insightPending) { insightPending = false; scheduleInsights(150); }
@@ -824,6 +859,7 @@ export default async function marketsView(ctx, container, feature) {
     if ((payload.symbol && payload.symbol !== snapshot.symbol) || (payload.interval && payload.interval !== snapshot.interval)) {
       insightGeneration += 1;
       chart.setInsights(null);
+      showIndicatorIssues([]);
     }
     snapshot = { ...snapshot, ...payload };
     if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
@@ -852,6 +888,7 @@ export default async function marketsView(ctx, container, feature) {
     if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
       insightGeneration += 1;
       chart.setInsights(null);
+      showIndicatorIssues([]);
     }
     snapshot = { ...snapshot, ...data };
     if (data.requestedBars) historySelect.value = String(data.requestedBars);

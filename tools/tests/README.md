@@ -807,3 +807,12 @@ The JVM and source guards are not Android device, Compose rendering, or live Tra
 ### Native drawing edit compilation
 
 - `JAVA_HOME=... KOTLINC=... bash tools/tests/run-native-edit-compile.sh` extracts and compiles the production selection/edit gesture block with Kotlin/JVM pointer stubs. It checks nullable drawing types and drag, tap, cancellation and multitouch behavior. This does not replace an Android build or device test.
+
+### Price plot and vertical scale
+
+- `node --experimental-default-type=module tools/tests/chart-price-area.mjs` checks real canvas clipping for candles, drawings and indicator boxes, bottom-of-plot panning, and the absence of the built-in volume histogram.
+- `chart-wheel-drawings.mjs` checks deep price-axis compression, the anchored price, reversal, and crosshair/drawing alignment in the plot margins.
+- `JAVA_HOME=... KOTLINC=... bash tools/tests/run-native-price-area.sh` compiles the production Kotlin price geometry and scaling with stubs, testing the optional indicator pane and deep zoom. This is not an Android build or device test.
+- `node --experimental-default-type=module tools/tests/indicator-chart-errors.mjs` checks that chart indicator execution and connection errors are visible, other successful overlays still render, and errors clear after recovery or a timeframe change. These are mocked API tests, not tests of a user's Pine script.
+- `node --experimental-default-type=module tools/tests/chart-drawing-preferences.mjs` verifies per-tool line/fill/opacity/width defaults across chart recreation, global overrides, and corrupt browser storage. `chart-drawing-browser.cjs desktop|mobile` exercises real selection, reload, new shape inheritance and a compact responsive toolbar. These preferences are local to the browser/origin, not phone settings.
+- `chart-device-resolution.mjs` also checks indicator box borders against the physical pixel grid at fractional and high DPRs; `chart-device-resolution-browser.cjs` checks actual Chromium canvas sizing and export.

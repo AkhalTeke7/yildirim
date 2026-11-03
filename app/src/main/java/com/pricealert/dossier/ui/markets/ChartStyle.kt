@@ -220,12 +220,8 @@ object OpenChartSkin {
 
     fun of(id: String?): ChartSkinColors = all.firstOrNull { it.id == id } ?: steel
 
-    /** Volume columns are the candle colour at this opacity. */
-    const val VOLUME_ALPHA = 0.18f
-
-    /** lwc `scaleMargins: { top: 0.06, bottom: 0.18 }` - air above, volume below. */
+    /** Price scale margins; these do not clip visible candles or drawings. */
     const val TOP_MARGIN = 0.06f
-    const val VOLUME_LANE = 0.16f
     const val BOTTOM_MARGIN = 0.04f
 }
 

@@ -26,6 +26,7 @@ object AlertFactory {
         note: String,
         channel: String,
         editingId: String? = null,
+        confirmationConfig: StructureConfirmationConfig? = null,
     ): Result<AlertEntity> {
         val normalized = normalizeNumber(targetRaw)
         val target = normalized.toDoubleOrNull()
@@ -47,6 +48,9 @@ object AlertFactory {
             val livePrice = app.tradingViewFeed.quotes.value[meta!!.symbol]?.price
                 ?: runCatching { app.priceApi.fetchPrices()[meta.symbol]?.price }.getOrNull()
             val state = if (livePrice == null || livePrice < target) "up" else "down"
+            val existing = editingId?.let { app.db.alertDao().byId(it) }
+            val config = (confirmationConfig ?: existing?.let { StructureCodec.config(it.confirmationConfig) }
+                ?: StructureConfirmationConfig.MSS_5M).normalized()
             val entity = AlertEntity(
                 id = editingId ?: UUID.randomUUID().toString(),
                 pair = pair,
@@ -59,7 +63,9 @@ object AlertFactory {
                 state = state,
                 currentPrice = livePrice,
                 enabled = 1,
-                createdAt = isoNow(),
+                createdAt = existing?.createdAt ?: isoNow(),
+                confirmationMode = StructureConfirmationConfig.MODE_MSS_5M,
+                confirmationConfig = StructureCodec.config(config),
             )
             app.db.alertDao().upsert(entity)
             TradingViewStreamService.sync(app)

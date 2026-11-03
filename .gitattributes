@@ -1,0 +1,2 @@
+# Preserve the user-supplied script byte-for-byte, including CRLF and blank-line spaces.
+app/src/main/assets/pine/ict_market_structure.pine -text whitespace=cr-at-eol,-blank-at-eol

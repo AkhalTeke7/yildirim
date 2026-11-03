@@ -686,3 +686,29 @@ following candidates is applicable". The chart's source rectangle is now a `Rect
 built from `roundToInt()`ed edges, and `check-share-presets.py` fails if it goes
 back to a `RectF` source. Look up the overload list before trusting a Canvas call
 that has one: the compiler is the only other reader of this code.
+
+## Two-stage alert / market structure
+
+With the local `kotlin-compiler` npm package and a Java runtime available, run:
+
+```sh
+npm install --no-save --package-lock=false kotlin-compiler
+bash tools/tests/run-market-structure.sh
+python3 tools/tests/check-two-stage-alerts.py
+```
+
+The pure Kotlin fixture checks both MSS directions, sweep/invalid-break rejection,
+FVG and break-distance filters, pivot separation, duplicate candles, and parity with
+the bundled Pine study on seeded synthetic bars. It also checks the Pine smart-label
+and descending-loop support. The Python check exercises the 7→8 migration SQL in
+SQLite and verifies the supplied Pine file's hash. These are not Android device,
+network-feed, Room instrumentation, or notification delivery tests.
+
+The library study is the supplied Pine source unchanged. Alerts use its market
+structure and FVG rules plus additional alert-only filters: minimum spacing between
+successive same-side pivots (ATR and bars), and minimum close distance past the
+level (ATR). The alert starts after zone touch and uses independent five-minute
+feeds, never the chart feed. It treats the candle containing the touch as warm-up
+and waits for the next bar as proof of a completed candle. A long feed outage that
+exceeds the 5,000-bar history window is flagged instead of silently skipping bars;
+editing an alert starts a new watch. Resuming a paused alert also starts a new watch.

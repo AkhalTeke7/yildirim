@@ -116,6 +116,18 @@ data class AlertEntity(
     val currentPrice: Double?,
     val enabled: Int = 1,
     val createdAt: String,
+    /** Two-stage confirmation mode; zone touch never fires by itself. */
+    @ColumnInfo(defaultValue = "'mss5m'") val confirmationMode: String = "mss5m",
+    /** JSON encoding of StructureConfirmationConfig (zone radius + pivot filters). */
+    @ColumnInfo(defaultValue = "'{}'") val confirmationConfig: String = "{}",
+    /** Epoch ms when the zone was reached; 0 = still waiting for the zone. */
+    @ColumnInfo(defaultValue = "0") val armedAt: Long = 0L,
+    /** Open time of the last closed 5m candle pushed into the detector. */
+    @ColumnInfo(defaultValue = "0") val lastClosedBarTime: Long = 0L,
+    /** Persisted MarketStructureState JSON; empty until the first warm-up. */
+    @ColumnInfo(defaultValue = "''") val structureState: String = "",
+    /** Human-readable last pattern outcome, e.g. "Sweep rejected" / "Invalid break". */
+    @ColumnInfo(defaultValue = "''") val lastStructureEvent: String = "",
 )
 
 @Dao
@@ -129,8 +141,42 @@ interface AlertDao {
     @Query("SELECT * FROM alerts WHERE enabled = 1")
     suspend fun enabledOnce(): List<AlertEntity>
 
+    @Query("SELECT * FROM alerts WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): AlertEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(alert: AlertEntity)
+
+    /**
+     * Stage 1 of a two-stage alert. The `armedAt = 0` guard makes arming
+     * idempotent even if a REST check and a live tick race each other.
+     */
+    @Query(
+        "UPDATE alerts SET armedAt = :armedAt, lastClosedBarTime = 0, structureState = '', " +
+            "lastStructureEvent = :status WHERE id = :id AND enabled = 1 AND armedAt = 0 " +
+            "AND target = :target AND state = :direction AND confirmationConfig = :config"
+    )
+    suspend fun arm(id: String, armedAt: Long, status: String, target: Double, direction: String, config: String): Int
+
+    /** A pause toggle never resurrects a row that was concurrently triggered/deleted. */
+    @Query(
+        "UPDATE alerts SET enabled = :enabled, " +
+            "armedAt = CASE WHEN :enabled = 1 THEN 0 ELSE armedAt END, " +
+            "lastClosedBarTime = CASE WHEN :enabled = 1 THEN 0 ELSE lastClosedBarTime END, " +
+            "structureState = CASE WHEN :enabled = 1 THEN '' ELSE structureState END, " +
+            "lastStructureEvent = CASE WHEN :enabled = 1 THEN '' ELSE lastStructureEvent END WHERE id = :id"
+    )
+    suspend fun setEnabled(id: String, enabled: Int): Int
+
+    @Query(
+        "UPDATE alerts SET lastClosedBarTime = :barTime, structureState = :state, " +
+            "lastStructureEvent = :status WHERE id = :id AND enabled = 1 AND armedAt = :armedAt"
+    )
+    suspend fun saveStructure(id: String, armedAt: Long, barTime: Long, state: String, status: String): Int
+
+    /** Claim-on-fire: only the caller that deletes the still-armed row may notify. */
+    @Query("DELETE FROM alerts WHERE id = :id AND enabled = 1 AND armedAt = :armedAt")
+    suspend fun deleteIfArmed(id: String, armedAt: Long): Int
 
     @Query("DELETE FROM alerts WHERE id = :id")
     suspend fun delete(id: String)
@@ -231,7 +277,7 @@ interface AiMessageDao {
     IndicatorScriptEntity::class,
     ChartIndicatorEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -341,6 +387,17 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alerts ADD COLUMN confirmationMode TEXT NOT NULL DEFAULT 'mss5m'")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN confirmationConfig TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN armedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN lastClosedBarTime INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN structureState TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN lastStructureEvent TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -355,6 +412,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

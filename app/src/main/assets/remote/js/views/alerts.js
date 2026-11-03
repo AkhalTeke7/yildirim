@@ -112,7 +112,7 @@ export default async function alertsView(ctx, container, feature) {
         { key: 'live', label: 'Live', numeric: true },
         { key: 'distance', label: 'Distance', numeric: true },
         { key: 'channel', label: 'Channel' },
-        { key: 'state', label: 'Armed' },
+        { key: 'state', label: 'Stage' },
         { key: 'actions', label: '', numeric: true },
       ],
       rows: alerts,
@@ -139,7 +139,8 @@ export default async function alertsView(ctx, container, feature) {
             type: 'button',
             'aria-pressed': String(alert.enabled),
             onClick: () => toggle(alert),
-            text: alert.enabled ? 'armed' : 'paused',
+            text: !alert.enabled ? 'paused' : alert.phase === 'confirmation' ? 'waiting for 5m MSS' : 'waiting for zone',
+            title: alert.structureStatus || 'Click to pause or resume',
           }),
           actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
             iconButton('copy', { title: 'Edit alert', onClick: () => openEditor(alert) }),
@@ -192,6 +193,7 @@ export default async function alertsView(ctx, container, feature) {
       target: alert?.targetInput || '',
       note: alert?.note || '',
       channel: alert?.channel || channels[0] || 'Phone',
+      confirmationConfig: { zoneRadius: 0, pivotLength: 5, displacementLookback: 10, minPivotAtr: 0.75, minPivotBars: 5, minBreakAtr: 0.10, requireDisplacement: true, ...(alert?.confirmationConfig || {}) },
     };
     const body = el('div', { class: 'stack' },
       field({
@@ -213,6 +215,36 @@ export default async function alertsView(ctx, container, feature) {
         onChange: (value) => { draft.channel = value; },
       }),
       field({
+        label: 'Zone radius (price units)',
+        value: String(draft.confirmationConfig.zoneRadius),
+        onInput: (value) => { draft.confirmationConfig.zoneRadius = value; },
+      }),
+      field({
+        label: 'Pivot length (5m bars)',
+        value: String(draft.confirmationConfig.pivotLength),
+        onInput: (value) => { draft.confirmationConfig.pivotLength = value; },
+      }),
+      field({
+        label: 'Minimum pivot separation (ATR)',
+        value: String(draft.confirmationConfig.minPivotAtr),
+        onInput: (value) => { draft.confirmationConfig.minPivotAtr = value; },
+      }),
+      field({
+        label: 'Minimum pivot separation (bars)',
+        value: String(draft.confirmationConfig.minPivotBars),
+        onInput: (value) => { draft.confirmationConfig.minPivotBars = value; },
+      }),
+      field({
+        label: 'Minimum break distance (ATR)',
+        value: String(draft.confirmationConfig.minBreakAtr),
+        onInput: (value) => { draft.confirmationConfig.minBreakAtr = value; },
+      }),
+      field({
+        label: 'FVG displacement lookback (bars)',
+        value: String(draft.confirmationConfig.displacementLookback),
+        onInput: (value) => { draft.confirmationConfig.displacementLookback = value; },
+      }),
+      field({
         label: 'Note',
         value: draft.note,
         rows: 2,
@@ -220,8 +252,8 @@ export default async function alertsView(ctx, container, feature) {
         onInput: (value) => { draft.note = value; },
       }),
       el('div', { class: 'hint hint--dim' },
-        'The direction is derived from the live price, exactly like the phone does: a target above the '
-        + 'current price arms "rises to", below arms "falls to".'));
+        'Touching the zone starts monitoring, not the alarm. A rising approach waits for bearish MSS; '
+        + 'a falling approach waits for bullish MSS. Only closed 5-minute candles confirm it. Pivot separation compares successive highs or successive lows; break distance is measured beyond that level. Editing restarts the watch.'));
 
     const dialog = modal({
       title: alert ? `Edit · ${alert.pair}` : 'New alert',

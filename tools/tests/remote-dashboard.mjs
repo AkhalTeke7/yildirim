@@ -262,6 +262,15 @@ dispose = await alertsView(ctx, root, {});
 assert(root.textContent.includes('Gold / USD'));
 assert(!alertFetches.some((path) => path.includes('/triggered')), 'no crossing archive request');
 assert(!root.textContent.toLowerCase().includes('crossing'), 'no past/triggered alerts section');
+assert(root.textContent.includes('waiting for zone'), 'first stage is shown');
+root.querySelector('button[title="Edit alert"]').click();
+const alertEditor = document.querySelector('.modal-backdrop');
+assert(alertEditor.textContent.includes('Minimum pivot separation (ATR)'));
+assert(alertEditor.textContent.includes('Minimum break distance (ATR)'));
+assert(alertEditor.textContent.includes('closed 5-minute candles'));
+alertEditor.querySelector('button[aria-label="Close"]').click();
+emit('alerts.changed', { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', target: 3900, enabled: true, phase: 'confirmation', channel: 'Phone' }] });
+assert(root.textContent.includes('waiting for 5m MSS'), 'second stage is shown');
 dispose();
 
 // Market sessions: the windows and the overlap come from the phone, and every bar

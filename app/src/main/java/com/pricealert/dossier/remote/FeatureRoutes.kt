@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.alert.AlertFactory
+import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
@@ -513,6 +514,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 body.text("note", Limits.NOTE),
                 body.text("channel", Limits.NAME),
                 body.text("id", 64).ifBlank { null },
+                body.optJSONObject("confirmationConfig")?.let { StructureCodec.config(it.toString()) },
             ).fold(
                 onSuccess = { alert ->
                     syncMonitor(deps.app)
@@ -533,6 +535,23 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 return@put
             }
             val body = call.bodyObject()
+            // A pause toggle must not recreate the alert or erase its checkpoint.
+            if (body.length() == 1 && body.has("enabled")) {
+                val enabled = body.bool("enabled", true)
+                val dao = deps.app.db.alertDao()
+                if (dao.setEnabled(id, if (enabled) 1 else 0) == 0) {
+                    call.fail(HttpStatusCode.NotFound, "Alert is no longer active")
+                    return@put
+                }
+                val stored = dao.byId(id)
+                if (stored == null) {
+                    call.fail(HttpStatusCode.NotFound, "Alert is no longer active")
+                    return@put
+                }
+                syncMonitor(deps.app)
+                call.json(RemoteJson.alert(stored).put("saved", true))
+                return@put
+            }
             val result = AlertFactory.create(
                 deps.app,
                 body.text("pair", Limits.NAME).ifBlank { existing.pair },
@@ -541,6 +560,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                 if (body.has("note")) body.text("note", Limits.NOTE) else existing.note,
                 if (body.has("channel")) body.text("channel", Limits.NAME) else existing.channel,
                 editingId = id,
+                confirmationConfig = body.optJSONObject("confirmationConfig")?.let { StructureCodec.config(it.toString()) },
             )
             val updated = result.getOrElse { error ->
                 call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Alert rejected")
@@ -611,7 +631,7 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                     return@post
                 }
             val recent = deps.app.db.triggeredDao().allOnce().take(20)
-            call.ok(if (fired == 0) "No target crossed" else "$fired alert(s) fired") {
+            call.ok(if (fired == 0) "Zones checked; confirmation awaits closed 5m candles" else "$fired alert(s) fired") {
                 put("fired", fired)
                 put("triggered", jsonArray(recent, RemoteJson::triggered))
             }

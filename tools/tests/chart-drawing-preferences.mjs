@@ -1,0 +1,15 @@
+/** Drawing defaults survive new charts/reloads, separately for each tool. */
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+const dom=new JSDOM('<!doctype html><body></body>',{url:'http://phone.test'});
+for(const k of ['window','document','navigator','localStorage'])Object.defineProperty(globalThis,k,{value:dom.window[k],configurable:true});
+globalThis.ResizeObserver=class{observe(){}disconnect(){}};window.requestAnimationFrame=fn=>window.setTimeout(fn,1);window.cancelAnimationFrame=window.clearTimeout;
+dom.window.HTMLCanvasElement.prototype.getContext=()=>new Proxy({measureText:()=>({width:20})},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)});
+const {createChart}=await import('../../app/src/main/assets/remote/js/chart.js');const candles=Array.from({length:200},(_,i)=>({t:1700000000000+i*60000,o:100,c:101,h:110,l:90}));
+let latest=[];function setup(){const root=document.createElement('div');Object.defineProperties(root,{clientWidth:{value:900},clientHeight:{value:500}});document.body.append(root);const chart=createChart(root,{onDrawingsChange:d=>latest=d});chart.update({symbol:'X',interval:'1',candles});return {root,chart,canvas:root.querySelector('canvas')}}
+function pointer(canvas,type,x,y){let e=new window.MouseEvent(type,{button:0,clientX:x,clientY:y,bubbles:true});Object.defineProperty(e,'pointerId',{value:1});canvas.dispatchEvent(e)}
+const wait=()=>new Promise(r=>setTimeout(r,20));const draw=async(v,tool)=>{v.chart.setTool(tool);pointer(v.canvas,'pointerdown',300,180);pointer(v.canvas,'pointermove',440,250);pointer(v.canvas,'pointerup',440,250);await wait();return latest.at(-1)};
+let v=setup();await wait();let first=await draw(v,'rect');v.chart.setTool('none');pointer(v.canvas,'pointerdown',300,180);pointer(v.canvas,'pointerup',300,180);await wait();v.chart.setSelectedStyle({color:'#123456',fillColor:'#aabbcc',fillOpacity:0.35,width:3.2});assert.equal(latest[0].color,'#123456');v.chart.destroy();v.root.remove();
+v=setup();await wait();const next=await draw(v,'rect');assert.equal(next.color,'#123456');assert.equal(next.fillColor,'#aabbcc');assert.equal(next.fillOpacity,0.35);assert.equal(next.width,3.2);const line=await draw(v,'trend');assert.equal(line.color,'#f0b90b','other tools retain their own defaults');assert.equal(line.fillColor,undefined);
+v.chart.setDrawingStyle({color:'#abcdef',width:2.4});v.chart.destroy();v.root.remove();v=setup();await wait();assert.deepEqual(v.chart.getDrawingStyle(),{color:'#abcdef',width:2.4});const updated=await draw(v,'rect');assert.equal(updated.color,'#abcdef');assert.equal(updated.width,2.4);assert.equal(updated.fillColor,'#aabbcc','global line changes preserve fill preference');assert.equal(updated.fillOpacity,0.35);
+v.chart.destroy();localStorage.setItem('yildirim.chart.drawingStyles.v1','bad json');v=setup();assert.deepEqual(v.chart.getDrawingStyle(),{color:'#f0b90b',width:1.6});v.chart.destroy();console.log('OK — per-tool drawing styles persist across chart instances with global overrides and corrupt storage fallback');

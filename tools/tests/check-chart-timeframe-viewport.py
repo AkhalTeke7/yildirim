@@ -9,8 +9,8 @@ for name in ('draft', 'crosshair', 'visualClose'):
     assert f'var {name} by remember(resetKey)' in chart, name
 assert 'remember(resetKey) { LiveCandleTransition() }' in chart
 assert 'LaunchedEffect(total, resetKey, loading)' in chart
-assert chart.count('pointerInput(resetKey, tool, onPlaceAlert != null, total)') == 2
-assert 'pointerInput(resetKey, tool, drawings, total)' in chart
+assert chart.count('pointerInput(resetKey, tool, onPlaceAlert != null, total, hasPanes)') == 2
+assert 'pointerInput(resetKey, tool, drawings, total, hasPanes)' in chart
 assert 'pendingOffset ?: offsetBars' in chart and 'if (offsetBars == wanted || !loading) pendingOffset = null' in chart
 assert markets.count('viewportKey = market.symbol,') == 2, 'normal and fullscreen chart preserve the viewport per symbol'
 assert markets.count('loading = chart.loading,') == 2

@@ -2369,10 +2369,6 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   .chart-topbar .chart-select::after { inset-inline-end: 12px; }
 }
 
-/* Actions for one selected drawing, kept above the canvas in full screen too. */
-.chart-selection { position: absolute; z-index: 4; top: 48px; right: 12px; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px #0003; }
-.chart-selection .button--icon { width: 34px; height: 34px; }
-
 /* Candle parts: one checkbox and independent up/down swatches, like the chart. */
 .candle-settings { display: grid; gap: 12px; }
 .candle-settings__previous, .candle-settings__toggle { display: flex; align-items: center; gap: 10px; font: 13px 'Inter', sans-serif; color: var(--bone); cursor: pointer; }
@@ -2381,19 +2377,29 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .candle-settings__swatch { width: 38px; height: 38px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 4px; }
 .candle-settings__swatch input { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
 
-.chart-selection { align-items: center; max-width: calc(100% - 8px); }
-.chart-selection__grip { cursor: grab; touch-action: none; user-select: none; color: var(--muted); padding: 6px; font-size: 19px; line-height: 1; }
-.chart-selection__grip:active { cursor: grabbing; }
-.chart-selection__color { width: 34px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 5px; background: transparent; cursor: pointer; }
 
-.chart-selection__opacity { width: 50px; accent-color: var(--accent); }
+/* Floating drawing inspector. Controls stay readable and usable on touch screens. */
+.chart-selection { position: absolute; z-index: 4; top: 48px; right: 12px; max-width: calc(100% - 16px); display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 9px 10px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); color: var(--bone); box-shadow: 0 8px 26px #0004; }
 .chart-selection [hidden] { display: none; }
+.chart-selection__grip { align-self: center; color: var(--muted); cursor: grab; touch-action: none; user-select: none; padding: 6px 3px; font-size: 19px; line-height: 1; }
+.chart-selection__grip:active { cursor: grabbing; }
+.chart-selection__swatch { display: flex; flex-direction: column; align-items: stretch; gap: 5px; color: var(--muted); font: 600 10px/1.1 'Inter', sans-serif; white-space: nowrap; }
+.chart-selection__color { width: 42px; height: 32px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel-2); cursor: pointer; }
+.chart-selection__opacity-control { width: 92px; }
+.chart-selection__opacity-label { display: flex; justify-content: space-between; gap: 6px; }
+.chart-selection__opacity { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.chart-selection .chart-drawing-width, .chart-card--full .chart-selection .chart-drawing-width { width: 74px; height: 32px; padding: 0 6px; border-radius: 7px; font: 11px 'Inter', sans-serif; }
+.chart-selection__actions { display: flex; gap: 4px; padding-left: 7px; border-left: 1px solid var(--line); }
+.chart-selection__actions .button.button--icon { width: 34px; height: 34px; min-width: 34px; border-radius: 8px; }
+.chart-selection :is(input, select, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 480px) {
+  .chart-selection { top: 8px; right: 8px; width: min(260px, calc(100% - 16px)); gap: 6px; padding: 8px; }
+  .chart-selection__opacity-control { width: 72px; }
+  .chart-selection .chart-drawing-width, .chart-card--full .chart-selection .chart-drawing-width { width: 66px; }
+}
 
-.chart-selection__swatch { display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--muted); font: 9px/1 sans-serif; }
-.chart-selection__swatch .chart-selection__color { width: 31px; height: 26px; }
-
-.chart-selection { gap: 2px; padding: 3px; }
-.chart-selection .button--icon { flex: 0 0 30px; width: 30px; height: 32px; }
-.chart-selection .chart-drawing-width { width: 43px; min-width: 0; padding: 0 2px; }
-.chart-selection__grip { padding: 5px 3px; }
-.chart-selection__opacity { width: 40px; min-width: 0; margin: 0; }
+/* Keep failed indicator runs visible without hiding other successful overlays. */
+.chart-indicator-issue { position: absolute; z-index: 5; left: 10px; bottom: 32px; max-width: min(480px, calc(100% - 20px)); display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); color: var(--bone); font: 11px/1.35 sans-serif; box-shadow: 0 3px 12px #0004; }
+.chart-indicator-issue[hidden] { display: none; }
+.chart-indicator-issue span { overflow-wrap: anywhere; }
+.chart-indicator-issue__open { flex: none; border: 0; background: none; color: var(--red); cursor: pointer; font: inherit; text-decoration: underline; }

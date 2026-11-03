@@ -8,7 +8,6 @@
  */
 
 const TOP_MARGIN = 0.06;
-const VOLUME_LANE = 0.16;
 const BOTTOM_MARGIN = 0.04;
 const AXIS_WIDTH = 70;
 const TIME_HEIGHT = 24;
@@ -66,6 +65,27 @@ export const DRAWING_TOOLS = [
 ];
 const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect']);
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const DRAWING_STYLE_KEY = 'yildirim.chart.drawingStyles.v1';
+const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !== 'none' && id !== 'erase'));
+function cleanDrawingStyle(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const key of ['color', 'fillColor']) {
+    if (typeof value[key] === 'string' && /^#[0-9a-f]{6}$/i.test(value[key])) out[key] = value[key].toLowerCase();
+  }
+  if (Number.isFinite(value.width)) out.width = Math.min(6, Math.max(1, value.width));
+  if (Number.isFinite(value.fillOpacity)) out.fillOpacity = Math.min(1, Math.max(0, value.fillOpacity));
+  return out;
+}
+function loadDrawingStyles() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(DRAWING_STYLE_KEY) || '{}');
+    const tools = {};
+    for (const [id, value] of Object.entries(stored?.tools || {})) if (STYLE_TOOLS.has(id)) tools[id] = cleanDrawingStyle(value);
+    return { defaults: cleanDrawingStyle(stored?.defaults), tools };
+  } catch { return { defaults: {}, tools: {} }; }
+}
+
 
 // Visual-only interpolation: the feed, OHLC legend, indicators and alerts use
 // the unmodified candle. Retarget from the current frame, not the previous tick.
@@ -108,8 +128,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   let selectedId = null;
   let editDraft = null;
   let tool = 'none';
-  let drawColor = '#f0b90b';
-  let drawWidth = 1.6;
+  const drawingStyles = loadDrawingStyles();
+  let drawColor = drawingStyles.defaults.color || '#f0b90b';
+  let drawWidth = drawingStyles.defaults.width || 1.6;
+  function saveDrawingStyles() {
+    try { window.localStorage.setItem(DRAWING_STYLE_KEY, JSON.stringify(drawingStyles)); }
+    catch { /* Private browsing or storage denied: keep the choice for this session. */ }
+  }
   let undoStack = [];
   let redoStack = [];
   let cursor = null;
@@ -164,12 +189,10 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   }
   function priceBand(plot) {
     const frameHeight = Math.max(1, plot.bottom - plot.top);
-    const hasVolume = (snapshot.candles || []).some((c) => (c.v || 0) > 0);
     const area = frameHeight;
-    const volumeLane = hasVolume ? area * VOLUME_LANE : 0;
     const top = plot.top + area * TOP_MARGIN;
-    const bottom = Math.max(top + 1, plot.bottom - volumeLane - area * BOTTOM_MARGIN);
-    return { top, bottom, height: Math.max(1, bottom - top), volumeTop: plot.bottom - volumeLane };
+    const bottom = Math.max(top + 1, plot.bottom - area * BOTTOM_MARGIN);
+    return { top, bottom, height: Math.max(1, bottom - top) };
   }
   function fittedRange(start, end) {
     const all = snapshot.candles || [];
@@ -256,7 +279,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (!geometry || total() < 2) return null;
     const { plot, band, start, slot, shift, low, span, timeForIndex } = geometry;
     const index = start + (x - plot.left) / slot - 0.5 - shift;
-    const price = low + ((band.bottom - clamp(y, band.top, band.bottom)) / band.height) * span;
+    const price = low + ((band.bottom - clamp(y, plot.top, plot.bottom)) / band.height) * span;
     return { t: timeForIndex(index), p: price };
   }
   function regionOf(x, y) {
@@ -306,8 +329,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const { low, span, fitted } = activeRange();
     const fittedSpan = Math.max(1e-9, fitted.high - fitted.low);
     const factor = Math.exp(dy * 0.006);
-    const newSpan = clamp(span * factor, fittedSpan * 0.02, fittedSpan * 40);
-    const fraction = clamp((geometry.band.bottom - pivotY) / geometry.band.height, 0, 1);
+    const newSpan = clamp(span * factor, fittedSpan * 0.02, fittedSpan * 10000);
+    const fraction = (geometry.band.bottom - clamp(pivotY, geometry.plot.top, geometry.plot.bottom)) / geometry.band.height;
     const pivotPrice = low + fraction * span;
     const newLow = pivotPrice - fraction * newSpan;
     userSpan = newSpan;
@@ -348,7 +371,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
   function buildDrawing(kind, a, b) {
-    const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, t1: a.t, p1: a.p, t2: b.t, p2: b.p };
+    const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, ...drawingStyles.tools[kind], t1: a.t, p1: a.p, t2: b.t, p2: b.p };
     if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
     if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
     return base;
@@ -867,9 +890,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     geometry = makeGeometry(width, height);
     const { plot, band, start, end, slot, low, span, xAt, yAt } = geometry;
     const candles = snapshot.candles.slice(start, end);
-    const maxVolume = candles.reduce((m, c) => Math.max(m, c.v || 0), 0);
     drawInsightBackgrounds();
-    drawVolume(candles, slot, plot, band, maxVolume);
     const liveClose = liveTransition.value(window.performance.now());
     drawCandles(candles, slot, xAt, yAt, liveClose);
     drawInsights();
@@ -881,31 +902,11 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     drawCrosshair(width);
   }
 
-  function drawVolume(candles, slot, plot, band, maxVolume) {
-    if (!maxVolume) return;
-    const barWidth = slot;
-    const bodyWidth = Math.max(1 / ratio, barWidth * 0.74);
-    const volumeTop = band.volumeTop;
-    ctx.save();
-    ctx.beginPath(); ctx.rect(plot.left, volumeTop, plot.width, plot.bottom - volumeTop); ctx.clip();
-    ctx.globalAlpha = 0.18; // OpenChartSkin.VOLUME_ALPHA
-    candles.forEach((candle, index) => {
-      const up = candle.c >= candle.o;
-      ctx.fillStyle = up ? style.bull : style.bear;
-      const height = ((candle.v || 0) / maxVolume) * (plot.bottom - volumeTop);
-      const left = edge(geometry.xAt(index + geometry.start) - barWidth / 2 + (barWidth - bodyWidth) / 2);
-      const right = edge(geometry.xAt(index + geometry.start) - barWidth / 2 + (barWidth + bodyWidth) / 2);
-      const top = edge(plot.bottom - height);
-      ctx.fillRect(left, top, Math.max(1 / ratio, right - left), edge(plot.bottom) - top);
-    });
-    ctx.restore();
-  }
-
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
     const bodyWidth = Math.max(1 / ratio, slot * 0.74);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(geometry.plot.left, geometry.band.top, geometry.plot.width, geometry.band.height);
+    ctx.rect(geometry.plot.left, geometry.plot.top, geometry.plot.width, geometry.plot.height);
     ctx.clip();
     // Wick = 1 CSS px, body parity matched to it so the wick sits dead centre and
     // every edge lands on a backing pixel (no blurry half-covered columns).
@@ -1021,9 +1022,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       if (box.border) {
         ctx.globalAlpha = Number.isFinite(box.borderAlpha) ? Math.min(1, box.borderAlpha) : 1;
         ctx.strokeStyle = box.border;
-        ctx.lineWidth = Math.max(1, Math.min(4, box.borderWidth || 1));
+        // Stroke centres and widths must land on physical pixels, not on a
+        // hard-coded half CSS pixel (which blurs on high-DPR displays).
+        ctx.lineWidth = Math.max(1, Math.round(Math.max(1, Math.min(4, box.borderWidth || 1)) * ratio)) / ratio;
+        const half = ctx.lineWidth / 2;
+        const l = crisp(left + half, ctx.lineWidth), t = crisp(top + half, ctx.lineWidth);
+        const r = crisp(right - half, ctx.lineWidth), b = crisp(bottom - half, ctx.lineWidth);
         ctx.setLineDash(box.dashed ? [5, 3] : []);
-        ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, right - left - 1), Math.max(1, bottom - top - 1));
+        ctx.strokeRect(l, t, Math.max(0, r - l), Math.max(0, b - t));
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
       }
@@ -1209,7 +1215,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     levels.forEach(({ price, label }) => {
       if (!Number.isFinite(price)) return;
       const y = yAt(price);
-      if (y < band.top || y > band.bottom) return;
+      if (y < plot.top || y > plot.bottom) return;
       ctx.strokeStyle = style.accent;
       ctx.fillStyle = style.accent;
       ctx.setLineDash([6, 4]);
@@ -1292,7 +1298,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const index = Math.round(start + (cursor.x - plot.left) / slot - 0.5 - geometry.shift);
     const candle = index >= start && index < geometry.end ? snapshot.candles[index] : null;
     const cursorTime = candle?.t ?? timeForIndex(index);
-    const price = low + ((band.bottom - clamp(cursor.y, band.top, band.bottom)) / band.height) * span;
+    const price = low + ((band.bottom - clamp(cursor.y, plot.top, plot.bottom)) / band.height) * span;
     const x = crisp(cursor.x);
     const y = crisp(cursor.y);
     ctx.save();
@@ -1423,14 +1429,29 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       if (typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) next.fillColor = fillColor.toLowerCase();
       if (Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
       if (next.color === selected.color && next.width === selected.width && next.fillColor === selected.fillColor && next.fillOpacity === selected.fillOpacity) return;
+      const changed = {};
+      for (const key of ['color', 'width', 'fillColor', 'fillOpacity']) {
+        if (next[key] !== selected[key]) changed[key] = next[key];
+      }
+      if (STYLE_TOOLS.has(selected.tool)) {
+        drawingStyles.tools[selected.tool] = { ...drawingStyles.tools[selected.tool], ...changed };
+        saveDrawingStyles();
+      }
       pushHistory();
       drawings = drawings.map(d => d.id === selectedId ? next : d);
       onSelectionChange?.(next);
       emitDrawings();
     },
+    getDrawingStyle() { return { color: drawColor, width: drawWidth }; },
     setDrawingStyle({ color, width } = {}) {
-      if (color) drawColor = color;
-      if (Number.isFinite(width)) drawWidth = clamp(width, 1, 6);
+      const changes = cleanDrawingStyle({ color, width });
+      if (changes.color) drawColor = changes.color;
+      if (changes.width != null) drawWidth = changes.width;
+      Object.assign(drawingStyles.defaults, changes);
+      // The main toolbar explicitly sets the global default for future shapes.
+      // Drop the corresponding per-tool overrides so that choice is visible.
+      for (const value of Object.values(drawingStyles.tools)) for (const key of Object.keys(changes)) delete value[key];
+      saveDrawingStyles();
       schedule();
     },
     undo() {

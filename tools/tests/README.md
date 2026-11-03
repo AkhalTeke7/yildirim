@@ -803,3 +803,7 @@ The JVM and source guards are not Android device, Compose rendering, or live Tra
 - `node --experimental-default-type=module tools/tests/candle-appearance.mjs` checks the canvas body, border and wick colors/visibility independently and previous-close direction.
 - `node tools/tests/chart-appearance-browser.cjs [desktop|mobile] [pending]` tests the settings and presets in normal/fullscreen Chromium, legacy browser drawing migration, cross-timeframe boxes, and (with `pending`) offline legacy reconciliation against server additions and deletions. The API is mocked.
 - `JSON_CLASSES=... JAVA_HOME=... KOTLINC=... bash tools/tests/run-candle-appearance.sh` tests the production native appearance JSON, legacy fallback and presets. `run-chart-drawing-edit.sh` tests migration and deletion with the native drawing codec. Android build, Compose and real device/feed/sync testing are still required.
+
+### Native drawing edit compilation
+
+- `JAVA_HOME=... KOTLINC=... bash tools/tests/run-native-edit-compile.sh` extracts and compiles the production selection/edit gesture block with Kotlin/JVM pointer stubs. It checks nullable drawing types and drag, tap, cancellation and multitouch behavior. This does not replace an Android build or device test.

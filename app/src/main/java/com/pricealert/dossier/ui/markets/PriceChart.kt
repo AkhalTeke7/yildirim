@@ -625,7 +625,7 @@ internal fun PriceChart(
                             var moved = false
                             var completed = false
                             var multiTouch = false
-                            var current = hit
+                            var current: ChartDrawing = hit
                             try {
                                 do {
                                     val event = awaitPointerEvent()

@@ -234,7 +234,8 @@ api.get = async (path) => {
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 4);
+assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 3);
+assert(!root.querySelector('[title="Candle look"]'), 'duplicate candle look control is removed');
 // The card is compact: ticker + instrument select, no big pair/quote row, no
 // strip label and no Find/feed/drawings drawer — the chart owns the space.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');

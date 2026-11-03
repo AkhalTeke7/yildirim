@@ -3,7 +3,6 @@ package com.pricealert.dossier.remote
 import android.util.Log
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.TRACKED_PAIRS
-import com.pricealert.dossier.ui.markets.ChartDrawings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -133,14 +132,14 @@ class RemoteSync(
      * opened is the phone's to close.
      */
     fun noteChartOpen(symbol: String, interval: String) {
-        remoteChart = ChartDrawings.key(symbol, interval)
+        remoteChart = "$symbol|$interval"
     }
 
     private fun closeRemoteChart() {
         val key = remoteChart ?: return
         remoteChart = null
         val snapshot = app.chartFeed.state.value
-        if (ChartDrawings.key(snapshot.symbol, snapshot.interval) != key) return
+        if ("${snapshot.symbol}|${snapshot.interval}" != key) return
         runCatching { app.chartFeed.close() }
             .onFailure { Log.w(TAG, "could not close the remote chart feed", it) }
     }

@@ -26,7 +26,23 @@ export default async function marketsView(ctx, container, feature) {
   const chartCrosshair = el('div', { class: 'chart__crosshair' });
   const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
     el('div', { class: 'spinner' }), el('span', { text: 'requesting candles' }));
-  chartRoot.append(chartLegend, chartCrosshair, chartBusy);
+  const selectionBar = el('div', { class: 'chart-selection', style: { display: 'none' }, role: 'toolbar', 'aria-label': 'Selected drawing' });
+  let selectedDrawing = null;
+  const editDrawingNote = () => {
+    if (!selectedDrawing) return;
+    const id = selectedDrawing.id;
+    let note = selectedDrawing.note || '';
+    const dialog = modal({ title: 'Drawing text', body: field({ label: 'Text on drawing', value: note,
+      placeholder: 'Add a note', onInput: value => { note = value.slice(0, 160); } }),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save text', { onClick: () => {
+          if (selectedDrawing?.id === id) chart.setSelectedNote(note);
+          dialog.close();
+        } })] });
+  };
+  selectionBar.append(iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote }),
+    iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() }));
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar);
 
   const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' });
   const chartActions = el('div', { class: 'row row--wrap' });
@@ -53,8 +69,6 @@ export default async function marketsView(ctx, container, feature) {
   const settingsButton = iconButton('sliders', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
-  const lookRoot = el('div', { class: 'stack' });
-  const lookButton = iconButton('smile', { title: 'Candle look', onClick: () => openLook() });
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
 
   let pairs = [];
@@ -70,6 +84,8 @@ export default async function marketsView(ctx, container, feature) {
   let customBackground = '#101010';
   let activeStyle = null;
   let candleColors = { bull: '', bear: '' };
+  let candleAppearance = {};
+  let candleWrite = Promise.resolve();
   let hidden = [];
   let alertDialog = null;
   let alertPicking = false;
@@ -135,34 +151,110 @@ export default async function marketsView(ctx, container, feature) {
     }
   }
   function drawingStorageKey() {
-    return `yildirim.webDrawings.${snapshot.symbol || ''}|${snapshot.interval || ''}`;
+    return `yildirim.webDrawings.${snapshot.symbol || ''}|*`;
   }
   function readLocalDrawings() {
     try {
-      const raw = localStorage.getItem(drawingStorageKey());
+      const key = drawingStorageKey();
+      let raw = localStorage.getItem(key);
+      if (raw === null && snapshot.symbol) {
+        // Migrate every old interval sheet once. Keep the originals as a backup;
+        // the canonical key (even when empty) prevents deleted drawings returning.
+        const prefix = `yildirim.webDrawings.${snapshot.symbol}|`;
+        const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+          .filter(k => k?.startsWith(prefix) && k !== key && !k.endsWith('.synced') && !k.endsWith('.pending')).sort();
+        const merged = [], known = new Set(), synced = new Set(), deleted = new Set();
+        let pending = false;
+        keys.forEach((oldKey, keyIndex) => {
+          let rows; try { rows = JSON.parse(localStorage.getItem(oldKey) || '[]'); } catch { rows = []; }
+          if (!Array.isArray(rows)) rows = [];
+          let oldSynced; try { oldSynced = JSON.parse(localStorage.getItem(`${oldKey}.synced`) || '[]'); } catch { oldSynced = []; }
+          if (Array.isArray(oldSynced)) oldSynced.forEach(id => synced.add(id));
+          const wasPending = localStorage.getItem(`${oldKey}.pending`) === '1';
+          if (wasPending && Array.isArray(oldSynced)) {
+            const currentIds = new Set(rows.map(d => String(d.id)));
+            oldSynced.forEach(id => { if (!currentIds.has(String(id))) deleted.add(String(id)); });
+          }
+          pending ||= wasPending;
+          rows.forEach((item, index) => {
+            if (!item || typeof item !== 'object') return;
+            let id = item.id || `legacy-${keyIndex}-${index}`;
+            const existing = merged.find(d => d.id === id);
+            if (existing && JSON.stringify(existing) === JSON.stringify(item)) return;
+            if (known.has(id)) { let n = 0; do { id = `${item.id || 'legacy'}-legacy-${keyIndex}-${index}-${n++}`; } while (known.has(id)); }
+            known.add(id); merged.push({ ...item, id });
+          });
+        });
+        raw = JSON.stringify(merged);
+        localStorage.setItem(key, raw);
+        localStorage.setItem(`${key}.synced`, JSON.stringify([...synced]));
+        if (pending) {
+          localStorage.setItem(`${key}.pending`, '1');
+          localStorage.setItem(`${key}.migrationDeleted`, JSON.stringify([...deleted]));
+        }
+      }
       const parsed = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed) ? parsed : [];
     } catch { return []; }
   }
+  // Remember which browser copies have been acknowledged by the phone. A
+  // drawing later removed on the phone must not be resurrected from localStorage.
+  function syncedIds(key) {
+    try { return new Set(JSON.parse(localStorage.getItem(`${key}.synced`) || '[]')); } catch { return new Set(); }
+  }
+  function rememberSynced(key, list) {
+    const ids = syncedIds(key);
+    (list || []).forEach(d => { if (d.id) ids.add(d.id); });
+    try { localStorage.setItem(`${key}.synced`, JSON.stringify([...ids])); } catch { /* private mode */ }
+  }
   function mergeDrawings(shared, local) {
+    const key = drawingStorageKey(), known = syncedIds(key);
     const byId = new Map();
-    (shared || []).forEach((d) => byId.set(d.id, d));
-    (local || []).forEach((d) => { if (!byId.has(d.id)) byId.set(d.id, d); });
+    (shared || []).forEach((d) => {
+      const cached = (local || []).find(item => item.id === d.id);
+      byId.set(d.id, { ...cached, ...d });
+    });
+    (local || []).forEach((d) => {
+      if (!byId.has(d.id) && (!chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d);
+    });
     return [...byId.values()];
   }
-  let drawingSyncTimer = 0;
+  const drawingSyncTimers = new Map();
+  const drawingSyncInFlight = new Map();
+  const pendingDrawings = new Map();
+  let drawingFetchVersion = 0;
+  let drawingRefreshTimer = 0;
   function persistDrawings(list) {
-    try { localStorage.setItem(drawingStorageKey(), JSON.stringify(list)); } catch { /* private mode */ }
-    window.clearTimeout(drawingSyncTimer);
-    drawingSyncTimer = window.setTimeout(async () => {
-      if (!snapshot.symbol || !snapshot.interval) return;
+    const { symbol, interval } = snapshot;
+    const key = drawingStorageKey();
+    pendingDrawings.set(key, list);
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+      localStorage.setItem(`${key}.pending`, '1');
+    } catch { /* private mode */ }
+    window.clearTimeout(drawingSyncTimers.get(key));
+    drawingSyncTimers.set(key, window.setTimeout(async () => {
+      drawingSyncTimers.delete(key);
+      if (!symbol || !interval) return;
       const supported = list.filter((d) => chart.supportedSyncTools.has(d.tool));
+      // Preserve write order when a slow PUT overlaps a later edit.
+      const previous = drawingSyncInFlight.get(key) || Promise.resolve();
+      const write = previous.catch(() => {}).then(() => api.put('/api/markets/drawings', { symbol, interval, drawings: supported }));
+      drawingSyncInFlight.set(key, write);
       try {
-        await api.put('/api/markets/drawings', { symbol: snapshot.symbol, interval: snapshot.interval, drawings: supported });
+        await write;
+        rememberSynced(key, supported);
+        if (pendingDrawings.get(key) === list) {
+          pendingDrawings.delete(key);
+          try { localStorage.removeItem(`${key}.pending`); } catch { /* private mode */ }
+          if (!disposed && drawingStorageKey() === key) refreshDrawings();
+        }
       } catch (error) {
         renderStatus(`Drawings saved in this browser; phone sync failed: ${error.message}`);
+      } finally {
+        if (drawingSyncInFlight.get(key) === write) drawingSyncInFlight.delete(key);
       }
-    }, 350);
+    }, 350));
   }
   async function loadAlerts() {
     try {
@@ -201,6 +293,10 @@ export default async function marketsView(ctx, container, feature) {
     onAlert: reviewAlert,
     onDrawingsChange: persistDrawings,
     onToolChange: selectDrawingTool,
+    onSelectionChange: (drawing) => {
+      selectedDrawing = drawing;
+      selectionBar.style.display = drawing ? 'flex' : 'none';
+    },
     onHover: (hover) => {
       if (!hover) {
         render(chartCrosshair, '');
@@ -226,7 +322,7 @@ export default async function marketsView(ctx, container, feature) {
     el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
     el('div', { class: 'chart-controls' },
       drawingMenu,
-      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, lookButton, indicatorButton, alertButton)),
+      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, indicatorButton, alertButton)),
     chartRoot);
   render(container, chartCard);
 
@@ -261,6 +357,7 @@ export default async function marketsView(ctx, container, feature) {
         bull: chartPayload.candleColors?.bull || themesPayload.bull,
         bear: chartPayload.candleColors?.bear || themesPayload.bear,
       };
+      candleAppearance = chartPayload.candleAppearance || themesPayload.appearance || {};
       paintChartStyle();
       renderPairs();
       renderIntervals();
@@ -359,29 +456,6 @@ export default async function marketsView(ctx, container, feature) {
     settingsButton.setAttribute('aria-label', settingsButton.title);
   }
 
-  function renderLook() {
-    render(lookRoot,
-      el('div', { class: 'row row--wrap' }, themes.map((theme) => {
-        const active = theme.bull === candleColors.bull && theme.bear === candleColors.bear;
-        return el('button', {
-          class: `chip chip--button${active ? ' chip--active' : ''}`,
-          type: 'button',
-          title: `${theme.bull} / ${theme.bear}`,
-          onClick: () => applyCandles(theme),
-        },
-        el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bull } }),
-        el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bear } }),
-        el('span', { text: theme.label }));
-      })),
-      el('div', { class: 'hint hint--dim' }, 'Candle colours are stored on the phone, so the app draws the same pair.'));
-  }
-
-  function openLook() {
-    const dialog = modal({ title: 'Candle look', body: lookRoot });
-    renderLook();
-    return dialog;
-  }
-
   function toggleFullChart(force) {
     const active = typeof force === 'boolean' ? force : !chartCard.classList.contains('chart-card--full');
     chartCard.classList.toggle('chart-card--full', active);
@@ -400,7 +474,42 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function renderDrawings(drawings) {
-    chart.setDrawings(mergeDrawings(drawings, readLocalDrawings()));
+    const key = drawingStorageKey();
+    const local = readLocalDrawings();
+    rememberSynced(key, drawings);
+    let savedPending = false;
+    try { savedPending = localStorage.getItem(`${key}.pending`) === '1'; } catch { /* private mode */ }
+    let pending = pendingDrawings.get(key) || (savedPending ? local : null);
+    // Legacy interval queues may only contain one timeframe's copy. Reconcile
+    // them once against the phone before retrying a whole-list PUT, retaining
+    // independent server additions and respecting locally deleted synced IDs.
+    if (savedPending && !pendingDrawings.has(key)) {
+      try {
+        const marker = localStorage.getItem(`${key}.migrationDeleted`);
+        if (marker !== null) {
+          const deleted = new Set(JSON.parse(marker));
+          const ids = new Set(local.map((d) => String(d.id)));
+          pending = [...local, ...drawings.filter((d) => !deleted.has(String(d.id)) && !ids.has(String(d.id)))];
+          localStorage.removeItem(`${key}.migrationDeleted`);
+        }
+      } catch { /* private mode */ }
+    }
+    chart.setDrawings(pending || mergeDrawings(drawings, local));
+    // Retry an interrupted/failed write after the dashboard is reopened.
+    if (savedPending && !pendingDrawings.has(key)) persistDrawings(pending || local);
+  }
+
+  async function refreshDrawings() {
+    const { symbol, interval } = snapshot;
+    const key = drawingStorageKey();
+    const version = ++drawingFetchVersion;
+    if (!symbol || !interval || pendingDrawings.has(key)) return;
+    try {
+      const result = await api.get(`/api/markets/drawings${query({ symbol, interval })}`);
+      if (!disposed && version === drawingFetchVersion && drawingStorageKey() === key && !pendingDrawings.has(key) && Array.isArray(result.drawings)) {
+        renderDrawings(result.drawings);
+      }
+    } catch { /* the next settings event or chart reload will retry */ }
   }
 
   function renderAppearance() {
@@ -435,7 +544,22 @@ export default async function marketsView(ctx, container, feature) {
             onChange: (event) => applyBackground({ color: event.target.value }),
           })),
       ]),
-      sectionLabel('', 'Candle colours'),
+      sectionLabel('', 'Candles'),
+      el('div', { class: 'candle-settings' },
+        el('label', { class: 'candle-settings__previous' },
+          el('input', { type: 'checkbox', checked: Boolean(candleAppearance.previousClose),
+            onChange: event => updateCandles({ previousClose: event.target.checked }) }),
+          el('span', { text: 'Color bars based on previous close' })),
+        ...[['Body', 'showBody', 'bodyUp', 'bodyDown'], ['Borders', 'showBorder', 'borderUp', 'borderDown'], ['Wick', 'showWick', 'wickUp', 'wickDown']].map(([label, show, up, down]) =>
+          el('div', { class: 'candle-settings__row' },
+            el('label', { class: 'candle-settings__toggle' },
+              el('input', { type: 'checkbox', checked: candleAppearance[show] !== false,
+                onChange: event => updateCandles({ [show]: event.target.checked }) }), el('span', { text: label })),
+            ...[[up, 'up'], [down, 'down']].map(([key, direction]) => el('label', { class: 'candle-settings__swatch' },
+              el('input', { type: 'color', value: candleAppearance[key] || (direction === 'up' ? candleColors.bull : candleColors.bear) || '#000000',
+                'aria-label': `${label} ${direction} color`, onChange: event => updateCandles({ [key]: event.target.value }) }))))),
+      ),
+      sectionLabel('', 'Candle presets'),
       el('div', { class: 'row row--wrap' }, themes.map((theme) => {
         const active = theme.bull === candleColors.bull && theme.bear === candleColors.bear;
         return el('button', {
@@ -562,6 +686,7 @@ export default async function marketsView(ctx, container, feature) {
       activeSkin = skin.id;
       if (result.skin) {
         candleColors = { bull: result.skin.bull, bear: result.skin.bear };
+        candleAppearance = { ...candleAppearance, bodyUp: result.skin.bull, bodyDown: result.skin.bear, borderUp: result.skin.bull, borderDown: result.skin.bear, wickUp: result.skin.bull, wickDown: result.skin.bear };
       }
       activeStyle = result.style || null;
       paintChartStyle();
@@ -600,18 +725,19 @@ export default async function marketsView(ctx, container, feature) {
     }
   }
 
-  async function applyCandles(theme) {
-    try {
-      const result = await api.put('/api/markets/candles', { theme: theme.id });
-      candleColors = { bull: result.bull, bear: result.bear };
+  function updateCandles(patch) {
+    // Serialize partial writes so rapid edits cannot overwrite each other.
+    candleWrite = candleWrite.catch(() => {}).then(async () => {
+      const result = await api.put('/api/markets/candles', patch);
+      candleColors = { bull: result.bull || candleColors.bull, bear: result.bear || candleColors.bear };
+      candleAppearance = result.appearance || { ...candleAppearance, ...patch };
       paintChartStyle();
       renderAppearance();
-      renderLook();
-      toast('Candle colours updated everywhere', { tone: 'ok' });
-    } catch (error) {
-      toast(error.message, { tone: 'error' });
-    }
+    }).catch(error => { toast(error.message, { tone: 'error' }); });
+    return candleWrite;
   }
+
+  function applyCandles(theme) { return updateCandles({ theme: theme.id }); }
 
   function paintChartStyle() {
     const skin = activeStyle || skins.find((entry) => entry.id === activeSkin) || skins[0] || {};
@@ -627,11 +753,13 @@ export default async function marketsView(ctx, container, feature) {
       accent: skin.accent || '#3bc47a',
       bull: candleColors.bull || skin.bull || '#0ab312',
       bear: candleColors.bear || skin.bear || '#0f0f0f',
+      ...candleAppearance,
     });
     chart.redraw();
   }
 
   function applyChart(payload) {
+    const symbolChanged = Boolean(payload.symbol && payload.symbol !== snapshot.symbol);
     if ((payload.symbol && payload.symbol !== snapshot.symbol) || (payload.interval && payload.interval !== snapshot.interval)) {
       insightGeneration += 1;
       chart.setInsights(null);
@@ -640,11 +768,11 @@ export default async function marketsView(ctx, container, feature) {
     if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
     chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
     chart.update(snapshot);
-    renderDrawings(payload.drawings || []);
+    if (Array.isArray(payload.drawings)) renderDrawings(payload.drawings);
+    else if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
     renderIntervals();
     renderHead();
     renderChartActions();
-    renderDrawings(payload.drawings || []);
     renderPairs();
     scheduleInsights();
   }
@@ -659,6 +787,7 @@ export default async function marketsView(ctx, container, feature) {
 
   off.push(bus.on('chart.update', (data) => {
     if (!data) return;
+    const symbolChanged = Boolean(data.symbol && data.symbol !== snapshot.symbol);
     if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
       insightGeneration += 1;
       chart.setInsights(null);
@@ -666,6 +795,7 @@ export default async function marketsView(ctx, container, feature) {
     snapshot = { ...snapshot, ...data };
     if (data.requestedBars) historySelect.value = String(data.requestedBars);
     chart.update(snapshot);
+    if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
     chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
     renderIntervals();
     renderChartActions();
@@ -681,12 +811,14 @@ export default async function marketsView(ctx, container, feature) {
     if (!data) return;
     activeSkin = data.chartSkin || activeSkin;
     candleColors = { bull: data.candleBull || candleColors.bull, bear: data.candleBear || candleColors.bear };
+    if (data.candleAppearance) candleAppearance = data.candleAppearance;
     hidden = data.hiddenPairs || hidden;
     pairs = pairs.map((pair) => ({ ...pair, hidden: hidden.includes(pair.pair) }));
     paintChartStyle();
+    window.clearTimeout(drawingRefreshTimer);
+    drawingRefreshTimer = window.setTimeout(refreshDrawings, 150);
     renderPairs();
     renderAppearance();
-    renderLook();
     refreshStyle();
   }));
 
@@ -718,6 +850,8 @@ export default async function marketsView(ctx, container, feature) {
     disposed = true;
     insightGeneration += 1;
     window.clearTimeout(insightTimer);
+    window.clearTimeout(drawingRefreshTimer);
+    drawingFetchVersion += 1;
     off.forEach((dispose) => dispose());
     alertDialog?.close();
     indicatorDialog?.close();

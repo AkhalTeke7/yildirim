@@ -47,7 +47,8 @@ assert "zoomTime(ratio, pivot)" in chart
 
 # 5. Filled candle bodies remain filled with the supplied pixel-snapped renderer.
 candles = chart.split("function drawCandles(", 1)[1].split("\n  }", 1)[0]
-assert "ctx.fillRect((centre - bodyDev / 2) / ratio" in candles
+assert "ctx.fillRect(left, top, width, height)" in candles
+assert "style.showBody !== false" in candles
 assert "strokeRect" not in candles
 assert "backgroundColor: Long = 0L" in native
 

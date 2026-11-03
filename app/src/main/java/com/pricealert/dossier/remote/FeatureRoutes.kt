@@ -207,6 +207,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                             .put("bull", color(settings.candleBull))
                             .put("bear", color(settings.candleBear)),
                     )
+                    .put("candleAppearance", candleAppearanceJson(settings.candleAppearance))
                     .put("drawings", drawingsJson(settings.chartDrawings, snapshot.symbol, snapshot.interval)),
             )
         }
@@ -249,6 +250,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             call.json(
                 RemoteJson.chart(deps.app.chartFeed.state.value)
                     .put("opened", true)
+                    .put("drawings", drawingsJson(deps.app.settings.settings.first().chartDrawings, meta.symbol, interval))
                     .put("note", "Candles stream over /ws as chart.update"),
             )
         }
@@ -330,6 +332,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 JSONObject()
                     .put("bull", color(settings.candleBull))
                     .put("bear", color(settings.candleBear))
+                    .put("appearance", candleAppearanceJson(settings.candleAppearance))
                     .put(
                         "themes",
                         jsonArray(CANDLE_THEMES) { theme ->
@@ -348,7 +351,6 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
         put("candles") {
             call.require(deps) ?: return@put
             val body = call.bodyObject()
-            val settings = deps.app.settings.settings.first()
             val themeId = body.text("theme", Limits.NAME).ifBlank { body.text("id", Limits.NAME) }
             val theme = CANDLE_THEMES.firstOrNull { it.id == themeId }
             if (themeId.isNotBlank() && theme == null) {
@@ -358,12 +360,29 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 )
                 return@put
             }
-            val bull = theme?.bull ?: parseArgb(body.text("bull", 12), settings.candleBull)
-            val bear = theme?.bear ?: parseArgb(body.text("bear", 12), settings.candleBear)
-            deps.app.settings.setCandleColors(bull, bear)
+            deps.app.settings.updateCandleAppearance { old ->
+                val base = if (theme != null || body.has("bull") || body.has("bear")) {
+                    old.withColors(theme?.bull ?: parseArgb(body.text("bull", 12), old.bodyUp),
+                        theme?.bear ?: parseArgb(body.text("bear", 12), old.bodyDown))
+                } else old
+                base.copy(
+                    bodyUp = parseArgb(body.text("bodyUp", 12), base.bodyUp),
+                    bodyDown = parseArgb(body.text("bodyDown", 12), base.bodyDown),
+                    borderUp = parseArgb(body.text("borderUp", 12), base.borderUp),
+                    borderDown = parseArgb(body.text("borderDown", 12), base.borderDown),
+                    wickUp = parseArgb(body.text("wickUp", 12), base.wickUp),
+                    wickDown = parseArgb(body.text("wickDown", 12), base.wickDown),
+                    showBody = body.optBoolean("showBody", base.showBody),
+                    showBorder = body.optBoolean("showBorder", base.showBorder),
+                    showWick = body.optBoolean("showWick", base.showWick),
+                    previousClose = body.optBoolean("previousClose", base.previousClose),
+                )
+            }
+            val saved = deps.app.settings.settings.first().candleAppearance
             call.ok("Candle colours updated") {
-                put("bull", color(bull))
-                put("bear", color(bear))
+                put("bull", color(saved.bodyUp))
+                put("bear", color(saved.bodyDown))
+                put("appearance", candleAppearanceJson(saved))
                 put("theme", theme?.id ?: "custom")
             }
         }
@@ -419,7 +438,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             )
         }
 
-        /** Replaces the drawings of one `symbol|interval` key, leaving other keys alone. */
+        /** Replaces the drawings of one instrument, leaving other keys alone. */
         put("drawings") {
             call.require(deps) ?: return@put
             val body = call.bodyObject()
@@ -449,6 +468,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                     p1 = p1,
                     t2 = t2,
                     p2 = p2,
+                    note = item.optString("note").take(160),
                 )
             }
             val key = ChartDrawings.key(symbol, interval)
@@ -532,6 +552,7 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .num("p1", drawing.p1)
             .put("t2", drawing.t2)
             .num("p2", drawing.p2)
+            .put("note", drawing.note)
     }
 
 // ======================================================================== alerts

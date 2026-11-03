@@ -2368,3 +2368,15 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   .chart-card .chart-topbar .chart-select select { padding-right: 30px; }
   .chart-topbar .chart-select::after { inset-inline-end: 12px; }
 }
+
+/* Actions for one selected drawing, kept above the canvas in full screen too. */
+.chart-selection { position: absolute; z-index: 4; top: 48px; right: 12px; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px #0003; }
+.chart-selection .button--icon { width: 34px; height: 34px; }
+
+/* Candle parts: one checkbox and independent up/down swatches, like the chart. */
+.candle-settings { display: grid; gap: 12px; }
+.candle-settings__previous, .candle-settings__toggle { display: flex; align-items: center; gap: 10px; font: 13px 'Inter', sans-serif; color: var(--bone); cursor: pointer; }
+.candle-settings input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--bone); }
+.candle-settings__row { display: grid; grid-template-columns: minmax(130px, 1fr) 38px 38px; align-items: center; gap: 8px; max-width: 300px; }
+.candle-settings__swatch { width: 38px; height: 38px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 4px; }
+.candle-settings__swatch input { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }

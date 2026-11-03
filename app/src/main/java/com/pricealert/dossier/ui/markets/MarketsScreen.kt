@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -98,6 +99,7 @@ import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureConfirmationConfig
 import com.pricealert.dossier.ui.alerts.AlertConditionPicker
 import com.pricealert.dossier.data.AppSettings
+import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.PriceQuote
 import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
@@ -162,6 +164,10 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.setCandleColors(bull, bear)
     }
 
+    fun updateCandleAppearance(transform: (CandleAppearance) -> CandleAppearance) = viewModelScope.launch {
+        container.settings.updateCandleAppearance(transform)
+    }
+
     /** Switches the chart surface and the candle pair that belongs with it. */
     fun setChartSkin(skin: ChartSkinColors) = viewModelScope.launch {
         container.settings.setChartSkin(skin.id, skin.bull, skin.bear)
@@ -173,8 +179,10 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Replaces the drawing list for one chart ("SYMBOL|INTERVAL"). */
-    fun setDrawings(key: String, drawings: List<ChartDrawing>) = viewModelScope.launch {
-        container.settings.updateChartDrawings { all -> ChartDrawings.encode(all, key, drawings) }
+    fun updateDrawings(key: String, transform: (List<ChartDrawing>) -> List<ChartDrawing>) = viewModelScope.launch {
+        container.settings.updateChartDrawings { all ->
+            ChartDrawings.encode(all, key, transform(ChartDrawings.decode(all, key)))
+        }
     }
 
     /** Requested candle history for the active shared chart (300…5000 bars). */
@@ -406,9 +414,10 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         },
                         onIndicators = { indicatorsOpen = true },
                         onCandleColors = viewModel::setCandleColors,
+                        onCandleAppearance = viewModel::updateCandleAppearance,
                         onSkin = viewModel::setChartSkin,
                         onBackground = viewModel::setChartBackground,
-                        onDrawings = viewModel::setDrawings,
+                        onDrawings = viewModel::updateDrawings,
                         onCreate = viewModel::createChartAlert,
                         onBars = viewModel::setRequestedBars,
                     )
@@ -442,9 +451,10 @@ private fun MarketCard(
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
     onCandleColors: (Long, Long) -> Unit,
+    onCandleAppearance: ((CandleAppearance) -> CandleAppearance) -> Unit,
     onSkin: (ChartSkinColors) -> Unit,
     onBackground: (Long) -> Unit = {},
-    onDrawings: (String, List<ChartDrawing>) -> Unit,
+    onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit = {},
 ) {
@@ -463,11 +473,20 @@ private fun MarketCard(
     val drawings = remember(settings.chartDrawings, drawingKey) {
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
     }
+    var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    var noteEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    val selectedDrawing = drawings.firstOrNull { it.id == selectedDrawingId }
+    val updateDrawing: (ChartDrawing) -> Unit = { updated ->
+        onDrawings(drawingKey) { current -> current.map {
+            if (it.id == updated.id) it.copy(t1 = updated.t1, p1 = updated.p1, t2 = updated.t2, p2 = updated.p2) else it
+        } }
+    }
     val addDrawing: (ChartDrawing) -> Unit = { added ->
-        onDrawings(drawingKey, drawings + added)
+        onDrawings(drawingKey) { current -> current + added }
     }
     val removeDrawing: (ChartDrawing) -> Unit = { removed ->
-        onDrawings(drawingKey, drawings.filterNot { it.id == removed.id })
+        onDrawings(drawingKey) { current -> current.filterNot { it.id == removed.id } }
+        if (selectedDrawingId == removed.id) selectedDrawingId = null
     }
 
     // Rotating the phone is a request for the chart, whole screen. The activity
@@ -573,13 +592,19 @@ private fun MarketCard(
                 modifier = Modifier.fillMaxWidth().height(chartHeight),
                 layers = indicators,
                 resetKey = market.symbol + interval,
+                viewportKey = market.symbol,
+                loading = chart.loading,
                 bullColor = settings.candleBull,
                 bearColor = settings.candleBear,
+                candleAppearance = settings.candleAppearance,
                 drawings = drawings,
                 tool = tool,
                 onToolChange = { tool = it },
                 onAddDrawing = addDrawing,
                 onRemoveDrawing = removeDrawing,
+                selectedDrawingId = selectedDrawingId,
+                onSelectDrawing = { selectedDrawingId = it },
+                onUpdateDrawing = updateDrawing,
                 symbol = market.symbol,
                 timeframeLabel = intervalLabel(interval),
                 intervalMs = intervalMillis(interval),
@@ -607,12 +632,20 @@ private fun MarketCard(
             }
         }
 
+        if (selectedDrawing != null && tool == DrawingTool.NONE) {
+            Spacer(Modifier.height(8.dp))
+            DrawingSelectionActions(
+                onEditText = { noteEditorId = selectedDrawing.id },
+                onDelete = { removeDrawing(selectedDrawing) },
+            )
+        }
+
         if (tool != DrawingTool.NONE) {
             Spacer(Modifier.height(8.dp))
             DrawingToolStrip(
                 tool = tool,
                 onTool = { tool = it },
-                onClear = { onDrawings(drawingKey, emptyList()) },
+                onClear = { onDrawings(drawingKey) { emptyList() } },
             )
         }
 
@@ -637,28 +670,6 @@ private fun MarketCard(
         }
     }
 
-    if (colorSheet) {
-        ChartLookDialog(
-            skinId = settings.chartSkin,
-            backgroundColor = settings.chartBackground,
-            onPickBackground = { color ->
-                onBackground(color)
-                colorSheet = false
-            },
-            bull = settings.candleBull,
-            bear = settings.candleBear,
-            onPickSkin = { skin ->
-                onSkin(skin)
-                colorSheet = false
-            },
-            onPick = { nextBull, nextBear ->
-                onCandleColors(nextBull, nextBear)
-                colorSheet = false
-            },
-            onClose = { colorSheet = false },
-        )
-    }
-
     if (fullscreen) {
         FullscreenChartDialog(
             market = market,
@@ -673,9 +684,14 @@ private fun MarketCard(
             onInterval = onInterval,
             onAddDrawing = addDrawing,
             onRemoveDrawing = removeDrawing,
-            onClearDrawings = { onDrawings(drawingKey, emptyList()) },
+            selectedDrawingId = selectedDrawingId,
+            onSelectDrawing = { selectedDrawingId = it },
+            onUpdateDrawing = updateDrawing,
+            onEditText = { noteEditorId = it.id },
+            onClearDrawings = { selectedDrawingId = null; onDrawings(drawingKey) { emptyList() } },
             // The indicator panel lives on the markets screen, so leave full screen
             // first — otherwise it would open behind the dialog.
+            onOpenAppearance = { colorSheet = true },
             onOpenIndicators = {
                 fullscreen = false
                 onIndicators()
@@ -684,6 +700,56 @@ private fun MarketCard(
             onBars = onBars,
             onClose = { fullscreen = false },
         )
+    }
+    if (colorSheet) {
+        ChartLookDialog(
+            skinId = settings.chartSkin,
+            backgroundColor = settings.chartBackground,
+            onPickBackground = { color ->
+                onBackground(color)
+                colorSheet = false
+            },
+            bull = settings.candleBull,
+            bear = settings.candleBear,
+            appearance = settings.candleAppearance,
+            onAppearance = onCandleAppearance,
+            onPickSkin = { skin ->
+                onSkin(skin)
+                colorSheet = false
+            },
+            onPick = { nextBull, nextBear ->
+                onCandleColors(nextBull, nextBear)
+            },
+            onClose = { colorSheet = false },
+        )
+    }
+
+    val noteDrawing = drawings.firstOrNull { it.id == noteEditorId }
+    if (noteDrawing != null) {
+        var note by remember(noteDrawing.id) { mutableStateOf(noteDrawing.note) }
+        Dialog(onDismissRequest = { noteEditorId = null }) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel)
+                .padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Drawing text", fontFamily = Dossier.fonts.inter, color = palette.bone)
+                DossierTextField(value = note, onValueChange = { note = it.take(160) }, label = "Text on drawing", placeholder = "Add a note")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DossierButton("Cancel", { noteEditorId = null }, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+                    DossierButton("Save text", {
+                        val saved = note.trim()
+                        onDrawings(drawingKey) { current -> current.map { if (it.id == noteDrawing.id) it.copy(note = saved) else it } }
+                        noteEditorId = null
+                    }, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawingSelectionActions(onEditText: () -> Unit, onDelete: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        DossierButton("Edit text", onEditText, variant = ButtonVariant.GHOST)
+        DossierButton("Delete drawing", onDelete, variant = ButtonVariant.GHOST)
     }
 }
 
@@ -842,11 +908,14 @@ private fun ChartLookDialog(
     onPickBackground: (Long) -> Unit,
     bull: Long,
     bear: Long,
+    appearance: CandleAppearance,
+    onAppearance: ((CandleAppearance) -> CandleAppearance) -> Unit,
     onPickSkin: (ChartSkinColors) -> Unit,
     onPick: (Long, Long) -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = Dossier.colors
+    var editingColor by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onClose) {
         Column(
             Modifier
@@ -950,7 +1019,30 @@ private fun ChartLookDialog(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            MonoLabel("CANDLE COLOURS")
+            MonoLabel("CANDLES")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = appearance.previousClose, onCheckedChange = { checked -> onAppearance { it.copy(previousClose = checked) } })
+                Text("Color bars based on previous close", fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = palette.bone)
+            }
+            listOf(
+                Triple("Body", appearance.showBody, "body"),
+                Triple("Borders", appearance.showBorder, "border"),
+                Triple("Wick", appearance.showWick, "wick"),
+            ).forEach { (label, checked, part) ->
+                val up = when (part) { "body" -> appearance.bodyUp; "border" -> appearance.borderUp; else -> appearance.wickUp }
+                val down = when (part) { "body" -> appearance.bodyDown; "border" -> appearance.borderDown; else -> appearance.wickDown }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = checked, onCheckedChange = { value -> onAppearance { current -> when (part) {
+                        "body" -> current.copy(showBody = value); "border" -> current.copy(showBorder = value); else -> current.copy(showWick = value)
+                    } } })
+                    Text(label, modifier = Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = palette.bone)
+                    CandleColorSwatch(up, "$label up color") { editingColor = "${part}Up" }
+                    Spacer(Modifier.width(8.dp))
+                    CandleColorSwatch(down, "$label down color") { editingColor = "${part}Down" }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            MonoLabel("CANDLE PRESETS")
             Spacer(Modifier.height(8.dp))
             CANDLE_THEMES.forEach { theme ->
                 val selected = theme.bull == bull && theme.bear == bear
@@ -980,6 +1072,53 @@ private fun ChartLookDialog(
             }
         }
     }
+    editingColor?.let { key ->
+        val value = when (key) {
+            "bodyUp" -> appearance.bodyUp; "bodyDown" -> appearance.bodyDown
+            "borderUp" -> appearance.borderUp; "borderDown" -> appearance.borderDown
+            "wickUp" -> appearance.wickUp; else -> appearance.wickDown
+        }
+        CandleColorDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
+            onAppearance { current -> when (key) {
+                "bodyUp" -> current.copy(bodyUp = color); "bodyDown" -> current.copy(bodyDown = color)
+                "borderUp" -> current.copy(borderUp = color); "borderDown" -> current.copy(borderDown = color)
+                "wickUp" -> current.copy(wickUp = color); else -> current.copy(wickDown = color)
+            } }
+            editingColor = null
+        })
+    }
+}
+
+@Composable
+private fun CandleColorSwatch(value: Long, description: String, onClick: () -> Unit) {
+    val palette = Dossier.colors
+    Box(Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)).border(1.dp, palette.lineStrong, RoundedCornerShape(7.dp))
+        .semantics { contentDescription = description }.clickable(onClick = onClick).padding(4.dp)
+        .background(Color(value), RoundedCornerShape(4.dp)))
+}
+
+@Composable
+private fun CandleColorDialog(value: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val palette = Dossier.colors
+    var hex by remember(value) { mutableStateOf(String.format(Locale.US, "%06X", value and 0xFFFFFF)) }
+    val parsed = hex.removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.toLongOrNull(16)?.or(0xFF000000L)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Candle color", fontFamily = Dossier.fonts.inter, color = palette.bone)
+            listOf(listOf(0xFF00C853L, 0xFF0ECB81L, 0xFFF6465DL, 0xFFFF9800L, 0xFFFFEB3BL),
+                listOf(0xFF2196F3L, 0xFF9C27B0L, 0xFFFFFFFFL, 0xFF808080L, 0xFF111111L)).forEach { colors ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    colors.forEach { color -> CandleColorSwatch(color, String.format(Locale.US, "#%06X", color and 0xFFFFFF)) { onPick(color) } }
+                }
+            }
+            DossierTextField(value = hex, onValueChange = { hex = it.take(7) }, label = "Hex color", placeholder = "RRGGBB")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DossierButton("Cancel", onDismiss, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+                DossierButton("Apply", { parsed?.let(onPick) }, enabled = parsed != null, modifier = Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 /**
@@ -1003,7 +1142,12 @@ private fun FullscreenChartDialog(
     onInterval: (String) -> Unit,
     onAddDrawing: (ChartDrawing) -> Unit,
     onRemoveDrawing: (ChartDrawing) -> Unit,
+    selectedDrawingId: String?,
+    onSelectDrawing: (String?) -> Unit,
+    onUpdateDrawing: (ChartDrawing) -> Unit,
+    onEditText: (ChartDrawing) -> Unit,
     onClearDrawings: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onOpenIndicators: () -> Unit,
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit,
@@ -1106,6 +1250,11 @@ private fun FullscreenChartDialog(
                     )
                     ChartAction(icon = Icons.Filled.Close, contentDescription = "Close", onClick = onClose)
                 }
+                drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
+                    if (localTool == DrawingTool.NONE && !alertArmed) {
+                        DrawingSelectionActions(onEditText = { onEditText(selected) }, onDelete = { onRemoveDrawing(selected) })
+                    }
+                }
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     // Tools and actions live in a rail on the left, not under the plot.
                     DrawingRail(
@@ -1126,6 +1275,7 @@ private fun FullscreenChartDialog(
                             }
                         },
                         onIndicators = onOpenIndicators,
+                        onAppearance = onOpenAppearance,
                         indicatorCount = indicators.size,
                         sideInsets = railInsets,
                     )
@@ -1135,13 +1285,19 @@ private fun FullscreenChartDialog(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         layers = indicators,
                         resetKey = market.symbol + interval + "full",
+                        viewportKey = market.symbol,
+                        loading = chart.loading,
                         bullColor = settings.candleBull,
                         bearColor = settings.candleBear,
+                        candleAppearance = settings.candleAppearance,
                         drawings = drawings,
                         tool = localTool,
                         onToolChange = { localTool = it },
                         onAddDrawing = onAddDrawing,
                         onRemoveDrawing = onRemoveDrawing,
+                        selectedDrawingId = selectedDrawingId,
+                        onSelectDrawing = onSelectDrawing,
+                        onUpdateDrawing = onUpdateDrawing,
                         symbol = market.symbol,
                         timeframeLabel = intervalLabel(interval),
                         intervalMs = intervalMillis(interval),
@@ -1242,6 +1398,7 @@ private fun DrawingRail(
     alertArmed: Boolean,
     onAlertLine: () -> Unit,
     onIndicators: () -> Unit,
+    onAppearance: () -> Unit,
     indicatorCount: Int,
     sideInsets: Modifier,
 ) {
@@ -1312,6 +1469,7 @@ private fun DrawingRail(
             contentDescription = "Indicators",
             onClick = onIndicators,
         )
+        ChartAction(icon = Icons.Filled.Palette, contentDescription = "Chart appearance", onClick = onAppearance)
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier

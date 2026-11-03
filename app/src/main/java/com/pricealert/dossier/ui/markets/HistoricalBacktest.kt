@@ -123,7 +123,10 @@ internal fun HistoricalBacktest(market: MarketUi, settings: AppSettings, onClose
                     busy = true
                     downloadJob = scope.launch {
                         try {
-                            val periods = withContext(Dispatchers.IO) { HistDataDownload().availablePeriods(symbol) }
+                            val periods = withContext(Dispatchers.IO) {
+                                val job = currentCoroutineContext()
+                                HistDataDownload().availablePeriods(symbol) { job.ensureActive() }
+                            }
                             var imported = 0
                             for ((index, period) in periods.withIndex()) {
                                 ensureActive()
@@ -144,7 +147,9 @@ internal fun HistoricalBacktest(market: MarketUi, settings: AppSettings, onClose
                             }
                             message = "History ready · $imported new periods downloaded"
                         } catch (e: CancellationException) { message = "Download cancelled; completed periods kept"; throw e }
-                        catch (e: Exception) { message = "Download failed: ${e.message ?: "network error"}. Completed periods kept." }
+                        catch (e: Exception) { message = if (e is java.net.SocketTimeoutException)
+                            "HistData timed out after 3 attempts. Check the connection or try later. Completed periods kept."
+                            else "Download failed: ${e.message ?: "network error"}. Completed periods kept." }
                         finally { busy = false }
                     }
                 }, modifier = Modifier.weight(1f), enabled = !deleting && (busy || (!running && position == null && !stepBusy)))

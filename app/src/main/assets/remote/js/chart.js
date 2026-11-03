@@ -897,7 +897,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (countdownTimer != null) window.clearTimeout(countdownTimer);
     countdownTimer = null;
     const last = snapshot.candles?.at(-1);
-    if (document.hidden || snapshot.loading || snapshot.failed ||
+    if (document.hidden || snapshot.loading || snapshot.failed || snapshot.replay ||
         !candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now())) return;
     countdownTimer = window.setTimeout(() => {
       countdownTimer = null;
@@ -1455,7 +1455,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const { values, decimals } = priceTicks(low, high, band.height);
     const last = snapshot.candles?.at(-1);
     const close = Number(last?.c);
-    const clock = !snapshot.loading && !snapshot.failed
+    const clock = !snapshot.loading && !snapshot.failed && !snapshot.replay
       ? candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now()) : null;
     let chip = null;
     if (Number.isFinite(close) && close >= low && close <= high) {

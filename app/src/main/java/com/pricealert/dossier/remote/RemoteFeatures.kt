@@ -100,6 +100,14 @@ object RemoteFeatures {
                     ),
                 ),
                 RemoteCapability(
+                    id = "history",
+                    title = "Historical replay",
+                    operations = listOf(
+                        op("historyStatus", "Local history status", "GET", "/api/markets/history", "read"),
+                        op("historyAction", "Download or reveal historical bars", "POST", "/api/markets/history", "action"),
+                    ),
+                ),
+                RemoteCapability(
                     id = "appearance",
                     title = "Chart appearance & watchlist",
                     operations = listOf(

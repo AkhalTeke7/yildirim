@@ -5,6 +5,9 @@ import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.backtest.HistDataDownload
+import com.pricealert.dossier.backtest.HistDataProtocol
+import com.pricealert.dossier.backtest.HistDataStore
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService
@@ -70,6 +73,11 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -81,6 +89,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.net.SocketTimeoutException
 
 /**
  * Every feature endpoint the Remote Access API exposes, grouped the way the app
@@ -126,8 +137,82 @@ private val REMOTE_CHART_INTERVALS = listOf(
 
 // ======================================================================= markets
 
+private val historyDownloadMutex = Mutex()
+
 private fun Route.marketsRoutes(deps: ServerDeps) {
     route("/api/markets") {
+
+        /** Historical data remains in the phone's app-private database, separate from live feeds. */
+        get("history") {
+            call.require(deps) ?: return@get
+            val requested = call.query("symbol").orEmpty()
+            val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
+            val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
+            if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
+            val first = withContext(Dispatchers.IO) { HistDataStore.instance(deps.app).first(symbol) }
+            call.json(JSONObject().put("symbol", symbol).put("available", first != null)
+                .put("first", first?.time ?: JSONObject.NULL)
+                .put("differentFeed", symbol == "NSXUSD" || symbol == "SPXUSD"))
+        }
+        post("history") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val requested = body.text("symbol", Limits.NAME)
+            val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
+            val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
+            if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@post }
+            val action = body.text("action", 16)
+            val store = HistDataStore.instance(deps.app)
+            try {
+                val result = when (action) {
+                    "periods" -> withContext(Dispatchers.IO) {
+                        val job = currentCoroutineContext()
+                        val periods = HistDataDownload().availablePeriods(symbol) { job.ensureActive() }
+                        JSONObject().put("periods", JSONArray(periods.filterNot { store.downloaded(symbol, it) }))
+                    }
+                    "download" -> {
+                        val period = body.text("period", 6)
+                        require(period.matches(Regex("\\d{4}(?:\\d{2})?"))) { "Invalid history period" }
+                        historyDownloadMutex.withLock {
+                            withContext(Dispatchers.IO) {
+                                val job = currentCoroutineContext()
+                                if (!store.downloaded(symbol, period)) {
+                                    val file = File.createTempFile("histdata-", ".zip", deps.app.cacheDir)
+                                    try {
+                                        HistDataDownload().download(symbol, period, file) { job.ensureActive() }
+                                        store.importArchive(symbol, period, file) { job.ensureActive() }
+                                    } finally { file.delete() }
+                                }
+                                JSONObject().put("ok", true).put("period", period)
+                            }
+                        }
+                    }
+                    "open", "next" -> withContext(Dispatchers.IO) {
+                        val first = if (action == "open") {
+                            val start = LocalDate.parse(body.text("date", 10)).atStartOfDay().toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
+                            store.atOrAfter(symbol, start)
+                        } else {
+                            require(body.has("after")) { "Missing replay timestamp" }
+                            val after = body.optLong("after", Long.MIN_VALUE)
+                            require(after > 0) { "Invalid replay timestamp" }
+                            store.next(symbol, after)
+                        }
+                        val gap = action == "next" && first != null && body.optBoolean("positionOpen", false) &&
+                            !body.optBoolean("allowGap", false) && first.time - body.optLong("after") > 60_000L
+                        JSONObject().put("found", first != null).put("gap", gap).put("candles", jsonArray(
+                            if (first == null || gap) emptyList() else if (action == "open") store.window(symbol, first.time, 5000) else listOf(first), RemoteJson::candle))
+                    }
+                    else -> throw IllegalArgumentException("Unknown historical action")
+                }
+                call.json(result)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                val message = if (e is SocketTimeoutException) "HistData timed out after 3 attempts. Check the connection or try again later; completed periods are kept."
+                    else e.message?.take(200) ?: "Historical request failed"
+                val status = if (e is IllegalArgumentException || e is java.time.DateTimeException) HttpStatusCode.BadRequest else HttpStatusCode.BadGateway
+                call.fail(status, message)
+            }
+        }
 
         /** The watchlist: metadata, live price and the hidden flag in one row. */
         get("pairs") {

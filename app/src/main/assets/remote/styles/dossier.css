@@ -2424,3 +2424,24 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 
 .chart-selection__count { align-self: center; color: var(--bone); font: 600 11px/1.2 'Inter', sans-serif; white-space: nowrap; }
 .chart-toolbar__tools .button[aria-pressed="true"] { background: var(--filled); color: var(--on-filled); }
+
+/* Historical replay is a separate, session-only chart, never the live feed. */
+.modal--history { width: min(1040px, 100%); border-radius: 18px; }
+.history-panel, .history-replay { display: grid; gap: 12px; min-width: 0; }
+.history-note, .history-status, .history-warning { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.history-status { color: var(--bone); }
+.history-warning { color: var(--red); }
+.history-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.history-timeframes { overflow-x: auto; flex-wrap: nowrap; }
+.history-timeframes button { flex: none; }
+.history-timeframes button[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
+.history-chart { height: 340px; width: 100%; min-width: 0; background: #101010; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.history-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 8px; }
+.history-grid .field { margin: 0; }
+.history-summary, .history-trades { font: 11px/1.6 'JetBrains Mono', monospace; color: var(--muted); overflow-wrap: anywhere; }
+.history-summary { color: var(--bone); }
+.history-trades { display: grid; gap: 4px; }
+.history-panel [hidden] { display: none !important; }
+.chart-card--full .chart-controls > .history-open { flex: none; width: 38px; height: 38px; padding: 9px; border-radius: 10px; }
+.chart-card--full .history-open span { display: none; }
+.chart-card--full .history-open svg { width: 18px; height: 18px; }

@@ -712,3 +712,35 @@ feeds, never the chart feed. It treats the candle containing the touch as warm-u
 and waits for the next bar as proof of a completed candle. A long feed outage that
 exceeds the 5,000-bar history window is flagged instead of silently skipping bars;
 editing an alert starts a new watch. Resuming a paused alert also starts a new watch.
+
+## Indicator library and timeframe scope
+
+`tools/tests/run-indicator-scope.sh` compiles the real store and migration with
+in-memory Android/Room test doubles. It checks that the user's saved v5 script
+survives, the retired bundled v6 is not re-seeded, legacy rows are retained,
+partial migrations can retry, distinct configurations and intentional duplicates
+survive, symbols remain isolated, and detachments do not reappear on another
+interval. Install `kotlin-compiler` as above and set `JAVA_HOME` if needed.
+`node --experimental-default-type=module tools/tests/indicator-timeframe.mjs`
+checks that the browser runs an attachment on the selected interval; the dashboard
+fixture also exercises timeframe changes under frequent chart updates. These are
+not Android Room instrumentation or live-feed tests.
+
+## Chart wheel and vertical drawing
+
+`node --experimental-default-type=module tools/tests/chart-wheel-drawings.mjs`
+exercises reversible price-axis wheel zoom over all chart regions, verifies that
+the time viewport does not jump, and checks single-click placement, pointer
+cancellation, deletion and the hover guide for vertical levels. Requires jsdom;
+it is not a real-browser pointer-capture or touch-device test.
+
+## Market toolbar and Remote Access
+
+`remote-dashboard.mjs` checks that the compact drawing menu contains every tool,
+closes on selection and expands into the left rail in fullscreen.
+`remote-hostname.mjs` and `check-remote-hostname.py` check that the direct IP
+fallback remains available while the loopback and verbose connection descriptions
+are removed.
+
+- `JAVA_HOME=... tools/tests/run-native-drawing.sh` compiles the native extended-line and Fibonacci geometry with a small JVM Offset stub. This does not replace an Android build or touch/fullscreen test on a device.
+- `node tools/tests/chart-background.mjs` checks indicator table text and per-bar background alpha in the real web canvas renderer, as well as the chart background/export resolution. `remote-dashboard.mjs` also checks these indicator outputs reach that renderer from the view's run response.

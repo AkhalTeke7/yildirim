@@ -51,6 +51,9 @@ assert.equal(input().value, 'yildirim');
 assert(root.textContent.includes('http://yildirim.local:8081'), 'preview uses the actual fallback port');
 assert(root.textContent.includes('Multicast is filtered'), 'failure is visible');
 assert(root.textContent.includes('http://192.168.1.7:8081'), 'IP remains usable');
+assert(!root.textContent.includes('127.0.0.1'), 'loopback is not useful to remote browsers');
+assert(!root.textContent.includes('carrier IP sits behind NAT'));
+assert(!root.textContent.includes('The registry served with this payload'));
 button('Copy .teke hosts entry').click(); await flush();
 assert(copied.includes('192.168.1.7 yildirim.teke'), 'custom suffix instructions use the current IP');
 
@@ -69,6 +72,7 @@ status = { ...status, hostnameState: 'READY', hostnameUrl: 'http://x.local:8081'
 emit(status); await flush();
 assert(root.textContent.includes('Advertised on this network'));
 assert(root.textContent.includes('http://192.168.1.7:8081'), 'ready name does not remove fallback');
+assert(root.textContent.includes('Direct IP address'), 'the direct fallback remains visible when .local is ready');
 button('Copy pairing link').click(); await flush();
 assert(copied.includes('http://x.local:8081/#pair=123456'), 'pairing link uses the ready name and bound port');
 assert(root.querySelector('img.qr').getAttribute('src').includes(encodeURIComponent('http://x.local:8081')), 'QR refreshes after a name change');

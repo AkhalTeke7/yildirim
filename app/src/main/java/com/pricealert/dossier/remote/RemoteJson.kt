@@ -402,7 +402,7 @@ object RemoteJson {
                 },
             )
             .put("bgcolors", jsonArray(drawings.bgcolors) { bg ->
-                JSONObject().put("time", bg.time).put("color", color(bg.color))
+                JSONObject().put("time", bg.time).put("color", color(bg.color)).num("alpha", alpha(bg.color))
             })
             .put(
                 "table",
@@ -411,6 +411,8 @@ object RemoteJson {
                         .put("position", table.position)
                         .put("columns", table.columns)
                         .put("rows", table.rows)
+                        .put("border", color(table.borderColor))
+                        .num("borderAlpha", alpha(table.borderColor))
                         .put(
                             "cells",
                             jsonArray(table.cells) { cell ->

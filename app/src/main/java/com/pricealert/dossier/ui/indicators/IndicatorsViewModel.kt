@@ -72,6 +72,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     private var candles: List<Candle> = emptyList()
     private val cache = HashMap<String, String>()
     private var recomputeJob: Job? = null
+    private var recomputePending = false
     private var collectJob: Job? = null
 
     init {
@@ -86,14 +87,19 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         symbol = newSymbol
         interval = newInterval
         collectJob?.cancel()
+        recomputeJob?.cancel()
+        recomputeJob = null
+        recomputePending = false
         cache.clear()
+        _attached.value = emptyList()
+        _runtimes.value = emptyList()
+        candles = emptyList()
         collectJob = viewModelScope.launch {
-            // Seed first so the bundled ICT study exists before we look for it.
             withContext(Dispatchers.IO) {
-                runCatching { store.seedBuiltIns() }
-                runCatching { store.ensureDefaultOn(symbol, interval) }
+                store.seedBuiltIns()
+                store.prepareScope(newSymbol, newInterval)
             }
-            store.observeChart(symbol, interval).collect { items ->
+            store.observeChart(newSymbol, newInterval).collect { items ->
                 _attached.value = items
                 scheduleRecompute()
             }
@@ -101,26 +107,32 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setCandles(list: List<Candle>) {
-        if (list.size == candles.size && list.lastOrNull()?.time == candles.lastOrNull()?.time) return
+        if (list == candles) return
         candles = list
         scheduleRecompute()
     }
 
     private fun scheduleRecompute() {
-        recomputeJob?.cancel()
+        recomputePending = true
+        if (recomputeJob?.isActive == true) return
         recomputeJob = viewModelScope.launch {
-            delay(140)
-            recompute()
+            while (recomputePending) {
+                delay(140)
+                recomputePending = false
+                recompute()
+            }
         }
     }
 
     /**
      * Runs every visible indicator off the main thread. Results are cached on
-     * (code, settings, bar count, last bar time) so a quote tick that does not
+     * (code, settings, candle data and current chart) so a quote tick that does not
      * change the candles never re-executes a script.
      */
     private suspend fun recompute() {
         val items = _attached.value
+        val currentInterval = interval
+        val currentSymbol = symbol
         if (items.isEmpty()) {
             _runtimes.value = emptyList()
             return
@@ -141,16 +153,16 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
                 item.code.hashCode().toString(),
                 item.settingsJson,
                 bars.size.toString(),
-                bars.lastOrNull()?.time?.toString() ?: "0",
-                interval,
-                symbol,
+                bars.hashCode().toString(),
+                currentInterval,
+                currentSymbol,
             ).joinToString("|")
             if (cache[item.id] == key && _runtimes.value.any { it.attachment.id == item.id }) {
                 val previous = _runtimes.value.first { it.attachment.id == item.id }
                 return@map previous.copy(attachment = item)
             }
             val outcome = withContext(Dispatchers.Default) {
-                PineEngine.execute(item.code, bars, settings, interval, symbol)
+                PineEngine.execute(item.code, bars, settings, currentInterval, currentSymbol)
             }
             cache[item.id] = key
             val result = outcome.result
@@ -207,10 +219,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun detach(item: ChartIndicatorEntity) = viewModelScope.launch {
-        withContext(Dispatchers.IO) {
-            store.noteDetached(item.scriptId, item.symbol, item.interval)
-            store.detach(item.id)
-        }
+        withContext(Dispatchers.IO) { store.detach(item.id) }
         cache.remove(item.id)
         _status.value = "${item.title} removed from chart"
     }

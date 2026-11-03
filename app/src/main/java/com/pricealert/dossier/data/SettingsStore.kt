@@ -127,6 +127,13 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs -> prefs[Keys.CHART_DRAWINGS] = json }
     }
 
+    /** Modify the map within the DataStore transaction, without clobbering another chart. */
+    suspend fun updateChartDrawings(transform: (String) -> String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CHART_DRAWINGS] = transform(prefs[Keys.CHART_DRAWINGS] ?: "{}")
+        }
+    }
+
     suspend fun setHiddenPairs(pairs: List<String>) {
         context.dataStore.edit { it[Keys.HIDDEN_PAIRS] = pairs.joinToString(",") }
     }

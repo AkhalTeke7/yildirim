@@ -2,6 +2,8 @@ package com.pricealert.dossier.ui.markets
 
 import android.app.Activity
 import android.app.Application
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
@@ -11,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,13 +70,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import android.view.WindowManager
+import android.view.Gravity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,8 +168,7 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Replaces the drawing list for one chart ("SYMBOL|INTERVAL"). */
     fun setDrawings(key: String, drawings: List<ChartDrawing>) = viewModelScope.launch {
-        val merged = ChartDrawings.encode(settings.value.chartDrawings, key, drawings)
-        container.settings.setChartDrawings(merged)
+        container.settings.updateChartDrawings { all -> ChartDrawings.encode(all, key, drawings) }
     }
 
     private var chartSymbol: String? = null
@@ -293,8 +299,10 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     LaunchedEffect(selectedMarket?.symbol, interval) {
         selectedMarket?.let { indicatorsVm.bindChart(it.symbol, interval) }
     }
-    LaunchedEffect(chart.candles.size, chart.candles.lastOrNull()?.time) {
-        indicatorsVm.setCandles(chart.candles)
+    LaunchedEffect(selectedMarket?.symbol, interval, chart.symbol, chart.interval, chart.candles) {
+        indicatorsVm.setCandles(
+            if (chart.symbol == selectedMarket?.symbol && chart.interval == interval) chart.candles else emptyList(),
+        )
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -637,7 +645,6 @@ private fun MarketCard(
         FullscreenChartDialog(
             market = market,
             chart = chart,
-            landscape = landscape,
             precision = marketMeta.fixed,
             interval = interval,
             indicators = indicators,
@@ -648,6 +655,7 @@ private fun MarketCard(
             onInterval = onInterval,
             onAddDrawing = addDrawing,
             onRemoveDrawing = removeDrawing,
+            onClearDrawings = { onDrawings(drawingKey, emptyList()) },
             // The indicator panel lives on the markets screen, so leave full screen
             // first — otherwise it would open behind the dialog.
             onOpenIndicators = {
@@ -739,7 +747,18 @@ private fun ImmersiveSystemBars(enabled: Boolean) {
     }
 }
 
-/** Trend / horizontal / vertical / box / eraser, plus a clear-all action. */
+private val advancedDrawingTools = setOf(DrawingTool.RAY, DrawingTool.LINE, DrawingTool.ELLIPSE, DrawingTool.FIB, DrawingTool.CHANNEL, DrawingTool.MEASURE)
+private fun drawingAbbreviation(tool: DrawingTool): String = when (tool) {
+    DrawingTool.RAY -> "RAY"
+    DrawingTool.LINE -> "LINE"
+    DrawingTool.ELLIPSE -> "OVAL"
+    DrawingTool.FIB -> "FIB"
+    DrawingTool.CHANNEL -> "CH"
+    DrawingTool.MEASURE -> "MEAS"
+    else -> tool.label
+}
+
+/** Scrollable drawing tools and a clear-all action for the chart card. */
 @Composable
 private fun DrawingToolStrip(
     tool: DrawingTool,
@@ -754,11 +773,17 @@ private fun DrawingToolStrip(
         DrawingTool.HLINE to Icons.Filled.Remove,
         DrawingTool.VLINE to Icons.Filled.MoreVert,
         DrawingTool.RECT to Icons.Filled.CropSquare,
+        DrawingTool.RAY to Icons.Filled.Timeline,
+        DrawingTool.LINE to Icons.Filled.Timeline,
+        DrawingTool.ELLIPSE to Icons.Filled.CropSquare,
+        DrawingTool.FIB to Icons.Filled.MoreVert,
+        DrawingTool.CHANNEL to Icons.Filled.Timeline,
+        DrawingTool.MEASURE to Icons.Filled.Timeline,
         DrawingTool.ERASER to Icons.Filled.Delete,
     )
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.panel2)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tools.forEach { (kind, icon) ->
@@ -767,18 +792,18 @@ private fun DrawingToolStrip(
                     .size(34.dp)
                     .clip(RoundedCornerShape(5.dp))
                     .background(if (tool == kind) palette.bone else Color.Transparent)
+                    .semantics { contentDescription = kind.label }
                     .clickable { onTool(kind) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    icon,
-                    contentDescription = kind.label,
-                    tint = if (tool == kind) palette.bg else palette.muted,
-                    modifier = Modifier.size(17.dp),
-                )
+                if (kind in advancedDrawingTools) {
+                    Text(drawingAbbreviation(kind), fontSize = 9.sp, color = if (tool == kind) palette.bg else palette.muted)
+                } else {
+                    Icon(icon, contentDescription = kind.label, tint = if (tool == kind) palette.bg else palette.muted, modifier = Modifier.size(17.dp))
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(6.dp))
         Text(
             "CLEAR",
             Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClear)
@@ -942,16 +967,14 @@ private fun ChartLookDialog(
 /**
  * The chart on a full screen: the terminal's layout, not a stretched card.
  *
- * Timeframes along the top, drawing tools and the chart actions in a rail down
- * the left, the plot taking everything that is left. Landscape keeps no inset at
- * all (system bars are hidden too); portrait keeps the safe drawing area so the
- * rail never sits under the status bar.
+ * Timeframes along the top, drawing tools and chart actions in a rail down the
+ * left, with the plot taking the remaining space in either orientation. The
+ * window covers the screen and controls respect cutout and navigation insets.
  */
 @Composable
 private fun FullscreenChartDialog(
     market: MarketUi,
     chart: ChartSnapshot,
-    landscape: Boolean,
     precision: Int,
     interval: String,
     indicators: List<IndicatorLayer>,
@@ -962,6 +985,7 @@ private fun FullscreenChartDialog(
     onInterval: (String) -> Unit,
     onAddDrawing: (ChartDrawing) -> Unit,
     onRemoveDrawing: (ChartDrawing) -> Unit,
+    onClearDrawings: () -> Unit,
     onOpenIndicators: () -> Unit,
     onCreate: (String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit,
@@ -984,6 +1008,9 @@ private fun FullscreenChartDialog(
     val sideInsets = Modifier.windowInsetsPadding(
         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     )
+    val railInsets = Modifier.windowInsetsPadding(
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom)
+    )
     val bottomInsets = Modifier.windowInsetsPadding(
         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     )
@@ -1005,6 +1032,16 @@ private fun FullscreenChartDialog(
             val window = (dialogView.parent as? DialogWindowProvider)?.window
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
+                // Compose's dialog uses a transparent window by default. Make the
+                // entire window opaque and size it after the dialog is attached,
+                // so neither the activity nor dialog margins show through.
+                window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
+                window.setGravity(Gravity.TOP or Gravity.START)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    window.attributes = window.attributes.apply {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
                 window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 val controller = WindowCompat.getInsetsController(window, dialogView)
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1015,28 +1052,10 @@ private fun FullscreenChartDialog(
             }
         }
         Column(frameModifier.background(palette.bg)) {
-            // Compact quote row: symbol, price and the exit only.
+            // The plot already has its own symbol/price legend. Keep only one
+            // compact control row, leaving the rest of the window for the plot.
             Row(
-                Modifier.fillMaxWidth().then(sideInsets)
-                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MonoLabel(market.symbol, palette.red, Modifier.weight(1f))
-                Text(
-                    market.quote?.display ?: "— — —",
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 13.sp,
-                    color = palette.bone,
-                )
-                ChartAction(
-                    icon = Icons.Filled.Close,
-                    contentDescription = "Close",
-                    onClick = onClose,
-                )
-            }
-            // Timeframes + candle count share one compact top bar.
-            Row(
-                Modifier.fillMaxWidth().then(sideInsets).padding(horizontal = 8.dp, vertical = 2.dp),
+                Modifier.fillMaxWidth().then(sideInsets).padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IntervalRail(
@@ -1045,16 +1064,17 @@ private fun FullscreenChartDialog(
                     onInterval = onInterval,
                     modifier = Modifier.weight(1f),
                     onDark = true,
+                    compact = true,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 BarCountSelect(
                     bars = chart.requestedBars,
                     onBars = onBars,
-                    modifier = Modifier.widthIn(max = 120.dp),
+                    modifier = Modifier.width(84.dp),
                     compact = true,
                 )
+                ChartAction(icon = Icons.Filled.Close, contentDescription = "Close", onClick = onClose)
             }
-            Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 // Tools and actions live in a rail on the left, not under the plot.
                 DrawingRail(
@@ -1065,7 +1085,7 @@ private fun FullscreenChartDialog(
                             alertArmed = false
                         }
                     },
-                    onClear = { drawings.forEach(onRemoveDrawing) },
+                    onClear = onClearDrawings,
                     alertArmed = alertArmed,
                     onAlertLine = {
                         alertArmed = !alertArmed
@@ -1077,7 +1097,7 @@ private fun FullscreenChartDialog(
                     },
                     onIndicators = onOpenIndicators,
                     indicatorCount = indicators.size,
-                    sideInsets = sideInsets,
+                    sideInsets = railInsets,
                 )
                 PriceChart(
                     candles = chart.candles,
@@ -1167,6 +1187,13 @@ private fun DrawingRail(
         DrawingTool.HLINE to Icons.Filled.Remove,
         DrawingTool.VLINE to Icons.Filled.MoreVert,
         DrawingTool.RECT to Icons.Filled.CropSquare,
+        DrawingTool.RAY to Icons.Filled.Timeline,
+        DrawingTool.LINE to Icons.Filled.Timeline,
+        DrawingTool.ELLIPSE to Icons.Filled.CropSquare,
+        DrawingTool.FIB to Icons.Filled.MoreVert,
+        DrawingTool.CHANNEL to Icons.Filled.Timeline,
+        DrawingTool.MEASURE to Icons.Filled.Timeline,
+        DrawingTool.ERASER to Icons.Filled.Delete,
     )
     Column(
         Modifier
@@ -1174,6 +1201,7 @@ private fun DrawingRail(
             .width(48.dp)
             .fillMaxHeight()
             .background(palette.panel)
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1184,15 +1212,16 @@ private fun DrawingRail(
                     .size(38.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (tool == kind) palette.filled else Color.Transparent)
+                    .semantics { contentDescription = kind.label }
                     .clickable { onTool(kind) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    icon,
-                    contentDescription = if (kind == DrawingTool.NONE) "No tool" else kind.label,
-                    tint = if (tool == kind) palette.onFilled else palette.muted,
-                    modifier = Modifier.size(18.dp),
-                )
+                if (kind in advancedDrawingTools) {
+                    Text(drawingAbbreviation(kind), fontSize = 10.sp, color = if (tool == kind) palette.onFilled else palette.muted)
+                } else {
+                    Icon(icon, contentDescription = if (kind == DrawingTool.NONE) "No tool" else kind.label,
+                        tint = if (tool == kind) palette.onFilled else palette.muted, modifier = Modifier.size(18.dp))
+                }
             }
         }
         Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
@@ -1218,7 +1247,7 @@ private fun DrawingRail(
             contentDescription = "Indicators",
             onClick = onIndicators,
         )
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(4.dp))
         Box(
             Modifier
                 .size(38.dp)
@@ -1393,6 +1422,7 @@ private fun IntervalRail(
     onInterval: (String) -> Unit,
     modifier: Modifier = Modifier,
     onDark: Boolean = false,
+    compact: Boolean = false,
 ) {
     val palette = Dossier.colors
     val fill = if (onDark) palette.bone else skin.accent
@@ -1402,7 +1432,7 @@ private fun IntervalRail(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .border(1.dp, palette.lineStrong, RoundedCornerShape(14.dp))
-            .padding(4.dp),
+            .padding(if (compact) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CHART_INTERVALS.forEach { option ->
@@ -1410,7 +1440,7 @@ private fun IntervalRail(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(38.dp)
+                    .height(if (compact) 28.dp else 38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (active) fill else Color.Transparent)
                     .clickable { onInterval(option.first) },
@@ -1451,7 +1481,7 @@ private fun BarCountSelect(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "$count candles",
+                if (compact) "$count" else "$count candles",
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = if (compact) 10.sp else 12.sp,
                 color = palette.bone,

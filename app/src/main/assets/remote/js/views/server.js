@@ -176,37 +176,22 @@ export default async function serverView(ctx, container, feature) {
   }
 
   function renderAddress() {
-    const addresses = status?.addresses || [];
-    const loopback = status?.loopbackUrl || '';
-    render(addressRoot,
-      status?.url
-        ? el('div', { class: 'row row--wrap', style: { gap: '10px' } },
-          el('span', { class: 'mono mono--bone', style: { fontSize: '13px', letterSpacing: '0.04em' }, text: status.url }),
+    function addressRow(label, value) {
+      return el('div', { class: 'remote-address' },
+        mono(label),
+        el('div', { class: 'row row--wrap', style: { gap: '10px' } },
+          el('span', { class: 'mono mono--bone', style: { fontSize: '13px', letterSpacing: '0.04em' }, text: value }),
           iconButton('copy', {
-            title: 'Copy the address',
+            title: `Copy ${label.toLowerCase()}`,
             onClick: async () => {
-              const ok = await copyText(status.url);
+              const ok = await copyText(value);
               toast(ok ? 'Address copied' : 'The browser refused the clipboard', { tone: ok ? 'ok' : 'error' });
             },
-          }))
-        : el('div', { class: 'hint', text: 'The phone has no address a computer can reach — it is on mobile data or offline. A carrier IP sits behind NAT, so it is never offered as the dashboard address.' }),
-      addresses.length
-        ? table({
-          columns: [
-            { key: 'url', label: 'Address' },
-            { key: 'transport', label: 'Network' },
-            { key: 'interface', label: 'Interface' },
-          ],
-          rows: addresses,
-          render: (address) => ({
-            url: el('span', { class: 'mono-cell', text: address.url || address.host }),
-            transport: pill(address.transport || '—'),
-            interface: mono(address.interface || '—'),
-          }),
-        })
-        : el('div', { class: 'hint', text: 'No local address yet. Put the phone on the same Wi-Fi as this computer, or turn on USB tethering / hotspot — the list fills in by itself the moment Android brings a network up.' }),
-      loopback ? el('div', { class: 'hint hint--dim' }, `On the phone: ${loopback}`) : null,
-    );
+          })));
+    }
+    render(addressRoot,
+      status?.url ? addressRow('Dashboard address', status.url) : el('div', { class: 'hint', text: 'Connect the phone to Wi-Fi to get an address.' }),
+      status?.ipUrl && status.ipUrl !== status.url ? addressRow('Direct IP address', status.ipUrl) : null);
   }
 
   function renderHostname() {
@@ -249,7 +234,6 @@ export default async function serverView(ctx, container, feature) {
   }
 
   function renderPairing() {
-    const port = status?.port || status?.configuredPort || 8080;
     // Prefer live status over a code response fetched before a name/IP change.
     const link = status?.url && pairing?.code ? `${status.url}/#pair=${pairing.code}` : (pairing?.url || '');
     render(pairingRoot,
@@ -262,7 +246,7 @@ export default async function serverView(ctx, container, feature) {
           }),
           el('div', { class: 'gate__code', text: pairing.code }),
           mono(`expires ${fmt.clock(pairing.expiresAt)} · single use`))
-        : state({ title: 'No active code', text: 'Mint one to pair another device.' }),
+        : state({ title: 'No active code' }),
       el('div', { class: 'row row--wrap', style: { justifyContent: 'center' } },
         button('Mint a new code', {
           variant: 'ghost',
@@ -289,16 +273,13 @@ export default async function serverView(ctx, container, feature) {
               toast(ok ? 'Pairing link copied' : 'The browser refused the clipboard', { tone: ok ? 'ok' : 'error' });
             },
           })
-          : null),
-      el('div', { class: 'hint hint--dim', style: { textAlign: 'center' } },
-        `A new device opens ${status?.url || `http://<phone-ip>:${port}`}, types this code, and receives a token. Five wrong attempts burn the code.`));
+          : null));
   }
 
   function renderDevices() {
     if (!devices.length) {
       render(deviceRoot, state({
         title: 'Only this browser',
-        text: 'Every pairing is listed here with the address it last used. Revoking drops its sockets immediately.',
       }));
       return;
     }
@@ -361,7 +342,7 @@ export default async function serverView(ctx, container, feature) {
   function renderSessions() {
     const sessions = status?.sessions || [];
     if (!sessions.length) {
-      render(sessionRoot, state({ title: 'No open socket', text: 'A session appears here the moment a browser connects to /ws.' }));
+      render(sessionRoot, state({ title: 'No active sessions' }));
       return;
     }
     render(sessionRoot, table({
@@ -385,9 +366,6 @@ export default async function serverView(ctx, container, feature) {
       return;
     }
     const server = appInfo.server || {};
-    const groups = appInfo.features || [];
-    const operations = groups.reduce((sum, group) => sum +
-      (group.capabilities || []).reduce((inner, capability) => inner + (capability.operations || []).length, 0), 0);
     render(infoRoot,
       el('div', { class: 'grid grid--3' },
         cell('App', `${appInfo.name || '—'} ${appInfo.versionName || ''}`.trim()),
@@ -398,9 +376,7 @@ export default async function serverView(ctx, container, feature) {
         cell('Build', appInfo.debugBuild ? 'debug' : 'release'),
         cell('Paired as', appInfo.client?.name || '—'),
         cell('Max sockets', server.maxClients ?? '—'),
-        cell('Local only', server.localOnly ? 'yes' : 'no')),
-      el('div', { class: 'hint hint--dim' },
-        `The registry served with this payload declares ${groups.length} feature group(s) and ${operations} endpoint(s); it is what built this page's navigation.`));
+        cell('Local only', server.localOnly ? 'yes' : 'no')));
   }
 
   off.push(ctx.bus.on('server.status', (data) => {
@@ -435,9 +411,8 @@ export default async function serverView(ctx, container, feature) {
 }
 
 function header(feature) {
-  return el('div', { class: 'stack', style: { gap: '4px' } },
+  return el('div', { class: 'row row--wrap' },
     sectionLabel(feature.rune || '𐱅', feature.title || 'Remote access'),
-    el('div', { class: 'row row--wrap' },
-      el('span', { class: 'hint grow', text: feature.summary || '' }),
-      session.paired ? pill('paired') : pill('not paired')));
+    el('span', { class: 'grow' }),
+    session.paired ? pill('paired') : pill('not paired'));
 }

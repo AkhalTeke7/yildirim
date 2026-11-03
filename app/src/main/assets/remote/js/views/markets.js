@@ -34,8 +34,6 @@ export default async function marketsView(ctx, container, feature) {
   let indicatorDispose = null;
   let indicatorDialog = null;
   const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
-  const instrumentField = el('label', { class: 'field field--select' },
-    el('span', { class: 'field__label', text: 'Instrument' }), instrumentSelect);
   const indicatorButton = iconButton('function', { title: 'Chart indicators', onClick: async () => {
     if (indicatorDialog) return;
     let closed = false;
@@ -48,7 +46,9 @@ export default async function marketsView(ctx, container, feature) {
   } });
   const chartCard = el('section', { class: 'card chart-card' });
   const chartTicker = el('span', { class: 'chart-head__ticker' });
-  const chartFeedDot = el('span', { class: 'chart-head__dot', title: 'Feed status' });
+  const chartFeedDot = el('span', { class: 'chart-head__dot', 'aria-hidden': 'true' });
+  const chartFeedLabel = el('span', { text: 'Waiting' });
+  const chartFeedStatus = el('span', { class: 'chart-head__feed', role: 'status' }, chartFeedDot, chartFeedLabel);
   const settingsButton = iconButton('sliders', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
@@ -75,10 +75,13 @@ export default async function marketsView(ctx, container, feature) {
   let alertChannels = ['Phone'];
   let insightTimer = 0;
   let insightGeneration = 0;
+  let insightLoading = false;
+  let insightPending = false;
+  let disposed = false;
   const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart({ symbol: snapshot.symbol }, snapshot.interval) },
-    [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} candles` })));
+    [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
   const historyWrap = el('span', { class: 'chart-select' }, historySelect);
-  const alertButton = button('Draw alert line', { variant: 'ghost', icon: 'alert', onClick: () => {
+  const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', onClick: () => {
     alertPicking = !alertPicking;
     chart.setAlertMode(alertPicking);
     alertButton.setAttribute('aria-pressed', String(alertPicking));
@@ -111,11 +114,18 @@ export default async function marketsView(ctx, container, feature) {
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
   const clearDrawingsButton = iconButton('trash', { title: 'Clear drawings', onClick: () => chart.clearDrawings() });
   const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, undoButton, redoButton, clearDrawingsButton);
-  let activeDrawingTool = 'none';
+  const drawingName = el('span', { class: 'chart-drawing-menu__selection', text: 'Tools' });
+  const drawingMenu = el('details', { class: 'chart-drawing-menu' },
+    el('summary', { class: 'chart-drawing-menu__toggle' }, icon('brush', 16),
+      el('span', { text: 'Draw' }), drawingName, icon('chevron', 13)),
+    el('div', { class: 'chart-drawing-menu__panel' },
+      el('div', { class: 'chart-drawing-menu__heading', text: 'Drawing tools' }),
+      drawingRail, drawingStyle));
   function selectDrawingTool(id) {
-    activeDrawingTool = id;
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
+    drawingName.textContent = id === 'none' ? 'Tools' : (DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Tools');
+    if (!chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
     if (id !== 'none') {
       alertPicking = false;
       chart.setAlertMode(false);
@@ -185,6 +195,7 @@ export default async function marketsView(ctx, container, feature) {
   const chart = createChart(chartRoot, {
     onAlert: reviewAlert,
     onDrawingsChange: persistDrawings,
+    onToolChange: selectDrawingTool,
     onHover: (hover) => {
       if (!hover) {
         render(chartCrosshair, '');
@@ -201,17 +212,16 @@ export default async function marketsView(ctx, container, feature) {
 
   render(chartCard,
     el('div', { class: 'chart-card__head' },
-      el('label', { class: 'chart-head__kicker' },
-        el('span', { class: 'chart-head__kicker-label', text: 'Chart instrument' }),
-        chartTicker,
-        instrumentSelect),
-      chartFeedDot,
+      el('div', { class: 'chart-head__market' },
+        el('label', { class: 'chart-instrument' },
+          el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
+          el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
+        el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus)),
       expandButton),
     el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
     el('div', { class: 'chart-controls' },
-      drawingRail,
-      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, lookButton, indicatorButton, alertButton),
-      drawingStyle),
+      drawingMenu,
+      el('div', { class: 'chart-toolbar__tools' }, chartActions, settingsButton, lookButton, indicatorButton, alertButton)),
     chartRoot);
   render(container, chartCard);
 
@@ -298,10 +308,14 @@ export default async function marketsView(ctx, container, feature) {
     renderStatus();
   }
 
-  /** The dot line under the controls: instrument, then what the feed is doing. */
+  /** Explain the feed state beside the selected instrument, not in the middle of the header. */
   function renderStatus(message = '') {
-    chartFeedDot.title = message || snapshot.status || 'Feed status';
-    chartFeedDot.dataset.state = message ? 'warn' : (snapshot.candles?.length ? 'live' : 'idle');
+    const status = snapshot.status || '';
+    const live = /^live\b/i.test(status) && !snapshot.loading && !snapshot.failed;
+    const state = message || snapshot.failed ? 'warn' : live ? 'live' : snapshot.loading ? 'loading' : snapshot.candles?.length ? 'cached' : 'idle';
+    chartFeedDot.dataset.state = state;
+    chartFeedLabel.textContent = message ? 'Issue' : { warn: 'Feed issue', live: 'Live', loading: 'Updating', cached: 'Cached', idle: 'Waiting' }[state];
+    chartFeedStatus.title = message || status || 'Waiting for chart data';
   }
 
   function renderChartActions() {
@@ -317,9 +331,7 @@ export default async function marketsView(ctx, container, feature) {
   // ------------------------------------------------------------------- header
 
   function renderHead() {
-    const pair = pairs.find((entry) => entry.symbol === snapshot.symbol);
     chartTicker.textContent = t(snapshot.symbol || 'no instrument');
-    chartFeedDot.dataset.state = snapshot.candles?.length ? 'live' : 'idle';
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
     settingsBadge.hidden = armed === 0;
     settingsBadge.textContent = t(String(armed));
@@ -355,6 +367,7 @@ export default async function marketsView(ctx, container, feature) {
   function toggleFullChart(force) {
     const active = typeof force === 'boolean' ? force : !chartCard.classList.contains('chart-card--full');
     chartCard.classList.toggle('chart-card--full', active);
+    drawingMenu.open = active;
     document.body.classList.toggle('is-chart-full', active);
     expandButton.setAttribute('aria-pressed', String(active));
     expandButton.title = active ? 'Leave full screen' : 'Full screen chart';
@@ -441,8 +454,12 @@ export default async function marketsView(ctx, container, feature) {
   // is the same box the app draws.
 
   function scheduleInsights(delay = 900) {
-    window.clearTimeout(insightTimer);
-    insightTimer = window.setTimeout(loadInsights, delay);
+    if (disposed || insightTimer) return;
+    insightTimer = window.setTimeout(() => {
+      insightTimer = 0;
+      if (insightLoading) { insightPending = true; return; }
+      loadInsights();
+    }, delay);
   }
 
   async function loadInsights() {
@@ -453,11 +470,12 @@ export default async function marketsView(ctx, container, feature) {
       return;
     }
     const version = ++insightGeneration;
+    insightLoading = true;
     try {
       const payload = await api.get(`/api/indicators/chart${query({ symbol, interval })}`);
       if (version !== insightGeneration) return;
       const attached = (payload.attached || []).filter((item) => item.visible !== false);
-      const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [] };
+      const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
       for (const item of attached) {
         // The list payload omits code on purpose; the server resolves the stored
         // attachment snapshot by id, so "Run" never sends an empty code field.
@@ -466,12 +484,16 @@ export default async function marketsView(ctx, container, feature) {
         if (version !== insightGeneration) return;
         const result = answer?.result;
         if (!result || result.overlay === false) continue;
-        Object.keys(merged).forEach((key) => { merged[key].push(...(result[key] || [])); });
+        Object.keys(merged).filter((key) => key !== 'tables').forEach((key) => { merged[key].push(...(result[key] || [])); });
+        if (result.table) merged.tables.push(result.table);
       }
       chart.setInsights(merged);
     } catch (error) {
       // The candles stay; the note under the chart says the studies did not run.
-      renderStatus(error.message);
+      if (!disposed && version === insightGeneration) renderStatus(error.message);
+    } finally {
+      insightLoading = false;
+      if (insightPending) { insightPending = false; scheduleInsights(150); }
     }
   }
 
@@ -491,6 +513,7 @@ export default async function marketsView(ctx, container, feature) {
       applyChart(result);
       toast(`${symbol} · ${result.interval} — the phone follows this chart`, { tone: 'ok' });
     } catch (error) {
+      renderPairs(); // Restore the actual instrument if opening the selection failed.
       toast(error.message, { tone: 'error', title: 'Chart' });
     } finally {
       chartBusy.style.display = 'none';
@@ -591,6 +614,10 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function applyChart(payload) {
+    if ((payload.symbol && payload.symbol !== snapshot.symbol) || (payload.interval && payload.interval !== snapshot.interval)) {
+      insightGeneration += 1;
+      chart.setInsights(null);
+    }
     snapshot = { ...snapshot, ...payload };
     if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
     chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
@@ -614,6 +641,10 @@ export default async function marketsView(ctx, container, feature) {
 
   off.push(bus.on('chart.update', (data) => {
     if (!data) return;
+    if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
+      insightGeneration += 1;
+      chart.setInsights(null);
+    }
     snapshot = { ...snapshot, ...data };
     if (data.requestedBars) historySelect.value = String(data.requestedBars);
     chart.update(snapshot);
@@ -622,6 +653,7 @@ export default async function marketsView(ctx, container, feature) {
     renderChartActions();
     renderStatus();
     renderPairs();
+    renderHead();
     scheduleInsights();
   }));
 
@@ -644,11 +676,20 @@ export default async function marketsView(ctx, container, feature) {
 
   // Escape leaves the full-screen chart, and the browser's own fullscreen exit
   // has to put the card back too.
-  const onKey = (event) => { if (event.key === 'Escape') toggleFullChart(false); };
+  const onKey = (event) => {
+    if (event.key !== 'Escape') return;
+    if (drawingMenu.open && !chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
+    else if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
+  };
+  const onOutsideDrawingMenu = (event) => {
+    if (!chartCard.classList.contains('chart-card--full') && drawingMenu.open && !drawingMenu.contains(event.target)) drawingMenu.open = false;
+  };
   const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };
   window.addEventListener('keydown', onKey);
+  document.addEventListener('pointerdown', onOutsideDrawingMenu);
   document.addEventListener('fullscreenchange', onFullscreen);
   off.push(() => window.removeEventListener('keydown', onKey));
+  off.push(() => document.removeEventListener('pointerdown', onOutsideDrawingMenu));
   off.push(() => document.removeEventListener('fullscreenchange', onFullscreen));
 
   await loadAll();
@@ -656,6 +697,9 @@ export default async function marketsView(ctx, container, feature) {
   if (snapshot.symbol) chart.update(snapshot);
 
   return () => {
+    disposed = true;
+    insightGeneration += 1;
+    window.clearTimeout(insightTimer);
     off.forEach((dispose) => dispose());
     alertDialog?.close();
     indicatorDialog?.close();

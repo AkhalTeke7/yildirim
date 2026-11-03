@@ -36,6 +36,12 @@ val DEFAULT_CANDLE_BEAR = CANDLE_THEMES.first().bear
 enum class DrawingTool(val id: String, val label: String) {
     NONE("none", "Cursor"),
     TREND("trend", "Trend"),
+    RAY("ray", "Ray"),
+    LINE("line", "Extended line"),
+    ELLIPSE("ellipse", "Ellipse"),
+    FIB("fib", "Fibonacci"),
+    CHANNEL("channel", "Parallel channel"),
+    MEASURE("measure", "Measure"),
     HLINE("h", "Horizontal"),
     VLINE("v", "Vertical"),
     RECT("rect", "Box"),

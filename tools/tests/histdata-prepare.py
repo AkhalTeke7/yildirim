@@ -21,6 +21,9 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringI
     with zipfile.ZipFile(z, 'w') as f:
         f.writestr(name, csv.read_text())
         f.writestr('status.txt', 'metadata')
+    # Both the documented underscore form and the actual M12000 ZIP naming are accepted.
+    assert h.ZIP_NAME.fullmatch('HISTDATA_COM_NT_EURUSD_M12000.zip')
+    assert h.ZIP_NAME.fullmatch('HISTDATA_COM_NT_EURUSD_M1_2000.zip')
     h.prepare([z, csv], db)  # duplicates are idempotent across files
     with sqlite3.connect(db) as con:
         rows = list(con.execute('SELECT time FROM candles ORDER BY time'))

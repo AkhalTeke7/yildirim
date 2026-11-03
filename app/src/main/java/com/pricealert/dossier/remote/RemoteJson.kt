@@ -421,6 +421,10 @@ object RemoteJson {
                         .put("position", table.position)
                         .put("columns", table.columns)
                         .put("rows", table.rows)
+                        .put("merges", jsonArray(table.merges) { merge ->
+                            JSONObject().put("startColumn", merge.startColumn).put("startRow", merge.startRow)
+                                .put("endColumn", merge.endColumn).put("endRow", merge.endRow)
+                        })
                         .put("border", color(table.borderColor))
                         .num("borderAlpha", alpha(table.borderColor))
                         .put(
@@ -431,6 +435,8 @@ object RemoteJson {
                                     .put("row", cell.row)
                                     .put("text", cell.text)
                                     .put("color", color(cell.textColor))
+                                    .put("background", cell.backgroundColor?.let { color(it) } ?: JSONObject.NULL)
+                                    .put("backgroundAlpha", cell.backgroundColor?.let { alpha(it) } ?: JSONObject.NULL)
                             },
                         )
                 } ?: JSONObject.NULL,

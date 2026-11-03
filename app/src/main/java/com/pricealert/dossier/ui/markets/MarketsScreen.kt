@@ -505,6 +505,9 @@ private fun MarketCard(
     var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol) { mutableStateOf(false) }
+    var historyOpen by remember(market.symbol) { mutableStateOf(false) }
+
+    if (historyOpen) HistoricalBacktest(market, settings, onClose = { historyOpen = false })
 
     val drawingKey = ChartDrawings.key(market.symbol, interval)
     val drawings = remember(settings.chartDrawings, drawingKey) {
@@ -514,6 +517,7 @@ private fun MarketCard(
     var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
     var multiSelectMode by remember(drawingKey) { mutableStateOf(false) }
     var duplicateSelectionIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
+    var placementSelectionId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var positionEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var noteEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var drawingColorId by remember(drawingKey) { mutableStateOf<String?>(null) }
@@ -521,9 +525,14 @@ private fun MarketCard(
     var groupLineIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
     var groupFillIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
     val selectedDrawing = drawings.firstOrNull { it.id == selectedDrawingId }
-    LaunchedEffect(drawings, selectedDrawingId, selectedDrawingIds, duplicateSelectionIds) {
+    LaunchedEffect(drawings, selectedDrawingId, selectedDrawingIds, duplicateSelectionIds, placementSelectionId) {
         val pending = duplicateSelectionIds
-        if (pending != null && drawings.map { it.id }.toSet().containsAll(pending)) {
+        val placed = placementSelectionId
+        if (placed != null && drawings.any { it.id == placed }) {
+            selectedDrawingIds = drawingUnitIds(drawings, placed)
+            selectedDrawingId = placed
+            placementSelectionId = null
+        } else if (pending != null && drawings.map { it.id }.toSet().containsAll(pending)) {
             selectedDrawingIds = expandDrawingSelection(drawings, pending)
             selectedDrawingId = pending.firstOrNull()
             duplicateSelectionIds = null
@@ -543,8 +552,16 @@ private fun MarketCard(
             }
         }
     }
+    LaunchedEffect(placementSelectionId) {
+        val pending = placementSelectionId
+        if (pending != null) {
+            delay(8_000)
+            if (placementSelectionId == pending) placementSelectionId = null
+        }
+    }
     val selectDrawing: (String?) -> Unit = { id ->
         duplicateSelectionIds = null
+        placementSelectionId = null
         if (id == null) { selectedDrawingId = null; selectedDrawingIds = emptySet() }
         else {
             if (id !in selectedDrawingIds) selectedDrawingIds = drawingUnitIds(drawings, id)
@@ -553,6 +570,7 @@ private fun MarketCard(
     }
     val toggleSelection: (String) -> Unit = { id ->
         duplicateSelectionIds = null
+        placementSelectionId = null
         val next = toggleDrawingUnit(drawings, selectedDrawingIds, id)
         selectedDrawingIds = next
         selectedDrawingId = if (id in next) id else next.firstOrNull()
@@ -584,6 +602,7 @@ private fun MarketCard(
         onDrawings(drawingKey) { currentDrawings -> currentDrawings.map { if (it.id == selected.id) it.copy(fillOpacity = next) else it } }
     }
     val addDrawing: (ChartDrawing) -> Unit = { added ->
+        if (isPosition(added.tool)) placementSelectionId = added.id
         onDrawings(drawingKey) { current -> current + added }
     }
     val removeDrawing: (ChartDrawing) -> Unit = { removed ->
@@ -715,6 +734,10 @@ private fun MarketCard(
         )
 
         Spacer(Modifier.height(14.dp))
+        if (com.pricealert.dossier.backtest.HistDataProtocol.providerSymbol(market.symbol) != null) {
+            DossierButton("Historical backtest", onClick = { historyOpen = true }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
             ChartAction(
@@ -733,37 +756,40 @@ private fun MarketCard(
             onInterval = onInterval,
         )
         Spacer(Modifier.height(10.dp))
-        // History length and the three chart tools share one row, as on the web.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Keep the count readable even when the action rail needs to scroll.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BarCountSelect(
                 bars = chart.requestedBars,
                 onBars = onBars,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(84.dp),
+                compact = true,
             )
             Spacer(Modifier.width(8.dp))
-            ChartAction(
-                icon = Icons.Filled.Tune,
-                badge = if (indicatorCount > 0) indicatorCount.toString() else null,
-                active = indicatorCount > 0,
-                contentDescription = "Indicators",
-                onClick = onIndicators,
-            )
-            ChartAction(
-                icon = Icons.Filled.Palette,
-                contentDescription = "Chart look",
-                onClick = { colorSheet = true },
-            )
-            ChartAction(icon = Icons.Filled.SelectAll, contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = toggleMultiSelection)
-            ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = { onUndoDrawing(drawingKey) })
-            ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = { onRedoDrawing(drawingKey) })
-            ChartAction(
-                icon = Icons.Filled.Timeline,
-                active = tool != DrawingTool.NONE,
-                contentDescription = "Draw",
-                onClick = {
-                    tool = if (tool == DrawingTool.NONE) DrawingTool.TREND else DrawingTool.NONE
-                },
-            )
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                ChartAction(
+                    icon = Icons.Filled.Tune,
+                    badge = if (indicatorCount > 0) indicatorCount.toString() else null,
+                    active = indicatorCount > 0,
+                    contentDescription = "Indicators",
+                    onClick = onIndicators,
+                )
+                ChartAction(
+                    icon = Icons.Filled.Palette,
+                    contentDescription = "Chart look",
+                    onClick = { colorSheet = true },
+                )
+                ChartAction(icon = Icons.Filled.SelectAll, contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = toggleMultiSelection)
+                ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = { onUndoDrawing(drawingKey) })
+                ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = { onRedoDrawing(drawingKey) })
+                ChartAction(
+                    icon = Icons.Filled.Timeline,
+                    active = tool != DrawingTool.NONE,
+                    contentDescription = "Draw",
+                    onClick = {
+                        tool = if (tool == DrawingTool.NONE) DrawingTool.TREND else DrawingTool.NONE
+                    },
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
@@ -2089,8 +2115,8 @@ private fun intervalLabel(interval: String): String =
     CHART_INTERVALS.firstOrNull { it.first == interval }?.second ?: interval
 
 /**
- * Length of one bar, used by the chart's bar-close countdown. Daily and weekly
- * bars get 0: a countdown there is noise, not information.
+ * Intraday bar duration. Daily candle timestamps do not necessarily identify
+ * the exchange session close, so daily and unknown intervals disable the timer.
  */
 private fun intervalMillis(interval: String): Long = when (interval.uppercase()) {
     "1" -> 60_000L
@@ -2202,6 +2228,8 @@ private fun BarCountSelect(
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = if (compact) 10.sp else 12.sp,
                 color = palette.bone,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.weight(1f),
             )
             Icon(

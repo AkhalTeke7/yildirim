@@ -114,33 +114,31 @@ if(!mobile){
 // Both position tools write complete shared levels, support exact editing and reload.
 await page.locator('[data-tool="long"]').click();bounds=await canvas.boundingBox();
 const posStart={x:bounds.x+bounds.width*.64,y:bounds.y+bounds.height*.48};
-const posEnd={x:bounds.x+bounds.width*.82,y:bounds.y+bounds.height*.35};
 if(mobile){
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[posStart]});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[posEnd]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
-}else {await page.mouse.move(posStart.x,posStart.y);await page.mouse.down();await page.mouse.move(posEnd.x,posEnd.y,{steps:4});await page.mouse.up()}
+}else await page.mouse.click(posStart.x,posStart.y);
 await page.waitForFunction(()=>window.puts.at(-1)?.b.drawings?.some(d=>d.tool==='long'));
 let position=await page.evaluate(()=>window.puts.at(-1).b.drawings.find(d=>d.tool==='long'));
 assert(position.stopPrice<position.p1 && position.p1<position.p2);
-await page.locator('[data-tool="none"]').click();await page.mouse.click((posStart.x+posEnd.x)/2,posStart.y+8);
+assert(Math.abs((position.p2-position.p1)/(position.p1-position.stopPrice)-1)<1e-8);
 await page.getByTitle('Edit position levels').click();const levels=page.locator('.modal[role="dialog"]');
 await levels.getByLabel('Entry price').fill('100');await levels.getByLabel('Target price').fill('90');await levels.getByLabel('Stop price').fill('95');
 await levels.getByRole('button',{name:'Save levels'}).click();await levels.getByRole('alert').waitFor({state:'visible'});
 await levels.getByLabel('Target price').fill('110');await levels.getByRole('button',{name:'Save levels'}).click();
 await page.waitForFunction(()=>window.puts.at(-1)?.b.drawings?.some(d=>d.tool==='long'&&d.p1===100&&d.p2===110&&d.stopPrice===95));
 await page.locator('[data-tool="short"]').click();
-const shortStart={x:bounds.x+bounds.width*.3,y:bounds.y+bounds.height*.5}, shortEnd={x:bounds.x+bounds.width*.5,y:bounds.y+bounds.height*.65};
+const shortStart={x:bounds.x+bounds.width*.3,y:bounds.y+bounds.height*.5};
 if(mobile){
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[shortStart]});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[shortEnd]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
-}else {await page.mouse.move(shortStart.x,shortStart.y);await page.mouse.down();await page.mouse.move(shortEnd.x,shortEnd.y,{steps:4});await page.mouse.up()}
+}else await page.mouse.click(shortStart.x,shortStart.y);
 await page.waitForFunction(()=>window.puts.at(-1)?.b.drawings?.some(d=>d.tool==='short'));
 let short=await page.evaluate(()=>window.puts.at(-1).b.drawings.find(d=>d.tool==='short'));
 assert(short.p2<short.p1&&short.p1<short.stopPrice);
+assert(Math.abs((short.p1-short.p2)/(short.stopPrice-short.p1)-1)<1e-8);
 await page.reload();await page.waitForFunction(()=>window.ready);
 const reloaded=await page.evaluate(()=>window.phoneDrawings());
 assert(reloaded.some(d=>d.tool==='long'&&d.p1===100&&d.p2===110&&d.stopPrice===95));

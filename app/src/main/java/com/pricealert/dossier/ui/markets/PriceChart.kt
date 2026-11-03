@@ -150,11 +150,13 @@ internal fun PriceChart(
     // Wall clock, only while a countdown is on screen.
     var nowTick by remember(resetKey) { mutableStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(intervalMs) {
-        if (intervalMs <= 0L) return@LaunchedEffect
-        while (true) {
+    LaunchedEffect(intervalMs, candles.lastOrNull()?.time, loading) {
+        nowTick = System.currentTimeMillis()
+        val start = candles.lastOrNull()?.time ?: return@LaunchedEffect
+        if (loading) return@LaunchedEffect
+        while (candleCountdown(start, intervalMs, nowTick) != null) {
+            kotlinx.coroutines.delay(1_000L - nowTick % 1_000L)
             nowTick = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1_000L)
         }
     }
 
@@ -162,7 +164,7 @@ internal fun PriceChart(
     // for scales, legends, indicators, alerts and historical candles.
     val liveTransition = remember(resetKey) { LiveCandleTransition() }
     var visualClose by remember(resetKey) { mutableStateOf<Pair<Long, Double>?>(null) }
-    val positionTraceCache = remember(candles, intervalMs) { mutableMapOf<Pair<Long, Double>, PositionTrace?>() }
+    val positionTraceCache = remember(candles, intervalMs) { mutableMapOf<List<Any?>, PositionTrace?>() }
     val liveCandle = candles.lastOrNull()
     LaunchedEffect(resetKey, liveCandle?.time, liveCandle?.close) {
         if (liveCandle == null || !liveCandle.close.isFinite()) {
@@ -565,20 +567,18 @@ internal fun PriceChart(
             fontFeatureSettings = "tnum"
         }
     }
-    val axisPaintRight = remember(density, mono, monoBold, skin) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = skin.axisText.toArgb()
-            textSize = with(density) { 11.sp.toPx() }
-            typeface = mono
-            fontFeatureSettings = "tnum"
-            textAlign = Paint.Align.RIGHT
-        }
-    }
     val chipPaint = remember(density, mono, monoBold, skin) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = skin.chipText.toArgb()
             textSize = with(density) { 11.sp.toPx() }
             typeface = monoBold
+            fontFeatureSettings = "tnum"
+        }
+    }
+    val countdownPaint = remember(density, mono) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = with(density) { 10.sp.toPx() }
+            typeface = mono
             fontFeatureSettings = "tnum"
         }
     }
@@ -684,11 +684,12 @@ internal fun PriceChart(
                         } finally {
                             draft = null
                         }
-                        val pointTool = tool == DrawingTool.HLINE || tool == DrawingTool.VLINE
+                        val pointTool = tool == DrawingTool.HLINE || tool == DrawingTool.VLINE || isPosition(tool)
                         val hasExtent = current.t1 != current.t2 || kotlin.math.abs(current.p1 - current.p2) > 1e-12
                         if (completed && !multiTouch && (pointTool || (hasExtent && (moved || secondTap)))) {
                             pendingDrawingStart = null
-                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + intervalMs * 10)
+                            if (isPosition(current.tool) && !moved) current = buildDrawing(tool, downPoint, downPoint)
+                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + intervalMs.coerceAtLeast(1L) * 10)
                             addDrawingState(current)
                             // One placement completes the selected tool on touch.
                             toolChangeState(DrawingTool.NONE)
@@ -1018,8 +1019,8 @@ internal fun PriceChart(
             visibleDrawings.forEach { drawing ->
                 val trace = if (isPosition(drawing.tool) && drawing.id != draft?.id) {
                     if (positionTraceCache.size > 512) positionTraceCache.clear()
-                    val key = drawing.t1 to drawing.p1
-                    if (!positionTraceCache.containsKey(key)) positionTraceCache[key] = positionTrace(candles, drawing.t1, drawing.p1, intervalMs)
+                    val key = listOf(drawing.t1, drawing.p1, drawing.p2, drawing.stopPrice)
+                    if (!positionTraceCache.containsKey(key)) positionTraceCache[key] = positionTrace(candles, drawing.t1, drawing.p1, drawing.p2, drawing.stopPrice ?: Double.NaN, intervalMs)
                     positionTraceCache[key]
                 } else null
                 drawOneDrawing(
@@ -1066,19 +1067,22 @@ internal fun PriceChart(
             }
         }
 
-        // Last-price chip only; no horizontal price guide across the plot.
+        // Current price and its candle's countdown share the axis chip. Historical
+        // windows, expired bars and replay never masquerade as a live countdown.
         val last = window.last()
         val lastPrice = last.close
         val shownLastPrice = if (end == total) visualClose?.takeIf { it.first == last.time }?.second ?: lastPrice else lastPrice
         val lastY = yOf(shownLastPrice).coerceIn(plotTop, indBottom)
         val tagColor = if (shownLastPrice < last.open) bear else bull
-        val chipTop = (lastY - chipHeight / 2f)
-            .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
+        val countdown = if (end == total && !loading) candleCountdown(last.time, intervalMs, nowTick) else null
+        val priceChipHeight = if (countdown != null) with(density) { 34.dp.toPx() } else chipHeight
+        val priceChipTop = (lastY - chipHeight / 2f)
+            .coerceIn(plotTop, (indBottom - priceChipHeight).coerceAtLeast(plotTop))
             .roundToInt().toFloat()
         drawRoundRect(
             tagColor,
-            Offset(plotRight + 1.dp.toPx(), chipTop),
-            Size((axisWidthPx - 2.dp.toPx()).coerceAtLeast(1f), chipHeight),
+            Offset(plotRight + 1.dp.toPx(), priceChipTop),
+            Size((axisWidthPx - 2.dp.toPx()).coerceAtLeast(1f), priceChipHeight),
             cornerRadius = chipRadius,
         )
         val tagText = formatPrice(lastPrice, axisScale.decimals)
@@ -1086,9 +1090,18 @@ internal fun PriceChart(
         nativeCanvas.drawText(
             tagText,
             fitTextX(chipPaint, tagText, start = plotRight + 7.dp.toPx(), width = size.width),
-            baseline(chipTop, chipPaint),
+            baseline(priceChipTop, chipPaint),
             chipPaint,
         )
+        if (countdown != null) {
+            countdownPaint.color = onColorArgb(tagColor)
+            nativeCanvas.drawText(
+                countdown,
+                fitTextX(countdownPaint, countdown, start = plotRight + 7.dp.toPx(), width = size.width),
+                baseline(priceChipTop + with(density) { 15.dp.toPx() }, countdownPaint),
+                countdownPaint,
+            )
+        }
         chipPaint.color = skin.chipText.toArgb()
 
         // Right price scale.
@@ -1100,7 +1113,7 @@ internal fun PriceChart(
         )
         axisScale.values.forEach { price ->
             val y = yOf(price)
-            if (abs(y - lastY) < chipHeight * 0.8f) return@forEach
+            if (y >= priceChipTop - chipHeight * 0.4f && y <= priceChipTop + priceChipHeight + chipHeight * 0.4f) return@forEach
             val text = formatPrice(price, axisScale.decimals)
             nativeCanvas.drawText(
                 text,
@@ -1263,14 +1276,6 @@ internal fun PriceChart(
             legendCell(legendValuePaint, compactVolume(legendBar.volume))
         }
 
-        // Bar-close countdown, top-right, like the terminal's clock chip.
-        if (intervalMs > 0L) {
-            val elapsed = (nowTick - legendBar.time).coerceAtLeast(0L)
-            val remaining = (intervalMs - elapsed).coerceAtLeast(0L)
-            val text = "−" + formatCountdown(remaining)
-            nativeCanvas.drawText(text, plotRight - 6.dp.toPx(), ly, axisPaintRight)
-        }
-
         // Indicators with `overlay = false` get their own auto-scaled pane.
         if (paneLayers.isNotEmpty()) {
             val paneTop = plotBottom - paneHeight + 2.dp.toPx()
@@ -1403,7 +1408,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             drawRect(rewardColor.copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
             drawRect(riskColor.copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {
-                val price = visualPrice?.takeIf { it.isFinite() } ?: trace.price
+                val price = if (trace.closed) trace.price else visualPrice?.takeIf { it.isFinite() } ?: trace.price
                 val progress = yOf(price.coerceIn(minOf(drawing.p2, stop), maxOf(drawing.p2, stop)))
                 drawRect(Color(0xFF20242A).copy(alpha = 0.16f), Offset(left, minOf(entry, progress)), Size(width, abs(progress - entry)))
                 val from = Offset(xOf(trace.touchTime), entry); val to = Offset(xOf(trace.priceTime), yOf(price))
@@ -1716,17 +1721,4 @@ private fun compactVolume(value: Double): String = when {
     value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000)
     value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000)
     else -> String.format(Locale.US, "%.0f", value)
-}
-
-/** `mm:ss` (or `h:mm:ss`) left in the current bar. */
-private fun formatCountdown(remainingMs: Long): String {
-    val totalSeconds = (remainingMs / 1000L).coerceAtLeast(0L)
-    val hours = totalSeconds / 3600L
-    val minutes = (totalSeconds % 3600L) / 60L
-    val seconds = totalSeconds % 60L
-    return if (hours > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%02d:%02d", minutes, seconds)
-    }
 }

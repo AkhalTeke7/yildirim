@@ -34,13 +34,15 @@ const ctx=new Proxy(raw,{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>{o[k]=v;return t
 dom.window.HTMLCanvasElement.prototype.getContext=()=>ctx;dom.window.HTMLCanvasElement.prototype.setPointerCapture=()=>{};
 const {createChart}=await import('../../app/src/main/assets/remote/js/chart.js');
 const root=document.createElement('div');Object.defineProperties(root,{clientWidth:{value:900},clientHeight:{value:500}});document.body.append(root);
-let changes=[],selected=null;const chart=createChart(root,{onDrawingsChange:d=>changes.push(structuredClone(d)),onSelectionChange:d=>selected=d});
+let changes=[],selected=null,tools=[];const chart=createChart(root,{onDrawingsChange:d=>changes.push(structuredClone(d)),onSelectionChange:d=>selected=d,onToolChange:t=>tools.push(t)});
 const canvas=root.querySelector('canvas');const wait=()=>new Promise(r=>setTimeout(r,30));
 function p(type,x,y){const e=new window.MouseEvent(type,{button:0,clientX:x,clientY:y,bubbles:true});Object.defineProperty(e,'pointerId',{value:1});canvas.dispatchEvent(e)}
 const candles=Array.from({length:300},(_,i)=>({t:1700000000000+i*60000,o:100,c:100,h:110,l:90}));
 chart.update({symbol:'XAUUSD',interval:'1',candles});await wait();
 chart.setTool('long');p('pointerdown',220,220);p('pointermove',420,160);p('pointerup',420,160);await wait();
 let saved=changes.at(-1)[0];assert.equal(saved.tool,'long');assert(saved.stopPrice<saved.p1 && saved.p1<saved.p2);
+assert.equal(selected.id,saved.id,'drag placement selected');
+p('pointermove',50,50);p('pointerdown',50,50);p('pointerup',50,50);await wait();
 assert(fills.some(f=>f.color==='#676a6e'),'unselected position uses neutral fill');
 chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
 assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
@@ -51,10 +53,16 @@ assert.equal(chart.setSelectedPosition({entry:100,target:90,stop:95}),false);
 assert(chart.setSelectedPosition({entry:100,target:112,stop:96}));await wait();
 assert.equal(changes.at(-1)[0].stopPrice,96);assert(texts.some(x=>x.includes('R:R 3.00')));chart.undo();await wait();assert.equal(changes.at(-1)[0].stopPrice,saved.stopPrice);
 chart.toggleSelectedLock();await wait();assert.equal(chart.setSelectedPosition({entry:100,target:112,stop:96}),false);
-chart.setTool('short');const count=changes.length;p('pointerdown',240,210);p('pointerup',240,210);await wait();assert.equal(changes.length,count);
-p('pointerdown',430,250);p('pointerup',430,250);await wait();const placed=changes.at(-1).at(-1);
+chart.setTool('short');const count=changes.length;p('pointerdown',240,210);p('pointerup',240,210);await wait();
+assert.equal(changes.length,count+1,'one click places short');const placed=changes.at(-1).at(-1);
 assert.equal(placed.tool,'short');assert(placed.p2<placed.p1 && placed.p1<placed.stopPrice);
-chart.setTool('long');let unchanged=changes.length;p('pointerdown',300,180);p('pointerup',300,180);
-canvas.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();assert.equal(changes.length,unchanged,'cancelled position is not saved');
-chart.update({symbol:'XAUUSD',interval:'3',candles});await wait();assert.equal(changes.at(-1).at(-1).stopPrice,placed.stopPrice);
+assert(Math.abs(positionRatio(placed)-1)<1e-9);assert.equal(placed.t2-placed.t1,10*60000);assert.equal(selected.id,placed.id,'placed position is selected for editing');
+chart.setTool('long');let unchanged=changes.length;p('pointerdown',300,180);p('pointercancel',300,180);await wait();assert.equal(changes.length,unchanged,'cancelled position is not saved');
+chart.setTool('long');p('pointerdown',300,180);p('pointerup',300,180);await wait();
+const clickedLong=changes.at(-1).at(-1);assert.equal(clickedLong.tool,'long');assert(Math.abs(positionRatio(clickedLong)-1)<1e-9);
+assert.equal(selected.id,clickedLong.id);assert.equal(tools.at(-1),'none','tool returns to cursor after placement');assert(chart.setSelectedPosition({entry:100,target:112,stop:96}),'placed position can be edited immediately');
+chart.setTool('short');unchanged=changes.length;
+function multi(type,id,x,y){const e=new window.MouseEvent(type,{button:0,clientX:x,clientY:y,bubbles:true});Object.defineProperty(e,'pointerId',{value:id});canvas.dispatchEvent(e)}
+multi('pointerdown',1,300,180);multi('pointerdown',2,400,180);multi('pointerup',1,300,180);multi('pointerup',2,400,180);await wait();assert.equal(changes.length,unchanged,'pinch cancels position draft');
+chart.update({symbol:'XAUUSD',interval:'3',candles});await wait();assert.equal(changes.at(-1).at(-1).stopPrice,96);
 chart.destroy();console.log('OK — long/short levels, drag handles, locking, group resize, history and canvas placement');

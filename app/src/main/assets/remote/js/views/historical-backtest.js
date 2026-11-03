@@ -51,14 +51,22 @@ export function openHistoricalBacktest(symbol) {
     try {
       setMessage('Requesting available periods from HistData…');
       const {periods}=await request('periods');
+      const missing=[];
       for(let i=0;i<periods.length && !stopDownload && !disposed;i++){
-        setMessage(`Downloading ${i+1}/${periods.length} · ${periods[i]} (timeouts retry up to 3 times)…`);
+        setMessage(`Downloading ${i+1}/${periods.length} · ${periods[i]} (monthly fallback if needed)…`);
         await new Promise(resolve=>window.setTimeout(resolve,300));
         if (stopDownload || disposed) break;
-        await request('download',{period:periods[i]});available=true;display();
+        const result=await request('download',{period:periods[i]});
+        missing.push(...(Array.isArray(result.missing) ? result.missing : []));
+        if(result.imported === undefined || result.imported > 0) available=true;
+        display();
       }
-      if(!disposed) setMessage(stopDownload?'Download stopped; completed periods kept.':'History download complete. Choose a start date.');
-    } catch(e){setMessage(`${e.message}. Completed periods are kept; retry to resume.`)}
+      if(!disposed) setMessage(stopDownload?'Download stopped; completed periods kept.':missing.length?`History partially downloaded. Unavailable: ${missing.join(', ')}. Retry later.`:'History download complete. Choose a start date.');
+    } catch(e){
+      // A failed annual request can have committed individual fallback months.
+      try { available=(await api.get(`/api/markets/history?symbol=${encodeURIComponent(symbol)}`)).available; } catch {}
+      setMessage(`${e.message}. Completed periods are kept; retry to resume.`);
+    }
     finally {downloading=false;display();}
   }});
   const open=button('Open backtest',{onClick:async()=>{

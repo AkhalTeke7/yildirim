@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.backtest.HistDataDownload
+import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.HistDataStore
 import com.pricealert.dossier.alert.AlertFactory
@@ -176,14 +177,14 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         historyDownloadMutex.withLock {
                             withContext(Dispatchers.IO) {
                                 val job = currentCoroutineContext()
-                                if (!store.downloaded(symbol, period)) {
-                                    val file = File.createTempFile("histdata-", ".zip", deps.app.cacheDir)
-                                    try {
-                                        HistDataDownload().download(symbol, period, file) { job.ensureActive() }
-                                        store.importArchive(symbol, period, file) { job.ensureActive() }
-                                    } finally { file.delete() }
-                                }
+                                val client = HistDataDownload()
+                                val imported = importHistDataPeriod(symbol, period, deps.app.cacheDir,
+                                    alreadyDownloaded = { store.downloaded(symbol, it) },
+                                    download = { label, file -> client.download(symbol, label, file) { job.ensureActive() } },
+                                    importArchive = { label, file -> store.importArchive(symbol, label, file) { job.ensureActive() } },
+                                    checkCancelled = { job.ensureActive() })
                                 JSONObject().put("ok", true).put("period", period)
+                                    .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
                             }
                         }
                     }

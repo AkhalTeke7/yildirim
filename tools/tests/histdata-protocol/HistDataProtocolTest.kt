@@ -8,6 +8,12 @@ fun main(args: Array<String>) {
     check(HistDataProtocol.providerSymbol("BITSTAMP:BTCUSD") == null)
     val html = """<a href="/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/eurusd/2000">2000</a><a href="/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/eurusd/2026/3">Mar</a>"""
     check(HistDataProtocol.periods(html, "EURUSD") == listOf("2000", "202603"))
+    val catalog = """<a href="/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/XAUUSD" title="x"><strong>XAU/USD</strong></a><br/>(2009/March)"""
+    val start = HistDataProtocol.catalogStart(catalog, "XAUUSD")
+    check(start == java.time.YearMonth.of(2009, 3))
+    check(HistDataProtocol.plannedPeriods(start, java.time.LocalDate.of(2010, 2, 10)) == listOf("2009", "201001", "201002"))
+    check(HistDataProtocol.plannedPeriods(java.time.YearMonth.of(2010, 2), java.time.LocalDate.of(2010, 3, 2)) == listOf("201002", "201003"))
+    check(runCatching { HistDataProtocol.catalogStart(catalog, "EURUSD") }.isFailure)
     val form = """<form id="file_status"><input name="tk" value="wrong"></form><form id="file_down"><input value="right" name="tk"><input name="date" value="2000"><input name="datemonth" value="2000"><input name="platform" value="ASCII"><input name="timeframe" value="M1"><input name="fxpair" value="eurusd"></form>"""
     check(HistDataProtocol.downloadFields(form,"EURUSD","2000")["tk"] == "right")
     check(runCatching { HistDataProtocol.downloadFields(form,"GBPUSD","2000") }.isFailure)
@@ -33,5 +39,6 @@ fun main(args: Array<String>) {
     check(runCatching { HistDataProtocol.readArchive("not a zip".byteInputStream(), "EURUSD", "2000") {} }.isFailure)
     println("OK — HistData HTML form/period parsing, real sample ZIP, UTC-5 and archive validation")
     runNetworkTest(args[0])
+    runImportFallbackTest()
     runAggregationTest()
 }

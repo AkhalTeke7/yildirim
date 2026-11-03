@@ -875,7 +875,7 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Android on-device historical replay
 
-`bash tools/tests/run-histdata-protocol.sh` tests the user-provided EURUSD 2000 ZIP, HTML parsing, local fake HTTP download, input validation and reveal-only aggregation. `python3 tools/tests/histdata-sqlite.py` exercises the production schema and SQLite query/rollback assumptions. `bash tools/tests/run-histdata-ui-compile.sh` compiles Android/replay Kotlin against stubs; it is not an Android build. See `docs/backtest-history.md` for limitations and unverified real-device/network behavior.
+`bash tools/tests/run-histdata-protocol.sh` tests the user-provided EURUSD 2000 ZIP, catalog and form parsing, local fake HTTP requests (including same-origin redirects and HTTP retries), annual-to-monthly fallback, resume, cancellation and reveal-only aggregation. `python3 tools/tests/histdata-sqlite.py` exercises the production schema and SQLite query/rollback assumptions. `bash tools/tests/run-histdata-ui-compile.sh` compiles Android/replay Kotlin against stubs; it is not an Android build. See `docs/backtest-history.md` for limitations and unverified real-device/network behavior.
 
 ### Pine table merging
 
@@ -887,7 +887,7 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Web historical replay
 
-`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the separate replay panel and fullscreen entry with mock APIs. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks gap confirmation and download resume. `run-histdata-retry.sh` tests timeout-only retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
+`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the separate replay panel and fullscreen entry with mock APIs. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
 
 ### User-derived Pine v5 Order Blocks
 

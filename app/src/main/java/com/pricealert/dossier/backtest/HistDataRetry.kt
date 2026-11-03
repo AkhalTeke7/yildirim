@@ -1,23 +1,28 @@
 package com.pricealert.dossier.backtest
 
 import java.net.SocketTimeoutException
+import java.io.IOException
 
-/** Retry only timeouts; invalid files, provider errors and cancellation are not hidden. */
+/** Temporary HTTP responses are retried like the upstream HistData client. */
+internal class HistDataHttpException(val code: Int) : IOException("HistData returned HTTP $code")
+internal class HistDataPeriodUnavailable(message: String) : IOException(message)
+
+/** Bounded retries; invalid data, cancellation and non-transient HTTP errors are not hidden. */
 internal fun <T> retryHistDataTimeout(
     checkCancelled: () -> Unit = {},
     pause: (Long) -> Unit = { Thread.sleep(it) },
     operation: () -> T,
 ): T {
-    var failure: SocketTimeoutException? = null
+    var failure: IOException? = null
     repeat(3) { attempt ->
         checkCancelled()
-        try { return operation() } catch (e: SocketTimeoutException) {
+        try { return operation() } catch (e: IOException) {
+            if (e !is SocketTimeoutException && (e !is HistDataHttpException || e.code !in setOf(500, 502, 503, 504))) throw e
             failure = e
             if (attempt < 2) {
-                // Short slices keep cancellation responsive between retry attempts.
                 repeat((attempt + 1) * 4) { checkCancelled(); pause(250) }
             }
         }
     }
-    throw failure ?: IllegalStateException("Timeout retry failed")
+    throw failure ?: IllegalStateException("HistData retry failed")
 }

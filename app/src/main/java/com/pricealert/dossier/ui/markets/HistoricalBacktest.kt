@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pricealert.dossier.backtest.HistDataDownload
+import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.HistDataStore
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.SimCosts
@@ -128,29 +129,36 @@ internal fun HistoricalBacktest(market: MarketUi, settings: AppSettings, onClose
                                 HistDataDownload().availablePeriods(symbol) { job.ensureActive() }
                             }
                             var imported = 0
+                            val missing = mutableListOf<String>()
                             for ((index, period) in periods.withIndex()) {
                                 ensureActive()
-                                message = "History ${index + 1}/${periods.size} · $period"
-                                val downloaded = withContext(Dispatchers.IO) { store.downloaded(symbol, period) }
-                                if (downloaded) continue
-                                delay(300) // Stay gentle with the free provider.
-                                val tmp = java.io.File.createTempFile("histdata-", ".zip", context.cacheDir)
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        val job = currentCoroutineContext()
-                                        HistDataDownload().download(symbol, period, tmp) { job.ensureActive() }
-                                        store.importArchive(symbol, period, tmp) { job.ensureActive() }
-                                    }
-                                    imported++
-                                    available = true
-                                } finally { tmp.delete() }
+                                message = "History ${index + 1}/${periods.size} · $period (monthly fallback if needed)"
+                                val result = withContext(Dispatchers.IO) {
+                                    val job = currentCoroutineContext()
+                                    val client = HistDataDownload()
+                                    importHistDataPeriod(symbol, period, context.cacheDir,
+                                        alreadyDownloaded = { store.downloaded(symbol, it) },
+                                        download = { label, file -> client.download(symbol, label, file) { job.ensureActive() } },
+                                        importArchive = { label, file -> store.importArchive(symbol, label, file) { job.ensureActive() } },
+                                        checkCancelled = { job.ensureActive() })
+                                }
+                                imported += result.imported
+                                missing.addAll(result.missing)
+                                if (result.imported > 0) available = true
                             }
-                            message = "History ready · $imported new periods downloaded"
+                            message = if (missing.isEmpty()) "History ready · $imported new periods downloaded"
+                                else "History partially downloaded · $imported new periods; unavailable: ${missing.joinToString(", ")}. Retry later."
+
                         } catch (e: CancellationException) { message = "Download cancelled; completed periods kept"; throw e }
                         catch (e: Exception) { message = if (e is java.net.SocketTimeoutException)
                             "HistData timed out after 3 attempts. Check the connection or try later. Completed periods kept."
                             else "Download failed: ${e.message ?: "network error"}. Completed periods kept." }
-                        finally { busy = false }
+                        finally {
+                            // A failed/cancelled annual fallback may already have committed months.
+                            val stored = withContext(NonCancellable + Dispatchers.IO) { runCatching { store.first(symbol) != null }.getOrNull() }
+                            if (stored != null) available = stored
+                            busy = false
+                        }
                     }
                 }, modifier = Modifier.weight(1f), enabled = !deleting && (busy || (!running && position == null && !stepBusy)))
                 DossierButton("Close", onClose, enabled = !busy, modifier = Modifier.weight(0.45f))

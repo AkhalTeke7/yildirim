@@ -27,6 +27,7 @@ class PineInterpreter(
     }
 
     private class PineArray(val items: MutableList<Any?> = mutableListOf(), val generic: String = "")
+    private enum class SortOrder { ASCENDING, DESCENDING }
 
     private class PineObject(val typeName: String, val fields: MutableMap<String, Any?>) {
         override fun toString(): String = "$typeName(...)"
@@ -478,6 +479,8 @@ class PineInterpreter(
             "syminfo.tickerid" -> symbol
             "syminfo.root" -> symbol.substringBefore(":").trimEnd('1', '2', '3', '4', '5', '6', '7', '8', '9', '0')
             "syminfo.mintick" -> mintick()
+            "order.ascending" -> SortOrder.ASCENDING
+            "order.descending" -> SortOrder.DESCENDING
             "math.pi" -> Math.PI
             "math.e" -> Math.E
             "color.red" -> 0xFFFF5252L
@@ -661,6 +664,13 @@ class PineInterpreter(
 
     private fun callMethodOnValue(target: Any, fn: String, call: CallExpr): Any? {
         if (target is PineArray) {
+            if (fn == "sort" || fn == "sort_indices") {
+                val orderExpr = argExpr(call, 0, "order")
+                val order = if (orderExpr == null) SortOrder.ASCENDING else eval(orderExpr)
+                if (argExpr(call, 1, "sort_field") != null || call.args.any { it.name != null && it.name != "order" })
+                    throw PineError(call.line, call.col, "array.$fn sort_field is not supported")
+                return sortArray(target, fn, order, call.line, call.col)
+            }
             return arrayMethod(target, fn, call.args.map { eval(it.value) }, call.line, call.col)
         }
         if (target is PineObject) {
@@ -702,6 +712,50 @@ class PineInterpreter(
             fields[f.name] = v
         }
         return PineObject(typeName, fields)
+    }
+
+    /** Sort numeric or string arrays without changing the source for sort_indices. */
+    private fun sortArray(arr: PineArray, fn: String, order: Any?, line: Int, col: Int): Any? {
+        val direction = order as? SortOrder
+            ?: throw PineError(line, col, "array.$fn requires order.ascending or order.descending")
+        // Pine's numeric literals and integers are represented as Double here;
+        // Long is reserved for colors, which cannot be sorted as numbers.
+        var kind: String? = null
+        for (item in arr.items) {
+            tick(line)
+            val itemKind = when (item) {
+                null -> null
+                is Double -> if (item.isNaN()) null else "number"
+                is Int -> "number"
+                is String -> "string"
+                else -> throw PineError(line, col, "array.$fn supports only numeric or string arrays")
+            }
+            if (itemKind != null) {
+                if (kind != null && kind != itemKind)
+                    throw PineError(line, col, "array.$fn cannot sort mixed element types")
+                kind = itemKind
+            }
+        }
+        fun missing(value: Any?): Boolean = value == null ||
+            (value is Double && value.isNaN()) || (value is String && value.isEmpty())
+        val indices = arr.items.indices.toList().sortedWith { a, b ->
+            tick(line)
+            val left = arr.items[a]; val right = arr.items[b]
+            val lm = missing(left); val rm = missing(right)
+            val comparison = when {
+                lm && rm -> 0
+                lm -> 1
+                rm -> -1
+                kind == "string" -> (left as String).compareTo(right as String)
+                else -> (num(left) ?: 0.0).compareTo(num(right) ?: 0.0)
+            }
+            if (direction == SortOrder.DESCENDING) -comparison else comparison
+        }
+        if (fn == "sort_indices") return PineArray(indices.map<Int, Any?> { it.toDouble() }.toMutableList(), "int")
+        val sorted = indices.map { arr.items[it] }
+        arr.items.clear()
+        arr.items.addAll(sorted)
+        return null
     }
 
     private fun arrayMethod(arr: PineArray, fn: String, args: List<Any?>, line: Int, col: Int): Any? {
@@ -796,6 +850,16 @@ class PineInterpreter(
                         PineArray(mutableListOf(), generic)
                     }
                     "from" -> PineArray(call.args.map { eval(it.value) }.toMutableList())
+                    "sort", "sort_indices" -> {
+                        val target = arg(call, 0, "id") as? PineArray
+                            ?: throw PineError(call.line, call.col, "array.$name expects an array as the first argument")
+                        val orderExpr = argExpr(call, 1, "order")
+                        val order = if (orderExpr == null) SortOrder.ASCENDING else eval(orderExpr)
+                        if (argExpr(call, 2, "sort_field") != null ||
+                            call.args.any { it.name != null && it.name != "id" && it.name != "order" })
+                            throw PineError(call.line, call.col, "array.$name sort_field is not supported")
+                        sortArray(target, name, order, call.line, call.col)
+                    }
                     else -> {
                         val target = arg(call, 0, "id")
                         if (target is PineArray) {

@@ -9,6 +9,7 @@
 
 import { DrawingHistory, sameDrawings } from './drawing/history.js';
 import { editDrawing, isPosition, positionLevels, positionRatio } from './drawing/geometry.js';
+import { positionTrace } from './drawing/position-trace.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 
 const TOP_MARGIN = 0.06;
@@ -147,6 +148,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   }
   const drawingHistory = new DrawingHistory();
   let cursor = null;
+  const positionTraceCache = new Map();
   let ratio = 1;
   let forcedRatio = 0;
   let frame = 0;
@@ -174,6 +176,16 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const minutes = Number(snapshot.interval);
     return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 900_000;
   };
+
+  // Use the requested timeframe, not the gap between the two newest candles
+  // (which can span a weekend), to decide whether a bar overlaps entry time.
+  function positionIntervalMs() {
+    const interval = String(snapshot.interval || '').toUpperCase();
+    const hours = interval.match(/^(\d+)H$/);
+    if (hours) return Number(hours[1]) * HOUR;
+    const minutes = Number(interval);
+    return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : intervalMs();
+  }
 
   function visibleCount() {
     const n = total();
@@ -1006,7 +1018,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const liveClose = liveTransition.value(window.performance.now());
     drawCandles(candles, slot, xAt, yAt, liveClose);
     drawInsights();
-    drawDrawings();
+    drawDrawings(liveClose);
     drawAlerts();
     drawAxis(width, low, span, yAt, liveClose);
     drawTimeAxis(candles, xAt, plot, height, slot);
@@ -1196,13 +1208,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     ctx.restore();
   }
 
-  function drawDrawings() {
+  function drawDrawings(liveClose) {
     if (!geometry) return;
     const changed = editDraft ? new Map(editDraft.map(d => [d.id, d])) : null;
     const base = changed ? drawings.map(d => changed.get(d.id) || d) : drawings;
     const all = draft ? [...base, draft] : base;
     if (!all.length) return;
     const { plot, xOfTime, yAt } = geometry;
+    const hoveredId = cursor && tool === 'none' && !gesture && regionOf(cursor.x, cursor.y) === 'plot' ? hitTest(cursor.x, cursor.y)?.id : null;
     ctx.save();
     ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
     all.forEach((d) => {
@@ -1279,17 +1292,38 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         case 'long': case 'short': {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
-          ctx.globalAlpha = 0.20; ctx.fillStyle = '#22a86d'; ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = '#e34f57'; ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
+          const active = selectedIds.has(d.id) || hoveredId === d.id;
+          ctx.globalAlpha = 0.20; ctx.fillStyle = active ? '#22a86d' : '#676a6e';
+          ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
+          ctx.fillStyle = active ? '#e34f57' : '#676a6e';
+          ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
+          const cacheKey = `${d.t1}|${d.p1}`;
+          if (positionTraceCache.size > 512) positionTraceCache.clear();
+          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, d.t1, d.p1, positionIntervalMs()));
+          const trace = d === draft ? null : positionTraceCache.get(cacheKey);
+          if (trace) {
+            const shownPrice = Number.isFinite(liveClose) ? liveClose : trace.price;
+            const progressY = yAt(clamp(shownPrice, Math.min(d.p2, d.stopPrice), Math.max(d.p2, d.stopPrice)));
+            ctx.globalAlpha = 0.16; ctx.fillStyle = '#20242a';
+            ctx.fillRect(left, Math.min(y1, progressY), width, Math.abs(progressY - y1));
+            const ax = xOfTime(trace.touchTime), ay = y1, bx = xOfTime(trace.priceTime), by = yAt(shownPrice);
+            const angle = Math.atan2(by - ay, bx - ax);
+            ctx.save(); ctx.globalAlpha = 0.95; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+            ctx.setLineDash([]); ctx.beginPath();
+            ctx.moveTo(bx - 7 * Math.cos(angle - 0.5), by - 7 * Math.sin(angle - 0.5)); ctx.lineTo(bx, by);
+            ctx.lineTo(bx - 7 * Math.cos(angle + 0.5), by - 7 * Math.sin(angle + 0.5)); ctx.stroke(); ctx.restore();
+          }
           ctx.globalAlpha = 0.95; ctx.strokeStyle = d.color || style.accent; ctx.fillStyle = d.color || style.axisText;
-          [y1, y2, ys].forEach(y => { ctx.moveTo(left, y); ctx.lineTo(right, y); });
-          ctx.moveTo(left, Math.min(y2, ys)); ctx.lineTo(left, Math.max(y2, ys));
-          ctx.moveTo(right, Math.min(y2, ys)); ctx.lineTo(right, Math.max(y2, ys));
-          const prec = axisPrecision(geometry.span), ratio = positionRatio(d);
-          ctx.font = '11px "JetBrains Mono", monospace';
-          ctx.fillText(`Target ${d.p2.toFixed(prec)}`, left + 4, y2 - 4);
-          ctx.fillText(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, left + 4, y1 - 4);
-          ctx.fillText(`Stop ${d.stopPrice.toFixed(prec)}`, left + 4, ys - 4);
+          // The entry line remains visible; no outer border or stop/target borders.
+          ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1);
+          if (active) {
+            const prec = axisPrecision(geometry.span), ratio = positionRatio(d);
+            ctx.font = '11px "JetBrains Mono", monospace';
+            ctx.fillText(`Target ${d.p2.toFixed(prec)}`, left + 4, y2 - 4);
+            ctx.fillText(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, left + 4, y1 - 4);
+            ctx.fillText(`Stop ${d.stopPrice.toFixed(prec)}`, left + 4, ys - 4);
+          }
           break;
         }
         case 'measure': {
@@ -1516,6 +1550,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         onHover?.(null);
       }
       snapshot = next || snapshot;
+      positionTraceCache.clear();
       const latest = snapshot.candles?.[snapshot.candles.length - 1];
       if (latest && Number.isFinite(latest.c)) {
         liveTransition.update(latest.t, latest.c, window.performance.now(), changed || !!snapshot.loading || !!snapshot.failed);

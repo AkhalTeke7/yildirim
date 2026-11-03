@@ -746,7 +746,11 @@ preserving prices), vertical wheel zoom on the price axis, an unrestricted mouse
 crosshair past the last candle, a clean plot, and preservation of user drawings
 and alerts. It also checks placement and cancellation of vertical levels.
 `chart-candle-resolution.mjs` checks backing-pixel alignment and proportional
-candle widths at high zoom. These require jsdom; they are not touch-device tests.
+candle widths at high zoom. `chart-device-resolution.mjs` exercises device-pixel
+sizing, zoom/DPR changes, fallback, the resolution cap and 3x PNG export.
+`chart-device-resolution-browser.cjs [dpr]` checks the real Chromium canvas and
+PNG dimensions at a chosen device scale factor (e.g. 1, 1.25, 1.5, 2 or 3).
+The JavaScript tests require jsdom; they are not physical-device tests.
 `chart-fullscreen-browser.cjs [desktop|mobile] [real|fallback]` uses Playwright
 and @sparticuz/chromium to exercise the fullscreen chart alert dialog, Escape and
 saving with a mock API, both in browser fullscreen and the CSS fallback. System
@@ -791,8 +795,8 @@ The JVM and source guards are not Android device, Compose rendering, or live Tra
 ### Drawing selection, editing and notes
 
 - `node --experimental-default-type=module tools/tests/chart-drawing-edit.mjs` tests the real web renderer's selection handles, resizing, per-object notes, undo/redo, single deletion and clear-all.
-- `node tools/tests/chart-drawing-browser.cjs [desktop|mobile]` exercises selection, note editing, resize, single deletion and phone-side deletion refresh in Chromium fullscreen, using a fixture API.
-- `JSON_CLASSES=... JAVA_HOME=... KOTLINC=... bash tools/tests/run-chart-drawing-edit.sh` exercises the native data-space editing function and production drawing JSON codec against legacy and new records. Compose interaction, fullscreen/keyboard layout and real device synchronization still require Android tests.
+- `node tools/tests/chart-drawing-browser.cjs [desktop|mobile]` exercises normal/fullscreen selection, per-drawing line/fill/opacity/width persistence across reload, mouse/touch toolbar dragging, note editing, resize, single deletion and phone-side deletion refresh in Chromium using a fixture API.
+- `JSON_CLASSES=... JAVA_HOME=... KOTLINC=... bash tools/tests/run-chart-drawing-edit.sh` exercises the native data-space editing function and production drawing JSON codec against legacy and new records, including style persistence and validation. Compose interaction, fullscreen/keyboard layout and real device synchronization still require Android tests.
 
 ### Cross-timeframe drawings and candle appearance
 

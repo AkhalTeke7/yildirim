@@ -5,10 +5,13 @@ fun main() {
     check(key == ChartDrawings.key("XAUUSD", "5"))
     val legacy = """{"XAUUSD|15":[{"id":"box","tool":"rect","t1":1000,"p1":20.0,"t2":2000,"p2":10.0}],"OTHER|1":[]}"""
     val box = ChartDrawings.decode(legacy, key).single()
-    check(box.note.isEmpty())
-    val labeled = box.copy(note = "Entry zone")
+    check(box.note.isEmpty() && box.color == null && box.width == null)
+    val labeled = box.copy(note = "Entry zone", color = "#123456", width = 3.2f, fillColor = "#ccaa44", fillOpacity = 0.35f)
     val encoded = ChartDrawings.encode(legacy, key, listOf(labeled))
     check(ChartDrawings.decode(encoded, key) == listOf(labeled))
+    check(encoded.contains("3.2"))
+    check(ChartDrawings.color("#FF00aA") == "#ff00aa")
+    check(ChartDrawings.color("red") == null && ChartDrawings.width(Double.NaN) == null && ChartDrawings.width(100.0) == null)
     check(encoded.contains("OTHER|1") && !encoded.contains("XAUUSD|15"))
     val multiple = """{"XAUUSD|5":[{"id":"x","tool":"rect","t1":1000,"p1":20,"t2":2000,"p2":10}],"XAUUSD|15":[{"id":"y","tool":"h","t1":1000,"p1":15,"t2":1000,"p2":15},{"id":"x","tool":"rect","t1":1000,"p1":25,"t2":2000,"p2":10}]}"""
     val combined = ChartDrawings.decode(multiple, key)
@@ -24,6 +27,7 @@ fun main() {
     check(corner.t1 == 1500L && corner.p2 == 25.0 && corner.p1 == 20.0 && corner.t2 == 2000L)
     val moved = editChartDrawing(labeled, "move", origin, target)
     check(moved.t1 == 1500L && moved.t2 == 2500L && moved.p1 == 25.0 && moved.p2 == 15.0)
+    check(moved.color == "#123456" && moved.width == 3.2f && moved.fillColor == "#ccaa44" && moved.fillOpacity == 0.35f)
     val h = labeled.copy(tool = DrawingTool.HLINE, p2 = 20.0)
     val hm = editChartDrawing(h, "move", origin, target)
     check(hm.t1 == h.t1 && hm.t2 == h.t2 && hm.p1 == 25.0 && hm.p2 == 25.0)

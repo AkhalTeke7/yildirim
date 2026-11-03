@@ -40,8 +40,53 @@ export default async function marketsView(ctx, container, feature) {
           dialog.close();
         } })] });
   };
-  selectionBar.append(iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote }),
+  const selectionGrip = el('div', { class: 'chart-selection__grip', title: 'Drag toolbar', 'aria-label': 'Drag toolbar' }, '⠿');
+  const selectedColor = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Drawing color', 'aria-label': 'Selected drawing color',
+    onInput: event => chart.setSelectedStyle({ color: event.target.value }) });
+  const selectedFill = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Fill color', 'aria-label': 'Selected drawing fill color',
+    onInput: event => chart.setSelectedStyle({ fillColor: event.target.value,
+      ...(selectedDrawing?.tool === 'ellipse' && selectedDrawing.fillOpacity == null ? { fillOpacity: 0.16 } : {}) }) });
+  const selectedOpacity = el('input', { class: 'chart-selection__opacity', type: 'range', min: '0', max: '100', step: '1', value: '15', title: 'Fill opacity', 'aria-label': 'Selected drawing fill opacity',
+    onInput: event => chart.setSelectedStyle({ fillOpacity: Number(event.target.value) / 100 }) });
+  const selectedWidth = el('select', { class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Selected drawing width',
+    onChange: event => chart.setSelectedStyle({ width: Number(event.target.value) }) },
+    [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
+  const opacityText = el('span', { text: '16%' });
+  const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, opacityText, selectedOpacity);
+  const lineSwatch = el('label', { class: 'chart-selection__swatch' }, el('span', { text: 'Line' }), selectedColor);
+  const fillSwatch = el('label', { class: 'chart-selection__swatch' }, el('span', { text: 'Fill' }), selectedFill);
+  selectionBar.append(selectionGrip, lineSwatch, fillSwatch, opacityControl, selectedWidth,
+    iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote }),
     iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() }));
+  let toolbarDrag = null;
+  selectionGrip.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    const bar = selectionBar.getBoundingClientRect(), root = chartRoot.getBoundingClientRect();
+    toolbarDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: bar.left - root.left, top: bar.top - root.top };
+    selectionGrip.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  });
+  selectionGrip.addEventListener('pointermove', event => {
+    if (!toolbarDrag || toolbarDrag.id !== event.pointerId) return;
+    const maxX = Math.max(0, chartRoot.clientWidth - selectionBar.offsetWidth);
+    const maxY = Math.max(0, chartRoot.clientHeight - selectionBar.offsetHeight);
+    selectionBar.style.left = `${Math.max(0, Math.min(maxX, toolbarDrag.left + event.clientX - toolbarDrag.x))}px`;
+    selectionBar.style.top = `${Math.max(0, Math.min(maxY, toolbarDrag.top + event.clientY - toolbarDrag.y))}px`;
+    selectionBar.style.right = 'auto';
+    event.preventDefault();
+  });
+  const endToolbarDrag = event => { if (toolbarDrag?.id === event.pointerId) toolbarDrag = null; };
+  selectionGrip.addEventListener('pointerup', endToolbarDrag);
+  selectionGrip.addEventListener('pointercancel', endToolbarDrag);
+  const clampToolbar = () => {
+    if (!selectionBar.style.left || selectionBar.style.display === 'none') return;
+    const x = parseFloat(selectionBar.style.left), y = parseFloat(selectionBar.style.top);
+    selectionBar.style.left = `${Math.max(0, Math.min(chartRoot.clientWidth - selectionBar.offsetWidth, x))}px`;
+    selectionBar.style.top = `${Math.max(0, Math.min(chartRoot.clientHeight - selectionBar.offsetHeight, y))}px`;
+  };
+  const toolbarObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampToolbar);
+  toolbarObserver?.observe(chartRoot);
+  off.push(() => toolbarObserver?.disconnect());
   chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar);
 
   const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' });
@@ -295,7 +340,23 @@ export default async function marketsView(ctx, container, feature) {
     onToolChange: selectDrawingTool,
     onSelectionChange: (drawing) => {
       selectedDrawing = drawing;
+      if (drawing) {
+        selectedColor.value = /^#[0-9a-f]{6}$/i.test(drawing.color || '') ? drawing.color : '#f0b90b';
+        const hasFill = ['rect', 'ellipse', 'channel'].includes(drawing.tool);
+        fillSwatch.hidden = !hasFill; opacityControl.hidden = !hasFill;
+        selectedFill.value = /^#[0-9a-f]{6}$/i.test(drawing.fillColor || '') ? drawing.fillColor : selectedColor.value;
+        selectedOpacity.value = String(Math.round(100 * (Number.isFinite(drawing.fillOpacity) ? drawing.fillOpacity : drawing.tool === 'rect' ? 0.16 : drawing.tool === 'channel' ? 0.12 : 0)));
+        opacityText.textContent = `${selectedOpacity.value}%`;
+        const width = Number(drawing.width || 1.6);
+        selectedWidth.querySelector('[data-custom-width]')?.remove();
+        if (![...selectedWidth.options].some(o => Number(o.value) === width)) {
+          const option = el('option', { value: String(width), text: `${width}px` });
+          option.dataset.customWidth = 'true'; selectedWidth.appendChild(option);
+        }
+        selectedWidth.value = String(width);
+      }
       selectionBar.style.display = drawing ? 'flex' : 'none';
+      if (drawing) clampToolbar();
     },
     onHover: (hover) => {
       if (!hover) {

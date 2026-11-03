@@ -2027,9 +2027,14 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             val bars = snapshot.candles.mapIndexed { index, candle ->
                 PineBar(candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume, index < snapshot.candles.lastIndex)
             }
-            val outcome = withContext(Dispatchers.Default) {
-                PineEngine.execute(code, bars, settings, interval, symbol)
+            val executionCode = deps.app.indicators.executionCode(code)
+            val rawOutcome = withContext(Dispatchers.Default) {
+                PineEngine.execute(executionCode, bars, deps.app.indicators.executionSettings(code, settings), interval, symbol)
             }
+            val result = rawOutcome.result
+            val notices = deps.app.indicators.executionNotices(code, executionCode, interval, bars.size,
+                result?.drawings?.boxes?.count { it.text.contains(" OB ") } ?: 0)
+            val outcome = if (result == null) rawOutcome else rawOutcome.copy(result = result.copy(warnings = result.warnings + notices))
             call.json(
                 JSONObject()
                     .put("symbol", symbol)

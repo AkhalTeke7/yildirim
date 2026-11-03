@@ -57,7 +57,7 @@ fun main() {
     check(drawings.lines.isEmpty() && drawings.labels.isEmpty())
     check(drawings.boxes.all { it.rightTime == sample.last().time + 30 * 900_000L })
     val limits = initial.inputs.single { it.title == "Max Legs" }
-    check(limits.max == 15.0)
+    check(limits.max == 15.0 && limits.defaultValue == "10")
     val fewer = run(source, sample, permissive + ("Max Legs" to "2"))
     val fewRows = tableRows(fewer)
     check(fewRows.indexOfFirst { it[0].startsWith("ORDER BLOCKS (") } == 4)
@@ -160,6 +160,11 @@ fun main() {
             .mapIndexed { i, b -> b.copy(confirmed = i < chunks.size - 1) }
         val result = run(source, hist)
         check(result.drawings.boxes.isNotEmpty() && result.drawings.lines.isEmpty())
+        // In this independent 300-bar historical window, the original default
+        // of two legs finds nothing; ten finds valid OBs without relaxing filters.
+        val window = hist.subList(300, 600).mapIndexed { i, bar -> bar.copy(confirmed = i < 299) }
+        check(run(source, window, mapOf("Max Legs" to "2")).drawings.boxes.isEmpty())
+        check(run(source, window).drawings.boxes.isNotEmpty())
         println("OK — optional historical EURUSD: ${hist.size} 15-minute bars, ${result.drawings.boxes.size} boxes")
     }
     println("OK — user-derived v5: both directions, filters, scores/status, 15 legs, no lines, closed-bar isolation, timeframe guard")

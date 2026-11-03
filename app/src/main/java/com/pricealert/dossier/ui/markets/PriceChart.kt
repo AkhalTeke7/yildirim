@@ -36,7 +36,6 @@ import com.pricealert.dossier.ui.indicators.drawIndicatorOverlay
 import com.pricealert.dossier.ui.indicators.drawLayerBody
 import com.pricealert.dossier.ui.indicators.drawPineBackgrounds
 import com.pricealert.dossier.ui.indicators.paneRange
-import com.pricealert.dossier.ui.theme.Dossier
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -65,8 +64,8 @@ import kotlin.math.roundToInt
  * Everything is clipped to the plot rectangle, and the newest candle keeps a
  * configurable gap from the right edge so it is never hidden behind the axis.
  *
- * Drawing tools ([DrawingTool]) turn a drag into a trend line, horizontal line,
- * vertical line or box; the eraser removes the nearest one.
+ * Drawing tools ([DrawingTool]) turn a drag into a line, shape or measurement;
+ * the eraser removes the nearest drawing.
  */
 @Composable
 internal fun PriceChart(
@@ -99,7 +98,6 @@ internal fun PriceChart(
     /** When set, tap/drag on the plot reports the price under the finger. */
     onPlaceAlert: ((Double) -> Unit)? = null,
 ) {
-    val palette = Dossier.colors
     val density = LocalDensity.current
     // Scales and legend use the system sans (Roboto) like TradingView, with
     // tabular figures so prices keep their column while they tick.
@@ -337,11 +335,32 @@ internal fun PriceChart(
             val distance = when (d.tool) {
                 DrawingTool.HLINE -> abs(position.y - yOf(d.p1))
                 DrawingTool.VLINE -> abs(position.x - xOf(d.t1))
-                DrawingTool.TREND -> distanceToSegment(
-                    position,
-                    Offset(xOf(d.t1), yOf(d.p1)),
-                    Offset(xOf(d.t2), yOf(d.p2)),
-                )
+                DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.MEASURE -> {
+                    val a = Offset(xOf(d.t1), yOf(d.p1))
+                    val b = Offset(xOf(d.t2), yOf(d.p2))
+                    val ends = extendedDrawingEnds(d.tool, a, b, box.width + box.height)
+                    distanceToSegment(position, ends.first, ends.second)
+                }
+                DrawingTool.FIB -> {
+                    val x1 = xOf(d.t1); val x2 = xOf(d.t2)
+                    val y1 = yOf(d.p1); val y2 = yOf(d.p2)
+                    FIB_LEVELS.minOf { level ->
+                        val y = y1 + (y2 - y1) * level
+                        distanceToSegment(position, Offset(x1, y), Offset(x2, y))
+                    }
+                }
+                DrawingTool.CHANNEL -> {
+                    val a = Offset(xOf(d.t1), yOf(d.p1)); val b = Offset(xOf(d.t2), yOf(d.p2))
+                    val dy = ((b.y - a.y) * 0.5f).let { if (abs(it) < 0.5f) with(density) { 24.dp.toPx() } else it }
+                    minOf(distanceToSegment(position, a, b), distanceToSegment(position, a + Offset(0f, dy), b + Offset(0f, dy)))
+                }
+                DrawingTool.ELLIPSE -> {
+                    val x1 = xOf(d.t1); val x2 = xOf(d.t2); val y1 = yOf(d.p1); val y2 = yOf(d.p2)
+                    val rx = (abs(x2 - x1) / 2f).coerceAtLeast(1f); val ry = (abs(y2 - y1) / 2f).coerceAtLeast(1f)
+                    val nx = (position.x - (x1 + x2) / 2f) / rx
+                    val ny = (position.y - (y1 + y2) / 2f) / ry
+                    abs(kotlin.math.sqrt(nx * nx + ny * ny) - 1f) * minOf(rx, ry)
+                }
                 DrawingTool.RECT -> {
                     val x1 = minOf(xOf(d.t1), xOf(d.t2))
                     val x2 = maxOf(xOf(d.t1), xOf(d.t2))
@@ -750,7 +769,7 @@ internal fun PriceChart(
                     plotRight = plotRight,
                     plotTop = priceTop,
                     plotBottom = priceBottom,
-                    color = palette.bone,
+                    color = skin.axisText,
                     yOf = { value -> yOf(value) },
                     thin = false,
                 )
@@ -1042,6 +1061,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         plotLeft + slot * (indexOfTime(candles, time) - start + 0.5f + shift)
 
     val stroke = if (thin) 1.5.dp.toPx() else 2.dp.toPx()
+    val drawingColor = color
     when (drawing.tool) {
         DrawingTool.HLINE -> {
             val y = yOf(drawing.p1)
@@ -1056,13 +1076,50 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 strokeWidth = stroke,
             )
         }
-        DrawingTool.TREND -> {
-            drawLine(
-                color.copy(alpha = 0.9f),
-                Offset(xOf(drawing.t1), yOf(drawing.p1)),
-                Offset(xOf(drawing.t2), yOf(drawing.p2)),
-                strokeWidth = stroke,
-            )
+        DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.MEASURE -> {
+            val a = Offset(xOf(drawing.t1), yOf(drawing.p1))
+            val b = Offset(xOf(drawing.t2), yOf(drawing.p2))
+            val ends = extendedDrawingEnds(drawing.tool, a, b, size.width + size.height)
+            drawLine(color.copy(alpha = 0.9f), ends.first, ends.second, strokeWidth = stroke)
+            if (drawing.tool == DrawingTool.MEASURE) {
+                val pct = if (drawing.p1 == 0.0) 0.0 else 100.0 * (drawing.p2 - drawing.p1) / drawing.p1
+                val bars = (indexOfTime(candles, drawing.t2) - indexOfTime(candles, drawing.t1)).roundToInt()
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = drawingColor.toArgb(); textSize = 11.sp.toPx()
+                    typeface = Typeface.create("monospace", Typeface.NORMAL)
+                }
+                drawContext.canvas.nativeCanvas.drawText(
+                    String.format(Locale.US, "%d bars · %+.4f · %+.2f%%", bars, drawing.p2 - drawing.p1, pct),
+                    b.x + 4.dp.toPx(), b.y - 4.dp.toPx(), paint,
+                )
+            }
+        }
+        DrawingTool.ELLIPSE -> {
+            val x1 = xOf(drawing.t1); val x2 = xOf(drawing.t2)
+            val y1 = yOf(drawing.p1); val y2 = yOf(drawing.p2)
+            drawOval(color.copy(alpha = 0.9f), Offset(minOf(x1, x2), minOf(y1, y2)),
+                Size(abs(x2 - x1).coerceAtLeast(1f), abs(y2 - y1).coerceAtLeast(1f)),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+        }
+        DrawingTool.FIB -> {
+            val x1 = xOf(drawing.t1); val x2 = xOf(drawing.t2)
+            val y1 = yOf(drawing.p1); val y2 = yOf(drawing.p2)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = drawingColor.toArgb(); textSize = 10.sp.toPx()
+                typeface = Typeface.create("monospace", Typeface.NORMAL)
+            }
+            FIB_LEVELS.forEach { level ->
+                val y = y1 + (y2 - y1) * level
+                drawLine(color.copy(alpha = 0.8f), Offset(x1, y), Offset(x2, y), strokeWidth = stroke)
+                drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.1f%%", level * 100f), maxOf(x1, x2) + 4.dp.toPx(), y, paint)
+            }
+        }
+        DrawingTool.CHANNEL -> {
+            val a = Offset(xOf(drawing.t1), yOf(drawing.p1))
+            val b = Offset(xOf(drawing.t2), yOf(drawing.p2))
+            val dy = ((b.y - a.y) * 0.5f).let { if (abs(it) < 0.5f) 24.dp.toPx() else it }
+            drawLine(color.copy(alpha = 0.9f), a, b, strokeWidth = stroke)
+            drawLine(color.copy(alpha = 0.9f), a + Offset(0f, dy), b + Offset(0f, dy), strokeWidth = stroke)
         }
         DrawingTool.RECT -> {
             val x1 = minOf(xOf(drawing.t1), xOf(drawing.t2))
@@ -1083,6 +1140,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         }
         else -> Unit
     }
+}
+
+private val FIB_LEVELS = listOf(0f, 0.236f, 0.382f, 0.5f, 0.618f, 0.786f, 1f)
+
+private fun extendedDrawingEnds(tool: DrawingTool, a: Offset, b: Offset, extent: Float): Pair<Offset, Offset> {
+    if (tool != DrawingTool.RAY && tool != DrawingTool.LINE) return a to b
+    val delta = b - a
+    val length = delta.getDistance()
+    if (length < 0.001f) return a to b
+    val reach = extent * 4f / length
+    return (if (tool == DrawingTool.LINE) a - delta * reach else a) to (b + delta * reach)
 }
 
 /** Distance from a tap to a line segment, in pixels. */

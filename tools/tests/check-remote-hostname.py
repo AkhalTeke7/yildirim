@@ -67,5 +67,10 @@ assert "Save name" in pane and "Save name" in browser
 assert "viewModel.applyHostname" in pane and "manager.setHostname" in viewmodel
 assert ".teke" in pane and ".teke" in browser
 assert "router DNS" not in pane, "the Remote Access pane no longer carries the chat-style filler"
+assert "ADDRESSES ON THIS DEVICE" not in pane and "ON THIS PHONE · LOOPBACK" not in pane
+assert 'status.ipUrl?.takeIf { it != status.url }' in pane, "the direct IP fallback remains available"
+assert "On the phone:" not in browser and "loopbackUrl" not in browser
+assert "status?.ipUrl && status.ipUrl !== status.url" in browser
+
 assert "CacheControl, \"no-store\"" in routes
 print("OK — local hostname validation, real A-record advertisement, IPv4 refresh, fallback, lifecycle, API and both UIs")

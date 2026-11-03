@@ -9,6 +9,8 @@ import com.pricealert.dossier.pine.PineEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 /**
@@ -24,25 +26,30 @@ class IndicatorStore(
     private val attachDao: ChartIndicatorDao,
 ) {
 
+    private val scopeMutex = Mutex()
+
     fun observeLibrary(): Flow<List<IndicatorScriptEntity>> = scriptDao.observeAll()
 
     fun observeChart(symbol: String, interval: String): Flow<List<ChartIndicatorEntity>> =
-        attachDao.observeFor(symbol, interval)
+        attachDao.observeFor(symbol, SHARED_INTERVAL)
 
     suspend fun libraryOnce(): List<IndicatorScriptEntity> = scriptDao.allOnce()
 
     suspend fun chartOnce(symbol: String, interval: String): List<ChartIndicatorEntity> =
-        attachDao.listFor(symbol, interval)
+        prepareScope(symbol, interval).let { attachDao.listFor(symbol, SHARED_INTERVAL) }
 
     /**
      * Ships the bundled samples. Idempotent per asset id, so a new sample apppears
      * after an update without ever overwriting a script the user edited.
      */
     suspend fun seedBuiltIns() = withContext(Dispatchers.IO) {
+        // The user keeps their saved v5 script. Retire only the shipped v6
+        // library entry; custom scripts and existing chart snapshots are untouched.
+        scriptDao.byId(RETIRED_OB_ID)?.takeIf { it.builtIn }?.let { scriptDao.delete(it.id) }
         val now = System.currentTimeMillis()
         val files = runCatching { context.assets.list("pine")?.toList() ?: emptyList() }
             .getOrDefault(emptyList())
-            .filter { it.endsWith(".pine") || it.endsWith(".txt") }
+            .filter { (it.endsWith(".pine") || it.endsWith(".txt")) && it != "ict_order_block.pine" }
             .sorted()
         files.forEachIndexed { index, file ->
             val code = runCatching {
@@ -80,39 +87,28 @@ class IndicatorStore(
     }
 
     /**
-     * Puts the bundled ICT Order Block study on the chart the first time the app
-     * runs. A preference flag makes this a one-shot: removing it from the chart
-     * is a user decision and it never comes back on its own.
+     * Move each symbol to a shared timeframe-independent scope. The old rows are
+     * retained as a backup. The migration is idempotent even if interrupted before
+     * the preference is committed, and keeps distinct code/settings snapshots.
      */
-    suspend fun ensureDefaultOn(symbol: String, interval: String) {
+    suspend fun prepareScope(symbol: String, interval: String) {
         if (symbol.isBlank()) return
-        val prefs = context.getSharedPreferences("price_alert_settings", Context.MODE_PRIVATE)
-        val key = defaultKey(symbol, interval)
-        // Removing the bundled study is a decision per symbol/timeframe: detaching
-        // it on 5m must not hide it on 15m/1h, and it never comes back on the key
-        // where the user removed it.
-        val removed = prefs.getStringSet(KEY_DEFAULT_REMOVED_KEYS, emptySet()) ?: emptySet()
-        if (key in removed) return
-        if (attachDao.listFor(symbol, interval).isNotEmpty()) return
-        val script = scriptDao.byId(DEFAULT_SCRIPT_ID) ?: return
-        attach(script, symbol, interval)
-    }
-
-    /** Called when the user removes an indicator so the default can step aside. */
-    fun noteDetached(scriptId: String?, symbol: String = "", interval: String = "") {
-        if (scriptId != DEFAULT_SCRIPT_ID) return
-        val prefs = context.getSharedPreferences("price_alert_settings", Context.MODE_PRIVATE)
-        if (symbol.isBlank() || interval.isBlank()) {
-            prefs.edit().putBoolean(KEY_DEFAULT_REMOVED, true).apply()
-            return
+        scopeMutex.withLock {
+            val prefs = context.getSharedPreferences("indicator_scopes", Context.MODE_PRIVATE)
+            if (prefs.getBoolean(symbol, false)) return@withLock
+            val all = attachDao.allOnce().filter { it.symbol == symbol }
+            val copies = scopeCopiesNeeded(
+                all.filter { it.interval != SHARED_INTERVAL },
+                all.filter { it.interval == SHARED_INTERVAL },
+                interval,
+            )
+            var order = (all.filter { it.interval == SHARED_INTERVAL }.maxOfOrNull { it.sortOrder } ?: 0)
+            copies.forEach { item ->
+                attachDao.upsert(item.copy(id = UUID.randomUUID().toString(), interval = SHARED_INTERVAL, sortOrder = ++order))
+            }
+            check(prefs.edit().putBoolean(symbol, true).commit()) { "Could not save indicator scope" }
         }
-        val key = defaultKey(symbol, interval)
-        val removed = (prefs.getStringSet(KEY_DEFAULT_REMOVED_KEYS, emptySet()) ?: emptySet()).toMutableSet()
-        removed += key
-        prefs.edit().putStringSet(KEY_DEFAULT_REMOVED_KEYS, removed).apply()
     }
-
-    private fun defaultKey(symbol: String, interval: String): String = "$symbol|$interval"
 
     suspend fun saveScript(name: String, code: String, id: String? = null): IndicatorScriptEntity {
         val now = System.currentTimeMillis()
@@ -164,12 +160,13 @@ class IndicatorStore(
         interval: String,
         settings: Map<String, String> = emptyMap(),
     ): ChartIndicatorEntity {
-        val existing = attachDao.listFor(symbol, interval)
+        prepareScope(symbol, interval)
+        val existing = attachDao.listFor(symbol, SHARED_INTERVAL)
         val entity = ChartIndicatorEntity(
             id = UUID.randomUUID().toString(),
             scriptId = scriptId,
             symbol = symbol,
-            interval = interval,
+            interval = SHARED_INTERVAL,
             title = title,
             code = code,
             settingsJson = IndicatorSettings.encode(settings),
@@ -196,9 +193,8 @@ class IndicatorStore(
     }
 
     companion object {
-        private const val KEY_DEFAULT_REMOVED = "indicator_default_removed"
-        private const val KEY_DEFAULT_REMOVED_KEYS = "indicator_default_removed_keys"
-        private const val DEFAULT_SCRIPT_ID = "builtin-ict_order_block"
+        private const val SHARED_INTERVAL = "*"
+        private const val RETIRED_OB_ID = "builtin-ict_order_block"
     }
 
     private fun titleOf(code: String, fallback: String): String {

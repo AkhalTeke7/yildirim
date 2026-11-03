@@ -57,6 +57,8 @@ for tool in ("'ray'", "'line'", "'ellipse'", "'fib'", "'channel'", "'brush'", "'
 assert "undo()" in chart and "redo()" in chart and "clearDrawings()" in chart
 assert "onDrawingsChange" in chart and "persistDrawings" in markets
 assert "DRAWING_TOOLS" in markets and "chart-drawing-rail" in css
+assert "class: 'chart-drawing-menu'" in markets and "drawingMenu.open = active" in markets
+assert ".chart-card--full .chart-drawing-menu__panel" in css
 
 # 7. The chart keeps the room it was given.
 assert ".chart-topbar" in css
@@ -70,5 +72,12 @@ assert chart.strip().count("\n") > 400
 
 # 8. Full-screen web chart sits above the shell, below modal dialogs.
 assert ".chart-card--full { z-index: 950;" in css
+
+# 9. Instrument selection is visibly a control, not an invisible overlay on ticker text.
+selector = re.search(r"\.chart-instrument select \{([^}]*)\}", css)
+assert selector and "border:" in selector.group(1) and "background:" in selector.group(1)
+assert "opacity: 0" not in selector.group(1)
+assert ".chart-instrument__control::after" in css, "visible dropdown chevron"
+assert ".chart-head__kicker select" not in css, "retired transparent overlay"
 
 print("OK — web chart mirrors the phone viewport: free X/Y pan after zoom, anchored axes, filled candles, advanced drawing tools")

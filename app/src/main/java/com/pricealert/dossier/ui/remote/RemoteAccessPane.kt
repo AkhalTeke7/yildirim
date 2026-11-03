@@ -40,7 +40,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.remote.HostnameState
-import com.pricealert.dossier.remote.LocalNetwork
 import com.pricealert.dossier.remote.PairedDevice
 import com.pricealert.dossier.remote.PairingCode
 import com.pricealert.dossier.remote.RemoteHostname
@@ -129,9 +128,17 @@ fun RemoteAccessPane(
             CopyRow(
                 label = "Dashboard address",
                 value = url,
-                hint = "${status.clients} browser(s) connected · ${status.requestsServed} requests served",
+                hint = null,
                 onCopy = { copy("the address", url) },
             )
+        }
+
+        // Keep a direct-IP fallback when the dashboard uses a .local name.
+        status.ipUrl?.takeIf { it != status.url }?.let { ipUrl ->
+            CopyRow(label = "Direct IP address", value = ipUrl, hint = null, onCopy = { copy("the IP address", ipUrl) })
+        }
+        if (status.running && status.url == null) {
+            Text("Connect to Wi-Fi to get an address.", fontSize = 11.sp, color = palette.muted)
         }
 
         if (status.running) {
@@ -144,12 +151,6 @@ fun RemoteAccessPane(
                 onCopy = { label, value -> copy(label, value) },
             )
         }
-
-        AddressBlock(
-            status = status,
-            onCopyAddress = { address, addressPort -> copy("the address", address.url(addressPort)) },
-            onCopyLoopback = { value -> copy("the address", value) },
-        )
 
         HostnameBlock(
             hostname = hostname,
@@ -173,11 +174,7 @@ fun RemoteAccessPane(
                 MonoLabel(text = "AUTO-START", color = palette.dim)
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    if (status.autoStart) {
-                        "Starts whenever the app starts, as a foreground service"
-                    } else {
-                        "Off — the server only runs while you leave it on"
-                    },
+                    if (status.autoStart) "Starts with the app" else "Start manually",
                     fontFamily = Dossier.fonts.inter,
                     fontSize = 11.sp,
                     color = palette.muted,
@@ -360,10 +357,7 @@ private fun PairingBlock(
             Spacer(Modifier.height(10.dp))
         }
         Text(
-            "Open the address above in a browser on the same network, then type this " +
-                "code — or scan the QR, which carries both. Five wrong attempts burn " +
-                "the code; the browser then keeps a token that stays valid until you " +
-                "revoke it below.",
+            "Scan the QR or enter the code on the same network.",
             fontFamily = Dossier.fonts.inter,
             fontSize = 11.sp,
             color = palette.muted,
@@ -386,84 +380,6 @@ private fun PairingBlock(
                 )
             }
         }
-    }
-}
-
-/**
- * Every LAN address the phone currently has, best first. Cellular is listed too
- * when it is the only network — the guard still refuses anything that is not a
- * local-network peer.
- */
-@Composable
-private fun AddressBlock(
-    status: ServerStatus,
-    onCopyAddress: (LocalNetwork.Address, Int) -> Unit,
-    onCopyLoopback: (String) -> Unit,
-) {
-    val palette = Dossier.colors
-    val port = if (status.boundPort > 0) status.boundPort else status.configuredPort
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        MonoLabel(text = "ADDRESSES ON THIS DEVICE", color = palette.dim)
-
-        // Always offered first: it works even with no network at all, which is how
-        // you tell "the server is down" from "that address is not reachable from
-        // here". 127.0.0.1 and not "localhost" — Chrome resolves localhost to ::1
-        // first and the listener is IPv4, so localhost can be refused while the
-        // server is healthy.
-        AddressRow(
-            url = LocalNetwork.loopbackUrl(port),
-            label = "ON THIS PHONE · LOOPBACK",
-            highlighted = true,
-            onClick = { onCopyLoopback(LocalNetwork.loopbackUrl(port)) },
-        )
-
-        if (status.addresses.isEmpty()) {
-            Text(
-                "No address another device can reach yet. Put this phone on the same Wi-Fi " +
-                    "as the computer, or turn on USB tethering / hotspot — a mobile-data " +
-                    "address is never listed, because a carrier IP sits behind NAT and no " +
-                    "browser can open it. This list fills in by itself the moment Android " +
-                    "brings a network up.",
-                fontFamily = Dossier.fonts.inter,
-                fontSize = 11.5.sp,
-                color = palette.muted,
-                lineHeight = 17.sp,
-            )
-            return@Column
-        }
-
-        status.addresses.forEach { address ->
-            AddressRow(
-                url = address.url(port),
-                label = "${address.transport.uppercase(Locale.ROOT)} · ${address.interfaceName}",
-                highlighted = address.host == status.address,
-                onClick = { onCopyAddress(address, port) },
-            )
-        }
-    }
-}
-
-/** One tappable line in the address list: the URL, and the link it belongs to. */
-@Composable
-private fun AddressRow(url: String, label: String, highlighted: Boolean, onClick: () -> Unit) {
-    val palette = Dossier.colors
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .clickable { onClick() }
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            url,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 11.5.sp,
-            color = if (highlighted) palette.bone else palette.muted,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        MonoLabel(text = label, color = palette.dim)
     }
 }
 
@@ -503,10 +419,10 @@ private fun HostnameBlock(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     when (status.hostnameState) {
-                        HostnameState.READY -> "Name advertised · follows this phone’s current local IP"
-                        HostnameState.REGISTERING -> "Advertising the name on this network…"
+                        HostnameState.READY -> "Available on the local network"
+                        HostnameState.REGISTERING -> "Connecting…"
                         HostnameState.UNAVAILABLE -> status.hostnameError ?: "Name unavailable — use the IP address"
-                        HostnameState.STOPPED -> "Saved here; advertised when the server is running"
+                        HostnameState.STOPPED -> "Available when the server starts"
                     },
                     fontFamily = Dossier.fonts.inter,
                     fontSize = 10.5.sp,
@@ -552,10 +468,9 @@ private fun PortBlock(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (running) {
-                    "Applying a new port restarts the listener; connected browsers have to reload."
+                    "Changing the port restarts the server."
                 } else {
-                    "Used the next time the server starts. ${RemoteStore.PORT_RANGE.first}–${RemoteStore.PORT_RANGE.last}; " +
-                        "a busy port falls back to the next free one."
+                    "Port: ${RemoteStore.PORT_RANGE.first}–${RemoteStore.PORT_RANGE.last}."
                 },
                 fontFamily = Dossier.fonts.inter,
                 fontSize = 10.5.sp,
@@ -594,9 +509,7 @@ private fun DeviceBlock(
         }
         if (devices.isEmpty()) {
             Text(
-                "Nothing is paired yet. A browser becomes a device only by redeeming " +
-                    "the code above, and its token is stored hashed — never readable, " +
-                    "here or on disk.",
+                "No paired devices.",
                 fontFamily = Dossier.fonts.inter,
                 fontSize = 11.sp,
                 color = palette.muted,

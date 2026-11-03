@@ -32,7 +32,8 @@ data class IndicatorScriptEntity(
 )
 
 /**
- * One indicator attached to a chart (symbol + timeframe).
+ * One indicator attached to a symbol. Active attachments use interval `*` for
+ * all timeframes; older timeframe-specific rows remain as non-destructive backups.
  *
  * The `(symbol, interval)` index is declared here because [DossierDatabase]'s
  * 5 -> 6 migration already creates it: Room validates the live table against this

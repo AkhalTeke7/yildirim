@@ -21,6 +21,7 @@ export default async function indicatorsView(ctx, container, feature) {
   let compatibility = { supported: [], notSupported: [], versions: [], engine: '' };
   let target = { symbol: '', interval: '' };
   let lastRun = null;
+  let chartRequest = 0;
 
   const libraryRoot = el('div', { class: 'stack' });
   const chartRoot = el('div', { class: 'stack' });
@@ -47,19 +48,23 @@ export default async function indicatorsView(ctx, container, feature) {
   }
 
   async function loadChart() {
+    const request = ++chartRequest;
     render(chartRoot, state({ title: 'Loading chart attachments', spin: true }));
     try {
       const chart = await api.get('/api/markets/chart');
+      if (request !== chartRequest) return;
       target = { symbol: chart.symbol || '', interval: chart.interval || '15' };
       const payload = await api.get(`/api/indicators/chart${query(target)}`);
+      if (request !== chartRequest) return;
       attachments = payload.attached || [];
       renderTarget();
       renderAttachments();
     } catch (error) {
+      if (request !== chartRequest) return;
       renderTarget();
       render(chartRoot, state({
         title: 'No chart is open on the phone',
-        text: `${error.message} — open an instrument on the Markets page first; indicators attach to a symbol and a timeframe.`,
+        text: `${error.message} — open an instrument on the Markets page first; indicators stay attached to a symbol across timeframes.`,
         tone: 'error',
       }));
     }
@@ -240,7 +245,7 @@ export default async function indicatorsView(ctx, container, feature) {
 
   async function attach(script) {
     if (!target.symbol) {
-      toast('Open a chart first — indicators attach to a symbol and timeframe', { tone: 'error' });
+      toast('Open a chart first — indicators attach to a symbol across timeframes', { tone: 'error' });
       return;
     }
     try {
@@ -341,7 +346,7 @@ export default async function indicatorsView(ctx, container, feature) {
       rune: '𐰀',
       body: el('div', { class: 'stack' },
         el('div', { class: 'row row--wrap' },
-          pill(`${full.symbol} · ${full.interval}`),
+          pill(`${full.symbol} · all timeframes`),
           chip(full.overlay ? 'overlay' : 'separate pane'),
           chip(full.visible ? 'visible' : 'hidden'),
           mono(`attached ${fmt.relative(full.createdAt)}`)),
@@ -417,7 +422,7 @@ export default async function indicatorsView(ctx, container, feature) {
       const result = await api.post('/api/indicators/run', {
         attachmentId: item.id,
         symbol: item.symbol || target.symbol,
-        interval: item.interval || target.interval,
+        interval: target.interval,
         settings: item.settings || {},
       });
       lastRun = result;
@@ -545,10 +550,7 @@ export default async function indicatorsView(ctx, container, feature) {
   off.push(ctx.bus.on('indicators.changed', async (data) => {
     if (!data) return;
     if (data.scripts) await loadLibrary();
-    if (data.symbol === target.symbol && data.interval === target.interval) {
-      attachments = data.attached || attachments;
-      renderAttachments();
-    }
+    if (data.symbol === target.symbol) await loadChart();
   }));
 
   off.push(ctx.bus.on('chart.update', (data) => {
@@ -562,7 +564,7 @@ export default async function indicatorsView(ctx, container, feature) {
   await Promise.all([loadCompatibility(), loadLibrary(), loadChart()]);
   renderRun();
 
-  return () => off.forEach((dispose) => dispose());
+  return () => { chartRequest += 1; off.forEach((dispose) => dispose()); };
 }
 
 function header(feature) {

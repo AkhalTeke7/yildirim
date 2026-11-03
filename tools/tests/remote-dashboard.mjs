@@ -12,9 +12,11 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
 window.cancelAnimationFrame = window.clearTimeout;
 const rects = [];
+const canvasText = [];
 const drawing = {
   measureText: () => ({ width: 30 }),
   fillRect: (...args) => rects.push({ fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
+  fillText: (text) => canvasText.push(text),
   setLineDash: () => {},
 };
 const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
@@ -216,7 +218,10 @@ const runCalls = [];
 const orderBlock = { leftTime: 600000, rightTime: 1200000, top: 12, bottom: 9, fill: '#26A69A', fillAlpha: 0.2, border: '#26A69A', borderAlpha: 1, borderWidth: 1, dashed: false, extendRight: true };
 api.post = async (path, body) => {
   runCalls.push({ path, body });
-  if (path === '/api/indicators/run') return { result: { overlay: true, boxes: [orderBlock], plots: [], hlines: [], lines: [], labels: [] } };
+  if (path === '/api/indicators/run') return { result: { overlay: true, boxes: [orderBlock], plots: [], hlines: [], lines: [], labels: [],
+    bgcolors: [{ time: 600000, color: '#123456', alpha: 0.4 }],
+    table: { position: 'top_right', columns: 1, rows: 1, border: '#eeeeee', cells: [{ column: 0, row: 0, text: 'OB Dashboard', color: '#ffffff' }] } } };
+  if (path === '/api/markets/chart/open') return { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
   return {};
 };
 const getMarket = api.get;
@@ -233,6 +238,36 @@ assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length
 // The card is compact: ticker + instrument select, no big pair/quote row, no
 // strip label and no Find/feed/drawings drawer — the chart owns the space.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
+const drawingMenu = root.querySelector('.chart-drawing-menu');
+assert(drawingMenu && !drawingMenu.open, 'drawing controls start in a compact, discoverable menu');
+assert.equal(drawingMenu.querySelectorAll('[data-tool]').length, 14, 'all drawing tools remain available');
+drawingMenu.querySelector('summary').click();
+assert(drawingMenu.open, 'the drawing menu opens');
+drawingMenu.querySelector('[data-tool="v"]').click();
+assert(!drawingMenu.open, 'choosing a tool closes the menu');
+assert.equal(drawingMenu.querySelector('[data-tool="v"]').getAttribute('aria-pressed'), 'true');
+assert(drawingMenu.querySelector('.chart-drawing-menu__selection').textContent.includes('Vertical'));
+root.querySelector('[aria-label="Full screen chart"]').click();
+assert(root.querySelector('.chart-card--full') && drawingMenu.open, 'fullscreen keeps the full drawing rail visible');
+drawingMenu.querySelector('[data-tool="none"]').click();
+assert(drawingMenu.open, 'fullscreen tool choice keeps the rail open');
+root.querySelector('[aria-label="Leave full screen"]').click();
+assert(!drawingMenu.open && !root.querySelector('.chart-card--full'), 'leaving fullscreen restores the compact menu');
+
+const instrument = root.querySelector('[aria-label="Chart instrument"]');
+assert.equal(instrument.closest('label').querySelector('.chart-instrument__label').textContent, 'Instrument');
+assert.equal(instrument.selectedOptions[0].textContent, 'Gold / USD');
+assert(root.querySelector('.chart-head__market').contains(root.querySelector('.chart-head__feed')), 'status is grouped with the instrument');
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Cached', 'loaded bars alone do not imply a live feed');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Live · 200 bars', loading: false, failed: false });
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Live');
+assert.equal(root.querySelector('.chart-head__dot').dataset.state, 'live');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Cached · refreshing…', loading: true, failed: false });
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Updating');
+assert.notEqual(root.querySelector('.chart-head__dot').dataset.state, 'live');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Disconnected', loading: false, failed: true });
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Feed issue');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Live · 200 bars', loading: false, failed: false });
 assert(!root.querySelector('.chart-head__pair'), 'the big pair heading is gone');
 assert(!root.querySelector('.chart-head__quote'), 'the big quote is gone');
 assert(!root.querySelector('.chart-strip__label'), 'the PRICE CHART strip is gone');
@@ -268,6 +303,29 @@ assert.equal(run.body.interval, '5');
 assert.equal(run.body.attachmentId, 'a1');
 const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.alpha ?? 1) - 0.2) < 0.001);
 assert(box, 'the order block is filled with its own colour and alpha');
+assert(rects.some((entry) => entry.fill === '#123456' && entry.alpha === 0.4), 'indicator backgrounds reach the canvas');
+assert(canvasText.includes('OB Dashboard'), 'the returned indicator table reaches the canvas');
+// A timeframe switch must fetch the same attachment and execute it against the
+// new chart feed, even while frequent live updates continue to arrive.
+for (let i = 0; i < 7; i += 1) {
+  emit('chart.update', { symbol: 'XAUUSD', interval: '15', candles: Array.from({ length: 40 }, (_, j) => ({ t: j * 900000, o: 10, c: 11, h: 12, l: 9, v: 10 })) });
+  await new Promise((resolve) => setTimeout(resolve, 180));
+}
+await new Promise((resolve) => setTimeout(resolve, 500));
+assert(runCalls.some((entry) => entry.path === '/api/indicators/run' && entry.body.attachmentId === 'a1' && entry.body.interval === '15'), 'indicator reruns on the new timeframe despite live ticks');
+instrument.value = 'EURUSD'; instrument.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 20));
+const open = runCalls.findLast((entry) => entry.path === '/api/markets/chart/open');
+assert.equal(open.body.symbol, 'EURUSD', 'visible selector changes the shared chart instrument');
+assert.equal(instrument.selectedOptions[0].textContent, 'EUR / USD');
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'EURUSD');
+emit('chart.update', { symbol: 'XAUUSD', interval: '15', status: 'Live', loading: false, failed: false });
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD', 'phone chart updates also refresh the symbol');
+assert.equal(instrument.value, 'XAUUSD');
+api.post = async () => { throw new Error('network unavailable'); };
+instrument.value = 'EURUSD'; instrument.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(instrument.value, 'XAUUSD', 'failed selection returns to the actual instrument');
 dispose();
 // Alerts is about what is armed now: the crossing archive is gone from the page
 // and it must not even be requested.

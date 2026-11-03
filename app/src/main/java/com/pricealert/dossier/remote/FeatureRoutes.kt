@@ -411,7 +411,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                     .put("interval", interval)
                     .put("key", ChartDrawings.key(symbol, interval))
                     .put("drawings", drawingsJson(settings.chartDrawings, symbol, interval))
-                    .put("tools", JSONArray(DrawingTool.entries.map { it.id })),
+                    .put("tools", JSONArray(sharedDrawingTools.map { it.id })),
             )
         }
 
@@ -432,7 +432,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             for (index in 0 until minOf(array.length(), Limits.ITEMS)) {
                 val item = array.optJSONObject(index) ?: continue
                 val tool = DrawingTool.of(item.optString("tool"))
-                if (tool == DrawingTool.NONE || tool == DrawingTool.ERASER) continue
+                if (tool !in sharedDrawingTools) continue
                 val t1 = item.optLong("t1")
                 val p1 = item.optDouble("p1")
                 val t2 = if (item.isNull("t2")) t1 else item.optLong("t2")
@@ -447,14 +447,15 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                     p2 = p2,
                 )
             }
-            val settings = deps.app.settings.settings.first()
             val key = ChartDrawings.key(symbol, interval)
-            deps.app.settings.setChartDrawings(
-                ChartDrawings.encode(settings.chartDrawings, key, drawings),
-            )
+            deps.app.settings.updateChartDrawings { all ->
+                ChartDrawings.encode(all, key,
+                    drawings + ChartDrawings.decode(all, key).filter { it.tool !in sharedDrawingTools })
+            }
+            val saved = deps.app.settings.settings.first().chartDrawings
             call.ok("${drawings.size} drawing(s) stored for $symbol · $interval") {
                 put("key", key)
-                put("drawings", drawingsJson(settings.chartDrawings, symbol, interval))
+                put("drawings", drawingsJson(saved, symbol, interval))
             }
         }
     }
@@ -515,8 +516,10 @@ private fun parseArgb(raw: String, fallback: Long): Long {
         .getOrDefault(fallback)
 }
 
+private val sharedDrawingTools = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT)
+
 private fun drawingsJson(all: String, symbol: String, interval: String): JSONArray =
-    jsonArray(ChartDrawings.decode(all, ChartDrawings.key(symbol, interval))) { drawing ->
+    jsonArray(ChartDrawings.decode(all, ChartDrawings.key(symbol, interval)).filter { it.tool in sharedDrawingTools }) { drawing ->
         JSONObject()
             .put("id", drawing.id)
             .put("tool", drawing.tool.id)
@@ -1693,7 +1696,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
             }
             runCatching {
                 deps.app.indicators.seedBuiltIns()
-                deps.app.indicators.ensureDefaultOn(symbol, interval)
+                deps.app.indicators.prepareScope(symbol, interval)
             }.onFailure { Log.w(TAG, "indicator defaults for $symbol failed", it) }
             val items = deps.app.indicators.chartOnce(symbol, interval)
             call.json(
@@ -1804,8 +1807,6 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$id'")
                 return@delete
             }
-            // Same pair of calls the panel makes, in the same order.
-            deps.app.indicators.noteDetached(item.scriptId, item.symbol, item.interval)
             deps.app.indicators.detach(id)
             broadcastAttachments(deps, item.symbol, item.interval)
             call.ok("'${item.title}' removed from ${item.symbol} · ${item.interval}")
@@ -1848,7 +1849,7 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 return@post
             }
             val interval = body.text("interval", 8)
-                .ifBlank { attachment?.interval ?: snapshot.interval }
+                .ifBlank { snapshot.interval }
             if (interval != snapshot.interval) {
                 call.fail(
                     HttpStatusCode.Conflict,

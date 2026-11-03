@@ -69,7 +69,7 @@ export const DRAWING_TOOLS = [
 const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect']);
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 
-export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null, onToolChange = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -100,7 +100,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   let alertMode = false;
   let draftPrice = null;
   let alerts = [];
-  let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [] };
+  let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
   const pointers = new Map();
   let gesture = null;
   let pinch = null;
@@ -418,6 +418,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     schedule();
   });
 
+  function cancelGesture() {
+    pointers.clear();
+    gesture = null;
+    pinch = null;
+    draft = null;
+    draftPrice = null;
+  }
+
   function endPointer(event) {
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
@@ -426,33 +434,42 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       draftPrice = null;
     }
     if (gesture?.mode === 'draw' && draft) {
+      const singlePoint = draft.tool === 'v' || draft.tool === 'h';
       const moved = draft.tool === 'brush' ? (draft.points?.length || 0) > 2
         : Math.abs(draft.t2 - draft.t1) > 0 || Math.abs(draft.p2 - draft.p1) > 1e-12;
-      if (moved) {
+      if (singlePoint || moved) {
         pushHistory();
         drawings.push(draft);
         emitDrawings();
       }
+      const placedVertical = draft.tool === 'v' && (singlePoint || moved);
       draft = null;
+      gesture = null;
+      if (placedVertical) {
+        tool = 'none';
+        onToolChange?.('none');
+      }
     }
     gesture = null;
     canvas.style.cursor = tool !== 'none' ? 'crosshair' : 'grab';
     schedule();
   }
   canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('lostpointercapture', (event) => { pointers.delete(event.pointerId); if (!pointers.size) { gesture = null; pinch = null; } });
+  canvas.addEventListener('pointercancel', () => { cancelGesture(); schedule(); });
+  canvas.addEventListener('lostpointercapture', (event) => {
+    pointers.delete(event.pointerId);
+    if (!pointers.size && gesture) { cancelGesture(); schedule(); }
+  });
   canvas.addEventListener('mouseleave', () => { cursor = null; onHover?.(null); schedule(); });
   canvas.addEventListener('dblclick', () => { resetView(); schedule(); });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     if (!geometry) return;
     const p = localPoint(event);
-    const region = regionOf(p.x, p.y);
-    const dir = event.deltaY > 0 ? 1 : -1;
-    if (region === 'price') scalePrice(dir * 18, p.y);
-    else if (region === 'time') { offsetBars += dir * Math.max(1, visibleCount() * 0.08); clampOffset(); }
-    else zoomTime(dir > 0 ? 1 / 1.15 : 1.15, p.x);
+    if (!event.deltaY) return;
+    // Wheel changes price scale only, symmetrically in either direction. Horizontal
+    // time scaling remains available by dragging the time axis or pinching.
+    scalePrice(Math.sign(event.deltaY) * 18, p.y);
     schedule();
   }, { passive: false });
 
@@ -630,6 +647,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     const candles = snapshot.candles.slice(start, end);
     const maxVolume = candles.reduce((m, c) => Math.max(m, c.v || 0), 0);
     drawGrid(plot, low, span, yAt);
+    drawInsightBackgrounds();
     drawVolume(candles, slot, plot, band, maxVolume);
     drawCandles(candles, slot, xAt, yAt);
     drawInsights();
@@ -714,6 +732,58 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   }
 
 
+  function drawInsightBackgrounds() {
+    if (!geometry) return;
+    const { plot, slot, xOfTime } = geometry;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+    (insights.bgcolors || []).forEach((bg) => {
+      const x = xOfTime(bg.time);
+      if (!Number.isFinite(x) || !bg.color) return;
+      ctx.globalAlpha = Number.isFinite(bg.alpha) ? clamp(bg.alpha, 0, 1) : 1;
+      ctx.fillStyle = bg.color;
+      ctx.fillRect(x - slot / 2, plot.top, slot, plot.height);
+    });
+    ctx.restore();
+  }
+
+  // The phone shows indicator tables over the plot (including the OB dashboard).
+  function drawInsightTables(plot) {
+    (insights.tables || []).forEach((table) => {
+      const cols = Math.min(20, Math.max(0, Number(table.columns) || 0));
+      const rows = Math.min(100, Math.max(0, Number(table.rows) || 0));
+      if (!cols || !rows || !Array.isArray(table.cells)) return;
+      ctx.font = font(10);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const widths = Array(cols).fill(26);
+      table.cells.forEach((cell) => {
+        if (Number.isInteger(cell.column) && cell.column >= 0 && cell.column < cols) {
+          widths[cell.column] = Math.max(widths[cell.column], ctx.measureText(String(cell.text || '')).width + 8);
+        }
+      });
+      const width = widths.reduce((sum, item) => sum + item, 0);
+      const height = rows * 18;
+      const position = table.position || '';
+      const x = position.includes('left') ? plot.left + 6 : position.includes('center') ? plot.left + (plot.width - width) / 2 : plot.right - width - 6;
+      const y = position.includes('bottom') ? plot.bottom - height - 6 : position.includes('middle') ? plot.top + (plot.height - height) / 2 : plot.top + 6;
+      ctx.fillStyle = 'rgba(20,17,13,0.9)'; ctx.fillRect(x, y, width, height);
+      ctx.strokeStyle = table.border || '#5b584f';
+      ctx.globalAlpha = Number.isFinite(table.borderAlpha) ? clamp(table.borderAlpha, 0, 1) : 1;
+      ctx.lineWidth = 1; ctx.beginPath();
+      let cursorX = x;
+      widths.forEach((columnWidth) => { ctx.moveTo(cursorX, y); ctx.lineTo(cursorX, y + height); cursorX += columnWidth; });
+      ctx.moveTo(cursorX, y); ctx.lineTo(cursorX, y + height);
+      for (let row = 0; row <= rows; row += 1) { ctx.moveTo(x, y + row * 18); ctx.lineTo(x + width, y + row * 18); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+      table.cells.forEach((cell) => {
+        if (!Number.isInteger(cell.column) || !Number.isInteger(cell.row) || cell.column < 0 || cell.column >= cols || cell.row < 0 || cell.row >= rows) return;
+        const cellX = x + widths.slice(0, cell.column).reduce((sum, item) => sum + item, 0);
+        ctx.fillStyle = cell.color || '#fff';
+        ctx.fillText(String(cell.text || ''), cellX + 4, y + cell.row * 18 + 9);
+      });
+    });
+  }
+
   function drawInsights() {
     if (!geometry) return;
     const { plot, xOfTime, yAt } = geometry;
@@ -790,6 +860,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       ctx.fillStyle = label.color || style.chipText;
       ctx.fillText(label.text, x - width / 2 + 4, top + 10);
     });
+    drawInsightTables(plot);
     ctx.restore();
   }
 
@@ -1002,8 +1073,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(x, plot.top);
-    ctx.lineTo(x, plot.bottom);
+    // A hovering crosshair must not look like a vertical level still attached to
+    // the pointer after placement or deletion. Show its vertical guide only while
+    // a drawing is actively being dragged.
+    if (gesture?.mode === 'draw') {
+      ctx.moveTo(x, plot.top);
+      ctx.lineTo(x, plot.bottom);
+    }
     ctx.moveTo(plot.left, y);
     ctx.lineTo(plot.right, y);
     ctx.stroke();
@@ -1066,14 +1142,15 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     },
     setStyle(next) { style = { ...style, ...(next || {}) }; schedule(); },
     setAlertMode(enabled) {
-      alertMode = enabled; draftPrice = null;
+      cancelGesture();
+      alertMode = enabled;
       canvas.style.cursor = enabled ? 'crosshair' : 'grab';
       schedule();
     },
     setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
-    setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], ...(next || {}) }; schedule(); },
+    setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [], ...(next || {}) }; schedule(); },
     setDrawings(next) { drawings = Array.isArray(next) ? next.map((d) => ({ ...d })) : []; schedule(); },
-    setTool(next) { tool = next || 'none'; draft = null; canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
+    setTool(next) { cancelGesture(); tool = next || 'none'; canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
     setDrawingStyle({ color, width } = {}) {
       if (color) drawColor = color;
       if (Number.isFinite(width)) drawWidth = clamp(width, 1, 6);
@@ -1092,7 +1169,9 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       emitDrawings();
     },
     clearDrawings() {
-      if (!drawings.length) return;
+      cancelGesture();
+      if (tool === 'v') { tool = 'none'; canvas.style.cursor = 'grab'; onToolChange?.('none'); }
+      if (!drawings.length) { schedule(); return; }
       pushHistory();
       drawings = [];
       emitDrawings();

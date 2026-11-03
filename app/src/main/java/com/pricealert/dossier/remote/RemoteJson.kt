@@ -2,6 +2,7 @@ package com.pricealert.dossier.remote
 
 import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.data.AppSettings
+import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.EconEvent
 import com.pricealert.dossier.data.PairMeta
 import com.pricealert.dossier.data.PriceQuote
@@ -49,6 +50,14 @@ internal fun JSONObject.num(key: String, value: Double?): JSONObject {
 /** ARGB long -> `#rrggbb`, the form a browser can put straight into CSS. */
 internal fun color(argb: Long): String =
     java.lang.String.format(java.util.Locale.US, "#%06x", argb and 0xFFFFFF)
+
+internal fun candleAppearanceJson(a: CandleAppearance): JSONObject = JSONObject()
+    .put("bodyUp", color(a.bodyUp)).put("bodyDown", color(a.bodyDown))
+    .put("borderUp", color(a.borderUp)).put("borderDown", color(a.borderDown))
+    .put("wickUp", color(a.wickUp)).put("wickDown", color(a.wickDown))
+    .put("showBody", a.showBody).put("showBorder", a.showBorder).put("showWick", a.showWick)
+    .put("previousClose", a.previousClose)
+
 
 /** 0..1 opacity of an ARGB colour, so a browser can honour the same fill strength. */
 internal fun alpha(argb: Long): Double = ((argb ushr 24) and 0xFF) / 255.0
@@ -480,6 +489,7 @@ object RemoteJson {
             .put("baleChatId", settings.baleChatId)
             .put("candleBull", color(settings.candleBull))
             .put("candleBear", color(settings.candleBear))
+            .put("candleAppearance", candleAppearanceJson(settings.candleAppearance))
             .put("chartSkin", settings.chartSkin)
             .put("chartBackground", if (settings.chartBackground == 0L) "default" else color(settings.chartBackground))
             .put("drawingKeys", runCatching {

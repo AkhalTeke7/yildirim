@@ -37,11 +37,12 @@ data class AppSettings(
     /** ARGB colour of an up candle / a down candle, chosen in the chart toolbar. */
     val candleBull: Long = 0xFF0AB312,
     val candleBear: Long = 0xFF0F0F0F,
+    val candleAppearance: CandleAppearance = CandleAppearance(),
     /** Chart surface: `steel` (light grey) or `night` (dark). */
     val chartSkin: String = "steel",
     /** ARGB colour behind the candles; 0 = the skin's own surface. */
     val chartBackground: Long = 0L,
-    /** User drawings per "SYMBOL|INTERVAL" as one JSON object. */
+    /** User drawings per symbol as one JSON object. */
     val chartDrawings: String = "{}",
     /** The pre-trade checklist sheet: pair, setup, timeframe and ticked answers. */
     val checklist: String = "{}",
@@ -61,6 +62,7 @@ class SettingsStore(private val context: Context) {
         val PROVIDERS = stringPreferencesKey("ai_providers_json")
         val CANDLE_BULL = longPreferencesKey("candle_bull_color")
         val CANDLE_BEAR = longPreferencesKey("candle_bear_color")
+        val CANDLE_APPEARANCE = stringPreferencesKey("candle_appearance_json")
         val CHART_DRAWINGS = stringPreferencesKey("chart_drawings_json")
         val CHART_SKIN = stringPreferencesKey("chart_skin")
         val CHART_BACKGROUND = longPreferencesKey("chart_background")
@@ -83,6 +85,7 @@ class SettingsStore(private val context: Context) {
             baleChatId = p[Keys.BALE_CHAT].orEmpty(),
             candleBull = p[Keys.CANDLE_BULL] ?: 0xFF0AB312,
             candleBear = p[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F,
+            candleAppearance = CandleAppearance.decode(p[Keys.CANDLE_APPEARANCE], p[Keys.CANDLE_BULL] ?: 0xFF0AB312, p[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F),
             chartSkin = p[Keys.CHART_SKIN] ?: "steel",
             chartBackground = p[Keys.CHART_BACKGROUND] ?: 0L,
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
@@ -98,6 +101,8 @@ class SettingsStore(private val context: Context) {
     suspend fun setChartSkin(id: String, bull: Long, bear: Long) {
         context.dataStore.edit { prefs ->
             prefs[Keys.CHART_SKIN] = id
+            val appearance = CandleAppearance.decode(prefs[Keys.CANDLE_APPEARANCE], prefs[Keys.CANDLE_BULL] ?: 0xFF0AB312, prefs[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F)
+            prefs[Keys.CANDLE_APPEARANCE] = appearance.withColors(bull, bear).encode()
             prefs[Keys.CANDLE_BULL] = bull
             prefs[Keys.CANDLE_BEAR] = bear
         }
@@ -110,10 +115,15 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun setCandleColors(bull: Long, bear: Long) {
+    suspend fun setCandleColors(bull: Long, bear: Long) = updateCandleAppearance { it.withColors(bull, bear) }
+
+    suspend fun updateCandleAppearance(transform: (CandleAppearance) -> CandleAppearance) {
         context.dataStore.edit { prefs ->
-            prefs[Keys.CANDLE_BULL] = bull
-            prefs[Keys.CANDLE_BEAR] = bear
+            val current = CandleAppearance.decode(prefs[Keys.CANDLE_APPEARANCE], prefs[Keys.CANDLE_BULL] ?: 0xFF0AB312, prefs[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F)
+            val next = transform(current)
+            prefs[Keys.CANDLE_APPEARANCE] = next.encode()
+            prefs[Keys.CANDLE_BULL] = next.bodyUp
+            prefs[Keys.CANDLE_BEAR] = next.bodyDown
         }
     }
 
@@ -129,7 +139,7 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    /** Stores the whole drawing map (one JSON object keyed by symbol + interval). */
+    /** Stores the whole drawing map (one JSON object keyed by symbol). */
     suspend fun setChartDrawings(json: String) {
         context.dataStore.edit { prefs -> prefs[Keys.CHART_DRAWINGS] = json }
     }

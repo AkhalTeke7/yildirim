@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.indicators.IndicatorLayer
 import com.pricealert.dossier.ui.indicators.PlotGeometry
@@ -74,13 +75,20 @@ internal fun PriceChart(
     modifier: Modifier = Modifier,
     layers: List<IndicatorLayer> = emptyList(),
     resetKey: Any? = null,
+    /** Viewport resets on instrument change, not on timeframe change. */
+    viewportKey: Any? = resetKey,
+    loading: Boolean = false,
     bullColor: Long? = null,
     bearColor: Long? = null,
+    candleAppearance: CandleAppearance? = null,
     drawings: List<ChartDrawing> = emptyList(),
     tool: DrawingTool = DrawingTool.NONE,
     onAddDrawing: (ChartDrawing) -> Unit = {},
     onToolChange: (DrawingTool) -> Unit = {},
     onRemoveDrawing: (ChartDrawing) -> Unit = {},
+    selectedDrawingId: String? = null,
+    onSelectDrawing: (String?) -> Unit = {},
+    onUpdateDrawing: (ChartDrawing) -> Unit = {},
     /** Shown in the chart watermark and the top-left legend (`OANDA:XAUUSD`). */
     symbol: String = "",
     /** Timeframe shortcode for the legend (`15M`, `1H`…). */
@@ -107,17 +115,21 @@ internal fun PriceChart(
     val skin = remember(skinId, backgroundColor) { OpenChartSkin.of(skinId).withBackground(backgroundColor) }
     val bull = bullColor?.let { Color(it) } ?: skin.bull.let { Color(it) }
     val bear = bearColor?.let { Color(it) } ?: skin.bear.let { Color(it) }
+    val candleStyle = candleAppearance ?: CandleAppearance(bodyUp = bullColor ?: skin.bull, bodyDown = bearColor ?: skin.bear)
 
     // Candle width expressed as "how many bars fill the plot". Held in state so
     // new candles never change the width the user picked.
-    var barsVisible by remember(resetKey) { mutableFloatStateOf(0f) }
+    var barsVisible by remember(viewportKey) { mutableFloatStateOf(0f) }
     // Bars pushed off the right edge (0 = newest bar sits at the right edge).
-    var offsetBars by remember(resetKey) { mutableFloatStateOf(0f) }
+    var offsetBars by remember(viewportKey) { mutableFloatStateOf(0f) }
+    var viewportResetKey by remember(viewportKey) { mutableStateOf(resetKey) }
+    var pendingOffset by remember(viewportKey) { mutableStateOf<Float?>(null) }
     // Explicit price scale. null = auto-fit to the visible bars.
-    var userSpan by remember(resetKey) { mutableStateOf<Double?>(null) }
-    var userMid by remember(resetKey) { mutableStateOf<Double?>(null) }
+    var userSpan by remember(viewportKey) { mutableStateOf<Double?>(null) }
+    var userMid by remember(viewportKey) { mutableStateOf<Double?>(null) }
     // In-progress drawing while the finger is down.
     var draft by remember(resetKey) { mutableStateOf<ChartDrawing?>(null) }
+    var editDraft by remember(resetKey) { mutableStateOf<ChartDrawing?>(null) }
     // Crosshair (long-press), exactly like the terminal: dashed lines, a chewed
     // price chip on the axis and a time chip on the time scale.
     var crosshair by remember(resetKey) { mutableStateOf<Offset?>(null) }
@@ -154,9 +166,23 @@ internal fun PriceChart(
 
     val total = candles.size
 
-    LaunchedEffect(total, resetKey) {
+    LaunchedEffect(total, resetKey, loading) {
+        if (viewportResetKey != resetKey) {
+            if (pendingOffset == null) pendingOffset = offsetBars
+            viewportResetKey = resetKey
+        }
         if (total > 1 && barsVisible <= 0f) {
-            barsVisible = minOf(total, 70).toFloat()
+            barsVisible = 70f
+        }
+        // A different interval can have less history. Keep the requested zoom,
+        // but bound the pan to the data available so it cannot leave a blank chart.
+        if (total > 1) {
+            val count = visibleCount(total, barsVisible)
+            val slack = count * 0.75f
+            val maxOffset = (total - count).coerceAtLeast(0)
+            val wanted = pendingOffset ?: offsetBars
+            offsetBars = wanted.coerceIn(-slack, maxOffset + slack)
+            if (offsetBars == wanted || !loading) pendingOffset = null
         }
     }
 
@@ -212,6 +238,10 @@ internal fun PriceChart(
     val addDrawingState by rememberUpdatedState(onAddDrawing)
     val toolChangeState by rememberUpdatedState(onToolChange)
     val removeDrawingState by rememberUpdatedState(onRemoveDrawing)
+    val updateDrawingState by rememberUpdatedState(onUpdateDrawing)
+    val selectDrawingState by rememberUpdatedState(onSelectDrawing)
+    val selectedIdState by rememberUpdatedState(selectedDrawingId)
+    val drawingsState by rememberUpdatedState(drawings)
 
     /**
      * Screen row → price, using the same band the candles are drawn in. Every
@@ -228,7 +258,8 @@ internal fun PriceChart(
     }
 
     fun resetView() {
-        barsVisible = minOf(candles.size, 70).toFloat().coerceAtLeast(4f)
+        pendingOffset = null
+        barsVisible = 70f
         offsetBars = 0f
         userSpan = null
         userMid = null
@@ -236,6 +267,7 @@ internal fun PriceChart(
 
     /** Re-anchors the time scale so the bar under [pivotX] stays put. */
     fun applyTimeScale(newCountRaw: Float, anchorBar: Float, pivotFraction: Float) {
+        pendingOffset = null
         val count = visibleCount(total, barsVisible)
         if (count <= 0) return
         val newCount = newCountRaw.coerceIn(
@@ -291,6 +323,7 @@ internal fun PriceChart(
     /** The chart follows the finger: drag down and the candles move down too. */
     fun pan(dx: Float, dy: Float, box: ChartBox) {
         if (dx != 0f) {
+            pendingOffset = null
             val (start, end) = currentWindow()
             val count = (end - start).coerceAtLeast(1)
             val barWidth = slotOf(box, count)
@@ -353,7 +386,7 @@ internal fun PriceChart(
         val threshold = with(density) { 20.dp.toPx() }
         var best: ChartDrawing? = null
         var bestDistance = Float.MAX_VALUE
-        drawings.forEach { d ->
+        drawingsState.asReversed().forEach { d ->
             val distance = when (d.tool) {
                 DrawingTool.HLINE -> abs(position.y - yOf(d.p1))
                 DrawingTool.VLINE -> abs(position.x - xOf(d.t1))
@@ -388,7 +421,7 @@ internal fun PriceChart(
                     val x2 = maxOf(xOf(d.t1), xOf(d.t2))
                     val y1 = minOf(yOf(d.p1), yOf(d.p2))
                     val y2 = maxOf(yOf(d.p1), yOf(d.p2))
-                    minOf(
+                    if (position.x in x1..x2 && position.y in y1..y2) 0f else minOf(
                         minOf(
                             distanceToSegment(position, Offset(x1, y1), Offset(x2, y1)),
                             distanceToSegment(position, Offset(x1, y2), Offset(x2, y2)),
@@ -407,6 +440,29 @@ internal fun PriceChart(
             }
         }
         return best
+    }
+
+    /** Resize anchors in screen space; the geometry is shared with the drawing. */
+    fun drawingHandles(d: ChartDrawing, box: ChartBox): List<Pair<String, Offset>> {
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return emptyList()
+        val slot = slotOf(box, count)
+        val shift = panShift(count, start)
+        val (low, span) = activeRange()
+        val band = priceBand(box, hasPanes, hasVolume)
+        fun x(t: Long) = box.left + slot * (indexOfTime(candles, t) - start + 0.5f + shift)
+        fun y(p: Double) = band.bottom - (((p - low) / span).toFloat() * (band.bottom - band.top))
+        val x1 = x(d.t1); val x2 = x(d.t2); val y1 = y(d.p1); val y2 = y(d.p2)
+        return when (d.tool) {
+            DrawingTool.HLINE -> listOf("h" to Offset(x1.coerceIn(box.left, box.plotRight), y1))
+            DrawingTool.VLINE -> listOf("v" to Offset(x1, y1.coerceIn(box.top, box.plotBottom)))
+            DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.FIB -> listOf(
+                "a" to Offset(x1, y1), "b" to Offset(x2, y2),
+                "ab" to Offset(x1, y2), "ba" to Offset(x2, y1),
+            )
+            else -> listOf("a" to Offset(x1, y1), "b" to Offset(x2, y2))
+        }
     }
 
     // Axis / legend typography follows the terminal: JetBrains Mono everywhere,
@@ -512,7 +568,9 @@ internal fun PriceChart(
             // Nothing may escape the card: drawings, labels and indicator tables are
             // all clipped to this canvas.
             .clipToBounds()
-            .pointerInput(resetKey, tool, onPlaceAlert != null) {
+            // Restart after an empty/partial feed gains bars so the gesture
+            // scope does not keep the old candle count after a timeframe switch.
+            .pointerInput(resetKey, tool, onPlaceAlert != null, total) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val box = boxOf(size.width.toFloat(), size.height.toFloat())
@@ -549,6 +607,44 @@ internal fun PriceChart(
                             toolChangeState(DrawingTool.NONE)
                         }
                         return@awaitEachGesture
+                    }
+
+                    // Tap a drawing to select it; dragging its handles resizes it,
+                    // dragging its body moves it. Empty plot gestures still pan.
+                    if (placeAlertState == null && down.position.x < box.plotRight && down.position.y < box.plotBottom) {
+                        val selected = drawingsState.firstOrNull { it.id == selectedIdState }
+                        val radius = with(density) { 20.dp.toPx() }
+                        val handle = selected?.let { drawingHandles(it, box).firstOrNull { (_, p) -> (p - down.position).getDistance() <= radius } }
+                        val hit = if (handle != null) selected else hitTest(down.position, box)
+                        if (hit != null) {
+                            selectDrawingState(hit.id)
+                            crosshair = null
+                            val start = pointOf(down.position, box)
+                            val part = handle?.first ?: "move"
+                            var moved = false
+                            var completed = false
+                            var multiTouch = false
+                            var current = hit
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.count { it.pressed } > 1) multiTouch = true
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed && change.previousPressed) completed = true
+                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                    if (moved && start != null && !multiTouch) pointOf(change.position, box)?.let { point ->
+                                        current = editChartDrawing(hit, part, start, point)
+                                        editDraft = current
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                editDraft = null
+                            }
+                            if (completed && moved && !multiTouch && current != hit) updateDrawingState(current)
+                            return@awaitEachGesture
+                        }
+                        if (selected != null) selectDrawingState(null)
                     }
 
                     // The interaction type is decided once, on the first touch, and
@@ -618,7 +714,7 @@ internal fun PriceChart(
                     } while (event.changes.any { it.pressed })
                 }
             }
-            .pointerInput(resetKey, tool, drawings) {
+            .pointerInput(resetKey, tool, drawings, total) {
                 if (tool == DrawingTool.ERASER) {
                     detectTapGestures { position ->
                         val box = boxOf(size.width.toFloat(), size.height.toFloat())
@@ -629,7 +725,7 @@ internal fun PriceChart(
                     }
                 }
             }
-            .pointerInput(resetKey, tool, onPlaceAlert != null) {
+            .pointerInput(resetKey, tool, onPlaceAlert != null, total) {
                 if (tool == DrawingTool.NONE && onPlaceAlert == null) {
                     detectTapGestures(
                         // Tap the plot to drop the crosshair there (and to read
@@ -756,30 +852,33 @@ internal fun PriceChart(
         }
 
         clipRect(left = plotLeft, top = priceTop, right = plotRight, bottom = priceBottom) {
-            val rim = skin.axisText.copy(alpha = 0.9f)
-            val backgroundLuma = skin.background.luminance()
             window.forEachIndexed { index, candle ->
                 val rawX = plotLeft + slot * (index + 0.5f + shift)
                 val cx = if (wickPx % 2 == 1) floor(rawX) + 0.5f else rawX.roundToInt().toFloat()
-                val shownClose = if (start + index == total - 1) {
+                val absolute = start + index
+                val shownClose = if (absolute == total - 1) {
                     visualClose?.takeIf { it.first == candle.time }?.second ?: candle.close
                 } else candle.close
-                val color = if (shownClose >= candle.open) bull else bear
+                val previous = candles.getOrNull(absolute - 1)?.close
+                val reference = if (candleStyle.previousClose && previous != null && previous.isFinite()) previous else candle.open
+                val up = shownClose >= reference
+                val body = Color(if (up) candleStyle.bodyUp else candleStyle.bodyDown)
+                val border = Color(if (up) candleStyle.borderUp else candleStyle.borderDown)
+                val wick = Color(if (up) candleStyle.wickUp else candleStyle.wickDown)
                 val wickTop = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
                 val wickBottom = maxOf(wickTop + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
                 val bodyTop = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
                 val bodyBottom = maxOf(bodyTop + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
-                // A candle colour that melts into the surface (ink on night, bone on
-                // steel) gets a thin rim so every theme stays readable.
-                if (abs(color.luminance() - backgroundLuma) < 0.06f) {
-                    drawRect(rim, Offset(cx - wickPx / 2f - 1f, wickTop - 1f), Size(wickPx + 2f, wickBottom - wickTop + 2f))
-                    if (bodyPx > wickPx) {
-                        drawRect(rim, Offset(cx - bodyPx / 2f - 1f, bodyTop - 1f), Size(bodyPx + 2f, bodyBottom - bodyTop + 2f))
-                    }
-                }
-                drawRect(color, Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
-                if (bodyPx > wickPx) {
-                    drawRect(color, Offset(cx - bodyPx / 2f, bodyTop), Size(bodyPx.toFloat(), bodyBottom - bodyTop))
+                if (candleStyle.showWick) drawRect(wick, Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
+                val left = cx - bodyPx / 2f
+                val height = bodyBottom - bodyTop
+                if (candleStyle.showBody) drawRect(body, Offset(left, bodyTop), Size(bodyPx.toFloat(), height))
+                if (candleStyle.showBorder && (!candleStyle.showBody || border != body)) {
+                    val edge = minOf(1f, height)
+                    drawRect(border, Offset(left, bodyTop), Size(bodyPx.toFloat(), edge))
+                    drawRect(border, Offset(left, bodyBottom - edge), Size(bodyPx.toFloat(), edge))
+                    drawRect(border, Offset(left, bodyTop), Size(1f, height))
+                    drawRect(border, Offset(left + bodyPx - 1f, bodyTop), Size(1f, height))
                 }
             }
 
@@ -787,7 +886,8 @@ internal fun PriceChart(
             drawIndicatorOverlay(layers, geometry, overlayPaint, overlayBgPaint)
 
             // User drawings, including the one being dragged right now.
-            val visibleDrawings = if (draft != null) drawings + draft!! else drawings
+            val editedDrawings = editDraft?.let { edit -> drawings.map { if (it.id == edit.id) edit else it } } ?: drawings
+            val visibleDrawings = if (draft != null) editedDrawings + draft!! else editedDrawings
             visibleDrawings.forEach { drawing ->
                 drawOneDrawing(
                     drawing = drawing,
@@ -803,6 +903,13 @@ internal fun PriceChart(
                     yOf = { value -> yOf(value) },
                     thin = false,
                 )
+                if (drawing.id == selectedDrawingId && tool == DrawingTool.NONE) {
+                    drawingHandles(drawing, box).forEach { (_, handle) ->
+                        drawCircle(skin.background, radius = 5.dp.toPx(), center = handle)
+                        drawCircle(skin.axisText, radius = 5.dp.toPx(), center = handle,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()))
+                    }
+                }
             }
         }
 
@@ -1054,16 +1161,26 @@ private fun fitTextX(paint: Paint, text: String, start: Float, width: Float): Fl
 
 private fun drawingId(): String = "d" + System.nanoTime().toString().takeLast(9)
 
-/** Index of the first candle at or after [time]; used to place drawings. */
+/** Fractional bar index for a data-space time, including between bars and off-screen. */
 private fun indexOfTime(candles: List<Candle>, time: Long): Float {
-    if (candles.isEmpty()) return 0f
-    var lo = 0
-    var hi = candles.size - 1
-    while (lo < hi) {
-        val mid = (lo + hi) / 2
-        if (candles[mid].time < time) lo = mid + 1 else hi = mid
+    if (candles.size < 2) return 0f
+    val last = candles.lastIndex
+    if (time <= candles.first().time) {
+        val step = (candles[1].time - candles[0].time).coerceAtLeast(1L)
+        return ((time - candles[0].time).toDouble() / step).toFloat()
     }
-    return lo.toFloat()
+    if (time >= candles[last].time) {
+        val step = (candles[last].time - candles[last - 1].time).coerceAtLeast(1L)
+        return (last + (time - candles[last].time).toDouble() / step).toFloat()
+    }
+    var lo = 0
+    var hi = last
+    while (lo + 1 < hi) {
+        val mid = (lo + hi) / 2
+        if (candles[mid].time <= time) lo = mid else hi = mid
+    }
+    val step = (candles[hi].time - candles[lo].time).coerceAtLeast(1L)
+    return (lo + (time - candles[lo].time).toDouble() / step).toFloat()
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
@@ -1162,6 +1279,16 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             )
         }
         else -> Unit
+    }
+    if (drawing.note.isNotBlank()) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = drawingColor.toArgb()
+            textSize = 12.sp.toPx()
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        val noteX = if (drawing.tool == DrawingTool.HLINE) xOf(drawing.t1).coerceIn(plotLeft, maxOf(plotLeft, plotRight - 20.dp.toPx())) else xOf(drawing.t1)
+        val noteY = if (drawing.tool == DrawingTool.VLINE) yOf(drawing.p1).coerceIn(minOf(plotBottom, plotTop + 20.dp.toPx()), plotBottom) else yOf(drawing.p1)
+        drawContext.canvas.nativeCanvas.drawText(drawing.note, noteX + 6.dp.toPx(), noteY - 8.dp.toPx(), paint)
     }
 }
 

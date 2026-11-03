@@ -64,34 +64,51 @@ data class ChartDrawing(
     val p1: Double,
     val t2: Long,
     val p2: Double,
+    val note: String = "",
 )
 
 /**
  * Drawings are stored as one JSON object in DataStore:
- * `{"XAUUSD|15":[{…}], "EURUSD|1H":[{…}]}` — one list per symbol + timeframe.
+ * `{"XAUUSD|*":[{…}]}` — one list per symbol; legacy timeframe lists are merged.
  */
 object ChartDrawings {
 
-    fun key(symbol: String, interval: String): String = "$symbol|$interval"
+    /** One sheet per instrument, independent of timeframe. */
+    fun key(symbol: String, @Suppress("UNUSED_PARAMETER") interval: String): String = "$symbol|*"
 
     fun decode(all: String, key: String): List<ChartDrawing> {
         if (all.isBlank()) return emptyList()
         return runCatching {
             val root = JSONObject(all)
-            val array = root.optJSONArray(key) ?: return emptyList()
-            (0 until array.length()).mapNotNull { index ->
-                val o = array.optJSONObject(index) ?: return@mapNotNull null
-                val tool = DrawingTool.of(o.optString("tool"))
-                if (tool == DrawingTool.NONE || tool == DrawingTool.ERASER) return@mapNotNull null
-                ChartDrawing(
-                    id = o.optString("id"),
-                    tool = tool,
-                    t1 = o.optLong("t1"),
-                    p1 = o.optDouble("p1"),
-                    t2 = o.optLong("t2"),
-                    p2 = o.optDouble("p2"),
-                )
+            val prefix = key.substringBeforeLast('|') + "|"
+            // A canonical sheet (including an empty one) is authoritative. Before
+            // the first write, merge all old timeframe sheets without deleting them.
+            val keys = if (root.has(key)) listOf(key) else root.keys().asSequence()
+                .filter { it.startsWith(prefix) }.sorted().toList()
+            val result = mutableListOf<ChartDrawing>()
+            keys.forEachIndexed { keyIndex, oldKey ->
+                val array = root.optJSONArray(oldKey) ?: return@forEachIndexed
+                for (index in 0 until array.length()) {
+                    val o = array.optJSONObject(index) ?: continue
+                    val tool = DrawingTool.of(o.optString("tool"))
+                    if (tool == DrawingTool.NONE || tool == DrawingTool.ERASER) continue
+                    val originalId = o.optString("id").ifBlank { "legacy-$keyIndex-$index" }
+                    var item = ChartDrawing(
+                        id = originalId, tool = tool, t1 = o.optLong("t1"), p1 = o.optDouble("p1"),
+                        t2 = o.optLong("t2"), p2 = o.optDouble("p2"), note = o.optString("note").take(160),
+                    )
+                    val existing = result.firstOrNull { it.id == item.id }
+                    if (existing == item) continue
+                    if (existing != null) {
+                        var suffix = 0
+                        var candidate: String
+                        do { candidate = "$originalId-legacy-$keyIndex-$index-${suffix++}" } while (result.any { it.id == candidate })
+                        item = item.copy(id = candidate)
+                    }
+                    result += item
+                }
             }
+            result
         }.getOrDefault(emptyList())
     }
 
@@ -106,10 +123,15 @@ object ChartDrawings {
                     .put("t1", d.t1)
                     .put("p1", d.p1)
                     .put("t2", d.t2)
-                    .put("p2", d.p2),
+                    .put("p2", d.p2)
+                    .put("note", d.note.take(160)),
             )
         }
         root.put(key, array)
+        // Once the union is saved, remove old interval sheets in the same
+        // transaction so a later deletion cannot resurrect an old copy.
+        val prefix = key.substringBeforeLast('|') + "|"
+        root.keys().asSequence().filter { it.startsWith(prefix) && it != key }.toList().forEach(root::remove)
         return root.toString()
     }
 }

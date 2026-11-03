@@ -781,3 +781,21 @@ The JVM and source guards are not Android device, Compose rendering, or live Tra
 - `JSON_CLASSES=/path/to/org-json-classes JAVA_HOME=... bash tools/tests/run-checklist.sh` exercises the production Kotlin model with a compiled org.json dependency: legacy/default/custom JSON, round trips, group deletion and ticks, empty groups and restore. Android provides org.json at runtime.
 - `node tools/tests/checklist-browser.cjs` uses Playwright and Chromium with a mock API to test nested scrolling on tick/editor edits, group changes and confirmation, and save failure/retry.
 - `chart-wheel-drawings.mjs` also exercises right-click cancellation and preservation of existing drawings. Native gesture behavior still requires an Android device.
+
+### Timeframe viewport continuity
+
+- `node --experimental-default-type=module tools/tests/chart-timeframe-viewport.mjs` exercises the real web renderer with mocked canvas, including zoom, relative pan, manual price scale, empty/partial loads, instrument changes and manual reset.
+- `node tools/tests/chart-timeframe-browser.cjs [desktop|mobile]` exercises the actual canvas in Chromium, including normal and fullscreen chart viewports, with fixture data.
+- `python3 tools/tests/check-chart-timeframe-viewport.py` checks the native normal/fullscreen Compose wiring at source level. On-device gesture and feed testing is still required. Pan is retained in candle slots relative to the latest data; different timeframes inherently represent different time ranges.
+
+### Drawing selection, editing and notes
+
+- `node --experimental-default-type=module tools/tests/chart-drawing-edit.mjs` tests the real web renderer's selection handles, resizing, per-object notes, undo/redo, single deletion and clear-all.
+- `node tools/tests/chart-drawing-browser.cjs [desktop|mobile]` exercises selection, note editing, resize, single deletion and phone-side deletion refresh in Chromium fullscreen, using a fixture API.
+- `JSON_CLASSES=... JAVA_HOME=... KOTLINC=... bash tools/tests/run-chart-drawing-edit.sh` exercises the native data-space editing function and production drawing JSON codec against legacy and new records. Compose interaction, fullscreen/keyboard layout and real device synchronization still require Android tests.
+
+### Cross-timeframe drawings and candle appearance
+
+- `node --experimental-default-type=module tools/tests/candle-appearance.mjs` checks the canvas body, border and wick colors/visibility independently and previous-close direction.
+- `node tools/tests/chart-appearance-browser.cjs [desktop|mobile] [pending]` tests the settings and presets in normal/fullscreen Chromium, legacy browser drawing migration, cross-timeframe boxes, and (with `pending`) offline legacy reconciliation against server additions and deletions. The API is mocked.
+- `JSON_CLASSES=... JAVA_HOME=... KOTLINC=... bash tools/tests/run-candle-appearance.sh` tests the production native appearance JSON, legacy fallback and presets. `run-chart-drawing-edit.sh` tests migration and deletion with the native drawing codec. Android build, Compose and real device/feed/sync testing are still required.

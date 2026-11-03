@@ -91,13 +91,14 @@ export class LiveCandleTransition {
   running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
 }
 
-export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null, onToolChange = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
   canvas.style.touchAction = 'none';
   canvas.style.cursor = 'grab';
   canvas.setAttribute('aria-label', 'Candle chart');
+  canvas.tabIndex = 0;
   root.appendChild(canvas);
   const ctx = canvas.getContext('2d');
 
@@ -106,6 +107,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   let style = defaultStyle();
   let drawings = [];
   let draft = null;
+  let selectedId = null;
+  let editDraft = null;
   let tool = 'none';
   let drawColor = '#f0b90b';
   let drawWidth = 1.6;
@@ -118,6 +121,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   let geometry = null;
   let barsVisible = 70;
   let offsetBars = 0;
+  // Keep a temporarily clipped pan until a loading timeframe has enough data.
+  let pendingOffset = null;
   let userSpan = null;
   let userMid = null;
   let alertMode = false;
@@ -194,8 +199,11 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     return { low: mid - span / 2, span, fitted };
   }
   function resetView() {
-    barsVisible = Math.min(Math.max(total(), MIN_BARS), 70);
+    // Keep the requested default even if the first feed is empty or partial;
+    // visibleCount() limits it to the candles available without losing it.
+    barsVisible = 70;
     offsetBars = 0;
+    pendingOffset = null;
     userSpan = null;
     userMid = null;
   }
@@ -261,6 +269,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   }
 
   function applyTimeScale(newCountRaw, anchorBar, pivotFraction) {
+    pendingOffset = null; // The user's new zoom supersedes any pending pan.
     const n = total();
     if (!n) return;
     barsVisible = clamp(newCountRaw, Math.min(MIN_BARS, n), n);
@@ -309,6 +318,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   function pan(dx, dy) {
     if (!geometry) return;
     if (dx !== 0) {
+      pendingOffset = null;
       const count = visibleCount();
       const n = total();
       const maxOffset = Math.max(0, n - count);
@@ -346,6 +356,71 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     return base;
   }
 
+  function selectedDrawing() { return drawings.find((drawing) => drawing.id === selectedId) || null; }
+  function selectDrawing(drawing) {
+    const id = drawing?.id || null;
+    if (selectedId === id) return;
+    selectedId = id;
+    onSelectionChange?.(drawing || null);
+    schedule();
+  }
+  function handles(d) {
+    if (!geometry || !d) return [];
+    const { xOfTime, yAt, plot } = geometry;
+    const x1 = xOfTime(d.t1), x2 = xOfTime(d.t2), y1 = yAt(d.p1), y2 = yAt(d.p2);
+    if (d.tool === 'h') return [{ part: 'h', x: clamp(x1, plot.left + 10, plot.right - 10), y: y1 }];
+    if (d.tool === 'v') return [{ part: 'v', x: x1, y: clamp(y1, plot.top + 10, plot.bottom - 10) }];
+    if (d.tool === 'text') return [{ part: 'move', x: x1, y: y1 }];
+    if (d.tool === 'brush') {
+      const points = d.points || [];
+      if (!points.length) return [];
+      const xs = points.map(pt => xOfTime(pt.t)), ys = points.map(pt => yAt(pt.p));
+      return [{ part: 'brush-nw', x: Math.min(...xs), y: Math.min(...ys) },
+        { part: 'brush-se', x: Math.max(...xs), y: Math.max(...ys) }];
+    }
+    const corners = d.tool === 'rect' || d.tool === 'ellipse' || d.tool === 'fib';
+    const result = [{ part: 'a', x: x1, y: y1 }, { part: 'b', x: x2, y: y2 }];
+    if (corners) result.push({ part: 'ab', x: x1, y: y2 }, { part: 'ba', x: x2, y: y1 });
+    return result;
+  }
+  function resizeDrawing(original, part, start, point) {
+    const d = { ...original };
+    if (part === 'move') {
+      const dt = point.t - start.t, dp = point.p - start.p;
+      if (d.tool !== 'h') { d.t1 += dt; d.t2 += dt; }
+      if (d.tool !== 'v') { d.p1 += dp; d.p2 += dp; }
+      if (d.points) d.points = d.points.map(pt => ({ ...pt, t: pt.t + dt, p: pt.p + dp }));
+    } else if (part === 'h') d.p1 = d.p2 = point.p;
+    else if (part === 'v') d.t1 = d.t2 = point.t;
+    else if (part.startsWith('brush-')) {
+      const pts = d.points || [];
+      const minT = Math.min(...pts.map(pt => pt.t)), maxT = Math.max(...pts.map(pt => pt.t));
+      const minP = Math.min(...pts.map(pt => pt.p)), maxP = Math.max(...pts.map(pt => pt.p));
+      // Screen NW is the highest price; SE is the lowest.
+      const nw = part === 'brush-nw';
+      const fixedT = nw ? maxT : minT, movingT = nw ? minT : maxT;
+      const fixedP = nw ? minP : maxP, movingP = nw ? maxP : minP;
+      d.points = pts.map(pt => ({ ...pt,
+        t: fixedT + (pt.t - fixedT) * (movingT === fixedT ? 1 : (point.t - fixedT) / (movingT - fixedT)),
+        p: fixedP + (pt.p - fixedP) * (movingP === fixedP ? 1 : (point.p - fixedP) / (movingP - fixedP)),
+      }));
+      if (d.points.length) { d.t1 = d.points[0].t; d.p1 = d.points[0].p; d.t2 = d.points.at(-1).t; d.p2 = d.points.at(-1).p; }
+    } else {
+      if (part === 'a' || part === 'ab') d.t1 = point.t;
+      if (part === 'b' || part === 'ba') d.t2 = point.t;
+      if (part === 'a' || part === 'ba') d.p1 = point.p;
+      if (part === 'b' || part === 'ab') d.p2 = point.p;
+    }
+    return d;
+  }
+  function deleteSelected() {
+    if (!selectedDrawing()) return;
+    pushHistory();
+    drawings = drawings.filter(d => d.id !== selectedId);
+    selectDrawing(null);
+    emitDrawings();
+  }
+
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== undefined && event.button !== 0) return;
     const p = localPoint(event);
@@ -356,6 +431,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       pinch = { span: Math.max(1, Math.abs(a.x - b.x)), pivot: (a.x + b.x) / 2 };
       gesture = null;
       draft = null;
+      editDraft = null;
       return;
     }
     if (!geometry) return;
@@ -396,6 +472,20 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       return;
     }
     const region = regionOf(p.x, p.y);
+    if (region === 'plot') {
+      const selected = selectedDrawing();
+      const handle = handles(selected).find(h => Math.hypot(p.x - h.x, p.y - h.y) <= 13);
+      const hit = handle ? selected : hitTest(p.x, p.y);
+      if (hit) {
+        selectDrawing(hit);
+        const start = pointOf(p.x, p.y);
+        gesture = { mode: 'edit', original: hit, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false };
+        canvas.focus({ preventScroll: true });
+        schedule();
+        return;
+      }
+      selectDrawing(null);
+    }
     gesture = { mode: region, x: p.x, y: p.y };
     canvas.style.cursor = region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grabbing';
   });
@@ -418,6 +508,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (!gesture) {
       const region = regionOf(p.x, p.y);
       canvas.style.cursor = tool !== 'none' ? 'crosshair' : region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab';
+      schedule();
+      return;
+    }
+    if (gesture.mode === 'edit') {
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
+      const point = pointOf(p.x, p.y);
+      if (gesture.moved && point && gesture.start) editDraft = resizeDrawing(gesture.original, gesture.part, gesture.start, point);
       schedule();
       return;
     }
@@ -454,6 +551,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     gesture = null;
     pinch = null;
     draft = null;
+    editDraft = null;
     draftPrice = null;
   }
 
@@ -462,6 +560,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     if (event.button !== undefined && event.button !== 0) return;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
+    if (gesture?.mode === 'edit' && editDraft) {
+      pushHistory();
+      drawings = drawings.map(d => d.id === selectedId ? editDraft : d);
+      editDraft = null;
+      onSelectionChange?.(selectedDrawing());
+      emitDrawings();
+    }
     if (gesture?.mode === 'alert') {
       if (draftPrice != null) onAlert?.(draftPrice);
       draftPrice = null;
@@ -501,6 +606,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     onToolChange?.('none');
     schedule();
   });
+  canvas.addEventListener('keydown', (event) => {
+    if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawing()) {
+      event.preventDefault(); deleteSelected();
+    } else if (event.key === 'Escape' && selectedDrawing()) {
+      event.preventDefault(); selectDrawing(null);
+    }
+  });
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', () => { cancelGesture(); schedule(); });
   canvas.addEventListener('lostpointercapture', (event) => {
@@ -539,16 +651,20 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       const t = len ? clamp(((px - x1) * dx + (py - y1) * dy) / len, 0, 1) : 0;
       return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
     };
-    drawings.forEach((d) => {
+    drawings.slice().reverse().forEach((d) => {
       const x1 = geometry.xOfTime(d.t1); const y1 = geometry.yAt(d.p1);
       const x2 = geometry.xOfTime(d.t2); const y2 = geometry.yAt(d.p2);
       let distance = Infinity;
       if (d.tool === 'h') distance = Math.abs(y - y1);
       else if (d.tool === 'v') distance = Math.abs(x - x1);
-      else if (d.tool === 'rect' || d.tool === 'channel') {
+      else if (d.tool === 'channel') {
+        const offset = (y2 - y1) * 0.5 || 24;
+        distance = Math.min(distanceToSegment(x, y, x1, y1, x2, y2),
+          distanceToSegment(x, y, x1, y1 + offset, x2, y2 + offset));
+      } else if (d.tool === 'rect') {
         const left = Math.min(x1, x2); const right = Math.max(x1, x2);
         const top = Math.min(y1, y2); const bottom = Math.max(y1, y2);
-        distance = Math.min(
+        distance = x >= left && x <= right && y >= top && y <= bottom ? 0 : Math.min(
           distanceToSegment(x, y, left, top, right, top),
           distanceToSegment(x, y, left, bottom, right, bottom),
           distanceToSegment(x, y, left, top, left, bottom),
@@ -559,7 +675,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         const rx = Math.max(1, Math.abs(x2 - x1) / 2); const ry = Math.max(1, Math.abs(y2 - y1) / 2);
         distance = Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
       } else if (d.tool === 'fib') {
-        distance = Math.min(...FIB_LEVELS.map((level) => Math.abs(y - (y1 + (y2 - y1) * level))));
+        distance = Math.min(...FIB_LEVELS.map((level) => distanceToSegment(x, y, x1, y1 + (y2 - y1) * level, x2, y1 + (y2 - y1) * level)));
       } else if (d.tool === 'brush') {
         const pts = d.points || [];
         for (let i = 1; i < pts.length; i += 1) {
@@ -567,8 +683,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
             geometry.xOfTime(pts[i - 1].t), geometry.yAt(pts[i - 1].p),
             geometry.xOfTime(pts[i].t), geometry.yAt(pts[i].p)));
         }
-      } else if (d.tool === 'text' || d.tool === 'measure') {
+      } else if (d.tool === 'text') {
         distance = Math.hypot(x - x1, y - y1);
+      } else if (d.tool === 'ray' || d.tool === 'line') {
+        const dx = x2 - x1, dy = y2 - y1;
+        const reach = Math.max(geometry.plot.width, geometry.plot.height) / Math.max(1, Math.hypot(dx, dy));
+        const startX = d.tool === 'line' ? x1 - dx * reach : x1;
+        const startY = d.tool === 'line' ? y1 - dy * reach : y1;
+        distance = distanceToSegment(x, y, startX, startY, x2 + dx * reach, y2 + dy * reach);
       } else {
         distance = distanceToSegment(x, y, x1, y1, x2, y2);
       }
@@ -752,35 +874,36 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     // Wick = 1 CSS px, body parity matched to it so the wick sits dead centre and
     // every edge lands on a backing pixel (no blurry half-covered columns).
     const wickDev = Math.max(1, Math.round(ratio));
-    const backgroundLuma = luminance(style.background);
-    const bullFlat = Math.abs(luminance(style.bull) - backgroundLuma) < 0.06;
-    const bearFlat = Math.abs(luminance(style.bear) - backgroundLuma) < 0.06;
     candles.forEach((candle, index) => {
-      const shownClose = index + geometry.start === total() - 1 && liveClose != null ? liveClose : candle.c;
-      const up = shownClose >= candle.o;
-      ctx.fillStyle = up ? style.bull : style.bear;
-      const flat = up ? bullFlat : bearFlat;
+      const absolute = index + geometry.start;
+      const shownClose = absolute === total() - 1 && liveClose != null ? liveClose : candle.c;
+      const previous = snapshot.candles?.[absolute - 1];
+      const reference = style.previousClose && previous && Number.isFinite(previous.c) ? previous.c : candle.o;
+      const up = shownClose >= reference;
+      const body = (up ? style.bodyUp : style.bodyDown) || (up ? style.bull : style.bear);
+      const border = (up ? style.borderUp : style.borderDown) || body;
+      const wick = (up ? style.wickUp : style.wickDown) || body;
       let bodyDev = Math.max(wickDev, Math.round(bodyWidth * ratio));
       if ((bodyDev - wickDev) % 2) bodyDev += 1;
       const half = (wickDev % 2) / 2;
-      const centre = Math.round(xAt(index + geometry.start) * ratio - half) + half;
+      const centre = Math.round(xAt(absolute) * ratio - half) + half;
       const wickTop = Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio);
       const wickBottom = Math.max(wickTop + 1, Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio));
       const bodyTop = Math.round(yAt(Math.max(candle.o, shownClose)) * ratio);
       const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, shownClose)) * ratio));
-      if (flat) {
-        // Colour is the same as the surface (ink on night, bone on steel): add a
-        // thin rim so the candle stays visible in every theme.
-        ctx.fillStyle = style.axisText;
-        ctx.fillRect((centre - wickDev / 2 - 1) / ratio, (wickTop - 1) / ratio, (wickDev + 2) / ratio, (wickBottom - wickTop + 2) / ratio);
-        if (bodyDev > wickDev) {
-          ctx.fillRect((centre - bodyDev / 2 - 1) / ratio, (bodyTop - 1) / ratio, (bodyDev + 2) / ratio, (bodyBottom - bodyTop + 2) / ratio);
-        }
-        ctx.fillStyle = up ? style.bull : style.bear;
+      if (style.showWick !== false) {
+        ctx.fillStyle = wick;
+        ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
       }
-      ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
-      if (bodyDev > wickDev) {
-        ctx.fillRect((centre - bodyDev / 2) / ratio, bodyTop / ratio, bodyDev / ratio, (bodyBottom - bodyTop) / ratio);
+      const left = (centre - bodyDev / 2) / ratio, top = bodyTop / ratio;
+      const width = bodyDev / ratio, height = (bodyBottom - bodyTop) / ratio, edge = 1 / ratio;
+      if (style.showBody !== false) { ctx.fillStyle = body; ctx.fillRect(left, top, width, height); }
+      if (style.showBorder !== false && (style.showBody === false || border !== body)) {
+        ctx.fillStyle = border;
+        ctx.fillRect(left, top, width, Math.min(edge, height));
+        ctx.fillRect(left, top + Math.max(0, height - edge), width, Math.min(edge, height));
+        ctx.fillRect(left, top, Math.min(edge, width), height);
+        ctx.fillRect(left + Math.max(0, width - edge), top, Math.min(edge, width), height);
       }
     });
     ctx.restore();
@@ -921,7 +1044,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
 
   function drawDrawings() {
     if (!geometry) return;
-    const all = draft ? [...drawings, draft] : drawings;
+    const base = editDraft ? drawings.map(d => d.id === selectedId ? editDraft : d) : drawings;
+    const all = draft ? [...base, draft] : base;
     if (!all.length) return;
     const { plot, xOfTime, yAt } = geometry;
     ctx.save();
@@ -1014,6 +1138,18 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       }
       ctx.stroke();
       ctx.setLineDash([]);
+      if (d.note) {
+        ctx.font = '12px "JetBrains Mono", monospace';
+        const noteX = d.tool === 'h' ? clamp(x1, plot.left, plot.right - 20) : x1;
+        const noteY = d.tool === 'v' ? clamp(y1, plot.top + 20, plot.bottom) : y1;
+        ctx.fillText(d.note, noteX + 6, noteY - 8);
+      }
+      if (d.id === selectedId && tool === 'none') {
+        handles(d).forEach(h => {
+          ctx.fillStyle = style.background; ctx.strokeStyle = d.color || style.accent;
+          ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+      }
     });
     ctx.restore();
   }
@@ -1177,13 +1313,32 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   schedule();
   return {
     update(next) {
-      const changed = next && (next.symbol !== snapshot.symbol || next.interval !== snapshot.interval);
+      const symbolChanged = next && next.symbol !== snapshot.symbol;
+      const changed = next && (symbolChanged || next.interval !== snapshot.interval);
+      if (changed) {
+        if (!symbolChanged && pendingOffset === null) pendingOffset = offsetBars;
+        // Never carry an unfinished gesture into another set of candles.
+        cancelGesture();
+        selectDrawing(null);
+        cursor = null;
+        onHover?.(null);
+      }
       snapshot = next || snapshot;
       const latest = snapshot.candles?.[snapshot.candles.length - 1];
       if (latest && Number.isFinite(latest.c)) {
         liveTransition.update(latest.t, latest.c, window.performance.now(), changed || !!snapshot.loading || !!snapshot.failed);
       } else liveTransition.reset();
-      if (changed) resetView();
+      // Changing timeframe must retain the user's candle width, pan and manual
+      // price scale. A different instrument still starts with a fresh view.
+      if (symbolChanged) resetView();
+      else if (pendingOffset !== null && total() > 1) {
+        // A partial initial feed may be too short for the old pan. Use the
+        // available range for now and retry until the feed completes.
+        const wanted = pendingOffset;
+        offsetBars = wanted;
+        clampOffset();
+        if (offsetBars === wanted || !snapshot.loading) pendingOffset = null;
+      }
       schedule();
     },
     setStyle(next) { style = { ...style, ...(next || {}) }; schedule(); },
@@ -1195,8 +1350,25 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
     },
     setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
     setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [], ...(next || {}) }; schedule(); },
-    setDrawings(next) { drawings = Array.isArray(next) ? next.map((d) => ({ ...d })) : []; schedule(); },
-    setTool(next) { cancelGesture(); tool = next || 'none'; canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
+    setDrawings(next) {
+      // Never replace the underlying object halfway through a drag.
+      if (gesture?.mode === 'edit') return;
+      drawings = Array.isArray(next) ? next.map((d) => ({ ...d })) : [];
+      if (selectedId && !selectedDrawing()) selectDrawing(null);
+      else if (selectedId) onSelectionChange?.(selectedDrawing());
+      schedule();
+    },
+    setTool(next) { cancelGesture(); tool = next || 'none'; if (tool !== 'none') selectDrawing(null); canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
+    deleteSelected,
+    setSelectedNote(text) {
+      const selected = selectedDrawing();
+      if (!selected) return;
+      const note = String(text ?? '').trim().slice(0, 160);
+      if (note === (selected.note || '')) return;
+      pushHistory();
+      drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
+      onSelectionChange?.(selectedDrawing()); emitDrawings();
+    },
     setDrawingStyle({ color, width } = {}) {
       if (color) drawColor = color;
       if (Number.isFinite(width)) drawWidth = clamp(width, 1, 6);
@@ -1206,12 +1378,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       if (!undoStack.length) return;
       redoStack.push(JSON.stringify(drawings));
       drawings = JSON.parse(undoStack.pop());
+      if (selectedId && !selectedDrawing()) selectDrawing(null); else if (selectedId) onSelectionChange?.(selectedDrawing());
       emitDrawings();
     },
     redo() {
       if (!redoStack.length) return;
       undoStack.push(JSON.stringify(drawings));
       drawings = JSON.parse(redoStack.pop());
+      if (selectedId && !selectedDrawing()) selectDrawing(null); else if (selectedId) onSelectionChange?.(selectedDrawing());
       emitDrawings();
     },
     clearDrawings() {
@@ -1220,6 +1394,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       if (!drawings.length) { schedule(); return; }
       pushHistory();
       drawings = [];
+      selectDrawing(null);
       emitDrawings();
     },
     supportedSyncTools: SUPPORTED_SYNC,

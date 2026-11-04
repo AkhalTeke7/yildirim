@@ -85,6 +85,10 @@ function cleanDrawingStyle(value) {
   }
   if (Number.isFinite(value.width)) out.width = Math.min(6, Math.max(1, value.width));
   if (Number.isFinite(value.fillOpacity)) out.fillOpacity = Math.min(1, Math.max(0, value.fillOpacity));
+  if (value.dash === null || value.dash === undefined) out.dash = null;
+  else if (value.dash === 'dashed') out.dash = [5, 3];
+  else if (value.dash === 'dotted') out.dash = [2, 2];
+  else if (Array.isArray(value.dash)) out.dash = value.dash;
   return out;
 }
 function loadDrawingStyles() {
@@ -142,11 +146,13 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   let editDraft = null;
   let tool = 'none';
   const drawingStyles = loadDrawingStyles();
-  let drawColor = drawingStyles.defaults.color || '#f0b90b';
-  let drawWidth = drawingStyles.defaults.width || 1.6;
-  function saveDrawingStyles() {
-    try { window.localStorage.setItem(DRAWING_STYLE_KEY, JSON.stringify(drawingStyles)); }
-    catch { /* Private browsing or storage denied: keep the choice for this session. */ }
+let drawColor = drawingStyles.defaults.color || '#f0b90b';
+let drawWidth = drawingStyles.defaults.width || 1.6;
+let drawDash = drawingStyles.defaults.dash || null;
+const DASH_STYLES = { solid: null, dashed: [5, 3], dotted: [2, 2] };
+function saveDrawingStyles() {
+  try { window.localStorage.setItem(DRAWING_STYLE_KEY, JSON.stringify(drawingStyles)); }
+  catch { /* Private browsing or storage denied: keep the choice for this session. */ }
   }
   const drawingHistory = new DrawingHistory();
   let cursor = null;
@@ -408,8 +414,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   function newId() {
     return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
-  function buildDrawing(kind, a, b) {
-    const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, ...drawingStyles.tools[kind], t1: a.t, p1: a.p, t2: b.t, p2: b.p };
+function buildDrawing(kind, a, b) {
+  const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, dash: drawDash, ...drawingStyles.tools[kind], t1: a.t, p1: a.p, t2: b.t, p2: b.p };
     if (isPosition(kind)) return { ...base, ...positionLevels(kind, a.p, b.p, geometry.span * 0.05) };
     if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
     if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
@@ -443,6 +449,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       { part: 'position-target', x: (x1 + x2) / 2, y: y2 },
       { part: 'position-stop', x: (x1 + x2) / 2, y: yAt(d.stopPrice) },
       { part: 'position-start', x: x1, y: y1 }, { part: 'position-end', x: x2, y: y1 },
+      { part: 'position-text', x: clamp((x1 + x2) / 2 + 8, plot.left + 6, plot.right - 6), y: clamp(y1 - 14, plot.top + 10, plot.bottom - 10) },
     ];
     if (d.tool === 'text') return [{ part: 'move', x: x1, y: y1 }];
     if (d.tool === 'brush') {
@@ -460,6 +467,14 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       { part: 'edge-top', x: (x1 + x2) / 2, y: Math.min(y1, y2) },
       { part: 'edge-bottom', x: (x1 + x2) / 2, y: Math.max(y1, y2) },
     );
+    if (d.tool === 'channel') {
+      const offset = Number.isFinite(d.channelWidth) ? d.channelWidth : (y2 - y1) * 0.5 || 24;
+      const midX = (x1 + x2) / 2, midY = (y1 + y2) / 2;
+      result.push(
+        { part: 'channel-up', x: midX, y: midY - offset },
+        { part: 'channel-down', x: midX, y: midY + offset },
+      );
+    }
     result.push({ part: 'a', x: x1, y: y1 }, { part: 'b', x: x2, y: y2 });
     if (corners) result.push({ part: 'ab', x: x1, y: y2 }, { part: 'ba', x: x2, y: y1 });
     return result;
@@ -1285,16 +1300,15 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       ctx.strokeStyle = d.color || style.accent;
       ctx.fillStyle = d.color || style.accent;
       ctx.lineWidth = d.width || 1.6;
-      ctx.setLineDash([]);
       ctx.globalAlpha = 0.95;
       ctx.beginPath();
       switch (d.tool) {
         case 'h':
-          ctx.setLineDash([5, 4]);
+          ctx.setLineDash(d.dash || [5, 4]);
           ctx.moveTo(plot.left, y1); ctx.lineTo(plot.right, y1);
           break;
         case 'v':
-          ctx.setLineDash([5, 4]);
+          ctx.setLineDash(d.dash || [5, 4]);
           ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
         case 'rect':
@@ -1315,6 +1329,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           break;
         case 'fib': {
           const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+          ctx.setLineDash(d.dash || []);
           FIB_LEVELS.forEach((level) => {
             const y = y1 + (y2 - y1) * level;
             ctx.globalAlpha = level === 0.5 ? 0.95 : 0.6;
@@ -1327,7 +1342,11 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           break;
         }
         case 'channel': {
-          const offset = (y2 - y1) * 0.5 || 24;
+          const centerP = (d.p1 + d.p2) / 2;
+          const offset = Number.isFinite(d.channelWidth)
+            ? Math.abs(yAt(centerP - d.channelWidth) - yAt(centerP))
+            : (y2 - y1) * 0.5 || 24;
+          ctx.setLineDash(d.dash || []);
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           ctx.moveTo(x1, y1 + offset); ctx.lineTo(x2, y2 + offset);
           ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.12;
@@ -1401,14 +1420,17 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
             ring(y1, d.color || style.accent);
             ring(y2, '#22a86d');
             ring(ys, '#e34f57');
-            place(`Target ${d.p2.toFixed(prec)}`, y2 - 3);
-            place(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, y1 - 3);
-            place(`Stop ${d.stopPrice.toFixed(prec)}`, ys - 3);
+            // Text anchor: draggable handle shifts all three labels together.
+            const tx = Number.isFinite(d.textAnchorT) ? xOfTime(d.textAnchorT) : cx + 8;
+            const ty = Number.isFinite(d.textAnchorP) ? yAt(d.textAnchorP) : y1 - 14;
+            place(`Target ${d.p2.toFixed(prec)}`, ty - 16);
+            place(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, ty);
+            place(`Stop ${d.stopPrice.toFixed(prec)}`, ty + 16);
           }
           break;
         }
         case 'measure': {
-          ctx.setLineDash([4, 3]);
+          ctx.setLineDash(d.dash || [4, 3]);
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           const bars = Math.round((d.t2 - d.t1) / intervalMs());
           const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;
@@ -1420,16 +1442,19 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         case 'ray': {
           const dx = x2 - x1; const dy = y2 - y1;
           const scale = dx === 0 && dy === 0 ? 1 : Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
+          ctx.setLineDash(d.dash || []);
           ctx.moveTo(x1, y1); ctx.lineTo(x1 + dx * Math.max(1, scale), y1 + dy * Math.max(1, scale));
           break;
         }
         case 'line': {
           const dx = x2 - x1; const dy = y2 - y1;
           const scale = Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
+          ctx.setLineDash(d.dash || []);
           ctx.moveTo(x1 - dx * scale, y1 - dy * scale); ctx.lineTo(x2 + dx * scale, y2 + dy * scale);
           break;
         }
         default:
+          ctx.setLineDash(d.dash || []);
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
       }
       ctx.stroke();
@@ -1738,7 +1763,7 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       notifySelection(); emitDrawings();
     },
-    setSelectedStyle({ color, width, fillColor, fillOpacity } = {}) {
+    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth } = {}) {
       const selected = selectedDrawings();
       if (!selected.length) return;
       const changed = new Map();
@@ -1746,13 +1771,15 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
         const next = { ...d };
         if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) next.color = color.toLowerCase();
         if (Number.isFinite(width)) next.width = clamp(width, 1, 6);
+        if (dash != null) next.dash = dash;
         const supportsFill = ['rect', 'ellipse', 'channel'].includes(d.tool);
         if (supportsFill && typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) {
           next.fillColor = fillColor.toLowerCase();
           if (d.tool === 'ellipse' && d.fillOpacity == null && !Number.isFinite(fillOpacity)) next.fillOpacity = 0.16;
         }
         if (supportsFill && Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
-        const keys = ['color', 'width', 'fillColor', 'fillOpacity'];
+        if (d.tool === 'channel' && Number.isFinite(channelWidth)) next.channelWidth = clamp(channelWidth, 4, 400);
+        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth'];
         const patch = {};
         for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
         if (!Object.keys(patch).length) continue;
@@ -1765,11 +1792,12 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
       drawings = drawings.map(d => changed.get(d.id) || d);
       notifySelection(); emitDrawings();
     },
-    getDrawingStyle() { return { color: drawColor, width: drawWidth }; },
-    setDrawingStyle({ color, width } = {}) {
-      const changes = cleanDrawingStyle({ color, width });
+    getDrawingStyle() { return { color: drawColor, width: drawWidth, dash: drawDash }; },
+    setDrawingStyle({ color, width, dash } = {}) {
+      const changes = cleanDrawingStyle({ color, width, dash });
       if (changes.color) drawColor = changes.color;
       if (changes.width != null) drawWidth = changes.width;
+      if (changes.dash != null) drawDash = changes.dash;
       Object.assign(drawingStyles.defaults, changes);
       // The main toolbar explicitly sets the global default for future shapes.
       // Drop the corresponding per-tool overrides so that choice is visible.

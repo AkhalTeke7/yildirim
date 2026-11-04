@@ -1783,7 +1783,9 @@ td.mono-cell {
 .chart-status .mono { color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
 /* Full screen: the card becomes the viewport, the chart takes the remaining height. */
 body.is-chart-full { overflow: hidden; }
+html.is-chart-full { overflow: hidden; }
 .chart-card--full { position: fixed; inset: 0; z-index: 90; border-radius: 0; border: 0; padding: 8px; gap: 6px; overflow: hidden; background: var(--bg); display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); align-content: stretch; }
+.chart-card--full .chart-controls { overflow: hidden; }
 .chart-card--full .chart-card__head { grid-column: 1 / -1; grid-row: 1; }
 .chart-card--full .chart-topbar { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .chart-card--full .chart-intervals { flex: 1 1 auto; min-width: 0; }
@@ -1796,6 +1798,11 @@ body.is-chart-full { overflow: hidden; }
 .chart-topbar .chart-intervals { flex: 1 1 auto; min-width: 0; }
 .chart-topbar .chart-select { flex: 0 0 150px; }
 .chart-card .chart-toolbar__tools > .button.button--icon:hover { color: var(--bone); border-color: var(--line-strong); }
+/* Drawing selection bar style controls */
+.chart-selection__linestyle, .chart-selection__channelwidth { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
+.chart-selection__linestyle span, .chart-selection__channelwidth span { color: var(--dim); font-size: 10px; }
+.chart-drawing-linestyle { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--bone); font-size: 11px; cursor: pointer; min-width: 70px; }
+.chart-channel-width { width: 80px; height: 6px; accent-color: var(--accent); cursor: pointer; }
 /* Emoji flags: keep the system emoji face first so the letters never show as boxes. */
 .news-flag { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .news-flagimg { display: inline-block; width: 20px; height: 15px; object-fit: cover; border-radius: 2px; vertical-align: -2px; box-shadow: 0 0 0 1px var(--line-faint); }

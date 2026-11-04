@@ -74,6 +74,17 @@ export default async function marketsView(ctx, container, feature) {
     [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
   const opacityText = el('span', { text: '16%' });
   const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
+  const lineStyle = el('select', { class: 'chart-drawing-linestyle', title: 'Line style', 'aria-label': 'Selected drawing line style',
+    onChange: event => chart.setSelectedStyle({ dash: event.target.value === 'solid' ? null : event.target.value === 'dashed' ? 'dashed' : 'dotted' }) },
+    [['solid', 'پیوسته'], ['dashed', 'Lines'], ['dotted', 'نقطه‌دار']].map(([v, l]) => el('option', { value: v, text: l })));
+  const lineStyleLabel = el('span', { text: 'سبک خط' });
+  const lineStyleControl = el('label', { class: 'chart-selection__swatch chart-selection__linestyle' }, lineStyleLabel, lineStyle);
+  const channelWidth = el('input', { class: 'chart-channel-width', type: 'range', min: '1', max: '200', step: '1', value: '50', title: 'Channel width', 'aria-label': 'Channel width',
+    onInput: event => chart.setSelectedStyle({ channelWidth: Number(event.target.value) }) });
+  const channelWidthText = el('span', { text: '50' });
+  channelWidth.oninput = (event) => { channelWidthText.textContent = event.target.value; chart.setSelectedStyle({ channelWidth: Number(event.target.value) }); };
+  const channelWidthLabel = el('span', { text: 'عرض چنل' });
+  const channelWidthControl = el('label', { class: 'chart-selection__swatch chart-selection__channelwidth' }, channelWidthLabel, channelWidth, channelWidthText);
   const lineLabel = el('span', { text: 'Line' }), fillLabel = el('span', { text: 'Fill' }), widthLabel = el('span', { text: 'Width' });
   const lineSwatch = el('label', { class: 'chart-selection__swatch' }, lineLabel, selectedColor);
   const fillSwatch = el('label', { class: 'chart-selection__swatch' }, fillLabel, selectedFill);
@@ -90,7 +101,7 @@ export default async function marketsView(ctx, container, feature) {
   } });
   const ungroupButton = iconButton('ungroup', { title: 'Ungroup selected drawings', onClick: () => chart.ungroupSelected() });
   selectionActions.append(positionButton, editTextButton, duplicateDrawing, lockDrawing, groupButton, ungroupButton, deleteDrawing);
-  selectionBar.append(selectionGrip, selectionCount, lineSwatch, fillSwatch, opacityControl, widthControl, selectionActions);
+  selectionBar.append(selectionGrip, selectionCount, lineSwatch, lineStyleControl, fillSwatch, opacityControl, widthControl, channelWidthControl, selectionActions);
   let toolbarDrag = null;
   selectionGrip.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
@@ -415,7 +426,10 @@ export default async function marketsView(ctx, container, feature) {
       const multi = selection.length > 1;
       selectionCount.hidden = !multi;
       selectionCount.textContent = `${selection.length} selected`;
+      const supportsDash = drawing && ['trend', 'ray', 'line', 'measure', 'fib', 'h', 'v', 'channel', 'long', 'short'].includes(drawing.tool);
       lineSwatch.hidden = false; widthControl.hidden = false;
+      lineStyleControl.hidden = !supportsDash || multi;
+      channelWidthControl.hidden = !drawing || drawing.tool !== 'channel' || multi;
       editTextButton.hidden = multi;
       positionButton.hidden = multi || !drawing || !['long', 'short'].includes(drawing.tool) || !!drawing.locked;
       duplicateDrawing.hidden = false; lockDrawing.hidden = multi;
@@ -448,6 +462,15 @@ export default async function marketsView(ctx, container, feature) {
           option.dataset.customWidth = 'true'; selectedWidth.appendChild(option);
         }
         selectedWidth.value = String(width);
+        if (supportsDash) {
+          const dashMap = { null: 'solid', '[5,3]': 'dashed', '[2,2]': 'dotted', '5,3': 'dashed', '2,2': 'dotted' };
+          const dashKey = drawing.dash == null ? null : Array.isArray(drawing.dash) ? drawing.dash.join(',') : drawing.dash;
+          lineStyle.value = dashMap[dashKey] ?? 'solid';
+        }
+        if (drawing.tool === 'channel' && Number.isFinite(drawing.channelWidth)) {
+          channelWidth.value = String(Math.round(drawing.channelWidth));
+          channelWidthText.textContent = channelWidth.value;
+        }
       }
       selectionBar.style.display = drawing ? 'flex' : 'none';
       if (drawing) clampToolbar();
@@ -623,6 +646,7 @@ export default async function marketsView(ctx, container, feature) {
     chartCard.classList.toggle('chart-card--full', active);
     drawingMenu.open = active;
     document.body.classList.toggle('is-chart-full', active);
+    document.documentElement.classList.toggle('is-chart-full', active);
     expandButton.setAttribute('aria-pressed', String(active));
     expandButton.title = active ? 'Leave full screen' : 'Full screen chart';
     expandButton.setAttribute('aria-label', expandButton.title);

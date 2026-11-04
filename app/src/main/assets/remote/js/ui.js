@@ -49,6 +49,7 @@ const ICONS = {
   unlock: ['M5 10h14v11H5z', 'M8 10V7a4 4 0 0 1 7-2'],
   trash: ['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'],
   play: ['M7 4l13 8-13 8z'],
+  rewind: ['M11 5 3 12l8 7z', 'M21 5l-8 7 8 7z'],
   stop: ['M6 6h12v12H6z'],
   refresh: ['M20 12a8 8 0 1 1-2.6-5.9', 'M20 4v5h-5'],
   plus: ['M12 5v14', 'M5 12h14'],
@@ -81,7 +82,7 @@ const ICONS = {
   checklist: ['M4 6.5l2 2 3-3.5', 'M4 13l2 2 3-3.5', 'M13 7h7', 'M13 15h7', 'M4 19.5h16'],
 };
 
-const FILLED = new Set(['play', 'stop', 'bolt']);
+const FILLED = new Set(['play', 'rewind', 'stop', 'bolt']);
 
 export function icon(name, size = 15) {
   const paths = ICONS[name] || ICONS.link;

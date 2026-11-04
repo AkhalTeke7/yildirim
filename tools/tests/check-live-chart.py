@@ -69,20 +69,22 @@ assert 'LaunchedEffect(chart.symbol, chart.interval)' in markets
 assert 'chart.symbol == selectedMarket.symbol && chart.interval == interval' in markets
 assert 'val active = container.chartFeed.state.value' in markets
 assert 'if (socket !== webSocket || !attached) return' in feed
-# Pinned drawing tools: the star has to read the set at click time (a value captured
-# when the rail was built could never unpin), sit in the corner as an overlay (inline
-# it overflowed the 36px grid cell onto the next button), and the chip on the chart is
-# an icon with its own cross — not a labelled button.
+# Starred tools render as real icons in a horizontal chart overlay; the main rail
+# remains visible at the left and saved pins can render before the chart is created.
 assert 'function togglePin(id)' in web
 assert "title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool'" in web
+assert 'icon(entry.icon, 20)' in web and 'chart?.getTool' in web
 assert 'chart-pinned-tool__remove' in web
 assert 'pinnedToolsContainer.remove();' in web
+assert "historyButton = button('Replay'" in web and 'openHistoricalBacktest(snapshot.symbol)' in web
 styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
 assert '.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }' in styles
 assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }' in styles
 assert '.chart-drawing-pin {\n  position: absolute;' in styles
-assert 'chart-pinned-tool__label' not in styles, 'the floating palette lost its labels'
-assert '.chart-pinned-tool {\n  pointer-events: auto;\n  position: relative;\n  width: 30px;' in styles
+assert '.chart-pinned-tools {\n  position: absolute;\n  top: 10px;' in styles
+assert 'flex-direction: row;' in styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
+assert '.chart-body > .chart-drawing-rail' in styles and '.chart-commandbar' in styles
+assert 'chart-pinned-tool__label' not in styles, 'the floating palette should remain icon-only'
 assert 'LiveCandleTransition()' in chart and 'withFrameNanos' in chart
 assert 'legendBar.close' in chart and 'formatPrice(lastPrice' in chart
 assert 'axisScale.values.forEach { price ->' in chart

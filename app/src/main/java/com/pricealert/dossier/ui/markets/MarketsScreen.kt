@@ -60,6 +60,8 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
@@ -107,6 +109,7 @@ import android.widget.Toast
 import android.view.WindowManager
 import android.view.Gravity
 import android.view.View
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,6 +122,7 @@ import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureConfirmationConfig
 import com.pricealert.dossier.ui.alerts.AlertConditionPicker
+import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.PriceQuote
@@ -348,8 +352,19 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     val attachedIndicators by indicatorsVm.attached.collectAsStateCompat()
     val indicatorRuntimes by indicatorsVm.runtimes.collectAsStateCompat()
     var indicatorsOpen by remember { mutableStateOf(false) }
-    val indicatorLayers = remember(indicatorRuntimes) {
-        indicatorRuntimes.filter { it.attachment.visible }.map { it.asLayer() }
+    var hiddenIndicatorIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var expandedIndicatorTables by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var indicatorListExpanded by remember { mutableStateOf(true) }
+    val activeIndicators = attachedIndicators.filter { it.visible }
+    val tableIndicatorIds = indicatorRuntimes.filter { runtime ->
+        runtime.inputs.any { it.title == "Show Order Blocks Table" }
+    }.map { it.attachment.id }.toSet()
+    val indicatorLayers = remember(indicatorRuntimes, hiddenIndicatorIds, expandedIndicatorTables) {
+        indicatorRuntimes.filter { it.attachment.visible && it.attachment.id !in hiddenIndicatorIds }.map { runtime ->
+            val layer = runtime.asLayer()
+            if (runtime.attachment.id in tableIndicatorIds && runtime.attachment.id !in expandedIndicatorTables)
+                layer.copy(drawings = layer.drawings.copy(table = null)) else layer
+        }
     }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
     val isOnline = selectedMarket?.online == true
@@ -466,6 +481,18 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         interval = interval,
                         indicators = indicatorLayers,
                         indicatorCount = attachedIndicators.size,
+                        quickIndicators = activeIndicators,
+                        hiddenIndicatorIds = hiddenIndicatorIds,
+                        tableIndicatorIds = tableIndicatorIds,
+                        expandedIndicatorTables = expandedIndicatorTables,
+                        indicatorListExpanded = indicatorListExpanded,
+                        onIndicatorListExpanded = { indicatorListExpanded = it },
+                        onQuickIndicator = { id -> hiddenIndicatorIds = if (id in hiddenIndicatorIds) hiddenIndicatorIds - id else hiddenIndicatorIds + id },
+                        onQuickTable = { id ->
+                            val expand = id !in expandedIndicatorTables
+                            expandedIndicatorTables = if (expand) expandedIndicatorTables + id else expandedIndicatorTables - id
+                            indicatorsVm.setDashboardExpanded(id, expand)
+                        },
                         settings = settings,
                         onInterval = {
                             if (focusedPane == 0) {
@@ -512,6 +539,50 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     }
 }
 
+/** Temporary chart controls: hiding here does not detach or change saved settings. */
+@Composable
+private fun QuickIndicatorList(
+    indicators: List<ChartIndicatorEntity>, hidden: Set<String>, tables: Set<String>, expandedTables: Set<String>,
+    expanded: Boolean, onExpanded: (Boolean) -> Unit, onVisibility: (String) -> Unit, onTable: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (indicators.isEmpty()) return
+    val palette = Dossier.colors
+    Column(modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(8.dp))
+        .background(palette.panel.copy(alpha = 0.96f)).border(1.dp, palette.line, RoundedCornerShape(8.dp))) {
+        Row(Modifier.semantics { contentDescription = if (expanded) "Collapse indicators" else "Expand indicators" }
+            .clickable { onExpanded(!expanded) }.padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Timeline, contentDescription = null, tint = palette.muted, modifier = Modifier.size(15.dp))
+            Text("Indicators · ${indicators.size}  ${if (expanded) "⌃" else "⌄"}",
+                Modifier.padding(start = 6.dp), fontSize = 11.sp, color = palette.bone)
+        }
+        if (expanded) Column(Modifier.widthIn(max = 260.dp).heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+            indicators.forEach { item ->
+                val visible = item.id !in hidden
+                Row(Modifier.widthIn(min = 180.dp, max = 260.dp).padding(start = 9.dp, end = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.title.ifBlank { "Indicator" }, Modifier.weight(1f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, fontSize = 11.sp,
+                        color = if (visible) palette.bone else palette.muted)
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(5.dp))
+                        .clickable { onVisibility(item.id) }, contentAlignment = Alignment.Center) {
+                        Icon(if (visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                            contentDescription = "${if (visible) "Hide" else "Show"} ${item.title}",
+                            tint = if (visible) palette.bone else palette.muted, modifier = Modifier.size(17.dp))
+                    }
+                    if (item.id in tables) Box(Modifier.size(36.dp).clip(RoundedCornerShape(5.dp))
+                        .background(if (item.id in expandedTables) palette.panel2 else Color.Transparent)
+                        .clickable { onTable(item.id) }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.GridView, contentDescription = "${if (item.id in expandedTables) "Collapse" else "Show"} table for ${item.title}",
+                            tint = palette.bone, modifier = Modifier.size(17.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MarketCard(
     market: MarketUi,
@@ -519,6 +590,14 @@ private fun MarketCard(
     interval: String,
     indicators: List<IndicatorLayer>,
     indicatorCount: Int,
+    quickIndicators: List<ChartIndicatorEntity>,
+    hiddenIndicatorIds: Set<String>,
+    tableIndicatorIds: Set<String>,
+    expandedIndicatorTables: Set<String>,
+    indicatorListExpanded: Boolean,
+    onIndicatorListExpanded: (Boolean) -> Unit,
+    onQuickIndicator: (String) -> Unit,
+    onQuickTable: (String) -> Unit,
     settings: AppSettings,
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
@@ -944,6 +1023,9 @@ private fun MarketCard(
                     null
                 },
             )
+            QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
+                indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
+                Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 32.dp))
             if (selectedDrawings.size > 1 && tool == DrawingTool.NONE) {
                 MultipleDrawingToolbar(selectedDrawings, chartSize, onGroup = groupSelected, onUngroup = ungroupSelected,
                     onDuplicate = duplicateSelection, onDelete = deleteSelection, onColor = groupColor, onFill = groupFill,
@@ -1017,6 +1099,14 @@ private fun MarketCard(
             precision = marketMeta.fixed,
             interval = interval,
             indicators = indicators,
+            quickIndicators = quickIndicators,
+            hiddenIndicatorIds = hiddenIndicatorIds,
+            tableIndicatorIds = tableIndicatorIds,
+            expandedIndicatorTables = expandedIndicatorTables,
+            indicatorListExpanded = indicatorListExpanded,
+            onIndicatorListExpanded = onIndicatorListExpanded,
+            onQuickIndicator = onQuickIndicator,
+            onQuickTable = onQuickTable,
             settings = settings,
             drawings = drawings,
             tool = tool,
@@ -1710,6 +1800,14 @@ private fun FullscreenChartDialog(
     precision: Int,
     interval: String,
     indicators: List<IndicatorLayer>,
+    quickIndicators: List<ChartIndicatorEntity>,
+    hiddenIndicatorIds: Set<String>,
+    tableIndicatorIds: Set<String>,
+    expandedIndicatorTables: Set<String>,
+    indicatorListExpanded: Boolean,
+    onIndicatorListExpanded: (Boolean) -> Unit,
+    onQuickIndicator: (String) -> Unit,
+    onQuickTable: (String) -> Unit,
     settings: AppSettings,
     drawings: List<ChartDrawing>,
     tool: DrawingTool,
@@ -1917,6 +2015,9 @@ private fun FullscreenChartDialog(
                                 null
                             },
                         )
+                        QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
+                            indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
+                            Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 32.dp))
                         val selected = drawings.filter { it.id in selectedDrawingIds }
                         if (selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
                             MultipleDrawingToolbar(selected, chartSize, onGroup = onGroupSelected, onUngroup = onUngroupSelected,

@@ -1110,30 +1110,37 @@ export default async function marketsView(ctx, container, feature) {
     for (const list of lists) {
     if (!activeIndicators.length) { render(list); list.hidden = true; continue; }
     list.hidden = false;
+    list.classList.toggle('is-collapsed', !indicatorListOpen);
     const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
       'aria-expanded': String(indicatorListOpen), 'aria-label': indicatorListOpen ? 'Collapse indicators' : 'Expand indicators',
-      text: indicatorListOpen ? '⌃' : '⌄', onClick: () => { indicatorListOpen = !indicatorListOpen; renderIndicatorList(); } });
+      onClick: () => { indicatorListOpen = !indicatorListOpen; renderIndicatorList(); } },
+      icon('indicators', 14), el('span', { text: 'Indicators' }),
+      el('span', { class: 'chart-active-indicators__count', text: String(activeIndicators.length) }),
+      el('span', { class: `chart-active-indicators__chevron${indicatorListOpen ? ' is-open' : ''}` }, icon('chevron', 13)));
     const rows = indicatorListOpen ? activeIndicators.map(item => {
       const visible = !hiddenIndicators.has(item.id);
       const results = [...primaryIndicatorResults, ...[...paneCharts.values()].flatMap(entry => entry.indicatorResults || [])];
       const hasDashboard = results.some(row => row.item.id === item.id && (row.result?.table?.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || '')));
-      return el('div', { class: 'chart-active-indicators__row' },
-        el('span', { class: 'chart-active-indicators__name', text: item.title || 'Indicator' }),
+      return el('div', { class: `chart-active-indicators__row${visible ? '' : ' is-hidden'}` },
+        el('span', { class: 'chart-active-indicators__name', title: item.title || 'Indicator', text: item.title || 'Indicator' }),
         el('button', { type: 'button', 'aria-label': `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
-          'aria-pressed': String(visible), text: visible ? 'Hide' : 'Show', onClick: () => {
+          class: 'chart-active-indicators__action', title: `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
+          'aria-pressed': String(visible), onClick: () => {
             if (visible) hiddenIndicators.add(item.id); else hiddenIndicators.delete(item.id);
             repaintIndicatorResults(); renderIndicatorList();
-          } }),
-        hasDashboard ? el('button', { type: 'button', 'aria-expanded': String(expandedDashboards.has(item.id)),
-          text: expandedDashboards.has(item.id) ? 'Collapse table' : 'Show table', onClick: () => {
+          } }, icon(visible ? 'eye' : 'eyeOff', 15)),
+        hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
+          'aria-expanded': String(expandedDashboards.has(item.id)),
+          'aria-label': `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
+          title: `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table`, onClick: () => {
             if (expandedDashboards.has(item.id)) expandedDashboards.delete(item.id); else expandedDashboards.add(item.id);
             // Expansion must also request the script's detailed rows; merely
             // showing the already-collapsed table leaves the OB section empty.
             insightGeneration += 1;
             repaintIndicatorResults(); renderIndicatorList(); scheduleInsights(0);
-          } }) : null);
+          } }, icon('grid', 15)) : null);
     }) : [];
-    render(list, toggle, ...rows);
+    render(list, toggle, rows.length ? el('div', { class: 'chart-active-indicators__rows' }, ...rows) : null);
     }
   }
 

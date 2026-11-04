@@ -26,14 +26,20 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
 
     fun downloaded(symbol: String, period: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM periods WHERE symbol=? AND period=?", arrayOf(symbol, period)).use { it.moveToFirst() }
 
-    fun importArchive(symbol: String, period: String, file: File, checkCancelled: () -> Unit): Int {
+    fun importArchive(
+        symbol: String,
+        period: String,
+        file: File,
+        progress: (Int) -> Unit = {},
+        checkCancelled: () -> Unit,
+    ): Int {
         val db = writableDatabase
         db.beginTransaction()
         try {
             val stmt = db.compileStatement("INSERT OR IGNORE INTO bars(symbol,time,o,h,l,c,v) VALUES(?,?,?,?,?,?,?)")
             var n = 0
             try {
-                n = file.inputStream().use { input -> HistDataProtocol.readArchive(input, symbol, period) { bar ->
+                n = file.inputStream().use { input -> HistDataProtocol.readArchive(input, symbol, period, progress = progress) { bar ->
                     if (n++ % 1024 == 0) checkCancelled()
                     stmt.bindString(1, symbol); stmt.bindLong(2, bar.time)
                     stmt.bindDouble(3, bar.open); stmt.bindDouble(4, bar.high); stmt.bindDouble(5, bar.low); stmt.bindDouble(6, bar.close); stmt.bindDouble(7, bar.volume)

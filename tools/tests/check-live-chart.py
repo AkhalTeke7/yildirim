@@ -83,7 +83,8 @@ assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; wid
 assert '.chart-drawing-pin {\n  position: absolute;' in styles
 assert '.chart-pinned-tools {\n  position: absolute;\n  top: 10px;' in styles
 assert 'flex-direction: row;' in styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
-assert '.chart-body > .chart-drawing-rail' in styles and '.chart-commandbar' in styles
+assert '.chart-body > .chart-grid { grid-column: 1;' in styles and '.chart-commandbar' in styles
+assert 'chart-drawing-settings' in styles and 'Chart settings' in web
 assert 'chart-pinned-tool__label' not in styles, 'the floating palette should remain icon-only'
 assert 'LiveCandleTransition()' in chart and 'withFrameNanos' in chart
 assert 'legendBar.close' in chart and 'formatPrice(lastPrice' in chart

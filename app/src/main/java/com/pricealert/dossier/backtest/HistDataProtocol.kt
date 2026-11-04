@@ -90,7 +90,13 @@ internal object HistDataProtocol {
     }
 
     /** Stream and validate a single M1 CSV. Caller controls transaction/rollback. */
-    fun readArchive(stream: InputStream, symbol: String, period: String, emit: (Candle) -> Unit): Int {
+    fun readArchive(
+        stream: InputStream,
+        symbol: String,
+        period: String,
+        progress: (Int) -> Unit = {},
+        emit: (Candle) -> Unit,
+    ): Int {
         require(supported(symbol) && period.matches(Regex("\\d{4}(?:\\d{2})?")))
         var found = false
         var count = 0
@@ -127,6 +133,7 @@ internal object HistDataProtocol {
                         val values = parts.drop(1).map { it.toDouble() }
                         require(values.all { it.isFinite() } && values[2] > 0 && values[2] <= minOf(values[0], values[3]) && values[1] >= maxOf(values[0], values[3]) && values[4] >= 0) { "Invalid OHLC data" }
                         emit(Candle(time, values[0], values[1], values[2], values[3], values[4]))
+                        if (count % 10_000 == 0) progress(count)
                     }
                 } else if (name.endsWith(".csv", true)) {
                     error("Unexpected CSV in HistData archive")
@@ -144,6 +151,7 @@ internal object HistDataProtocol {
             }
         }
         require(found && count > 0) { "No M1 candles in archive" }
+        progress(count)
         return count
     }
 }

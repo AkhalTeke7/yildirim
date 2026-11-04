@@ -96,14 +96,14 @@ export default async function marketsView(ctx, container, feature) {
   const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
   const lineStyle = el('select', { class: 'chart-drawing-linestyle', title: 'Line style', 'aria-label': 'Selected drawing line style',
     onChange: event => chart.setSelectedStyle({ dash: event.target.value === 'solid' ? null : event.target.value === 'dashed' ? 'dashed' : 'dotted' }) },
-    [['solid', 'پیوسته'], ['dashed', 'Lines'], ['dotted', 'نقطه‌دار']].map(([v, l]) => el('option', { value: v, text: l })));
-  const lineStyleLabel = el('span', { text: 'سبک خط' });
+    [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']].map(([v, l]) => el('option', { value: v, text: l })));
+  const lineStyleLabel = el('span', { text: 'Line style' });
   const lineStyleControl = el('label', { class: 'chart-selection__swatch chart-selection__linestyle' }, lineStyleLabel, lineStyle);
   const channelWidth = el('input', { class: 'chart-channel-width', type: 'range', min: '1', max: '200', step: '1', value: '50', title: 'Channel width', 'aria-label': 'Channel width',
     onInput: event => chart.setSelectedStyle({ channelWidth: Number(event.target.value) }) });
   const channelWidthText = el('span', { text: '50' });
   channelWidth.oninput = (event) => { channelWidthText.textContent = event.target.value; chart.setSelectedStyle({ channelWidth: Number(event.target.value) }); };
-  const channelWidthLabel = el('span', { text: 'عرض چنل' });
+  const channelWidthLabel = el('span', { text: 'Channel width' });
   const channelWidthControl = el('label', { class: 'chart-selection__swatch chart-selection__channelwidth' }, channelWidthLabel, channelWidth, channelWidthText);
   const lineLabel = el('span', { text: 'Line' }), fillLabel = el('span', { text: 'Fill' }), widthLabel = el('span', { text: 'Width' });
   const lineSwatch = el('label', { class: 'chart-selection__swatch' }, lineLabel, selectedColor);
@@ -178,6 +178,11 @@ export default async function marketsView(ctx, container, feature) {
   const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, quickIntervals, intervalButton);
   const chartActions = el('div', { class: 'row row--wrap' });
   const appearanceRoot = el('div', { class: 'stack' });
+  let appearanceDialog = null;
+  const openAppearance = () => {
+    if (appearanceDialog?.node?.isConnected) return;
+    appearanceDialog = modal({ title: 'Chart settings', body: appearanceRoot, onClose: () => { appearanceDialog = null; } });
+  };
   const indicatorRoot = el('div');
   let indicatorDispose = null;
   let indicatorDialog = null;
@@ -197,7 +202,7 @@ export default async function marketsView(ctx, container, feature) {
   const chartFeedDot = el('span', { class: 'chart-head__dot', 'aria-hidden': 'true' });
   const chartFeedLabel = el('span', { text: 'Waiting' });
   const chartFeedStatus = el('span', { class: 'chart-head__feed', role: 'status' }, chartFeedDot, chartFeedLabel);
-  const settingsButton = iconButton('sliders', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
+  const settingsButton = iconButton('sliders', { title: 'Chart settings', onClick: openAppearance });
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
@@ -249,9 +254,9 @@ export default async function marketsView(ctx, container, feature) {
     toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
   } });
 
-  // Web drawing rail: the phone chart is untouched; these tools live in the browser.
+  // Drawing tools live inside Chart settings, leaving the full chart width for candles.
   const drawingButtons = new Map();
-  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools', 'aria-orientation': 'vertical' });
+  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools', 'aria-orientation': 'horizontal' });
   // Group the existing working tools; no placeholder controls for later phases.
   const drawingGroups = [
     ['Pointer', ['none', 'erase']],
@@ -381,7 +386,7 @@ export default async function marketsView(ctx, container, feature) {
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
   const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
   const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, clearDrawingsButton);
-  const drawingName = el('span', { class: 'chart-drawing-menu__selection', text: 'Tools' });
+  const drawingName = el('span', { class: 'chart-drawing-settings__active', text: 'Cursor' });
   let multiSelecting = false;
   const multiSelectButton = iconButton('multiselect', { title: 'Select multiple drawings', onClick: () => {
     multiSelecting = !multiSelecting;
@@ -394,15 +399,16 @@ export default async function marketsView(ctx, container, feature) {
     multiSelectButton.setAttribute('aria-pressed', String(multiSelecting));
     chart.setMultiSelectMode(multiSelecting);
     toast(multiSelecting ? 'Tap drawings to add or remove them from the selection.' : 'Multiple selection mode off');
+    appearanceDialog?.close();
   } });
   multiSelectButton.setAttribute('aria-pressed', 'false');
-  const drawingMenu = el('details', { class: 'chart-drawing-menu' },
-    el('summary', { class: 'chart-drawing-menu__toggle' }, icon('brush', 16),
-      el('span', { text: 'Draw' }), drawingName, icon('chevron', 13)),
-    el('div', { class: 'chart-drawing-menu__panel' },
-      el('div', { class: 'chart-drawing-menu__heading', text: 'Drawing settings' }),
-      drawingStyle));
-  const chartBody = el('div', { class: 'chart-body' }, drawingRail, paneGrid);
+  const drawingSettings = el('details', { class: 'chart-drawing-settings' },
+    el('summary', { class: 'chart-drawing-settings__summary' },
+      icon('brush', 16), el('span', { text: 'Drawing tools' }), drawingName, icon('chevron', 13)),
+    el('div', { class: 'chart-drawing-settings__body' },
+      el('div', { class: 'chart-drawing-settings__actions' }, drawingStyle, multiSelectButton, undoButton, redoButton),
+      drawingRail));
+  const chartBody = el('div', { class: 'chart-body' }, paneGrid);
   function selectDrawingTool(id) {
     if (id !== 'none' && multiSelecting) {
       multiSelecting = false;
@@ -411,13 +417,13 @@ export default async function marketsView(ctx, container, feature) {
     }
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
-    drawingName.textContent = id === 'none' ? 'Tools' : (DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Tools');
-    drawingMenu.open = false;
+    drawingName.textContent = DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Cursor';
     if (id !== 'none') {
       alertPicking = false;
       chart.setAlertMode(false);
       alertButton.setAttribute('aria-pressed', 'false');
     }
+    appearanceDialog?.close();
   }
   function drawingStorageKey() {
     return `yildirim.webDrawings.${snapshot.symbol || ''}|*`;
@@ -655,8 +661,7 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
-          drawingMenu, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton,
-          historyButton, undoButton, redoButton, layoutButton, expandButton))),
+          chartActions, settingsButton, indicatorButton, alertButton, historyButton, layoutButton, expandButton))),
     chartBody);
   render(container, chartCard);
 
@@ -806,7 +811,7 @@ export default async function marketsView(ctx, container, feature) {
         class: 'chart-interval-item__star',
         type: 'button',
         'aria-pressed': String(starred),
-        title: starred ? 'حذف از فوریته' : 'افزودن به فوریته',
+        title: starred ? 'Remove favorite' : 'Add favorite',
         onClick: (event) => {
           event.stopPropagation();
           if (starred) starredIntervals.delete(entry.value);
@@ -824,7 +829,7 @@ export default async function marketsView(ctx, container, feature) {
       );
     });
     intervalDropdown = modal({
-      title: 'تایم‌فریم',
+      title: 'Timeframe',
       body: el('div', { class: 'chart-interval-list', style: { padding: '10px 0', minWidth: '200px', maxHeight: '400px', overflowY: 'auto' } }, ...rows),
       onClose: () => { intervalDropdown = null; },
     });
@@ -858,15 +863,14 @@ export default async function marketsView(ctx, container, feature) {
     settingsBadge.hidden = armed === 0;
     settingsBadge.textContent = t(String(armed));
     settingsButton.title = armed
-      ? `Chart appearance · ${armed} armed alert${armed === 1 ? '' : 's'}`
-      : 'Chart appearance';
+      ? `Chart settings · ${armed} armed alert${armed === 1 ? '' : 's'}`
+      : 'Chart settings';
     settingsButton.setAttribute('aria-label', settingsButton.title);
   }
 
   function toggleFullChart(force) {
     const active = typeof force === 'boolean' ? force : !chartCard.classList.contains('chart-card--full');
     chartCard.classList.toggle('chart-card--full', active);
-    drawingMenu.open = false;
     document.body.classList.toggle('is-chart-full', active);
     document.documentElement.classList.toggle('is-chart-full', active);
     expandButton.setAttribute('aria-pressed', String(active));
@@ -967,6 +971,7 @@ export default async function marketsView(ctx, container, feature) {
               el('input', { type: 'color', value: candleAppearance[key] || (direction === 'up' ? candleColors.bull : candleColors.bear) || '#000000',
                 'aria-label': `${label} ${direction} color`, onChange: event => updateCandles({ [key]: event.target.value }) }))))),
       ),
+      drawingSettings,
       sectionLabel('', 'Candle presets'),
       el('div', { class: 'row row--wrap' }, themes.map((theme) => {
         const preset = theme.appearance || { bodyUp: theme.bull, bodyDown: theme.bear, borderUp: theme.bull, borderDown: theme.bear, wickUp: theme.bull, wickDown: theme.bear };
@@ -1428,19 +1433,13 @@ export default async function marketsView(ctx, container, feature) {
   // Escape leaves the full-screen chart, and the browser's own fullscreen exit
   // has to put the card back too.
   const onKey = (event) => {
-    if (event.defaultPrevented || event.key !== 'Escape') return;
-    if (drawingMenu.open) drawingMenu.open = false;
-    else if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
-  };
-  const onOutsideDrawingMenu = (event) => {
-    if (drawingMenu.open && !drawingMenu.contains(event.target)) drawingMenu.open = false;
+    if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+    if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
   };
   const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };
   window.addEventListener('keydown', onKey);
-  document.addEventListener('pointerdown', onOutsideDrawingMenu);
   document.addEventListener('fullscreenchange', onFullscreen);
   off.push(() => window.removeEventListener('keydown', onKey));
-  off.push(() => document.removeEventListener('pointerdown', onOutsideDrawingMenu));
   off.push(() => document.removeEventListener('fullscreenchange', onFullscreen));
 
   await loadAll();

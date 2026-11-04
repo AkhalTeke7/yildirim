@@ -267,8 +267,7 @@ function saveDrawingStyles() {
     return { low: mid - span / 2, span, fitted };
   }
   function resetView() {
-    // Keep the requested default even if the first feed is empty or partial;
-    // visibleCount() limits it to the candles available without losing it.
+    // Keep the requested default even if the first feed is empty or partial.
     barsVisible = 70;
     manualTimeScale = false;
     offsetBars = 0;
@@ -908,6 +907,9 @@ function buildDrawing(kind, a, b) {
     else resolutionQuery?.addListener?.(onResolutionChange);
   }
   watchResolution();
+  const onViewportResize = () => { devicePixels = null; schedule(); };
+  window.addEventListener('resize', onViewportResize, { passive: true });
+  window.visualViewport?.addEventListener('resize', onViewportResize, { passive: true });
   function schedule() {
     if (frame) return;
     frame = window.requestAnimationFrame(() => {
@@ -931,15 +933,33 @@ function buildDrawing(kind, a, b) {
   }
   const onVisibilityChange = () => { refreshCountdownTimer(); schedule(); };
   document.addEventListener('visibilitychange', onVisibilityChange);
+  let rootInsets = null;
+  function rootContentSize() {
+    const rect = root.getBoundingClientRect();
+    if (rootInsets == null) {
+      const computed = window.getComputedStyle?.(root);
+      const px = (name) => {
+        const value = Number.parseFloat(computed?.[name] || '0');
+        return Number.isFinite(value) ? value : 0;
+      };
+      rootInsets = {
+        width: px('borderLeftWidth') + px('borderRightWidth') + px('paddingLeft') + px('paddingRight'),
+        height: px('borderTopWidth') + px('borderBottomWidth') + px('paddingTop') + px('paddingBottom'),
+      };
+    }
+    const canvasRect = canvas.getBoundingClientRect();
+    const width = rect.width ? rect.width - rootInsets.width : root.clientWidth || canvasRect.width;
+    const height = rect.height ? rect.height - rootInsets.height : root.clientHeight || canvasRect.height;
+    return { width: Math.max(1, width || 1), height: Math.max(1, height || 1) };
+  }
   function resize() {
     const reportedRatio = window.devicePixelRatio;
     const deviceRatio = Number.isFinite(reportedRatio) && reportedRatio > 0 ? reportedRatio : 1;
-    ratio = forcedRatio || Math.min(MAX_RESOLUTION, deviceRatio);
-    // Use the canvas's fractional CSS size when possible, so drawing coordinates
-    // and pointer hit testing stay in the same space at non-integral zoom levels.
-    const rect = canvas.getBoundingClientRect();
-    const width = Math.max(1, rect.width || root.clientWidth);
-    const height = Math.max(1, rect.height || root.clientHeight);
+    const displayRatio = Math.min(MAX_RESOLUTION, deviceRatio);
+    ratio = forcedRatio || displayRatio;
+    // Measure the responsive parent, not the canvas: its CSS dimensions are
+    // snapped below, so reading its rect after a pane resize would freeze width.
+    const { width, height } = rootContentSize();
     // For ratios above the cap, scale the reported size too: never allocate an
     // uncapped bitmap or make the chart geometry larger than its CSS box.
     // Some browsers (and some device emulators) report CSS pixels instead of
@@ -947,20 +967,33 @@ function buildDrawing(kind, a, b) {
     const validDevicePixels = devicePixels
       && Math.abs(devicePixels.width - width * deviceRatio) <= 2
       && Math.abs(devicePixels.height - height * deviceRatio) <= 2;
-    const pixelsW = forcedRatio || !validDevicePixels ? Math.round(width * ratio)
-      : Math.round(devicePixels.width * ratio / deviceRatio);
-    const pixelsH = forcedRatio || !validDevicePixels ? Math.round(height * ratio)
-      : Math.round(devicePixels.height * ratio / deviceRatio);
+    const displayPixelsW = validDevicePixels
+      ? Math.round(devicePixels.width * displayRatio / deviceRatio) : Math.round(width * displayRatio);
+    const displayPixelsH = validDevicePixels
+      ? Math.round(devicePixels.height * displayRatio / deviceRatio) : Math.round(height * displayRatio);
+    const logicalWidth = displayPixelsW / displayRatio;
+    const logicalHeight = displayPixelsH / displayRatio;
+    const pixelsW = forcedRatio ? Math.round(logicalWidth * forcedRatio) : displayPixelsW;
+    const pixelsH = forcedRatio ? Math.round(logicalHeight * forcedRatio) : displayPixelsH;
     if (canvas.width !== pixelsW || canvas.height !== pixelsH) {
       canvas.width = pixelsW;
       canvas.height = pixelsH;
+    }
+    // Match the canvas's CSS box to its integer backing dimensions. At fractional
+    // Chrome zoom a 100% canvas can land between device pixels and be resampled;
+    // this prevents that while rootContentSize() keeps split panes responsive.
+    if (!forcedRatio) {
+      const cssWidth = `${logicalWidth.toFixed(4)}px`;
+      const cssHeight = `${logicalHeight.toFixed(4)}px`;
+      if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+      if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
     }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.lineJoin = 'miter';
     ctx.textRendering = 'optimizeLegibility';
-    return { width, height };
+    return { width: logicalWidth, height: logicalHeight };
   }
 
   /** Snap a CSS coordinate so a [w]-wide line lands exactly on device pixels. */
@@ -1847,6 +1880,8 @@ function buildDrawing(kind, a, b) {
       if (countdownTimer != null) window.clearTimeout(countdownTimer);
       resolutionQuery?.removeEventListener?.('change', onResolutionChange);
       resolutionQuery?.removeListener?.(onResolutionChange);
+      window.removeEventListener('resize', onViewportResize);
+      window.visualViewport?.removeEventListener('resize', onViewportResize);
       if (frame) window.cancelAnimationFrame(frame);
       canvas.remove();
     },

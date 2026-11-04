@@ -119,6 +119,7 @@ object RemoteFeatures {
                     title = "Historical replay",
                     operations = listOf(
                         op("historyStatus", "Local history status", "GET", "/api/markets/history", "read"),
+                        op("historyProgress", "HistData download and import progress", "GET", "/api/markets/history/progress", "read"),
                         op("historyAction", "Download or reveal historical bars", "POST", "/api/markets/history", "action"),
                     ),
                 ),

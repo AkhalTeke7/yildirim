@@ -761,10 +761,10 @@ coverage, cutouts, keyboard and orientation still require an Android device.
 
 ## Market toolbar and Remote Access
 
-`remote-dashboard.mjs` checks the persistent vertical drawing rail, real SVG icons
-in the horizontal starred-tools overlay, quick timeframe chips from the shared
-interval list, and that the Replay toolbar button opens the historical backtest panel.
-It also checks the responsive chart command bar and fullscreen layout.
+`remote-dashboard.mjs` checks that drawing tools are grouped inside Chart settings and
+no longer reserve a rail beside the plot, plus the real SVG icons in the optional
+starred-tools overlay, quick timeframe chips from the shared interval list, and Replay.
+It also checks the responsive command bar, split panes and fullscreen layout.
 `remote-hostname.mjs` and `check-remote-hostname.py` check that the direct IP
 fallback remains available while the loopback and verbose connection descriptions
 are removed.
@@ -889,7 +889,7 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Web historical replay
 
-`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the separate replay panel and fullscreen entry with mock APIs. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
+`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the separate replay panel and fullscreen entry with mock APIs, including polling live download/import status. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
 
 ### User-derived Pine v5 Order Blocks
 

@@ -15,8 +15,8 @@ internal class HistDataDownload(private val origin: String = "https://www.histda
 
     private fun connection(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = false
-        connectTimeout = 30_000
-        readTimeout = 120_000
+        connectTimeout = 20_000
+        readTimeout = 45_000
         setRequestProperty("User-Agent", userAgent)
     }
 
@@ -53,13 +53,15 @@ internal class HistDataDownload(private val origin: String = "https://www.histda
         error("Too many HistData redirects")
     }
 
-    private fun page(url: String): String {
+    private fun page(url: String, checkCancelled: () -> Unit): String {
+        checkCancelled()
         val c = open(url)
         try {
             return c.inputStream.use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 while (true) {
+                    checkCancelled()
                     val n = input.read(buffer)
                     if (n < 0) break
                     require(out.size() + n <= 2_000_000) { "HistData page is too large" }
@@ -70,38 +72,64 @@ internal class HistDataDownload(private val origin: String = "https://www.histda
         } finally { c.disconnect() }
     }
 
-    fun availablePeriods(symbol: String, checkCancelled: () -> Unit = {}): List<String> {
+    fun availablePeriods(
+        symbol: String,
+        progress: (String) -> Unit = {},
+        checkCancelled: () -> Unit = {},
+    ): List<String> {
         require(HistDataProtocol.supported(symbol))
         return retryHistDataTimeout(checkCancelled) {
-            val html = page("$origin/download-free-forex-data/?/ascii/1-minute-bar-quotes")
+            progress("Contacting HistData catalog…")
+            val html = page("$origin/download-free-forex-data/?/ascii/1-minute-bar-quotes", checkCancelled)
             try {
+                progress("Reading HistData availability for $symbol…")
                 HistDataProtocol.plannedPeriods(HistDataProtocol.catalogStart(html, symbol), LocalDate.now(java.time.ZoneOffset.UTC))
             } catch (catalogError: IllegalArgumentException) {
                 // Keep the previous per-symbol index as a compatibility fallback
                 // if the catalog markup changes. Do not fall back on network errors.
-                val index = page("$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}")
+                progress("Catalog format changed; checking the $symbol history index…")
+                val index = page("$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}", checkCancelled)
                 try { HistDataProtocol.periods(index, symbol) }
                 catch (_: IllegalArgumentException) { throw catalogError }
             }
         }
     }
 
-    fun download(symbol: String, period: String, destination: File, checkCancelled: () -> Unit) {
-        try { retryHistDataTimeout(checkCancelled) { downloadOnce(symbol, period, destination, checkCancelled) } }
+    fun download(
+        symbol: String,
+        period: String,
+        destination: File,
+        progress: (String) -> Unit = {},
+        checkCancelled: () -> Unit,
+    ) {
+        try { retryHistDataTimeout(checkCancelled) { downloadOnce(symbol, period, destination, progress, checkCancelled) } }
         catch (e: Exception) { destination.delete(); throw e }
     }
 
-    private fun downloadOnce(symbol: String, period: String, destination: File, checkCancelled: () -> Unit) {
+    private fun downloadOnce(
+        symbol: String,
+        period: String,
+        destination: File,
+        progress: (String) -> Unit,
+        checkCancelled: () -> Unit,
+    ) {
         require(HistDataProtocol.supported(symbol) && period.matches(Regex("\\d{4}(?:\\d{2})?")))
         val suffix = if (period.length == 4) period else "${period.take(4)}/${period.takeLast(2).toInt()}"
         val url = "$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}/$suffix"
-        val fields = HistDataProtocol.downloadFields(page(url), symbol, period)
+        progress("Loading the HistData download form for $period…")
+        checkCancelled()
+        val fields = HistDataProtocol.downloadFields(page(url, checkCancelled), symbol, period)
         val body = fields.entries.joinToString("&") { (k, v) -> "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}" }.toByteArray(Charsets.UTF_8)
+        progress("Requesting the $period archive from HistData…")
         val c = open("$origin/get.php", body, url)
         try {
+            val expected = c.getHeaderField("Content-Length")?.toLongOrNull()?.takeIf { it >= 0L }
             c.inputStream.use { input -> destination.outputStream().buffered().use { output ->
                 val buffer = ByteArray(16_384)
                 var total = 0L
+                var lastReportBytes = 0L
+                var lastReportAt = System.nanoTime()
+                progress("Receiving the $period archive…")
                 while (true) {
                     checkCancelled()
                     val n = input.read(buffer)
@@ -109,12 +137,25 @@ internal class HistDataDownload(private val origin: String = "https://www.histda
                     total += n
                     require(total <= 50_000_000) { "HistData archive is too large" }
                     output.write(buffer, 0, n)
+                    val now = System.nanoTime()
+                    if (total - lastReportBytes >= 256 * 1024 || now - lastReportAt >= 1_000_000_000L) {
+                        progress("Receiving $period · ${formatBytes(total)}${expected?.let { " / ${formatBytes(it)}" }.orEmpty()}")
+                        lastReportBytes = total
+                        lastReportAt = now
+                    }
                 }
                 if (total == 0L) throw HistDataPeriodUnavailable("HistData has no archive for $period")
+                progress("Validating the $period archive (${formatBytes(total)})…")
             } }
             try {
                 ZipFile(destination).use { zip -> if (!zip.entries().hasMoreElements()) throw HistDataPeriodUnavailable("HistData returned an empty ZIP for $period") }
             } catch (_: ZipException) { throw HistDataPeriodUnavailable("HistData did not return a valid ZIP for $period") }
         } finally { c.disconnect() }
+    }
+
+    private fun formatBytes(bytes: Long): String = if (bytes < 1024 * 1024) {
+        "${bytes / 1024} KB"
+    } else {
+        String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 }

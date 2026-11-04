@@ -5,7 +5,7 @@ import {aggregateHistory, openHistoryTrade, advanceHistoryTrade, closeHistoryTra
 
 /** Each browser's replay and simulated trades stay local to the open panel. */
 export function openHistoricalBacktest(symbol) {
-  let disposed=false, downloading=false, stopDownload=false, busy=false, running=false, timer=null;
+  let disposed=false, downloading=false, stopDownload=false, busy=false, running=false, timer=null, progressTimer=null;
   let historySupported=false, available=false, bars=[], position=null, trades=[], pendingGap=false, uncertain=false, uncertainCount=0, timeframe=1;
   const message=el('p',{class:'history-status',role:'status',text:'Checking history on the phone…'});
   const note=el('p',{class:'history-note',text:'HistData bid M1 · fixed UTC−5 · simulated trades only. History is stored on the phone; the live chart and alerts are separate.'});
@@ -22,6 +22,14 @@ export function openHistoricalBacktest(symbol) {
   const replay=el('div',{class:'history-replay',hidden:true});
   const request=(action, extra={})=>api.post('/api/markets/history',{symbol,action,...extra});
   function setMessage(text){if(!disposed) message.textContent=text;}
+  async function pollDownloadProgress(){
+    if(!downloading||disposed)return;
+    try {
+      const state=await api.get(`/api/markets/history/progress?symbol=${encodeURIComponent(symbol)}`);
+      if(downloading&&!disposed&&state.active&&state.message)setMessage(state.message);
+    } catch { /* the period request remains authoritative */ }
+    if(downloading&&!disposed)progressTimer=window.setTimeout(pollDownloadProgress,1000);
+  }
   function display() {
     if (disposed) return;
     replay.hidden=!bars.length;
@@ -48,6 +56,7 @@ export function openHistoricalBacktest(symbol) {
   const download=button('Download history',{onClick:async()=>{
     if(downloading){stopDownload=true;setMessage('Stopping after the current period finishes on the phone…');return}
     downloading=true;stopDownload=false;display();
+    progressTimer=window.setTimeout(pollDownloadProgress,250);
     try {
       setMessage('Requesting available periods from HistData…');
       const {periods}=await request('periods');
@@ -67,7 +76,7 @@ export function openHistoricalBacktest(symbol) {
       try { available=(await api.get(`/api/markets/history?symbol=${encodeURIComponent(symbol)}`)).available; } catch {}
       setMessage(`${e.message}. Completed periods are kept; retry to resume.`);
     }
-    finally {downloading=false;display();}
+    finally {downloading=false;window.clearTimeout(progressTimer);progressTimer=null;display();}
   }});
   const open=button('Open backtest',{onClick:async()=>{
     if(!date.input.value) {setMessage('Choose a valid start date.');return}
@@ -120,7 +129,7 @@ export function openHistoricalBacktest(symbol) {
     el('div',{class:'history-grid'},quantity,spread,fee,stop,target),el('div',{class:'history-row'},buy,sell,closeTrade),summary,tradeList);
   const body=el('div',{class:'history-panel'},note,indexWarning,message,el('div',{class:'history-row'},download),
     el('p',{class:'history-note',text:'Keep this panel open while downloading. Stopping or closing the panel stops future periods; an in-flight period may finish on the phone. Completed periods are retained.'}),date,open,replay);
-  const dialog=modal({title:`Historical backtest · ${symbol}`,body,onClose:()=>{disposed=true;stopDownload=true;running=false;window.clearTimeout(timer);chart.destroy()}});
+  const dialog=modal({title:`Historical backtest · ${symbol}`,body,onClose:()=>{disposed=true;stopDownload=true;running=false;window.clearTimeout(timer);window.clearTimeout(progressTimer);chart.destroy()}});
   dialog.node.querySelector('.modal').classList.add('modal--history');
   display();refreshAvailability().catch(e=>setMessage(e.message));
   return dialog;

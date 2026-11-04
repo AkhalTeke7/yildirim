@@ -97,6 +97,7 @@ import java.util.UUID
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Every feature endpoint the Remote Access API exposes, grouped the way the app
@@ -138,6 +139,7 @@ private val REMOTE_CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.
 // ======================================================================= markets
 
 private val historyDownloadMutex = Mutex()
+private val historyDownloadProgress = ConcurrentHashMap<String, String>()
 
 private fun Route.marketsRoutes(deps: ServerDeps) {
     route("/api/markets") {
@@ -154,6 +156,15 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 .put("first", first?.time ?: JSONObject.NULL)
                 .put("differentFeed", symbol == "NSXUSD" || symbol == "SPXUSD"))
         }
+        get("history/progress") {
+            call.require(deps) ?: return@get
+            val requested = call.query("symbol").orEmpty()
+            val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
+            val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
+            if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
+            val message = historyDownloadProgress[symbol]
+            call.json(JSONObject().put("active", message != null).put("message", message ?: JSONObject.NULL))
+        }
         post("history") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
@@ -165,27 +176,41 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             val store = HistDataStore.instance(deps.app)
             try {
                 val result = when (action) {
-                    "periods" -> withContext(Dispatchers.IO) {
-                        val job = currentCoroutineContext()
-                        val periods = HistDataDownload().availablePeriods(symbol) { job.ensureActive() }
-                        JSONObject().put("periods", JSONArray(periods.filterNot { store.downloaded(symbol, it) }))
+                    "periods" -> {
+                        historyDownloadProgress[symbol] = "Contacting HistData catalog…"
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val job = currentCoroutineContext()
+                                val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
+                                val periods = HistDataDownload().availablePeriods(symbol, progress = report) { job.ensureActive() }
+                                JSONObject().put("periods", JSONArray(periods.filterNot { store.downloaded(symbol, it) }))
+                            }
+                        } finally { historyDownloadProgress.remove(symbol) }
                     }
                     "download" -> {
                         val period = body.text("period", 6)
                         require(period.matches(Regex("\\d{4}(?:\\d{2})?"))) { "Invalid history period" }
-                        historyDownloadMutex.withLock {
-                            withContext(Dispatchers.IO) {
-                                val job = currentCoroutineContext()
-                                val client = HistDataDownload()
-                                val imported = importHistDataPeriod(symbol, period, deps.app.cacheDir,
-                                    alreadyDownloaded = { store.downloaded(symbol, it) },
-                                    download = { label, file -> client.download(symbol, label, file) { job.ensureActive() } },
-                                    importArchive = { label, file -> store.importArchive(symbol, label, file) { job.ensureActive() } },
-                                    checkCancelled = { job.ensureActive() })
-                                JSONObject().put("ok", true).put("period", period)
-                                    .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
+                        historyDownloadProgress[symbol] = "Waiting to download $period from HistData…"
+                        try {
+                            historyDownloadMutex.withLock {
+                                withContext(Dispatchers.IO) {
+                                    val job = currentCoroutineContext()
+                                    val client = HistDataDownload()
+                                    val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
+                                    val imported = importHistDataPeriod(symbol, period, deps.app.cacheDir,
+                                        alreadyDownloaded = { store.downloaded(symbol, it) },
+                                        download = { label, file -> client.download(symbol, label, file, progress = report) { job.ensureActive() } },
+                                        importArchive = { label, file ->
+                                            store.importArchive(symbol, label, file,
+                                                progress = { count -> report("Importing $label · ${count} candles…") }) { job.ensureActive() }
+                                        },
+                                        checkCancelled = { job.ensureActive() },
+                                        progress = report)
+                                    JSONObject().put("ok", true).put("period", period)
+                                        .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
+                                }
                             }
-                        }
+                        } finally { historyDownloadProgress.remove(symbol) }
                     }
                     "open", "next" -> withContext(Dispatchers.IO) {
                         val first = if (action == "open") {

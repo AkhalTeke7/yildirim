@@ -270,11 +270,11 @@ localStorage.setItem('yildirim.chart.pinnedTools', '["trend"]');
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert(root.querySelectorAll('.chart-toolbar__tools > .button--icon').length >= 7, 'top-row chart actions remain available');
-assert(root.querySelector('[title="Select multiple drawings"]'));
+assert(root.querySelectorAll('.chart-toolbar__tools > .button--icon').length >= 4, 'compact top-row chart actions remain available');
+assert(!root.querySelector('.chart-toolbar__tools [title="Select multiple drawings"]'), 'drawing selection is inside chart settings');
 assert(!root.querySelector('[title="Candle look"]'), 'duplicate candle look control is removed');
-// The compact command bar keeps the instrument, timeframe, chart actions and replay
-// separate from a persistent drawing rail beside the plot.
+// The compact command bar leaves the full plot width for candles; drawing tools are
+// grouped in the chart settings instead of taking a permanent rail beside the plot.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
 assert(root.querySelector('.chart-commandbar .chart-topbar'));
 assert(root.querySelector('.chart-commandbar .chart-controls'));
@@ -284,24 +284,32 @@ root.querySelector('.history-open').click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert(document.querySelector('.modal--history'), 'Replay opens the historical backtest/replay panel');
 document.querySelector('.modal--history [aria-label="Close"]').click();
-const drawingMenu = root.querySelector('.chart-drawing-menu');
-const drawingRail = root.querySelector('.chart-body .chart-drawing-rail');
-assert(drawingMenu && !drawingMenu.open, 'drawing settings start in a compact menu');
-assert(drawingRail, 'drawing tools stay visible in a vertical rail beside the plot');
-assert.equal(drawingRail.getAttribute('aria-orientation'), 'vertical');
+assert(!root.querySelector('.chart-body .chart-drawing-rail'), 'drawing tools do not take a permanent column from the plot');
+assert(!root.querySelector('.chart-drawing-menu'), 'the separate Draw toolbar control is removed');
+const settingsButton = root.querySelector('[title="Chart settings"]');
+assert(settingsButton, 'candle and chart settings remain one click away');
+settingsButton.click();
+let settingsDialog = document.querySelector('.modal-backdrop');
+assert(settingsDialog?.textContent.includes('Candles'), 'chart settings contain candle options');
+const drawingSettings = settingsDialog.querySelector('.chart-drawing-settings');
+assert(drawingSettings && !drawingSettings.open, 'drawing tools are collapsed inside chart settings');
+assert(drawingSettings.querySelector('[title="Select multiple drawings"]'), 'multi-select is grouped with drawing tools');
+drawingSettings.querySelector('summary').click();
+assert(drawingSettings.open, 'drawing tools expand inside the settings panel');
+const drawingRail = drawingSettings.querySelector('.chart-drawing-rail');
+assert.equal(drawingRail.getAttribute('aria-orientation'), 'horizontal');
 assert.equal(drawingRail.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
 assert(drawingRail.querySelector('[data-tool="long"]') && drawingRail.querySelector('[data-tool="short"]'), 'position tools are present');
-drawingMenu.querySelector('summary').click();
-assert(drawingMenu.open, 'drawing settings open');
 drawingRail.querySelector('[data-tool="v"]').click();
-assert(!drawingMenu.open, 'choosing a tool closes the settings menu');
+assert(!document.querySelector('.modal-backdrop'), 'choosing a drawing tool returns focus to the chart');
 assert.equal(drawingRail.querySelector('[data-tool="v"]').getAttribute('aria-pressed'), 'true');
-assert(drawingMenu.querySelector('.chart-drawing-menu__selection').textContent.includes('Vertical'));
+assert(drawingSettings.querySelector('.chart-drawing-settings__active').textContent.includes('Vertical'));
 root.querySelector('[aria-label="Full screen chart"]').click();
-assert(root.querySelector('.chart-card--full') && drawingRail.isConnected, 'fullscreen keeps the drawing rail alongside the plot');
-assert(!drawingMenu.open, 'fullscreen does not open a duplicate drawing palette');
-drawingRail.querySelector('[data-tool="none"]').click();
-assert(drawingRail.isConnected, 'the rail remains usable in fullscreen');
+assert(root.querySelector('.chart-card--full') && !root.querySelector('.chart-body .chart-drawing-rail'), 'fullscreen gives the plot the full row');
+settingsButton.click();
+settingsDialog = document.querySelector('.modal-backdrop');
+assert(settingsDialog.querySelector('.chart-drawing-settings'), 'drawing controls remain available in fullscreen settings');
+settingsDialog.querySelector('[aria-label="Close"]').click();
 root.querySelector('[aria-label="Leave full screen"]').click();
 assert(!root.querySelector('.chart-card--full'), 'leaving fullscreen restores the page layout');
 
@@ -365,7 +373,7 @@ assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 
   'each pane names its own instrument and timeframe');
 // Every chart uses the primary pane's skin. Theme changes update mounted panes,
 // and panes created afterwards inherit the currently selected background.
-root.querySelector('[aria-label="Chart appearance"]').click();
+root.querySelector('[aria-label="Chart settings"]').click();
 const backgroundGroup = document.querySelector('[aria-label="Chart background"]');
 assert(backgroundGroup, 'appearance includes shared background presets');
 [...backgroundGroup.querySelectorAll('button')].find((b) => b.textContent.includes('Navy')).click();
@@ -393,7 +401,7 @@ assert.equal(root.querySelector('.chart--pane'), null, 'the extra panes are remo
 
 // Pinned tools become real SVG icons in a single horizontal floating toolbar.
 // The star and each toolbar unpin control remain synchronized in both directions.
-const trendWrap = root.querySelector('[data-tool="trend"]').closest('.chart-drawing-tool-wrap');
+const trendWrap = drawingRail.querySelector('[data-tool="trend"]').closest('.chart-drawing-tool-wrap');
 const trendPin = trendWrap.querySelector('.chart-drawing-pin');
 assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'a saved favorite restores its star');
 assert(root.querySelector('.chart-pinned-tool__icon svg'), 'saved favorites render before chart initialization');
@@ -412,7 +420,7 @@ const pinnedToolbar = root.querySelector('.chart-pinned-tools');
 assert.equal(pinnedToolbar.getAttribute('aria-orientation'), 'horizontal');
 assert(root.querySelector('.chart').contains(chips[0]), 'the palette lives inside the chart, not the page');
 chips[0].querySelector('.chart-pinned-tool__action').click();
-assert.equal(root.querySelector('[data-tool="trend"]').getAttribute('aria-pressed'), 'true', 'the floating icon selects the drawing tool');
+assert.equal(drawingRail.querySelector('[data-tool="trend"]').getAttribute('aria-pressed'), 'true', 'the floating icon selects the drawing tool');
 root.querySelector('.chart-pinned-tool__remove').click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0, 'the chip unpins itself');

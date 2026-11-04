@@ -20,7 +20,9 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 private val historyDownloadMutex=Mutex()
+private val historyDownloadProgress=ConcurrentHashMap<String,String>()
 fun Route.testHistoryRoutes(deps:ServerDeps) {
 ''' + s[a:b] + '\n}\n')
 PY

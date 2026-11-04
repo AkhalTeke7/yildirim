@@ -97,8 +97,9 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
   chart card as a CSS grid (`grid-template-columns/rows`), one `chart.js`
   instance per pane — `createChart` is already per-element, so this is a second
   `createChart(chartRootN, …)` plus its own `update(snapshot)`;
-* pane 0 keeps the drawing rail, the interval dropdown with stars, the alert
-  button and the appearance sheet; extra panes show a compact header only;
+* pane 0 keeps the interval dropdown, alert button and Chart settings; drawing
+  tools are inside the settings disclosure rather than a permanent rail beside
+  the plot. Extra panes show a compact header only;
 * every chart shares pane 0's current skin, background, candle colours and
   appearance settings; the dashboard applies those settings both to mounted panes
   and to panes created later;

@@ -48,6 +48,7 @@ internal fun HistoricalBacktest(market: MarketUi, settings: AppSettings, onClose
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var playJob by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var downloadProgressToken by remember { mutableStateOf<Any?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var available by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -120,13 +121,26 @@ internal fun HistoricalBacktest(market: MarketUi, settings: AppSettings, onClose
             Text(message, color = palette.muted, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton(if (deleting) "Deleting…" else if (busy) "Cancel download" else "Download history", {
-                    if (busy) { downloadJob?.cancel(); return@DossierButton }
+                    if (busy) {
+                        downloadProgressToken = null
+                        message = "Cancelling after the current HistData network read…"
+                        downloadJob?.cancel()
+                        return@DossierButton
+                    }
                     busy = true
+                    message = "Connecting to HistData to list available periods…"
+                    val progressToken = Any()
+                    downloadProgressToken = progressToken
+                    val reportProgress: (String) -> Unit = { text ->
+                        scope.launch(Dispatchers.Main.immediate) {
+                            if (busy && downloadProgressToken === progressToken) message = text
+                        }
+                    }
                     downloadJob = scope.launch {
                         try {
                             val periods = withContext(Dispatchers.IO) {
                                 val job = currentCoroutineContext()
-                                HistDataDownload().availablePeriods(symbol) { job.ensureActive() }
+                                HistDataDownload().availablePeriods(symbol, progress = reportProgress) { job.ensureActive() }
                             }
                             var imported = 0
                             val missing = mutableListOf<String>()
@@ -138,9 +152,13 @@ internal fun HistoricalBacktest(market: MarketUi, settings: AppSettings, onClose
                                     val client = HistDataDownload()
                                     importHistDataPeriod(symbol, period, context.cacheDir,
                                         alreadyDownloaded = { store.downloaded(symbol, it) },
-                                        download = { label, file -> client.download(symbol, label, file) { job.ensureActive() } },
-                                        importArchive = { label, file -> store.importArchive(symbol, label, file) { job.ensureActive() } },
-                                        checkCancelled = { job.ensureActive() })
+                                        download = { label, file -> client.download(symbol, label, file, progress = reportProgress) { job.ensureActive() } },
+                                        importArchive = { label, file ->
+                                            store.importArchive(symbol, label, file,
+                                                progress = { count -> reportProgress("Importing $label · ${count} candles…") }) { job.ensureActive() }
+                                        },
+                                        checkCancelled = { job.ensureActive() },
+                                        progress = reportProgress)
                                 }
                                 imported += result.imported
                                 missing.addAll(result.missing)
@@ -154,6 +172,7 @@ internal fun HistoricalBacktest(market: MarketUi, settings: AppSettings, onClose
                             "HistData timed out after 3 attempts. Check the connection or try later. Completed periods kept."
                             else "Download failed: ${e.message ?: "network error"}. Completed periods kept." }
                         finally {
+                            downloadProgressToken = null
                             // A failed/cancelled annual fallback may already have committed months.
                             val stored = withContext(NonCancellable + Dispatchers.IO) { runCatching { store.first(symbol) != null }.getOrNull() }
                             if (stored != null) available = stored

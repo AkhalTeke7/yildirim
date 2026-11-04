@@ -10,11 +10,14 @@ import com.pricealert.dossier.backtest.HistDataStore
 fun main() = runBlocking {
  val route=Route();route.testHistoryRoutes(ServerDeps())
  suspend fun get(symbol:String,auth:Boolean=true):ApplicationCall { val c=ApplicationCall(auth,mapOf("symbol" to symbol));route.gets.getValue("history").invoke(Handler(c));return c }
+ suspend fun getProgress(symbol:String,auth:Boolean=true):ApplicationCall { val c=ApplicationCall(auth,mapOf("symbol" to symbol));route.gets.getValue("history/progress").invoke(Handler(c));return c }
  suspend fun post(symbol:String,action:String,extra:JSONObject.()->Unit={}):ApplicationCall {val body=JSONObject().put("symbol",symbol).put("action",action).apply(extra);val c=ApplicationCall(body=body);route.posts.getValue("history").invoke(Handler(c));return c}
  val symbol="OANDA:XAUUSD"
  check(get(symbol,false).status==401)
  check(get("OANDA:BTCUSD").status==400)
  check(get(symbol).result?.get("available")==true)
+ check(getProgress(symbol,false).status==401)
+ check(getProgress(symbol).result?.get("active")==false)
  val open=post(symbol,"open"){put("date","2020-01-01")};check(open.status==200 && open.result?.get("found")==true)
  val opened=(open.result?.get("candles") as JSONArray).values;check(opened.size==1)
  val first=HistDataStore.store.bars.first().time
@@ -25,6 +28,8 @@ fun main() = runBlocking {
  check(post(symbol,"open"){put("date","not-a-date")}.status==400)
  check(post(symbol,"download"){put("period","bad")}.status==400)
  check(post(symbol,"download"){put("period","2020")}.status==200)
+ check(getProgress(symbol).result?.get("active")==false)
  check((post(symbol,"periods").result?.get("periods") as JSONArray).values==listOf("2021"))
+ check(getProgress(symbol).result?.get("active")==false)
  println("OK — extracted authenticated history routes, gap privacy, download and invalid input")
 }

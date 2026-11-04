@@ -8,7 +8,7 @@ dom.window.HTMLCanvasElement.prototype.getContext=()=>context;
 const {api}=await import('../../app/src/main/assets/remote/js/api.js');
 let calls=[], downloads=[], release=null;
 const first={t:1700000000000,o:100,h:102,l:99,c:101,v:0}, later={t:first.t+180000,o:102,h:112,l:101,c:108,v:0};
-api.get=async()=>({symbol:'XAUUSD',available:true,differentFeed:false});
+api.get=async(path)=>path.includes('/progress')?{active:true,message:'Importing 2020 · 10,000 candles…'}:{symbol:'XAUUSD',available:true,differentFeed:false};
 api.post=async(path,body)=>{
   calls.push(structuredClone(body));
   if(body.action==='open')return {found:true,candles:[{...first,t:first.t-60000},first]};
@@ -35,6 +35,7 @@ btn('Continue across gap').click();await wait();
 assert(document.querySelector('.history-summary').textContent.includes('estimates'));
 assert(calls.at(-1).allowGap);btn('Close trade').click();assert(document.querySelector('.history-summary').textContent.includes('1 trades'));
 btn('Download history').click();await new Promise(r=>setTimeout(r,360));assert.deepEqual(downloads,['2020']);
+assert(document.body.textContent.includes('Importing 2020 · 10,000 candles'), 'the web panel displays live phone-side import progress');
 btn('Stop after this period').click();release();await wait();assert.deepEqual(downloads,['2020'],'stopping does not start another period');
 dialog.close();assert.equal(document.querySelector('.modal-backdrop'),null);
 api.get=async()=>({symbol:'XAUUSD',available:false,differentFeed:false});

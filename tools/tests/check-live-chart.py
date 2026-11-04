@@ -22,17 +22,23 @@ for interval, label, millis in [
 ]:
     assert f'("{interval}", "{label}", {millis})' in timeframes, (interval, label)
 assert 'fun barMillis(value: String): Long = of(value)?.barMs ?: 0L' in timeframes
-# TradingView rejects synthetic seconds and 5H series. Seconds come from quote
-# updates on the same socket; 5H is made from five one-hour source bars.
+# Seconds come from quote updates on the same socket; non-native minute/hour
+# intervals are built from 1M, 15M or 1H source bars instead of direct series calls.
 assert '"qsd" -> mergeQuote(packet)' in feed
 assert '"quote_create_session"' in feed and '"quote_add_symbols"' in feed
 assert '"quote_fast_symbols"' in feed and '"lp_time"' in feed
-assert 'val sourceInterval = if (isFiveHourInterval()) "1H" else interval' in feed
-assert '(requestedBars * FIVE_HOURLY_SOURCE_COUNT + FIVE_HOURLY_SOURCE_COUNT - 1)' in feed
+assert 'private fun resamplePlan(): ResamplePlan? = when (interval.uppercase())' in feed
+for plan in (
+    '"2" -> ResamplePlan("1", 2, ChartTimeframe.barMillis(interval))',
+    '"45M" -> ResamplePlan("15", 3, ChartTimeframe.barMillis(interval))',
+    '"5H" -> ResamplePlan("1H", 5, ChartTimeframe.barMillis(interval))',
+):
+    assert plan in feed, plan
+assert '(requestedBars * it.sourceBarsPerTarget + it.sourceBarsPerTarget - 1)' in feed
 assert '.coerceAtMost(MAX_SOURCE_BARS)' in feed
 assert '.put(SERIES_SYMBOL).put(sourceInterval).put(sourceBars)' in feed
-assert 'aggregateFiveHourBars(fiveHourSourceBars.values)' in feed
-assert 'Math.floorDiv(bar.time, FIVE_HOUR_MS) * FIVE_HOUR_MS' in feed
+assert 'aggregateBars(resampleSourceBars.values, plan.targetBarMs)' in feed
+assert 'Math.floorDiv(bar.time, targetBarMs) * targetBarMs' in feed
 for field in (
     'open = previous.open', 'high = maxOf(previous.high, bar.high)',
     'low = minOf(previous.low, bar.low)', 'close = bar.close',
@@ -96,4 +102,4 @@ assert 'private fun nextDash(' in markets and 'private fun nextChannelWidth(' in
 assert 'contentDescription = "Drawing line style"' in markets
 assert 'contentDescription = "Channel width"' in markets
 
-print('OK — shared timeframe list, synthetic second/5H resampling, line style and channel width parity, interval routing, native plot and display-only animation wiring')
+print('OK — shared timeframe list, synthetic seconds/2M/45M/5H resampling, line style and channel width parity, interval routing, native plot and display-only animation wiring')

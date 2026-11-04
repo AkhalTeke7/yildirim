@@ -23,10 +23,11 @@ there is no "second chart" anywhere — see §2.
 Not every listed interval is a native TradingView series. `TradingViewChartFeed`
 subscribes to live quote updates on the same socket for 1S/5S/10S, builds OHLC
 bars and caches them by symbol/timeframe; they start collecting when the feed
-opens, so there is no fabricated pre-subscription tick history. For 5H it
-requests 1H bars and folds them into five-hour buckets, including updates to the currently forming
-bucket. This avoids asking the service for the unsupported resolutions that
-returned `series_error`.
+opens, so there is no fabricated pre-subscription tick history. The other
+synthetic intervals use native source bars: 2M from 1M × 2, 45M from 15M × 3,
+and 5H from 1H × 5. Each source update rebuilds its enclosing target bucket,
+including the one currently forming, rather than asking `create_series` for a
+target resolution TradingView may reject with `series_error`.
 
 Both surfaces read `data/local/ChartTimeframes.kt`, so the two lists cannot drift
 again. Before that file existed they were separate literals — the browser offered

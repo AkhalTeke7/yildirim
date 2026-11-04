@@ -54,15 +54,21 @@ data class ChartSnapshot(
  *   set_auth_token -> chart_create_session -> resolve_symbol -> create_series
  *   <- timescale_update / du   (bars arrive as [time, open, high, low, close, ...])
  *
- * The service rejects 5H and seconds resolutions on this feed. 5H is resampled
- * from 1H bars; 1S/5S/10S are built from live `qsd` quote updates on a quote
- * session sharing the same WebSocket.
+ * Synthetic 2M, 45M and 5H bars are resampled from 1M, 15M and 1H source bars;
+ * 1S/5S/10S are built from live `qsd` quote updates on a quote session sharing
+ * the same WebSocket. No unsupported synthetic interval is sent to create_series.
  *
  * Quotes already reach `widgetdata.tradingview.com`, so this host lives in the
  * same reachable neighbourhood. Anything that goes wrong leaves the UI on the
  * live tick chart instead of an empty box.
  */
 class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompletion: Boolean = false) {
+    private data class ResamplePlan(
+        val sourceInterval: String,
+        val sourceBarsPerTarget: Int,
+        val targetBarMs: Long,
+    )
+
     private var initialSeriesComplete = false
 
     private val client: OkHttpClient = http.newBuilder()
@@ -95,8 +101,8 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
     /** Last bars per symbol|interval, so returning to the chart is instant. */
     private val cache = HashMap<String, List<Candle>>()
 
-    /** Raw one-hour input needed to rebuild a rolling 5H series after each update. */
-    private val fiveHourSourceBars = TreeMap<Long, Candle>()
+    /** Raw source bars needed to rebuild a synthetic interval after each update. */
+    private val resampleSourceBars = TreeMap<Long, Candle>()
 
     /** Last quote event time per second-bar bucket, for out-of-order quote frames. */
     private val tickBarLastTimes = HashMap<Long, Long>()
@@ -111,7 +117,7 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         if (attached && this.symbol == symbol && this.interval == interval && requestedBars == count) return
         requestedBars = count
         initialSeriesComplete = false
-        fiveHourSourceBars.clear()
+        resampleSourceBars.clear()
         tickBarLastTimes.clear()
         this.symbol = symbol
         this.interval = interval
@@ -149,7 +155,7 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         socket?.close(1000, "Chart closed")
         socket = null
         quoteSubscribed = false
-        fiveHourSourceBars.clear()
+        resampleSourceBars.clear()
         tickBarLastTimes.clear()
         _state.value = ChartSnapshot()
     }
@@ -236,13 +242,16 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         val fresh = parseBars(packet)
         if (fresh.isEmpty()) return
 
-        val targetBars = if (isFiveHourInterval()) {
-            // The service rejects 5H series. Keep its 1H source bars so updates to
-            // the open hour can rebuild the enclosing five-hour candle correctly.
-            fresh.forEach { fiveHourSourceBars[it.time] = it }
-            while (fiveHourSourceBars.size > MAX_SOURCE_BARS) fiveHourSourceBars.pollFirstEntry()
-            aggregateFiveHourBars(fiveHourSourceBars.values)
-        } else fresh
+        val plan = resamplePlan()
+        val targetBars = if (plan == null) {
+            fresh
+        } else {
+            // Keep the lower-timeframe source bars so an update to an open source
+            // bar rebuilds its enclosing target candle instead of losing its OHLC.
+            fresh.forEach { resampleSourceBars[it.time] = it }
+            while (resampleSourceBars.size > MAX_SOURCE_BARS) resampleSourceBars.pollFirstEntry()
+            aggregateBars(resampleSourceBars.values, plan.targetBarMs)
+        }
         mergeCandles(targetBars)
     }
 
@@ -311,11 +320,20 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         )
     }
 
-    /** Fold available 1H bars into UTC-aligned 5H buckets, including the live bucket. */
-    private fun aggregateFiveHourBars(source: Collection<Candle>): List<Candle> {
+    /** Lower resolutions the feed can aggregate when TradingView rejects a series. */
+    private fun resamplePlan(): ResamplePlan? = when (interval.uppercase()) {
+        "2" -> ResamplePlan("1", 2, ChartTimeframe.barMillis(interval))
+        "45M" -> ResamplePlan("15", 3, ChartTimeframe.barMillis(interval))
+        "5H" -> ResamplePlan("1H", 5, ChartTimeframe.barMillis(interval))
+        else -> null
+    }
+
+    /** Fold source bars into UTC-aligned buckets, including the currently forming one. */
+    private fun aggregateBars(source: Collection<Candle>, targetBarMs: Long): List<Candle> {
+        if (targetBarMs <= 0L) return emptyList()
         val grouped = TreeMap<Long, Candle>()
         for (bar in source) {
-            val bucket = Math.floorDiv(bar.time, FIVE_HOUR_MS) * FIVE_HOUR_MS
+            val bucket = Math.floorDiv(bar.time, targetBarMs) * targetBarMs
             val previous = grouped[bucket]
             grouped[bucket] = if (previous == null) {
                 bar.copy(time = bucket)
@@ -334,8 +352,6 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
     }
 
     private fun isSecondInterval(): Boolean = interval.uppercase() in SECOND_INTERVALS
-
-    private fun isFiveHourInterval(): Boolean = interval.equals("5H", ignoreCase = true)
 
     /** TradingView quote timestamps are seconds; tolerate millisecond variants too. */
     private fun quoteTimeMillis(value: Any?): Long {
@@ -398,11 +414,12 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
             .put("adjustment", "splits")
             .put("session", "regular")
             .toString()
-        val sourceInterval = if (isFiveHourInterval()) "1H" else interval
-        val sourceBars = if (isFiveHourInterval()) {
-            (requestedBars * FIVE_HOURLY_SOURCE_COUNT + FIVE_HOURLY_SOURCE_COUNT - 1)
+        val plan = resamplePlan()
+        val sourceInterval = plan?.sourceInterval ?: interval
+        val sourceBars = plan?.let {
+            (requestedBars * it.sourceBarsPerTarget + it.sourceBarsPerTarget - 1)
                 .coerceAtMost(MAX_SOURCE_BARS)
-        } else requestedBars
+        } ?: requestedBars
         send(
             "resolve_symbol",
             JSONArray().put(session).put(SERIES_SYMBOL).put("=$resolvedSymbol"),
@@ -532,8 +549,6 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         const val SERIES_NAME = "s1"
         const val FIRST_WATCHDOG_SECONDS = 6L
         const val RETRY_WATCHDOG_SECONDS = 6L
-        const val FIVE_HOURLY_SOURCE_COUNT = 5
-        const val FIVE_HOUR_MS = 18_000_000L
         const val MAX_SOURCE_BARS = 5_000
         const val MILLISECOND_TIMESTAMP_THRESHOLD = 100_000_000_000.0
         val SECOND_INTERVALS = setOf("1S", "5S", "10S")

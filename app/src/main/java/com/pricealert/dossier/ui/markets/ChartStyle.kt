@@ -92,6 +92,14 @@ data class ChartDrawing(
     val groupId: String = "",
     // Position tools use p1=entry, p2=target and stopPrice for the stop.
     val stopPrice: Double? = null,
+    /**
+     * Dash pattern in dp (`[5, 3]` dashed, `[2, 2]` dotted); empty is solid. The
+     * browser has always stored this, so keeping it here is what makes a style
+     * chosen on either surface survive the trip to the other one.
+     */
+    val dash: List<Float> = emptyList(),
+    /** Parallel-channel offset in price units; null keeps the legacy half-drag. */
+    val channelWidth: Float? = null,
 )
 
 /**
@@ -102,6 +110,21 @@ object ChartDrawings {
     fun color(value: String?): String? = value?.takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }?.lowercase()
     fun width(value: Double): Float? = value.takeIf { it.isFinite() && it in 1.0..6.0 }?.toFloat()
     fun opacity(value: Double): Float? = value.takeIf { it.isFinite() && it in 0.0..1.0 }?.toFloat()
+
+    /** Dash arrays are on/off lengths; anything else falls back to a solid line. */
+    fun dash(values: List<Float>): List<Float> =
+        values.takeIf { it.size in 2..4 && it.all { length -> length.isFinite() && length in 0.5f..40f } }
+            ?: emptyList()
+
+    /** Solid / dashed / dotted, matching the browser's three-way line style. */
+    fun dashOf(style: String?): List<Float> = when (style?.lowercase()) {
+        "dashed", "dash" -> listOf(5f, 3f)
+        "dotted", "dot" -> listOf(2f, 2f)
+        else -> emptyList()
+    }
+
+    fun channelWidth(value: Double): Float? =
+        value.takeIf { it.isFinite() && it > 0.0 && it < 1.0e9 }?.toFloat()
 
     /** One sheet per instrument, independent of timeframe. */
     fun key(symbol: String, @Suppress("UNUSED_PARAMETER") interval: String): String = "$symbol|*"
@@ -132,6 +155,10 @@ object ChartDrawings {
                         groupId = o.optString("groupId").take(100),
                         stopPrice = if (tool == DrawingTool.LONG || tool == DrawingTool.SHORT)
                             o.optDouble("stopPrice").takeIf { it.isFinite() } else null,
+                        dash = o.optJSONArray("dash")?.let { array ->
+                            dash((0 until array.length()).map { array.optDouble(it).toFloat() })
+                        } ?: dashOf(o.optString("dash").takeIf { it.isNotBlank() }),
+                        channelWidth = channelWidth(o.optDouble("channelWidth")),
                     )
                     if (tool in setOf(DrawingTool.LONG, DrawingTool.SHORT) &&
                         (item.stopPrice == null || !item.p1.isFinite() || !item.p2.isFinite() ||
@@ -171,7 +198,9 @@ object ChartDrawings {
                     .put("fillOpacity", d.fillOpacity?.toString()?.toDouble())
                     .put("locked", d.locked)
                     .put("groupId", d.groupId.take(100))
-                    .put("stopPrice", d.stopPrice),
+                    .put("stopPrice", d.stopPrice)
+                    .put("dash", if (d.dash.isEmpty()) JSONObject.NULL else JSONArray(d.dash))
+                    .put("channelWidth", d.channelWidth?.toString()?.toDouble()),
             )
         }
         root.put(key, array)

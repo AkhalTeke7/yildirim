@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Palette
@@ -121,7 +123,10 @@ import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.PriceQuote
 import com.pricealert.dossier.data.local.ChartSnapshot
+import com.pricealert.dossier.data.local.ChartPaneLayout
+import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
+import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.normalizeNumber
 import com.pricealert.dossier.ui.components.ButtonVariant
@@ -145,6 +150,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class MarketUi(
@@ -229,6 +235,18 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     /** Point the shared chart feed at the selected market. */
     fun selectChart(symbol: String, interval: String) {
         container.chartFeed.open(symbol, interval)
+    }
+
+    /** Split view: how many charts share the screen, and the extra panes' feeds. */
+    val paneLayout: StateFlow<ChartPaneLayout> = container.chartPanes.layout
+    val paneFeeds: StateFlow<List<TradingViewChartFeed>> = container.chartPanes.extra
+
+    /** One button cycles one → two columns → two rows → four panes → one. */
+    fun cyclePaneLayout() = container.chartPanes.setLayout(container.chartPanes.layout.value.next())
+
+    /** Points an extra pane at an instrument; pane 0 keeps [selectChart]. */
+    fun selectPane(index: Int, symbol: String, interval: String) {
+        container.chartPanes.open(index, symbol, interval)
     }
 
     init {
@@ -335,6 +353,12 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
     val isOnline = selectedMarket?.online == true
+    // Split view: the layout, the extra panes, and which pane the controls drive.
+    val paneLayout by viewModel.paneLayout.collectAsStateCompat()
+    val paneFeeds by viewModel.paneFeeds.collectAsStateCompat()
+    var focusedPane by remember { mutableStateOf(0) }
+    // A narrower layout hides the panes, so focus has to come back to the shared chart.
+    LaunchedEffect(paneLayout) { if (focusedPane >= paneLayout.count) focusedPane = 0 }
 
     LaunchedEffect(viewModel) { viewModel.refresh() }
     // The feed is shared with the web. Follow remote symbol/timeframe changes
@@ -398,7 +422,8 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                             onClick = {
                                 selectedPair = meta.pair
                                 pairMenuOpen = false
-                                viewModel.selectChart(meta.symbol, interval)
+                                if (focusedPane == 0) viewModel.selectChart(meta.symbol, interval)
+                                else viewModel.selectPane(focusedPane, meta.symbol, interval)
                             },
                         )
                     }
@@ -443,8 +468,20 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         indicatorCount = attachedIndicators.size,
                         settings = settings,
                         onInterval = {
-                            interval = it
-                            viewModel.selectChart(selectedMarket.symbol, it)
+                            if (focusedPane == 0) {
+                                interval = it
+                                viewModel.selectChart(selectedMarket.symbol, it)
+                            } else {
+                                viewModel.selectPane(focusedPane, selectedMarket.symbol, it)
+                            }
+                        },
+                        paneLayout = paneLayout,
+                        paneFeeds = paneFeeds,
+                        focusedPane = focusedPane,
+                        onFocusPane = { focusedPane = it },
+                        onCycleLayout = {
+                            viewModel.cyclePaneLayout()
+                            focusedPane = 0
                         },
                         onIndicators = { indicatorsOpen = true },
                         onCandleAppearance = viewModel::updateCandleAppearance,
@@ -493,6 +530,11 @@ private fun MarketCard(
     onRedoDrawing: (String) -> Unit,
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit = {},
+    paneLayout: ChartPaneLayout = ChartPaneLayout.SINGLE,
+    paneFeeds: List<TradingViewChartFeed> = emptyList(),
+    focusedPane: Int = 0,
+    onFocusPane: (Int) -> Unit = {},
+    onCycleLayout: () -> Unit = {},
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
@@ -601,6 +643,14 @@ private fun MarketCard(
         val next = options.firstOrNull { it > current + 0.001f } ?: 0f
         onDrawings(drawingKey) { currentDrawings -> currentDrawings.map { if (it.id == selected.id) it.copy(fillOpacity = next) else it } }
     }
+    val updateDash: (ChartDrawing) -> Unit = { selected ->
+        onDrawings(drawingKey) { current -> current.map { if (it.id == selected.id) it.copy(dash = nextDash(it.dash)) else it } }
+    }
+    val updateChannelWidth: (ChartDrawing) -> Unit = { selected ->
+        onDrawings(drawingKey) { current ->
+            current.map { if (it.id == selected.id && it.tool == DrawingTool.CHANNEL) it.copy(channelWidth = nextChannelWidth(it)) else it }
+        }
+    }
     val addDrawing: (ChartDrawing) -> Unit = { added ->
         if (isPosition(added.tool)) placementSelectionId = added.id
         onDrawings(drawingKey) { current -> current + added }
@@ -662,6 +712,17 @@ private fun MarketCard(
             val opacity = first.fillOpacity ?: if (first.tool == DrawingTool.RECT) 0.1f else 0f
             val next = values.firstOrNull { it > opacity + 0.001f } ?: 0f
             onDrawings(drawingKey) { current -> current.map { if (it.id in ids && it.tool in fillTools) it.copy(fillOpacity = next) else it } }
+        }
+    }
+
+    val groupDash: () -> Unit = {
+        val ids = selectedDrawingIds
+        onDrawings(drawingKey) { current -> current.map { if (it.id in ids) it.copy(dash = nextDash(it.dash)) else it } }
+    }
+    val groupChannelWidth: () -> Unit = {
+        val ids = selectedDrawingIds
+        onDrawings(drawingKey) { current ->
+            current.map { if (it.id in ids && it.tool == DrawingTool.CHANNEL) it.copy(channelWidth = nextChannelWidth(it)) else it }
         }
     }
 
@@ -741,6 +802,12 @@ private fun MarketCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
             ChartAction(
+                icon = Icons.Filled.GridView,
+                contentDescription = "Chart layout · ${paneLayout.label}",
+                active = paneLayout.count > 1,
+                onClick = onCycleLayout,
+            )
+            ChartAction(
                 icon = Icons.Filled.Fullscreen,
                 contentDescription = "Full screen chart",
                 onClick = { fullscreen = true },
@@ -794,6 +861,27 @@ private fun MarketCard(
         Spacer(Modifier.height(8.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
         Box(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it }) {
+            if (paneLayout.count > 1) {
+                // Split view is a viewing mode: pane 0 keeps the drawing tools, the
+                // indicators and the alert line, and the extra panes show candles.
+                SplitChartGrid(
+                    layout = paneLayout,
+                    primary = chart,
+                    extra = paneFeeds,
+                    style = ChartPaneStyle(
+                        precisionOf = { symbol ->
+                            TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: marketMeta.fixed
+                        },
+                        skinId = settings.chartSkin,
+                        background = settings.chartBackground,
+                        appearance = settings.candleAppearance,
+                        bull = settings.candleBull,
+                        bear = settings.candleBear,
+                        focused = focusedPane,
+                        onFocus = onFocusPane,
+                    ),
+                )
+            } else {
             PriceChart(
                 candles = chart.candles,
                 precision = marketMeta.fixed,
@@ -835,7 +923,8 @@ private fun MarketCard(
             if (selectedDrawings.size > 1 && tool == DrawingTool.NONE) {
                 MultipleDrawingToolbar(selectedDrawings, chartSize, onGroup = groupSelected, onUngroup = ungroupSelected,
                     onDuplicate = duplicateSelection, onDelete = deleteSelection, onColor = groupColor, onFill = groupFill,
-                    onWidth = groupWidth, onOpacity = groupOpacity)
+                    onWidth = groupWidth, onOpacity = groupOpacity,
+                    onDash = groupDash, onChannelWidth = groupChannelWidth)
             } else if (selectedDrawing != null && tool == DrawingTool.NONE) {
                 FloatingDrawingToolbar(selectedDrawing, chartSize,
                     fallbackColor = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText,
@@ -843,6 +932,8 @@ private fun MarketCard(
                     onFillColor = { drawingFillId = selectedDrawing.id },
                     onOpacity = { updateOpacity(selectedDrawing) },
                     onWidth = { updateWidth(selectedDrawing) },
+                    onDash = { updateDash(selectedDrawing) },
+                    onChannelWidth = { updateChannelWidth(selectedDrawing) },
                     onEditText = { noteEditorId = selectedDrawing.id },
                     onEditPosition = { positionEditorId = selectedDrawing.id },
                     onLock = { toggleDrawingLock(selectedDrawing) },
@@ -859,6 +950,7 @@ private fun MarketCard(
                     fontSize = 9.sp,
                     color = palette.muted,
                 )
+            }
             }
         }
 
@@ -924,6 +1016,10 @@ private fun MarketCard(
             onGroupFill = groupFill,
             onGroupWidth = groupWidth,
             onGroupOpacity = groupOpacity,
+            onDash = updateDash,
+            onChannelWidth = updateChannelWidth,
+            onGroupDash = groupDash,
+            onGroupChannelWidth = groupChannelWidth,
             onEditText = { noteEditorId = it.id },
             onEditPosition = { positionEditorId = it.id },
             onEditColor = { drawingColorId = it.id },
@@ -1076,6 +1172,8 @@ private fun FloatingDrawingToolbar(
     onFillColor: () -> Unit,
     onOpacity: () -> Unit,
     onWidth: () -> Unit,
+    onDash: () -> Unit,
+    onChannelWidth: () -> Unit,
     onEditText: () -> Unit,
     onEditPosition: () -> Unit,
     onLock: () -> Unit,
@@ -1126,6 +1224,12 @@ private fun FloatingDrawingToolbar(
         }
         Text("${drawing.width ?: 2f}px", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onWidth).padding(6.dp)
             .semantics { contentDescription = "Drawing width" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, color = palette.bone)
+        Text(dashLabel(drawing.dash), Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onDash).padding(6.dp)
+            .semantics { contentDescription = "Drawing line style" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone)
+        if (drawing.tool == DrawingTool.CHANNEL) {
+            Text(channelLabel(drawing), Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onChannelWidth).padding(6.dp)
+                .semantics { contentDescription = "Channel width" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone)
+        }
         if (isPosition(drawing.tool) && !drawing.locked) ChartAction(Icons.Filled.Tune, "Edit position levels", onClick = onEditPosition)
         ChartAction(Icons.Filled.TextFields, "Edit drawing text", onClick = onEditText)
         ChartAction(Icons.Filled.ContentCopy, "Duplicate selected drawing", onClick = onDuplicate)
@@ -1142,6 +1246,7 @@ private fun MultipleDrawingToolbar(
     drawings: List<ChartDrawing>, bounds: IntSize,
     onGroup: () -> Unit, onUngroup: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
     onColor: () -> Unit, onFill: () -> Unit, onWidth: () -> Unit, onOpacity: () -> Unit,
+    onDash: () -> Unit, onChannelWidth: () -> Unit,
 ) {
     val palette = Dossier.colors
     val shared = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
@@ -1178,6 +1283,13 @@ private fun MultipleDrawingToolbar(
                 .semantics { contentDescription = "Selected drawings fill color" }, fontSize = 10.sp, color = palette.bone)
             Text("OPACITY", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpacity).padding(6.dp)
                 .semantics { contentDescription = "Selected drawings fill opacity" }, fontSize = 10.sp, color = palette.bone)
+        }
+        Text(dashLabel(drawings.first().dash), Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onDash).padding(6.dp)
+            .semantics { contentDescription = "Selected drawings line style" }, fontSize = 10.sp, color = palette.bone)
+        if (drawings.any { it.tool == DrawingTool.CHANNEL }) {
+            Text(channelLabel(drawings.first { it.tool == DrawingTool.CHANNEL }), Modifier.clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onChannelWidth).padding(6.dp)
+                .semantics { contentDescription = "Selected channels width" }, fontSize = 10.sp, color = palette.bone)
         }
         if (sameStorage) ChartAction(Icons.Filled.Link, "Group selected drawings", onClick = onGroup)
         else Text("Group shared or local tools separately", Modifier.padding(horizontal = 4.dp), fontSize = 10.sp, color = palette.muted)
@@ -1597,6 +1709,10 @@ private fun FullscreenChartDialog(
     onGroupFill: () -> Unit,
     onGroupWidth: () -> Unit,
     onGroupOpacity: () -> Unit,
+    onDash: (ChartDrawing) -> Unit,
+    onChannelWidth: (ChartDrawing) -> Unit,
+    onGroupDash: () -> Unit,
+    onGroupChannelWidth: () -> Unit,
     onEditText: (ChartDrawing) -> Unit,
     onEditPosition: (ChartDrawing) -> Unit,
     onEditColor: (ChartDrawing) -> Unit,
@@ -1781,11 +1897,13 @@ private fun FullscreenChartDialog(
                         if (selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
                             MultipleDrawingToolbar(selected, chartSize, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
                                 onDuplicate = onDuplicateSelection, onDelete = onDeleteSelection, onColor = onGroupColor,
-                                onFill = onGroupFill, onWidth = onGroupWidth, onOpacity = onGroupOpacity)
+                                onFill = onGroupFill, onWidth = onGroupWidth, onOpacity = onGroupOpacity,
+                                onDash = onGroupDash, onChannelWidth = onGroupChannelWidth)
                         } else drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
                             if (localTool == DrawingTool.NONE && !alertArmed) {
                                 FloatingDrawingToolbar(selected, chartSize, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
-                                    onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected) }, onWidth = { onWidth(selected) }, onEditText = { onEditText(selected) },
+                                    onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected) }, onWidth = { onWidth(selected) },
+                                    onDash = { onDash(selected) }, onChannelWidth = { onChannelWidth(selected) }, onEditText = { onEditText(selected) },
                                     onEditPosition = { onEditPosition(selected) },
                                     onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },
                                     onDelete = { onRemoveDrawing(selected) })
@@ -2099,34 +2217,163 @@ private fun AlertDrawPanel(
 private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateCompat() =
     this.collectAsState()
 
-/** Timeframes offered above the chart, mirroring TradingView's shortcodes. */
-private val CHART_INTERVALS = listOf(
-    "1" to "1M",
-    "3" to "3M",
-    "5" to "5M",
-    "15" to "15M",
-    "30" to "30M",
-    "1H" to "1H",
-    "4H" to "4H",
-    "1D" to "1D",
-)
+/**
+ * Timeframes offered above the chart. The list lives in [ChartTimeframe] because
+ * the web dashboard serves the same one: two lists drifted apart once already,
+ * and a timeframe only the browser knew left this rail with nothing highlighted.
+ */
+private val CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.pairs
 
-private fun intervalLabel(interval: String): String =
-    CHART_INTERVALS.firstOrNull { it.first == interval }?.second ?: interval
+private fun intervalLabel(interval: String): String = ChartTimeframe.label(interval)
 
 /**
- * Intraday bar duration. Daily candle timestamps do not necessarily identify
- * the exchange session close, so daily and unknown intervals disable the timer.
+ * Nominal bar duration for the countdown clock. Daily candle timestamps do not
+ * necessarily identify the exchange session close, so `1D` and anything the feed
+ * does not know keep the timer off.
  */
-private fun intervalMillis(interval: String): Long = when (interval.uppercase()) {
-    "1" -> 60_000L
-    "3" -> 180_000L
-    "5" -> 300_000L
-    "15" -> 900_000L
-    "30" -> 1_800_000L
-    "1H" -> 3_600_000L
-    "4H" -> 14_400_000L
-    else -> 0L
+private fun intervalMillis(interval: String): Long = ChartTimeframe.barMillis(interval)
+
+/** What every pane needs besides its own candles. */
+private data class ChartPaneStyle(
+    val precisionOf: (String) -> Int,
+    val skinId: String,
+    val background: Long,
+    val appearance: CandleAppearance?,
+    val bull: Long?,
+    val bear: Long?,
+    val focused: Int,
+    val onFocus: (Int) -> Unit,
+)
+
+/**
+ * Two or four charts at once. Pane 0 is the shared chart the phone and the
+ * dashboard already follow; the rest are extra feeds allocated by the chosen
+ * layout. Tapping a pane focuses it, and the instrument menu plus the timeframe
+ * rail then act on that pane.
+ */
+@Composable
+private fun SplitChartGrid(
+    layout: ChartPaneLayout,
+    primary: ChartSnapshot,
+    extra: List<TradingViewChartFeed>,
+    style: ChartPaneStyle,
+) {
+    Column(Modifier.fillMaxSize()) {
+        when (layout) {
+            ChartPaneLayout.SPLIT_V -> Row(Modifier.fillMaxWidth().weight(1f)) {
+                PaneChart(primary, 0, style)
+                FeedPane(extra.getOrNull(0), 1, style)
+            }
+            ChartPaneLayout.SPLIT_H -> {
+                Row(Modifier.fillMaxWidth().weight(1f)) { PaneChart(primary, 0, style) }
+                Row(Modifier.fillMaxWidth().weight(1f)) { FeedPane(extra.getOrNull(0), 1, style) }
+            }
+            ChartPaneLayout.GRID -> {
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    PaneChart(primary, 0, style)
+                    FeedPane(extra.getOrNull(0), 1, style)
+                }
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    FeedPane(extra.getOrNull(1), 2, style)
+                    FeedPane(extra.getOrNull(2), 3, style)
+                }
+            }
+            // SplitChartGrid is only mounted for a real split; keep the compiler happy.
+            ChartPaneLayout.SINGLE -> Unit
+        }
+    }
+}
+
+/** One pane backed by an extra chart feed. RowScope, so a missing pane still holds its column. */
+@Composable
+private fun RowScope.FeedPane(feed: TradingViewChartFeed?, index: Int, style: ChartPaneStyle) {
+    if (feed == null) {
+        Spacer(Modifier.weight(1f))
+        return
+    }
+    val snapshot by feed.state.collectAsStateCompat()
+    PaneChart(snapshot, index, style)
+}
+
+/** One cell: candles, the pane's own symbol label, and a tap target for focus. */
+@Composable
+private fun RowScope.PaneChart(snapshot: ChartSnapshot, index: Int, style: ChartPaneStyle) {
+    val palette = Dossier.colors
+    val focused = index == style.focused
+    Box(
+        Modifier.weight(1f).fillMaxHeight().padding(1.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .border(
+                width = 1.dp,
+                color = if (focused) palette.red else palette.line,
+                shape = RoundedCornerShape(6.dp),
+            )
+            .clickable { style.onFocus(index) },
+    ) {
+        PriceChart(
+            candles = snapshot.candles,
+            precision = style.precisionOf(snapshot.symbol),
+            modifier = Modifier.fillMaxSize(),
+            resetKey = snapshot.symbol + snapshot.interval,
+            viewportKey = snapshot.symbol,
+            loading = snapshot.loading,
+            bullColor = style.bull,
+            bearColor = style.bear,
+            candleAppearance = style.appearance,
+            symbol = snapshot.symbol,
+            timeframeLabel = intervalLabel(snapshot.interval),
+            intervalMs = intervalMillis(snapshot.interval),
+            skinId = style.skinId,
+            backgroundColor = style.background,
+        )
+        Text(
+            "${snapshot.symbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}",
+            Modifier.align(Alignment.TopEnd).padding(4.dp),
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 8.sp,
+            color = if (focused) palette.red else palette.muted,
+        )
+    }
+}
+
+/** Solid -> dashed -> dotted -> solid, matching the browser's three-way control. */
+private fun nextDash(current: List<Float>): List<Float> = when {
+    current.isEmpty() -> listOf(5f, 3f)
+    current.first() >= 4f -> listOf(2f, 2f)
+    else -> emptyList()
+}
+
+private fun dashLabel(dash: List<Float>): String = when {
+    dash.isEmpty() -> "SOLID"
+    dash.first() >= 4f -> "DASH"
+    else -> "DOT"
+}
+
+/**
+ * Parallel-channel width, cycled as a fraction of the drawing's own price span so
+ * the control means the same thing on gold and on a currency pair. The browser
+ * stores the result as price units, which is why [ChartDrawing.channelWidth] is
+ * not a percentage.
+ */
+private fun nextChannelWidth(drawing: ChartDrawing): Float? {
+    val span = abs(drawing.p2 - drawing.p1).takeIf { it > 0.0 }
+        ?: (abs(drawing.p1) * 0.002).takeIf { it > 0.0 }
+        ?: 1.0
+    val ratio = drawing.channelWidth?.let { it / span.toFloat() }
+    val next = when {
+        ratio == null -> 0.25f
+        ratio < 0.4f -> 0.5f
+        ratio < 0.75f -> 1f
+        ratio < 1.25f -> 1.5f
+        else -> null
+    }
+    return next?.let { (span * it).toFloat() }
+}
+
+private fun channelLabel(drawing: ChartDrawing): String {
+    val span = abs(drawing.p2 - drawing.p1)
+    val ratio = drawing.channelWidth?.let { if (span > 0.0) it / span.toFloat() else null }
+    return ratio?.let { "CH ${(it * 100).roundToInt()}%" } ?: "CH 50%"
 }
 
 /**

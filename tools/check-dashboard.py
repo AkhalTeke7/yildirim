@@ -14,7 +14,10 @@ It checks, in order:
   3. every `icon('name')` used by a view exists in the icon map in `ui.js`;
   4. every CSS class referenced from JS or HTML is defined in the stylesheet
      (reported as a warning — a class may legitimately be added at runtime);
-  5. `index.html` only references assets that exist.
+  5. `index.html` only references assets that exist;
+  6. each file balances its braces and has no `return` outside a function — the
+     two ways an ES module stops parsing, which a browser reports as “Illegal
+     return statement” on a page that then never mounts.
 
 Usage: python3 tools/check-dashboard.py [--quiet]
 Exit code 1 on a hard failure (1-3, 5), 0 otherwise.
@@ -101,6 +104,123 @@ def check_imports(files: dict[Path, str]) -> list[str]:
     return problems
 
 
+def mask_code(source: str) -> str:
+    """Blanks comments, strings, templates and regex literals, keeping offsets.
+
+    Same length as the input and never touches newlines, so a problem found in the
+    result can still be reported with the real line number.
+    """
+    out = list(source)
+    blank = lambda start, end: out.__setitem__(slice(start, end), [("\n" if c == "\n" else " ") for c in source[start:end]])
+    index, length = 0, len(source)
+    regex_allowed = True  # `true` where a `/` would start a regex, not a division
+    while index < length:
+        char = source[index]
+        if char == "/" and source.startswith("//", index):
+            end = source.find("\n", index)
+            end = length if end < 0 else end
+            blank(index, end)
+            index = end
+        elif char == "/" and source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            end = length if end < 0 else end + 2
+            blank(index, end)
+            index = end
+        elif char in "'\"`":
+            cursor, escaped = index + 1, False
+            while cursor < length:
+                current = source[cursor]
+                if escaped:
+                    escaped = False
+                elif current == "\\":
+                    escaped = True
+                elif current == char:
+                    cursor += 1
+                    break
+                cursor += 1
+            blank(index, cursor)
+            index = cursor
+            regex_allowed = False
+        elif char == "/" and regex_allowed:
+            cursor, escaped, in_class = index + 1, False, False
+            while cursor < length:
+                current = source[cursor]
+                if escaped:
+                    escaped = False
+                elif current == "\\":
+                    escaped = True
+                elif current == "[":
+                    in_class = True
+                elif current == "]":
+                    in_class = False
+                elif current == "/" and not in_class:
+                    cursor += 1
+                    break
+                elif current == "\n":
+                    break
+                cursor += 1
+            blank(index, cursor)
+            index = cursor
+            regex_allowed = False
+        else:
+            if not char.isspace():
+                if char.isalnum() or char in "_$":
+                    # An identifier or keyword: only a few keywords may be followed
+                    # by a regex literal, everything else divides.
+                    end = index
+                    while end < length and (source[end].isalnum() or source[end] in "_$"):
+                        end += 1
+                    regex_allowed = source[index:end] in (
+                        "return", "typeof", "in", "of", "case", "do", "else", "yield", "await",
+                    )
+                    index = end
+                    continue
+                regex_allowed = char in "(,=:[!&|?{};+-*%~^<>"
+            index += 1
+    return "".join(out)
+
+
+def check_module_bodies(files: dict[Path, str]) -> list[str]:
+    """Every dashboard file is an ES module: it has to balance and cannot return.
+
+    A `return` at module top level is the failure mode that a browser reports as
+    “Illegal return statement” and that `node --check` misses (Node reads a bare
+    `.js` file as CommonJS, where the body is wrapped in a function). It happens
+    when a merge or edit closes a view function one brace too early, so the rest
+    of the page silently becomes module-level code.
+    """
+    problems: list[str] = []
+    pairs = {"}": "{", ")": "(", "]": "["}
+    for path, source in files.items():
+        masked = mask_code(source)
+        name = path.relative_to(ASSETS)
+        stack: list[tuple[str, int]] = []
+        line = 1
+        for index, char in enumerate(masked):
+            if char == "\n":
+                line += 1
+            elif char in "{[(":
+                stack.append((char, line))
+            elif char in "})]":
+                if not stack or stack[-1][0] != pairs[char]:
+                    problems.append(f"{name}:{line}: '{char}' does not close anything — the code above it is unbalanced")
+                    break
+                stack.pop()
+        else:
+            if stack:
+                opener, opened_at = stack[-1]
+                problems.append(f"{name}:{opened_at}: '{opener}' is never closed")
+        for match in re.finditer(r"\breturn\b", masked):
+            if sum(masked[: match.start()].count(opener) - masked[: match.start()].count(closer)
+                   for opener, closer in (("{", "}"), ("(", ")"), ("[", "]"))) == 0:
+                line = masked.count("\n", 0, match.start()) + 1
+                problems.append(
+                    f"{name}:{line}: 'return' outside a function — the module would not parse "
+                    "(a function was probably closed one brace too early)"
+                )
+    return problems
+
+
 def check_icons(files: dict[Path, str]) -> list[str]:
     ui = files.get(ASSETS / "js/ui.js", "")
     block = re.search(r"const ICONS = \{(.*?)\n\};", ui, re.S)
@@ -168,13 +288,13 @@ def main() -> int:
         print(f"no dashboard modules under {ASSETS}", file=sys.stderr)
         return 2
 
-    hard = check_imports(files) + check_icons(files) + check_html()
+    hard = check_imports(files) + check_icons(files) + check_html() + check_module_bodies(files)
     soft = check_classes(files)
 
     if not quiet:
         print(f"dashboard modules : {len(files)}")
         print(f"stylesheet classes: {len(class_names_in_css())}")
-        print(f"imports/icons/html: {'OK' if not hard else f'{len(hard)} problem(s)'}")
+        print(f"imports/icons/html/bodies: {'OK' if not hard else f'{len(hard)} problem(s)'}")
         print(f"undefined classes : {len(soft)} warning(s)")
 
     for problem in hard:
@@ -185,7 +305,7 @@ def main() -> int:
 
     if hard:
         return 1
-    print("\nOK — the dashboard's module graph, icons and asset references are consistent")
+    print("\nOK — the dashboard's module graph, icons, asset references and module bodies are consistent")
     return 0
 
 

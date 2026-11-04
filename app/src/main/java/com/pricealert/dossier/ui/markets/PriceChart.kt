@@ -439,7 +439,8 @@ internal fun PriceChart(
                 }
                 DrawingTool.CHANNEL -> {
                     val a = Offset(xOf(d.t1), yOf(d.p1)); val b = Offset(xOf(d.t2), yOf(d.p2))
-                    val dy = ((b.y - a.y) * 0.5f).let { if (abs(it) < 0.5f) with(density) { 24.dp.toPx() } else it }
+                    val legacy = ((b.y - a.y) * 0.5f).let { if (abs(it) < 0.5f) with(density) { 24.dp.toPx() } else it }
+                    val dy = channelOffset(d, ::yOf, legacy)
                     minOf(distanceToSegment(position, a, b), distanceToSegment(position, a + Offset(0f, dy), b + Offset(0f, dy)))
                 }
                 DrawingTool.ELLIPSE -> {
@@ -1359,6 +1360,26 @@ private fun indexOfTime(candles: List<Candle>, time: Long, intervalMs: Long): Fl
     return (lo + (time - candles[lo].time).toDouble() / step).toFloat()
 }
 
+/**
+ * Vertical offset of a parallel channel. The browser stores the width in price
+ * units (`channelWidth`), so a channel drawn there arrives with a measured offset;
+ * a channel drawn on the phone keeps the legacy half-of-the-drag offset until the
+ * user picks a width.
+ */
+private fun channelOffset(drawing: ChartDrawing, yOf: (Double) -> Float, fallback: Float): Float {
+    val width = drawing.channelWidth
+    if (width != null && width > 0f) {
+        val centrePrice = (drawing.p1 + drawing.p2) / 2
+        val offset = abs(yOf(centrePrice - width) - yOf(centrePrice))
+        if (offset.isFinite() && offset > 0.5f) return offset
+    }
+    return fallback
+}
+
+/** Dash pattern in pixels for the drawing, or null for a solid line. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.dashFor(drawing: ChartDrawing): PathEffect? =
+    drawing.dash.takeIf { it.size >= 2 }?.let { PathEffect.dashPathEffect(it.map { length -> length.dp.toPx() }.toFloatArray()) }
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     drawing: ChartDrawing,
     candles: List<Candle>,
@@ -1382,12 +1403,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
         plotLeft + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
 
     val stroke = drawing.width?.dp?.toPx() ?: if (thin) 1.5.dp.toPx() else 2.dp.toPx()
+    val dash = dashFor(drawing)
     val drawingColor = color
     val fill = drawing.fillColor?.let { Color(android.graphics.Color.parseColor(it)) } ?: color
     when (drawing.tool) {
         DrawingTool.HLINE -> {
             val y = yOf(drawing.p1)
-            drawLine(color.copy(alpha = 0.9f), Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = stroke)
+            drawLine(color.copy(alpha = 0.9f), Offset(plotLeft, y), Offset(plotRight, y), strokeWidth = stroke, pathEffect = dash)
         }
         DrawingTool.VLINE -> {
             val x = xOf(drawing.t1)
@@ -1396,13 +1418,14 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 Offset(x, plotTop),
                 Offset(x, plotBottom),
                 strokeWidth = stroke,
+                pathEffect = dash,
             )
         }
         DrawingTool.TREND, DrawingTool.RAY, DrawingTool.LINE, DrawingTool.MEASURE -> {
             val a = Offset(xOf(drawing.t1), yOf(drawing.p1))
             val b = Offset(xOf(drawing.t2), yOf(drawing.p2))
             val ends = extendedDrawingEnds(drawing.tool, a, b, size.width + size.height)
-            drawLine(color.copy(alpha = 0.9f), ends.first, ends.second, strokeWidth = stroke)
+            drawLine(color.copy(alpha = 0.9f), ends.first, ends.second, strokeWidth = stroke, pathEffect = dash)
             if (drawing.tool == DrawingTool.MEASURE) {
                 val pct = if (drawing.p1 == 0.0) 0.0 else 100.0 * (drawing.p2 - drawing.p1) / drawing.p1
                 val bars = (indexOfTime(candles, drawing.t2, intervalMs) - indexOfTime(candles, drawing.t1, intervalMs)).roundToInt()
@@ -1472,21 +1495,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             }
             FIB_LEVELS.forEach { level ->
                 val y = y1 + (y2 - y1) * level
-                drawLine(color.copy(alpha = 0.8f), Offset(x1, y), Offset(x2, y), strokeWidth = stroke)
+                drawLine(color.copy(alpha = 0.8f), Offset(x1, y), Offset(x2, y), strokeWidth = stroke, pathEffect = dash)
                 drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.1f%%", level * 100f), maxOf(x1, x2) + 4.dp.toPx(), y, paint)
             }
         }
         DrawingTool.CHANNEL -> {
             val a = Offset(xOf(drawing.t1), yOf(drawing.p1))
             val b = Offset(xOf(drawing.t2), yOf(drawing.p2))
-            val dy = ((b.y - a.y) * 0.5f).let { if (abs(it) < 0.5f) 24.dp.toPx() else it }
+            val dy = channelOffset(drawing, yOf, ((b.y - a.y) * 0.5f).let { if (abs(it) < 0.5f) 24.dp.toPx() else it })
             val fillAlpha = drawing.fillOpacity ?: 0f
             if (fillAlpha > 0f) {
                 val path = Path().apply { moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(b.x, b.y + dy); lineTo(a.x, a.y + dy); close() }
                 drawPath(path, fill.copy(alpha = fillAlpha))
             }
-            drawLine(color.copy(alpha = 0.9f), a, b, strokeWidth = stroke)
-            drawLine(color.copy(alpha = 0.9f), a + Offset(0f, dy), b + Offset(0f, dy), strokeWidth = stroke)
+            drawLine(color.copy(alpha = 0.9f), a, b, strokeWidth = stroke, pathEffect = dash)
+            drawLine(color.copy(alpha = 0.9f), a + Offset(0f, dy), b + Offset(0f, dy), strokeWidth = stroke, pathEffect = dash)
         }
         DrawingTool.RECT -> {
             val x1 = minOf(xOf(drawing.t1), xOf(drawing.t2))
@@ -1502,7 +1525,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 color.copy(alpha = 0.85f),
                 Offset(x1, y1),
                 Size((x2 - x1).coerceAtLeast(1f), (y2 - y1).coerceAtLeast(1f)),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, pathEffect = dash),
             )
         }
         else -> Unit

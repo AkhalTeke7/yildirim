@@ -646,7 +646,20 @@ python3 tools/check-dashboard.py          # dashboard imports, icons, asset refe
 an operation no route serves (a button that would 404) and reports the reverse case
 (a route the browser cannot discover). `check-dashboard.py` fails when a module
 imports a name another module does not export, when an icon name is missing from
-the icon map, or when `index.html` points at an asset that is not there.
+the icon map, when `index.html` points at an asset that is not there, or when a
+module does not balance its braces / returns outside a function — the shapes that
+make a browser refuse the whole page with **Illegal return statement**.
+
+```bash
+node tools/tests/check-modules.mjs        # parses every dashboard file as an ES module
+node tools/preview-dashboard.mjs          # the dashboard in a desktop browser, sample data
+```
+
+`check-modules.mjs` is the exact check the browser performs: `node --check file.js`
+is *not* enough, because Node reads a bare `.js` file as CommonJS, where a top-level
+`return` is legal. `preview-dashboard.mjs` serves `assets/remote/` plus the handful
+of endpoints the Markets page calls, which is how a chart that will not mount can be
+seen — and fixed — without an Android build or a phone.
 
 ## Symbol check before building
 

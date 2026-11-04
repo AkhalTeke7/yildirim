@@ -100,6 +100,21 @@ object RemoteFeatures {
                     ),
                 ),
                 RemoteCapability(
+                    id = "panes",
+                    title = "Split view",
+                    operations = listOf(
+                        op("panes", "Charts on screen", "GET", "/api/markets/panes", "read"),
+                        op(
+                            "setPaneLayout", "Choose a chart layout", "POST", "/api/markets/panes/layout", "action",
+                            "single · split-v (two columns) · split-h (two rows) · grid (four panes)",
+                        ),
+                        op(
+                            "openPane", "Point one pane at an instrument", "POST", "/api/markets/panes/open", "action",
+                            "Panes 0–3; pane 0 is the shared chart and keeps /api/markets/chart/open",
+                        ),
+                    ),
+                ),
+                RemoteCapability(
                     id = "history",
                     title = "Historical replay",
                     operations = listOf(

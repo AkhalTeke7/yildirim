@@ -1,0 +1,147 @@
+# Split view: several charts on one screen
+
+**Status: implemented** on both surfaces — the phone's chart card and the
+dashboard's chart card now hold one, two or four charts at once, each with its own
+instrument and timeframe. Written down first because the change is not a UI tweak:
+it touches the feed, the wire format and both surfaces.
+
+The Compose half has never been compiled in this checkout (no JDK, no Android SDK);
+the Kotlin is guarded by `tools/tests/check-split-view.py` and the browser half by
+`tools/tests/remote-dashboard.mjs`.
+
+## Why it is a feature and not a port
+
+Today every surface reads **one** snapshot:
+
+```
+TradingViewChartFeed.open(symbol, interval)
+        │
+        ├── MarketsScreen (Compose)      ← draws it
+        ├── dashboard (views/markets.js) ← draws it
+        └── alerts / AlertChartRenderer  ← reads its candles
+```
+
+`ChartSnapshot` holds one symbol, one interval, one candle list, and one
+`chart.update` WebSocket topic carries it to every paired browser. Alerts, drafts
+and drawings are keyed `symbol|*` on the assumption that the user watches one
+instrument at a time. A second chart therefore needs a second feed, not a second
+view.
+
+## Data model
+
+```kotlin
+// data/local/ChartPanes.kt
+enum class ChartPaneLayout(val id: String, val count: Int) {
+    SINGLE("single", 1), SPLIT_V("split-v", 2), SPLIT_H("split-h", 2), GRID("grid", 4);
+
+    companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: SINGLE }
+}
+
+class ChartPanes(http: OkHttpClient, val primary: TradingViewChartFeed) {
+    val layout: StateFlow<ChartPaneLayout>      // persisted in SettingsStore
+    val panes: StateFlow<List<ChartPaneState>>  // index 0 is the primary feed
+    fun setLayout(layout: ChartPaneLayout)      // grows/shrinks the extra feeds
+    fun open(index: Int, symbol: String, interval: String)   // index 0 keeps using primary
+    fun closeAll()
+    class ChartPaneState(val index: Int, val snapshot: ChartSnapshot)
+}
+```
+
+Rules that keep the existing behaviour intact:
+
+* **pane 0 is the primary feed** — `app.chartFeed` stays the object the alert
+  renderer, the alert line and today's dashboard routes use, so nothing that
+  exists today changes meaning;
+* extra panes are `TradingViewChartFeed` instances with their own socket,
+  backoff and cache. Each costs one socket; the cap is [GRID] = 4 because that
+  is what the layout can show;
+* panes 1..n are **read-only** on the phone in the first pass: candles, axes,
+  crosshair, countdown. Drawing tools, indicators, the alert line and the
+  floating toolbars stay with pane 0. That keeps the toolbar plumbing untouched
+  and makes the first release a layout feature rather than a state-machine
+  rewrite.
+
+## Wire format
+
+```
+GET  /api/markets/panes
+     → { layout: "split-v", panes: [ {index, symbol, interval, status, candles…} ] }
+
+POST /api/markets/panes/layout   { layout: "split-v" }
+POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
+```
+
+`chart.update` keeps its meaning (pane 0). Extra panes publish
+`panes.update` with the same envelope shape the socket already sends, so
+`bus.js` and the views need no new transport. Snapshot payloads reuse
+`RemoteJson.chart`, which is what the dashboard already parses.
+
+## Phone UI
+
+* a layout button in the chart header cycling `single → split-v → split-h → grid`,
+  hidden in portrait widths under ~400 dp for `grid`;
+* the chart card becomes a `Column`/`Row` of `PriceChart` composables. Only pane 0
+  receives drawings, indicators, `alertLine`, `onPlaceAlert` and the drawing
+  toolbars; the others get `candles`, `precision`, `skinId`, `backgroundColor`,
+  `timeframeLabel` and `intervalMs` — the same defaults `PriceChart` already
+  declares, so no new parameters are needed there;
+* each pane header carries its own instrument + timeframe selector, reusing the
+  existing `InstrumentPicker`/interval rail composables;
+* the landscape full-screen dialog shows the same layout instead of one chart.
+
+## Dashboard UI
+
+* the layout toggle writes `POST /api/markets/panes/layout` and re-renders the
+  chart card as a CSS grid (`grid-template-columns/rows`), one `chart.js`
+  instance per pane — `createChart` is already per-element, so this is a second
+  `createChart(chartRootN, …)` plus its own `update(snapshot)`;
+* pane 0 keeps the drawing rail, the interval dropdown with stars, the alert
+  button and the appearance sheet; extra panes show a compact header only;
+* `bus.on('panes.update')` feeds the extra charts, `chart.update` keeps feeding
+  pane 0.
+
+## What was actually built
+
+Kotlin:
+
+* `data/local/ChartPanes.kt` — `ChartPaneLayout` (`single`/`split-v`/`split-h`/`grid`
+  with `count`, `rows`, `columns`, `next()`, `of(id)`) and `ChartPanes`, which owns
+  the extra `TradingViewChartFeed`s around the primary one. `setLayout` allocates
+  the panes the new layout needs and closes the ones it drops; pane 0 is always
+  `app.chartFeed`, so alerts, drawings and `chart.update` keep their meaning.
+* `FeatureRoutes.kt` — `GET /api/markets/panes` (layout + every visible pane),
+  `POST /api/markets/panes/layout` (grow/shrink), `POST /api/markets/panes/open`
+  (symbol + interval for one pane, rejecting a pane that is not on screen). All
+  three are declared in `RemoteFeatures.kt` under the `panes` capability.
+* `RemoteSync.kt` — `collectPanes()` broadcasts each extra feed as `panes.update`
+  with its `index`; `collectLatest` cancels a pane's collector when the layout
+  shrinks.
+* `MarketsScreen.kt` — a `GridView` button in the chart header cycles the layouts;
+  `SplitChartGrid` arranges `RowScope.PaneChart` / `RowScope.FeedPane` cells;
+  tapping a pane focuses it and the instrument menu plus the timeframe rail then
+  act on that pane (`selectPane`). Pane 0 keeps drawings, indicators and the alert
+  line; extra panes are read-only (candles, axes, crosshair, countdown).
+
+Browser:
+
+* `markets.js` — `.chart-grid` wrapper around the existing chart root, one
+  `createChart` per extra pane, `applyPanes()` for the layout payload,
+  `panes.update` per pane, and `openChart` routing to `/api/markets/panes/open`
+  while an extra pane is focused;
+* `dossier.css` — grid columns/rows per layout, a focus ring, a pane label.
+
+## Tests
+
+* `tools/tests/check-split-view.py` — source guard for all of the above (both
+  surfaces, the routes, the capability declaration, the broadcast, and that extra
+  panes carry no drawings, indicator layers or alert line);
+* `tools/tests/remote-dashboard.mjs` — jsdom: the layout button cycles
+  `single → split-v → split-h → grid → single`, each layout mounts the right number
+  of `.chart-grid > .chart` canvases, and `panes.update` labels its own pane.
+
+## Still open
+
+* the layout is per session (in memory), not persisted in `SettingsStore`;
+* drawings, indicators and the alert line stay on pane 0; an extra pane cannot yet
+  be drawn on;
+* the full-screen chart dialog still shows the single shared chart.

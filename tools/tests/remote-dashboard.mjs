@@ -222,10 +222,31 @@ api.post = async (path, body) => {
     bgcolors: [{ time: 600000, color: '#123456', alpha: 0.4 }],
     table: { position: 'top_right', columns: 1, rows: 1, border: '#eeeeee', cells: [{ column: 0, row: 0, text: 'OB Dashboard', color: '#ffffff' }] } } };
   if (path === '/api/markets/chart/open') return { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path === '/api/markets/panes/layout') {
+    const shapes = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2] };
+    const labels = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes' };
+    const [count, rows, columns] = shapes[body.layout] || [1, 1, 1];
+    return {
+      layout: body.layout, label: labels[body.layout] || 'One chart', count, rows, columns,
+      panes: Array.from({ length: count }, (_, index) => ({ index, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] })),
+    };
+  }
+  if (path === '/api/markets/panes/open') {
+    return {
+      index: body.index, symbol: body.symbol, interval: body.interval,
+      chart: { index: body.index, symbol: body.symbol, interval: body.interval, loading: false, candles: [] },
+    };
+  }
   return {};
 };
 const getMarket = api.get;
 api.get = async (path) => {
+  if (path === '/api/markets/panes') {
+    return {
+      layout: 'single', label: 'One chart', count: 1, rows: 1, columns: 1,
+      panes: [{ index: 0, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] }],
+    };
+  }
   if (path.startsWith('/api/indicators/chart')) {
     return { attached: [{ id: 'a1', scriptId: 'builtin-ict_order_block', title: 'ICT Order Block', visible: true, overlay: true, settings: {} }] };
   }
@@ -276,6 +297,29 @@ assert(!root.querySelector('.chart-head__quote'), 'the big quote is gone');
 assert(!root.querySelector('.chart-strip__label'), 'the PRICE CHART strip is gone');
 assert(!root.querySelector('.chart-drawer'), 'the Find/feed/drawings drawer is gone');
 assert(root.querySelector('.chart-topbar [aria-label="Requested candle history"]'));
+
+// Split view: one button cycles one chart -> two columns -> two rows -> four panes.
+const layoutButton = root.querySelector('[aria-label^="Chart layout"]');
+assert(layoutButton, 'the chart header offers a layout button');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'one chart until a layout is chosen');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-v');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two columns means two charts');
+assert(root.querySelector('.chart--pane'), 'the extra pane is its own canvas');
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart starts focused');
+emit('panes.update', { index: 1, symbol: 'EURUSD', interval: '15' });
+assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 'EURUSD \u00b7 15',
+  'each pane names its own instrument and timeframe');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-h');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the grid holds four charts');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'and the cycle returns to one chart');
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));
@@ -308,26 +352,46 @@ const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.al
 assert(box, 'the order block is filled with its own colour and alpha');
 assert(rects.some((entry) => entry.fill === '#123456' && entry.alpha === 0.4), 'indicator backgrounds reach the canvas');
 assert(canvasText.includes('OB Dashboard'), 'the returned indicator table reaches the canvas');
-const oneMinute = [...root.querySelectorAll('.chart-intervals button')].find((b) => b.textContent.trim() === '1M');
-assert(oneMinute, 'one-minute chart interval is offered');
-oneMinute.click();
-await new Promise((resolve) => setTimeout(resolve, 20));
-assert.equal(runCalls.findLast((entry) => entry.path === '/api/markets/chart/open').body.interval, '1', 'one-minute selection requests the real one-minute series');
-assert(root.querySelector('.chart-intervals .chip--active')?.textContent.trim() === '1M', 'selected one-minute interval is active');
-for (const [label, interval] of [['3M', '3'], ['30M', '30']]) {
-  const button = [...root.querySelectorAll('.chart-intervals button')].find((b) => b.textContent.trim() === label);
-  assert(button, `${label} is offered`);
-  button.click();
+// Timeframes sit behind one select button: it names the active timeframe and
+// opens the phone's full list (with the star rail) only when a human asks.
+const intervalSelect = root.querySelector('.chart-intervals .chart-interval-select');
+assert(intervalSelect, 'the timeframe rail is a single select button');
+const activeTimeframe = () => intervalSelect.querySelector('.chart-interval-select__label').textContent.trim();
+assert.equal(activeTimeframe(), '5M', 'the button names the active timeframe');
+const openTimeframes = () => {
+  intervalSelect.click();
+  const dialog = [...document.querySelectorAll('.modal-backdrop')].at(-1);
+  assert(dialog, 'the timeframe list opens');
+  const items = [...dialog.querySelectorAll('.chart-interval-item')];
+  return { dialog, items, label: (item) => item.querySelector('.chart-interval-item__label').textContent.trim() };
+};
+const timeframeList = openTimeframes();
+assert.deepEqual(timeframeList.items.map(timeframeList.label), ['1M', '3M', '5M', '15M', '30M', '1H', '4H', '1D'],
+  'every timeframe the phone offers is listed');
+timeframeList.dialog.querySelector('button[aria-label="Close"]').click();
+assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, 'closing the list leaves the chart alone');
+for (const [label, interval] of [['1M', '1'], ['3M', '3'], ['30M', '30']]) {
+  const { items, label: text } = openTimeframes();
+  const item = items.find((candidate) => text(candidate) === label);
+  assert(item, `${label} is offered`);
+  item.click();
   await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, `choosing ${label} closes the list`);
   assert.equal(runCalls.findLast((entry) => entry.path === '/api/markets/chart/open').body.interval, interval, `${label} requests the correct candle series`);
-  assert.equal(root.querySelector('.chart-intervals .chip--active')?.textContent.trim(), label);
+  assert.equal(activeTimeframe(), label, `${label} becomes the active timeframe`);
 }
-const rail = root.querySelector('.chart-intervals');
-const retainedButton = rail.querySelector('.chip--active');
-rail.scrollLeft = 25;
+const retainedLabel = intervalSelect.querySelector('.chart-interval-select__label');
 emit('chart.update', { symbol: 'XAUUSD', interval: '30', status: 'Live · 200 bars', loading: false, failed: false });
-assert.equal(rail.querySelector('.chip--active'), retainedButton, 'live ticks do not rebuild the interval controls');
-assert.equal(rail.scrollLeft, 25, 'live ticks do not reset the user’s horizontal scroll position');
+assert.equal(intervalSelect.querySelector('.chart-interval-select__label'), retainedLabel, 'live ticks do not rebuild the timeframe control');
+// Starring a timeframe remembers it and floats it to the top of the next list.
+const starList = openTimeframes();
+starList.items.find((item) => starList.label(item) === '15M').querySelector('.chart-interval-item__star').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(localStorage.getItem('yildirim.chart.starredIntervals'), '["15"]', 'the starred timeframe is remembered');
+const starredList = openTimeframes();
+assert.equal(starredList.label(starredList.items[0]), '15M', 'starred timeframes float to the top of the list');
+assert.equal(starredList.items[0].querySelector('.chart-interval-item__star').getAttribute('aria-pressed'), 'true', 'the star stays pressed');
+starredList.dialog.querySelector('button[aria-label="Close"]').click();
 
 
 

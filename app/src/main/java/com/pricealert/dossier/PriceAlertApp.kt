@@ -13,6 +13,7 @@ import com.pricealert.dossier.data.db.DossierDatabase
 import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.indicators.IndicatorStore
 import com.pricealert.dossier.data.local.BotDeliveryApi
+import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
 import com.pricealert.dossier.data.local.TradingViewChartFeed
@@ -38,6 +39,10 @@ class PriceAlertApp : Application() {
     lateinit var tradingViewFeed: TradingViewQuoteFeed
         private set
     lateinit var chartFeed: TradingViewChartFeed
+        private set
+
+    /** Split view: the extra panes around [chartFeed], which stays pane 0. */
+    lateinit var chartPanes: ChartPanes
         private set
     lateinit var eventsApi: EventsApi
         private set
@@ -112,6 +117,7 @@ class PriceAlertApp : Application() {
         // app never ends up with "no quote" and armed alerts keep being evaluated.
         tradingViewFeed = TradingViewQuoteFeed(http) { priceApi.fetchPrices() }
         chartFeed = TradingViewChartFeed(http)
+        chartPanes = ChartPanes(http, chartFeed)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)

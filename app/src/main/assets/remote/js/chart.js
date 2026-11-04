@@ -127,6 +127,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
+  // Relative offsets align the canvas origin without changing its layout slot.
+  canvas.style.position = 'relative';
   canvas.style.touchAction = 'none';
   canvas.style.cursor = 'grab';
   canvas.setAttribute('aria-label', 'Candle chart');
@@ -910,6 +912,11 @@ function buildDrawing(kind, a, b) {
   const onViewportResize = () => { devicePixels = null; schedule(); };
   window.addEventListener('resize', onViewportResize, { passive: true });
   window.visualViewport?.addEventListener('resize', onViewportResize, { passive: true });
+  // Scrolling an ancestor can move the canvas to a different fractional device
+  // pixel even when its dimensions have not changed.
+  const onScroll = () => schedule();
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  window.visualViewport?.addEventListener('scroll', onScroll, { passive: true });
   function schedule() {
     if (frame) return;
     frame = window.requestAnimationFrame(() => {
@@ -945,12 +952,15 @@ function buildDrawing(kind, a, b) {
       rootInsets = {
         width: px('borderLeftWidth') + px('borderRightWidth') + px('paddingLeft') + px('paddingRight'),
         height: px('borderTopWidth') + px('borderBottomWidth') + px('paddingTop') + px('paddingBottom'),
+        left: px('borderLeftWidth') + px('paddingLeft'),
+        top: px('borderTopWidth') + px('paddingTop'),
       };
     }
     const canvasRect = canvas.getBoundingClientRect();
     const width = rect.width ? rect.width - rootInsets.width : root.clientWidth || canvasRect.width;
     const height = rect.height ? rect.height - rootInsets.height : root.clientHeight || canvasRect.height;
-    return { width: Math.max(1, width || 1), height: Math.max(1, height || 1) };
+    return { width: Math.max(1, width || 1), height: Math.max(1, height || 1),
+      left: rect.left + rootInsets.left, top: rect.top + rootInsets.top };
   }
   function resize() {
     const reportedRatio = window.devicePixelRatio;
@@ -959,7 +969,7 @@ function buildDrawing(kind, a, b) {
     ratio = forcedRatio || displayRatio;
     // Measure the responsive parent, not the canvas: its CSS dimensions are
     // snapped below, so reading its rect after a pane resize would freeze width.
-    const { width, height } = rootContentSize();
+    const { width, height, left, top } = rootContentSize();
     // For ratios above the cap, scale the reported size too: never allocate an
     // uncapped bitmap or make the chart geometry larger than its CSS box.
     // Some browsers (and some device emulators) report CSS pixels instead of
@@ -979,14 +989,18 @@ function buildDrawing(kind, a, b) {
       canvas.width = pixelsW;
       canvas.height = pixelsH;
     }
-    // Match the canvas's CSS box to its integer backing dimensions. At fractional
-    // Chrome zoom a 100% canvas can land between device pixels and be resampled;
-    // this prevents that while rootContentSize() keeps split panes responsive.
+    // Align both size AND origin to the physical pixel grid. An integer-sized
+    // bitmap can still be resampled if its parent puts it between screen pixels.
+    // Hit testing uses the canvas rect, so it follows this subpixel adjustment.
     if (!forcedRatio) {
       const cssWidth = `${logicalWidth.toFixed(4)}px`;
       const cssHeight = `${logicalHeight.toFixed(4)}px`;
+      const cssLeft = `${(Math.round(left * deviceRatio) / deviceRatio - left).toFixed(4)}px`;
+      const cssTop = `${(Math.round(top * deviceRatio) / deviceRatio - top).toFixed(4)}px`;
       if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
       if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
+      if (canvas.style.left !== cssLeft) canvas.style.left = cssLeft;
+      if (canvas.style.top !== cssTop) canvas.style.top = cssTop;
     }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.imageSmoothingEnabled = true;
@@ -1882,6 +1896,8 @@ function buildDrawing(kind, a, b) {
       resolutionQuery?.removeListener?.(onResolutionChange);
       window.removeEventListener('resize', onViewportResize);
       window.visualViewport?.removeEventListener('resize', onViewportResize);
+      window.removeEventListener('scroll', onScroll, true);
+      window.visualViewport?.removeEventListener('scroll', onScroll);
       if (frame) window.cancelAnimationFrame(frame);
       canvas.remove();
     },

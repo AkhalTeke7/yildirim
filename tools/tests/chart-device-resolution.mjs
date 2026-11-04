@@ -26,8 +26,8 @@ let exported; dom.window.HTMLCanvasElement.prototype.toBlob = function(cb) { exp
 const {createChart} = await import('../../app/src/main/assets/remote/js/chart.js');
 const root = document.createElement('div'); Object.defineProperties(root, {clientWidth:{value:800},clientHeight:{value:400}}); document.body.append(root);
 const chart = createChart(root), canvas = root.querySelector('canvas');
-let cssWidth = 800.4, cssHeight = 400.2;
-root.getBoundingClientRect = () => ({left:0,top:0,width:cssWidth,height:cssHeight,right:cssWidth,bottom:cssHeight});
+let cssWidth = 800.4, cssHeight = 400.2, rootLeft = 0, rootTop = 0;
+root.getBoundingClientRect = () => ({left:rootLeft,top:rootTop,width:cssWidth,height:cssHeight,right:rootLeft+cssWidth,bottom:rootTop+cssHeight});
 canvas.getBoundingClientRect = () => ({left:0,top:0,width:cssWidth,height:cssHeight,right:cssWidth,bottom:cssHeight});
 const observer = observers[0]; assert(observer.targets.some(t => t.target === canvas && t.options?.box === 'device-pixel-content-box'));
 chart.setStyle({bull:'#00ee00'}); chart.update({symbol:'X',interval:'1',candles:Array.from({length:1000},(_,i)=>({t:1700000000000+i*60000,o:100,c:101,h:102,l:99,v:0}))});
@@ -59,6 +59,14 @@ const splitBody=fills.find(f=>f.color==='#00ee00'&&f.args[2]>1);assert(splitBody
 assert.equal(canvas.width,Math.round(cssWidth*dpr),'split canvas backing width follows the current DPR');
 assert(Math.abs(Number.parseFloat(canvas.style.width)*dpr-canvas.width)<0.01,'CSS width lands on the integer backing-pixel grid');
 assert(canvas.width<=Math.ceil(cssWidth*4),'DPR above cap does not allocate an uncapped bitmap');
+// At 100% zoom, a fractional layout origin can still make an integer-sized
+// canvas blurry. Check both axes, then move it as a scrolling parent would.
+dpr=1; rootLeft=30.37; rootTop=41.68; queries.at(-1).change(); flush();
+for (const [origin, offset] of [[rootLeft,canvas.style.left],[rootTop,canvas.style.top]])
+  assert(Math.abs(origin+parseFloat(offset)-Math.round(origin))<0.0001,'canvas origin aligns at 100% zoom');
+rootLeft=30.72; rootTop=41.14; window.dispatchEvent(new window.Event('scroll')); flush();
+for (const [origin, offset] of [[rootLeft,canvas.style.left],[rootTop,canvas.style.top]])
+  assert(Math.abs(origin+parseFloat(offset)-Math.round(origin))<0.0001,'scroll updates the canvas origin');
 await chart.exportImage(3);assert.deepEqual(exported,[Math.round(Number.parseFloat(canvas.style.width)*3),Math.round(Number.parseFloat(canvas.style.height)*3)]);assert.equal(transforms.at(-1)[0],dpr,'display transform restored after export');
 const query=queries.at(-1);chart.destroy();assert(observer.disconnected);assert.equal(query.change,null);
 console.log('OK — device-pixel sizing, zoom/DPR changes, split-pane sizing, crisp drawing and independent PNG export');

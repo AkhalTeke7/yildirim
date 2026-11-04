@@ -28,6 +28,8 @@ assert '"qsd" -> mergeQuote(packet)' in feed
 assert '"quote_create_session"' in feed and '"quote_add_symbols"' in feed
 assert '"quote_fast_symbols"' in feed and '"lp_time"' in feed
 assert 'val sourceInterval = if (isFiveHourInterval()) "1H" else interval' in feed
+assert '(requestedBars * FIVE_HOURLY_SOURCE_COUNT + FIVE_HOURLY_SOURCE_COUNT - 1)' in feed
+assert '.coerceAtMost(MAX_SOURCE_BARS)' in feed
 assert '.put(SERIES_SYMBOL).put(sourceInterval).put(sourceBars)' in feed
 assert 'aggregateFiveHourBars(fiveHourSourceBars.values)' in feed
 assert 'Math.floorDiv(bar.time, FIVE_HOUR_MS) * FIVE_HOUR_MS' in feed

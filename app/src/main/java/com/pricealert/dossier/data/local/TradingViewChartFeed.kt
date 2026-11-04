@@ -58,7 +58,18 @@ data class ChartSnapshot(
  * same reachable neighbourhood. Anything that goes wrong leaves the UI on the
  * live tick chart instead of an empty box.
  */
-class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompletion: Boolean = false) {
+class TradingViewChartFeed(
+    http: OkHttpClient,
+    private val requireSeriesCompletion: Boolean = false,
+    /** Builds the second timeframes from live ticks; without it they are requested from TradingView as before. */
+    private val ticks: TickCandleStore? = null,
+) {
+    /** Stops the tick subscription of a seconds timeframe. */
+    private var tickUnsubscribe: (() -> Unit)? = null
+
+    /** The fetched bars behind an aggregated timeframe (5H is built from 1H bars). */
+    private var raw: List<Candle> = emptyList()
+
     private var initialSeriesComplete = false
 
     private val client: OkHttpClient = http.newBuilder()
@@ -111,6 +122,13 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         socket?.close(1000, "Chart reload")
         socket = null
         attempts = 0
+        tickUnsubscribe?.invoke()
+        tickUnsubscribe = null
+        raw = emptyList()
+        if (ticks != null && ChartTimeframe.seconds(interval) > 0) {
+            startTickMode(symbol, ChartTimeframe.seconds(interval))
+            return
+        }
         val cached = cache["$symbol|$interval"].orEmpty().takeLast(requestedBars)
         _state.value = ChartSnapshot(
             symbol = symbol,
@@ -123,8 +141,56 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         connect()
     }
 
+    /** Seconds timeframes: no socket, the candles come from the tick store. */
+    private fun startTickMode(sym: String, seconds: Int) {
+        tickUnsubscribe = ticks?.subscribe(sym) { refreshFromTicks(sym, seconds) }
+        refreshFromTicks(sym, seconds)
+    }
+
+    @Synchronized
+    private fun refreshFromTicks(sym: String, seconds: Int) {
+        val store = ticks ?: return
+        if (!attached || symbol != sym || ChartTimeframe.seconds(interval) != seconds) return
+        val candles = store.candles(sym, seconds, requestedBars)
+        val ready = candles.size >= 2
+        _state.value = ChartSnapshot(
+            symbol = sym,
+            interval = interval,
+            candles = candles,
+            status = if (ready) "Live · built from ticks · ${candles.size} bars"
+                else "Collecting live ticks · ${seconds}s candles appear as prices arrive",
+            loading = !ready,
+            failed = false,
+            requestedBars = requestedBars,
+        )
+    }
+
+    /** Folds fetched bars into [bucketMs]-wide bars aligned to the epoch (OHLC, summed volume). */
+    internal fun aggregateCandles(bars: List<Candle>, bucketMs: Long): List<Candle> {
+        if (bucketMs <= 0L) return bars
+        val out = ArrayList<Candle>()
+        for (bar in bars) {
+            val bucket = bar.time / bucketMs * bucketMs
+            val last = out.lastOrNull()
+            if (last != null && last.time == bucket) {
+                out[out.lastIndex] = last.copy(
+                    high = maxOf(last.high, bar.high),
+                    low = minOf(last.low, bar.low),
+                    close = bar.close,
+                    volume = last.volume + bar.volume,
+                )
+            } else {
+                out += bar.copy(time = bucket)
+            }
+        }
+        return out
+    }
+
     @Synchronized
     fun close() {
+        tickUnsubscribe?.invoke()
+        tickUnsubscribe = null
+        raw = emptyList()
         attached = false
         attempts = 0
         retryTask?.cancel(false)
@@ -215,7 +281,13 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         val fresh = parseBars(packet)
         if (fresh.isEmpty()) return
 
-        val candles = mergeCandles(_state.value.candles, fresh, requestedBars)
+        val factor = ChartTimeframe.aggregateFactor(interval)
+        val candles = if (factor > 1) {
+            raw = mergeCandles(raw, fresh, RAW_BARS_MAX)
+            aggregateCandles(raw, ChartTimeframe.barMillis(interval)).takeLast(requestedBars)
+        } else {
+            mergeCandles(_state.value.candles, fresh, requestedBars)
+        }
 
         watchdog?.cancel(false)
         watchdog = null
@@ -308,7 +380,8 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         send(
             "create_series",
             JSONArray().put(session).put(SERIES_ID).put(SERIES_NAME)
-                .put(SERIES_SYMBOL).put(ChartTimeframe.wire(interval)).put(requestedBars),
+                .put(SERIES_SYMBOL).put(ChartTimeframe.wire(interval))
+                .put((requestedBars * ChartTimeframe.aggregateFactor(interval)).coerceAtMost(RAW_BARS_MAX)),
         )
     }
 
@@ -410,6 +483,8 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         const val SERIES_SYMBOL = "symbol_1"
         const val SERIES_ID = "s1"
         const val SERIES_NAME = "s1"
+        /** Most bars TradingView is asked for in one series (5H asks for 5x the 1H bars it shows). */
+        const val RAW_BARS_MAX = 5000
         const val FIRST_WATCHDOG_SECONDS = 6L
         const val RETRY_WATCHDOG_SECONDS = 6L
     }

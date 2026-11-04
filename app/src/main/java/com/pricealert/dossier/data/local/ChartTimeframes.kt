@@ -66,9 +66,20 @@ enum class ChartTimeframe(val value: String, val label: String, val barMs: Long)
             "2H" -> "120"
             "3H" -> "180"
             "4H" -> "240"
-            "5H" -> "300"
+            "5H" -> "60" // built from five 1H bars, see aggregateFactor
             else -> value
         }
+
+        /** 1, 5 or 10 for the second timeframes, which TradingView does not serve; 0 for everything else. */
+        fun seconds(value: String): Int = when (value.uppercase()) {
+            "1S" -> 1
+            "5S" -> 5
+            "10S" -> 10
+            else -> 0
+        }
+
+        /** How many fetched bars make one bar of [value]: 5H is five 1H bars, the rest are 1. */
+        fun aggregateFactor(value: String): Int = if (value.equals("5H", ignoreCase = true)) 5 else 1
 
         /** Timeframes a new split pane is seeded with, lowest to highest. */
         private val LADDER = listOf("1", "5", "15", "1H", "4H", "1D")

@@ -16,6 +16,7 @@ import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
+import com.pricealert.dossier.data.local.TickCandleStore
 import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.local.TradingViewQuoteFeed
 import com.pricealert.dossier.remote.ServerManager
@@ -37,6 +38,7 @@ class PriceAlertApp : Application() {
     lateinit var priceApi: PriceApi
         private set
     lateinit var tradingViewFeed: TradingViewQuoteFeed
+    lateinit var tickCandles: TickCandleStore
         private set
     lateinit var chartFeed: TradingViewChartFeed
         private set
@@ -116,8 +118,10 @@ class PriceAlertApp : Application() {
         // The feed polls the REST snapshot whenever the socket goes quiet, so the
         // app never ends up with "no quote" and armed alerts keep being evaluated.
         tradingViewFeed = TradingViewQuoteFeed(http) { priceApi.fetchPrices() }
-        chartFeed = TradingViewChartFeed(http)
-        chartPanes = ChartPanes(http, chartFeed)
+        // 1S/5S/10S are not served by TradingView; they are built from the quote ticks.
+        tickCandles = TickCandleStore(tradingViewFeed)
+        chartFeed = TradingViewChartFeed(http, ticks = tickCandles)
+        chartPanes = ChartPanes(http, chartFeed, tickCandles)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)

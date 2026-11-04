@@ -37,7 +37,11 @@ enum class ChartPaneLayout(val id: String, val label: String, val count: Int, va
  * allocated only for the layout actually on screen (4 at most, because that is
  * the largest grid).
  */
-class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFeed) {
+class ChartPanes(
+    private val http: OkHttpClient,
+    val primary: TradingViewChartFeed,
+    private val ticks: TickCandleStore? = null,
+) {
 
     private val _layout = MutableStateFlow(ChartPaneLayout.SINGLE)
     val layout: StateFlow<ChartPaneLayout> = _layout.asStateFlow()
@@ -60,7 +64,7 @@ class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFe
                 // picked an instrument. Seed it with the shared chart's instrument on
                 // a higher timeframe each, which is what a split view is for.
                 val base = primary.state.value
-                val added = List(wanted - current.size) { TradingViewChartFeed(http) }
+                val added = List(wanted - current.size) { TradingViewChartFeed(http, ticks = ticks) }
                 if (base.symbol.isNotBlank()) {
                     added.forEachIndexed { offset, feed ->
                         feed.open(base.symbol, ChartTimeframe.above(base.interval, current.size + offset + 1))

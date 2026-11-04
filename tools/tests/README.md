@@ -761,8 +761,8 @@ coverage, cutouts, keyboard and orientation still require an Android device.
 
 ## Market toolbar and Remote Access
 
-`remote-dashboard.mjs` checks that drawing tools are grouped inside Chart settings and
-no longer reserve a rail beside the plot, plus the real SVG icons in the optional
+`remote-dashboard.mjs` checks the vertical drawing rail beside the plot, including
+normal and fullscreen layouts, plus the real SVG icons in the optional
 starred-tools overlay, favorites-only quick timeframe chips and the full interval list, and Replay.
 It also checks the responsive command bar, split panes and fullscreen layout.
 `remote-hostname.mjs` and `check-remote-hostname.py` check that the direct IP

@@ -38,16 +38,40 @@ const TYPES = {
 
 // ------------------------------------------------------------------ sample data
 
+// The same list ChartTimeframes.kt serves the phone: seconds included, so the
+// preview can never show fewer timeframes than the app (tools/tests/check-live-chart.py
+// compares the two).
 const INTERVALS = [
+  { value: '1S', label: '1S', ms: 1e3 },
+  { value: '5S', label: '5S', ms: 5e3 },
+  { value: '10S', label: '10S', ms: 10e3 },
   { value: '1', label: '1M', ms: 60e3 },
+  { value: '2', label: '2M', ms: 120e3 },
   { value: '3', label: '3M', ms: 180e3 },
   { value: '5', label: '5M', ms: 300e3 },
+  { value: '10M', label: '10M', ms: 600e3 },
   { value: '15', label: '15M', ms: 900e3 },
   { value: '30', label: '30M', ms: 1800e3 },
+  { value: '45M', label: '45M', ms: 2700e3 },
   { value: '1H', label: '1H', ms: 3600e3 },
+  { value: '2H', label: '2H', ms: 7200e3 },
+  { value: '3H', label: '3H', ms: 10800e3 },
   { value: '4H', label: '4H', ms: 14400e3 },
+  { value: '5H', label: '5H', ms: 18000e3 },
   { value: '1D', label: '1D', ms: 86400e3 },
 ];
+
+// Split view has to answer too, otherwise the chart card's Promise.all fails and
+// the preview looks broken rather than sparse.
+const PANE_SHAPES = {
+  single: { label: 'One chart', count: 1, rows: 1, columns: 1 },
+  'split-v': { label: 'Two columns', count: 2, rows: 1, columns: 2 },
+  'split-h': { label: 'Two rows', count: 2, rows: 2, columns: 1 },
+  grid: { label: 'Four panes', count: 4, rows: 2, columns: 2 },
+};
+let paneLayout = 'single';
+const paneSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'BTCUSD'];
+const paneIntervals = ['5', '15', '1H', '4H'];
 
 const PAIRS = [
   { pair: 'Gold / USD', symbol: 'XAUUSD', fixed: 2, price: 4152.4, change: 0.42, step: 0.1, rangePct: 0.4 },
@@ -95,6 +119,10 @@ const FEATURES = [
     capabilities: [{ title: 'Chart', operations: [
       { id: 'chart', title: 'Shared candle chart', method: 'GET', path: '/api/markets/chart', kind: 'read', note: 'Sample data in this preview.' },
       { id: 'pairs', title: 'Watchlist', method: 'GET', path: '/api/markets/pairs', kind: 'read' },
+    ] }, { title: 'Split view', operations: [
+      { id: 'panes', title: 'Charts on screen', method: 'GET', path: '/api/markets/panes', kind: 'read' },
+      { id: 'setPaneLayout', title: 'Choose a chart layout', method: 'POST', path: '/api/markets/panes/layout', kind: 'action' },
+      { id: 'openPane', title: 'Point one pane at an instrument', method: 'POST', path: '/api/markets/panes/open', kind: 'action' },
     ] }] },
   { id: 'alerts', title: 'Alerts', rune: '𐰔', summary: 'Price levels armed on the phone.',
     capabilities: [{ title: 'Alerts', operations: [
@@ -125,6 +153,30 @@ const MARKET = {
   quotes: { quotes: PAIRS.map(({ symbol, price, change }) => ({ symbol, price, change, display: String(price) })) },
 };
 
+function panesPayload() {
+  const shape = PANE_SHAPES[paneLayout] || PANE_SHAPES.single;
+  return {
+    layout: paneLayout,
+    label: shape.label,
+    count: shape.count,
+    rows: shape.rows,
+    columns: shape.columns,
+    panes: Array.from({ length: shape.count }, (_, index) => {
+      const interval = paneIntervals[index % paneIntervals.length];
+      const quote = PAIRS[index % PAIRS.length];
+      return {
+        index,
+        symbol: paneSymbols[index % paneSymbols.length],
+        interval,
+        status: 'Preview · sample bars',
+        loading: false,
+        failed: false,
+        candles: candles(200, interval, quote.price),
+      };
+    }),
+  };
+}
+
 // ---------------------------------------------------------------------- routes
 
 function api(pathname, method, body) {
@@ -140,6 +192,21 @@ function api(pathname, method, body) {
   if (pathname === '/api/markets/candle-themes') return MARKET['candle-themes'];
   if (pathname === '/api/markets/quotes') return MARKET.quotes;
   if (pathname === '/api/markets/drawings') return MARKET.drawings;
+  if (pathname === '/api/markets/panes') return panesPayload();
+  if (pathname === '/api/markets/panes/layout') {
+    const requested = typeof body?.layout === 'string' ? body.layout : '';
+    paneLayout = Object.prototype.hasOwnProperty.call(PANE_SHAPES, requested) ? requested : 'single';
+    return panesPayload();
+  }
+  if (pathname === '/api/markets/panes/open') {
+    const shape = PANE_SHAPES[paneLayout] || PANE_SHAPES.single;
+    const index = Number(body?.index ?? 0);
+    if (!Number.isInteger(index) || index < 0 || index >= shape.count) return undefined;
+    if (typeof body?.symbol === 'string' && body.symbol) paneSymbols[index] = body.symbol;
+    if (typeof body?.interval === 'string' && body.interval) paneIntervals[index] = body.interval;
+    const pane = panesPayload().panes[index];
+    return { index, symbol: pane.symbol, interval: pane.interval, chart: pane };
+  }
   if (pathname === '/api/markets/chart/open') return MARKET.chart(body?.interval || '5');
   if (pathname === '/api/markets/chart') return MARKET.chart(typeof body?.interval === 'string' ? body.interval : '5');
   if (pathname === '/api/markets/refresh') return { message: 'Preview snapshot', count: PAIRS.length, quotes: MARKET.quotes.quotes };

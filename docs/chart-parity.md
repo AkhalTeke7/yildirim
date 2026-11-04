@@ -28,6 +28,11 @@ bar-close countdown knows `10M`, `45M` and the second-based intervals instead of
 going quiet; `1D` stays 0 because a daily bar's timestamp does not identify the
 exchange session close.
 
+`tools/preview-dashboard.mjs` (the sample-data dashboard the browser preview
+serves) keeps its own list as a literal, so `tools/tests/check-live-chart.py`
+compares it with the enum: a stale preview used to show only eight timeframes and
+made the app look like it had lost the seconds.
+
 Starring a timeframe (the browser's favourites, `yildirim.chart.starredIntervals`)
 is still browser-local. The phone's rail scrolls to the active interval instead.
 

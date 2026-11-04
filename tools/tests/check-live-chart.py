@@ -1,4 +1,5 @@
 """Source guards for interval routing and the native-only integration points."""
+import re
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 markets = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
@@ -19,6 +20,15 @@ for interval, label, millis in [
 ]:
     assert f'("{interval}", "{label}", {millis})' in timeframes, (interval, label)
 assert 'fun barMillis(value: String): Long = of(value)?.barMs ?: 0L' in timeframes
+# The preview server keeps its own sample data, so it can silently drift back to a
+# shorter timeframe list and make the app look like it lost the seconds.
+preview = (root / 'tools/preview-dashboard.mjs').read_text()
+preview_pairs = re.findall(r"\{ value: '([^']+)', label: '([^']+)', ms:", preview)
+kotlin_pairs = re.findall(r'[A-Z0-9]+\("([^"]+)", "([^"]+)", [0-9_]+L\)', timeframes)
+assert preview_pairs == kotlin_pairs, (preview_pairs, kotlin_pairs)
+assert "pathname === '/api/markets/panes'" in preview
+assert "pathname === '/api/markets/panes/layout'" in preview
+assert "pathname === '/api/markets/panes/open'" in preview
 assert 'private fun intervalMillis(interval: String): Long = ChartTimeframe.barMillis(interval)' in markets
 assert '.horizontalScroll(scroll)' in markets
 assert 'calendar.timeInMillis = window[cursor].time' in chart

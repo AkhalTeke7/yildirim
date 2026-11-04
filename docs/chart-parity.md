@@ -40,7 +40,7 @@ is still browser-local. The phone's rail scrolls to the active interval instead.
 
 **Implemented on both surfaces.** `data/local/ChartPanes.kt` owns the extra
 `TradingViewChartFeed`s around the shared one, `ChartPaneLayout` names four
-arrangements (`single`, `split-v`, `split-h`, `grid` = 1/2/2/4 charts), and a
+arrangements (`single`, `split-v`, `split-h` = 1/2/2 charts), and a
 layout button in both chart headers cycles them.
 
 * pane 0 is always `app.chartFeed`, so the alert line, the drawings, the
@@ -117,6 +117,9 @@ Open:
 * **split view follow-ups** (§2): drawings, indicators and the alert line are
   pane-0 only, the layout is per session rather than persisted, and the
   full-screen dialog still shows one chart;
+* more than two panes: each extra pane is another chart session on the phone's
+  TradingView login, and past two the service stops answering, so a four-pane
+  grid left every pane on "Requesting candles…" and was removed;
 * the browser-only conveniences: starred timeframes, pinned tools, custom
   background colour, the movable position-text anchor.
 

@@ -67,7 +67,6 @@ const PANE_SHAPES = {
   single: { label: 'One chart', count: 1, rows: 1, columns: 1 },
   'split-v': { label: 'Two columns', count: 2, rows: 1, columns: 2 },
   'split-h': { label: 'Two rows', count: 2, rows: 2, columns: 1 },
-  grid: { label: 'Four panes', count: 4, rows: 2, columns: 2 },
 };
 let paneLayout = 'single';
 const paneSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'BTCUSD'];

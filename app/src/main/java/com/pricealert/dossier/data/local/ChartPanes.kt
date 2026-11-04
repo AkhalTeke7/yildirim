@@ -15,7 +15,6 @@ enum class ChartPaneLayout(val id: String, val label: String, val count: Int, va
     SINGLE("single", "One chart", 1, 1, 1),
     SPLIT_V("split-v", "Two columns", 2, 1, 2),
     SPLIT_H("split-h", "Two rows", 2, 2, 1),
-    GRID("grid", "Four panes", 4, 2, 2),
     ;
 
     /** The next layout, in the order the toolbar button cycles them. */
@@ -33,9 +32,11 @@ enum class ChartPaneLayout(val id: String, val label: String, val count: Int, va
  * the dashboard's `chart.update` topic already use — so turning on a split view
  * can never change the meaning of "the shared chart": the phone, the browser and
  * the alerts keep following the same instrument. Panes 1..n are extra
- * [TradingViewChartFeed] instances, each with its own socket, retry and cache,
- * allocated only for the layout actually on screen (4 at most, because that is
- * the largest grid).
+ * [TradingViewChartFeed] instances, each with its own socket, retry and cache.
+ *
+ * Two panes is deliberate: every extra pane is a second chart session on the same
+ * TradingView login, and the service starts ignoring sessions past a small number
+ * of them — a four-pane grid left every pane stuck on "Requesting candles…".
  */
 class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFeed) {
 
@@ -55,8 +56,16 @@ class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFe
         val wanted = (next.count - 1).coerceAtLeast(0)
         val current = _extra.value
         when {
-            wanted > current.size ->
-                _extra.value = current + List(wanted - current.size) { TradingViewChartFeed(http) }
+            wanted > current.size -> {
+                val added = List(wanted - current.size) { TradingViewChartFeed(http) }
+                // A pane that opens blank reads as a broken layout, so a new pane
+                // starts on the same instrument as the shared chart.
+                val source = primary.state.value
+                if (source.symbol.isNotBlank()) {
+                    added.forEach { it.open(source.symbol, source.interval, source.requestedBars) }
+                }
+                _extra.value = current + added
+            }
             wanted < current.size -> {
                 // Closing a pane drops its socket; returning to a narrower layout
                 // later starts a fresh, empty pane rather than a stale one.

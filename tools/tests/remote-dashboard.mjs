@@ -316,12 +316,12 @@ assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 
 layoutButton.click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-h');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two rows is still two charts');
 layoutButton.click();
 await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the grid holds four charts');
-layoutButton.click();
-await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelector('.chart-grid').dataset.layout, 'single');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'and the cycle returns to one chart');
+assert.equal(root.querySelector('.chart--pane'), null, 'the extra pane is removed with its layout');
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));

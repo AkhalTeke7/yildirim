@@ -2268,16 +2268,6 @@ private fun SplitChartGrid(
                 Row(Modifier.fillMaxWidth().weight(1f)) { PaneChart(primary, 0, style) }
                 Row(Modifier.fillMaxWidth().weight(1f)) { FeedPane(extra.getOrNull(0), 1, style) }
             }
-            ChartPaneLayout.GRID -> {
-                Row(Modifier.fillMaxWidth().weight(1f)) {
-                    PaneChart(primary, 0, style)
-                    FeedPane(extra.getOrNull(0), 1, style)
-                }
-                Row(Modifier.fillMaxWidth().weight(1f)) {
-                    FeedPane(extra.getOrNull(1), 2, style)
-                    FeedPane(extra.getOrNull(2), 3, style)
-                }
-            }
             // SplitChartGrid is only mounted for a real split; keep the compiler happy.
             ChartPaneLayout.SINGLE -> Unit
         }
@@ -2333,6 +2323,17 @@ private fun RowScope.PaneChart(snapshot: ChartSnapshot, index: Int, style: Chart
             fontSize = 8.sp,
             color = if (focused) palette.red else palette.muted,
         )
+        if (snapshot.candles.isEmpty()) {
+            // The shared chart already explains itself; an extra pane used to sit
+            // there as a blank rectangle, which reads as a broken layout.
+            Text(
+                if (snapshot.failed) "No candles — reconnecting…" else "Requesting candles…",
+                Modifier.align(Alignment.Center).padding(horizontal = 6.dp),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 8.sp,
+                color = palette.muted,
+            )
+        }
     }
 }
 

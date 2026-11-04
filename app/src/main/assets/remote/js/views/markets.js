@@ -25,7 +25,9 @@ export default async function marketsView(ctx, container, feature) {
   const chartRoot = el('div', { class: 'chart' });
   // Split view: pane 0 keeps this chart; extra panes get their own root, canvas
   // and feed on the phone, so nothing about the shared chart has to change.
-  const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid'];
+  // Two panes only: each extra pane is another chart session on the phone's
+  // TradingView login, and the feed stops answering when there are too many.
+  const PANE_ORDER = ['single', 'split-v', 'split-h'];
   const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
   const paneCharts = new Map();
   let paneLayout = { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 };
@@ -999,7 +1001,7 @@ export default async function marketsView(ctx, container, feature) {
   // -------------------------------------------------------------- split view
 
   function paneLabelText(pane, index) {
-    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1}`;
+    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
   }
 
   function ensurePane(index) {

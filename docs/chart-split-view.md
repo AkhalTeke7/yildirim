@@ -1,7 +1,7 @@
 # Split view: several charts on one screen
 
 **Status: implemented** on both surfaces — the phone's chart card and the
-dashboard's chart card now hold one, two or four charts at once, each with its own
+dashboard's chart card now hold one or two charts at once, each with its own
 instrument and timeframe. Written down first because the change is not a UI tweak:
 it touches the feed, the wire format and both surfaces.
 
@@ -32,7 +32,7 @@ view.
 ```kotlin
 // data/local/ChartPanes.kt
 enum class ChartPaneLayout(val id: String, val count: Int) {
-    SINGLE("single", 1), SPLIT_V("split-v", 2), SPLIT_H("split-h", 2), GRID("grid", 4);
+    SINGLE("single", 1), SPLIT_V("split-v", 2), SPLIT_H("split-h", 2);
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: SINGLE }
 }
@@ -53,7 +53,7 @@ Rules that keep the existing behaviour intact:
   renderer, the alert line and today's dashboard routes use, so nothing that
   exists today changes meaning;
 * extra panes are `TradingViewChartFeed` instances with their own socket,
-  backoff and cache. Each costs one socket; the cap is [GRID] = 4 because that
+  backoff and cache. Each costs one socket, and the cap is two panes because
   is what the layout can show;
 * panes 1..n are **read-only** on the phone in the first pass: candles, axes,
   crosshair, countdown. Drawing tools, indicators, the alert line and the
@@ -78,8 +78,7 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
 
 ## Phone UI
 
-* a layout button in the chart header cycling `single → split-v → split-h → grid`,
-  hidden in portrait widths under ~400 dp for `grid`;
+* a layout button in the chart header cycling `single → split-v → split-h`;
 * the chart card becomes a `Column`/`Row` of `PriceChart` composables. Only pane 0
   receives drawings, indicators, `alertLine`, `onPlaceAlert` and the drawing
   toolbars; the others get `candles`, `precision`, `skinId`, `backgroundColor`,
@@ -104,7 +103,7 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
 
 Kotlin:
 
-* `data/local/ChartPanes.kt` — `ChartPaneLayout` (`single`/`split-v`/`split-h`/`grid`
+* `data/local/ChartPanes.kt` — `ChartPaneLayout` (`single`/`split-v`/`split-h`
   with `count`, `rows`, `columns`, `next()`, `of(id)`) and `ChartPanes`, which owns
   the extra `TradingViewChartFeed`s around the primary one. `setLayout` allocates
   the panes the new layout needs and closes the ones it drops; pane 0 is always
@@ -128,7 +127,9 @@ Browser:
   `createChart` per extra pane, `applyPanes()` for the layout payload,
   `panes.update` per pane, and `openChart` routing to `/api/markets/panes/open`
   while an extra pane is focused;
-* `dossier.css` — grid columns/rows per layout, a focus ring, a pane label.
+* `dossier.css` — grid columns/rows per layout, a focus ring, a pane label — and
+  the wrapper claims the card cell the bare chart used to span (`grid-column: 1 / -1`),
+  or the chart collapses into the card's left column.
 
 ## Tests
 
@@ -136,7 +137,7 @@ Browser:
   surfaces, the routes, the capability declaration, the broadcast, and that extra
   panes carry no drawings, indicator layers or alert line);
 * `tools/tests/remote-dashboard.mjs` — jsdom: the layout button cycles
-  `single → split-v → split-h → grid → single`, each layout mounts the right number
+  `single → split-v → split-h → single`, each layout mounts the right number
   of `.chart-grid > .chart` canvases, and `panes.update` labels its own pane.
 
 ## Still open

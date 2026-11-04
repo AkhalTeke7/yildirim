@@ -58,7 +58,6 @@ if panes:
         'SINGLE("single", "One chart", 1, 1, 1)',
         'SPLIT_V("split-v", "Two columns", 2, 1, 2)',
         'SPLIT_H("split-h", "Two rows", 2, 2, 1)',
-        'GRID("grid", "Four panes", 4, 2, 2)',
     ):
         need(panes, entry, "ChartPanes.kt")
     for needle in (
@@ -71,6 +70,7 @@ if panes:
         "fun open(index: Int, symbol: String, interval: String, bars: Int? = null): Boolean",
         "if (index !in 0 until _layout.value.count) return false",
         "TradingViewChartFeed(http)",
+        "added.forEach { it.open(source.symbol, source.interval, source.requestedBars) }",
     ):
         need(panes, needle, "ChartPanes.kt")
 
@@ -134,7 +134,7 @@ if screen:
     ):
         need(screen, needle, "MarketsScreen.kt")
     grid = between(screen, "private fun SplitChartGrid(", "private fun RowScope.FeedPane(")
-    for shape in ("ChartPaneLayout.SPLIT_V", "ChartPaneLayout.SPLIT_H", "ChartPaneLayout.GRID"):
+    for shape in ("ChartPaneLayout.SPLIT_V", "ChartPaneLayout.SPLIT_H"):
         if shape not in grid:
             problems.append(f"MarketsScreen.kt: SplitChartGrid has no {shape} arrangement")
     pane = between(screen, "private fun RowScope.PaneChart(", "/** Solid -> dashed")
@@ -148,7 +148,7 @@ if screen:
 markets = read(WEB / "js/views/markets.js")
 if markets:
     for needle in (
-        "const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid']",
+        "const PANE_ORDER = ['single', 'split-v', 'split-h']",
         "const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot)",
         "const paneCharts = new Map()",
         "function applyPanes(payload)",
@@ -174,7 +174,8 @@ if css:
         ".chart-grid { display: grid",
         ".chart-grid[data-layout='split-v']",
         ".chart-grid[data-layout='split-h']",
-        ".chart-grid[data-layout='grid']",
+        ".chart-card:not(.chart-card--full) > .chart-grid { grid-column: 1 / -1; }",
+        ".chart-card--full > .chart-grid { grid-column: 2; grid-row: 3; min-height: 0; }",
         ".chart--pane { position: relative;",
         ".chart-pane__label {",
         ".chart-head__actions {",

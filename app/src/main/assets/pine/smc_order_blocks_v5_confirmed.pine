@@ -19,6 +19,7 @@ showInvalid   = input.bool(false, "Show Invalidated OBs",         group="Order B
 extendBars    = input.int(30,     "Extend Drawings Right (bars)", minval=1, maxval=400, group="Display")
 showZones     = input.bool(false, "Show Premium/Discount Zones",  group="Display")
 showTable     = input.bool(true,  "Show Info Table",              group="Display")
+showObTable   = input.bool(false, "Show Order Blocks Table",      group="Display", tooltip = "Order blocks dashboard table. Off (default): a single compact row on any timeframe. On: expand the full table with tiers, scores and status.")
 colA          = input.color(#00e676, "Tier A color",              group="Display")
 colB          = input.color(#ffeb3b, "Tier B color",              group="Display")
 colC          = input.color(#ff5252, "Tier C color",              group="Display")
@@ -372,12 +373,9 @@ tierColor(string t) =>
     t == "A" ? colA : t == "B" ? colB : colC
 
 // =====================================================================
-//  Main (runs on the last bar only)
+//  Main (runs on the last bar only, on every timeframe)
 // =====================================================================
-if barstate.islast and timeframe.period != "15"
-    label.new(bar_index, close, "Switch chart to 15 minutes", style=label.style_label_left, textcolor=color.white, color=color.gray)
-
-if barstate.islast and timeframe.period == "15" and closedBar >= 0 and not na(closedAtr)
+if barstate.islast and closedBar >= 0 and not na(closedAtr)
     // ---- cleanup
     for l in dLines
         line.delete(l)
@@ -482,11 +480,12 @@ if barstate.islast and timeframe.period == "15" and closedBar >= 0 and not na(cl
         string txt = (ob.bull ? "Bull" : "Bear") + " OB " + ob.tier + " | " + str.tostring(ob.score) + "\n" + ob.status + (ob.sweep ? " | sweep" : "")
         array.push(dBoxes, box.new(ob.oBar, ob.top, bar_index + extendBars, ob.bot, border_color=c, border_width=2, bgcolor=color.new(c, tr), text=txt, text_size=size.small, text_color=color.white, text_halign=text.align_right))
 
-    // ---- info table
+    // ---- info table: legs plus order blocks. Order blocks stay collapsed
+    //      (one tiny row) until the user expands them with Show Order Blocks Table.
+    int rows = 3 + array.size(legs) + (showObTable ? 2 + math.min(array.size(keep), 8) : 1)
+    tb := table.new(position.top_right, 6, rows, bgcolor=color.new(#1e1e1e, 10), border_color=#2b2b43, border_width=1, frame_color=#2b2b43, frame_width=1)
+    int r = 0
     if showTable
-        int rows = 3 + array.size(legs) + 2 + math.min(array.size(keep), 8)
-        tb := table.new(position.top_right, 6, rows, bgcolor=color.new(#1e1e1e, 10), border_color=#2b2b43, border_width=1, frame_color=#2b2b43, frame_width=1)
-        int r = 0
         table.cell(tb, 0, r, "LEGS", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 60))
         table.merge_cells(tb, 0, r, 5, r)
         r += 1
@@ -503,9 +502,10 @@ if barstate.islast and timeframe.period == "15" and closedBar >= 0 and not na(cl
             table.cell(tb, 4, r, str.tostring(lg.ts, "#"), text_color=tc, text_size=size.tiny)
             table.cell(tb, 5, r, str.tostring(lg.bosCnt), text_color=#d1d4dc, text_size=size.tiny)
             r += 1
-        table.cell(tb, 0, r, "ORDER BLOCKS (" + str.tostring(array.size(keep)) + ")", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 60))
-        table.merge_cells(tb, 0, r, 5, r)
-        r += 1
+    table.cell(tb, 0, r, "ORDER BLOCKS (" + str.tostring(array.size(keep)) + ")", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 60))
+    table.merge_cells(tb, 0, r, 5, r)
+    r += 1
+    if showObTable and r < rows
         string[] hdr2 = array.from("Type", "Tier", "Score", "Status", "Session", "Side")
         for c = 0 to 5
             table.cell(tb, c, r, array.get(hdr2, c), text_color=#d1d4dc, text_size=size.tiny)

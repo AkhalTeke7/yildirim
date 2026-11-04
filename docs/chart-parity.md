@@ -119,8 +119,9 @@ Open:
   full-screen dialog still shows one chart;
 * more than nine panes: each extra pane is another chart session on the phone's
   TradingView login, so the grid stops at 3×3;
-* the browser-only conveniences: starred timeframes, pinned tools, custom
-  background colour, the movable position-text anchor.
+* the browser-only conveniences: starred timeframes, pinned tools (a small
+  icon-only palette on the chart; the rail's star and the chip's own cross both
+  unpin it), custom background colour, the movable position-text anchor.
 
 No Kotlin here is compiled: this checkout has no JDK or Android SDK, so changes
 are checked statically (`tools/check-symbols.py`, `tools/check-remote-endpoints.py`,

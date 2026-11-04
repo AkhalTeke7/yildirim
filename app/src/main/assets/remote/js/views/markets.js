@@ -260,7 +260,45 @@ export default async function marketsView(ctx, container, feature) {
   ];
   const pinnedToolsContainer = el('div', { class: 'chart-pinned-tools', style: { display: 'none' } });
   chartRoot.appendChild(pinnedToolsContainer);
+  // The stars in the rail and the chips on the chart are two views of one set.
+  const pinButtons = new Map();
 
+  function persistPinned() {
+    try {
+      localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify([...pinnedTools]));
+    } catch { /* private mode */ }
+  }
+
+  /** Puts the rail's star back in step with the set, wherever the change came from. */
+  function syncPinButton(id) {
+    const pin = pinButtons.get(id);
+    if (!pin) return;
+    const pinned = pinnedTools.has(id);
+    pin.textContent = pinned ? '★' : '☆';
+    pin.setAttribute('aria-pressed', String(pinned));
+    pin.title = pinned ? 'Unpin tool' : 'Pin tool';
+  }
+
+  function unpinTool(id) {
+    if (!pinnedTools.delete(id)) return;
+    persistPinned();
+    syncPinButton(id);
+    updatePinnedTools();
+  }
+
+  function togglePin(id) {
+    if (pinnedTools.has(id)) pinnedTools.delete(id);
+    else pinnedTools.add(id);
+    persistPinned();
+    syncPinButton(id);
+    updatePinnedTools();
+  }
+
+  /**
+   * The small icon-only palette on the chart. Icons, never labels: a pinned tool is
+   * a 30px square you can hit without looking, and each one carries its own unpin
+   * cross so the star in the rail is not the only way out.
+   */
   function updatePinnedTools() {
     pinnedToolsContainer.innerHTML = '';
     if (pinnedTools.size === 0) {
@@ -272,20 +310,30 @@ export default async function marketsView(ctx, container, feature) {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
       const active = chart.getTool ? chart.getTool() === id : false;
-      const btn = el('button', {
-        class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}`,
-        type: 'button',
-        title: entry.label,
-        'aria-pressed': String(active),
-        onClick: (event) => {
-          event.stopPropagation();
-          selectDrawingTool(id);
-        },
-      },
-      el('span', { class: 'chart-pinned-tool__icon', text: entry.icon }),
-      el('span', { class: 'chart-pinned-tool__label', text: entry.label }),
+      const chip = el('div', { class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}` },
+        el('button', {
+          class: 'chart-pinned-tool__action',
+          type: 'button',
+          title: entry.label,
+          'aria-label': entry.label,
+          'aria-pressed': String(active),
+          onClick: (event) => {
+            event.stopPropagation();
+            selectDrawingTool(id);
+          },
+        }, el('span', { class: 'chart-pinned-tool__icon', text: entry.icon })),
+        el('button', {
+          class: 'chart-pinned-tool__remove',
+          type: 'button',
+          title: `Unpin ${entry.label}`,
+          'aria-label': `Unpin ${entry.label}`,
+          onClick: (event) => {
+            event.stopPropagation();
+            unpinTool(id);
+          },
+        }, '×'),
       );
-      pinnedToolsContainer.appendChild(btn);
+      pinnedToolsContainer.appendChild(chip);
     });
   }
 
@@ -294,28 +342,24 @@ export default async function marketsView(ctx, container, feature) {
     ids.forEach(id => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
-      const pinned = pinnedTools.has(id);
       const node = iconButton(entry.icon, { title: entry.label, onClick: () => selectDrawingTool(entry.id) });
       node.dataset.tool = entry.id;
       node.setAttribute('aria-pressed', String(entry.id === 'none'));
       drawingButtons.set(entry.id, node);
+      // The handler reads the set, never a value captured at build time: that stale
+      // copy made a second press repeat the first, so nothing could be unpinned.
       const pinBtn = el('button', {
         class: 'chart-drawing-pin',
         type: 'button',
-        title: pinned ? 'Unpin tool' : 'Pin tool',
-        'aria-pressed': String(pinned),
+        title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool',
+        'aria-pressed': String(pinnedTools.has(id)),
         onClick: (event) => {
           event.stopPropagation();
-          if (pinned) pinnedTools.delete(id);
-          else pinnedTools.add(id);
-          try { localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify([...pinnedTools])); } catch { /* private mode */ }
-          pinBtn.textContent = pinned ? '☆' : '★';
-          pinBtn.setAttribute('aria-pressed', String(!pinned));
-          pinBtn.title = pinned ? 'Pin tool' : 'Unpin tool';
-          updatePinnedTools();
+          togglePin(id);
         },
-        text: pinned ? '★' : '☆',
-      });
+      }, pinnedTools.has(id) ? '★' : '☆');
+      pinBtn.setAttribute('aria-label', `Pin ${entry.label}`);
+      pinButtons.set(entry.id, pinBtn);
       buttons.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
     });
     drawingRail.appendChild(el('section', { class: 'chart-drawing-group', 'aria-label': label },
@@ -1377,6 +1421,9 @@ export default async function marketsView(ctx, container, feature) {
     alertDialog?.close();
     indicatorDialog?.close();
     historyDialog?.close();
+    layoutDropdown?.close();
+    // The pinned palette is a chart overlay: it must not outlive the page.
+    pinnedToolsContainer.remove();
     chart.destroy();
   };
 }

@@ -7,6 +7,7 @@ routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.
 feed = (root / 'app/src/main/java/com/pricealert/dossier/data/local/TradingViewChartFeed.kt').read_text()
 chart = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
 timeframes = (root / 'app/src/main/java/com/pricealert/dossier/data/local/ChartTimeframes.kt').read_text()
+web = (root / 'app/src/main/assets/remote/js/views/markets.js').read_text()
 # One list for both surfaces: the phone's rail and the dashboard's dropdown are the
 # same timeframes, so a browser choice always lights up a chip on the phone (and the
 # countdown knows the bar length instead of silently disappearing).
@@ -37,6 +38,19 @@ assert 'LaunchedEffect(chart.symbol, chart.interval)' in markets
 assert 'chart.symbol == selectedMarket.symbol && chart.interval == interval' in markets
 assert 'val active = container.chartFeed.state.value' in markets
 assert 'if (socket !== webSocket || !attached) return' in feed
+# Pinned drawing tools: the star has to read the set at click time (a value captured
+# when the rail was built could never unpin), sit in the corner as an overlay (inline
+# it overflowed the 36px grid cell onto the next button), and the chip on the chart is
+# an icon with its own cross — not a labelled button.
+assert 'function togglePin(id)' in web
+assert "title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool'" in web
+assert 'chart-pinned-tool__remove' in web
+assert 'pinnedToolsContainer.remove();' in web
+styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
+assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }' in styles
+assert '.chart-drawing-pin {\n  position: absolute;' in styles
+assert 'chart-pinned-tool__label' not in styles, 'the floating palette lost its labels'
+assert '.chart-pinned-tool {\n  pointer-events: auto;\n  position: relative;\n  width: 30px;' in styles
 assert '.put(SERIES_SYMBOL).put(interval).put(requestedBars)' in feed
 assert 'LiveCandleTransition()' in chart and 'withFrameNanos' in chart
 assert 'legendBar.close' in chart and 'formatPrice(lastPrice' in chart

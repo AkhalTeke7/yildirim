@@ -341,6 +341,30 @@ assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 9, 'and the 3
 await pickLayout('One chart');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'picking one chart returns to the shared chart');
 assert.equal(root.querySelector('.chart--pane'), null, 'the extra panes are removed with their layout');
+
+// Pinned tools: a star puts a small icon-only chip on the chart, and both the star
+// and the chip's own cross take it off again. The state used to be captured when
+// the rail was built, so a second press repeated the first and nothing unpinned.
+const trendWrap = root.querySelector('[data-tool="trend"]').closest('.chart-drawing-tool-wrap');
+const trendPin = trendWrap.querySelector('.chart-drawing-pin');
+assert.equal(trendPin.getAttribute('aria-pressed'), 'false', 'no tool starts pinned');
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'the star records the pin');
+const chips = [...root.querySelectorAll('.chart-pinned-tool')];
+assert.equal(chips.length, 1, 'the pinned tool floats on the chart');
+assert(chips[0].querySelector('.chart-pinned-tool__icon'), 'the chip is an icon');
+assert.equal(chips[0].querySelector('.chart-pinned-tool__label'), null, 'and carries no label');
+assert(root.querySelector('.chart').contains(chips[0]), 'the palette lives inside the chart, not the page');
+chips[0].querySelector('.chart-pinned-tool__remove').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0, 'the chip unpins itself');
+assert.equal(trendPin.getAttribute('aria-pressed'), 'false', 'and the star follows it');
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0, 'a second press of the star unpins as well');
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));

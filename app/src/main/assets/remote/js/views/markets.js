@@ -1063,7 +1063,12 @@ export default async function marketsView(ctx, container, feature) {
     const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
     const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label);
     paneGrid.appendChild(root);
-    entry = { root, label, chart: createChart(root, {}) };
+    const paneChart = createChart(root, {});
+    // A pane created after the initial load (for example when switching from one
+    // chart to a 3×3 grid) must start with the same skin and candle palette as pane 0.
+    paneChart.setStyle(currentChartStyle());
+    paneChart.redraw();
+    entry = { root, label, chart: paneChart };
     // Tapping a pane makes the instrument menu and the timeframe rail act on it
     // instead of the shared chart.
     root.addEventListener('pointerdown', () => focusPane(index), true);
@@ -1294,9 +1299,9 @@ export default async function marketsView(ctx, container, feature) {
 
   function applyCandles(theme) { return updateCandles({ theme: theme.id }); }
 
-  function paintChartStyle() {
+  function currentChartStyle() {
     const skin = activeStyle || skins.find((entry) => entry.id === activeSkin) || skins[0] || {};
-    chart.setStyle({
+    return {
       background: skin.background || '#101010',
       grid: skin.grid || 'rgba(233,228,214,0.08)',
       axisText: skin.axisText || '#8b877b',
@@ -1309,8 +1314,15 @@ export default async function marketsView(ctx, container, feature) {
       bull: candleColors.bull || skin.bull || '#0ab312',
       bear: candleColors.bear || skin.bear || '#0f0f0f',
       ...candleAppearance,
-    });
-    chart.redraw();
+    };
+  }
+
+  function paintChartStyle() {
+    const style = currentChartStyle();
+    for (const target of [chart, ...[...paneCharts.values()].map((entry) => entry.chart)]) {
+      target.setStyle(style);
+      target.redraw();
+    }
   }
 
   function applyChart(payload) {

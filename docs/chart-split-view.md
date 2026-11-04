@@ -1,9 +1,9 @@
 # Split view: several charts on one screen
 
 **Status: implemented** on both surfaces — the phone's chart card and the
-dashboard's chart card now hold one or two charts at once, each with its own
-instrument and timeframe. Written down first because the change is not a UI tweak:
-it touches the feed, the wire format and both surfaces.
+dashboard's chart card now support one, two, four, six or nine panes, each with
+its own instrument and timeframe. Written down first because the change is not a
+UI tweak: it touches the feed, the wire format and both surfaces.
 
 The Compose half has never been compiled in this checkout (no JDK, no Android SDK);
 the Kotlin is guarded by `tools/tests/check-split-view.py` and the browser half by
@@ -99,6 +99,9 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
   `createChart(chartRootN, …)` plus its own `update(snapshot)`;
 * pane 0 keeps the drawing rail, the interval dropdown with stars, the alert
   button and the appearance sheet; extra panes show a compact header only;
+* every chart shares pane 0's current skin, background, candle colours and
+  appearance settings; the dashboard applies those settings both to mounted panes
+  and to panes created later;
 * `bus.on('panes.update')` feeds the extra charts, `chart.update` keeps feeding
   pane 0.
 
@@ -141,7 +144,8 @@ Browser:
   panes carry no drawings, indicator layers or alert line);
 * `tools/tests/remote-dashboard.mjs` — jsdom: the layout button opens a menu of
   six arrangements, picking one mounts the right number of `.chart-grid > .chart`
-  canvases (1, 2, 4, 9), and `panes.update` labels its own pane.
+  canvases (1, 2, 4, 9), `panes.update` labels its own pane, and each canvas keeps
+  the shared appearance when the theme changes or new panes are added.
 
 ## Still open
 

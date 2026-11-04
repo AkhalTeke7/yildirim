@@ -172,7 +172,10 @@ if markets:
         "api.post('/api/markets/panes/layout', { layout: id })",
         "api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen })",
         "bus.on('panes.update'",
-        "chart: createChart(root, {})",
+        "const paneChart = createChart(root, {})",
+        "function currentChartStyle()",
+        "paneChart.setStyle(currentChartStyle())",
+        "for (const target of [chart, ...[...paneCharts.values()].map((entry) => entry.chart)])",
         "paneGrid.dataset.layout = paneLayout.id",
         "layoutButton.setAttribute('aria-pressed', String(paneLayout.count > 1))",
     ):
@@ -225,5 +228,5 @@ if problems:
 
 print(
     "OK — split view parity: one ChartPaneLayout on both surfaces, pane 0 stays the shared "
-    "chart, extra panes stream as panes.update, and the dashboard mounts one chart per pane"
+    "chart, extra panes stream as panes.update, and the dashboard shares styling across panes"
 )

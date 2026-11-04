@@ -47,7 +47,8 @@ arrangements (`single`, `split-v`, `split-h`, `grid`, `six`, `nine` =
   indicators, `chart.update` and the alert renderer keep following the same
   instrument;
 * extra panes have their own socket and cache and are read-only (candles, axes,
-  crosshair, countdown);
+  crosshair, countdown); on the dashboard they use the same skin, background and
+  candle appearance as pane 0;
 * the dashboard learns the layout from `GET /api/markets/panes`, changes it with
   `POST /api/markets/panes/layout`, points a pane with
   `POST /api/markets/panes/open`, and receives the extra panes as `panes.update`;

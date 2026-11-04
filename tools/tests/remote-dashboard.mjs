@@ -13,14 +13,20 @@ window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
 window.cancelAnimationFrame = window.clearTimeout;
 const rects = [];
 const canvasText = [];
-const drawing = {
-  measureText: () => ({ width: 30 }),
-  fillRect: (...args) => rects.push({ fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
-  fillText: (text) => canvasText.push(text),
-  setLineDash: () => {},
+const contexts = new WeakMap();
+const makeCanvasContext = (canvas) => {
+  const drawing = {
+    measureText: () => ({ width: 30 }),
+    fillRect: (...args) => rects.push({ canvas, fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
+    fillText: (text) => canvasText.push(text),
+    setLineDash: () => {},
+  };
+  return new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
 };
-const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
-dom.window.HTMLCanvasElement.prototype.getContext = () => context;
+dom.window.HTMLCanvasElement.prototype.getContext = function () {
+  if (!contexts.has(this)) contexts.set(this, makeCanvasContext(this));
+  return contexts.get(this);
+};
 dom.window.HTMLCanvasElement.prototype.setPointerCapture = () => {};
 const { api } = await import('../../app/src/main/assets/remote/js/api.js');
 const journal = (await import('../../app/src/main/assets/remote/js/views/journal.js')).default;
@@ -331,13 +337,42 @@ assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-v');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two columns means two charts');
 assert(root.querySelector('.chart--pane'), 'the extra pane is its own canvas');
 assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart starts focused');
+const paneBackgrounds = () => [...root.querySelectorAll('.chart-grid > .chart canvas')].map((canvas) =>
+  rects.findLast((entry) => entry.canvas === canvas && entry.args[0] === 0 && entry.args[1] === 0)?.fill);
+const assertPaneBackgrounds = (expected) => {
+  const canvases = root.querySelectorAll('.chart-grid > .chart canvas');
+  assert.deepEqual(paneBackgrounds(), Array(canvases.length).fill(expected),
+    `all ${canvases.length} panes paint the shared ${expected} background`);
+};
+await new Promise((resolve) => setTimeout(resolve, 10));
+assertPaneBackgrounds('#dce1e6ff');
 emit('panes.update', { index: 1, symbol: 'EURUSD', interval: '15' });
 assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 'EURUSD \u00b7 15',
   'each pane names its own instrument and timeframe');
+// Every chart uses the primary pane's skin. Theme changes update mounted panes,
+// and panes created afterwards inherit the currently selected background.
+root.querySelector('[aria-label="Chart appearance"]').click();
+const backgroundGroup = document.querySelector('[aria-label="Chart background"]');
+assert(backgroundGroup, 'appearance includes shared background presets');
+[...backgroundGroup.querySelectorAll('button')].find((b) => b.textContent.includes('Navy')).click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(backgroundCalls.at(-1), { id: 'navy' });
+assert.equal(document.querySelector('[aria-label="Chart background"] button[aria-pressed="true"]').textContent.trim(), 'Navy');
+assertPaneBackgrounds('#10243a');
+const colorPicker = document.querySelector('[aria-label="Custom chart background colour"]');
+colorPicker.value = '#254b70'; colorPicker.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(backgroundCalls.at(-1), { color: '#254b70' });
+assert(document.querySelector('[aria-label="Custom chart background colour"]').closest('label').classList.contains('chip--active'));
+assertPaneBackgrounds('#254b70');
+document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
+
 await pickLayout('Four panes');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the 2x2 wall holds four charts');
 await pickLayout('Nine panes');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 9, 'and the 3x3 wall holds nine');
+await new Promise((resolve) => setTimeout(resolve, 10));
+assertPaneBackgrounds('#254b70');
 await pickLayout('One chart');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'picking one chart returns to the shared chart');
 assert.equal(root.querySelector('.chart--pane'), null, 'the extra panes are removed with their layout');
@@ -368,23 +403,10 @@ assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0, 'a second pr
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));
-root.querySelector('[aria-label="Chart appearance"]').click();
-const backgroundGroup = document.querySelector('[aria-label="Chart background"]');
-assert(backgroundGroup, 'appearance includes shared background presets');
-[...backgroundGroup.querySelectorAll('button')].find((b) => b.textContent.includes('Navy')).click();
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert.deepEqual(backgroundCalls.at(-1), { id: 'navy' });
-assert.equal(document.querySelector('[aria-label="Chart background"] button[aria-pressed="true"]').textContent.trim(), 'Navy');
-const colorPicker = document.querySelector('[aria-label="Custom chart background colour"]');
-colorPicker.value = '#254b70'; colorPicker.dispatchEvent(new window.Event('change'));
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert.deepEqual(backgroundCalls.at(-1), { color: '#254b70' });
-assert(document.querySelector('[aria-label="Custom chart background colour"]').closest('label').classList.contains('chip--active'));
-document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
 const canvas = root.querySelector('canvas');
 canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100, cancelable: true }));
 await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(context.fillStyle !== undefined, true);
+assert.equal(canvas.getContext('2d').fillStyle !== undefined, true);
 // Attached studies are run on the phone and painted here: an order block has to
 // reach the canvas, otherwise the web chart silently drops what the app draws.
 await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -776,4 +798,4 @@ for (const time of ['broken', '25:61', null]) assert.equal(fmt.dateTime(time), '
 assert.equal(fmt.dateTime('1735689600000'), fmt.dateTime(1735689600000));
 assert(!fmt.dateTime('2026-10-31T13:42:00Z').includes('Invalid'));
 
-console.log('OK — PDF settings accordion, AI prompt/stream Markdown, the analysis page (figures, curve, sessions, calendar, strategies, insights), journal cleanup, news states, symbol search, history choices, alert-line gesture, chart zoom, order-block painting, market sessions and the pre-trade sheet');
+console.log('OK — PDF settings, AI and analysis flows, journal/news, split layouts with shared chart styling, timeframe and alert controls, drawings, indicators, market sessions and the pre-trade sheet');

@@ -149,13 +149,14 @@ class TradingViewChartFeed(
         )
         // Disk access stays off the UI thread. Preserve newer live bars if a
         // socket update arrives while the stored history is being read.
-        if (isSecondInterval() && secondCandleStore != null) {
+        val store = secondCandleStore
+        if (isSecondInterval() && store != null) {
             val openedSymbol = symbol
             val openedInterval = interval
             val openedCount = requestedBars
             scheduler.execute {
                 val stored = runCatching {
-                    secondCandleStore.read(openedSymbol, ChartTimeframe.barMillis(openedInterval), openedCount)
+                    store.read(openedSymbol, ChartTimeframe.barMillis(openedInterval), openedCount)
                 }.getOrDefault(emptyList())
                 synchronized(this) {
                     if (attached && this.symbol == openedSymbol && this.interval == openedInterval && requestedBars == openedCount && stored.isNotEmpty()) {

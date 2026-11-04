@@ -39,5 +39,6 @@ assert db.execute('SELECT count(*) FROM second_candles WHERE time < ?', (cutoff,
 assert '24L * 60L * 60L * 1000L' in source
 feed = (Path(__file__).resolve().parents[2] / 'app/src/main/java/com/pricealert/dossier/data/local/TradingViewChartFeed.kt').read_text()
 assert 'if (secondCandleStore != null) requestQuoteStream()' in feed
-assert 'secondCandleStore.read(openedSymbol' in feed and 'store.record(symbol, tickTime, price)' in feed
+assert 'val store = secondCandleStore\n        if (isSecondInterval() && store != null)' in feed
+assert 'store.read(openedSymbol' in feed and 'store.record(symbol, tickTime, price)' in feed
 print('OK — SQLite 24-hour retention, late-tick OHLC, symbol isolation and bounded history query')

@@ -240,8 +240,10 @@ api.post = async (path, body) => {
   return {};
 };
 const getMarket = api.get;
+let panesAvailable = true;
 api.get = async (path) => {
   if (path === '/api/markets/panes') {
+    if (!panesAvailable) throw new Error('404 · no preview route');
     return {
       layout: 'single', label: 'One chart', count: 1, rows: 1, columns: 1,
       panes: [{ index: 0, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] }],
@@ -416,6 +418,21 @@ api.post = async () => { throw new Error('network unavailable'); };
 instrument.value = 'EURUSD'; instrument.dispatchEvent(new window.Event('change'));
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(instrument.value, 'XAUUSD', 'failed selection returns to the actual instrument');
+dispose();
+
+// A phone build that predates the split view has no panes route. That must cost the
+// layout button and nothing else: a missing endpoint cannot take the chart down.
+panesAvailable = false;
+api.post = async (path, body) => (path === '/api/markets/chart/open'
+  ? { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: [] }
+  : {});
+dispose = await markets(ctx, root, {});
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'the shared chart still mounts');
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD', 'and still carries its instrument');
+const olderLayoutButton = root.querySelector('[aria-label^="Chart layout"]');
+assert(olderLayoutButton.disabled, 'the layout button explains itself instead of failing');
+assert(olderLayoutButton.title.includes('newer phone build'));
 dispose();
 // Alerts is about what is armed now: the crossing archive is gone from the page
 // and it must not even be requested.

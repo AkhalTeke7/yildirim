@@ -30,6 +30,9 @@ export default async function marketsView(ctx, container, feature) {
   const paneCharts = new Map();
   let paneLayout = { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 };
   let focusedPane = 0;
+  // A phone build that predates the split view has no panes route. The chart must
+  // still load; only the layout button is unavailable.
+  let panesSupported = true;
   const chartLegend = el('div', { class: 'chart__legend' });
   const chartCrosshair = el('div', { class: 'chart__crosshair' });
   const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
@@ -608,7 +611,10 @@ export default async function marketsView(ctx, container, feature) {
         api.get('/api/markets/chart'),
         api.get('/api/markets/skins'),
         api.get('/api/markets/candle-themes'),
-        api.get('/api/markets/panes'),
+        api.get('/api/markets/panes').catch(() => {
+          panesSupported = false;
+          return null;
+        }),
       ]);
       pairs = pairsPayload.pairs || [];
       hidden = pairs.filter((pair) => pair.hidden).map((pair) => pair.pair);
@@ -620,6 +626,11 @@ export default async function marketsView(ctx, container, feature) {
       intervals = chartPayload.intervals || [];
       applyChart(chartPayload);
       applyPanes(panesPayload);
+      if (!panesSupported) {
+        layoutButton.disabled = true;
+        layoutButton.title = 'Chart layout · needs a newer phone build';
+        layoutButton.setAttribute('aria-label', 'Chart layout · needs a newer phone build');
+      }
       skins = skinsPayload.skins || [];
       activeSkin = skinsPayload.active || 'steel';
       backgrounds = skinsPayload.backgrounds || [];
@@ -1058,6 +1069,10 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   async function cycleLayout() {
+    if (!panesSupported) {
+      toast('This phone build cannot split the chart yet — update the app', { tone: 'error', title: 'Chart layout' });
+      return;
+    }
     const next = PANE_ORDER[(PANE_ORDER.indexOf(paneLayout.id) + 1) % PANE_ORDER.length];
     try {
       applyPanes(await api.post('/api/markets/panes/layout', { layout: next }));

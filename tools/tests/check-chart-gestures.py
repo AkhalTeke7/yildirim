@@ -58,10 +58,9 @@ for tool in ("'ray'", "'line'", "'ellipse'", "'fib'", "'channel'", "'brush'", "'
 assert "undo: undoDrawings" in chart and "redo: redoDrawings" in chart and "clearDrawings()" in chart
 assert "onDrawingsChange" in chart and "persistDrawings" in markets
 assert "DRAWING_TOOLS" in markets and "chart-drawing-rail" in css
-assert "class: 'chart-drawing-settings'" in markets and "drawingSettings" in markets
-assert "chart-drawing-settings__body" in css and "chart-drawing-settings__summary" in css
-assert "class: 'chart-body'" in markets and "class: 'chart-body' }, paneGrid" in markets
-assert ".chart-body > .chart-grid { grid-column: 1;" in css
+assert "class: 'chart-tool-sidebar'" in markets and "drawingSidebar, paneGrid" in markets
+assert "chart-tool-sidebar__scroll" in css
+assert ".chart-body > .chart-grid { grid-column: 2;" in css
 assert ".chart-card--full .chart-body" in css
 assert "function updatePinnedTools()" in markets and "icon(entry.icon, 20)" in markets
 assert "historyButton = button('Replay'" in markets and "openHistoricalBacktest(snapshot.symbol)" in markets

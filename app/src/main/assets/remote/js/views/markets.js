@@ -283,9 +283,9 @@ export default async function marketsView(ctx, container, feature) {
     boxAlertButton.setAttribute('aria-pressed', 'false');
   }
 
-  // Drawing tools live inside Chart settings, leaving the full chart width for candles.
+  // A dedicated rail keeps drawing tools close to the chart in normal and fullscreen views.
   const drawingButtons = new Map();
-  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools', 'aria-orientation': 'horizontal' });
+  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools', 'aria-orientation': 'vertical' });
   // Group the existing working tools; no placeholder controls for later phases.
   const drawingGroups = [
     ['Pointer', ['none', 'erase']],
@@ -414,8 +414,6 @@ export default async function marketsView(ctx, container, feature) {
   const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
   const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
-  const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, clearDrawingsButton);
-  const drawingName = el('span', { class: 'chart-drawing-settings__active', text: 'Cursor' });
   let multiSelecting = false;
   const multiSelectButton = iconButton('multiselect', { title: 'Select multiple drawings', onClick: () => {
     multiSelecting = !multiSelecting;
@@ -431,13 +429,13 @@ export default async function marketsView(ctx, container, feature) {
     appearanceDialog?.close();
   } });
   multiSelectButton.setAttribute('aria-pressed', 'false');
-  const drawingSettings = el('details', { class: 'chart-drawing-settings' },
-    el('summary', { class: 'chart-drawing-settings__summary' },
-      icon('brush', 16), el('span', { text: 'Drawing tools' }), drawingName, icon('chevron', 13)),
-    el('div', { class: 'chart-drawing-settings__body' },
-      el('div', { class: 'chart-drawing-settings__actions' }, drawingStyle, multiSelectButton, undoButton, redoButton),
-      drawingRail));
-  const chartBody = el('div', { class: 'chart-body' }, paneGrid);
+  const drawingSidebar = el('aside', { class: 'chart-tool-sidebar', 'aria-label': 'Drawing tools' },
+    el('div', { class: 'chart-tool-sidebar__scroll' },
+      drawingRail,
+      el('div', { class: 'chart-tool-sidebar__actions', role: 'group', 'aria-label': 'Drawing actions' },
+        multiSelectButton, undoButton, redoButton, clearDrawingsButton,
+        el('div', { class: 'chart-tool-sidebar__style', role: 'group', 'aria-label': 'Drawing style' }, drawingColor, drawingWidth))));
+  const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
   function selectDrawingTool(id) {
     if (id !== 'none' && multiSelecting) {
       multiSelecting = false;
@@ -446,7 +444,6 @@ export default async function marketsView(ctx, container, feature) {
     }
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
-    drawingName.textContent = DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Cursor';
     if (id !== 'none') {
       cancelBoxAlert();
       alertPicking = false;
@@ -1033,7 +1030,6 @@ export default async function marketsView(ctx, container, feature) {
               el('input', { type: 'color', value: candleAppearance[key] || (direction === 'up' ? candleColors.bull : candleColors.bear) || '#000000',
                 'aria-label': `${label} ${direction} color`, onChange: event => updateCandles({ [key]: event.target.value }) }))))),
       ),
-      drawingSettings,
       sectionLabel('', 'Candle presets'),
       el('div', { class: 'row row--wrap' }, themes.map((theme) => {
         const preset = theme.appearance || { bodyUp: theme.bull, bodyDown: theme.bear, borderUp: theme.bull, borderDown: theme.bear, wickUp: theme.bull, wickDown: theme.bear };

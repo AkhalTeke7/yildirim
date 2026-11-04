@@ -30,6 +30,7 @@ export default async function marketsView(ctx, container, feature) {
   const indicatorList = el('div', { class: 'chart-active-indicators' });
   const hiddenIndicators = new Set();
   const expandedDashboards = new Set();
+  const dashboardInputs = new Map();
   let activeIndicators = [];
   let primaryIndicatorResults = [];
   let indicatorListOpen = true;
@@ -244,6 +245,7 @@ export default async function marketsView(ctx, container, feature) {
   let hidden = [];
   let alertDialog = null;
   let alertPicking = false;
+  let boxAlertPane = null;
   let alertLevels = [];
   let alertChannels = ['Phone'];
   let insightTimer = 0;
@@ -255,11 +257,31 @@ export default async function marketsView(ctx, container, feature) {
     [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
   const historyWrap = el('span', { class: 'chart-select' }, historySelect);
   const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', onClick: () => {
+    cancelBoxAlert();
     alertPicking = !alertPicking;
     chart.setAlertMode(alertPicking);
     alertButton.setAttribute('aria-pressed', String(alertPicking));
     toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
   } });
+
+  const boxAlertButton = iconButton('rect', { title: 'Create box alert', onClick: () => {
+    if (boxAlertPane != null) { cancelBoxAlert(); return; }
+    alertPicking = false;
+    chart.setAlertMode(false);
+    alertButton.setAttribute('aria-pressed', 'false');
+    const target = focusedPane === 0 ? chart : paneCharts.get(focusedPane)?.chart;
+    if (!target) return;
+    target.setBoxAlertMode(true);
+    boxAlertPane = focusedPane;
+    boxAlertButton.setAttribute('aria-pressed', 'true');
+    toast('Click a drawn box or indicator box to create an alert.');
+  } });
+  boxAlertButton.setAttribute('aria-pressed', 'false');
+  function cancelBoxAlert() {
+    if (boxAlertPane != null) (boxAlertPane === 0 ? chart : paneCharts.get(boxAlertPane)?.chart)?.setBoxAlertMode(false);
+    boxAlertPane = null;
+    boxAlertButton.setAttribute('aria-pressed', 'false');
+  }
 
   // Drawing tools live inside Chart settings, leaving the full chart width for candles.
   const drawingButtons = new Map();
@@ -426,6 +448,7 @@ export default async function marketsView(ctx, container, feature) {
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
     drawingName.textContent = DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Cursor';
     if (id !== 'none') {
+      cancelBoxAlert();
       alertPicking = false;
       chart.setAlertMode(false);
       alertButton.setAttribute('aria-pressed', 'false');
@@ -547,10 +570,37 @@ export default async function marketsView(ctx, container, feature) {
       renderHead();
     } catch (error) { toast(error.message, { tone: 'error', title: 'Alert levels could not load' }); }
   }
-  function reviewAlert(price) {
+  function reviewBoxAlert(box, paneIndex) {
+    if (!box) { toast('No box at that point. Select a box or cancel box alert mode.'); return; }
+    const pane = paneIndex === 0 ? snapshot : paneCharts.get(paneIndex)?.snapshot;
+    const symbol = pane?.symbol;
+    const pair = pairs.find(entry => entry.symbol === symbol);
+    if (!pair || !Number.isFinite(box.top) || !Number.isFinite(box.bottom) || box.bottom <= 0 || box.top < box.bottom) {
+      cancelBoxAlert(); toast('This box does not have valid alert levels.', { tone: 'error' }); return;
+    }
+    cancelBoxAlert();
+    const quoted = Number(quotes.get(symbol)?.price);
+    const lastClose = Number(pane.candles?.at(-1)?.c);
+    const price = Number.isFinite(quoted) && quoted > 0 ? quoted : lastClose;
+    let edge = Number.isFinite(price) && price > box.top ? 'top' : Number.isFinite(price) && price < box.bottom ? 'bottom' : '';
+    const precision = pair.fixed ?? 5;
+    const choose = field({ label: 'Box boundary', value: edge,
+      options: [['', 'Select a boundary'], ['top', `Upper · ${box.top.toFixed(precision)}`], ['bottom', `Lower · ${box.bottom.toFixed(precision)}`]],
+      onChange: value => { edge = value; } });
+    const dialog = modal({ title: 'Box alert', body: [mono(pair.pair),
+      el('p', { text: Number.isFinite(price) && price > 0 ? `Last price: ${price.toFixed(precision)}` : 'Live price unavailable; select a boundary.' }),
+      choose, el('p', { class: 'hint hint--dim', text: 'The alert uses this price level; later changes to the box do not move it.' })],
+      actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }),
+        button('Continue', { onClick: () => {
+          if (!edge) { toast('Select the upper or lower boundary.', { tone: 'error' }); return; }
+          dialog.close();
+          reviewAlert(edge === 'top' ? box.top : box.bottom, symbol);
+        } })] });
+  }
+
+  function reviewAlert(price, sourceSymbol = snapshot.symbol) {
     alertPicking = false;
     alertButton.setAttribute('aria-pressed', 'false');
-    const sourceSymbol = snapshot.symbol;
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
     if (!pair) { chart.setAlertMode(false); return; }
     const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '', confirmationMode: 'none' };
@@ -573,6 +623,7 @@ export default async function marketsView(ctx, container, feature) {
 
   chart = createChart(chartRoot, {
     onAlert: reviewAlert,
+    onBoxAlert: box => reviewBoxAlert(box, 0),
     onDrawingsChange: persistDrawings,
     onToolChange: selectDrawingTool,
     onSelectionChange: (drawing, selection = []) => {
@@ -668,7 +719,7 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
-          chartActions, settingsButton, indicatorButton, alertButton, historyButton, layoutButton, expandButton))),
+          chartActions, settingsButton, indicatorButton, alertButton, boxAlertButton, historyButton, layoutButton, expandButton))),
     chartBody);
   render(container, chartCard);
 
@@ -1076,7 +1127,10 @@ export default async function marketsView(ctx, container, feature) {
         hasDashboard ? el('button', { type: 'button', 'aria-expanded': String(expandedDashboards.has(item.id)),
           text: expandedDashboards.has(item.id) ? 'Collapse table' : 'Show table', onClick: () => {
             if (expandedDashboards.has(item.id)) expandedDashboards.delete(item.id); else expandedDashboards.add(item.id);
-            repaintIndicatorResults(); renderIndicatorList();
+            // Expansion must also request the script's detailed rows; merely
+            // showing the already-collapsed table leaves the OB section empty.
+            insightGeneration += 1;
+            repaintIndicatorResults(); renderIndicatorList(); scheduleInsights(0);
           } }) : null);
     }) : [];
     render(list, toggle, ...rows);
@@ -1103,11 +1157,16 @@ export default async function marketsView(ctx, container, feature) {
         if (!pane?.symbol || !pane?.interval || !(pane.candles || []).length) continue;
         const results = [];
         for (const item of activeIndicators) {
-          const body = { attachmentId: item.id, symbol: pane.symbol, interval: pane.interval, settings: item.settings || {} };
+          const settings = { ...(item.settings || {}) };
+          const dashboardInput = dashboardInputs.get(item.id);
+          if (dashboardInput && expandedDashboards.has(item.id)) settings[dashboardInput] = 'true';
+          const body = { attachmentId: item.id, symbol: pane.symbol, interval: pane.interval, settings };
           if (target.index) body.paneIndex = target.index;
           try {
             const answer = await api.post('/api/indicators/run', body);
             if (disposed || version !== insightGeneration) return;
+            const dashboardInput = (answer?.inputs || []).find(input => input.title === 'Show Order Blocks Table' && input.kind === 'BOOL');
+            if (dashboardInput?.id) dashboardInputs.set(item.id, dashboardInput.id);
             if (answer?.error) {
               const error = answer.error;
               const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
@@ -1151,7 +1210,7 @@ export default async function marketsView(ctx, container, feature) {
     const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
     const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label, paneIndicatorList);
     paneGrid.appendChild(root);
-    const paneChart = createChart(root, {});
+    const paneChart = createChart(root, { onBoxAlert: box => reviewBoxAlert(box, index) });
     // A pane created after the initial load (for example when switching from one
     // chart to a 3×3 grid) must start with the same skin and candle palette as pane 0.
     paneChart.setStyle(currentChartStyle());
@@ -1189,6 +1248,7 @@ export default async function marketsView(ctx, container, feature) {
 
   function focusPane(index) {
     if (index === focusedPane || index >= paneLayout.count) return;
+    cancelBoxAlert();
     focusedPane = index;
     paintPaneFocus();
     const current = focusedSnapshot();
@@ -1212,6 +1272,7 @@ export default async function marketsView(ctx, container, feature) {
       rows: payload.rows || 1,
       columns: payload.columns || 1,
     };
+    if (boxAlertPane != null && boxAlertPane >= paneLayout.count) cancelBoxAlert();
     if (focusedPane >= paneLayout.count) focusedPane = 0;
     paneGrid.dataset.layout = paneLayout.id;
     layoutButton.title = `Chart layout \u00b7 ${paneLayout.label}`;
@@ -1548,6 +1609,7 @@ export default async function marketsView(ctx, container, feature) {
   // has to put the card back too.
   const onKey = (event) => {
     if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+    if (boxAlertPane != null) { cancelBoxAlert(); return; }
     if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
   };
   const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };

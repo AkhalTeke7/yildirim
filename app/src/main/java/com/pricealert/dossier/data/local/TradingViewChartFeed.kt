@@ -54,6 +54,10 @@ data class ChartSnapshot(
  *   set_auth_token -> chart_create_session -> resolve_symbol -> create_series
  *   <- timescale_update / du   (bars arrive as [time, open, high, low, close, ...])
  *
+ * The service rejects 5H and seconds resolutions on this feed. 5H is resampled
+ * from 1H bars; 1S/5S/10S are built from live `qsd` quote updates on a quote
+ * session sharing the same WebSocket.
+ *
  * Quotes already reach `widgetdata.tradingview.com`, so this host lives in the
  * same reachable neighbourhood. Anything that goes wrong leaves the UI on the
  * live tick chart instead of an empty box.
@@ -71,6 +75,8 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
 
     private var socket: WebSocket? = null
     private var session = ""
+    private var quoteSession = ""
+    private var quoteSubscribed = false
     private var symbol = ""
     private var interval = DEFAULT_CHART_INTERVAL
     private var requestedBars = 300
@@ -89,6 +95,12 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
     /** Last bars per symbol|interval, so returning to the chart is instant. */
     private val cache = HashMap<String, List<Candle>>()
 
+    /** Raw one-hour input needed to rebuild a rolling 5H series after each update. */
+    private val fiveHourSourceBars = TreeMap<Long, Candle>()
+
+    /** Last quote event time per second-bar bucket, for out-of-order quote frames. */
+    private val tickBarLastTimes = HashMap<Long, Long>()
+
     private val _state = MutableStateFlow(ChartSnapshot())
     val state: StateFlow<ChartSnapshot> = _state.asStateFlow()
 
@@ -99,6 +111,8 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         if (attached && this.symbol == symbol && this.interval == interval && requestedBars == count) return
         requestedBars = count
         initialSeriesComplete = false
+        fiveHourSourceBars.clear()
+        tickBarLastTimes.clear()
         this.symbol = symbol
         this.interval = interval
         attached = true
@@ -117,7 +131,8 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
             interval = interval,
             candles = cached,
             requestedBars = requestedBars,
-            status = if (cached.isEmpty()) "Requesting candles…" else "Cached · refreshing…",
+            status = if (cached.isNotEmpty()) "Cached · refreshing…"
+                else if (isSecondInterval()) "Requesting live ticks…" else "Requesting candles…",
             loading = true,
         )
         connect()
@@ -133,12 +148,17 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         watchdog = null
         socket?.close(1000, "Chart closed")
         socket = null
+        quoteSubscribed = false
+        fiveHourSourceBars.clear()
+        tickBarLastTimes.clear()
         _state.value = ChartSnapshot()
     }
 
     private fun connect() {
         initialSeriesComplete = false
         session = "cs_" + UUID.randomUUID().toString().replace("-", "").take(12)
+        quoteSession = "qs_" + UUID.randomUUID().toString().replace("-", "").take(12)
+        quoteSubscribed = false
         val endpoint = TradingViewEndpoints.CHART[endpointIndex % TradingViewEndpoints.CHART.size]
         val request = Request.Builder()
             .url(endpoint.url)
@@ -191,6 +211,7 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
     private fun handlePacket(packet: JSONObject) {
         when (packet.optString("m")) {
             "timescale_update", "du", "series_timeframe" -> mergeBars(packet)
+            "qsd" -> mergeQuote(packet)
             "series_completed" -> {
                 initialSeriesComplete = true
                 if (requireSeriesCompletion && _state.value.candles.isNotEmpty()) {
@@ -215,6 +236,59 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         val fresh = parseBars(packet)
         if (fresh.isEmpty()) return
 
+        val targetBars = if (isFiveHourInterval()) {
+            // The service rejects 5H series. Keep its 1H source bars so updates to
+            // the open hour can rebuild the enclosing five-hour candle correctly.
+            fresh.forEach { fiveHourSourceBars[it.time] = it }
+            while (fiveHourSourceBars.size > MAX_SOURCE_BARS) fiveHourSourceBars.pollFirstEntry()
+            aggregateFiveHourBars(fiveHourSourceBars.values)
+        } else fresh
+        mergeCandles(targetBars)
+    }
+
+    /** TradingView has no seconds series here; turn live quote updates into OHLC bars. */
+    @Synchronized
+    private fun mergeQuote(packet: JSONObject) {
+        if (!isSecondInterval()) return
+        val payload = packet.optJSONArray("p") ?: return
+        if (payload.length() < 2) return
+        // qsd commonly carries [session, symbol, quote], but accept the two-item
+        // form as well so a protocol shape change cannot silently drop live prices.
+        val quote = payload.optJSONObject(2) ?: payload.optJSONObject(1) ?: return
+        val values = quote.optJSONObject("v") ?: quote
+        val price = values.optDouble("lp", Double.NaN)
+        if (!price.isFinite()) return
+
+        val duration = ChartTimeframe.barMillis(interval)
+        if (duration <= 0L) return
+        val lpTime = values.opt("lp_time")
+        val tickTime = quoteTimeMillis(
+            if (lpTime == null || lpTime == JSONObject.NULL) values.opt("rtc_time") else lpTime,
+        )
+        val bucket = Math.floorDiv(tickTime, duration) * duration
+        val merged = TreeMap<Long, Candle>()
+        _state.value.candles.forEach { merged[it.time] = it }
+        val previous = merged[bucket]
+        val lastTick = tickBarLastTimes[bucket]
+        val close = if (lastTick == null || tickTime >= lastTick) price else previous?.close ?: price
+        if (lastTick == null || tickTime >= lastTick) tickBarLastTimes[bucket] = tickTime
+        merged[bucket] = Candle(
+            time = bucket,
+            open = previous?.open ?: price,
+            high = maxOf(previous?.high ?: price, price),
+            low = minOf(previous?.low ?: price, price),
+            close = close,
+            volume = previous?.volume ?: 0.0,
+        )
+        initialSeriesComplete = true
+        val candles = merged.values.toList().takeLast(requestedBars)
+        tickBarLastTimes.keys.retainAll(candles.map { it.time }.toSet())
+        mergeCandles(candles)
+    }
+
+    /** Merge target bars, retain the requested tail, cache it and publish one snapshot. */
+    private fun mergeCandles(fresh: List<Candle>) {
+        if (fresh.isEmpty()) return
         val merged = TreeMap<Long, Candle>()
         _state.value.candles.forEach { merged[it.time] = it }
         fresh.forEach { merged[it.time] = it }
@@ -235,6 +309,43 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
             loading = requireSeriesCompletion && !initialSeriesComplete,
             failed = false,
         )
+    }
+
+    /** Fold available 1H bars into UTC-aligned 5H buckets, including the live bucket. */
+    private fun aggregateFiveHourBars(source: Collection<Candle>): List<Candle> {
+        val grouped = TreeMap<Long, Candle>()
+        for (bar in source) {
+            val bucket = Math.floorDiv(bar.time, FIVE_HOUR_MS) * FIVE_HOUR_MS
+            val previous = grouped[bucket]
+            grouped[bucket] = if (previous == null) {
+                bar.copy(time = bucket)
+            } else {
+                Candle(
+                    time = bucket,
+                    open = previous.open,
+                    high = maxOf(previous.high, bar.high),
+                    low = minOf(previous.low, bar.low),
+                    close = bar.close,
+                    volume = previous.volume + bar.volume,
+                )
+            }
+        }
+        return grouped.values.toList()
+    }
+
+    private fun isSecondInterval(): Boolean = interval.uppercase() in SECOND_INTERVALS
+
+    private fun isFiveHourInterval(): Boolean = interval.equals("5H", ignoreCase = true)
+
+    /** TradingView quote timestamps are seconds; tolerate millisecond variants too. */
+    private fun quoteTimeMillis(value: Any?): Long {
+        val time = when (value) {
+            is Number -> value.toDouble()
+            is String -> value.toDoubleOrNull() ?: return System.currentTimeMillis()
+            else -> return System.currentTimeMillis()
+        }
+        if (!time.isFinite() || time <= 0.0) return System.currentTimeMillis()
+        return if (time >= MILLISECOND_TIMESTAMP_THRESHOLD) time.toLong() else (time * 1000.0).toLong()
     }
 
     /**
@@ -275,13 +386,23 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         return bars
     }
 
-    /** resolve_symbol + create_series for the current symbol/timeframe. */
+    /** Subscribe to the real series, or to a source we can resample locally. */
+    @Synchronized
     private fun requestSeries() {
+        if (isSecondInterval()) {
+            requestQuoteStream()
+            return
+        }
         val resolvedSymbol = JSONObject()
             .put("symbol", symbol)
             .put("adjustment", "splits")
             .put("session", "regular")
             .toString()
+        val sourceInterval = if (isFiveHourInterval()) "1H" else interval
+        val sourceBars = if (isFiveHourInterval()) {
+            (requestedBars * FIVE_HOURLY_SOURCE_COUNT + FIVE_HOURLY_SOURCE_COUNT - 1)
+                .coerceAtMost(MAX_SOURCE_BARS)
+        } else requestedBars
         send(
             "resolve_symbol",
             JSONArray().put(session).put(SERIES_SYMBOL).put("=$resolvedSymbol"),
@@ -289,8 +410,24 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         send(
             "create_series",
             JSONArray().put(session).put(SERIES_ID).put(SERIES_NAME)
-                .put(SERIES_SYMBOL).put(interval).put(requestedBars),
+                .put(SERIES_SYMBOL).put(sourceInterval).put(sourceBars),
         )
+    }
+
+    /** Seconds are built from quote ticks; there is no synthetic candle history to fetch. */
+    private fun requestQuoteStream() {
+        if (!quoteSubscribed) {
+            send("quote_create_session", JSONArray().put(quoteSession))
+            send(
+                "quote_set_fields",
+                JSONArray().put(quoteSession).put("lp").put("lp_time").put("volume"),
+            )
+            send("quote_add_symbols", JSONArray().put(quoteSession).put(symbol))
+            quoteSubscribed = true
+        }
+        // The watchdog can re-arm the fast subscription without creating a second
+        // quote session or duplicating its symbol subscription.
+        send("quote_fast_symbols", JSONArray().put(quoteSession).put(symbol))
     }
 
     /**
@@ -304,8 +441,10 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
             synchronized(this) {
                 if (attached && _state.value.candles.isEmpty()) {
                     attempts++
+                    val waitingFor = if (isSecondInterval()) "live price ticks" else "candles"
                     if (attempts <= 2 && socket != null) {
-                        _state.value = _state.value.copy(status = "Re-requesting candles…")
+                        val retryStatus = if (isSecondInterval()) "Re-requesting live ticks…" else "Re-requesting candles…"
+                        _state.value = _state.value.copy(status = retryStatus)
                         requestSeries()
                         startWatchdog(RETRY_WATCHDOG_SECONDS)
                     } else {
@@ -314,7 +453,7 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
                             endpointIndex % TradingViewEndpoints.CHART.size
                         ].label
                         _state.value = _state.value.copy(
-                            status = "TradingView sent no candles · reconnecting over $label",
+                            status = "TradingView sent no $waitingFor · reconnecting over $label",
                             loading = true,
                             failed = true,
                         )
@@ -393,5 +532,10 @@ class TradingViewChartFeed(http: OkHttpClient, private val requireSeriesCompleti
         const val SERIES_NAME = "s1"
         const val FIRST_WATCHDOG_SECONDS = 6L
         const val RETRY_WATCHDOG_SECONDS = 6L
+        const val FIVE_HOURLY_SOURCE_COUNT = 5
+        const val FIVE_HOUR_MS = 18_000_000L
+        const val MAX_SOURCE_BARS = 5_000
+        const val MILLISECOND_TIMESTAMP_THRESHOLD = 100_000_000_000.0
+        val SECOND_INTERVALS = setOf("1S", "5S", "10S")
     }
 }

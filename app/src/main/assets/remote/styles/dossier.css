@@ -1867,50 +1867,68 @@ html.is-chart-full { overflow: hidden; }
 .chart-topbar .chart-select { flex: 0 0 150px; }
 .chart-card .chart-toolbar__tools > .button.button--icon:hover { color: var(--bone); border-color: var(--line-strong); }
 /* Pinned (starred) drawing tools — floating buttons on the chart */
+/* Pinned (starred) drawing tools: a small icon-only palette on the chart itself.
+   No labels — the tool's name is its tooltip, and the chip stays a 30px target. */
 .chart-pinned-tools {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  inset-inline-end: 14px;
+  inset-inline-end: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   z-index: 100;
   pointer-events: none;
 }
 .chart-pinned-tool {
   pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 6px;
+  position: relative;
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--panel-2);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--panel-2) 88%, transparent);
   color: var(--bone);
-  font-size: 10px;
-  font-weight: 600;
-  cursor: pointer;
-  min-width: 56px;
-  min-height: 56px;
   flex-shrink: 0;
   transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
 }
-.chart-pinned-tool:hover { border-color: var(--bone); background: var(--panel); color: var(--up); transform: scale(1.08); }
+.chart-pinned-tool:hover { border-color: var(--bone); background: var(--panel); color: var(--up); transform: scale(1.06); }
 .chart-pinned-tool--active { border-color: var(--up); background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); box-shadow: 0 0 0 2px color-mix(in srgb, var(--up) 35%, transparent); }
-.chart-pinned-tool__icon { font-size: 18px; line-height: 1; }
-.chart-pinned-tool__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; line-height: 1.2; }
-
-/* Pin star on drawing toolbar buttons */
-.chart-drawing-tool-wrap { display: inline-flex; align-items: center; gap: 2px; position: relative; }
-.chart-drawing-pin {
-  width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--panel-2); color: var(--muted); cursor: pointer; font-size: 11px;
-  display: flex; align-items: center; justify-content: center; line-height: 1;
+.chart-pinned-tool__action {
+  display: grid; place-items: center; width: 100%; height: 100%;
+  border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0;
+  border-radius: inherit;
 }
+.chart-pinned-tool__icon { font-size: 15px; line-height: 1; }
+/* Each chip can unpin itself; the cross only shows while the chip is used. */
+.chart-pinned-tool__remove {
+  position: absolute; top: -6px; inset-inline-start: -6px;
+  width: 15px; height: 15px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--panel); color: var(--muted); font-size: 10px; line-height: 1;
+  cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+}
+.chart-pinned-tool:hover .chart-pinned-tool__remove,
+.chart-pinned-tool:focus-within .chart-pinned-tool__remove { opacity: 1; pointer-events: auto; }
+.chart-pinned-tool__remove:hover { color: var(--red); border-color: var(--red); }
+
+/* Pin star on drawing rail buttons: an overlay in the corner, never a second
+   column. Laid out inline it pushed the 36px grid cell to 58px and each button
+   overlapped the next one. */
+.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }
+.chart-drawing-tool-wrap .button.button--icon { width: 100%; height: 100%; }
+.chart-drawing-pin {
+  position: absolute; top: -5px; inset-inline-end: -5px;
+  width: 15px; height: 15px; padding: 0; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted);
+  cursor: pointer; font-size: 9px; line-height: 1; display: grid; place-items: center;
+  opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+}
+.chart-drawing-tool-wrap:hover .chart-drawing-pin,
+.chart-drawing-tool-wrap:focus-within .chart-drawing-pin,
+.chart-drawing-pin[aria-pressed='true'] { opacity: 1; pointer-events: auto; }
 .chart-drawing-pin:hover { border-color: var(--bone); color: var(--bone); }
-.chart-drawing-pin[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 15%, transparent); }
+.chart-drawing-pin[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 18%, var(--panel)); }
 /* Drawing selection bar style controls */
 .chart-selection__linestyle, .chart-selection__channelwidth { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
 .chart-selection__linestyle span, .chart-selection__channelwidth span { color: var(--dim); font-size: 10px; }

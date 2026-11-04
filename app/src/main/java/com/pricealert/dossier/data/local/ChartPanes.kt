@@ -70,7 +70,7 @@ class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFe
         val current = _extra.value
         when {
             wanted > current.size -> {
-                val added = List(wanted - current.size) { TradingViewChartFeed(http) }
+                val added = List(wanted - current.size) { TradingViewChartFeed(http, secondCandleStore = primary.secondCandleStore) }
                 // A pane that opens blank reads as a broken layout, so a new pane
                 // starts on the same instrument as the shared chart.
                 val source = primary.state.value

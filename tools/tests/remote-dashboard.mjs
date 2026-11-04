@@ -359,6 +359,24 @@ assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-v');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two columns means two charts');
 assert(root.querySelector('.chart--pane'), 'the extra pane is its own canvas');
 assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart starts focused');
+const extraPane = root.querySelector('.chart--pane');
+extraPane.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '1', 'the extra chart can be selected');
+assert(extraPane.classList.contains('chart--pane-focused'));
+const paneInstrument = root.querySelector('[aria-label="Chart instrument"]');
+paneInstrument.value = 'EURUSD'; paneInstrument.dispatchEvent(new window.Event('change', { bubbles: true }));
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body, { index: 1, symbol: 'EURUSD', interval: '5', bars: 300 });
+assert.equal(paneInstrument.value, 'EURUSD', 'the selector reflects the focused pane');
+root.querySelector('.chart-interval-select').click();
+[...document.querySelectorAll('.chart-interval-item')].find(item => item.querySelector('.chart-interval-item__label').textContent === '15M').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body.symbol, 'EURUSD', 'changing timeframe keeps the pane instrument');
+assert.equal(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body.interval, '15');
+root.querySelector('.chart-grid > .chart:not(.chart--pane)').dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart can be selected again');
+assert.equal(paneInstrument.value, 'XAUUSD', 'the selector returns to the primary chart');
+assert.equal(root.querySelector('.chart-interval-select__label').textContent, '5M');
 const paneBackgrounds = () => [...root.querySelectorAll('.chart-grid > .chart canvas')].map((canvas) =>
   rects.findLast((entry) => entry.canvas === canvas && entry.args[0] === 0 && entry.args[1] === 0)?.fill);
 const assertPaneBackgrounds = (expected) => {
@@ -465,11 +483,8 @@ const openTimeframes = () => {
 const timeframeList = openTimeframes();
 assert.deepEqual(timeframeList.items.map(timeframeList.label), ['1M', '3M', '5M', '15M', '30M', '1H', '4H', '1D'],
   'every timeframe the phone offers is listed');
-assert.deepEqual(
-  new Set([...root.querySelectorAll('.chart-interval-quick__item')].map((item) => item.textContent.trim())),
-  new Set(timeframeList.items.map(timeframeList.label)),
-  'quick chips are derived from the same shared timeframe options',
-);
+assert.equal(root.querySelectorAll('.chart-interval-quick__item').length, 0,
+  'without favorites, the quick rail is empty and the full list remains available');
 timeframeList.dialog.querySelector('button[aria-label="Close"]').click();
 assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, 'closing the list leaves the chart alone');
 for (const [label, interval] of [['1M', '1'], ['3M', '3'], ['30M', '30']]) {
@@ -493,9 +508,18 @@ assert.equal(localStorage.getItem('yildirim.chart.starredIntervals'), '["15"]', 
 const starredList = openTimeframes();
 assert.equal(starredList.label(starredList.items[0]), '15M', 'starred timeframes float to the top of the list');
 assert.equal(starredList.items[0].querySelector('.chart-interval-item__star').getAttribute('aria-pressed'), 'true', 'the star stays pressed');
-assert([...root.querySelectorAll('.chart-interval-quick__item')].some((item) => item.textContent.trim() === '15M'),
-  'starred timeframes become quick-access buttons in the top toolbar');
+assert.deepEqual([...root.querySelectorAll('.chart-interval-quick__item')].map(item => item.textContent.trim()), ['15M'],
+  'only starred timeframes appear in the quick rail, even when another interval is active');
 starredList.dialog.querySelector('button[aria-label="Close"]').click();
+root.querySelector('[title="Show 15M candles"]').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(activeTimeframe(), '15M', 'a favorite remains directly selectable');
+const unstarList = openTimeframes();
+unstarList.items.find(item => unstarList.label(item) === '15M').querySelector('.chart-interval-item__star').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.chart-interval-quick__item').length, 0, 'removing the star removes even the active interval from the rail');
+assert.equal(activeTimeframe(), '15M', 'the dropdown still shows the current interval');
+document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
 
 
 

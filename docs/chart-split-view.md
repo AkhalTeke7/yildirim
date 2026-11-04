@@ -154,3 +154,21 @@ Browser:
 * drawings, indicators and the alert line stay on pane 0; an extra pane cannot yet
   be drawn on;
 * the full-screen chart dialog still shows the single shared chart.
+
+### Dashboard indicators in split view
+
+The dashboard takes the visible attachments from the primary chart and runs each
+one separately against every loaded pane's feed. The indicator run route accepts
+an optional `paneIndex` (default 0) and verifies the requested symbol and interval
+against that feed; it does not switch the shared live chart or alerts. Each pane
+shows a collapsible active-indicator list. Show/Hide and dashboard expansion are
+browser-session display controls shared across the panes; they do not modify the
+saved attachment settings. Recognized Order Blocks tables start hidden, while the
+indicator's drawings stay visible; use Show table to expand them. Non-overlay
+studies are not drawn on the price chart.
+
+Click or focus a chart pane to target it with the instrument, timeframe and bar
+count controls. The selected pane is outlined; its values are reflected in the
+controls. Selecting pane 0 restores the shared chart controls and route. Changes to
+other panes use `panes/open`, including the optional requested bar count, without
+changing the primary feed.

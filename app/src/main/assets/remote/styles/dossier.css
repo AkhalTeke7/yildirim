@@ -2480,8 +2480,10 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-card:not(.chart-card--full) .chart-topbar { grid-column: auto; }
 .chart-card:not(.chart-card--full) .chart-controls { grid-column: auto; justify-content: flex-end; }
 .chart-card:not(.chart-card--full) > .chart-body { grid-column: 1; }
-.chart-card .chart-intervals { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; overflow-x: auto; grid-auto-columns: minmax(40px, 1fr); gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel-2); }
-.chart-interval-quick { display: flex; align-items: center; flex: 1 1 auto; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.chart-card .chart-intervals { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel-2); }
+.chart-interval-quick { display: flex; align-items: center; flex: 0 1 auto; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.chart-card .chart-interval-select { flex: 0 0 auto; min-width: 0; height: 28px; gap: 5px; padding: 0 8px; border-radius: 7px; font-size: 11px; }
+.chart-card .chart-interval-select__arrow { font-size: 9px; }
 .chart-interval-quick::-webkit-scrollbar { display: none; }
 .chart-interval-quick__item { flex: 0 0 auto; min-width: 31px; height: 28px; padding: 0 5px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 600 10px 'JetBrains Mono', monospace; cursor: pointer; }
 .chart-interval-quick__item:hover { background: var(--panel); color: var(--bone); }
@@ -2495,13 +2497,15 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   background: var(--panel-2); color: var(--bone); border: 1px solid var(--line);
 }
 .chart-card .chart-toolbar__tools .button.button--icon { width: 34px; height: 34px; border-radius: 9px; }
+.chart-card .chart-toolbar__tools > .button.chart-expand-button { width: 32px; height: 32px; padding: 7px; border-radius: 8px; }
+.chart-card .chart-toolbar__tools > .button.chart-expand-button svg { width: 16px; height: 16px; }
 .chart-card .chart-toolbar__tools > .button:not(.button--icon) { height: 34px; padding: 0 9px; border-radius: 9px; font-size: 10px; letter-spacing: .06em; }
 .chart-card:not(.chart-card--full) .chart-instrument__label { display: none; }
 .chart-card:not(.chart-card--full) .chart-instrument select { height: 36px; border-radius: 10px; }
 .chart-drawing-settings__summary { border-bottom: 1px solid transparent; }
 .chart-drawing-settings[open] .chart-drawing-settings__summary { border-bottom-color: var(--line); }
 .chart-drawing-style .button.button--icon { width: 34px; height: 34px; border-radius: 9px; }
-.chart-card--full .chart-topbar .chart-intervals { flex: 1 1 auto; }
+.chart-card--full .chart-topbar .chart-intervals { flex: 0 1 auto; }
 .chart-card--full .chart-topbar .chart-select { flex: 0 0 120px; }
 .chart-card--full .chart-toolbar__tools > .button:not(.button--icon) { width: 38px; padding: 10px; font-size: 0; }
 .remote-address { display: grid; gap: 4px; }
@@ -2514,7 +2518,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 @media (max-width: 480px) {
   .chart-card.chart-card:not(.chart-card--full) { padding: 12px; }
   .chart-card .chart-topbar .chart-select { flex-basis: 104px; }
-  .chart-card .chart-intervals { flex: 1 1 0; min-width: 0; grid-auto-columns: minmax(34px, 1fr); }
+  .chart-card .chart-intervals { flex: 0 1 auto; min-width: 0; }
   .chart-card .chart-intervals .chip { font-size: 10px; }
   .chart-card .chart-controls { overflow-x: auto; }
   .chart-card .chart-commandbar .chart-toolbar__tools { flex-wrap: nowrap; }
@@ -2595,3 +2599,13 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-card--full .chart-controls > .history-open { flex: none; width: 38px; height: 38px; padding: 9px; border-radius: 10px; }
 .chart-card--full .history-open span { display: none; }
 .chart-card--full .history-open svg { width: 18px; height: 18px; }
+
+/* Compact active studies, over the chart rather than another toolbar row. */
+.chart-active-indicators { position: absolute; z-index: 7; left: 10px; top: 58px; display: grid; justify-items: start; gap: 3px; max-width: min(520px, calc(100% - 24px)); }
+.chart-active-indicators[hidden] { display: none; }
+.chart-active-indicators__row { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--bone); font: 11px/1.3 sans-serif; }
+.chart-active-indicators__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-active-indicators button { flex: none; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); color: var(--bone); cursor: pointer; font: 11px sans-serif; }
+.chart-active-indicators button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-active-indicators__toggle { line-height: 1; }
+.chart--pane .chart-active-indicators { top: 36px; }

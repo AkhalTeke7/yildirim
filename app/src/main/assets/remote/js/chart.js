@@ -454,7 +454,6 @@ function buildDrawing(kind, a, b) {
       { part: 'position-target', x: (x1 + x2) / 2, y: y2 },
       { part: 'position-stop', x: (x1 + x2) / 2, y: yAt(d.stopPrice) },
       { part: 'position-start', x: x1, y: y1 }, { part: 'position-end', x: x2, y: y1 },
-      { part: 'position-text', x: clamp((x1 + x2) / 2 + 8, plot.left + 6, plot.right - 6), y: clamp(y1 - 14, plot.top + 10, plot.bottom - 10) },
     ];
     if (d.tool === 'text') return [{ part: 'move', x: x1, y: y1 }];
     if (d.tool === 'brush') {
@@ -1448,36 +1447,29 @@ function buildDrawing(kind, a, b) {
           }
           ctx.globalAlpha = 0.95; ctx.strokeStyle = d.color || style.accent; ctx.fillStyle = d.color || style.axisText;
           // The entry line remains visible; no outer border or stop/target borders.
-          ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1);
+          ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1); ctx.stroke();
+          // Handles are painted once by the shared selection code below. Labels
+          // use an opaque backing so they stay readable on light and dark charts.
           if (active) {
             const prec = axisPrecision(geometry.span), ratio = positionRatio(d);
+            ctx.save();
             ctx.font = '11px "JetBrains Mono", monospace';
-            const cx = (left + right) / 2;
-            const pad = 7;
-            // Keep labels inside the plot so they never get cut off by the canvas edges.
-            const fitY = (y) => clamp(y, plot.top + 11, plot.bottom - 2);
-            const fitX = (text) => clamp(cx + 8, plot.left, plot.right - ctx.measureText(text).width - pad);
-            const place = (text, y) => ctx.fillText(text, fitX(text), fitY(y));
-            // Clear rings at entry / target / stop levels — the position model points.
-            const ring = (y, color) => {
-              ctx.beginPath();
-              ctx.strokeStyle = color;
-              ctx.lineWidth = 1.4;
-              ctx.arc(cx, y, 5, 0, Math.PI * 2);
-              ctx.stroke();
-              ctx.fillStyle = style.background;
-              ctx.fill();
-            };
-            ring(y1, d.color || style.accent);
-            ring(y2, '#22a86d');
-            ring(ys, '#e34f57');
-            // Text anchor: draggable handle shifts all three labels together.
-            const tx = Number.isFinite(d.textAnchorT) ? xOfTime(d.textAnchorT) : cx + 8;
-            const ty = Number.isFinite(d.textAnchorP) ? yAt(d.textAnchorP) : y1 - 14;
-            place(`Target ${d.p2.toFixed(prec)}`, ty - 16);
-            place(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, ty);
-            place(`Stop ${d.stopPrice.toFixed(prec)}`, ty + 16);
+            ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
+            const labels = [`Target ${d.p2.toFixed(prec)}`,
+              `Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`,
+              `Stop ${d.stopPrice.toFixed(prec)}`];
+            const step = 16;
+            const centerY = clamp(y1, plot.top + 27, Math.max(plot.top + 27, plot.bottom - 18));
+            labels.forEach((text, index) => {
+              const w = Math.min(plot.width, ctx.measureText(text).width + 8);
+              const x = clamp(right + 8, plot.left, Math.max(plot.left, plot.right - w));
+              const y = centerY + (index - 1) * step;
+              ctx.fillStyle = '#20242a'; ctx.fillRect(x, y - 11, w, 14);
+              ctx.fillStyle = '#ffffff'; ctx.fillText(text, x + 4, y, Math.max(0, w - 8));
+            });
+            ctx.restore();
           }
+          ctx.beginPath(); // Do not stroke a label path as if it were the entry line.
           break;
         }
         case 'measure': {

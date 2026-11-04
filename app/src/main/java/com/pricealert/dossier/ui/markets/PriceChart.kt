@@ -1465,15 +1465,37 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             // Only the entry line; the position has no perimeter border.
             drawLine(color, Offset(left, entry), Offset(right, entry), strokeWidth = stroke)
             if (selected) {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    this.color = drawingColor.toArgb(); textSize = 11.sp.toPx(); typeface = Typeface.create("monospace", Typeface.NORMAL)
+                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = Color.White.toArgb(); textSize = 11.sp.toPx(); typeface = Typeface.create("monospace", Typeface.NORMAL)
                 }
+                val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color(0xFF20242A).toArgb() }
                 val risk = abs(drawing.p1 - stop)
                 val ratio = if (risk > 0.0) abs(drawing.p2 - drawing.p1) / risk else 0.0
+                val labels = listOf("Target ${formatPrice(drawing.p2, pricePrecision)}",
+                    "Entry ${formatPrice(drawing.p1, pricePrecision)} · R:R ${String.format(Locale.US, "%.2f", ratio)}",
+                    "Stop ${formatPrice(stop, pricePrecision)}")
                 val canvas = drawContext.canvas.nativeCanvas
-                canvas.drawText("Target ${formatPrice(drawing.p2, pricePrecision)}", left + 4.dp.toPx(), target - 4.dp.toPx(), paint)
-                canvas.drawText("Entry ${formatPrice(drawing.p1, pricePrecision)} · R:R ${String.format(Locale.US, "%.2f", ratio)}", left + 4.dp.toPx(), entry - 4.dp.toPx(), paint)
-                canvas.drawText("Stop ${formatPrice(stop, pricePrecision)}", left + 4.dp.toPx(), stopY - 4.dp.toPx(), paint)
+                val metrics = textPaint.fontMetrics
+                val step = maxOf(16.dp.toPx(), metrics.descent - metrics.ascent + 2.dp.toPx())
+                val minCenter = plotTop + step - metrics.ascent + 1.dp.toPx()
+                val maxCenter = maxOf(minCenter, plotBottom - step - metrics.descent - 1.dp.toPx())
+                val centerY = entry.coerceIn(minCenter, maxCenter)
+                labels.forEachIndexed { index, label ->
+                    val padding = 4.dp.toPx()
+                    val width = minOf((plotRight - plotLeft).coerceAtLeast(0f), textPaint.measureText(label) + padding * 2f)
+                    val x = (right + 8.dp.toPx()).coerceIn(plotLeft, maxOf(plotLeft, plotRight - width))
+                    val baseline = centerY + (index - 1) * step
+                    val top = baseline + metrics.ascent - 1.dp.toPx()
+                    val bottom = baseline + metrics.descent + 1.dp.toPx()
+                    canvas.drawRect(x, top, x + width, bottom, backgroundPaint)
+                    canvas.save()
+                    canvas.clipRect(x, top, x + width, bottom)
+                    val textWidth = textPaint.measureText(label)
+                    textPaint.textScaleX = if (textWidth > 0f) minOf(1f, (width - padding * 2f).coerceAtLeast(0f) / textWidth) else 1f
+                    canvas.drawText(label, x + padding, baseline, textPaint)
+                    textPaint.textScaleX = 1f
+                    canvas.restore()
+                }
             }
         }
         DrawingTool.ELLIPSE -> {

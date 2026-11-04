@@ -74,7 +74,7 @@ if panes:
         "fun feed(index: Int): TradingViewChartFeed?",
         "fun open(index: Int, symbol: String, interval: String, bars: Int? = null): Boolean",
         "if (index !in 0 until _layout.value.count) return false",
-        "TradingViewChartFeed(http)",
+        "TradingViewChartFeed(http, secondCandleStore = primary.secondCandleStore)",
         "added.forEach { it.open(source.symbol, source.interval, source.requestedBars) }",
     ):
         need(panes, needle, "ChartPanes.kt")
@@ -93,7 +93,7 @@ if routes:
     need(routes, 'post("panes/open")', "FeatureRoutes.kt")
     need(routes, "ChartPaneLayout.of(requested)", "FeatureRoutes.kt")
     need(routes, "deps.app.chartPanes.setLayout(layout)", "FeatureRoutes.kt")
-    need(routes, "deps.app.chartPanes.open(index, meta.symbol, interval)", "FeatureRoutes.kt")
+    need(routes, "deps.app.chartPanes.open(index, meta.symbol, interval, bars)", "FeatureRoutes.kt")
     need(routes, "private fun panesJson(panes: ChartPanes): JSONObject", "FeatureRoutes.kt")
     need(routes, '.put("count", layout.count)', "FeatureRoutes.kt")
     need(routes, '.put("columns", layout.columns)', "FeatureRoutes.kt")
@@ -170,7 +170,9 @@ if markets:
         "function applyPanes(payload)",
         "api.get('/api/markets/panes')",
         "api.post('/api/markets/panes/layout', { layout: id })",
-        "api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen })",
+        "api.post('/api/markets/panes/open', { index: paneIndex, symbol, interval: chosen, bars:",
+        "chartRoot.addEventListener('pointerdown', () => focusPane(0), true)",
+        "function focusedSnapshot()",
         "bus.on('panes.update'",
         "const paneChart = createChart(root, {})",
         "function currentChartStyle()",

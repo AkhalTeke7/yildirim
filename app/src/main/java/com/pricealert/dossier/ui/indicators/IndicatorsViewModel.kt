@@ -70,6 +70,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     private var symbol: String = ""
     private var interval: String = ""
     private var candles: List<Candle> = emptyList()
+    private var expandedDashboards: Set<String> = emptySet()
     private val cache = HashMap<String, String>()
     private var recomputeJob: Job? = null
     private var recomputePending = false
@@ -104,6 +105,11 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
                 scheduleRecompute()
             }
         }
+    }
+
+    fun setDashboardExpanded(id: String, expanded: Boolean) {
+        expandedDashboards = if (expanded) expandedDashboards + id else expandedDashboards - id
+        scheduleRecompute()
     }
 
     fun setCandles(list: List<Candle>) {
@@ -150,9 +156,14 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val results = items.map { item ->
             val settings = IndicatorSettings.decode(item.settingsJson)
+            val dashboardInput = _runtimes.value.firstOrNull { it.attachment.id == item.id }
+                ?.inputs?.firstOrNull { it.title == "Show Order Blocks Table" }
+            val effectiveSettings = if (item.id in expandedDashboards && dashboardInput != null)
+                settings + (dashboardInput.id to "true") else settings
             val key = listOf(
                 item.code.hashCode().toString(),
                 item.settingsJson,
+                effectiveSettings.toString(),
                 bars.size.toString(),
                 bars.hashCode().toString(),
                 currentInterval,
@@ -164,7 +175,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
             }
             val code = store.executionCode(item.code)
             val outcome = withContext(Dispatchers.Default) {
-                PineEngine.execute(code, bars, store.executionSettings(item.code, settings), currentInterval, currentSymbol)
+                PineEngine.execute(code, bars, store.executionSettings(item.code, effectiveSettings), currentInterval, currentSymbol)
             }
             cache[item.id] = key
             val result = outcome.result

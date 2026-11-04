@@ -761,8 +761,10 @@ coverage, cutouts, keyboard and orientation still require an Android device.
 
 ## Market toolbar and Remote Access
 
-`remote-dashboard.mjs` checks that the compact drawing menu contains every tool,
-closes on selection and expands into the left rail in fullscreen.
+`remote-dashboard.mjs` checks the persistent vertical drawing rail, real SVG icons
+in the horizontal starred-tools overlay, quick timeframe chips from the shared
+interval list, and that the Replay toolbar button opens the historical backtest panel.
+It also checks the responsive chart command bar and fullscreen layout.
 `remote-hostname.mjs` and `check-remote-hostname.py` check that the direct IP
 fallback remains available while the loopback and verbose connection descriptions
 are removed.

@@ -168,13 +168,14 @@ export default async function marketsView(ctx, container, feature) {
     if (Array.isArray(stored)) pinnedTools = new Set(stored);
   } catch { /* private mode */ }
 
+  const quickIntervals = el('div', { class: 'chart-interval-quick', role: 'group', 'aria-label': 'Quick candle intervals' });
   const intervalButton = el('button', {
     class: 'chart-interval-select',
     type: 'button',
     'aria-label': 'Select candle interval',
     onClick: () => openIntervalList(),
   });
-  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, intervalButton);
+  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, quickIntervals, intervalButton);
   const chartActions = el('div', { class: 'row row--wrap' });
   const appearanceRoot = el('div', { class: 'stack' });
   const indicatorRoot = el('div');
@@ -204,13 +205,14 @@ export default async function marketsView(ctx, container, feature) {
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
   layoutButton.setAttribute('aria-haspopup', 'menu');
   let historyDialog = null;
-  const historyButton = button('Historical backtest', { variant: 'ghost', icon: 'clock', title: 'Historical backtest', onClick: () => {
+  let chart = null;
+  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay · Historical backtest', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
     historyDialog?.close();
     historyDialog = openHistoricalBacktest(snapshot.symbol);
   } });
   historyButton.classList.add('history-open');
-  historyButton.setAttribute('aria-label', 'Historical backtest');
+  historyButton.setAttribute('aria-label', 'Replay backtest');
 
   let pairs = [];
   let quotes = new Map();
@@ -249,7 +251,7 @@ export default async function marketsView(ctx, container, feature) {
 
   // Web drawing rail: the phone chart is untouched; these tools live in the browser.
   const drawingButtons = new Map();
-  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools' });
+  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools', 'aria-orientation': 'vertical' });
   // Group the existing working tools; no placeholder controls for later phases.
   const drawingGroups = [
     ['Pointer', ['none', 'erase']],
@@ -258,7 +260,10 @@ export default async function marketsView(ctx, container, feature) {
     ['Positions', ['long', 'short']],
     ['Annotate', ['brush', 'text', 'measure']],
   ];
-  const pinnedToolsContainer = el('div', { class: 'chart-pinned-tools', style: { display: 'none' } });
+  const pinnedToolsContainer = el('div', {
+    class: 'chart-pinned-tools', role: 'toolbar', 'aria-label': 'Starred drawing tools',
+    'aria-orientation': 'horizontal', style: { display: 'none' },
+  });
   chartRoot.appendChild(pinnedToolsContainer);
   // The stars in the rail and the chips on the chart are two views of one set.
   const pinButtons = new Map();
@@ -277,6 +282,7 @@ export default async function marketsView(ctx, container, feature) {
     pin.textContent = pinned ? '★' : '☆';
     pin.setAttribute('aria-pressed', String(pinned));
     pin.title = pinned ? 'Unpin tool' : 'Pin tool';
+    pin.setAttribute('aria-label', `${pinned ? 'Unpin' : 'Pin'} ${DRAWING_TOOLS.find((item) => item.id === id)?.label || 'tool'}`);
   }
 
   function unpinTool(id) {
@@ -294,11 +300,7 @@ export default async function marketsView(ctx, container, feature) {
     updatePinnedTools();
   }
 
-  /**
-   * The small icon-only palette on the chart. Icons, never labels: a pinned tool is
-   * a 30px square you can hit without looking, and each one carries its own unpin
-   * cross so the star in the rail is not the only way out.
-   */
+  /** Draw the starred tools as a horizontal icon palette over the chart. */
   function updatePinnedTools() {
     pinnedToolsContainer.innerHTML = '';
     if (pinnedTools.size === 0) {
@@ -309,7 +311,7 @@ export default async function marketsView(ctx, container, feature) {
     [...pinnedTools].forEach((id) => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
-      const active = chart.getTool ? chart.getTool() === id : false;
+      const active = chart?.getTool ? chart.getTool() === id : false;
       const chip = el('div', { class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}` },
         el('button', {
           class: 'chart-pinned-tool__action',
@@ -321,7 +323,7 @@ export default async function marketsView(ctx, container, feature) {
             event.stopPropagation();
             selectDrawingTool(id);
           },
-        }, el('span', { class: 'chart-pinned-tool__icon', text: entry.icon })),
+        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 20))),
         el('button', {
           class: 'chart-pinned-tool__remove',
           type: 'button',
@@ -358,7 +360,7 @@ export default async function marketsView(ctx, container, feature) {
           togglePin(id);
         },
       }, pinnedTools.has(id) ? '★' : '☆');
-      pinBtn.setAttribute('aria-label', `Pin ${entry.label}`);
+      pinBtn.setAttribute('aria-label', `${pinnedTools.has(id) ? 'Unpin' : 'Pin'} ${entry.label}`);
       pinButtons.set(entry.id, pinBtn);
       buttons.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
     });
@@ -378,7 +380,7 @@ export default async function marketsView(ctx, container, feature) {
   const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
   const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
-  const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, undoButton, redoButton, clearDrawingsButton);
+  const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, clearDrawingsButton);
   const drawingName = el('span', { class: 'chart-drawing-menu__selection', text: 'Tools' });
   let multiSelecting = false;
   const multiSelectButton = iconButton('multiselect', { title: 'Select multiple drawings', onClick: () => {
@@ -398,8 +400,9 @@ export default async function marketsView(ctx, container, feature) {
     el('summary', { class: 'chart-drawing-menu__toggle' }, icon('brush', 16),
       el('span', { text: 'Draw' }), drawingName, icon('chevron', 13)),
     el('div', { class: 'chart-drawing-menu__panel' },
-      el('div', { class: 'chart-drawing-menu__heading', text: 'Drawing tools' }),
-      drawingRail, drawingStyle));
+      el('div', { class: 'chart-drawing-menu__heading', text: 'Drawing settings' }),
+      drawingStyle));
+  const chartBody = el('div', { class: 'chart-body' }, drawingRail, paneGrid);
   function selectDrawingTool(id) {
     if (id !== 'none' && multiSelecting) {
       multiSelecting = false;
@@ -409,7 +412,7 @@ export default async function marketsView(ctx, container, feature) {
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
     drawingName.textContent = id === 'none' ? 'Tools' : (DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Tools');
-    if (!chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
+    drawingMenu.open = false;
     if (id !== 'none') {
       alertPicking = false;
       chart.setAlertMode(false);
@@ -555,7 +558,7 @@ export default async function marketsView(ctx, container, feature) {
     alertDialog = dialog;
   }
 
-  const chart = createChart(chartRoot, {
+  chart = createChart(chartRoot, {
     onAlert: reviewAlert,
     onDrawingsChange: persistDrawings,
     onToolChange: selectDrawingTool,
@@ -632,6 +635,7 @@ export default async function marketsView(ctx, container, feature) {
     _originalSetTool(id);
     updatePinnedTools();
   };
+  updatePinnedTools();
 
   const initialDrawingStyle = chart.getDrawingStyle();
   drawingColor.value = initialDrawingStyle.color;
@@ -646,14 +650,14 @@ export default async function marketsView(ctx, container, feature) {
         el('label', { class: 'chart-instrument' },
           el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
           el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
-        el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus)),
-      el('div', { class: 'chart-head__actions' }, layoutButton, expandButton)),
-    el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
-    el('div', { class: 'chart-controls' },
-      historyButton,
-      drawingMenu,
-      el('div', { class: 'chart-toolbar__tools' }, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton)),
-    paneGrid);
+        el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus))),
+    el('div', { class: 'chart-commandbar' },
+      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
+      el('div', { class: 'chart-controls' },
+        el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
+          drawingMenu, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton,
+          historyButton, undoButton, redoButton, layoutButton, expandButton))),
+    chartBody);
   render(container, chartCard);
 
   // ------------------------------------------------------------------ loading
@@ -753,6 +757,26 @@ export default async function marketsView(ctx, container, feature) {
         el('span', { class: 'chart-interval-select__label', text: activeLabel }),
         el('span', { class: 'chart-interval-select__arrow', text: '▼' }),
       );
+      const rankedIntervals = [...intervals].sort((a, b) => {
+        const aStar = starredIntervals.has(a.value) ? 0 : 1;
+        const bStar = starredIntervals.has(b.value) ? 0 : 1;
+        return aStar - bStar || intervals.indexOf(a) - intervals.indexOf(b);
+      });
+      const quick = activeEntry
+        ? [activeEntry, ...rankedIntervals.filter((entry) => entry.value !== activeEntry.value)]
+        : rankedIntervals;
+      clear(quickIntervals);
+      quick.forEach((entry) => {
+        const active = entry.value === snapshot.interval;
+        quickIntervals.appendChild(el('button', {
+          class: `chart-interval-quick__item${active ? ' is-active' : ''}`,
+          type: 'button',
+          'aria-pressed': String(active),
+          title: `Show ${entry.label} candles`,
+          onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
+          text: entry.label,
+        }));
+      });
     }
     // Do not rebuild or auto-scroll the rail on every incoming price tick.
     renderStatus();
@@ -842,7 +866,7 @@ export default async function marketsView(ctx, container, feature) {
   function toggleFullChart(force) {
     const active = typeof force === 'boolean' ? force : !chartCard.classList.contains('chart-card--full');
     chartCard.classList.toggle('chart-card--full', active);
-    drawingMenu.open = active;
+    drawingMenu.open = false;
     document.body.classList.toggle('is-chart-full', active);
     document.documentElement.classList.toggle('is-chart-full', active);
     expandButton.setAttribute('aria-pressed', String(active));
@@ -1405,11 +1429,11 @@ export default async function marketsView(ctx, container, feature) {
   // has to put the card back too.
   const onKey = (event) => {
     if (event.defaultPrevented || event.key !== 'Escape') return;
-    if (drawingMenu.open && !chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
+    if (drawingMenu.open) drawingMenu.open = false;
     else if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
   };
   const onOutsideDrawingMenu = (event) => {
-    if (!chartCard.classList.contains('chart-card--full') && drawingMenu.open && !drawingMenu.contains(event.target)) drawingMenu.open = false;
+    if (drawingMenu.open && !drawingMenu.contains(event.target)) drawingMenu.open = false;
   };
   const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };
   window.addEventListener('keydown', onKey);

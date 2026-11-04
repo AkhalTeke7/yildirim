@@ -265,31 +265,45 @@ api.get = async (path) => {
   }
   return getMarket(path);
 };
+// A persisted favorite should render immediately, before the chart instance exists.
+localStorage.setItem('yildirim.chart.pinnedTools', '["trend"]');
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 4);
+assert(root.querySelectorAll('.chart-toolbar__tools > .button--icon').length >= 7, 'top-row chart actions remain available');
 assert(root.querySelector('[title="Select multiple drawings"]'));
 assert(!root.querySelector('[title="Candle look"]'), 'duplicate candle look control is removed');
-// The card is compact: ticker + instrument select, no big pair/quote row, no
-// strip label and no Find/feed/drawings drawer — the chart owns the space.
+// The compact command bar keeps the instrument, timeframe, chart actions and replay
+// separate from a persistent drawing rail beside the plot.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
+assert(root.querySelector('.chart-commandbar .chart-topbar'));
+assert(root.querySelector('.chart-commandbar .chart-controls'));
+assert.equal(root.querySelector('.history-open').textContent.trim(), 'Replay');
+assert.equal(root.querySelector('.history-open').getAttribute('aria-label'), 'Replay backtest');
+root.querySelector('.history-open').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert(document.querySelector('.modal--history'), 'Replay opens the historical backtest/replay panel');
+document.querySelector('.modal--history [aria-label="Close"]').click();
 const drawingMenu = root.querySelector('.chart-drawing-menu');
-assert(drawingMenu && !drawingMenu.open, 'drawing controls start in a compact, discoverable menu');
-assert.equal(drawingMenu.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
-assert(drawingMenu.querySelector('[data-tool="long"]') && drawingMenu.querySelector('[data-tool="short"]'), 'position tools are present');
+const drawingRail = root.querySelector('.chart-body .chart-drawing-rail');
+assert(drawingMenu && !drawingMenu.open, 'drawing settings start in a compact menu');
+assert(drawingRail, 'drawing tools stay visible in a vertical rail beside the plot');
+assert.equal(drawingRail.getAttribute('aria-orientation'), 'vertical');
+assert.equal(drawingRail.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
+assert(drawingRail.querySelector('[data-tool="long"]') && drawingRail.querySelector('[data-tool="short"]'), 'position tools are present');
 drawingMenu.querySelector('summary').click();
-assert(drawingMenu.open, 'the drawing menu opens');
-drawingMenu.querySelector('[data-tool="v"]').click();
-assert(!drawingMenu.open, 'choosing a tool closes the menu');
-assert.equal(drawingMenu.querySelector('[data-tool="v"]').getAttribute('aria-pressed'), 'true');
+assert(drawingMenu.open, 'drawing settings open');
+drawingRail.querySelector('[data-tool="v"]').click();
+assert(!drawingMenu.open, 'choosing a tool closes the settings menu');
+assert.equal(drawingRail.querySelector('[data-tool="v"]').getAttribute('aria-pressed'), 'true');
 assert(drawingMenu.querySelector('.chart-drawing-menu__selection').textContent.includes('Vertical'));
 root.querySelector('[aria-label="Full screen chart"]').click();
-assert(root.querySelector('.chart-card--full') && drawingMenu.open, 'fullscreen keeps the full drawing rail visible');
-drawingMenu.querySelector('[data-tool="none"]').click();
-assert(drawingMenu.open, 'fullscreen tool choice keeps the rail open');
+assert(root.querySelector('.chart-card--full') && drawingRail.isConnected, 'fullscreen keeps the drawing rail alongside the plot');
+assert(!drawingMenu.open, 'fullscreen does not open a duplicate drawing palette');
+drawingRail.querySelector('[data-tool="none"]').click();
+assert(drawingRail.isConnected, 'the rail remains usable in fullscreen');
 root.querySelector('[aria-label="Leave full screen"]').click();
-assert(!drawingMenu.open && !root.querySelector('.chart-card--full'), 'leaving fullscreen restores the compact menu');
+assert(!root.querySelector('.chart-card--full'), 'leaving fullscreen restores the page layout');
 
 const instrument = root.querySelector('[aria-label="Chart instrument"]');
 assert.equal(instrument.closest('label').querySelector('.chart-instrument__label').textContent, 'Instrument');
@@ -377,21 +391,29 @@ await pickLayout('One chart');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'picking one chart returns to the shared chart');
 assert.equal(root.querySelector('.chart--pane'), null, 'the extra panes are removed with their layout');
 
-// Pinned tools: a star puts a small icon-only chip on the chart, and both the star
-// and the chip's own cross take it off again. The state used to be captured when
-// the rail was built, so a second press repeated the first and nothing unpinned.
+// Pinned tools become real SVG icons in a single horizontal floating toolbar.
+// The star and each toolbar unpin control remain synchronized in both directions.
 const trendWrap = root.querySelector('[data-tool="trend"]').closest('.chart-drawing-tool-wrap');
 const trendPin = trendWrap.querySelector('.chart-drawing-pin');
-assert.equal(trendPin.getAttribute('aria-pressed'), 'false', 'no tool starts pinned');
+assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'a saved favorite restores its star');
+assert(root.querySelector('.chart-pinned-tool__icon svg'), 'saved favorites render before chart initialization');
 trendPin.click();
 await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'the star records the pin');
+assert.equal(trendPin.getAttribute('aria-pressed'), 'false', 'the star unpins its restored favorite');
+assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0);
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'the star records the new pin');
 const chips = [...root.querySelectorAll('.chart-pinned-tool')];
 assert.equal(chips.length, 1, 'the pinned tool floats on the chart');
-assert(chips[0].querySelector('.chart-pinned-tool__icon'), 'the chip is an icon');
-assert.equal(chips[0].querySelector('.chart-pinned-tool__label'), null, 'and carries no label');
+assert(chips[0].querySelector('.chart-pinned-tool__icon svg'), 'the floating chip draws the real tool icon');
+assert.equal(chips[0].querySelector('.chart-pinned-tool__label'), null, 'and carries no text label');
+const pinnedToolbar = root.querySelector('.chart-pinned-tools');
+assert.equal(pinnedToolbar.getAttribute('aria-orientation'), 'horizontal');
 assert(root.querySelector('.chart').contains(chips[0]), 'the palette lives inside the chart, not the page');
-chips[0].querySelector('.chart-pinned-tool__remove').click();
+chips[0].querySelector('.chart-pinned-tool__action').click();
+assert.equal(root.querySelector('[data-tool="trend"]').getAttribute('aria-pressed'), 'true', 'the floating icon selects the drawing tool');
+root.querySelector('.chart-pinned-tool__remove').click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0, 'the chip unpins itself');
 assert.equal(trendPin.getAttribute('aria-pressed'), 'false', 'and the star follows it');
@@ -419,8 +441,8 @@ const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.al
 assert(box, 'the order block is filled with its own colour and alpha');
 assert(rects.some((entry) => entry.fill === '#123456' && entry.alpha === 0.4), 'indicator backgrounds reach the canvas');
 assert(canvasText.includes('OB Dashboard'), 'the returned indicator table reaches the canvas');
-// Timeframes sit behind one select button: it names the active timeframe and
-// opens the phone's full list (with the star rail) only when a human asks.
+// Quick timeframe chips use the shared phone list; the adjacent select still
+// opens the full list when the user wants its star-management controls.
 const intervalSelect = root.querySelector('.chart-intervals .chart-interval-select');
 assert(intervalSelect, 'the timeframe rail is a single select button');
 const activeTimeframe = () => intervalSelect.querySelector('.chart-interval-select__label').textContent.trim();
@@ -435,6 +457,11 @@ const openTimeframes = () => {
 const timeframeList = openTimeframes();
 assert.deepEqual(timeframeList.items.map(timeframeList.label), ['1M', '3M', '5M', '15M', '30M', '1H', '4H', '1D'],
   'every timeframe the phone offers is listed');
+assert.deepEqual(
+  new Set([...root.querySelectorAll('.chart-interval-quick__item')].map((item) => item.textContent.trim())),
+  new Set(timeframeList.items.map(timeframeList.label)),
+  'quick chips are derived from the same shared timeframe options',
+);
 timeframeList.dialog.querySelector('button[aria-label="Close"]').click();
 assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, 'closing the list leaves the chart alone');
 for (const [label, interval] of [['1M', '1'], ['3M', '3'], ['30M', '30']]) {
@@ -458,6 +485,8 @@ assert.equal(localStorage.getItem('yildirim.chart.starredIntervals'), '["15"]', 
 const starredList = openTimeframes();
 assert.equal(starredList.label(starredList.items[0]), '15M', 'starred timeframes float to the top of the list');
 assert.equal(starredList.items[0].querySelector('.chart-interval-item__star').getAttribute('aria-pressed'), 'true', 'the star stays pressed');
+assert([...root.querySelectorAll('.chart-interval-quick__item')].some((item) => item.textContent.trim() === '15M'),
+  'starred timeframes become quick-access buttons in the top toolbar');
 starredList.dialog.querySelector('button[aria-label="Close"]').click();
 
 

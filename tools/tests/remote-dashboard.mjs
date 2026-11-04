@@ -223,11 +223,10 @@ api.post = async (path, body) => {
     table: { position: 'top_right', columns: 1, rows: 1, border: '#eeeeee', cells: [{ column: 0, row: 0, text: 'OB Dashboard', color: '#ffffff' }] } } };
   if (path === '/api/markets/chart/open') return { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
   if (path === '/api/markets/panes/layout') {
-    const shapes = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2] };
-    const labels = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes' };
-    const [count, rows, columns] = shapes[body.layout] || [1, 1, 1];
+    const [count, rows, columns] = PANE_SHAPES[body.layout] || [1, 1, 1];
     return {
-      layout: body.layout, label: labels[body.layout] || 'One chart', count, rows, columns,
+      layout: body.layout, label: PANE_LABELS[body.layout] || 'One chart', count, rows, columns,
+      layouts: paneLayoutsPayload(body.layout),
       panes: Array.from({ length: count }, (_, index) => ({ index, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] })),
     };
   }
@@ -241,11 +240,17 @@ api.post = async (path, body) => {
 };
 const getMarket = api.get;
 let panesAvailable = true;
+const PANE_SHAPES = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2], six: [6, 2, 3], nine: [9, 3, 3] };
+const PANE_LABELS = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes', six: 'Six panes', nine: 'Nine panes' };
+const paneLayoutsPayload = (active) => Object.keys(PANE_SHAPES).map((id) => ({
+  id, label: PANE_LABELS[id], count: PANE_SHAPES[id][0], rows: PANE_SHAPES[id][1], columns: PANE_SHAPES[id][2], active: id === active,
+}));
 api.get = async (path) => {
   if (path === '/api/markets/panes') {
     if (!panesAvailable) throw new Error('404 · no preview route');
     return {
       layout: 'single', label: 'One chart', count: 1, rows: 1, columns: 1,
+      layouts: paneLayoutsPayload('single'),
       panes: [{ index: 0, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] }],
     };
   }
@@ -300,12 +305,28 @@ assert(!root.querySelector('.chart-strip__label'), 'the PRICE CHART strip is gon
 assert(!root.querySelector('.chart-drawer'), 'the Find/feed/drawings drawer is gone');
 assert(root.querySelector('.chart-topbar [aria-label="Requested candle history"]'));
 
-// Split view: one button cycles one chart -> two columns -> two rows -> four panes.
+// Split view: the layout button opens a list and the user picks the shape.
 const layoutButton = root.querySelector('[aria-label^="Chart layout"]');
-assert(layoutButton, 'the chart header offers a layout button');
+assert(layoutButton, 'the chart header offers a layout menu');
+assert.equal(layoutButton.getAttribute('aria-haspopup'), 'menu');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'one chart until a layout is chosen');
+const pickLayout = async (label) => {
+  layoutButton.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const item = [...document.querySelectorAll('.chart-layout-item')]
+    .find((entry) => entry.querySelector('.chart-layout-item__label').textContent === label);
+  assert(item, `the layout menu lists ${label}`);
+  item.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+};
 layoutButton.click();
 await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(document.querySelectorAll('.chart-layout-item').length, 6, 'every arrangement is listed at once');
+assert.equal(document.querySelector('.chart-layout-item.is-active .chart-layout-item__label').textContent, 'One chart',
+  'the active layout is marked');
+document.querySelector('.chart-layout-item.is-active').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+await pickLayout('Two columns');
 assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-v');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two columns means two charts');
 assert(root.querySelector('.chart--pane'), 'the extra pane is its own canvas');
@@ -313,15 +334,13 @@ assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared
 emit('panes.update', { index: 1, symbol: 'EURUSD', interval: '15' });
 assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 'EURUSD \u00b7 15',
   'each pane names its own instrument and timeframe');
-layoutButton.click();
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-h');
-assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two rows is still two charts');
-layoutButton.click();
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(root.querySelector('.chart-grid').dataset.layout, 'single');
-assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'and the cycle returns to one chart');
-assert.equal(root.querySelector('.chart--pane'), null, 'the extra pane is removed with its layout');
+await pickLayout('Four panes');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the 2x2 wall holds four charts');
+await pickLayout('Nine panes');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 9, 'and the 3x3 wall holds nine');
+await pickLayout('One chart');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'picking one chart returns to the shared chart');
+assert.equal(root.querySelector('.chart--pane'), null, 'the extra panes are removed with their layout');
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));

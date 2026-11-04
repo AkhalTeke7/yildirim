@@ -67,6 +67,9 @@ const PANE_SHAPES = {
   single: { label: 'One chart', count: 1, rows: 1, columns: 1 },
   'split-v': { label: 'Two columns', count: 2, rows: 1, columns: 2 },
   'split-h': { label: 'Two rows', count: 2, rows: 2, columns: 1 },
+  grid: { label: 'Four panes', count: 4, rows: 2, columns: 2 },
+  six: { label: 'Six panes', count: 6, rows: 2, columns: 3 },
+  nine: { label: 'Nine panes', count: 9, rows: 3, columns: 3 },
 };
 let paneLayout = 'single';
 const paneSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'BTCUSD'];
@@ -160,6 +163,9 @@ function panesPayload() {
     count: shape.count,
     rows: shape.rows,
     columns: shape.columns,
+    layouts: Object.entries(PANE_SHAPES).map(([id, item]) => ({
+      id, label: item.label, count: item.count, rows: item.rows, columns: item.columns, active: id === paneLayout,
+    })),
     panes: Array.from({ length: shape.count }, (_, index) => {
       const interval = paneIntervals[index % paneIntervals.length];
       const quote = PAIRS[index % PAIRS.length];

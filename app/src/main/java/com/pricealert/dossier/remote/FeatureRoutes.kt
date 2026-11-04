@@ -621,7 +621,11 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             deps.app.chartPanes.setLayout(layout)
             call.ok("Layout: ${layout.label}") {
                 put("layout", layout.id)
+                put("label", layout.label)
                 put("count", layout.count)
+                put("rows", layout.rows)
+                put("columns", layout.columns)
+                put("layouts", panesJson(deps.app.chartPanes).getJSONArray("layouts"))
                 put("panes", panesJson(deps.app.chartPanes).getJSONArray("panes"))
             }
         }
@@ -666,12 +670,27 @@ private fun panesJson(panes: ChartPanes): JSONObject {
     panes.feeds.take(layout.count).forEachIndexed { index, feed ->
         array.put(RemoteJson.chart(feed.state.value).put("index", index))
     }
+    // The menu the dashboard draws comes from here, so a new arrangement never
+    // has to be taught to the browser twice.
+    val layouts = JSONArray()
+    ChartPaneLayout.all.forEach { option ->
+        layouts.put(
+            JSONObject()
+                .put("id", option.id)
+                .put("label", option.label)
+                .put("count", option.count)
+                .put("rows", option.rows)
+                .put("columns", option.columns)
+                .put("active", option == layout),
+        )
+    }
     return JSONObject()
         .put("layout", layout.id)
         .put("label", layout.label)
         .put("count", layout.count)
         .put("rows", layout.rows)
         .put("columns", layout.columns)
+        .put("layouts", layouts)
         .put("panes", array)
 }
 

@@ -241,8 +241,8 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     val paneLayout: StateFlow<ChartPaneLayout> = container.chartPanes.layout
     val paneFeeds: StateFlow<List<TradingViewChartFeed>> = container.chartPanes.extra
 
-    /** One button cycles one → two columns → two rows → four panes → one. */
-    fun cyclePaneLayout() = container.chartPanes.setLayout(container.chartPanes.layout.value.next())
+    /** The layout menu writes the arrangement the user picked. */
+    fun setPaneLayout(layout: ChartPaneLayout) = container.chartPanes.setLayout(layout)
 
     /** Points an extra pane at an instrument; pane 0 keeps [selectChart]. */
     fun selectPane(index: Int, symbol: String, interval: String) {
@@ -479,8 +479,8 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         paneFeeds = paneFeeds,
                         focusedPane = focusedPane,
                         onFocusPane = { focusedPane = it },
-                        onCycleLayout = {
-                            viewModel.cyclePaneLayout()
+                        onChooseLayout = { layout ->
+                            viewModel.setPaneLayout(layout)
                             focusedPane = 0
                         },
                         onIndicators = { indicatorsOpen = true },
@@ -534,13 +534,14 @@ private fun MarketCard(
     paneFeeds: List<TradingViewChartFeed> = emptyList(),
     focusedPane: Int = 0,
     onFocusPane: (Int) -> Unit = {},
-    onCycleLayout: () -> Unit = {},
+    onChooseLayout: (ChartPaneLayout) -> Unit = {},
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-    val chartHeight = if (landscape) 300.dp else 336.dp
+    // A wall of panes needs more room than one chart, or each cell is a stamp.
+    val chartHeight = (if (landscape) 300.dp else 336.dp) + if (paneLayout.count > 2) 110.dp else 0.dp
 
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
     var targetText by remember(market.symbol) { mutableStateOf("") }
@@ -548,6 +549,7 @@ private fun MarketCard(
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol) { mutableStateOf(false) }
     var historyOpen by remember(market.symbol) { mutableStateOf(false) }
+    var layoutMenuOpen by remember { mutableStateOf(false) }
 
     if (historyOpen) HistoricalBacktest(market, settings, onClose = { historyOpen = false })
 
@@ -801,12 +803,34 @@ private fun MarketCard(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
-            ChartAction(
-                icon = Icons.Filled.GridView,
-                contentDescription = "Chart layout · ${paneLayout.label}",
-                active = paneLayout.count > 1,
-                onClick = onCycleLayout,
-            )
+            // A menu, not a cycle: with six arrangements the user picks the shape
+            // instead of pressing until the right one appears.
+            Box {
+                ChartAction(
+                    icon = Icons.Filled.GridView,
+                    contentDescription = "Chart layout · ${paneLayout.label}",
+                    active = paneLayout.count > 1,
+                    onClick = { layoutMenuOpen = true },
+                )
+                DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
+                    ChartPaneLayout.all.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "${option.label} · ${option.count}",
+                                    fontFamily = Dossier.fonts.inter,
+                                    fontSize = 13.sp,
+                                    color = if (option == paneLayout) palette.red else palette.bone,
+                                )
+                            },
+                            onClick = {
+                                layoutMenuOpen = false
+                                onChooseLayout(option)
+                            },
+                        )
+                    }
+                }
+            }
             ChartAction(
                 icon = Icons.Filled.Fullscreen,
                 contentDescription = "Full screen chart",
@@ -2259,17 +2283,15 @@ private fun SplitChartGrid(
     style: ChartPaneStyle,
 ) {
     Column(Modifier.fillMaxSize()) {
-        when (layout) {
-            ChartPaneLayout.SPLIT_V -> Row(Modifier.fillMaxWidth().weight(1f)) {
-                PaneChart(primary, 0, style)
-                FeedPane(extra.getOrNull(0), 1, style)
+        // Any rows x columns the layout asks for: pane 0 is the shared chart, the
+        // rest are the extra feeds in order.
+        for (row in 0 until layout.rows) {
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                for (column in 0 until layout.columns) {
+                    val index = row * layout.columns + column
+                    if (index == 0) PaneChart(primary, 0, style) else FeedPane(extra.getOrNull(index - 1), index, style)
+                }
             }
-            ChartPaneLayout.SPLIT_H -> {
-                Row(Modifier.fillMaxWidth().weight(1f)) { PaneChart(primary, 0, style) }
-                Row(Modifier.fillMaxWidth().weight(1f)) { FeedPane(extra.getOrNull(0), 1, style) }
-            }
-            // SplitChartGrid is only mounted for a real split; keep the compiler happy.
-            ChartPaneLayout.SINGLE -> Unit
         }
     }
 }

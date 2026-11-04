@@ -1320,7 +1320,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
             ctx.globalAlpha = level === 0.5 ? 0.95 : 0.6;
             ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
             ctx.font = '10px "JetBrains Mono", monospace';
-            ctx.fillText(`${(level * 100).toFixed(1)}%`, right + 4, y + 3);
+            const fibLabel = `${(level * 100).toFixed(1)}%`;
+            ctx.fillText(fibLabel, clamp(right + 4, plot.left, plot.right - ctx.measureText(fibLabel).width - 6), y + 3);
           });
           ctx.globalAlpha = 0.95;
           break;
@@ -1381,9 +1382,28 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           if (active) {
             const prec = axisPrecision(geometry.span), ratio = positionRatio(d);
             ctx.font = '11px "JetBrains Mono", monospace';
-            ctx.fillText(`Target ${d.p2.toFixed(prec)}`, left + 4, y2 - 4);
-            ctx.fillText(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, left + 4, y1 - 4);
-            ctx.fillText(`Stop ${d.stopPrice.toFixed(prec)}`, left + 4, ys - 4);
+            const cx = (left + right) / 2;
+            const pad = 7;
+            // Keep labels inside the plot so they never get cut off by the canvas edges.
+            const fitY = (y) => clamp(y, plot.top + 11, plot.bottom - 2);
+            const fitX = (text) => clamp(cx + 8, plot.left, plot.right - ctx.measureText(text).width - pad);
+            const place = (text, y) => ctx.fillText(text, fitX(text), fitY(y));
+            // Clear rings at entry / target / stop levels — the position model points.
+            const ring = (y, color) => {
+              ctx.beginPath();
+              ctx.strokeStyle = color;
+              ctx.lineWidth = 1.4;
+              ctx.arc(cx, y, 5, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.fillStyle = style.background;
+              ctx.fill();
+            };
+            ring(y1, d.color || style.accent);
+            ring(y2, '#22a86d');
+            ring(ys, '#e34f57');
+            place(`Target ${d.p2.toFixed(prec)}`, y2 - 3);
+            place(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, y1 - 3);
+            place(`Stop ${d.stopPrice.toFixed(prec)}`, ys - 3);
           }
           break;
         }
@@ -1393,7 +1413,8 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
           const bars = Math.round((d.t2 - d.t1) / intervalMs());
           const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;
           ctx.font = '11px "JetBrains Mono", monospace';
-          ctx.fillText(`${bars} bars · ${(d.p2 - d.p1).toFixed(axisPrecision(geometry.span))} · ${pct.toFixed(2)}%`, x2 + 6, y2 - 6);
+          const measureLabel = `${bars} bars · ${(d.p2 - d.p1).toFixed(axisPrecision(geometry.span))} · ${pct.toFixed(2)}%`;
+          ctx.fillText(measureLabel, clamp(x2 + 6, plot.left, plot.right - ctx.measureText(measureLabel).width - 6), y2 - 6);
           break;
         }
         case 'ray': {

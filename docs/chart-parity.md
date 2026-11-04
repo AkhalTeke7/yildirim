@@ -15,24 +15,21 @@ there is no "second chart" anywhere — see §2.
 
 | | Where | Offered |
 | --- | --- | --- |
-| Phone | `MarketsScreen.kt` → `CHART_INTERVALS` | 1M, 3M, 5M, 15M, 30M, 1H, 4H, 1D (8) |
-| Browser | `FeatureRoutes.kt` → `REMOTE_CHART_INTERVALS` | 1S, 5S, 10S, 1M, 2M, 3M, 5M, 10M, 15M, 30M, 45M, 1H, 2H, 3H, 4H, 5H, 1D (17) |
+| Phone | `MarketsScreen.kt` → `ChartTimeframe.pairs` | 17 |
+| Browser | `FeatureRoutes.kt` → `ChartTimeframe.pairs` | 17 |
 
-The comment above `REMOTE_CHART_INTERVALS` calls it "the same list the phone's
-chart offers"; it is not. Consequences of that gap, all from code:
+1S, 5S, 10S, 1M, 2M, 3M, 5M, 10M, 15M, 30M, 45M, 1H, 2H, 3H, 4H, 5H, 1D.
 
-* a browser-selected `10M` **does** reach the phone — the feed reopens and the
-  candles are 10-minute candles — but the phone's rail only lists the 8 above, so
-  none of its chips is highlighted and the user cannot select or return to `5M`
-  without picking another listed timeframe;
-* the phone's bar-close countdown is disabled for anything missing from
-  `intervalMillis()` (`10M`, `2H`, `3H`, `5H`, the second-based ones, and `1D` by
-  design), so the countdown silently disappears;
-* the browser's star favourites (`yildirim.chart.starredIntervals`) are
-  localStorage only — the phone has no favourites, and nothing syncs them.
+Both surfaces read `data/local/ChartTimeframes.kt`, so the two lists cannot drift
+again. Before that file existed they were separate literals — the browser offered
+17 and the phone 8 — and a browser-chosen `10M` reached the phone without any of
+its chips lighting up. The enum also carries the nominal bar length, so the
+bar-close countdown knows `10M`, `45M` and the second-based intervals instead of
+going quiet; `1D` stays 0 because a daily bar's timestamp does not identify the
+exchange session close.
 
-Everything else about the timeframe control is presentation: the phone scrolls a
-one-row rail, the browser opens a modal list.
+Starring a timeframe (the browser's favourites, `yildirim.chart.starredIntervals`)
+is still browser-local. The phone's rail scrolls to the active interval instead.
 
 ## 2. Several charts on one screen (split view)
 
@@ -70,14 +67,18 @@ the phone and vice versa — the phone paints them, but the gallery never crosse
 | Property | Phone (`ChartDrawing`) | Browser |
 | --- | --- | --- |
 | colour, width, fill colour, fill opacity, lock, group, note, position entry/target/stop | yes | yes |
-| line style (solid / dashed / dotted) | — | yes (`dash`) |
-| parallel-channel width | — (fixed at 50 % of the drag) | yes (`channelWidth`) |
+| line style (solid / dashed / dotted) | yes (`dash`, cycled from the selection toolbar) | yes |
+| parallel-channel width | yes (`channelWidth`, cycled 25/50/100/150 % of the drag) | yes |
 | draggable position-text anchor | — (labels sit at a fixed spot) | yes (`textAnchorT/P`) |
 
-The phone's `ChartDrawing` has no field for these, so they are simply dropped on
-the way to the phone and the phone keeps drawing solid, half-width, fixed-text
-shapes. The browser keeps its own copy in localStorage, so it still looks right
-there.
+`dash` and `channelWidth` round-trip through `/api/markets/drawings` and the stored
+drawing codec, so a dashed box or a wide channel chosen on either surface keeps its
+shape on the other one. The phone only stores what it can draw: the width is kept
+in price units (the same unit the browser uses), and the painter converts it back
+to pixels with the chart's own price scale.
+
+The movable position-text anchor is still browser-only: the phone paints the
+entry/target/stop labels at a fixed column.
 
 ## 5. The rest of the chart page
 
@@ -99,19 +100,18 @@ there.
 | Starred timeframes | — | yes |
 | Draggable / clampable selection toolbar | — | yes |
 
-## 6. If this should be closed
+## 6. What is left
 
-Cheap and self-contained:
+Done: one timeframe list (§1) and line style / channel width on both surfaces (§4).
 
-1. **one timeframe list** — derive the phone's rail from `REMOTE_CHART_INTERVALS`
-   (or shrink the remote list to the phone's 8) and extend `intervalMillis()`;
-2. **line style / channel width on the phone** — add the two optional fields to
-   `ChartDrawing`, its codec, the drawings route and `PriceChart`'s painters.
+Open:
 
-Expensive:
+* **split view** (§2) — the feature, not a port: N chart sessions in the feed
+  layer, one subscription each, a layout container on both surfaces, and a rule
+  for which pane owns the alert line and the drawing tools;
+* the browser-only conveniences: starred timeframes, pinned tools, custom
+  background colour, the movable position-text anchor.
 
-3. **split view** — §2, a new feed/layout layer plus UI on both surfaces.
-
-None of this is compiled here: there is no JDK/Android SDK in this checkout, so
-Kotlin changes can only be checked statically (`tools/check-symbols.py`,
-`tools/check-remote-endpoints.py`) until a build runs.
+No Kotlin here is compiled: this checkout has no JDK or Android SDK, so changes
+are checked statically (`tools/check-symbols.py`, `tools/check-remote-endpoints.py`,
+`tools/tests/check-live-chart.py`) until a real build runs.

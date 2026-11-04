@@ -5,13 +5,21 @@ markets = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsSc
 routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
 feed = (root / 'app/src/main/java/com/pricealert/dossier/data/local/TradingViewChartFeed.kt').read_text()
 chart = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
-for source, name in [(markets, 'CHART_INTERVALS'), (routes, 'REMOTE_CHART_INTERVALS')]:
-    intervals = source.split('private val ' + name + ' = listOf(', 1)[1].split('\n)', 1)[0]
-    for interval, label in [('1', '1M'), ('3', '3M'), ('5', '5M'), ('15', '15M'), ('30', '30M'), ('1H', '1H'), ('4H', '4H'), ('1D', '1D')]:
-        assert f'"{interval}" to "{label}"' in intervals, (name, interval)
-assert '"1" -> 60_000L' in markets
-assert '"3" -> 180_000L' in markets
-assert '"30" -> 1_800_000L' in markets
+timeframes = (root / 'app/src/main/java/com/pricealert/dossier/data/local/ChartTimeframes.kt').read_text()
+# One list for both surfaces: the phone's rail and the dashboard's dropdown are the
+# same timeframes, so a browser choice always lights up a chip on the phone (and the
+# countdown knows the bar length instead of silently disappearing).
+assert 'private val CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.pairs' in markets
+assert 'private val REMOTE_CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.pairs' in routes
+for interval, label, millis in [
+    ('5S', '5S', '5_000L'), ('1', '1M', '60_000L'), ('3', '3M', '180_000L'), ('5', '5M', '300_000L'),
+    ('10M', '10M', '600_000L'), ('15', '15M', '900_000L'), ('30', '30M', '1_800_000L'),
+    ('45M', '45M', '2_700_000L'), ('1H', '1H', '3_600_000L'), ('2H', '2H', '7_200_000L'),
+    ('4H', '4H', '14_400_000L'), ('5H', '5H', '18_000_000L'), ('1D', '1D', '0L'),
+]:
+    assert f'("{interval}", "{label}", {millis})' in timeframes, (interval, label)
+assert 'fun barMillis(value: String): Long = of(value)?.barMs ?: 0L' in timeframes
+assert 'private fun intervalMillis(interval: String): Long = ChartTimeframe.barMillis(interval)' in markets
 assert '.horizontalScroll(scroll)' in markets
 assert 'calendar.timeInMillis = window[cursor].time' in chart
 assert 'viewModel.selectChart(selectedMarket.symbol, it)' in markets
@@ -24,4 +32,20 @@ assert 'LiveCandleTransition()' in chart and 'withFrameNanos' in chart
 assert 'legendBar.close' in chart and 'formatPrice(lastPrice' in chart
 assert 'axisScale.values.forEach { price ->' in chart
 assert '// Grid: solid hairlines' not in chart and 'Offset(plotLeft, crisp(lastY, lineW))' not in chart
-print('OK — 1/3/30-minute routing, shared selection, native plot without grid and display-only animation wiring')
+# Line style and channel width travel with the drawing, so a dashed box or a wide
+# channel looks the same on both surfaces instead of silently going solid.
+style = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartStyle.kt').read_text()
+assert 'val dash: List<Float> = emptyList(),' in style
+assert 'val channelWidth: Float? = null,' in style
+assert 'fun dashOf(style: String?): List<Float>' in style
+assert '.put("dash", if (d.dash.isEmpty()) JSONObject.NULL else JSONArray(d.dash))' in style
+assert '.put("channelWidth", d.channelWidth?.toString()?.toDouble())' in style
+assert '.put("dash", if (drawing.dash.isEmpty()) JSONObject.NULL else JSONArray(drawing.dash))' in routes
+assert 'ChartDrawings.channelWidth(item.optDouble("channelWidth"))' in routes
+assert 'pathEffect = dash' in chart and 'dashFor(drawing)' in chart
+assert 'channelOffset(drawing, yOf,' in chart and 'channelOffset(d, ::yOf, legacy)' in chart
+assert 'private fun nextDash(' in markets and 'private fun nextChannelWidth(' in markets
+assert 'contentDescription = "Drawing line style"' in markets
+assert 'contentDescription = "Channel width"' in markets
+
+print('OK — shared timeframe list, line style and channel width parity, interval routing, shared selection, native plot without grid and display-only animation wiring')

@@ -123,7 +123,7 @@ export class LiveCandleTransition {
   running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
 }
 
-export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -171,6 +171,7 @@ function saveDrawingStyles() {
   let userSpan = null;
   let userMid = null;
   let alertMode = false;
+  let boxAlertMode = false;
   let draftPrice = null;
   let alerts = [];
   let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
@@ -510,6 +511,23 @@ function buildDrawing(kind, a, b) {
     emitDrawings();
   }
 
+  function boxAtPoint(x, y) {
+    if (!geometry || regionOf(x, y) !== 'plot') return null;
+    const { xOfTime, yAt, plot } = geometry;
+    const contains = (left, right, top, bottom) =>
+      x >= Math.min(left, right) && x <= Math.max(left, right) && y >= Math.min(top, bottom) && y <= Math.max(top, bottom);
+    for (const d of [...drawings].reverse()) {
+      if (d.tool === 'rect' && contains(xOfTime(d.t1), xOfTime(d.t2), yAt(d.p1), yAt(d.p2)))
+        return { top: Math.max(d.p1, d.p2), bottom: Math.min(d.p1, d.p2), source: 'drawing' };
+    }
+    for (const box of [...(insights.boxes || [])].reverse()) {
+      const right = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8 ? plot.right : xOfTime(box.rightTime);
+      if (Number.isFinite(box.top) && Number.isFinite(box.bottom) && contains(xOfTime(box.leftTime), right, yAt(box.top), yAt(box.bottom)))
+        return { top: Math.max(box.top, box.bottom), bottom: Math.min(box.top, box.bottom), source: 'indicator' };
+    }
+    return null;
+  }
+
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== undefined && event.button !== 0) return;
     canvas.focus({ preventScroll: true });
@@ -526,6 +544,10 @@ function buildDrawing(kind, a, b) {
       return;
     }
     if (!geometry) return;
+    if (boxAlertMode) {
+      gesture = { mode: 'box-alert', x: p.x, y: p.y, moved: false };
+      return;
+    }
     if (alertMode) {
       const anchor = pointOf(p.x, p.y);
       if (anchor) draftPrice = anchor.p;
@@ -632,6 +654,10 @@ function buildDrawing(kind, a, b) {
       schedule();
       return;
     }
+    if (gesture.mode === 'box-alert') {
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 6) gesture.moved = true;
+      return;
+    }
     if (gesture.mode === 'edit') {
       if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
       const point = pointOf(p.x, p.y);
@@ -697,6 +723,11 @@ function buildDrawing(kind, a, b) {
     if (gesture?.mode === 'alert') {
       if (draftPrice != null) onAlert?.(draftPrice);
       draftPrice = null;
+    }
+    if (gesture?.mode === 'box-alert' && !gesture.moved) {
+      const box = boxAtPoint(gesture.x, gesture.y);
+      if (box) { boxAlertMode = false; onBoxAlert?.(box); }
+      else onBoxAlert?.(null);
     }
     if (gesture?.mode === 'draw' && draft) {
       const singlePoint = draft.tool === 'v' || draft.tool === 'h' || isPosition(draft.tool);
@@ -1735,6 +1766,14 @@ function buildDrawing(kind, a, b) {
     setAlertMode(enabled) {
       cancelGesture();
       alertMode = enabled;
+      if (enabled) boxAlertMode = false;
+      canvas.style.cursor = enabled ? 'crosshair' : 'grab';
+      schedule();
+    },
+    setBoxAlertMode(enabled) {
+      cancelGesture();
+      boxAlertMode = enabled;
+      if (enabled) alertMode = false;
       canvas.style.cursor = enabled ? 'crosshair' : 'grab';
       schedule();
     },

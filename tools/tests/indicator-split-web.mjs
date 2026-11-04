@@ -13,7 +13,7 @@ const bars=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:100,c:101,
 const panes=[{index:0,symbol:'XAUUSD',interval:'1',candles:bars},{index:1,symbol:'EURUSD',interval:'5',candles:bars}];
 const handlers=new Map(), calls=[]; const ctx={features:[],bus:{on:(n,f)=>{handlers.set(n,f);return()=>handlers.delete(n)}}};
 api.get=async p=>p==='/api/markets/panes'?{layout:'split-v',label:'Two columns',count:2,rows:1,columns:2,panes}:p.startsWith('/api/indicators/chart')?{attached:[{id:'ob',title:'Order Block',visible:true},{id:'off',title:'Disabled',visible:false}]}:p.endsWith('/pairs')?{pairs:[{pair:'Gold',symbol:'XAUUSD'}]}:p.endsWith('/chart')?{...panes[0],status:'Live',intervals:[{value:'1',label:'1M'}]}:p.endsWith('/skins')?{skins:[]}:p.endsWith('/alerts')?{alerts:[]}:{themes:[]};
-api.put=async()=>({});api.post=async(p,b)=>{if(p==='/api/indicators/run'){calls.push(b);return {result:{overlay:true,boxes:[],plots:[],lines:[],labels:[],hlines:[],bgcolors:[],table:{columns:1,rows:1,position:'top_right',cells:[{column:0,row:0,text:'LEGS'}]}}};}return {};};
+api.put=async()=>({});api.post=async(p,b)=>{if(p==='/api/indicators/run'){calls.push(b);return {inputs:[{id:'bool:show_order_blocks_table:22_19',title:'Show Order Blocks Table',kind:'BOOL'}],result:{overlay:true,boxes:[],plots:[],lines:[],labels:[],hlines:[],bgcolors:[],table:{columns:1,rows:2,position:'top_right',cells:[{column:0,row:0,text:'LEGS'},...(b.settings['bool:show_order_blocks_table:22_19']==='true'?[{column:0,row:1,text:'Bull A 78'}]:[])]}}};}return {};};
 const root=document.createElement('main');document.body.append(root);const dispose=await markets(ctx,root,{});
 await new Promise(r=>setTimeout(r,1400));
 assert(calls.some(c=>c.symbol==='XAUUSD'&&c.interval==='1'&&!c.paneIndex));
@@ -24,7 +24,9 @@ const lists=root.querySelectorAll('.chart-active-indicators');assert.equal(lists
 const list=lists[0];
 list.querySelector('[aria-label="Collapse indicators"]').click();assert(!list.textContent.includes('Order Block'));
 list.querySelector('[aria-label="Expand indicators"]').click();
-[...list.querySelectorAll('button')].find(b=>b.textContent==='Show table').click();await new Promise(r=>setTimeout(r,30));
+[...list.querySelectorAll('button')].find(b=>b.textContent==='Show table').click();await new Promise(r=>setTimeout(r,250));
+assert(calls.some(c=>c.settings['bool:show_order_blocks_table:22_19']==='true'),'expanding requests detailed order block rows');
+assert(text.some(t=>t.s==='Bull A 78'),'order block details are rendered after expansion');
 assert.equal(new Set(text.filter(t=>t.s==='LEGS').map(t=>t.canvas)).size,2,'expanded table appears on both panes');
 list.querySelector('[aria-label="Hide Order Block"]').click();assert(list.querySelector('[aria-label="Show Order Block"]'));
 list.querySelector('[aria-label="Show Order Block"]').click();assert(list.querySelector('[aria-label="Hide Order Block"]'));

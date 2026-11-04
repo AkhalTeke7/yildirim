@@ -16,6 +16,7 @@ import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
+import com.pricealert.dossier.data.local.SecondCandleStore
 import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.local.TradingViewQuoteFeed
 import com.pricealert.dossier.remote.ServerManager
@@ -24,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import android.util.Log
 import okhttp3.OkHttpClient
@@ -116,7 +119,15 @@ class PriceAlertApp : Application() {
         // The feed polls the REST snapshot whenever the socket goes quiet, so the
         // app never ends up with "no quote" and armed alerts keep being evaluated.
         tradingViewFeed = TradingViewQuoteFeed(http) { priceApi.fetchPrices() }
-        chartFeed = TradingViewChartFeed(http)
+        val secondCandles = SecondCandleStore(this)
+        appScope.launch {
+            while (isActive) {
+                runCatching { secondCandles.prune() }
+                    .onFailure { Log.w("Yildirim", "could not prune second candles", it) }
+                delay(60_000L)
+            }
+        }
+        chartFeed = TradingViewChartFeed(http, secondCandleStore = secondCandles)
         chartPanes = ChartPanes(http, chartFeed)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)

@@ -674,7 +674,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 )
                 return@post
             }
-            if (!deps.app.chartPanes.open(index, meta.symbol, interval)) {
+            val bars = if (body.has("bars")) body.optInt("bars", 300).coerceIn(300, 5000) else null
+            if (!deps.app.chartPanes.open(index, meta.symbol, interval, bars)) {
                 call.fail(HttpStatusCode.BadRequest, "Pane $index is not on screen — choose a layout first")
                 return@post
             }
@@ -2092,12 +2093,17 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
         post("run") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
-            val snapshot = deps.app.chartFeed.state.value
+            // Run against the requested pane's own feed, never pane 0's candles.
+            // Omission keeps the existing single-chart API behaviour.
+            val paneIndex = body.optInt("paneIndex", 0)
+            val feed = deps.app.chartPanes.feed(paneIndex)
+            if (paneIndex !in 0 until deps.app.chartPanes.layout.value.count || feed == null) {
+                call.fail(HttpStatusCode.BadRequest, "Chart pane is not available")
+                return@post
+            }
+            val snapshot = feed.state.value
             if (snapshot.candles.isEmpty()) {
-                call.fail(
-                    HttpStatusCode.Conflict,
-                    "No candles loaded — POST /api/markets/chart/open first",
-                )
+                call.fail(HttpStatusCode.Conflict, "No candles loaded for chart pane $paneIndex")
                 return@post
             }
             val attachmentId = body.text("attachmentId", 64)

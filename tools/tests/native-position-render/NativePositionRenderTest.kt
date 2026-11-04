@@ -15,13 +15,27 @@ val Int.dp get() = UnitPx(toFloat())
 val Double.dp get() = UnitPx(toFloat())
 val Int.sp get() = UnitPx(toFloat())
 class Typeface { companion object { const val NORMAL = 0; fun create(s: String, n: Int) = Typeface() } }
-class Paint(flags: Int) { var color = 0; var textSize = 0f; var typeface = Typeface(); companion object { const val ANTI_ALIAS_FLAG = 1 } }
+class Paint(flags: Int) {
+    var color = 0; var textSize = 0f; var textScaleX = 1f; var typeface = Typeface()
+    val fontMetrics get() = FontMetrics()
+    fun measureText(s: String) = s.length * 6f
+    companion object { const val ANTI_ALIAS_FLAG = 1 }
+}
+class FontMetrics { val ascent = -9f; val descent = 3f }
 class PathEffect { companion object { fun dashPathEffect(x: FloatArray) = PathEffect() } }
-class NativeCanvas { fun drawText(s: String, x: Float, y: Float, p: Paint) { texts += s } }
+class NativeCanvas {
+    fun drawText(s: String, x: Float, y: Float, p: Paint) { texts += s; textColors += p.color }
+    fun drawRect(left: Float, top: Float, right: Float, bottom: Float, p: Paint) { labelBackgrounds += p.color }
+    fun save() = 1
+    fun clipRect(left: Float, top: Float, right: Float, bottom: Float) = true
+    fun restore() {}
+}
 class Canvas { val nativeCanvas = NativeCanvas() }
 class DrawContext { val canvas = Canvas() }
 val drawContext = DrawContext()
 val texts = mutableListOf<String>()
+val textColors = mutableListOf<Int>()
+val labelBackgrounds = mutableListOf<Int>()
 val fills = mutableListOf<Color>()
 val lines = mutableListOf<Pair<Offset, Offset>>()
 fun drawRect(color: Color, offset: Offset, size: Size) { fills += color }
@@ -39,6 +53,8 @@ fun main() {
     renderPosition(p, true, PositionTrace(1200, 3000, 105.0), 104.0)
     check(fills[0].argb == 0xff22a86d && fills[1].argb == 0xffe34f57 && fills.size == 3)
     check(lines.size == 4 && texts.any { it.contains("R:R") }) // entry, dashed shaft, two arrowhead lines
+    check(textColors.takeLast(3).all { it == Color.White.toArgb() })
+    check(labelBackgrounds.takeLast(3).all { it == Color(0xff20242a).toArgb() })
     check(lines[1].second.y == 104f) // open endpoint uses visual price
     fills.clear(); lines.clear(); texts.clear()
     renderPosition(p, true, PositionTrace(1200, 3000, 110.0, true), 104.0)

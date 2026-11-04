@@ -27,6 +27,12 @@ export default async function marketsView(ctx, container, feature) {
   // and feed on the phone, so nothing about the shared chart has to change.
   const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
   const paneCharts = new Map();
+  const indicatorList = el('div', { class: 'chart-active-indicators' });
+  const hiddenIndicators = new Set();
+  const expandedDashboards = new Set();
+  let activeIndicators = [];
+  let primaryIndicatorResults = [];
+  let indicatorListOpen = true;
   // The menu itself comes from the phone (GET /api/markets/panes → layouts); this
   // copy is only the fallback until the first payload lands.
   let paneLayouts = [
@@ -151,7 +157,7 @@ export default async function marketsView(ctx, container, feature) {
   const toolbarObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampToolbar);
   toolbarObserver?.observe(chartRoot);
   off.push(() => toolbarObserver?.disconnect());
-  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar, indicatorIssue);
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar, indicatorIssue, indicatorList);
 
   const STARRED_INTERVALS_KEY = 'yildirim.chart.starredIntervals';
   let starredIntervals = new Set();
@@ -206,6 +212,7 @@ export default async function marketsView(ctx, container, feature) {
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
+  expandButton.classList.add('chart-expand-button');
   const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
   layoutButton.setAttribute('aria-haspopup', 'menu');
@@ -244,7 +251,7 @@ export default async function marketsView(ctx, container, feature) {
   let insightLoading = false;
   let insightPending = false;
   let disposed = false;
-  const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart({ symbol: snapshot.symbol }, snapshot.interval) },
+  const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart() },
     [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
   const historyWrap = el('span', { class: 'chart-select' }, historySelect);
   const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', onClick: () => {
@@ -745,40 +752,41 @@ export default async function marketsView(ctx, container, feature) {
 
   // ------------------------------------------------------------------- tables
 
+  function focusedSnapshot() {
+    return focusedPane > 0 ? (paneCharts.get(focusedPane)?.snapshot || {}) : snapshot;
+  }
+
   function renderPairs() {
+    const current = focusedSnapshot();
     const matching = pairs;
-    render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === snapshot.symbol, text: pair.pair })));
+    render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })));
     instrumentSelect.disabled = !matching.length;
   }
 
   function renderIntervals() {
-    const key = JSON.stringify([snapshot.interval, intervals, [...starredIntervals].sort()]);
+    const current = focusedSnapshot();
+    const key = JSON.stringify([current.interval, intervals, [...starredIntervals].sort()]);
     if (key !== renderedIntervalKey) {
       renderedIntervalKey = key;
-      const activeEntry = intervals.find((entry) => entry.value === snapshot.interval);
-      const activeLabel = activeEntry ? activeEntry.label : snapshot.interval;
+      const activeEntry = intervals.find((entry) => entry.value === current.interval);
+      const activeLabel = activeEntry ? activeEntry.label : current.interval;
       intervalButton.innerHTML = '';
       intervalButton.append(
         el('span', { class: 'chart-interval-select__label', text: activeLabel }),
         el('span', { class: 'chart-interval-select__arrow', text: '▼' }),
       );
-      const rankedIntervals = [...intervals].sort((a, b) => {
-        const aStar = starredIntervals.has(a.value) ? 0 : 1;
-        const bStar = starredIntervals.has(b.value) ? 0 : 1;
-        return aStar - bStar || intervals.indexOf(a) - intervals.indexOf(b);
-      });
-      const quick = activeEntry
-        ? [activeEntry, ...rankedIntervals.filter((entry) => entry.value !== activeEntry.value)]
-        : rankedIntervals;
+      // The current interval is always shown in the dropdown. Only favorites
+      // belong in the quick rail, including when a non-favorite is selected.
+      const quick = intervals.filter((entry) => starredIntervals.has(entry.value));
       clear(quickIntervals);
       quick.forEach((entry) => {
-        const active = entry.value === snapshot.interval;
+        const active = entry.value === current.interval;
         quickIntervals.appendChild(el('button', {
           class: `chart-interval-quick__item${active ? ' is-active' : ''}`,
           type: 'button',
           'aria-pressed': String(active),
           title: `Show ${entry.label} candles`,
-          onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
+          onClick: () => openChart(null, entry.value),
           text: entry.label,
         }));
       });
@@ -788,6 +796,7 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function openIntervalList() {
+    const current = focusedSnapshot();
     if (intervalDropdown) return;
     const items = [...intervals].sort((a, b) => {
       const aStar = starredIntervals.has(a.value) ? 0 : 1;
@@ -796,13 +805,13 @@ export default async function marketsView(ctx, container, feature) {
     });
     const rows = items.map((entry) => {
       const starred = starredIntervals.has(entry.value);
-      const active = entry.value === snapshot.interval;
+      const active = entry.value === current.interval;
       return el('button', {
         class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
         type: 'button',
         onClick: (event) => {
           event.stopPropagation();
-          openChart({ symbol: snapshot.symbol, pair: null }, entry.value);
+          openChart(null, entry.value);
           intervalDropdown.close();
           intervalDropdown = null;
         },
@@ -837,28 +846,30 @@ export default async function marketsView(ctx, container, feature) {
 
   /** Explain the feed state beside the selected instrument, not in the middle of the header. */
   function renderStatus(message = '') {
-    const status = snapshot.status || '';
-    const live = /^live\b/i.test(status) && !snapshot.loading && !snapshot.failed;
-    const state = message || snapshot.failed ? 'warn' : live ? 'live' : snapshot.loading ? 'loading' : snapshot.candles?.length ? 'cached' : 'idle';
+    const current = focusedSnapshot();
+    const status = current.status || '';
+    const live = /^live\b/i.test(status) && !current.loading && !current.failed;
+    const state = message || current.failed ? 'warn' : live ? 'live' : current.loading ? 'loading' : current.candles?.length ? 'cached' : 'idle';
     chartFeedDot.dataset.state = state;
     chartFeedLabel.textContent = message ? 'Issue' : { warn: 'Feed issue', live: 'Live', loading: 'Updating', cached: 'Cached', idle: 'Waiting' }[state];
     chartFeedStatus.title = message || status || 'Waiting for chart data';
   }
 
   function renderChartActions() {
+    const current = focusedSnapshot();
     clear(chartActions);
     chartActions.append(
       iconButton('refresh', {
-        title: snapshot.candles?.length ? `Reload ${snapshot.candles.length} candles` : 'Reload candles',
-        onClick: () => openChart({ symbol: snapshot.symbol }, snapshot.interval),
+        title: current.candles?.length ? `Reload ${current.candles.length} candles` : 'Reload candles',
+        onClick: () => openChart(),
       }));
-    chartActions.lastChild.disabled = !snapshot.symbol;
+    chartActions.lastChild.disabled = !current.symbol;
   }
 
   // ------------------------------------------------------------------- header
 
   function renderHead() {
-    chartTicker.textContent = t(snapshot.symbol || 'no instrument');
+    chartTicker.textContent = t(focusedSnapshot().symbol || 'no instrument');
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
     settingsBadge.hidden = armed === 0;
     settingsBadge.textContent = t(String(armed));
@@ -1024,51 +1035,98 @@ export default async function marketsView(ctx, container, feature) {
     indicatorIssueText.textContent = issues.slice(0, 2).join(' · ') + (issues.length > 2 ? ` · +${issues.length - 2} more` : '');
   }
 
+  function paintIndicatorResults(target, results) {
+    const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
+    for (const { item, result } of results) {
+      if (!result || result.overlay === false || hiddenIndicators.has(item.id)) continue;
+      for (const key of Object.keys(merged).filter(key => key !== 'tables')) merged[key].push(...(result[key] || []));
+      if (result.table) {
+        // The large Order Blocks dashboard starts hidden; its chart drawings remain visible.
+        const isOrderBlock = (result.table.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || ''));
+        if (!isOrderBlock || expandedDashboards.has(item.id)) merged.tables.push(result.table);
+      }
+    }
+    target.setInsights(merged);
+  }
+
+  function repaintIndicatorResults() {
+    paintIndicatorResults(chart, primaryIndicatorResults);
+    for (const entry of paneCharts.values()) paintIndicatorResults(entry.chart, entry.indicatorResults || []);
+  }
+
+  function renderIndicatorList() {
+    const lists = [indicatorList, ...[...paneCharts.values()].map(entry => entry.indicatorList)];
+    for (const list of lists) {
+    if (!activeIndicators.length) { render(list); list.hidden = true; continue; }
+    list.hidden = false;
+    const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
+      'aria-expanded': String(indicatorListOpen), 'aria-label': indicatorListOpen ? 'Collapse indicators' : 'Expand indicators',
+      text: indicatorListOpen ? '⌃' : '⌄', onClick: () => { indicatorListOpen = !indicatorListOpen; renderIndicatorList(); } });
+    const rows = indicatorListOpen ? activeIndicators.map(item => {
+      const visible = !hiddenIndicators.has(item.id);
+      const results = [...primaryIndicatorResults, ...[...paneCharts.values()].flatMap(entry => entry.indicatorResults || [])];
+      const hasDashboard = results.some(row => row.item.id === item.id && (row.result?.table?.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || '')));
+      return el('div', { class: 'chart-active-indicators__row' },
+        el('span', { class: 'chart-active-indicators__name', text: item.title || 'Indicator' }),
+        el('button', { type: 'button', 'aria-label': `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
+          'aria-pressed': String(visible), text: visible ? 'Hide' : 'Show', onClick: () => {
+            if (visible) hiddenIndicators.add(item.id); else hiddenIndicators.delete(item.id);
+            repaintIndicatorResults(); renderIndicatorList();
+          } }),
+        hasDashboard ? el('button', { type: 'button', 'aria-expanded': String(expandedDashboards.has(item.id)),
+          text: expandedDashboards.has(item.id) ? 'Collapse table' : 'Show table', onClick: () => {
+            if (expandedDashboards.has(item.id)) expandedDashboards.delete(item.id); else expandedDashboards.add(item.id);
+            repaintIndicatorResults(); renderIndicatorList();
+          } }) : null);
+    }) : [];
+    render(list, toggle, ...rows);
+    }
+  }
+
   async function loadInsights() {
     const symbol = snapshot.symbol;
     const interval = snapshot.interval;
     if (!symbol || !interval || !(snapshot.candles || []).length) {
-      chart.setInsights(null);
-      showIndicatorIssues([]);
-      return;
+      chart.setInsights(null); showIndicatorIssues([]); return;
     }
     const version = ++insightGeneration;
     insightLoading = true;
     try {
       const payload = await api.get(`/api/indicators/chart${query({ symbol, interval })}`);
-      if (version !== insightGeneration) return;
-      const attached = (payload.attached || []).filter((item) => item.visible !== false);
-      const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
+      if (disposed || version !== insightGeneration) return;
+      activeIndicators = (payload.attached || []).filter(item => item.visible !== false);
+      renderIndicatorList();
+      const targets = [{ index: 0, chart, snapshot }, ...[...paneCharts.entries()].map(([index, entry]) => ({ index, chart: entry.chart, snapshot: entry.snapshot, entry }))];
       const issues = [];
-      for (const item of attached) {
-        // The list payload omits code on purpose; the server resolves the stored
-        // attachment snapshot by id, so "Run" never sends an empty code field.
-        const body = { attachmentId: item.id, symbol, interval, settings: item.settings || {} };
-        let answer;
-        try { answer = await api.post('/api/indicators/run', body); }
-        catch (error) {
-          if (version !== insightGeneration) return;
-          issues.push(`${item.title || 'Indicator'}: ${String(error.message || 'Run failed').slice(0, 200)}`);
-          continue;
+      for (const target of targets) {
+        const pane = target.snapshot;
+        if (!pane?.symbol || !pane?.interval || !(pane.candles || []).length) continue;
+        const results = [];
+        for (const item of activeIndicators) {
+          const body = { attachmentId: item.id, symbol: pane.symbol, interval: pane.interval, settings: item.settings || {} };
+          if (target.index) body.paneIndex = target.index;
+          try {
+            const answer = await api.post('/api/indicators/run', body);
+            if (disposed || version !== insightGeneration) return;
+            if (answer?.error) {
+              const error = answer.error;
+              const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
+              issues.push(`${item.title || 'Indicator'}${location}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+            } else if (!answer?.result) issues.push(`${item.title || 'Indicator'}: No result returned`);
+            else {
+              results.push({ item, result: answer.result });
+              for (const warning of answer.result.warnings || []) if (warning.startsWith('Order Blocks:')) issues.push(warning);
+            }
+          } catch (error) {
+            if (disposed || version !== insightGeneration) return;
+            issues.push(`${item.title || 'Indicator'}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+          }
         }
-        if (version !== insightGeneration) return;
-        if (answer?.error) {
-          const error = answer.error;
-          const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
-          issues.push(`${item.title || 'Indicator'}${location}: ${String(error.message || 'Run failed').slice(0, 200)}`);
-          continue;
-        }
-        const result = answer?.result;
-        if (!result) { issues.push(`${item.title || 'Indicator'}: No result returned`); continue; }
-        if (result.overlay === false) continue;
-        for (const warning of result.warnings || []) {
-          if (warning.startsWith('Order Blocks:')) issues.push(warning);
-        }
-        Object.keys(merged).filter((key) => key !== 'tables').forEach((key) => { merged[key].push(...(result[key] || [])); });
-        if (result.table) merged.tables.push(result.table);
+        if (target.entry) target.entry.indicatorResults = results; else primaryIndicatorResults = results;
+        paintIndicatorResults(target.chart, results);
       }
-      chart.setInsights(merged);
       showIndicatorIssues(issues);
+      renderIndicatorList();
     } catch (error) {
       if (!disposed && version === insightGeneration) {
         chart.setInsights(null);
@@ -1090,17 +1148,19 @@ export default async function marketsView(ctx, container, feature) {
     let entry = paneCharts.get(index);
     if (entry) return entry;
     const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
-    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label);
+    const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
+    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label, paneIndicatorList);
     paneGrid.appendChild(root);
     const paneChart = createChart(root, {});
     // A pane created after the initial load (for example when switching from one
     // chart to a 3×3 grid) must start with the same skin and candle palette as pane 0.
     paneChart.setStyle(currentChartStyle());
     paneChart.redraw();
-    entry = { root, label, chart: paneChart };
+    entry = { root, label, chart: paneChart, indicatorList: paneIndicatorList };
     // Tapping a pane makes the instrument menu and the timeframe rail act on it
     // instead of the shared chart.
     root.addEventListener('pointerdown', () => focusPane(index), true);
+    root.addEventListener('focusin', () => focusPane(index));
     paneCharts.set(index, entry);
     return entry;
   }
@@ -1113,11 +1173,13 @@ export default async function marketsView(ctx, container, feature) {
     } catch (error) {
       // A pane that never finished building has nothing to release.
     }
+    insightGeneration += 1;
     entry.root.remove();
     paneCharts.delete(index);
   }
 
   function paintPaneFocus() {
+    chartRoot.classList.toggle('chart--pane-focused', paneLayout.count > 1 && focusedPane === 0);
     for (const [index, entry] of paneCharts) {
       entry.root.classList.toggle('chart--pane-focused', index === focusedPane);
     }
@@ -1129,7 +1191,16 @@ export default async function marketsView(ctx, container, feature) {
     if (index === focusedPane || index >= paneLayout.count) return;
     focusedPane = index;
     paintPaneFocus();
+    const current = focusedSnapshot();
+    historySelect.value = String(current.requestedBars || 300);
+    renderPairs();
+    renderIntervals();
+    renderChartActions();
+    renderHead();
   }
+
+  chartRoot.addEventListener('pointerdown', () => focusPane(0), true);
+  chartRoot.addEventListener('focusin', () => focusPane(0));
 
   function applyPanes(payload) {
     if (!payload || !Array.isArray(payload.panes)) return;
@@ -1150,12 +1221,18 @@ export default async function marketsView(ctx, container, feature) {
       const entry = ensurePane(index);
       const pane = payload.panes.find((item) => item.index === index);
       entry.label.textContent = paneLabelText(pane, index);
-      if (pane) entry.chart.update(pane);
+      if (pane) { entry.snapshot = pane; entry.chart.update(pane); }
     }
     for (const index of [...paneCharts.keys()]) {
       if (index >= paneLayout.count) dropPane(index);
     }
     paintPaneFocus();
+    if (focusedSnapshot().requestedBars) historySelect.value = String(focusedSnapshot().requestedBars);
+    renderPairs();
+    renderIntervals();
+    renderChartActions();
+    renderHead();
+    scheduleInsights(150);
   }
 
   /** One cell per pane, drawn at the layout's own shape, so the menu is readable. */
@@ -1212,22 +1289,34 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   async function openChart(row, interval) {
-    const symbol = row?.symbol || snapshot.symbol;
-    const chosen = interval || snapshot.interval || '15';
+    const current = focusedSnapshot();
+    const symbol = row?.symbol || current.symbol;
+    const chosen = interval || current.interval || '15';
     if (!symbol) {
       toast('Pick an instrument first', { tone: 'error' });
       return;
     }
     // A focused extra pane takes the change; the shared chart keeps its route.
     if (focusedPane > 0) {
+      const paneIndex = focusedPane;
       chartBusy.style.display = 'flex';
       try {
-        const result = await api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen });
-        const entry = ensurePane(focusedPane);
-        entry.label.textContent = paneLabelText(result.chart || { symbol, interval: chosen }, focusedPane);
-        if (result.chart) entry.chart.update(result.chart);
-        toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${focusedPane + 1}`, { tone: 'ok' });
+        const result = await api.post('/api/markets/panes/open', { index: paneIndex, symbol, interval: chosen, bars: Number(historySelect.value || 300) });
+        const entry = paneCharts.get(paneIndex);
+        if (!entry) return;
+        entry.label.textContent = paneLabelText(result.chart || { symbol, interval: chosen }, paneIndex);
+        if (result.chart) {
+          insightGeneration += 1;
+          entry.indicatorResults = [];
+          entry.chart.setInsights(null);
+          entry.snapshot = result.chart;
+          entry.chart.update(result.chart);
+          scheduleInsights(150);
+        }
+        if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); }
+        toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${paneIndex + 1}`, { tone: 'ok' });
       } catch (error) {
+        if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); }
         toast(error.message, { tone: 'error', title: 'Chart' });
       } finally {
         chartBusy.style.display = 'none';
@@ -1358,11 +1447,17 @@ export default async function marketsView(ctx, container, feature) {
     const symbolChanged = Boolean(payload.symbol && payload.symbol !== snapshot.symbol);
     if ((payload.symbol && payload.symbol !== snapshot.symbol) || (payload.interval && payload.interval !== snapshot.interval)) {
       insightGeneration += 1;
+      primaryIndicatorResults = [];
       chart.setInsights(null);
+      if (symbolChanged) {
+        activeIndicators = [];
+        for (const entry of paneCharts.values()) { entry.indicatorResults = []; entry.chart.setInsights(null); }
+        renderIndicatorList();
+      }
       showIndicatorIssues([]);
     }
     snapshot = { ...snapshot, ...payload };
-    if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
+    if (focusedPane === 0 && payload.requestedBars) historySelect.value = String(payload.requestedBars);
     chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
     chart.update(snapshot);
     if (Array.isArray(payload.drawings)) renderDrawings(payload.drawings);
@@ -1386,8 +1481,17 @@ export default async function marketsView(ctx, container, feature) {
     if (!data || !Number.isInteger(data.index) || data.index === 0) return;
     const entry = paneCharts.get(data.index);
     if (!entry) return;
-    entry.chart.update(data);
-    entry.label.textContent = paneLabelText(data, data.index);
+    if ((data.symbol && data.symbol !== entry.snapshot?.symbol) || (data.interval && data.interval !== entry.snapshot?.interval)) {
+      insightGeneration += 1; entry.indicatorResults = []; entry.chart.setInsights(null);
+    }
+    entry.snapshot = { ...entry.snapshot, ...data };
+    entry.chart.update(entry.snapshot);
+    entry.label.textContent = paneLabelText(entry.snapshot, data.index);
+    if (focusedPane === data.index) {
+      if (entry.snapshot.requestedBars) historySelect.value = String(entry.snapshot.requestedBars);
+      renderPairs(); renderIntervals(); renderChartActions(); renderHead();
+    }
+    scheduleInsights();
   }));
 
   off.push(bus.on('chart.update', (data) => {
@@ -1395,11 +1499,17 @@ export default async function marketsView(ctx, container, feature) {
     const symbolChanged = Boolean(data.symbol && data.symbol !== snapshot.symbol);
     if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
       insightGeneration += 1;
+      primaryIndicatorResults = [];
       chart.setInsights(null);
+      if (symbolChanged) {
+        activeIndicators = [];
+        for (const entry of paneCharts.values()) { entry.indicatorResults = []; entry.chart.setInsights(null); }
+        renderIndicatorList();
+      }
       showIndicatorIssues([]);
     }
     snapshot = { ...snapshot, ...data };
-    if (data.requestedBars) historySelect.value = String(data.requestedBars);
+    if (focusedPane === 0 && data.requestedBars) historySelect.value = String(data.requestedBars);
     chart.update(snapshot);
     if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
     chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
@@ -1411,7 +1521,11 @@ export default async function marketsView(ctx, container, feature) {
     scheduleInsights();
   }));
 
-  off.push(bus.on('indicators.changed', () => scheduleInsights(150)));
+  off.push(bus.on('indicators.changed', () => {
+    // An in-flight run may contain an attachment that was just hidden or removed.
+    insightGeneration += 1;
+    scheduleInsights(150);
+  }));
 
   off.push(bus.on('settings.changed', (data) => {
     if (!data) return;
@@ -1459,6 +1573,7 @@ export default async function marketsView(ctx, container, feature) {
     layoutDropdown?.close();
     // The pinned palette is a chart overlay: it must not outlive the page.
     pinnedToolsContainer.remove();
+    for (const index of [...paneCharts.keys()]) dropPane(index);
     chart.destroy();
   };
 }

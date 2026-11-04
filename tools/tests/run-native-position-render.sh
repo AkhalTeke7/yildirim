@@ -17,6 +17,7 @@ internal fun renderPosition(drawing: ChartDrawing, selected: Boolean, trace: Pos
     fun xOf(t: Long) = t.toFloat() / 10f
     fun yOf(p: Double) = p.toFloat()
     val color = Color(0xff888888); val drawingColor = color; val stroke = 1f; val pricePrecision = 2
+    val plotLeft = 0f; val plotRight = 600f; val plotTop = 0f; val plotBottom = 400f
     when (drawing.tool) {
 ''' + branch + '''
     }

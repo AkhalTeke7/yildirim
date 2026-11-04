@@ -25,11 +25,24 @@ export default async function marketsView(ctx, container, feature) {
   const chartRoot = el('div', { class: 'chart' });
   // Split view: pane 0 keeps this chart; extra panes get their own root, canvas
   // and feed on the phone, so nothing about the shared chart has to change.
-  const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid'];
   const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
   const paneCharts = new Map();
+  // The menu itself comes from the phone (GET /api/markets/panes → layouts); this
+  // copy is only the fallback until the first payload lands.
+  let paneLayouts = [
+    { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 },
+    { id: 'split-v', label: 'Two columns', count: 2, rows: 1, columns: 2 },
+    { id: 'split-h', label: 'Two rows', count: 2, rows: 2, columns: 1 },
+    { id: 'grid', label: 'Four panes', count: 4, rows: 2, columns: 2 },
+    { id: 'six', label: 'Six panes', count: 6, rows: 2, columns: 3 },
+    { id: 'nine', label: 'Nine panes', count: 9, rows: 3, columns: 3 },
+  ];
+  let layoutDropdown = null;
   let paneLayout = { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 };
   let focusedPane = 0;
+  // A phone build that predates the split view has no panes route. The chart must
+  // still load; only the layout button is unavailable.
+  let panesSupported = true;
   const chartLegend = el('div', { class: 'chart__legend' });
   const chartCrosshair = el('div', { class: 'chart__crosshair' });
   const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
@@ -187,8 +200,9 @@ export default async function marketsView(ctx, container, feature) {
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
-  const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => cycleLayout() });
+  const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
+  layoutButton.setAttribute('aria-haspopup', 'menu');
   let historyDialog = null;
   const historyButton = button('Historical backtest', { variant: 'ghost', icon: 'clock', title: 'Historical backtest', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
@@ -608,7 +622,10 @@ export default async function marketsView(ctx, container, feature) {
         api.get('/api/markets/chart'),
         api.get('/api/markets/skins'),
         api.get('/api/markets/candle-themes'),
-        api.get('/api/markets/panes'),
+        api.get('/api/markets/panes').catch(() => {
+          panesSupported = false;
+          return null;
+        }),
       ]);
       pairs = pairsPayload.pairs || [];
       hidden = pairs.filter((pair) => pair.hidden).map((pair) => pair.pair);
@@ -620,6 +637,11 @@ export default async function marketsView(ctx, container, feature) {
       intervals = chartPayload.intervals || [];
       applyChart(chartPayload);
       applyPanes(panesPayload);
+      if (!panesSupported) {
+        layoutButton.disabled = true;
+        layoutButton.title = 'Chart layout · needs a newer phone build';
+        layoutButton.setAttribute('aria-label', 'Chart layout · needs a newer phone build');
+      }
       skins = skinsPayload.skins || [];
       activeSkin = skinsPayload.active || 'steel';
       backgrounds = skinsPayload.backgrounds || [];
@@ -988,7 +1010,7 @@ export default async function marketsView(ctx, container, feature) {
   // -------------------------------------------------------------- split view
 
   function paneLabelText(pane, index) {
-    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1}`;
+    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
   }
 
   function ensurePane(index) {
@@ -1033,6 +1055,7 @@ export default async function marketsView(ctx, container, feature) {
 
   function applyPanes(payload) {
     if (!payload || !Array.isArray(payload.panes)) return;
+    if (Array.isArray(payload.layouts) && payload.layouts.length) paneLayouts = payload.layouts;
     paneLayout = {
       id: payload.layout || 'single',
       label: payload.label || 'One chart',
@@ -1057,10 +1080,54 @@ export default async function marketsView(ctx, container, feature) {
     paintPaneFocus();
   }
 
-  async function cycleLayout() {
-    const next = PANE_ORDER[(PANE_ORDER.indexOf(paneLayout.id) + 1) % PANE_ORDER.length];
+  /** One cell per pane, drawn at the layout's own shape, so the menu is readable. */
+  function layoutMiniature(option) {
+    const cells = [];
+    for (let index = 0; index < option.count; index += 1) cells.push(el('span', { class: 'chart-layout-cell' }));
+    return el('span', {
+      class: 'chart-layout-mini',
+      style: {
+        gridTemplateColumns: `repeat(${option.columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${option.rows}, minmax(0, 1fr))`,
+      },
+    }, ...cells);
+  }
+
+  /** A list, not a cycle: pick the arrangement instead of pressing until it appears. */
+  function openLayoutMenu() {
+    if (!panesSupported) {
+      toast('This phone build cannot split the chart yet — update the app', { tone: 'error', title: 'Chart layout' });
+      return;
+    }
+    layoutDropdown?.close();
+    const rows = paneLayouts.map((option) => {
+      const active = option.id === paneLayout.id;
+      return el('button', {
+        class: `chart-layout-item${active ? ' is-active' : ''}`,
+        type: 'button',
+        role: 'menuitemradio',
+        'aria-checked': String(active),
+        onClick: () => {
+          layoutDropdown?.close();
+          layoutDropdown = null;
+          if (!active) chooseLayout(option.id);
+        },
+      },
+        layoutMiniature(option),
+        el('span', { class: 'chart-layout-item__label', text: option.label }),
+        el('span', { class: 'chart-layout-item__count', text: String(option.count) }),
+      );
+    });
+    layoutDropdown = modal({
+      title: 'Chart layout',
+      body: el('div', { class: 'chart-layout-list' }, ...rows),
+      onClose: () => { layoutDropdown = null; },
+    });
+  }
+
+  async function chooseLayout(id) {
     try {
-      applyPanes(await api.post('/api/markets/panes/layout', { layout: next }));
+      applyPanes(await api.post('/api/markets/panes/layout', { layout: id }));
     } catch (error) {
       toast(error.message, { tone: 'error', title: 'Chart layout' });
     }

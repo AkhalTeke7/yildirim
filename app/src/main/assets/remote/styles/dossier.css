@@ -1298,15 +1298,38 @@ td.mono-cell {
 }
 
 /* Remote chart workspace and the app's trade-dossier layout. */
-/* Split view: one grid holds 1, 2 or 4 charts; each one owns its canvas. */
+/* Split view: one grid holds 1 or 2 charts; each one owns its canvas. */
 .chart-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .chart-grid > .chart { min-width: 0; }
 .chart-grid[data-layout='split-v'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, 340px); }
 .chart-grid[data-layout='grid'] {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: repeat(2, 300px);
 }
+.chart-grid[data-layout='six'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, 280px);
+}
+.chart-grid[data-layout='nine'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, 230px);
+}
+/* A pane lives inside its row, not at the single chart's 74vh. */
+.chart-grid:not([data-layout='single']) > .chart { height: 100%; }
+/* The card is a two-column grid (topbar | controls) and the chart used to be a
+   direct child that spanned both columns. The panes live one level deeper now, so
+   the wrapper has to claim that same cell — otherwise the whole chart collapses
+   into the first column and half the card stays empty. */
+.chart-card:not(.chart-card--full) > .chart-grid { grid-column: 1 / -1; }
+/* Full screen puts the chart in the second column of its own three-row grid. */
+.chart-card--full > .chart-grid { grid-column: 2; grid-row: 3; min-height: 0; }
+.chart-card--full > .chart-grid > .chart { grid-column: auto; grid-row: auto; height: auto; min-height: 0; }
+.chart-card--full .chart-grid[data-layout='split-h'],
+.chart-card--full .chart-grid[data-layout='grid'],
+.chart-card--full .chart-grid[data-layout='six'],
+.chart-card--full .chart-grid[data-layout='nine'] { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.chart-card--full .chart-grid[data-layout='nine'] { grid-template-rows: repeat(3, minmax(0, 1fr)); }
 .chart--pane { position: relative; height: 100%; }
 .chart--pane-focused { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .chart-pane__label {
@@ -1315,6 +1338,19 @@ td.mono-cell {
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
 .chart-head__actions { display: flex; align-items: center; gap: 6px; }
+/* The layout menu: the shape is drawn, so the list is read at a glance. */
+.chart-layout-list { display: grid; gap: 4px; padding: 4px 0; min-width: 250px; }
+.chart-layout-item {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; width: 100%;
+  border: 1px solid transparent; border-radius: 10px; background: transparent;
+  color: var(--bone); font: 500 13px 'Inter', sans-serif; text-align: start; cursor: pointer;
+}
+.chart-layout-item:hover { background: var(--panel-2); border-color: var(--line); }
+.chart-layout-item.is-active { border-color: var(--red); color: var(--red); }
+.chart-layout-mini { display: grid; gap: 2px; width: 26px; height: 20px; flex: 0 0 26px; }
+.chart-layout-cell { border: 1px solid currentColor; border-radius: 2px; opacity: .6; }
+.chart-layout-item__label { flex: 1 1 auto; }
+.chart-layout-item__count { font: 600 10px 'JetBrains Mono', monospace; color: var(--muted); }
 .chart-card--split .chart-toolbar { margin-bottom: 10px; }
 
 .chart-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }

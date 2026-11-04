@@ -55,14 +55,18 @@ panes = read(APP / "data/local/ChartPanes.kt")
 if panes:
     need(panes, "enum class ChartPaneLayout", "ChartPanes.kt")
     for entry in (
-        'SINGLE("single", "One chart", 1, 1, 1)',
-        'SPLIT_V("split-v", "Two columns", 2, 1, 2)',
-        'SPLIT_H("split-h", "Two rows", 2, 2, 1)',
-        'GRID("grid", "Four panes", 4, 2, 2)',
+        'SINGLE("single", "One chart", 1, 1)',
+        'SPLIT_V("split-v", "Two columns", 1, 2)',
+        'SPLIT_H("split-h", "Two rows", 2, 1)',
+        'GRID("grid", "Four panes", 2, 2)',
+        'SIX("six", "Six panes", 2, 3)',
+        'NINE("nine", "Nine panes", 3, 3)',
     ):
         need(panes, entry, "ChartPanes.kt")
     for needle in (
+        "val count: Int get() = rows * columns",
         "fun next(): ChartPaneLayout",
+        "val all: List<ChartPaneLayout> = entries",
         "fun of(id: String?): ChartPaneLayout",
         "class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFeed)",
         "val feeds: List<TradingViewChartFeed> get() = listOf(primary) + _extra.value",
@@ -71,6 +75,7 @@ if panes:
         "fun open(index: Int, symbol: String, interval: String, bars: Int? = null): Boolean",
         "if (index !in 0 until _layout.value.count) return false",
         "TradingViewChartFeed(http)",
+        "added.forEach { it.open(source.symbol, source.interval, source.requestedBars) }",
     ):
         need(panes, needle, "ChartPanes.kt")
 
@@ -92,6 +97,8 @@ if routes:
     need(routes, "private fun panesJson(panes: ChartPanes): JSONObject", "FeatureRoutes.kt")
     need(routes, '.put("count", layout.count)', "FeatureRoutes.kt")
     need(routes, '.put("columns", layout.columns)', "FeatureRoutes.kt")
+    need(routes, "ChartPaneLayout.all.forEach { option ->", "FeatureRoutes.kt")
+    need(routes, '.put("layouts", layouts)', "FeatureRoutes.kt")
     json = between(routes, "private fun panesJson", "private fun ")
     if json and "panes.feeds.take(layout.count)" not in json:
         problems.append("FeatureRoutes.kt: panesJson must only report the panes the layout shows")
@@ -122,7 +129,10 @@ if screen:
     for needle in (
         "val paneLayout: StateFlow<ChartPaneLayout> = container.chartPanes.layout",
         "val paneFeeds: StateFlow<List<TradingViewChartFeed>> = container.chartPanes.extra",
-        "fun cyclePaneLayout()",
+        "fun setPaneLayout(layout: ChartPaneLayout)",
+        "ChartPaneLayout.all.forEach { option ->",
+        "DropdownMenu(expanded = layoutMenuOpen",
+        "private fun RowScope.FeedPane(",
         "fun selectPane(index: Int, symbol: String, interval: String)",
         "import androidx.compose.material.icons.filled.GridView",
         'contentDescription = "Chart layout · ${paneLayout.label}"',
@@ -134,9 +144,12 @@ if screen:
     ):
         need(screen, needle, "MarketsScreen.kt")
     grid = between(screen, "private fun SplitChartGrid(", "private fun RowScope.FeedPane(")
-    for shape in ("ChartPaneLayout.SPLIT_V", "ChartPaneLayout.SPLIT_H", "ChartPaneLayout.GRID"):
-        if shape not in grid:
-            problems.append(f"MarketsScreen.kt: SplitChartGrid has no {shape} arrangement")
+    # One generic rows x columns loop, so a new layout needs no new branch here.
+    for needle in ("for (row in 0 until layout.rows)", "for (column in 0 until layout.columns)"):
+        if needle not in grid:
+            problems.append(f"MarketsScreen.kt: SplitChartGrid is missing `{needle}`")
+    if "ChartPaneLayout.SPLIT_V ->" in grid:
+        problems.append("MarketsScreen.kt: SplitChartGrid still hard-codes a layout branch")
     pane = between(screen, "private fun RowScope.PaneChart(", "/** Solid -> dashed")
     if pane:
         # Extra panes are read-only: no drawings, no indicator layers, no alert line.
@@ -148,13 +161,15 @@ if screen:
 markets = read(WEB / "js/views/markets.js")
 if markets:
     for needle in (
-        "const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid']",
+        "function openLayoutMenu()",
+        "async function chooseLayout(id)",
+        "el('div', { class: 'chart-layout-list' }, ...rows)",
+        "paneLayouts = payload.layouts",
         "const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot)",
         "const paneCharts = new Map()",
         "function applyPanes(payload)",
-        "async function cycleLayout()",
         "api.get('/api/markets/panes')",
-        "api.post('/api/markets/panes/layout', { layout: next })",
+        "api.post('/api/markets/panes/layout', { layout: id })",
         "api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen })",
         "bus.on('panes.update'",
         "chart: createChart(root, {})",
@@ -174,7 +189,12 @@ if css:
         ".chart-grid { display: grid",
         ".chart-grid[data-layout='split-v']",
         ".chart-grid[data-layout='split-h']",
+        ".chart-card:not(.chart-card--full) > .chart-grid { grid-column: 1 / -1; }",
         ".chart-grid[data-layout='grid']",
+        ".chart-grid[data-layout='six']",
+        ".chart-grid[data-layout='nine']",
+        ".chart-layout-item {",
+        ".chart-card--full > .chart-grid { grid-column: 2; grid-row: 3; min-height: 0; }",
         ".chart--pane { position: relative;",
         ".chart-pane__label {",
         ".chart-head__actions {",

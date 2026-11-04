@@ -48,8 +48,7 @@ class IndicatorStore(
     fun executionNotices(original: String, executed: String, interval: String, bars: Int, orderBlocks: Int): List<String> {
         if (executed != repairedOrderBlock) return emptyList()
         val notices = mutableListOf<String>()
-        if (interval != "15") notices.add("Order Blocks: switch the chart to 15 minutes; other intervals are not calculated.")
-        else if (bars < 30) notices.add("Order Blocks: insufficient 15-minute candles; load more history.")
+        if (bars < 30) notices.add("Order Blocks: insufficient candles; load more history.")
         else if (orderBlocks == 0) notices.add("Order Blocks: no valid blocks; increase Max Legs or candle count, or review filters.")
         if (original != executed) notices.add("Saved v5 source preserved; its corrected v5 execution copy is used.")
         return notices

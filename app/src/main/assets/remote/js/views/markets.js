@@ -74,6 +74,17 @@ export default async function marketsView(ctx, container, feature) {
     [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
   const opacityText = el('span', { text: '16%' });
   const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
+  const lineStyle = el('select', { class: 'chart-drawing-linestyle', title: 'Line style', 'aria-label': 'Selected drawing line style',
+    onChange: event => chart.setSelectedStyle({ dash: event.target.value === 'solid' ? null : event.target.value === 'dashed' ? 'dashed' : 'dotted' }) },
+    [['solid', 'پیوسته'], ['dashed', 'Lines'], ['dotted', 'نقطه‌دار']].map(([v, l]) => el('option', { value: v, text: l })));
+  const lineStyleLabel = el('span', { text: 'سبک خط' });
+  const lineStyleControl = el('label', { class: 'chart-selection__swatch chart-selection__linestyle' }, lineStyleLabel, lineStyle);
+  const channelWidth = el('input', { class: 'chart-channel-width', type: 'range', min: '1', max: '200', step: '1', value: '50', title: 'Channel width', 'aria-label': 'Channel width',
+    onInput: event => chart.setSelectedStyle({ channelWidth: Number(event.target.value) }) });
+  const channelWidthText = el('span', { text: '50' });
+  channelWidth.oninput = (event) => { channelWidthText.textContent = event.target.value; chart.setSelectedStyle({ channelWidth: Number(event.target.value) }); };
+  const channelWidthLabel = el('span', { text: 'عرض چنل' });
+  const channelWidthControl = el('label', { class: 'chart-selection__swatch chart-selection__channelwidth' }, channelWidthLabel, channelWidth, channelWidthText);
   const lineLabel = el('span', { text: 'Line' }), fillLabel = el('span', { text: 'Fill' }), widthLabel = el('span', { text: 'Width' });
   const lineSwatch = el('label', { class: 'chart-selection__swatch' }, lineLabel, selectedColor);
   const fillSwatch = el('label', { class: 'chart-selection__swatch' }, fillLabel, selectedFill);
@@ -90,7 +101,7 @@ export default async function marketsView(ctx, container, feature) {
   } });
   const ungroupButton = iconButton('ungroup', { title: 'Ungroup selected drawings', onClick: () => chart.ungroupSelected() });
   selectionActions.append(positionButton, editTextButton, duplicateDrawing, lockDrawing, groupButton, ungroupButton, deleteDrawing);
-  selectionBar.append(selectionGrip, selectionCount, lineSwatch, fillSwatch, opacityControl, widthControl, selectionActions);
+  selectionBar.append(selectionGrip, selectionCount, lineSwatch, lineStyleControl, fillSwatch, opacityControl, widthControl, channelWidthControl, selectionActions);
   let toolbarDrag = null;
   selectionGrip.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
@@ -122,7 +133,28 @@ export default async function marketsView(ctx, container, feature) {
   off.push(() => toolbarObserver?.disconnect());
   chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar, indicatorIssue);
 
-  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' });
+  const STARRED_INTERVALS_KEY = 'yildirim.chart.starredIntervals';
+  let starredIntervals = new Set();
+  try {
+    const stored = JSON.parse(localStorage.getItem(STARRED_INTERVALS_KEY) || '[]');
+    if (Array.isArray(stored)) starredIntervals = new Set(stored);
+  } catch { /* private mode */ }
+  let intervalDropdown = null;
+
+  const PINNED_TOOLS_KEY = 'yildirim.chart.pinnedTools';
+  let pinnedTools = new Set();
+  try {
+    const stored = JSON.parse(localStorage.getItem(PINNED_TOOLS_KEY) || '[]');
+    if (Array.isArray(stored)) pinnedTools = new Set(stored);
+  } catch { /* private mode */ }
+
+  const intervalButton = el('button', {
+    class: 'chart-interval-select',
+    type: 'button',
+    'aria-label': 'Select candle interval',
+    onClick: () => openIntervalList(),
+  });
+  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, intervalButton);
   const chartActions = el('div', { class: 'row row--wrap' });
   const appearanceRoot = el('div', { class: 'stack' });
   const indicatorRoot = el('div');
@@ -203,20 +235,70 @@ export default async function marketsView(ctx, container, feature) {
     ['Positions', ['long', 'short']],
     ['Annotate', ['brush', 'text', 'measure']],
   ];
+  const pinnedToolsContainer = el('div', { class: 'chart-pinned-tools', style: { display: 'none' } });
+  chartRoot.appendChild(pinnedToolsContainer);
+
+  function updatePinnedTools() {
+    pinnedToolsContainer.innerHTML = '';
+    if (pinnedTools.size === 0) {
+      pinnedToolsContainer.style.display = 'none';
+      return;
+    }
+    pinnedToolsContainer.style.display = 'flex';
+    [...pinnedTools].forEach((id) => {
+      const entry = DRAWING_TOOLS.find(item => item.id === id);
+      if (!entry) return;
+      const active = chart.getTool ? chart.getTool() === id : false;
+      const btn = el('button', {
+        class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}`,
+        type: 'button',
+        title: entry.label,
+        'aria-pressed': String(active),
+        onClick: (event) => {
+          event.stopPropagation();
+          selectDrawingTool(id);
+        },
+      },
+      el('span', { class: 'chart-pinned-tool__icon', text: entry.icon }),
+      el('span', { class: 'chart-pinned-tool__label', text: entry.label }),
+      );
+      pinnedToolsContainer.appendChild(btn);
+    });
+  }
+
   for (const [label, ids] of drawingGroups) {
     const buttons = el('div', { class: 'chart-drawing-group__tools' });
     ids.forEach(id => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
+      const pinned = pinnedTools.has(id);
       const node = iconButton(entry.icon, { title: entry.label, onClick: () => selectDrawingTool(entry.id) });
       node.dataset.tool = entry.id;
       node.setAttribute('aria-pressed', String(entry.id === 'none'));
       drawingButtons.set(entry.id, node);
-      buttons.appendChild(node);
+      const pinBtn = el('button', {
+        class: 'chart-drawing-pin',
+        type: 'button',
+        title: pinned ? 'Unpin tool' : 'Pin tool',
+        'aria-pressed': String(pinned),
+        onClick: (event) => {
+          event.stopPropagation();
+          if (pinned) pinnedTools.delete(id);
+          else pinnedTools.add(id);
+          try { localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify([...pinnedTools])); } catch { /* private mode */ }
+          pinBtn.textContent = pinned ? '☆' : '★';
+          pinBtn.setAttribute('aria-pressed', String(!pinned));
+          pinBtn.title = pinned ? 'Pin tool' : 'Unpin tool';
+          updatePinnedTools();
+        },
+        text: pinned ? '★' : '☆',
+      });
+      buttons.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
     });
     drawingRail.appendChild(el('section', { class: 'chart-drawing-group', 'aria-label': label },
       el('div', { class: 'chart-drawing-group__label', text: label }), buttons));
   }
+  updatePinnedTools();
   const drawingColor = el('input', {
     class: 'chart-drawing-color', type: 'color', value: '#f0b90b', title: 'Drawing colour',
     'aria-label': 'Drawing colour',
@@ -415,7 +497,10 @@ export default async function marketsView(ctx, container, feature) {
       const multi = selection.length > 1;
       selectionCount.hidden = !multi;
       selectionCount.textContent = `${selection.length} selected`;
+      const supportsDash = drawing && ['trend', 'ray', 'line', 'measure', 'fib', 'h', 'v', 'channel', 'long', 'short'].includes(drawing.tool);
       lineSwatch.hidden = false; widthControl.hidden = false;
+      lineStyleControl.hidden = !supportsDash || multi;
+      channelWidthControl.hidden = !drawing || drawing.tool !== 'channel' || multi;
       editTextButton.hidden = multi;
       positionButton.hidden = multi || !drawing || !['long', 'short'].includes(drawing.tool) || !!drawing.locked;
       duplicateDrawing.hidden = false; lockDrawing.hidden = multi;
@@ -448,6 +533,15 @@ export default async function marketsView(ctx, container, feature) {
           option.dataset.customWidth = 'true'; selectedWidth.appendChild(option);
         }
         selectedWidth.value = String(width);
+        if (supportsDash) {
+          const dashMap = { null: 'solid', '[5,3]': 'dashed', '[2,2]': 'dotted', '5,3': 'dashed', '2,2': 'dotted' };
+          const dashKey = drawing.dash == null ? null : Array.isArray(drawing.dash) ? drawing.dash.join(',') : drawing.dash;
+          lineStyle.value = dashMap[dashKey] ?? 'solid';
+        }
+        if (drawing.tool === 'channel' && Number.isFinite(drawing.channelWidth)) {
+          channelWidth.value = String(Math.round(drawing.channelWidth));
+          channelWidthText.textContent = channelWidth.value;
+        }
       }
       selectionBar.style.display = drawing ? 'flex' : 'none';
       if (drawing) clampToolbar();
@@ -465,6 +559,13 @@ export default async function marketsView(ctx, container, feature) {
         el('div', { text: `cursor ${price.toFixed(5)}` }));
     },
   });
+  // Pin floating buttons update when the active tool changes.
+  const _originalSetTool = chart.setTool.bind(chart);
+  chart.setTool = (id) => {
+    _originalSetTool(id);
+    updatePinnedTools();
+  };
+
   const initialDrawingStyle = chart.getDrawingStyle();
   drawingColor.value = initialDrawingStyle.color;
   if (![...drawingWidth.options].some(option => Number(option.value) === initialDrawingStyle.width)) {
@@ -565,22 +666,66 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function renderIntervals() {
-    const key = JSON.stringify([snapshot.interval, intervals]);
+    const key = JSON.stringify([snapshot.interval, intervals, [...starredIntervals].sort()]);
     if (key !== renderedIntervalKey) {
       renderedIntervalKey = key;
-      render(intervalRow, intervals.map((entry) => chip(entry.label, {
-        active: entry.value === snapshot.interval,
-        onClick: () => openChart({ symbol: snapshot.symbol, pair: null }, entry.value),
-      })));
-      const selected = intervalRow.querySelector('.chip--active');
-      // Reveal the active interval inside the rail without scrolling the page.
-      if (selected && intervalRow.clientWidth > 0) {
-        const rail = intervalRow.getBoundingClientRect();
-        const item = selected.getBoundingClientRect();
-        if (item.left < rail.left) intervalRow.scrollLeft -= rail.left - item.left;
-        else if (item.right > rail.right) intervalRow.scrollLeft += item.right - rail.right;
-      }
+      const activeEntry = intervals.find((entry) => entry.value === snapshot.interval);
+      const activeLabel = activeEntry ? activeEntry.label : snapshot.interval;
+      intervalButton.innerHTML = '';
+      intervalButton.append(
+        el('span', { class: 'chart-interval-select__label', text: activeLabel }),
+        el('span', { class: 'chart-interval-select__arrow', text: '▼' }),
+      );
     }
+  }
+
+  function openIntervalList() {
+    if (intervalDropdown) return;
+    const items = [...intervals].sort((a, b) => {
+      const aStar = starredIntervals.has(a.value) ? 0 : 1;
+      const bStar = starredIntervals.has(b.value) ? 0 : 1;
+      return aStar - bStar || intervals.indexOf(a) - intervals.indexOf(b);
+    });
+    const rows = items.map((entry) => {
+      const starred = starredIntervals.has(entry.value);
+      const active = entry.value === snapshot.interval;
+      return el('button', {
+        class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
+        type: 'button',
+        onClick: (event) => {
+          event.stopPropagation();
+          openChart({ symbol: snapshot.symbol, pair: null }, entry.value);
+          intervalDropdown.close();
+          intervalDropdown = null;
+        },
+      },
+      el('button', {
+        class: 'chart-interval-item__star',
+        type: 'button',
+        'aria-pressed': String(starred),
+        title: starred ? 'حذف از فوریته' : 'افزودن به فوریته',
+        onClick: (event) => {
+          event.stopPropagation();
+          if (starred) starredIntervals.delete(entry.value);
+          else starredIntervals.add(entry.value);
+          try { localStorage.setItem(STARRED_INTERVALS_KEY, JSON.stringify([...starredIntervals])); } catch { /* private mode */ }
+          renderIntervals();
+          intervalDropdown.close();
+          intervalDropdown = null;
+          openIntervalList();
+        },
+        text: starred ? '★' : '☆',
+      }),
+      el('span', { class: 'chart-interval-item__label', text: entry.label }),
+      active ? el('span', { class: 'chart-interval-item__active', text: '●' }) : null,
+      );
+    });
+    intervalDropdown = modal({
+      title: 'تایم‌فریم',
+      body: el('div', { class: 'chart-interval-list', style: { padding: '10px 0', minWidth: '200px', maxHeight: '400px', overflowY: 'auto' } }, ...rows),
+      onClose: () => { intervalDropdown = null; },
+    });
+  }
     // Do not rebuild or auto-scroll the rail on every incoming price tick.
     renderStatus();
   }
@@ -623,6 +768,7 @@ export default async function marketsView(ctx, container, feature) {
     chartCard.classList.toggle('chart-card--full', active);
     drawingMenu.open = active;
     document.body.classList.toggle('is-chart-full', active);
+    document.documentElement.classList.toggle('is-chart-full', active);
     expandButton.setAttribute('aria-pressed', String(active));
     expandButton.title = active ? 'Leave full screen' : 'Full screen chart';
     expandButton.setAttribute('aria-label', expandButton.title);

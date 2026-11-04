@@ -31,6 +31,9 @@ import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.data.indicators.IndicatorSettings
+import com.pricealert.dossier.data.local.ChartPanes
+import com.pricealert.dossier.data.local.ChartPaneLayout
+import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.pine.PineBar
@@ -597,7 +600,79 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 put("drawings", drawingsJson(saved, symbol, interval))
             }
         }
+
+        // ------------------------------------------------------------- split view
+
+        /** What is on screen right now: the layout plus every visible pane. */
+        get("panes") {
+            call.require(deps) ?: return@get
+            call.json(panesJson(deps.app.chartPanes))
+        }
+
+        /**
+         * Chooses the arrangement. Growing it allocates extra chart feeds (one
+         * socket each); shrinking closes them. Pane 0 is always the shared chart
+         * the phone and `chart.update` already follow.
+         */
+        post("panes/layout") {
+            call.require(deps) ?: return@post
+            val requested = call.bodyObject().text("layout", 16)
+            val layout = ChartPaneLayout.of(requested)
+            deps.app.chartPanes.setLayout(layout)
+            call.ok("Layout: ${layout.label}") {
+                put("layout", layout.id)
+                put("count", layout.count)
+                put("panes", panesJson(deps.app.chartPanes).getJSONArray("panes"))
+            }
+        }
+
+        /** Points one pane at an instrument; pane 0 keeps its own route. */
+        post("panes/open") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val index = body.optInt("index", 0)
+            val wanted = body.text("symbol", Limits.NAME).ifBlank { body.text("pair", Limits.NAME) }
+            val interval = body.text("interval", 8).ifBlank { DEFAULT_CHART_INTERVAL }
+            val meta = TRACKED_PAIRS.firstOrNull { it.symbol.equals(wanted, true) || it.pair.equals(wanted, true) }
+            if (meta == null) {
+                call.fail(HttpStatusCode.BadRequest, "Unknown instrument '$wanted'")
+                return@post
+            }
+            if (!ChartTimeframe.isSupported(interval)) {
+                call.fail(
+                    HttpStatusCode.BadRequest,
+                    "Unknown interval '$interval' — use ${ChartTimeframe.pairs.joinToString(" ") { it.first }}",
+                )
+                return@post
+            }
+            if (!deps.app.chartPanes.open(index, meta.symbol, interval)) {
+                call.fail(HttpStatusCode.BadRequest, "Pane $index is not on screen — choose a layout first")
+                return@post
+            }
+            call.ok("Pane $index → ${meta.pair} · ${ChartTimeframe.label(interval)}") {
+                put("index", index)
+                put("symbol", meta.symbol)
+                put("interval", interval)
+                put("chart", RemoteJson.chart(deps.app.chartPanes.feed(index)?.state?.value ?: ChartSnapshot()))
+            }
+        }
     }
+}
+
+/** Layout plus the panes it shows; pane 0 is the shared chart feed. */
+private fun panesJson(panes: ChartPanes): JSONObject {
+    val layout = panes.layout.value
+    val array = JSONArray()
+    panes.feeds.take(layout.count).forEachIndexed { index, feed ->
+        array.put(RemoteJson.chart(feed.state.value).put("index", index))
+    }
+    return JSONObject()
+        .put("layout", layout.id)
+        .put("label", layout.label)
+        .put("count", layout.count)
+        .put("rows", layout.rows)
+        .put("columns", layout.columns)
+        .put("panes", array)
 }
 
 private fun intervalsJson(active: String): JSONArray {

@@ -1,11 +1,13 @@
 # Split view: several charts on one screen
 
-Design for the feature `docs/chart-parity.md` §2 says does not exist yet: two (or
-four) charts side by side, each with its own instrument and timeframe.
+**Status: implemented** on both surfaces — the phone's chart card and the
+dashboard's chart card now hold one, two or four charts at once, each with its own
+instrument and timeframe. Written down first because the change is not a UI tweak:
+it touches the feed, the wire format and both surfaces.
 
-Nothing here is implemented. It is written down first because the change is not a
-UI tweak — it touches the feed, the wire format and both surfaces, and this
-checkout has no JDK or Android SDK, so the Compose half cannot be compiled here.
+The Compose half has never been compiled in this checkout (no JDK, no Android SDK);
+the Kotlin is guarded by `tools/tests/check-split-view.py` and the browser half by
+`tools/tests/remote-dashboard.mjs`.
 
 ## Why it is a feature and not a port
 
@@ -98,19 +100,48 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
 * `bus.on('panes.update')` feeds the extra charts, `chart.update` keeps feeding
   pane 0.
 
+## What was actually built
+
+Kotlin:
+
+* `data/local/ChartPanes.kt` — `ChartPaneLayout` (`single`/`split-v`/`split-h`/`grid`
+  with `count`, `rows`, `columns`, `next()`, `of(id)`) and `ChartPanes`, which owns
+  the extra `TradingViewChartFeed`s around the primary one. `setLayout` allocates
+  the panes the new layout needs and closes the ones it drops; pane 0 is always
+  `app.chartFeed`, so alerts, drawings and `chart.update` keep their meaning.
+* `FeatureRoutes.kt` — `GET /api/markets/panes` (layout + every visible pane),
+  `POST /api/markets/panes/layout` (grow/shrink), `POST /api/markets/panes/open`
+  (symbol + interval for one pane, rejecting a pane that is not on screen). All
+  three are declared in `RemoteFeatures.kt` under the `panes` capability.
+* `RemoteSync.kt` — `collectPanes()` broadcasts each extra feed as `panes.update`
+  with its `index`; `collectLatest` cancels a pane's collector when the layout
+  shrinks.
+* `MarketsScreen.kt` — a `GridView` button in the chart header cycles the layouts;
+  `SplitChartGrid` arranges `RowScope.PaneChart` / `RowScope.FeedPane` cells;
+  tapping a pane focuses it and the instrument menu plus the timeframe rail then
+  act on that pane (`selectPane`). Pane 0 keeps drawings, indicators and the alert
+  line; extra panes are read-only (candles, axes, crosshair, countdown).
+
+Browser:
+
+* `markets.js` — `.chart-grid` wrapper around the existing chart root, one
+  `createChart` per extra pane, `applyPanes()` for the layout payload,
+  `panes.update` per pane, and `openChart` routing to `/api/markets/panes/open`
+  while an extra pane is focused;
+* `dossier.css` — grid columns/rows per layout, a focus ring, a pane label.
+
 ## Tests
 
-* `tools/tests/chart-split-view.mjs` — jsdom: two panes mount, each `createChart`
-  receives its own candles, `panes.update` only touches the matching pane, pane 0
-  keeps its drawing rail;
-* `tools/tests/check-split-view.py` — source guard: pane 0 still uses
-  `app.chartFeed`, the dialog passes the extra panes, `ChartPanes` caps at 4;
-* extend `check-live-chart.py` for the layout round-trip through the routes.
+* `tools/tests/check-split-view.py` — source guard for all of the above (both
+  surfaces, the routes, the capability declaration, the broadcast, and that extra
+  panes carry no drawings, indicator layers or alert line);
+* `tools/tests/remote-dashboard.mjs` — jsdom: the layout button cycles
+  `single → split-v → split-h → grid → single`, each layout mounts the right number
+  of `.chart-grid > .chart` canvases, and `panes.update` labels its own pane.
 
-## Order of work
+## Still open
 
-1. `ChartPanes` + `SettingsStore` key + routes + `panes.update` broadcast (Kotlin,
-   no Compose — the part that can be reviewed without a device);
-2. dashboard panes (JS + jsdom test — verifiable in this checkout);
-3. phone layout (Compose — needs a build to verify);
-4. drawings/indicators on a focused pane, if that is wanted next.
+* the layout is per session (in memory), not persisted in `SettingsStore`;
+* drawings, indicators and the alert line stay on pane 0; an extra pane cannot yet
+  be drawn on;
+* the full-screen chart dialog still shows the single shared chart.

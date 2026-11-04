@@ -222,10 +222,31 @@ api.post = async (path, body) => {
     bgcolors: [{ time: 600000, color: '#123456', alpha: 0.4 }],
     table: { position: 'top_right', columns: 1, rows: 1, border: '#eeeeee', cells: [{ column: 0, row: 0, text: 'OB Dashboard', color: '#ffffff' }] } } };
   if (path === '/api/markets/chart/open') return { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path === '/api/markets/panes/layout') {
+    const shapes = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2] };
+    const labels = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes' };
+    const [count, rows, columns] = shapes[body.layout] || [1, 1, 1];
+    return {
+      layout: body.layout, label: labels[body.layout] || 'One chart', count, rows, columns,
+      panes: Array.from({ length: count }, (_, index) => ({ index, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] })),
+    };
+  }
+  if (path === '/api/markets/panes/open') {
+    return {
+      index: body.index, symbol: body.symbol, interval: body.interval,
+      chart: { index: body.index, symbol: body.symbol, interval: body.interval, loading: false, candles: [] },
+    };
+  }
   return {};
 };
 const getMarket = api.get;
 api.get = async (path) => {
+  if (path === '/api/markets/panes') {
+    return {
+      layout: 'single', label: 'One chart', count: 1, rows: 1, columns: 1,
+      panes: [{ index: 0, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] }],
+    };
+  }
   if (path.startsWith('/api/indicators/chart')) {
     return { attached: [{ id: 'a1', scriptId: 'builtin-ict_order_block', title: 'ICT Order Block', visible: true, overlay: true, settings: {} }] };
   }
@@ -276,6 +297,29 @@ assert(!root.querySelector('.chart-head__quote'), 'the big quote is gone');
 assert(!root.querySelector('.chart-strip__label'), 'the PRICE CHART strip is gone');
 assert(!root.querySelector('.chart-drawer'), 'the Find/feed/drawings drawer is gone');
 assert(root.querySelector('.chart-topbar [aria-label="Requested candle history"]'));
+
+// Split view: one button cycles one chart -> two columns -> two rows -> four panes.
+const layoutButton = root.querySelector('[aria-label^="Chart layout"]');
+assert(layoutButton, 'the chart header offers a layout button');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'one chart until a layout is chosen');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-v');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two columns means two charts');
+assert(root.querySelector('.chart--pane'), 'the extra pane is its own canvas');
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart starts focused');
+emit('panes.update', { index: 1, symbol: 'EURUSD', interval: '15' });
+assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 'EURUSD \u00b7 15',
+  'each pane names its own instrument and timeframe');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-h');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the grid holds four charts');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'and the cycle returns to one chart');
 assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
 assert.equal(root.querySelector('select').options.length, 2);
 assert(!root.textContent.includes('null'));

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Guards the split view: one layout model, one shared chart, extra panes both sides.
+
+The feature only works when four layers agree, and none of them can be compiled
+here (the phone module needs the Android SDK):
+
+  phone data   data/local/ChartPanes.kt        ChartPaneLayout + the extra feeds
+  phone routes remote/FeatureRoutes.kt         /api/markets/panes{,/layout,/open}
+  phone wiring PriceAlertApp.kt, RemoteSync.kt chartPanes, panes.update
+  phone UI     ui/markets/MarketsScreen.kt     layout button + SplitChartGrid
+  web          js/views/markets.js, dossier.css one grid, one chart per pane
+
+Run: python3 tools/tests/check-split-view.py
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "app/src/main/java/com/pricealert/dossier"
+WEB = ROOT / "app/src/main/assets/remote"
+
+problems: list[str] = []
+
+
+def read(path: Path) -> str:
+    if not path.exists():
+        problems.append(f"{path.relative_to(ROOT)}: missing")
+        return ""
+    return path.read_text()
+
+
+def need(text: str, needle: str, where: str) -> None:
+    if needle not in text:
+        problems.append(f"{where}: missing `{needle}`")
+
+
+def forbid(text: str, needle: str, where: str) -> None:
+    if needle in text:
+        problems.append(f"{where}: still contains `{needle}`")
+
+
+def between(text: str, start: str, end: str) -> str:
+    index = text.find(start)
+    if index < 0:
+        return ""
+    stop = text.find(end, index + len(start))
+    return text[index:] if stop < 0 else text[index:stop]
+
+
+# --------------------------------------------------------------------- phone data
+panes = read(APP / "data/local/ChartPanes.kt")
+if panes:
+    need(panes, "enum class ChartPaneLayout", "ChartPanes.kt")
+    for entry in (
+        'SINGLE("single", "One chart", 1, 1, 1)',
+        'SPLIT_V("split-v", "Two columns", 2, 1, 2)',
+        'SPLIT_H("split-h", "Two rows", 2, 2, 1)',
+        'GRID("grid", "Four panes", 4, 2, 2)',
+    ):
+        need(panes, entry, "ChartPanes.kt")
+    for needle in (
+        "fun next(): ChartPaneLayout",
+        "fun of(id: String?): ChartPaneLayout",
+        "class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFeed)",
+        "val feeds: List<TradingViewChartFeed> get() = listOf(primary) + _extra.value",
+        "fun setLayout(next: ChartPaneLayout)",
+        "fun feed(index: Int): TradingViewChartFeed?",
+        "fun open(index: Int, symbol: String, interval: String, bars: Int? = null): Boolean",
+        "if (index !in 0 until _layout.value.count) return false",
+        "TradingViewChartFeed(http)",
+    ):
+        need(panes, needle, "ChartPanes.kt")
+
+app = read(APP / "PriceAlertApp.kt")
+if app:
+    need(app, "lateinit var chartPanes: ChartPanes", "PriceAlertApp.kt")
+    need(app, "chartPanes = ChartPanes(http, chartFeed)", "PriceAlertApp.kt")
+    need(app, "import com.pricealert.dossier.data.local.ChartPanes", "PriceAlertApp.kt")
+
+# ------------------------------------------------------------------- phone routes
+routes = read(APP / "remote/FeatureRoutes.kt")
+if routes:
+    need(routes, 'get("panes")', "FeatureRoutes.kt")
+    need(routes, 'post("panes/layout")', "FeatureRoutes.kt")
+    need(routes, 'post("panes/open")', "FeatureRoutes.kt")
+    need(routes, "ChartPaneLayout.of(requested)", "FeatureRoutes.kt")
+    need(routes, "deps.app.chartPanes.setLayout(layout)", "FeatureRoutes.kt")
+    need(routes, "deps.app.chartPanes.open(index, meta.symbol, interval)", "FeatureRoutes.kt")
+    need(routes, "private fun panesJson(panes: ChartPanes): JSONObject", "FeatureRoutes.kt")
+    need(routes, '.put("count", layout.count)', "FeatureRoutes.kt")
+    need(routes, '.put("columns", layout.columns)', "FeatureRoutes.kt")
+    json = between(routes, "private fun panesJson", "private fun ")
+    if json and "panes.feeds.take(layout.count)" not in json:
+        problems.append("FeatureRoutes.kt: panesJson must only report the panes the layout shows")
+
+features = read(APP / "remote/RemoteFeatures.kt")
+if features:
+    for needle in (
+        'id = "panes"',
+        'op("panes", "Charts on screen", "GET", "/api/markets/panes", "read")',
+        '"POST", "/api/markets/panes/layout"',
+        '"POST", "/api/markets/panes/open"',
+    ):
+        need(features, needle, "RemoteFeatures.kt")
+
+# ------------------------------------------------------------------ phone wiring
+sync = read(APP / "remote/RemoteSync.kt")
+if sync:
+    need(sync, "collectPanes()", "RemoteSync.kt")
+    need(sync, 'sockets.broadcast(\n                                "panes.update",', "RemoteSync.kt")
+    need(sync, "app.chartPanes.extra.collectLatest", "RemoteSync.kt")
+    need(sync, ".put(\"index\", offset + 1)", "RemoteSync.kt")
+    if "            collectPanes()," not in sync:
+        problems.append("RemoteSync.kt: collectPanes() is not started with the other collectors")
+
+# ---------------------------------------------------------------------- phone UI
+screen = read(APP / "ui/markets/MarketsScreen.kt")
+if screen:
+    for needle in (
+        "val paneLayout: StateFlow<ChartPaneLayout> = container.chartPanes.layout",
+        "val paneFeeds: StateFlow<List<TradingViewChartFeed>> = container.chartPanes.extra",
+        "fun cyclePaneLayout()",
+        "fun selectPane(index: Int, symbol: String, interval: String)",
+        "import androidx.compose.material.icons.filled.GridView",
+        'contentDescription = "Chart layout · ${paneLayout.label}"',
+        "private fun SplitChartGrid(",
+        "private fun RowScope.FeedPane(",
+        "private fun RowScope.PaneChart(",
+        "private data class ChartPaneStyle(",
+        "if (paneLayout.count > 1) {",
+    ):
+        need(screen, needle, "MarketsScreen.kt")
+    grid = between(screen, "private fun SplitChartGrid(", "private fun RowScope.FeedPane(")
+    for shape in ("ChartPaneLayout.SPLIT_V", "ChartPaneLayout.SPLIT_H", "ChartPaneLayout.GRID"):
+        if shape not in grid:
+            problems.append(f"MarketsScreen.kt: SplitChartGrid has no {shape} arrangement")
+    pane = between(screen, "private fun RowScope.PaneChart(", "/** Solid -> dashed")
+    if pane:
+        # Extra panes are read-only: no drawings, no indicator layers, no alert line.
+        for forbidden in ("drawings =", "layers =", "alertLine =", "onAddDrawing"):
+            if forbidden in pane:
+                problems.append(f"MarketsScreen.kt: extra panes must stay read-only (`{forbidden}`)")
+
+# --------------------------------------------------------------------------- web
+markets = read(WEB / "js/views/markets.js")
+if markets:
+    for needle in (
+        "const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid']",
+        "const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot)",
+        "const paneCharts = new Map()",
+        "function applyPanes(payload)",
+        "async function cycleLayout()",
+        "api.get('/api/markets/panes')",
+        "api.post('/api/markets/panes/layout', { layout: next })",
+        "api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen })",
+        "bus.on('panes.update'",
+        "chart: createChart(root, {})",
+        "paneGrid.dataset.layout = paneLayout.id",
+        "layoutButton.setAttribute('aria-pressed', String(paneLayout.count > 1))",
+    ):
+        need(markets, needle, "markets.js")
+    if "paneGrid.appendChild(root)" not in markets:
+        problems.append("markets.js: extra panes are never added to the grid")
+    # The card must hold the grid, not the bare chart root, or extra panes never show.
+    if "    chartRoot);" in markets:
+        problems.append("markets.js: the chart card still mounts chartRoot instead of paneGrid")
+
+css = read(WEB / "styles/dossier.css")
+if css:
+    for needle in (
+        ".chart-grid { display: grid",
+        ".chart-grid[data-layout='split-v']",
+        ".chart-grid[data-layout='split-h']",
+        ".chart-grid[data-layout='grid']",
+        ".chart--pane { position: relative;",
+        ".chart-pane__label {",
+        ".chart-head__actions {",
+    ):
+        need(css, needle, "dossier.css")
+
+index = read(WEB / "index.html")
+if index:
+    forbid(index, "chart-grid", "index.html")  # panes are built by the view, not the shell
+
+# -------------------------------------------------------------------------- docs
+doc = read(ROOT / "docs/chart-split-view.md")
+if doc:
+    forbid(doc, "Status: design", "docs/chart-split-view.md")
+    need(doc, "Status: implemented", "docs/chart-split-view.md")
+    for path in ("ChartPanes.kt", "/api/markets/panes", "panes.update", "chart-grid"):
+        need(doc, path, "docs/chart-split-view.md")
+
+parity = read(ROOT / "docs/chart-parity.md")
+if parity:
+    forbid(parity, "split view — phone and web", "docs/chart-parity.md")
+
+if problems:
+    print(f"{len(problems)} problem(s):")
+    for problem in problems:
+        print(f"  {problem}")
+    sys.exit(1)
+
+print(
+    "OK — split view parity: one ChartPaneLayout on both surfaces, pane 0 stays the shared "
+    "chart, extra panes stream as panes.update, and the dashboard mounts one chart per pane"
+)

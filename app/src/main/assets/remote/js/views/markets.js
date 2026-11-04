@@ -23,6 +23,13 @@ export default async function marketsView(ctx, container, feature) {
 
   const pairsRoot = el('div');
   const chartRoot = el('div', { class: 'chart' });
+  // Split view: pane 0 keeps this chart; extra panes get their own root, canvas
+  // and feed on the phone, so nothing about the shared chart has to change.
+  const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid'];
+  const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
+  const paneCharts = new Map();
+  let paneLayout = { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 };
+  let focusedPane = 0;
   const chartLegend = el('div', { class: 'chart__legend' });
   const chartCrosshair = el('div', { class: 'chart__crosshair' });
   const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
@@ -180,6 +187,8 @@ export default async function marketsView(ctx, container, feature) {
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
+  const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => cycleLayout() });
+  layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
   let historyDialog = null;
   const historyButton = button('Historical backtest', { variant: 'ghost', icon: 'clock', title: 'Historical backtest', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
@@ -580,13 +589,13 @@ export default async function marketsView(ctx, container, feature) {
           el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
           el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
         el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus)),
-      expandButton),
+      el('div', { class: 'chart-head__actions' }, layoutButton, expandButton)),
     el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
     el('div', { class: 'chart-controls' },
       historyButton,
       drawingMenu,
       el('div', { class: 'chart-toolbar__tools' }, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton)),
-    chartRoot);
+    paneGrid);
   render(container, chartCard);
 
   // ------------------------------------------------------------------ loading
@@ -594,11 +603,12 @@ export default async function marketsView(ctx, container, feature) {
   async function loadAll() {
     showPairsLoading();
     try {
-      const [pairsPayload, chartPayload, skinsPayload, themesPayload] = await Promise.all([
+      const [pairsPayload, chartPayload, skinsPayload, themesPayload, panesPayload] = await Promise.all([
         api.get('/api/markets/pairs'),
         api.get('/api/markets/chart'),
         api.get('/api/markets/skins'),
         api.get('/api/markets/candle-themes'),
+        api.get('/api/markets/panes'),
       ]);
       pairs = pairsPayload.pairs || [];
       hidden = pairs.filter((pair) => pair.hidden).map((pair) => pair.pair);
@@ -609,6 +619,7 @@ export default async function marketsView(ctx, container, feature) {
       });
       intervals = chartPayload.intervals || [];
       applyChart(chartPayload);
+      applyPanes(panesPayload);
       skins = skinsPayload.skins || [];
       activeSkin = skinsPayload.active || 'steel';
       backgrounds = skinsPayload.backgrounds || [];
@@ -974,17 +985,115 @@ export default async function marketsView(ctx, container, feature) {
     }
   }
 
+  // -------------------------------------------------------------- split view
+
+  function paneLabelText(pane, index) {
+    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1}`;
+  }
+
+  function ensurePane(index) {
+    let entry = paneCharts.get(index);
+    if (entry) return entry;
+    const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
+    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label);
+    paneGrid.appendChild(root);
+    entry = { root, label, chart: createChart(root, {}) };
+    // Tapping a pane makes the instrument menu and the timeframe rail act on it
+    // instead of the shared chart.
+    root.addEventListener('pointerdown', () => focusPane(index), true);
+    paneCharts.set(index, entry);
+    return entry;
+  }
+
+  function dropPane(index) {
+    const entry = paneCharts.get(index);
+    if (!entry) return;
+    try {
+      entry.chart.destroy?.();
+    } catch (error) {
+      // A pane that never finished building has nothing to release.
+    }
+    entry.root.remove();
+    paneCharts.delete(index);
+  }
+
+  function paintPaneFocus() {
+    for (const [index, entry] of paneCharts) {
+      entry.root.classList.toggle('chart--pane-focused', index === focusedPane);
+    }
+    paneGrid.dataset.focused = String(focusedPane);
+    chartCard.classList.toggle('chart-card--split', paneLayout.count > 1);
+  }
+
+  function focusPane(index) {
+    if (index === focusedPane || index >= paneLayout.count) return;
+    focusedPane = index;
+    paintPaneFocus();
+  }
+
+  function applyPanes(payload) {
+    if (!payload || !Array.isArray(payload.panes)) return;
+    paneLayout = {
+      id: payload.layout || 'single',
+      label: payload.label || 'One chart',
+      count: Math.max(1, payload.count || 1),
+      rows: payload.rows || 1,
+      columns: payload.columns || 1,
+    };
+    if (focusedPane >= paneLayout.count) focusedPane = 0;
+    paneGrid.dataset.layout = paneLayout.id;
+    layoutButton.title = `Chart layout \u00b7 ${paneLayout.label}`;
+    layoutButton.setAttribute('aria-label', `Chart layout \u00b7 ${paneLayout.label}`);
+    layoutButton.setAttribute('aria-pressed', String(paneLayout.count > 1));
+    for (let index = 1; index < paneLayout.count; index += 1) {
+      const entry = ensurePane(index);
+      const pane = payload.panes.find((item) => item.index === index);
+      entry.label.textContent = paneLabelText(pane, index);
+      if (pane) entry.chart.update(pane);
+    }
+    for (const index of [...paneCharts.keys()]) {
+      if (index >= paneLayout.count) dropPane(index);
+    }
+    paintPaneFocus();
+  }
+
+  async function cycleLayout() {
+    const next = PANE_ORDER[(PANE_ORDER.indexOf(paneLayout.id) + 1) % PANE_ORDER.length];
+    try {
+      applyPanes(await api.post('/api/markets/panes/layout', { layout: next }));
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Chart layout' });
+    }
+  }
+
   async function openChart(row, interval) {
     const symbol = row?.symbol || snapshot.symbol;
+    const chosen = interval || snapshot.interval || '15';
     if (!symbol) {
       toast('Pick an instrument first', { tone: 'error' });
+      return;
+    }
+    // A focused extra pane takes the change; the shared chart keeps its route.
+    if (focusedPane > 0) {
+      chartBusy.style.display = 'flex';
+      try {
+        const result = await api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen });
+        const entry = ensurePane(focusedPane);
+        entry.label.textContent = paneLabelText(result.chart || { symbol, interval: chosen }, focusedPane);
+        if (result.chart) entry.chart.update(result.chart);
+        toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${focusedPane + 1}`, { tone: 'ok' });
+      } catch (error) {
+        toast(error.message, { tone: 'error', title: 'Chart' });
+      } finally {
+        chartBusy.style.display = 'none';
+      }
       return;
     }
     chartBusy.style.display = 'flex';
     try {
       const result = await api.post('/api/markets/chart/open', {
         symbol,
-        interval: interval || snapshot.interval || '15',
+        interval: chosen,
         bars: Number(historySelect.value || 300),
       });
       applyChart(result);
@@ -1119,6 +1228,14 @@ export default async function marketsView(ctx, container, feature) {
     (data?.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));
     renderPairs();
     renderHead();
+  }));
+
+  off.push(bus.on('panes.update', (data) => {
+    if (!data || !Number.isInteger(data.index) || data.index === 0) return;
+    const entry = paneCharts.get(data.index);
+    if (!entry) return;
+    entry.chart.update(data);
+    entry.label.textContent = paneLabelText(data, data.index);
   }));
 
   off.push(bus.on('chart.update', (data) => {

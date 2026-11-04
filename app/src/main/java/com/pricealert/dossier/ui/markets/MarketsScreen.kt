@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Palette
@@ -121,8 +123,10 @@ import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.PriceQuote
 import com.pricealert.dossier.data.local.ChartSnapshot
+import com.pricealert.dossier.data.local.ChartPaneLayout
 import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
+import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.normalizeNumber
 import com.pricealert.dossier.ui.components.ButtonVariant
@@ -233,6 +237,18 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
         container.chartFeed.open(symbol, interval)
     }
 
+    /** Split view: how many charts share the screen, and the extra panes' feeds. */
+    val paneLayout: StateFlow<ChartPaneLayout> = container.chartPanes.layout
+    val paneFeeds: StateFlow<List<TradingViewChartFeed>> = container.chartPanes.extra
+
+    /** One button cycles one → two columns → two rows → four panes → one. */
+    fun cyclePaneLayout() = container.chartPanes.setLayout(container.chartPanes.layout.value.next())
+
+    /** Points an extra pane at an instrument; pane 0 keeps [selectChart]. */
+    fun selectPane(index: Int, symbol: String, interval: String) {
+        container.chartPanes.open(index, symbol, interval)
+    }
+
     init {
         // A feed that refuses to start must not take the screen down with it: the
         // UI shows its own "offline" state and the watchdog retries.
@@ -337,6 +353,12 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
     val isOnline = selectedMarket?.online == true
+    // Split view: the layout, the extra panes, and which pane the controls drive.
+    val paneLayout by viewModel.paneLayout.collectAsStateCompat()
+    val paneFeeds by viewModel.paneFeeds.collectAsStateCompat()
+    var focusedPane by remember { mutableStateOf(0) }
+    // A narrower layout hides the panes, so focus has to come back to the shared chart.
+    LaunchedEffect(paneLayout) { if (focusedPane >= paneLayout.count) focusedPane = 0 }
 
     LaunchedEffect(viewModel) { viewModel.refresh() }
     // The feed is shared with the web. Follow remote symbol/timeframe changes
@@ -400,7 +422,8 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                             onClick = {
                                 selectedPair = meta.pair
                                 pairMenuOpen = false
-                                viewModel.selectChart(meta.symbol, interval)
+                                if (focusedPane == 0) viewModel.selectChart(meta.symbol, interval)
+                                else viewModel.selectPane(focusedPane, meta.symbol, interval)
                             },
                         )
                     }
@@ -445,8 +468,20 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         indicatorCount = attachedIndicators.size,
                         settings = settings,
                         onInterval = {
-                            interval = it
-                            viewModel.selectChart(selectedMarket.symbol, it)
+                            if (focusedPane == 0) {
+                                interval = it
+                                viewModel.selectChart(selectedMarket.symbol, it)
+                            } else {
+                                viewModel.selectPane(focusedPane, selectedMarket.symbol, it)
+                            }
+                        },
+                        paneLayout = paneLayout,
+                        paneFeeds = paneFeeds,
+                        focusedPane = focusedPane,
+                        onFocusPane = { focusedPane = it },
+                        onCycleLayout = {
+                            viewModel.cyclePaneLayout()
+                            focusedPane = 0
                         },
                         onIndicators = { indicatorsOpen = true },
                         onCandleAppearance = viewModel::updateCandleAppearance,
@@ -495,6 +530,11 @@ private fun MarketCard(
     onRedoDrawing: (String) -> Unit,
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit = {},
+    paneLayout: ChartPaneLayout = ChartPaneLayout.SINGLE,
+    paneFeeds: List<TradingViewChartFeed> = emptyList(),
+    focusedPane: Int = 0,
+    onFocusPane: (Int) -> Unit = {},
+    onCycleLayout: () -> Unit = {},
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
@@ -762,6 +802,12 @@ private fun MarketCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel("PRICE CHART · ${intervalLabel(interval)}", palette.red, Modifier.weight(1f))
             ChartAction(
+                icon = Icons.Filled.GridView,
+                contentDescription = "Chart layout · ${paneLayout.label}",
+                active = paneLayout.count > 1,
+                onClick = onCycleLayout,
+            )
+            ChartAction(
                 icon = Icons.Filled.Fullscreen,
                 contentDescription = "Full screen chart",
                 onClick = { fullscreen = true },
@@ -815,6 +861,27 @@ private fun MarketCard(
         Spacer(Modifier.height(8.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
         Box(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it }) {
+            if (paneLayout.count > 1) {
+                // Split view is a viewing mode: pane 0 keeps the drawing tools, the
+                // indicators and the alert line, and the extra panes show candles.
+                SplitChartGrid(
+                    layout = paneLayout,
+                    primary = chart,
+                    extra = paneFeeds,
+                    style = ChartPaneStyle(
+                        precisionOf = { symbol ->
+                            TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: marketMeta.fixed
+                        },
+                        skinId = settings.chartSkin,
+                        background = settings.chartBackground,
+                        appearance = settings.candleAppearance,
+                        bull = settings.candleBull,
+                        bear = settings.candleBear,
+                        focused = focusedPane,
+                        onFocus = onFocusPane,
+                    ),
+                )
+            } else {
             PriceChart(
                 candles = chart.candles,
                 precision = marketMeta.fixed,
@@ -883,6 +950,7 @@ private fun MarketCard(
                     fontSize = 9.sp,
                     color = palette.muted,
                 )
+            }
             }
         }
 
@@ -2164,6 +2232,109 @@ private fun intervalLabel(interval: String): String = ChartTimeframe.label(inter
  * does not know keep the timer off.
  */
 private fun intervalMillis(interval: String): Long = ChartTimeframe.barMillis(interval)
+
+/** What every pane needs besides its own candles. */
+private data class ChartPaneStyle(
+    val precisionOf: (String) -> Int,
+    val skinId: String,
+    val background: Long,
+    val appearance: CandleAppearance?,
+    val bull: Long?,
+    val bear: Long?,
+    val focused: Int,
+    val onFocus: (Int) -> Unit,
+)
+
+/**
+ * Two or four charts at once. Pane 0 is the shared chart the phone and the
+ * dashboard already follow; the rest are extra feeds allocated by the chosen
+ * layout. Tapping a pane focuses it, and the instrument menu plus the timeframe
+ * rail then act on that pane.
+ */
+@Composable
+private fun SplitChartGrid(
+    layout: ChartPaneLayout,
+    primary: ChartSnapshot,
+    extra: List<TradingViewChartFeed>,
+    style: ChartPaneStyle,
+) {
+    Column(Modifier.fillMaxSize()) {
+        when (layout) {
+            ChartPaneLayout.SPLIT_V -> Row(Modifier.fillMaxWidth().weight(1f)) {
+                PaneChart(primary, 0, style)
+                FeedPane(extra.getOrNull(0), 1, style)
+            }
+            ChartPaneLayout.SPLIT_H -> {
+                Row(Modifier.fillMaxWidth().weight(1f)) { PaneChart(primary, 0, style) }
+                Row(Modifier.fillMaxWidth().weight(1f)) { FeedPane(extra.getOrNull(0), 1, style) }
+            }
+            ChartPaneLayout.GRID -> {
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    PaneChart(primary, 0, style)
+                    FeedPane(extra.getOrNull(0), 1, style)
+                }
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    FeedPane(extra.getOrNull(1), 2, style)
+                    FeedPane(extra.getOrNull(2), 3, style)
+                }
+            }
+            // SplitChartGrid is only mounted for a real split; keep the compiler happy.
+            ChartPaneLayout.SINGLE -> Unit
+        }
+    }
+}
+
+/** One pane backed by an extra chart feed. RowScope, so a missing pane still holds its column. */
+@Composable
+private fun RowScope.FeedPane(feed: TradingViewChartFeed?, index: Int, style: ChartPaneStyle) {
+    if (feed == null) {
+        Spacer(Modifier.weight(1f))
+        return
+    }
+    val snapshot by feed.state.collectAsStateCompat()
+    PaneChart(snapshot, index, style)
+}
+
+/** One cell: candles, the pane's own symbol label, and a tap target for focus. */
+@Composable
+private fun RowScope.PaneChart(snapshot: ChartSnapshot, index: Int, style: ChartPaneStyle) {
+    val palette = Dossier.colors
+    val focused = index == style.focused
+    Box(
+        Modifier.weight(1f).fillMaxHeight().padding(1.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .border(
+                width = 1.dp,
+                color = if (focused) palette.red else palette.line,
+                shape = RoundedCornerShape(6.dp),
+            )
+            .clickable { style.onFocus(index) },
+    ) {
+        PriceChart(
+            candles = snapshot.candles,
+            precision = style.precisionOf(snapshot.symbol),
+            modifier = Modifier.fillMaxSize(),
+            resetKey = snapshot.symbol + snapshot.interval,
+            viewportKey = snapshot.symbol,
+            loading = snapshot.loading,
+            bullColor = style.bull,
+            bearColor = style.bear,
+            candleAppearance = style.appearance,
+            symbol = snapshot.symbol,
+            timeframeLabel = intervalLabel(snapshot.interval),
+            intervalMs = intervalMillis(snapshot.interval),
+            skinId = style.skinId,
+            backgroundColor = style.background,
+        )
+        Text(
+            "${snapshot.symbol.ifBlank { "—" }} · ${intervalLabel(snapshot.interval)}",
+            Modifier.align(Alignment.TopEnd).padding(4.dp),
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 8.sp,
+            color = if (focused) palette.red else palette.muted,
+        )
+    }
+}
 
 /** Solid -> dashed -> dotted -> solid, matching the browser's three-way control. */
 private fun nextDash(current: List<Float>): List<Float> = when {

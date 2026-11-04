@@ -9,9 +9,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -100,6 +102,7 @@ class RemoteSync(
             collectQuotes(),
             collectFeedStatus(),
             collectChart(),
+            collectPanes(),
             collectAlerts(),
             collectTriggered(),
             collectTrades(),
@@ -175,6 +178,30 @@ class RemoteSync(
     private fun collectChart(): Job = scope.launch {
         app.chartFeed.state.coalesced(CHART_WINDOW_MS).collect { snapshot ->
             sockets.broadcast("chart.update", RemoteJson.chart(snapshot), topic = "chart")
+        }
+    }
+
+    /**
+     * The extra charts of a split view. Pane 0 already streams as `chart.update`;
+     * these arrive as `panes.update` with their own index, so a browser never has
+     * to guess which chart a candle belongs to. Closing a pane cancels its
+     * collector, because [collectLatest] sees the shorter list.
+     */
+    private fun collectPanes(): Job = scope.launch {
+        app.chartPanes.extra.collectLatest { feeds ->
+            coroutineScope {
+                feeds.forEachIndexed { offset, feed ->
+                    launch {
+                        feed.state.coalesced(CHART_WINDOW_MS).collect { snapshot ->
+                            sockets.broadcast(
+                                "panes.update",
+                                RemoteJson.chart(snapshot).put("index", offset + 1),
+                                topic = "chart",
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

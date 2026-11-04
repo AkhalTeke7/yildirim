@@ -33,21 +33,23 @@ is still browser-local. The phone's rail scrolls to the active interval instead.
 
 ## 2. Several charts on one screen (split view)
 
-**Not implemented on either side.** Neither `MarketsScreen.kt` nor
-`views/markets.js` contains a pane, grid or tab layout; each renders exactly one
-`PriceChart` / one chart card. This is architectural, not cosmetic:
+**Implemented on both surfaces.** `data/local/ChartPanes.kt` owns the extra
+`TradingViewChartFeed`s around the shared one, `ChartPaneLayout` names four
+arrangements (`single`, `split-v`, `split-h`, `grid` = 1/2/2/4 charts), and a
+layout button in both chart headers cycles them.
 
-* `TradingViewChartFeed` exposes one `StateFlow<ChartSnapshot>` with one symbol and
-  one interval; there is no per-chart session object to multiply;
-* one [TradingView] socket and one `chart.update` WebSocket topic carry those
-  candles, so a second chart would need its own subscription and its own
-  reconnect/backoff (`TradingViewStreamService.kt`);
-* alerts, drawings and indicators are keyed by `symbol|*` on the assumption that
-  the user is looking at one instrument at a time.
+* pane 0 is always `app.chartFeed`, so the alert line, the drawings, the
+  indicators, `chart.update` and the alert renderer keep following the same
+  instrument;
+* extra panes have their own socket and cache and are read-only (candles, axes,
+  crosshair, countdown);
+* the dashboard learns the layout from `GET /api/markets/panes`, changes it with
+  `POST /api/markets/panes/layout`, points a pane with
+  `POST /api/markets/panes/open`, and receives the extra panes as `panes.update`;
+* on both surfaces, tapping a pane focuses it: the instrument menu and the
+  timeframe rail then drive that pane.
 
-A split view is therefore a feature, not a port: N chart sessions in the feed
-layer, N subscriptions, a layout container on both surfaces, and a decision about
-which pane the alert line and drawing tools belong to.
+The design and the implementation notes live in `docs/chart-split-view.md`.
 
 ## 3. Drawing tools
 
@@ -102,16 +104,18 @@ entry/target/stop labels at a fixed column.
 
 ## 6. What is left
 
-Done: one timeframe list (§1) and line style / channel width on both surfaces (§4).
+Done: one timeframe list (§1), line style / channel width on both surfaces (§4)
+and the split view on both surfaces (§2).
 
 Open:
 
-* **split view** (§2) — the feature, not a port: N chart sessions in the feed
-  layer, one subscription each, a layout container on both surfaces, and a rule
-  for which pane owns the alert line and the drawing tools;
+* **split view follow-ups** (§2): drawings, indicators and the alert line are
+  pane-0 only, the layout is per session rather than persisted, and the
+  full-screen dialog still shows one chart;
 * the browser-only conveniences: starred timeframes, pinned tools, custom
   background colour, the movable position-text anchor.
 
 No Kotlin here is compiled: this checkout has no JDK or Android SDK, so changes
 are checked statically (`tools/check-symbols.py`, `tools/check-remote-endpoints.py`,
-`tools/tests/check-live-chart.py`) until a real build runs.
+`tools/tests/check-live-chart.py`, `tools/tests/check-split-view.py`) until a
+real build runs.

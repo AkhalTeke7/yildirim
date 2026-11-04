@@ -10,9 +10,9 @@ import androidx.compose.ui.text.font.FontWeight
 import com.pricealert.dossier.R
 
 /**
- * The website loads Inter, Space Grotesk, Fraunces, JetBrains Mono and
- * Noto Sans Old Turkic. The same TTFs are bundled here (variable fonts,
- * weights selected through FontVariation on API 26+).
+ * The website loads Inter, Space Grotesk, Fraunces, JetBrains Mono,
+ * Vazirmatn and Noto Sans Old Turkic. The same TTFs are bundled here
+ * (variable fonts, weights selected through FontVariation on API 26+).
  */
 @OptIn(ExperimentalTextApi::class)
 object AppFonts {
@@ -37,6 +37,10 @@ object AppFonts {
             variationSettings = FontVariation.Settings(FontVariation.weight(400))),
         Font(R.font.fraunces_variable, FontWeight.Medium,
             variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+        Font(R.font.fraunces_variable, FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+        Font(R.font.fraunces_variable, FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     )
 
     val jetbrainsMono = FontFamily(
@@ -44,6 +48,18 @@ object AppFonts {
             variationSettings = FontVariation.Settings(FontVariation.weight(400))),
         Font(R.font.jetbrains_mono_variable, FontWeight.Medium,
             variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    )
+
+    /** Persian/Arabic script for journal notes and Persian trade fields. */
+    val vazirmatn = FontFamily(
+        Font(R.font.vazirmatn_variable, FontWeight.Normal,
+            variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+        Font(R.font.vazirmatn_variable, FontWeight.Medium,
+            variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+        Font(R.font.vazirmatn_variable, FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+        Font(R.font.vazirmatn_variable, FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))),
     )
 
     val orkhon = FontFamily(Font(R.font.noto_sans_old_turkic))

@@ -4,22 +4,28 @@ import android.app.Application
 import com.pricealert.dossier.alert.AlarmPlayer
 import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.alert.AlertEngine
+import com.pricealert.dossier.alert.StructureMonitor
 import com.pricealert.dossier.data.SettingsStore
+import com.pricealert.dossier.data.ai.AiChatRunner
 import com.pricealert.dossier.data.ai.AiEngine
 import com.pricealert.dossier.data.ai.AiTools
 import com.pricealert.dossier.data.db.DossierDatabase
+import com.pricealert.dossier.data.journal.JournalRepository
+import com.pricealert.dossier.data.indicators.IndicatorStore
 import com.pricealert.dossier.data.local.BotDeliveryApi
+import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
-<<<<<<< HEAD
-=======
 import com.pricealert.dossier.data.local.TradingViewChartFeed
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import com.pricealert.dossier.data.local.TradingViewQuoteFeed
+import com.pricealert.dossier.remote.ServerManager
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import android.util.Log
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -32,11 +38,12 @@ class PriceAlertApp : Application() {
         private set
     lateinit var tradingViewFeed: TradingViewQuoteFeed
         private set
-<<<<<<< HEAD
-=======
     lateinit var chartFeed: TradingViewChartFeed
         private set
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
+
+    /** Split view: the extra panes around [chartFeed], which stays pane 0. */
+    lateinit var chartPanes: ChartPanes
+        private set
     lateinit var eventsApi: EventsApi
         private set
     lateinit var botDelivery: BotDeliveryApi
@@ -49,34 +56,97 @@ class PriceAlertApp : Application() {
         private set
     lateinit var alertEngine: AlertEngine
         private set
+    lateinit var structureMonitor: StructureMonitor
+        private set
+    /** Pine indicator library + per-chart attachments. */
+    lateinit var indicators: IndicatorStore
+        private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Journal trades, strategies, their images and the JSON backup format.
+     *
+     * The journal screen and the Remote Access server both write through this one
+     * repository, so a trade saved in a browser is a trade saved in Room.
+     */
+    lateinit var journal: JournalRepository
+        private set
+
+    /** One AI chat turn, tool loop included — shared by the AI screen and the server. */
+    lateinit var aiChat: AiChatRunner
+        private set
+
+    /** The existing native calendar cache, also read by the local web API. */
+    val newsEventCache by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { com.pricealert.dossier.data.local.NewsEventCache(this) }
+
+    /**
+     * Remote Access: the local HTTP/WebSocket server, its pairings and its live
+     * sync. Lazy because it owns a DataStore, a token store and a scope that only
+     * matter once the user opens Settings → Remote Access. Constructing it starts
+     * nothing — binding a port always goes through [com.pricealert.dossier.remote.ServerService].
+     */
+    val server: ServerManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { ServerManager(this) }
+
+    /**
+     * A failure in one background job (a dead socket, a foreground-service start
+     * blocked by the OS, a malformed feed frame) must never take the whole process
+     * down before the first screen is drawn — that is exactly what a "black screen
+     * then it closes" looks like. Jobs are isolated and every miss is logged.
+     */
+    private val crashGuard = CoroutineExceptionHandler { _, error ->
+        Log.e("Yildirim", "background task failed", error)
+        CrashReport.writeNow(this, error)
+    }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + crashGuard)
 
     override fun onCreate() {
         super.onCreate()
+        CrashReport.install(this)
+        com.pricealert.dossier.ui.i18n.AppStrings.install(this)
         val http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .pingInterval(20, TimeUnit.SECONDS)
             .build()
         settings = SettingsStore(this)
         botDelivery = BotDeliveryApi(http, settings)
         priceApi = PriceApi(http)
-        tradingViewFeed = TradingViewQuoteFeed(http)
-<<<<<<< HEAD
-=======
+        // The feed polls the REST snapshot whenever the socket goes quiet, so the
+        // app never ends up with "no quote" and armed alerts keep being evaluated.
+        tradingViewFeed = TradingViewQuoteFeed(http) { priceApi.fetchPrices() }
         chartFeed = TradingViewChartFeed(http)
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
+        chartPanes = ChartPanes(http, chartFeed)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)
+        indicators = IndicatorStore(this, db.indicatorScriptDao(), db.chartIndicatorDao())
+        journal = JournalRepository(this, db.tradeDao(), db.journalStrategyDao())
         aiTools = AiTools(this)
+        aiChat = AiChatRunner(this)
         alertEngine = AlertEngine(this)
+        structureMonitor = StructureMonitor(this, http)
+        structureMonitor.start()
 
-        AlarmPlayer.ensureChannel(this)
+        runCatching { AlarmPlayer.ensureChannel(this) }
+            .onFailure { Log.e("Yildirim", "notification channel setup failed", it) }
         appScope.launch {
-            TradingViewStreamService.sync(this@PriceAlertApp)
+            runCatching { TradingViewStreamService.sync(this@PriceAlertApp) }
+                .onFailure { Log.e("Yildirim", "foreground monitor sync failed", it) }
         }
+        // Safety net: alerts are evaluated in-process even when the foreground
+        // service could not be started (battery saver, notification permission,
+        // OEM task killers). The engine is mutex-guarded, so both paths are safe.
+        appScope.launch {
+            tradingViewFeed.ticks.collect { quote ->
+                runCatching { alertEngine.processQuote(quote) }
+            }
+        }
+        // Brings the Remote Access server back only if the user left it on. It
+        // starts a foreground service through the OS, never a bare socket, and a
+        // refusal (background-start rules, battery saver) is logged, not fatal.
+        runCatching { server.resumeIfEnabled(this) }
+            .onFailure { Log.e("Yildirim", "remote access resume failed", it) }
     }
 }

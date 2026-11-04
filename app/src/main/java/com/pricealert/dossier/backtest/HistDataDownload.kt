@@ -1,0 +1,120 @@
+package com.pricealert.dossier.backtest
+
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.util.Locale
+import java.util.zip.ZipException
+import java.util.zip.ZipFile
+
+/** On-device implementation of histdata-fetcher's public ASCII M1 download flow. */
+internal class HistDataDownload(private val origin: String = "https://www.histdata.com") {
+    private val userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+    private fun connection(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        connectTimeout = 30_000
+        readTimeout = 120_000
+        setRequestProperty("User-Agent", userAgent)
+    }
+
+    /** Like requests, follow redirects, but never send a form/token to another origin. */
+    private fun open(url: String, body: ByteArray? = null, referer: String? = null): HttpURLConnection {
+        val base = URL(origin)
+        var target = URL(url)
+        var post = body
+        repeat(6) { hop ->
+            require(target.protocol == base.protocol && target.host.equals(base.host, true) && target.port == base.port) { "HistData redirected to a different origin" }
+            val c = connection(target.toString())
+            try {
+                if (post != null) {
+                    c.requestMethod = "POST"; c.doOutput = true
+                    c.setRequestProperty("Referer", referer)
+                    c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    c.setFixedLengthStreamingMode(post!!.size)
+                    c.outputStream.use { it.write(post) }
+                }
+                val status = c.responseCode
+                if (status in listOf(301, 302, 303, 307, 308)) {
+                    val location = c.getHeaderField("Location") ?: throw HistDataHttpException(status)
+                    require(hop < 5) { "Too many HistData redirects" }
+                    target = URL(target, location)
+                    if (status == 301 || status == 302 || status == 303) post = null
+                    c.disconnect()
+                } else {
+                    if (status == 404 || status == 410) throw HistDataPeriodUnavailable("HistData period not available (HTTP $status)")
+                    if (status != 200) throw HistDataHttpException(status)
+                    return c
+                }
+            } catch (e: Exception) { c.disconnect(); throw e }
+        }
+        error("Too many HistData redirects")
+    }
+
+    private fun page(url: String): String {
+        val c = open(url)
+        try {
+            return c.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    require(out.size() + n <= 2_000_000) { "HistData page is too large" }
+                    out.write(buffer, 0, n)
+                }
+                out.toString("UTF-8")
+            }
+        } finally { c.disconnect() }
+    }
+
+    fun availablePeriods(symbol: String, checkCancelled: () -> Unit = {}): List<String> {
+        require(HistDataProtocol.supported(symbol))
+        return retryHistDataTimeout(checkCancelled) {
+            val html = page("$origin/download-free-forex-data/?/ascii/1-minute-bar-quotes")
+            try {
+                HistDataProtocol.plannedPeriods(HistDataProtocol.catalogStart(html, symbol), LocalDate.now(java.time.ZoneOffset.UTC))
+            } catch (catalogError: IllegalArgumentException) {
+                // Keep the previous per-symbol index as a compatibility fallback
+                // if the catalog markup changes. Do not fall back on network errors.
+                val index = page("$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}")
+                try { HistDataProtocol.periods(index, symbol) }
+                catch (_: IllegalArgumentException) { throw catalogError }
+            }
+        }
+    }
+
+    fun download(symbol: String, period: String, destination: File, checkCancelled: () -> Unit) {
+        try { retryHistDataTimeout(checkCancelled) { downloadOnce(symbol, period, destination, checkCancelled) } }
+        catch (e: Exception) { destination.delete(); throw e }
+    }
+
+    private fun downloadOnce(symbol: String, period: String, destination: File, checkCancelled: () -> Unit) {
+        require(HistDataProtocol.supported(symbol) && period.matches(Regex("\\d{4}(?:\\d{2})?")))
+        val suffix = if (period.length == 4) period else "${period.take(4)}/${period.takeLast(2).toInt()}"
+        val url = "$origin/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/${symbol.lowercase(Locale.US)}/$suffix"
+        val fields = HistDataProtocol.downloadFields(page(url), symbol, period)
+        val body = fields.entries.joinToString("&") { (k, v) -> "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}" }.toByteArray(Charsets.UTF_8)
+        val c = open("$origin/get.php", body, url)
+        try {
+            c.inputStream.use { input -> destination.outputStream().buffered().use { output ->
+                val buffer = ByteArray(16_384)
+                var total = 0L
+                while (true) {
+                    checkCancelled()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    require(total <= 50_000_000) { "HistData archive is too large" }
+                    output.write(buffer, 0, n)
+                }
+                if (total == 0L) throw HistDataPeriodUnavailable("HistData has no archive for $period")
+            } }
+            try {
+                ZipFile(destination).use { zip -> if (!zip.entries().hasMoreElements()) throw HistDataPeriodUnavailable("HistData returned an empty ZIP for $period") }
+            } catch (_: ZipException) { throw HistDataPeriodUnavailable("HistData did not return a valid ZIP for $period") }
+        } finally { c.disconnect() }
+    }
+}

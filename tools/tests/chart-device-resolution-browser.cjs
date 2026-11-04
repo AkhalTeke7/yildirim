@@ -1,0 +1,12 @@
+/* Real Chromium DPR/canvas test: node tools/tests/chart-device-resolution-browser.cjs [dpr] */
+const http=require('http'),fs=require('fs'),path=require('path'),assert=require('assert');
+const {chromium}=require('playwright-core');const chart=path.resolve(__dirname,'../../app/src/main/assets/remote/js/chart.js');
+const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>#chart {width:800.4px;height:400.2px;position:relative} canvas{width:100%;height:100%}</style><div id="chart"></div><script type="module">
+import {createChart} from '/chart.js';const root=document.getElementById('chart');window.plot=createChart(root);const candles=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:100,c:101,h:102,l:99,v:0}));plot.update({symbol:'X',interval:'1',candles});window.drawn=true;
+</script>`;
+const server=http.createServer((req,res)=>{if(req.url==='/chart.js'){res.setHeader('Content-Type','text/javascript');return fs.createReadStream(chart).pipe(res)}res.setHeader('Content-Type','text/html');res.end(html)});
+(async()=>{const {default:binary}=await import('@sparticuz/chromium');await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});try{
+for(const dpr of [Number(process.argv[2] || 1)]){const context=await browser.newContext({viewport:{width:1000,height:700},deviceScaleFactor:dpr});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(`http://127.0.0.1:${server.address().port}/`);await page.waitForFunction(()=>window.drawn);await page.waitForTimeout(120);
+const result=await page.evaluate(async()=>{const cv=document.querySelector('canvas'),r=cv.getBoundingClientRect();const image=await plot.exportImage(3);return {width:cv.width,height:cv.height,cssWidth:r.width,cssHeight:r.height,dpr:devicePixelRatio,exportSize:await createImageBitmap(image).then(b=>[b.width,b.height])}});
+assert.equal(result.width,Math.round(result.cssWidth*dpr),`DPR ${dpr} canvas width`);assert.equal(result.height,Math.round(result.cssHeight*dpr),`DPR ${dpr} canvas height`);assert.deepEqual(result.exportSize,[Math.round(result.cssWidth*3),Math.round(result.cssHeight*3)]);assert.deepEqual(errors,[]);await context.close();console.log(`OK — Chromium DPR ${dpr}, display canvas and 3x PNG`);}
+}finally{await browser.close();server.close()}})().catch(e=>{console.error(e);server.close();process.exitCode=1});

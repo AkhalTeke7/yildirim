@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Receive multicast DNS queries while serving a .local name on Wi-Fi. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -16,7 +18,7 @@
         android:name=".PriceAlertApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.PriceAlertDossier"
@@ -38,10 +40,29 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!--
+            Embedded web server for Remote Access. `exported="false"` keeps it
+            unreachable from other apps; the HTTP listener itself is bound by the
+            service and only accepts clients on the local network (see
+            remote/AuthManager.kt). dataSync is the same type the live quote
+            monitor already uses, so no extra FOREGROUND_SERVICE_* permission is
+            needed on Android 14.
+        -->
+        <service
+            android:name=".remote.ServerService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!--
+            configChanges keeps the activity (and therefore the live chart state,
+            feed and drawing tools) alive when the phone is rotated into landscape:
+            the chart gains the extra width instead of the app restarting.
+        -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:theme="@style/Theme.PriceAlertDossier">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -7,11 +7,23 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /** Direct TradingView/Reuters economic-calendar feed, fetched off the UI thread. */
 class EventsApi(private val http: OkHttpClient) {
+
+    /** One fetch policy for both native News and Remote Access. */
+    suspend fun fetchCalendarWeek(fromIso: String, toIso: String, countries: String): List<EconEvent> = try {
+        fetchEvents(fromIso, toIso, countries, -1)
+    } catch (cancel: kotlinx.coroutines.CancellationException) {
+        throw cancel
+    } catch (error: Exception) {
+        val httpRejected = error !is SocketTimeoutException && error.message?.contains("HTTP") == true
+        if (!httpRejected) throw error
+        fetchEvents(fromIso, toIso, countries, 0)
+    }
 
     suspend fun fetchEvents(
         fromIso: String,
@@ -50,9 +62,14 @@ class EventsApi(private val http: OkHttpClient) {
                 parsed.optJSONArray("events") != null -> parsed.getJSONArray("events")
                 else -> throw IllegalStateException("Unexpected TradingView calendar response shape")
             }
-            (0 until rows.length())
+            val events = (0 until rows.length())
                 .mapNotNull { index -> runCatching { EconEvent.parse(rows.getJSONObject(index)) }.getOrNull() }
                 .sortedBy { it.time }
+            // A schema change must not silently look like an empty economic week.
+            if (rows.length() > 0 && events.isEmpty()) {
+                throw IllegalStateException("Calendar returned ${rows.length()} rows, but none contained a supported event date")
+            }
+            events
         }
     }
 }

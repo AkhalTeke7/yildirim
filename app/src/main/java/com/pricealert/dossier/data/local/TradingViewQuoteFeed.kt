@@ -2,10 +2,17 @@ package com.pricealert.dossier.data.local
 
 import com.pricealert.dossier.data.PriceQuote
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -20,16 +27,43 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
-/** Shared direct TradingView widgetdata socket for the live chart and alert engine. */
-class TradingViewQuoteFeed(private val http: OkHttpClient) {
+/**
+ * Shared live price feed for the chart, the market cards and the alert engine.
+ *
+ * TradingView's widget socket is the fast path, but it is exactly the thing that
+ * dies on mobile networks, proxies and content filters — and while it is down the
+ * old version had *no* prices at all: the market card showed "NO QUOTE YET" and
+ * armed alerts silently never fired. The feed therefore keeps a REST fallback
+ * (the scanner snapshot) that is polled whenever the socket is not delivering,
+ * and both paths emit into the same [quotes] / [ticks] streams, so nothing
+ * downstream cares which one produced a price.
+ */
+class TradingViewQuoteFeed(
+    private val http: OkHttpClient,
+    /** Snapshot fallback, supplied by the app so this class stays network-agnostic. */
+    private val snapshot: suspend () -> Map<String, PriceQuote> = { emptyMap() },
+) {
     private val owners = mutableSetOf<Any>()
     private val retryExecutor = Executors.newSingleThreadScheduledExecutor()
     private var retryTask: ScheduledFuture<*>? = null
     private var socket: WebSocket? = null
     private var quoteSession = ""
     private var retryMs = 1_000L
+
+    /** Which [TradingViewEndpoints.QUOTE] entry is in use; advances when one is dead. */
+    private var endpointIndex = 0
+
+    /** Ticks received since the current endpoint was opened (0 = it never worked). */
+    private var ticksOnEndpoint = 0
+    private var connected = false
+    private var lastStreamAt = 0L
+    private var lastPollAt = 0L
+    private var pollFailures = 0
     private val lastPrices = mutableMapOf<String, Double>()
     private val priceHistory = mutableMapOf<String, MutableList<Double>>()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var watchdog: Job? = null
 
     private val _quotes = MutableStateFlow<Map<String, PriceQuote>>(emptyMap())
     val quotes = _quotes.asStateFlow()
@@ -47,36 +81,112 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
     fun acquire(owner: Any) {
         owners += owner
         if (socket == null) connectLocked()
+        if (watchdog == null) startWatchdogLocked()
     }
 
     @Synchronized
     fun release(owner: Any) {
         owners -= owner
-        if (owners.isEmpty()) {
-            retryTask?.cancel(false)
-            retryTask = null
-            socket?.close(1000, "No active quote consumers")
-            socket = null
-            _quotes.value = emptyMap()
-            priceHistory.clear()
-            lastPrices.clear()
-            _status.value = "Disconnected"
+        if (owners.isNotEmpty()) return
+        retryTask?.cancel(false)
+        retryTask = null
+        watchdog?.cancel()
+        watchdog = null
+        socket?.close(1000, "No active quote consumers")
+        socket = null
+        connected = false
+        lastStreamAt = 0L
+        _quotes.value = emptyMap()
+        priceHistory.clear()
+        lastPrices.clear()
+        _status.value = "Disconnected"
+    }
+
+    /**
+     * One loop for the whole feed: when quotes stop arriving from the socket it
+     * polls the REST snapshot instead, so prices (and alerts) keep working.
+     */
+    private fun startWatchdogLocked() {
+        watchdog = scope.launch {
+            while (isActive) {
+                delay(WATCHDOG_MS)
+                if (!hasOwners()) continue
+                val now = System.currentTimeMillis()
+                val streamStale = !connected || now - lastStreamAt > STREAM_STALE_MS
+                if (!streamStale) continue
+                if (now - lastPollAt < POLL_MS) continue
+                lastPollAt = now
+                pollSnapshot()
+            }
         }
+    }
+
+    @Synchronized
+    private fun hasOwners(): Boolean = owners.isNotEmpty()
+
+    /**
+     * Runs one REST snapshot right now instead of waiting for the watchdog.
+     *
+     * Same code path the fallback poll uses, so the quotes, the tick history and
+     * the alert evaluation all see one consistent source. It needs an owner (the
+     * Remote Access server holds one while it runs), exactly like the watchdog.
+     */
+    suspend fun refreshNow() = pollSnapshot()
+
+    private suspend fun pollSnapshot() {
+        val prices = runCatching { snapshot() }.getOrNull()
+        if (prices.isNullOrEmpty()) {
+            pollFailures++
+            if (pollFailures >= 2) setStatus("No live feed · TradingView snapshot unreachable · retrying")
+            return
+        }
+        pollFailures = 0
+        lastPollAt = System.currentTimeMillis()
+        val changed = mutableListOf<PriceQuote>()
+        synchronized(this) {
+            if (owners.isEmpty()) return
+            prices.forEach { (symbol, quote) ->
+                if (lastPrices[symbol] != quote.price) changed += quote
+            }
+            changed.forEach { recordLocked(it) }
+            if (!connected) {
+                _status.value =
+                    "Socket unavailable · REST fallback every ${POLL_MS / 1000}s · ${_quotes.value.size} markets"
+            }
+        }
+        changed.forEach { _ticks.tryEmit(it) }
+    }
+
+    /** Stores a price and bumps the tick history; caller holds the lock. */
+    private fun recordLocked(quote: PriceQuote) {
+        ticksOnEndpoint++
+        lastPrices[quote.symbol] = quote.price
+        lastStreamAt = System.currentTimeMillis()
+        val history = priceHistory.getOrPut(quote.symbol) { mutableListOf() }
+        history += quote.price
+        if (history.size > 60) history.removeAt(0)
+        _quotes.value = _quotes.value + (quote.symbol to quote)
+    }
+
+    @Synchronized
+    private fun setStatus(value: String) {
+        _status.value = value
     }
 
     @Synchronized
     private fun connectLocked() {
         if (owners.isEmpty() || socket != null) return
         retryTask = null
-        lastPrices.clear()
-        _quotes.value = emptyMap()
+        connected = false
         quoteSession = "qs_" + UUID.randomUUID().toString().replace("-", "").take(12)
+        ticksOnEndpoint = 0
         _status.value = "Connecting to TradingView…"
+        val endpoint = TradingViewEndpoints.QUOTE[endpointIndex % TradingViewEndpoints.QUOTE.size]
         val request = Request.Builder()
-            .url(WIDGET_SOCKET_URL)
-            .header("Origin", "https://www.tradingview.com")
-            .header("Referer", WIDGET_REFERER)
-            .header("User-Agent", USER_AGENT)
+            .url(endpoint.url)
+            .header("Origin", endpoint.origin)
+            .header("Referer", endpoint.referer)
+            .header("User-Agent", TradingViewEndpoints.USER_AGENT)
             .build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -86,6 +196,8 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
                         return
                     }
                     retryMs = 1_000L
+                    connected = true
+                    lastStreamAt = System.currentTimeMillis()
                     _status.value = "Connected · subscribing to ${TRACKED_PAIRS.size} TradingView markets"
                 }
                 send("set_auth_token", JSONArray().put("unauthorized_user_token"))
@@ -98,8 +210,7 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
                 TRACKED_PAIRS.forEach { pair ->
                     send(
                         "quote_add_symbols",
-                        JSONArray().put(quoteSession).put(pair.symbol)
-                            .put(JSONObject().put("flags", JSONArray().put("force_permission"))),
+                        JSONArray().put(quoteSession).put(pair.symbol),
                     )
                 }
                 val fastSymbols = JSONArray().put(quoteSession)
@@ -109,6 +220,7 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 unpack(text).forEach { frame ->
+                    // TradingView heartbeats must be echoed back verbatim.
                     if (frame.startsWith("~h~")) sendRaw(frame)
                     else runCatching { JSONObject(frame) }.getOrNull()?.let(::handlePacket)
                 }
@@ -120,7 +232,7 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val detail = response?.code?.let { "HTTP $it" } ?: (t.message ?: "network error")
-                socketEnded(webSocket, "TradingView unavailable · $detail")
+                socketEnded(webSocket, "TradingView socket unavailable · $detail")
             }
         })
     }
@@ -137,10 +249,6 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
         if (!values.has("lp") || values.isNull("lp")) return
         val price = values.optDouble("lp", Double.NaN)
         if (!price.isFinite() || price <= 0 || lastPrices[symbol] == price) return
-        lastPrices[symbol] = price
-        val history = priceHistory.getOrPut(symbol) { mutableListOf() }
-        history += price
-        if (history.size > 60) history.removeAt(0)
         val meta = TRACKED_PAIRS.firstOrNull { it.symbol == symbol } ?: return
         val quote = PriceQuote(
             symbol = symbol,
@@ -148,20 +256,27 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
             change = values.optDouble("chp", 0.0),
             display = String.format(Locale.US, "%.${meta.fixed}f", price),
         )
-        _quotes.value = _quotes.value + (symbol to quote)
+        recordLocked(quote)
         _ticks.tryEmit(quote)
     }
 
     @Synchronized
     private fun socketEnded(endedSocket: WebSocket, message: String) {
         if (socket !== endedSocket) return
+        // Try the next endpoint in the list when this one never produced a tick.
+        if (ticksOnEndpoint == 0) endpointIndex++
+        socketEndedLocked(message)
+    }
+
+    private fun socketEndedLocked(message: String) {
         socket = null
-        _quotes.value = emptyMap()
+        connected = false
         if (owners.isEmpty()) {
             _status.value = "Disconnected"
             return
         }
-        _status.value = "$message · retrying"
+        val label = TradingViewEndpoints.QUOTE[endpointIndex % TradingViewEndpoints.QUOTE.size].label
+        _status.value = "$message · REST fallback active, retrying over $label"
         if (retryTask != null) return
         val wait = retryMs
         retryMs = min(retryMs * 2, 60_000L)
@@ -180,7 +295,9 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
 
     private fun sendRaw(payload: String) {
         val current = socket ?: return
-        current.send("~m~${payload.length}~m~$payload")
+        // TradingView frames heartbeats themselves; protocol messages get the ~m~ wrapper.
+        if (payload.startsWith("~h~")) current.send(payload)
+        else current.send("~m~${payload.length}~m~$payload")
     }
 
     private fun unpack(raw: String): List<String> {
@@ -188,9 +305,11 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
         var cursor = 0
         while (cursor < raw.length) {
             if (!raw.startsWith("~m~", cursor)) {
+                // Heartbeat frames look like "~h~12"; copy them through untouched.
                 val heartbeatAt = raw.indexOf("~h~", cursor)
                 if (heartbeatAt < 0) break
-                val end = raw.indexOf('~', heartbeatAt + 3).let { if (it < 0) raw.length else it }
+                var end = heartbeatAt + 3
+                while (end < raw.length && (raw[end].isDigit() || raw[end] == '~')) end++
                 packets += raw.substring(heartbeatAt, end)
                 cursor = end
                 continue
@@ -208,11 +327,13 @@ class TradingViewQuoteFeed(private val http: OkHttpClient) {
     }
 
     companion object {
-        private const val WIDGET_SOCKET_URL =
-            "wss://widgetdata.tradingview.com/socket.io/websocket?api_key=tradingview&ancestor-origin=www.tradingview.com&page-uri=www.tradingview.com%2Fwidget-docs%2Fwidgets%2Ftickers%2Ftickers%2F%3Foptions%3D%25257B%252522hideChart%252522%25253Atrue%25257D"
-        private const val WIDGET_REFERER =
-            "https://www.tradingview.com/widget-docs/widgets/tickers/tickers/?options=%257B%2522hideChart%2522%253Atrue%257D"
-        private const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"
+        private const val WATCHDOG_MS = 4_000L
+
+        /** No socket tick for this long means the stream is effectively dead. */
+        private const val STREAM_STALE_MS = 12_000L
+
+        /** REST fallback cadence while the socket is down. */
+        private const val POLL_MS = 12_000L
+
     }
 }

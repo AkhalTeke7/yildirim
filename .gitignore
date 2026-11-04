@@ -10,3 +10,8 @@
 app/build/
 *.keystore
 *.jks
+__pycache__/
+*.pyc
+
+# Local-only dashboard test dependencies (tools/tests/*.mjs).
+node_modules/

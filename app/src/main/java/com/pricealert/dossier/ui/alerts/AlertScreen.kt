@@ -38,7 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
+import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +63,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.alert.AlertFactory
+import com.pricealert.dossier.alert.StructureCodec
+import com.pricealert.dossier.alert.StructureConfirmationConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.TriggeredEntity
@@ -106,10 +108,22 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
         targetRaw: String,
         note: String,
         channel: String,
+        minPivotAtr: String,
+        confirmationMode: String,
         onDone: () -> Unit,
     ) = viewModelScope.launch {
         _busy.value = true
-        val result = AlertFactory.create(container, pair, targetRaw, note, channel, editingId)
+        val separation = minPivotAtr.toDoubleOrNull()
+        if (confirmationMode == StructureConfirmationConfig.MODE_MSS_1M &&
+            (separation == null || !separation.isFinite() || separation < 0.0 || separation > 10.0)) {
+            _message.value = "Pivot separation must be between 0 and 10 ATR"
+            _busy.value = false
+            return@launch
+        }
+        val old = editingId?.let { container.db.alertDao().byId(it) }
+        val config = (old?.let { StructureCodec.config(it.confirmationConfig) } ?: StructureConfirmationConfig.MSS_1M)
+            .copy(minPivotAtr = separation ?: 0.75)
+        val result = AlertFactory.create(container, pair, targetRaw, note, channel, editingId, config, confirmationMode)
         result.onSuccess {
             _message.value = if (editingId == null) "Alert saved — engine armed" else "Alert updated"
             onDone()
@@ -138,6 +152,25 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearMessage() { _message.value = null }
+
+    /**
+     * Opening the alert screen keeps the live feed warm and re-checks every armed
+     * target once, so a target that was crossed while the app was asleep fires as
+     * soon as the list is opened.
+     */
+    fun startMonitoring() = viewModelScope.launch {
+        container.tradingViewFeed.acquire(this@AlertViewModel)
+        runCatching { container.alertEngine.evaluateSnapshot() }
+    }
+
+    fun checkNow() = viewModelScope.launch {
+        runCatching { container.alertEngine.evaluateSnapshot() }
+    }
+
+    override fun onCleared() {
+        container.tradingViewFeed.release(this)
+        super.onCleared()
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -146,7 +179,6 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
     val palette = Dossier.colors
     val context = LocalContext.current
     val alerts by viewModel.alerts.collectAsStateLifecycle()
-    val triggered by viewModel.triggered.collectAsStateLifecycle()
     val busy by viewModel.busy.collectAsStateLifecycle()
     val message by viewModel.message.collectAsStateLifecycle()
     val currentMessage = message
@@ -166,6 +198,8 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
     var pair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var target by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var minPivotAtr by remember { mutableStateOf("0.75") }
+    var confirmationMode by remember { mutableStateOf(StructureConfirmationConfig.MODE_NONE) }
     var channel by remember { mutableStateOf(CHANNELS.first()) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var detailsAlert by remember { mutableStateOf<AlertEntity?>(null) }
@@ -176,6 +210,14 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
         if (message != null) {
             kotlinx.coroutines.delay(3_200)
             viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.startMonitoring()
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            viewModel.checkNow()
         }
     }
 
@@ -216,7 +258,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "With any alert enabled, a live TradingView quote WebSocket monitors the tracked markets. No polling interval is used.",
+                    "Choose an optional condition, or alert as soon as price reaches the target.",
                     fontFamily = Dossier.fonts.inter,
                     fontSize = 12.5.sp,
                     color = palette.muted,
@@ -251,6 +293,17 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                     placeholder = "1.2334",
                 )
 
+                Spacer(Modifier.height(12.dp))
+                AlertConditionPicker(confirmationMode) { confirmationMode = it }
+                if (confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
+                    Spacer(Modifier.height(12.dp))
+                    DossierTextField(
+                        value = minPivotAtr,
+                        onValueChange = { minPivotAtr = it },
+                        label = "Minimum pivot separation (ATR)",
+                        placeholder = "0.75",
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 DossierTextField(
                     value = note,
@@ -290,10 +343,12 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                     DossierButton(
                         text = if (editingId == null) "Save" else "Update",
                         onClick = {
-                            viewModel.save(editingId, pair, target, note, channel) {
+                            viewModel.save(editingId, pair, target, note, channel, minPivotAtr, confirmationMode) {
                                 editingId = null
                                 target = ""
                                 note = ""
+                                minPivotAtr = "0.75"
+                                confirmationMode = StructureConfirmationConfig.MODE_NONE
                             }
                         },
                         enabled = !busy,
@@ -303,7 +358,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                         DossierButton(
                             text = "Cancel",
                             onClick = {
-                                editingId = null; target = ""; note = ""
+                                editingId = null; target = ""; note = ""; confirmationMode = StructureConfirmationConfig.MODE_NONE
                             },
                             variant = ButtonVariant.GHOST,
                         )
@@ -343,6 +398,8 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                             target = alert.targetInputValue.ifBlank { alert.target.toString() }
                             note = alert.note
                             channel = alert.channel
+                            minPivotAtr = StructureCodec.config(alert.confirmationConfig).minPivotAtr.toString()
+                            confirmationMode = alert.confirmationMode
                         },
                         onDelete = { viewModel.delete(alert.id) },
                         onDetails = { detailsAlert = alert },
@@ -367,14 +424,6 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(10.dp))
-            if (triggered.isNotEmpty()) {
-                SectionLabel(rune = "𐰉", text = "Triggered")
-                triggered.take(8).forEach { e ->
-                    TriggeredRow(e)
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
             Spacer(Modifier.height(12.dp))
         }
 
@@ -516,6 +565,12 @@ private fun AlertRow(
             AlertMeta("Target", alert.targetInputValue.ifBlank { alert.target.toString() }, Modifier.weight(1f))
             AlertMeta("Channel", alert.channel, Modifier.weight(1f))
         }
+        Text(
+            if (alert.enabled != 1) "Paused" else if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
+                if (alert.armedAt > 0) "Zone reached · waiting for 1m MSS" else "Waiting for zone · 1m MSS"
+            } else "Waiting for target",
+            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted,
+        )
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -607,6 +662,10 @@ private fun AlertDetailsDialog(alert: AlertEntity, onDismiss: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AlertDetailLine("TARGET", alert.targetInputValue.ifBlank { alert.target.toString() })
                 AlertDetailLine("CHANNEL", alert.channel)
+                AlertDetailLine("CONDITION", if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) "Market structure shift · 1M" else "None")
+                if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
+                    AlertDetailLine("CONFIRMATION", if (alert.armedAt > 0) alert.lastStructureEvent.ifBlank { "Waiting for closed 1m MSS" } else "Waiting for zone")
+                }
                 AlertDetailLine("STATE", if (isDown) "↓ ${alert.state.uppercase()}" else "↑ ${alert.state.uppercase()}", isDown)
             }
             Text("NOTE", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
@@ -634,41 +693,6 @@ private fun AlertDetailLine(label: String, value: String, danger: Boolean = fals
             letterSpacing = 1.3.sp, color = palette.muted)
         Text(value, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 13.sp,
             color = if (danger) palette.red else palette.bone)
-    }
-}
-
-@Composable
-private fun TriggeredRow(e: TriggeredEntity) {
-    val palette = Dossier.colors
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
-            .padding(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-<<<<<<< HEAD
-                    e.pair.ifBlank { "Price Alert" },
-=======
-                    e.pair.ifBlank { "Yildirim alert" },
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
-                    fontFamily = Dossier.fonts.spaceGrotesk,
-                    fontSize = 13.5.sp,
-                    color = palette.bone,
-                )
-                Text(
-                    listOf(e.target, e.note.ifBlank { "triggered" }).filter { it.isNotBlank() }.joinToString(" — "),
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 11.5.sp,
-                    color = palette.muted,
-                )
-            }
-            MonoLabel(e.triggeredAt.replace("T", " ").take(16), palette.dim)
-        }
     }
 }
 

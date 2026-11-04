@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pricealert.dossier.ui.i18n.AppLanguage
 import com.pricealert.dossier.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -24,6 +26,7 @@ data class ProviderConfig(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
+    val language: AppLanguage = AppLanguage.EN,
     val hiddenPairs: List<String> = emptyList(),
     val activeProvider: String = "demo",
     val providers: Map<String, ProviderConfig> = emptyMap(),
@@ -31,12 +34,25 @@ data class AppSettings(
     val telegramChatId: String = "",
     val baleBotToken: String = "",
     val baleChatId: String = "",
+    /** ARGB colour of an up candle / a down candle, chosen in the chart toolbar. */
+    val candleBull: Long = 0xFF0AB312,
+    val candleBear: Long = 0xFF0F0F0F,
+    val candleAppearance: CandleAppearance = CandleAppearance(),
+    /** Chart surface: `steel` (light grey) or `night` (dark). */
+    val chartSkin: String = "steel",
+    /** ARGB colour behind the candles; 0 = the skin's own surface. */
+    val chartBackground: Long = 0L,
+    /** User drawings per symbol as one JSON object. */
+    val chartDrawings: String = "{}",
+    /** The pre-trade checklist sheet: pair, setup, timeframe and ticked answers. */
+    val checklist: String = "{}",
 )
 
 class SettingsStore(private val context: Context) {
 
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
+        val LANGUAGE = stringPreferencesKey("ui_language")
         val HIDDEN_PAIRS = stringPreferencesKey("hidden_pairs")
         val ACTIVE_PROVIDER = stringPreferencesKey("active_provider")
         val TELEGRAM_TOKEN = stringPreferencesKey("telegram_bot_token")
@@ -44,6 +60,13 @@ class SettingsStore(private val context: Context) {
         val BALE_TOKEN = stringPreferencesKey("bale_bot_token")
         val BALE_CHAT = stringPreferencesKey("bale_chat_id")
         val PROVIDERS = stringPreferencesKey("ai_providers_json")
+        val CANDLE_BULL = longPreferencesKey("candle_bull_color")
+        val CANDLE_BEAR = longPreferencesKey("candle_bear_color")
+        val CANDLE_APPEARANCE = stringPreferencesKey("candle_appearance_json")
+        val CHART_DRAWINGS = stringPreferencesKey("chart_drawings_json")
+        val CHART_SKIN = stringPreferencesKey("chart_skin")
+        val CHART_BACKGROUND = longPreferencesKey("chart_background")
+        val CHECKLIST = stringPreferencesKey("pre_trade_checklist_json")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -51,6 +74,7 @@ class SettingsStore(private val context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(p[Keys.THEME] ?: ThemeMode.NIGHT.name)
             }.getOrDefault(ThemeMode.NIGHT),
+            language = AppLanguage.fromTag(p[Keys.LANGUAGE]),
             hiddenPairs = p[Keys.HIDDEN_PAIRS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
             activeProvider = p[Keys.ACTIVE_PROVIDER] ?: "demo",
@@ -59,11 +83,72 @@ class SettingsStore(private val context: Context) {
             telegramChatId = p[Keys.TELEGRAM_CHAT].orEmpty(),
             baleBotToken = p[Keys.BALE_TOKEN].orEmpty(),
             baleChatId = p[Keys.BALE_CHAT].orEmpty(),
+            candleBull = p[Keys.CANDLE_BULL] ?: 0xFF0AB312,
+            candleBear = p[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F,
+            candleAppearance = CandleAppearance.decode(p[Keys.CANDLE_APPEARANCE], p[Keys.CANDLE_BULL] ?: 0xFF0AB312, p[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F),
+            chartSkin = p[Keys.CHART_SKIN] ?: "steel",
+            chartBackground = p[Keys.CHART_BACKGROUND] ?: 0L,
+            chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
+            checklist = p[Keys.CHECKLIST] ?: "{}",
         )
     }
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    /** Chart skin plus the candle pair that goes with it, in one write. */
+    suspend fun setChartSkin(id: String, bull: Long, bear: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CHART_SKIN] = id
+            val appearance = CandleAppearance.decode(prefs[Keys.CANDLE_APPEARANCE], prefs[Keys.CANDLE_BULL] ?: 0xFF0AB312, prefs[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F)
+            prefs[Keys.CANDLE_APPEARANCE] = appearance.withColors(bull, bear).encode()
+            prefs[Keys.CANDLE_BULL] = bull
+            prefs[Keys.CANDLE_BEAR] = bear
+        }
+    }
+
+    /** Chart background override; 0 goes back to the skin's own surface. */
+    suspend fun setChartBackground(argb: Long) {
+        context.dataStore.edit { prefs ->
+            if (argb == 0L) prefs.remove(Keys.CHART_BACKGROUND) else prefs[Keys.CHART_BACKGROUND] = argb
+        }
+    }
+
+    suspend fun setCandleColors(bull: Long, bear: Long) = updateCandleAppearance { it.withColors(bull, bear) }
+
+    suspend fun updateCandleAppearance(transform: (CandleAppearance) -> CandleAppearance) {
+        context.dataStore.edit { prefs ->
+            val current = CandleAppearance.decode(prefs[Keys.CANDLE_APPEARANCE], prefs[Keys.CANDLE_BULL] ?: 0xFF0AB312, prefs[Keys.CANDLE_BEAR] ?: 0xFF0F0F0F)
+            val next = transform(current)
+            prefs[Keys.CANDLE_APPEARANCE] = next.encode()
+            prefs[Keys.CANDLE_BULL] = next.bodyUp
+            prefs[Keys.CANDLE_BEAR] = next.bodyDown
+        }
+    }
+
+    /** Stores the pre-trade checklist: what is planned and what has been ticked. */
+    suspend fun setChecklist(json: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.CHECKLIST] = json }
+    }
+
+    /** Read and modify the shared checklist in one DataStore transaction. */
+    suspend fun updateChecklist(transform: (String) -> String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CHECKLIST] = transform(prefs[Keys.CHECKLIST] ?: "{}")
+        }
+    }
+
+    /** Stores the whole drawing map (one JSON object keyed by symbol). */
+    suspend fun setChartDrawings(json: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.CHART_DRAWINGS] = json }
+    }
+
+    /** Modify the map within the DataStore transaction, without clobbering another chart. */
+    suspend fun updateChartDrawings(transform: (String) -> String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CHART_DRAWINGS] = transform(prefs[Keys.CHART_DRAWINGS] ?: "{}")
+        }
     }
 
     suspend fun setHiddenPairs(pairs: List<String>) {

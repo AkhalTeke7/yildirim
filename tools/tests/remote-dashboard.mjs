@@ -1,0 +1,719 @@
+/** Run: npm install --no-save --package-lock=false jsdom
+ *       node --experimental-default-type=module tools/tests/remote-dashboard.mjs
+ * Fixtures below are test-only: the production dashboard always uses the phone API.
+ */
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://phone.test' });
+for (const key of ['window', 'document', 'navigator', 'localStorage', 'location']) {
+  Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
+}
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
+window.cancelAnimationFrame = window.clearTimeout;
+const rects = [];
+const canvasText = [];
+const drawing = {
+  measureText: () => ({ width: 30 }),
+  fillRect: (...args) => rects.push({ fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
+  fillText: (text) => canvasText.push(text),
+  setLineDash: () => {},
+};
+const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
+dom.window.HTMLCanvasElement.prototype.getContext = () => context;
+dom.window.HTMLCanvasElement.prototype.setPointerCapture = () => {};
+const { api } = await import('../../app/src/main/assets/remote/js/api.js');
+const journal = (await import('../../app/src/main/assets/remote/js/views/journal.js')).default;
+const news = (await import('../../app/src/main/assets/remote/js/views/news.js')).default;
+const ai = (await import('../../app/src/main/assets/remote/js/views/ai.js')).default;
+const settingsView = (await import('../../app/src/main/assets/remote/js/views/settings.js')).default;
+const markets = (await import('../../app/src/main/assets/remote/js/views/markets.js')).default;
+const alertsView = (await import('../../app/src/main/assets/remote/js/views/alerts.js')).default;
+const sessionsView = (await import('../../app/src/main/assets/remote/js/views/sessions.js')).default;
+const checklistView = (await import('../../app/src/main/assets/remote/js/views/checklist.js')).default;
+const listeners = new Map();
+const ctx = { bus: { on: (name, handler) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(handler); return () => listeners.get(name).delete(handler); } }, features: [] };
+const emit = (name, payload) => listeners.get(name)?.forEach((handler) => handler(payload));
+const root = document.createElement('main'); document.body.append(root);
+const trade = { id: 1, pair: 'Gold / USD', direction: 'Long', outcome: 'WIN', result: 'WIN', pnlValue: 25, strategies: ['Breakout'], note: 'test note', createdAt: 123, images: [{ url: '/api/journal/images/chart.jpg', caption: 'Entry chart' }] };
+api.get = async (path) => {
+  if (path.endsWith('/trades')) return { trades: [trade] };
+  if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
+  if (path.endsWith('/stats')) return { trades: 1, wins: 1, losses: 0, breakeven: 0, net: 25, winRate: 100 };
+  return { pairs: [] };
+};
+let dispose = await journal(ctx, root, {});
+assert(!root.textContent.includes('Loading the journal'));
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+// The numbers moved to their own page: the journal keeps a link, not a mode.
+assert(!root.querySelector('.journal-analysis'));
+assert(!root.querySelector('.analysis-workspace'));
+const openAnalysis = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open analysis');
+assert(openAnalysis, 'the journal points at the analysis page');
+window.location.hash = '#/journal';
+openAnalysis.click();
+assert.equal(window.location.hash, '#/analysis');
+const search = root.querySelector('input[placeholder^="Search a pair"]');
+assert(search, 'the journal carries a search box');
+search.value = 'no-match'; search.dispatchEvent(new window.Event('input'));
+assert.equal(root.querySelectorAll('.journal-trade').length, 0);
+assert(root.textContent.includes('No trade matches'));
+search.value = ''; search.dispatchEvent(new window.Event('input'));
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+assert(!root.textContent.includes('No trade matches'));
+
+// The query is a grammar, not one substring of everything: a field narrows it, and a
+// leading minus takes a match away. `Breakout` here is a strategy, not a tag — which is
+// exactly the distinction the old single substring could not make.
+const typed = (value) => { search.value = value; search.dispatchEvent(new window.Event('input')); };
+typed('strategy:breakout');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'a strategy field finds it');
+typed('tag:breakout');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'but it is not tagged breakout');
+typed('pair:gold');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'a pair field finds it');
+typed('breakout -win');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'a minus takes the winner away');
+typed('"test note"');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'a phrase in quotes stays whole');
+typed('');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+
+// The filters are selects, and the count says what they left.
+const selects = [...root.querySelectorAll('.journal-filters__grid select')];
+assert.equal(selects.length, 5, 'pair, outcome, direction, strategy and sort');
+const [pairSelect, outcomeSelect, directionSelect, strategySelect, sortSelect] = selects;
+const pick = (select, value) => { select.value = value; select.dispatchEvent(new window.Event('change')); };
+pick(pairSelect, 'Gold / USD');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the pair filter keeps it');
+pick(outcomeSelect, 'LOSS');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'a losing-only filter drops a winner');
+assert(root.textContent.includes('0 of 1'), 'and the count says so');
+pick(outcomeSelect, '');
+pick(directionSelect, 'Short');
+assert.equal(root.querySelectorAll('.journal-trade').length, 0, 'the direction filter works too');
+pick(directionSelect, '');
+pick(strategySelect, 'Breakout');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'as does the strategy filter');
+pick(strategySelect, '');
+pick(sortSelect, 'best');
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+assert(root.textContent.includes('1 of 1'));
+pick(pairSelect, '');
+const clear = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Clear');
+assert(clear, 'the bar can be cleared in one go');
+clear.click();
+assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+assert.equal(search.value, '', 'clearing empties the box too');
+// Dossier image opens the stored, authenticated image, not a thumbnail rendition.
+const dossierButton = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'View dossier');
+dossierButton.focus(); dossierButton.click();
+const dossier = document.querySelector('.modal-backdrop');
+const dossierHeader = dossier.querySelector('.modal__head');
+assert(dossierHeader.querySelector(':scope > button[aria-label="Close"]'));
+assert(!dossierHeader.querySelector('.section-label button'));
+const imageButton = dossier.querySelector('.trade-images button');
+imageButton.focus(); imageButton.click();
+assert.equal(document.querySelectorAll('.modal-backdrop').length, 2);
+const viewer = document.querySelector('.modal--image');
+assert.equal(viewer.querySelector('.journal-image-viewer img').getAttribute('src'), api.url('/api/journal/images/chart.jpg'));
+const sizeToggle = [...viewer.querySelectorAll('button')].find((b) => b.textContent === 'Actual size');
+sizeToggle.click();
+assert.equal(sizeToggle.getAttribute('aria-pressed'), 'true');
+assert(viewer.querySelector('.journal-image-viewer--actual'));
+sizeToggle.click();
+assert(!viewer.querySelector('.journal-image-viewer--actual'));
+document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+assert.equal(document.querySelectorAll('.modal-backdrop').length, 1, 'Escape closes viewer, not the dossier beneath');
+assert.equal(document.activeElement, imageButton);
+imageButton.click();
+const failedViewer = document.querySelector('.modal--image');
+failedViewer.querySelector('img').dispatchEvent(new window.Event('error'));
+assert(failedViewer.textContent.includes('Could not load the image'));
+failedViewer.querySelector('[aria-label="Close"]').click();
+dossierHeader.querySelector('[aria-label="Close"]').click();
+assert.equal(document.querySelectorAll('.modal-backdrop').length, 0);
+assert.equal(document.activeElement, dossierButton);
+root.querySelector('.journal-thumb').click();
+assert(document.querySelector('.modal--image'), 'List thumbnails also open the image directly');
+document.querySelector('.modal--image [aria-label="Close"]').click();
+
+// One dossier is one line: number, pair and the trade's facts on the header row, then
+// its charts side by side. The number is the dossier's place in the journal — never its
+// database row, which kept counting after a delete and left the journal starting at #02.
+assert.equal(root.querySelector('.journal-trade__number').textContent.trim(), '#01', 'the first dossier is #01');
+assert(!root.textContent.includes('#1 '), 'the row id is not printed as the number');
+assert.equal(root.querySelectorAll('.journal-trade .journal-chart').length, 1, 'one figure per chart');
+assert.equal(root.querySelector('.journal-chart__label .mono').textContent.trim(), '01 · 1 MIN', 'a chart names its slot');
+assert(root.querySelector('.journal-trade__line .journal-trade__pair'), 'the pair sits on the header row');
+assert(root.querySelector('.journal-trade__line .journal-trade__pnl'), 'and so does the PnL');
+dispose();
+
+// Ids 2, 5 and 9: 1, 3, 4, 6, 7 and 8 were deleted. The journal still numbers 01..N.
+const numbered = (id, journalDate, createdAt, pair) => ({
+  id, journalDate, createdAt, pair, direction: 'Long', outcome: 'WIN', result: 'WIN',
+  pnlValue: 10, strategies: ['Breakout'], note: '', images: [],
+});
+const journalFixture = async (path) => {
+  if (path.endsWith('/trades')) {
+    return { trades: [numbered(9, '2026-10-03', 999, 'GBP / USD'), numbered(5, '2026-10-02', 555, 'EUR / USD'), numbered(2, '2026-10-01', 222, 'Gold / USD')] };
+  }
+  if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
+  if (path.endsWith('/stats')) return { trades: 3, wins: 3, losses: 0, breakeven: 0, net: 30, winRate: 100 };
+  return { pairs: [] };
+};
+api.get = journalFixture;
+dispose = await journal(ctx, root, {});
+assert.deepEqual(
+  [...root.querySelectorAll('.journal-trade__number')].map((node) => node.textContent.trim()),
+  ['#01', '#02', '#03'],
+  'a deleted dossier leaves no gap: the journal counts 01..N',
+);
+assert.deepEqual(
+  [...root.querySelectorAll('.journal-trade__pair')].map((node) => node.textContent),
+  ['GBP / USD', 'EUR / USD', 'Gold / USD'],
+  'and the newest journal date is #01',
+);
+dispose();
+api.get = async (path) => {
+  if (path.includes('/events')) throw new Error('Calendar fetch failed: Read timed out');
+  return { countries: ['US'] };
+};
+dispose = await news(ctx, root, {});
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert(!root.textContent.includes('Loading the calendar'));
+assert(root.textContent.includes('The calendar did not answer'));
+const allFilter = root.querySelector('.news-importance-filter select');
+allFilter.value = 'ALL'; allFilter.dispatchEvent(new window.Event('change'));
+assert(root.textContent.includes('The calendar did not answer'), 'filters must not hide a fetch failure');
+assert(!root.textContent.includes('No events match'));
+assert([...root.querySelectorAll('button')].some((b) => b.textContent.includes('Previous')));
+dispose();
+let completeNews;
+api.get = (path) => path.includes('/events') ? new Promise((resolve) => { completeNews = resolve; }) : Promise.resolve({ countries: ['US'] });
+dispose = await news(ctx, root, {});
+const loadingImportance = root.querySelector('.news-importance-filter select');
+loadingImportance.value = 'ALL'; loadingImportance.dispatchEvent(new window.Event('change'));
+assert(root.textContent.includes('Loading the calendar'), 'filters must not hide loading');
+completeNews({ from: 1, to: 2, count: 1, events: [{ title: 'Test event', time: 123, country: 'US', importance: 1 }] });
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert(root.textContent.includes('Test event'));
+assert(!root.textContent.includes('Loading the calendar'));
+dispose();
+api.get = async (path) => {
+  if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold / USD', symbol: 'XAUUSD' }, { pair: 'EUR / USD', symbol: 'EURUSD' }] };
+  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '1', label: '1M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '1H', label: '1H' }, { value: '4H', label: '4H' }, { value: '1D', label: '1D' }], candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }], background: 'default', style: { background: '#dce1e6ff' }, backgrounds: [{ id: 'default', label: 'Skin default', color: '' }, { id: 'navy', label: 'Navy', color: '#10243a' }] };
+  return { themes: [] };
+};
+const backgroundCalls = [];
+api.put = async (path, body) => {
+  if (path === '/api/markets/background') {
+    backgroundCalls.push(body);
+    return { background: body.id || 'custom', style: { background: body.color || '#10243a' } };
+  }
+  return {};
+};
+const runCalls = [];
+const orderBlock = { leftTime: 600000, rightTime: 1200000, top: 12, bottom: 9, fill: '#26A69A', fillAlpha: 0.2, border: '#26A69A', borderAlpha: 1, borderWidth: 1, dashed: false, extendRight: true };
+api.post = async (path, body) => {
+  runCalls.push({ path, body });
+  if (path === '/api/indicators/run') return { result: { overlay: true, boxes: [orderBlock], plots: [], hlines: [], lines: [], labels: [],
+    bgcolors: [{ time: 600000, color: '#123456', alpha: 0.4 }],
+    table: { position: 'top_right', columns: 1, rows: 1, border: '#eeeeee', cells: [{ column: 0, row: 0, text: 'OB Dashboard', color: '#ffffff' }] } } };
+  if (path === '/api/markets/chart/open') return { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path === '/api/markets/panes/layout') {
+    const shapes = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2] };
+    const labels = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes' };
+    const [count, rows, columns] = shapes[body.layout] || [1, 1, 1];
+    return {
+      layout: body.layout, label: labels[body.layout] || 'One chart', count, rows, columns,
+      panes: Array.from({ length: count }, (_, index) => ({ index, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] })),
+    };
+  }
+  if (path === '/api/markets/panes/open') {
+    return {
+      index: body.index, symbol: body.symbol, interval: body.interval,
+      chart: { index: body.index, symbol: body.symbol, interval: body.interval, loading: false, candles: [] },
+    };
+  }
+  return {};
+};
+const getMarket = api.get;
+api.get = async (path) => {
+  if (path === '/api/markets/panes') {
+    return {
+      layout: 'single', label: 'One chart', count: 1, rows: 1, columns: 1,
+      panes: [{ index: 0, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] }],
+    };
+  }
+  if (path.startsWith('/api/indicators/chart')) {
+    return { attached: [{ id: 'a1', scriptId: 'builtin-ict_order_block', title: 'ICT Order Block', visible: true, overlay: true, settings: {} }] };
+  }
+  return getMarket(path);
+};
+dispose = await markets(ctx, root, {});
+assert(!root.textContent.includes('Watchlist'));
+assert.equal(root.querySelector('select').options.length, 2);
+assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 4);
+assert(root.querySelector('[title="Select multiple drawings"]'));
+assert(!root.querySelector('[title="Candle look"]'), 'duplicate candle look control is removed');
+// The card is compact: ticker + instrument select, no big pair/quote row, no
+// strip label and no Find/feed/drawings drawer — the chart owns the space.
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
+const drawingMenu = root.querySelector('.chart-drawing-menu');
+assert(drawingMenu && !drawingMenu.open, 'drawing controls start in a compact, discoverable menu');
+assert.equal(drawingMenu.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
+assert(drawingMenu.querySelector('[data-tool="long"]') && drawingMenu.querySelector('[data-tool="short"]'), 'position tools are present');
+drawingMenu.querySelector('summary').click();
+assert(drawingMenu.open, 'the drawing menu opens');
+drawingMenu.querySelector('[data-tool="v"]').click();
+assert(!drawingMenu.open, 'choosing a tool closes the menu');
+assert.equal(drawingMenu.querySelector('[data-tool="v"]').getAttribute('aria-pressed'), 'true');
+assert(drawingMenu.querySelector('.chart-drawing-menu__selection').textContent.includes('Vertical'));
+root.querySelector('[aria-label="Full screen chart"]').click();
+assert(root.querySelector('.chart-card--full') && drawingMenu.open, 'fullscreen keeps the full drawing rail visible');
+drawingMenu.querySelector('[data-tool="none"]').click();
+assert(drawingMenu.open, 'fullscreen tool choice keeps the rail open');
+root.querySelector('[aria-label="Leave full screen"]').click();
+assert(!drawingMenu.open && !root.querySelector('.chart-card--full'), 'leaving fullscreen restores the compact menu');
+
+const instrument = root.querySelector('[aria-label="Chart instrument"]');
+assert.equal(instrument.closest('label').querySelector('.chart-instrument__label').textContent, 'Instrument');
+assert.equal(instrument.selectedOptions[0].textContent, 'Gold / USD');
+assert(root.querySelector('.chart-head__market').contains(root.querySelector('.chart-head__feed')), 'status is grouped with the instrument');
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Cached', 'loaded bars alone do not imply a live feed');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Live · 200 bars', loading: false, failed: false });
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Live');
+assert.equal(root.querySelector('.chart-head__dot').dataset.state, 'live');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Cached · refreshing…', loading: true, failed: false });
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Updating');
+assert.notEqual(root.querySelector('.chart-head__dot').dataset.state, 'live');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Disconnected', loading: false, failed: true });
+assert.equal(root.querySelector('.chart-head__feed').textContent, 'Feed issue');
+emit('chart.update', { symbol: 'XAUUSD', interval: '5', status: 'Live · 200 bars', loading: false, failed: false });
+assert(!root.querySelector('.chart-head__pair'), 'the big pair heading is gone');
+assert(!root.querySelector('.chart-head__quote'), 'the big quote is gone');
+assert(!root.querySelector('.chart-strip__label'), 'the PRICE CHART strip is gone');
+assert(!root.querySelector('.chart-drawer'), 'the Find/feed/drawings drawer is gone');
+assert(root.querySelector('.chart-topbar [aria-label="Requested candle history"]'));
+
+// Split view: one button cycles one chart -> two columns -> two rows -> four panes.
+const layoutButton = root.querySelector('[aria-label^="Chart layout"]');
+assert(layoutButton, 'the chart header offers a layout button');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'one chart until a layout is chosen');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-v');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two columns means two charts');
+assert(root.querySelector('.chart--pane'), 'the extra pane is its own canvas');
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart starts focused');
+emit('panes.update', { index: 1, symbol: 'EURUSD', interval: '15' });
+assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 'EURUSD \u00b7 15',
+  'each pane names its own instrument and timeframe');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-h');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the grid holds four charts');
+layoutButton.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'and the cycle returns to one chart');
+assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
+assert.equal(root.querySelector('select').options.length, 2);
+assert(!root.textContent.includes('null'));
+root.querySelector('[aria-label="Chart appearance"]').click();
+const backgroundGroup = document.querySelector('[aria-label="Chart background"]');
+assert(backgroundGroup, 'appearance includes shared background presets');
+[...backgroundGroup.querySelectorAll('button')].find((b) => b.textContent.includes('Navy')).click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(backgroundCalls.at(-1), { id: 'navy' });
+assert.equal(document.querySelector('[aria-label="Chart background"] button[aria-pressed="true"]').textContent.trim(), 'Navy');
+const colorPicker = document.querySelector('[aria-label="Custom chart background colour"]');
+colorPicker.value = '#254b70'; colorPicker.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(backgroundCalls.at(-1), { color: '#254b70' });
+assert(document.querySelector('[aria-label="Custom chart background colour"]').closest('label').classList.contains('chip--active'));
+document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
+const canvas = root.querySelector('canvas');
+canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100, cancelable: true }));
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(context.fillStyle !== undefined, true);
+// Attached studies are run on the phone and painted here: an order block has to
+// reach the canvas, otherwise the web chart silently drops what the app draws.
+await new Promise((resolve) => setTimeout(resolve, 1200));
+const run = runCalls.find((entry) => entry.path === '/api/indicators/run');
+assert(run, 'the attached order-block study is run');
+assert.equal(run.body.symbol, 'XAUUSD');
+assert.equal(run.body.interval, '5');
+assert.equal(run.body.attachmentId, 'a1');
+const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.alpha ?? 1) - 0.2) < 0.001);
+assert(box, 'the order block is filled with its own colour and alpha');
+assert(rects.some((entry) => entry.fill === '#123456' && entry.alpha === 0.4), 'indicator backgrounds reach the canvas');
+assert(canvasText.includes('OB Dashboard'), 'the returned indicator table reaches the canvas');
+// Timeframes sit behind one select button: it names the active timeframe and
+// opens the phone's full list (with the star rail) only when a human asks.
+const intervalSelect = root.querySelector('.chart-intervals .chart-interval-select');
+assert(intervalSelect, 'the timeframe rail is a single select button');
+const activeTimeframe = () => intervalSelect.querySelector('.chart-interval-select__label').textContent.trim();
+assert.equal(activeTimeframe(), '5M', 'the button names the active timeframe');
+const openTimeframes = () => {
+  intervalSelect.click();
+  const dialog = [...document.querySelectorAll('.modal-backdrop')].at(-1);
+  assert(dialog, 'the timeframe list opens');
+  const items = [...dialog.querySelectorAll('.chart-interval-item')];
+  return { dialog, items, label: (item) => item.querySelector('.chart-interval-item__label').textContent.trim() };
+};
+const timeframeList = openTimeframes();
+assert.deepEqual(timeframeList.items.map(timeframeList.label), ['1M', '3M', '5M', '15M', '30M', '1H', '4H', '1D'],
+  'every timeframe the phone offers is listed');
+timeframeList.dialog.querySelector('button[aria-label="Close"]').click();
+assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, 'closing the list leaves the chart alone');
+for (const [label, interval] of [['1M', '1'], ['3M', '3'], ['30M', '30']]) {
+  const { items, label: text } = openTimeframes();
+  const item = items.find((candidate) => text(candidate) === label);
+  assert(item, `${label} is offered`);
+  item.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, `choosing ${label} closes the list`);
+  assert.equal(runCalls.findLast((entry) => entry.path === '/api/markets/chart/open').body.interval, interval, `${label} requests the correct candle series`);
+  assert.equal(activeTimeframe(), label, `${label} becomes the active timeframe`);
+}
+const retainedLabel = intervalSelect.querySelector('.chart-interval-select__label');
+emit('chart.update', { symbol: 'XAUUSD', interval: '30', status: 'Live · 200 bars', loading: false, failed: false });
+assert.equal(intervalSelect.querySelector('.chart-interval-select__label'), retainedLabel, 'live ticks do not rebuild the timeframe control');
+// Starring a timeframe remembers it and floats it to the top of the next list.
+const starList = openTimeframes();
+starList.items.find((item) => starList.label(item) === '15M').querySelector('.chart-interval-item__star').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(localStorage.getItem('yildirim.chart.starredIntervals'), '["15"]', 'the starred timeframe is remembered');
+const starredList = openTimeframes();
+assert.equal(starredList.label(starredList.items[0]), '15M', 'starred timeframes float to the top of the list');
+assert.equal(starredList.items[0].querySelector('.chart-interval-item__star').getAttribute('aria-pressed'), 'true', 'the star stays pressed');
+starredList.dialog.querySelector('button[aria-label="Close"]').click();
+
+
+
+// A timeframe switch must fetch the same attachment and execute it against the
+// new chart feed, even while frequent live updates continue to arrive.
+for (let i = 0; i < 7; i += 1) {
+  emit('chart.update', { symbol: 'XAUUSD', interval: '15', candles: Array.from({ length: 40 }, (_, j) => ({ t: j * 900000, o: 10, c: 11, h: 12, l: 9, v: 10 })) });
+  await new Promise((resolve) => setTimeout(resolve, 180));
+}
+await new Promise((resolve) => setTimeout(resolve, 500));
+assert(runCalls.some((entry) => entry.path === '/api/indicators/run' && entry.body.attachmentId === 'a1' && entry.body.interval === '15'), 'indicator reruns on the new timeframe despite live ticks');
+instrument.value = 'EURUSD'; instrument.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 20));
+const open = runCalls.findLast((entry) => entry.path === '/api/markets/chart/open');
+assert.equal(open.body.symbol, 'EURUSD', 'visible selector changes the shared chart instrument');
+assert.equal(instrument.selectedOptions[0].textContent, 'EUR / USD');
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'EURUSD');
+emit('chart.update', { symbol: 'XAUUSD', interval: '15', status: 'Live', loading: false, failed: false });
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD', 'phone chart updates also refresh the symbol');
+assert.equal(instrument.value, 'XAUUSD');
+api.post = async () => { throw new Error('network unavailable'); };
+instrument.value = 'EURUSD'; instrument.dispatchEvent(new window.Event('change'));
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(instrument.value, 'XAUUSD', 'failed selection returns to the actual instrument');
+dispose();
+// Alerts is about what is armed now: the crossing archive is gone from the page
+// and it must not even be requested.
+const alertFetches = [];
+api.get = async (path) => {
+  alertFetches.push(path);
+  if (path === '/api/alerts') return { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', targetInput: '3900', target: 3900, enabled: true, channel: 'Phone' }], channels: ['Phone'], pairs: ['Gold / USD'] };
+  if (path === '/api/alerts/engine') return { total: 1, enabled: 1, feed: 'live', quotes: 12 };
+  if (path === '/api/markets/quotes') return { quotes: [] };
+  return {};
+};
+dispose = await alertsView(ctx, root, {});
+assert(root.textContent.includes('Gold / USD'));
+assert(!alertFetches.some((path) => path.includes('/triggered')), 'no crossing archive request');
+assert(!root.textContent.toLowerCase().includes('crossing'), 'no past/triggered alerts section');
+assert(root.textContent.includes('waiting for target'), 'normal alerts wait for price');
+root.querySelector('button[title="Edit alert"]').click();
+const alertEditor = document.querySelector('.modal-backdrop');
+assert(alertEditor.textContent.includes('Minimum pivot separation (ATR)'));
+assert(alertEditor.textContent.includes('Minimum break distance (ATR)'));
+const condition = [...alertEditor.querySelectorAll('label')].find((l) => l.textContent.startsWith('Condition')).querySelector('select');
+assert.equal(condition.value, 'none', 'ordinary alert is the default');
+assert.equal([...alertEditor.querySelectorAll('label')].find((l) => l.textContent.includes('Minimum pivot separation (ATR)')).parentElement.style.display, 'none');
+pick(condition, 'mss1m');
+assert(alertEditor.textContent.includes('closed 1-minute candles'));
+assert.equal([...alertEditor.querySelectorAll('label')].find((l) => l.textContent.includes('Minimum pivot separation (ATR)')).parentElement.style.display, '');
+alertEditor.querySelector('button[aria-label="Close"]').click();
+emit('alerts.changed', { alerts: [{ id: 'a1', pair: 'Gold / USD', symbol: 'XAUUSD', target: 3900, enabled: true, phase: 'confirmation', channel: 'Phone', confirmationMode: 'mss1m' }] });
+assert(root.textContent.includes('waiting for 1m MSS'), 'second stage is shown');
+dispose();
+
+// Market sessions: the windows and the overlap come from the phone, and every bar
+// has to sit on the same 24-hour scale as the hour ruler.
+const sessions = {
+  zone: 'Tehran', utcOffset: 'UTC+3:30', clock: '19:19', date: 'Sunday, 1 November',
+  note: 'Hours move by 1h when daylight saving changes in each city.',
+  overlap: {
+    label: 'PEAK OVERLAP', active: true, tone: 'up', start: 990, end: 1230, times: '16:30 – 20:30',
+    note: 'London and New York are both open. The overlap ends in 1h 11m.', minutesLeft: 71,
+    segments: [{ start: 990, end: 1230 }],
+  },
+  sessions: [
+    { id: 'syd', city: 'Sydney', tone: 'muted', open: false, start: 30, end: 570, opensAt: '00:30', closesAt: '09:30', hint: 'Opens in 5h 11m', segments: [{ start: 30, end: 570 }] },
+    { id: 'tyo', city: 'Tokyo', tone: 'red', open: false, start: 210, end: 750, opensAt: '03:30', closesAt: '12:30', hint: 'Opens in 8h 11m', segments: [{ start: 210, end: 750 }] },
+    { id: 'ldn', city: 'London', tone: 'up', open: true, start: 690, end: 1230, opensAt: '11:30', closesAt: '20:30', hint: 'Closes in 1h 11m', segments: [{ start: 690, end: 1230 }] },
+    { id: 'nyc', city: 'New York', tone: 'bone', open: true, start: 990, end: 1530, opensAt: '16:30', closesAt: '01:30', hint: 'Closes in 6h 11m', segments: [{ start: 0, end: 90 }, { start: 990, end: 1440 }] },
+  ],
+};
+api.get = async (path) => (path === '/api/sessions' ? sessions : {});
+dispose = await sessionsView(ctx, root, {});
+assert.equal(root.querySelectorAll('.session-map__track').length, 4);
+assert.equal(root.querySelectorAll('.session-map__name').length, 4, 'each track is named once, in its own column');
+assert(root.querySelector('.session-map__lanes'), 'the tracks share one lane stack');
+const bar = root.querySelector('.session-bar--up');
+assert(bar.style.left.startsWith('47.916'), '11:30 lands at 690/1440 of the track');
+// The overlap is a single window, so it is painted once across every lane instead of
+// appearing as four disconnected boxes — that was the four-green-boxes confusion.
+assert.equal(root.querySelectorAll('.session-overlap').length, 1, 'the overlap is one band, not one per track');
+assert(root.querySelector('.session-overlap').style.left.startsWith('68.75'), '16:30 lands at 990/1440');
+assert(root.querySelector('.session-overlap').style.width.startsWith('16.666'), '240 minutes wide');
+assert(root.querySelectorAll('.session-now').length === 1, 'one now rule for the whole map');
+assert(root.querySelector('.session-now').style.left.startsWith('80.486'), 'the now rule lands at 19:19');
+assert(root.querySelector('.session-badge__dot--up'), 'the pill dot wears the tone of the floor it names');
+assert(root.textContent.includes('PEAK OVERLAP'));
+assert(root.textContent.includes('Closes in 1h 11m'), 'the countdown is the phone’s');
+assert.equal(root.querySelectorAll('.session-card').length, 4);
+assert.equal(root.querySelectorAll('.session-bar').length, 5, 'New York wraps past midnight into 2 bars');
+dispose();
+
+// The checklist writes the whole ticked set on every change, so two tabs cannot
+// merge their way into a wrong score.
+const groups = () => [
+  { id: 'market', title: 'MARKET', done: 0, total: 3, items: [
+    { id: 'trend', label: 'Higher-timeframe trend agrees', checked: false },
+    { id: 'news', label: 'No high-impact news soon', checked: false },
+    { id: 'session', label: 'Active session (London / NY)', checked: false }] },
+  { id: 'setup', title: 'SETUP', done: 0, total: 3, items: [
+    { id: 'bos', label: 'Break of structure confirmed', checked: false },
+    { id: 'ob', label: 'Price retesting the order block', checked: false },
+    { id: 'candle', label: 'Entry candle closed as expected', checked: false }] },
+  { id: 'risk', title: 'RISK', done: 0, total: 3, items: [
+    { id: 'stop', label: 'Stop loss placed', checked: false },
+    { id: 'limit', label: 'Risk is within my per-trade limit', checked: false },
+    { id: 'rr', label: 'Reward-to-risk at least 1:2', checked: false }] },
+];
+function sheet(checked = ['trend', 'news', 'bos', 'stop'], extra = {}) {
+  const rows = groups().map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({ ...item, checked: checked.includes(item.id) })),
+    done: group.items.filter((item) => checked.includes(item.id)).length,
+  }));
+  const done = rows.reduce((sum, group) => sum + group.done, 0);
+  return {
+    done, total: 9, remaining: 9 - done, ready: done === 9,
+    pair: 'Gold / USD', setup: 'BOS retest', timeframe: '15M',
+    pairLabel: 'Gold / USD', setupLabel: 'BOS retest · 15M', groups: rows,
+    pairs: ['Gold / USD', 'NASDAQ / USD'], setups: ['BOS retest', 'Breakout'],
+    timeframes: ['5M', '15M', '1H', '4H', '1D'], limit: 40,
+    // The phone filters and sends the bank; the browser only renders what it is given.
+    suggestions: [
+      { id: 's_dxy', label: 'Dollar index agrees with the direction', group: 'market' },
+      { id: 's_volume', label: 'Volume agrees with the break', group: 'setup' },
+    ],
+    ...extra,
+  };
+}
+const writes = [];
+api.get = async (path) => (path === '/api/checklist' ? sheet() : {});
+api.put = async (path, body) => {
+  writes.push(body);
+  if (body.reset) return sheet([]);
+  if (body.checked) return sheet(body.checked);
+  if (body.toggleItem) return sheet(['trend', 'news', 'bos', 'stop'].filter(id => id !== body.toggleItem));
+  if (body.groups && body.items) return sheet(['news', 'bos', 'stop'], { groups: body.groups.map(g => ({...g, done: 0, total: body.items.filter(i => i.group === g.id).length, items: body.items.filter(i => i.group === g.id).map(i => ({...i, checked: false}))})) });
+  return sheet(['trend', 'news', 'bos', 'stop'], body);
+};
+dispose = await checklistView(ctx, root, {});
+assert.equal(root.querySelectorAll('.check-row').length, 9);
+assert.equal(root.querySelectorAll('.check-row.is-checked').length, 4);
+assert(root.textContent.includes('NOT READY'));
+assert(root.textContent.includes('5 LEFT TO CHECK'));
+
+// The external add section is gone: questions are added inside the Edit list
+// dialog, the same structure the phone now uses.
+assert(!root.querySelector('.check-add'), 'the outside add-question card is removed');
+const editButton = [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Edit list');
+assert(editButton, 'the score row carries the edit action');
+editButton.click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+// Dialogs live on document.body, above whatever page is mounted.
+const dialog = document.querySelector('.modal-backdrop');
+assert(dialog?.querySelector('.check-editor'), 'the editor opens as a dialog');
+assert.equal(dialog.querySelectorAll('.check-editor__group').length, 3);
+assert.equal(dialog.querySelectorAll('.check-editor__row').length, 9);
+assert(dialog.querySelector('.check-editor__add input'), 'each group can take a new question');
+assert(dialog.querySelectorAll('.check-editor__row input').length === 9, 'every question is editable in place');
+const bins = [...dialog.querySelectorAll('.check-editor__row .button--icon')];
+bins[0].click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(dialog.querySelectorAll('.check-editor__row').length, 8, 'one question removed');
+const addField = dialog.querySelector('.check-editor__add input');
+addField.value = 'Volume agrees with the break';
+addField.dispatchEvent(new window.Event('input'));
+dialog.querySelector('.check-editor__add .button--icon').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+const saveList = [...dialog.querySelectorAll('button')].find((node) => node.textContent.trim() === 'Save list');
+saveList.click();
+await new Promise((resolve) => setTimeout(resolve, 30));
+assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, 'saving closes the dialog');
+const saved = writes.at(-1);
+assert(Array.isArray(saved.items), 'saving the list sends the whole sheet');
+assert.equal(saved.items.length, 9, 'eight left, one added back');
+assert(saved.items.every((item) => item.id && item.group && item.label));
+assert(saved.items.some((item) => item.label === 'Volume agrees with the break'));
+api.get = async (path) => {
+  if (path.endsWith('/skills')) return { skills: [{ id: 'analyst', name: 'Market Analyst', builtin: true, tagline: 'Market context' }] };
+  if (path.endsWith('/providers')) return { active: 'demo', providers: [{ id: 'demo', name: 'Demo', keyless: true }] };
+  return { messages: [] };
+};
+dispose = await ai(ctx, root, {});
+assert(root.querySelector('.ai-rail'));
+assert.equal(root.querySelectorAll('.ai-rail > button[title]').length, 2);
+assert(root.querySelector('.ai-stage'));
+assert(root.querySelector('.ai-composer-dock textarea'));
+assert(root.querySelector('.ai-hero h1'));
+const promptButton = root.querySelector('.ai-suggestions button');
+promptButton.click();
+assert.equal(root.querySelector('.ai-composer-dock textarea').value, promptButton.textContent);
+emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**Hello' });
+emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**' });
+assert.equal(root.querySelector('.message--streaming strong').textContent, 'Hello');
+emit('messages.changed', { skillId: 'analyst', messages: [{ role: 'assistant', content: 'Saved reply', time: '09:05' }] });
+assert(root.querySelector('.msg-meta').textContent.includes('09:05'));
+assert(!root.textContent.includes('Invalid Date'));
+dispose();
+api.get = async (path) => {
+  if (path === '/api/settings') return { themeMode: 'DAY', themes: [{ id: 'DAY', label: 'Day', active: true }], skins: [], pairs: ['Gold / USD'], providers: {}, hiddenPairs: [], drawingKeys: [] };
+  if (path === '/api/alerts/channels') return { channels: [] };
+  return { skills: [] };
+};
+dispose = await settingsView(ctx, root, {});
+assert(root.querySelector('.settings-heading h1').textContent === 'Settings');
+const settingPanes = [...root.querySelectorAll('.settings-pane')];
+assert.equal(settingPanes.length, 6);
+assert(settingPanes[0].open);
+settingPanes[3].open = true;
+settingPanes[3].dispatchEvent(new window.Event('toggle'));
+assert.equal(settingPanes.filter((p) => p.open).length, 1);
+assert(root.textContent.includes('None yet'));
+assert(root.textContent.includes('Manage remote access'));
+assert(root.textContent.includes('Watchlist & session details'));
+dispose();
+const { markdown } = await import('../../app/src/main/assets/remote/js/markdown.js');
+const md = markdown('# Heading\n\n| Asset | Price |\n| --- | ---: |\n| Gold | **25** |\n\n> [!NOTE]\n> A useful note\n\n```js\nalert(1)\n```\n<script>alert(1)</script>\n[unsafe](javascript:alert(1))');
+assert.equal(md.querySelectorAll('table tbody tr').length, 1);
+assert.equal(md.querySelector('td strong').textContent, '25');
+assert(md.querySelector('blockquote'));
+assert.equal(md.querySelector('pre code').textContent, 'alert(1)');
+assert(!md.querySelector('script'));
+assert(!md.querySelector('a[href^="javascript:"]'));
+// Creating a level requires a deliberate draw gesture; normal pan must not create alerts.
+const { createChart } = await import('../../app/src/main/assets/remote/js/chart.js');
+const chartRoot = document.createElement('div');
+Object.defineProperties(chartRoot, { clientWidth: { value: 900 }, clientHeight: { value: 500 } });
+document.body.append(chartRoot);
+let picked = null;
+const chart = createChart(chartRoot, { onAlert: (price) => { picked = price; } });
+chart.update({ symbol: 'XAUUSD', interval: '5', candles: [{ t: 1, o: 10, c: 11, h: 12, l: 9 }, { t: 60001, o: 11, c: 10.5, h: 12, l: 9.5 }] });
+await new Promise((resolve) => setTimeout(resolve, 10));
+const cv = chartRoot.querySelector('canvas');
+const pointer = (type, x, y) => cv.dispatchEvent(new window.MouseEvent(type, { button: 0, clientX: x, clientY: y }));
+pointer('pointerdown', 200, 180); pointer('pointerup', 200, 180);
+assert.equal(picked, null);
+chart.setAlertMode(true);
+pointer('pointerdown', 200, 180); pointer('pointermove', 200, 220); pointer('pointerup', 200, 220);
+assert(Number.isFinite(picked) && picked > 9 && picked < 12);
+chart.destroy();
+// Analysis: one page, every figure from the phone, and the cuts it also keeps.
+const analysisView = (await import('../../app/src/main/assets/remote/js/views/analysis.js')).default;
+const localNow = new Date();
+const thisMonth = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}`;
+const day = `${thisMonth}-01`;
+const bucket = (label, count, wins, losses, pnl, grossProfit, grossLoss) => ({
+  label, count, wins, losses, breakeven: 0, pnl, grossProfit, grossLoss,
+  profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+  winRate: wins + losses ? Math.round(wins * 100 / (wins + losses)) : null,
+});
+const statsPayload = {
+  totalTrades: 24, trades: 24, wins: 15, losses: 9, breakeven: 0, winRate: 63,
+  net: 550, grossProfit: 1050, grossLoss: 500, profitFactor: 2.86,
+  averageWin: 56, averageLoss: -33, expectancy: 23, avgR: 0.76, rTrades: 21, maxDrawdown: 42,
+  best: { id: 1, pair: 'Gold / USD', date: day, pnl: 84 },
+  worst: { id: 2, pair: 'Gold / USD', date: day, pnl: -41 },
+  longCount: 18, shortCount: 6, longWinRate: 61, shortWinRate: 67, longPnl: 373, shortPnl: 177,
+  currentStreak: '2× WIN now', bestWinStreak: 3, worstLossStreak: 2,
+  equity: [0, 8, 12, 30, 45, 60],
+  histogram: [2, 4, 3, 5, 6, 2, 1, 1],
+  weekdayBuckets: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((label, index) => bucket(label, 2, 1, 1, index === 1 ? -22 : 20 + index * 10, 40, 20)),
+  sessionBuckets: [
+    bucket('Sydney', 5, 3, 2, 62, 150, 88),
+    bucket('Tokyo', 4, 1, 3, -84, 40, 124),
+    bucket('London', 8, 5, 3, 229, 340, 111),
+    bucket('New York', 11, 7, 4, 343, 480, 137),
+  ],
+  strategyBuckets: [bucket('BOS retest', 11, 8, 3, 357, 470, 113), bucket('Order block', 9, 5, 4, 177, 300, 123)],
+  pairBuckets: [bucket('Gold / USD', 18, 11, 7, 470, 800, 330)],
+  outcomeStreaks: [{ code: 'W', count: 2 }, { code: 'L', count: 1 }],
+  daily: [{ date: day, count: 1, pnl: 25 }, { date: `${thisMonth}-02`, count: 1, pnl: -12 }],
+};
+const analysisTrades = [
+  { ...trade, id: 11, journalDate: day, pnlValue: 25, outcome: 'WIN', pair: 'Gold / USD' },
+  { ...trade, id: 12, journalDate: day, pnlValue: -12, outcome: 'LOSS', pair: 'Gold / USD' },
+];
+let statsRequest = '';
+api.get = async (path) => {
+  if (path.includes('/api/journal/stats')) { statsRequest = path; return statsPayload; }
+  if (path.endsWith('/trades')) return { trades: analysisTrades };
+  return {};
+};
+let disposedAnalysis = null;
+disposedAnalysis = await analysisView(ctx, root, { title: 'Analysis' });
+await new Promise((resolve) => setTimeout(resolve, 20));
+
+assert(root.textContent.includes('Your edge, in numbers'), 'the mock’s headline');
+assert.equal(root.querySelectorAll('.analysis-kpi').length, 6, 'six figures across the top');
+assert(root.querySelector('.analysis-kpi__value').textContent === '+$550', 'formatted like the mock: +$550');
+assert.equal(root.querySelectorAll('.analysis-column').length >= 5, true, 'a weekday bar per bucket');
+assert.equal(root.querySelectorAll('.analysis-sessions .analysis-session').length, 4, 'Sydney, Tokyo, London, New York');
+assert(root.textContent.includes('Sessions read from the time each record was written'),
+  'the session attribution says what it is');
+assert.equal(root.querySelectorAll('.analysis-calendar__cell.is-up, .analysis-calendar__cell.is-down').length, 2,
+  'only days with trades are tinted');
+assert.equal(root.querySelectorAll('.analysis-table__row').length, 2, 'one row per strategy');
+assert(root.textContent.includes('4.16'), 'the strategy table prints each bucket’s own profit factor');
+assert(root.querySelectorAll('.analysis-insights__list li').length >= 3, 'the page reads its own numbers');
+assert(root.textContent.includes('BOS retest leads your strategies'), 'and names the leader');
+assert(root.querySelector('.analysis-curve__line'), 'the equity curve is drawn, not a table of numbers');
+assert(statsRequest.includes('days=30'), 'the default range is 30 days');
+
+// A range chip is a request, not a repaint: the phone recomputes the whole page.
+[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === '90D').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(statsRequest.includes('days=90'));
+assert(root.querySelector('[aria-pressed="true"].analysis-range__chip').textContent === '90D');
+
+// A day in the calendar fills the day card and links back to the journal.
+root.querySelector('.analysis-calendar__cell.is-up').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(root.querySelector('.analysis-day__row'), 'the selected day lists its trades');
+assert.equal(root.querySelectorAll('.analysis-day__row').length, 2);
+disposedAnalysis();
+window.close();
+
+// Persisted AI clocks must not be parsed as dates, including local midnight.
+const { fmt } = await import('../../app/src/main/assets/remote/js/ui.js');
+for (const time of ['00:00', '09:05', '23:59']) assert.equal(fmt.dateTime(time), time);
+for (const time of ['broken', '25:61', null]) assert.equal(fmt.dateTime(time), '—');
+assert.equal(fmt.dateTime('1735689600000'), fmt.dateTime(1735689600000));
+assert(!fmt.dateTime('2026-10-31T13:42:00Z').includes('Invalid'));
+
+console.log('OK — PDF settings accordion, AI prompt/stream Markdown, the analysis page (figures, curve, sessions, calendar, strategies, insights), journal cleanup, news states, symbol search, history choices, alert-line gesture, chart zoom, order-block painting, market sessions and the pre-trade sheet');

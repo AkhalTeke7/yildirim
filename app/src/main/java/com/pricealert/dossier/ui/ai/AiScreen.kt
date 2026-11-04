@@ -8,6 +8,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,7 +44,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -72,6 +77,8 @@ import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.ProviderConfig
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.ai.AiTurnEvent
+import com.pricealert.dossier.data.ai.AlertProposal
 import com.pricealert.dossier.data.ai.ChatStreamEvent
 import com.pricealert.dossier.data.ai.LocalTools
 import com.pricealert.dossier.data.ai.Skill
@@ -108,16 +115,6 @@ data class StreamUi(
     val sending: Boolean = false,
     val error: String? = null,
     val tool: String? = null,
-)
-
-/** An AI-drafted alert waiting for the user's explicit Save. */
-data class AlertProposal(
-    val id: String,
-    val pair: String,
-    val level: String,
-    val direction: String,
-    val note: String,
-    val channel: String,
 )
 
 class AiViewModel(app: Application) : AndroidViewModel(app) {
@@ -218,129 +215,37 @@ class AiViewModel(app: Application) : AndroidViewModel(app) {
         container.db.aiMessageDao().clearThread(id)
     }
 
+    /**
+     * One chat turn. The turn itself — provider selection, the three-round tool
+     * loop and the `draft_alert` rule that a model may only *propose* an alert —
+     * lives in [com.pricealert.dossier.data.ai.AiChatRunner], which the Remote
+     * Access web console calls as well. Both interfaces therefore share one
+     * conversation implementation and one `ai_messages` table: a chat started in
+     * a browser is visible in this thread, and the other way round.
+     */
     fun send(prompt: String) = viewModelScope.launch {
         val text = prompt.trim()
         val skillId = _skillId.value
         if (text.isBlank() || skillId.isBlank() || _stream.value.sending) return@launch
         val skill = skills.value.firstOrNull { it.id == skillId } ?: return@launch
-        val dao = container.db.aiMessageDao()
-        val now = SimpleDateFormat("HH:mm", Locale.US).format(Date())
 
-        dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = text, time = now))
-
-        val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
-        var rounds = 0
-
-        while (rounds < 3) {
-            val settings = settings.value
-            val activeId = settings.activeProvider.ifBlank { "demo" }
-            val catalog = providerById(activeId) ?: providerById("demo")!!
-            val config: ProviderConfig? = settings.providers[catalog.id]
-            val history = dao.threadOnce(skillId).map {
-                // Internal tool traffic is replayed to the provider as user context.
-                val role = if (it.role == "tool") "user" else it.role
-                role to it.content
-            }
-
-            _stream.value = StreamUi(sending = true)
-            val builder = StringBuilder()
-            var failure: String? = null
-
-            withContext(Dispatchers.IO) {
-                container.aiEngine.streamChat(catalog, config, systemPrompt, history) { event ->
-                    when (event) {
-                        is ChatStreamEvent.Delta -> {
-                            builder.append(event.text)
-                            _stream.value = _stream.value.copy(text = builder.toString())
-                        }
-                        is ChatStreamEvent.Done -> Unit
-                        is ChatStreamEvent.Failed -> { failure = event.message }
-                    }
+        _stream.value = StreamUi(sending = true)
+        val builder = StringBuilder()
+        val result = container.aiChat.run(skill, text) { event ->
+            when (event) {
+                AiTurnEvent.Round -> {
+                    builder.setLength(0)
+                    _stream.value = StreamUi(sending = true)
                 }
-            }
-            if (failure != null) {
-                _stream.value = StreamUi(error = failure)
-                return@launch
-            }
-
-            val full = builder.toString()
-            val call = LocalTools.parse(full)
-            val cleanText = LocalTools.stripToolFence(full)
-            if (cleanText.isNotBlank()) {
-                dao.insert(
-                    AiMessageEntity(
-                        skillId = skillId,
-                        role = "assistant",
-                        content = cleanText,
-                        time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                    )
-                )
-            }
-            if (call == null || rounds == 2) {
-                _stream.value = StreamUi()
-                return@launch
-            }
-            rounds++
-
-            if (call.name == "draft_alert") {
-                val proposal = buildProposal(call)
-                if (proposal == null) {
-                    dao.insert(
-                        AiMessageEntity(
-                            skillId = skillId,
-                            role = "tool",
-                            content = "Tool error: draft_alert needs a valid tracked pair and a numeric level. " +
-                                "Fix the call (pair must match the tracked list exactly) or answer normally.",
-                            time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                        )
-                    )
-                    continue
+                is AiTurnEvent.Delta -> {
+                    builder.append(event.text)
+                    _stream.value = _stream.value.copy(sending = true, text = builder.toString())
                 }
-                _proposals.value = _proposals.value + proposal
-                dao.insert(
-                    AiMessageEntity(
-                        skillId = skillId,
-                        role = "tool",
-                        content = "draft_alert received — proposal shown to the user with Save / Discard.",
-                        time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                    )
-                )
-                continue
+                is AiTurnEvent.Tool -> _stream.value = StreamUi(sending = true, tool = event.name)
+                is AiTurnEvent.Proposal -> _proposals.value = _proposals.value + event.proposal
             }
-
-            _stream.value = StreamUi(sending = true, tool = call.name)
-            val result = withContext(Dispatchers.IO) { container.aiTools.execute(call) }
-            dao.insert(
-                AiMessageEntity(
-                    skillId = skillId,
-                    role = "tool",
-                    content = "${call.name}: ${result.toString().take(6_000)}",
-                    time = SimpleDateFormat("HH:mm", Locale.US).format(Date()),
-                )
-            )
         }
-        _stream.value = StreamUi()
-    }
-
-    private fun buildProposal(call: com.pricealert.dossier.data.ai.ToolCall): AlertProposal? {
-        val args = call.args
-        val pair = args.optString("pair").trim()
-        if (pair !in TRACKED_PAIRS.map { it.pair }) return null
-        val levelRaw = args.optString("level").ifBlank { args.optString("target") }.trim()
-        val level = normalizeNumber(levelRaw)
-        if (level.toDoubleOrNull() == null || level.toDouble() <= 0) return null
-        val channel = args.optString("channel").ifBlank { "Phone" }
-            .let { if (it in AlertFactory.CHANNELS) it else "Phone" }
-        val note = args.optString("note").trim().take(500)
-        val direction = args.optString("direction").trim().ifBlank { "target" }
-        return AlertProposal(
-            id = UUID.randomUUID().toString(),
-            pair = pair,
-            level = level,
-            direction = direction,
-            note = note,
-            channel = channel,
-        )
+        _stream.value = if (result.error != null) StreamUi(error = result.error) else StreamUi()
     }
 }
 
@@ -379,14 +284,18 @@ fun AiScreen(
     val activeCatalog = providerById(settings.activeProvider.ifBlank { "demo" })
     val modelLabel = activeCatalog?.name ?: "Demo channel"
 
-    AmbientBackground {
+    Box(Modifier.fillMaxSize().background(palette.bg).drawBehind {
+        val step = 34.dp.toPx()
+        var x = 0f
+        while (x < size.width) { drawLine(palette.line.copy(alpha = 0.35f), Offset(x, 0f), Offset(x, size.height)); x += step }
+        var y = 0f
+        while (y < size.height) { drawLine(palette.line.copy(alpha = 0.35f), Offset(0f, y), Offset(size.width, y)); y += step }
+        drawRect(Brush.radialGradient(listOf(palette.accent.copy(alpha = 0.08f), Color.Transparent), center = Offset(size.width, 0f), radius = size.width))
+    }) {
         Row(Modifier.fillMaxSize()) {
-            if (wide) SkillRail(skills, skillId, viewModel::selectSkill, viewModel::newChat)
 
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (!wide) {
-                    SkillChips(skills, skillId, viewModel::selectSkill, viewModel::newChat)
-                }
+                SkillChips(skills, skillId, viewModel::selectSkill, viewModel::newChat)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     val activeSkill = skills.firstOrNull { it.id == skillId }
                     if (messages.isEmpty() && !stream.sending) {
@@ -514,10 +423,10 @@ private fun SkillChips(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) palette.bone else palette.panel)
+                        .background(if (active) palette.filled else palette.panel)
                         .border(
                             1.dp,
-                            if (active) palette.bone else palette.lineStrong,
+                            if (active) palette.filled else palette.lineStrong,
                             RoundedCornerShape(999.dp),
                         )
                         .clickable { onSelect(skill.id) }
@@ -525,13 +434,13 @@ private fun SkillChips(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(skill.rune, fontFamily = Dossier.fonts.orkhon, fontSize = 11.sp,
-                            color = if (active) palette.bg else palette.red)
+                            color = if (active) palette.onFilled else palette.red)
                         Spacer(Modifier.size(6.dp))
                         Text(
                             skill.name,
                             fontFamily = Dossier.fonts.jetbrainsMono,
                             fontSize = 10.sp,
-                            color = if (active) palette.bg else palette.muted,
+                            color = if (active) palette.onFilled else palette.muted,
                         )
                     }
                 }
@@ -604,59 +513,32 @@ private fun RailAction(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 @Composable
 private fun Hero(skill: Skill?, onSuggest: (String) -> Unit) {
     val palette = Dossier.colors
-    val headline = when (skill?.id) {
-        "market-analyst" -> listOf("Where is the" to false, "market" to true, "leaning?" to false)
-        "alert-architect" -> listOf("What should we" to false, "alert" to true, "on?" to false)
-        "journal-coach" -> listOf("How did the" to false, "process" to true, "go?" to false)
-        "order-blocks" -> listOf("Which" to false, "order blocks" to true, "matter?" to false)
-        null -> listOf("Ask" to false, "anything." to false)
-        else -> listOf("Ask" to false, skill.name to true, "anything." to false)
-    }
-
     Column(
-        Modifier.fillMaxSize().padding(28.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
     ) {
-        val breathe = rememberInfiniteTransition(label = "rune")
-        val runeAlpha by breathe.animateFloat(
-            0.5f, 1f,
-            infiniteRepeatable(tween(9_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "runeA",
-        )
-        Text(
-            skill?.rune ?: "𐰀",
-            fontFamily = Dossier.fonts.orkhon,
-            fontSize = 44.sp,
-            color = palette.red.copy(alpha = runeAlpha),
-        )
-        Spacer(Modifier.height(18.dp))
-        MonoLabel("${skill?.name ?: "Dossier"} · ${skill?.tagline ?: "dossier console"}", palette.muted)
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            headline.forEachIndexed { i, (word, emphasized) ->
-                HeroWord(word, emphasized, delayMs = 250 + i * 90)
-                if (i != headline.lastIndex) Spacer(Modifier.width(10.dp))
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(20.dp).height(2.dp).background(palette.accent))
+            Spacer(Modifier.width(10.dp))
+            Text("${skill?.name ?: "Dossier"} · ${skill?.tagline ?: "AI console"}".uppercase(),
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, letterSpacing = 1.sp,
+                color = palette.muted)
         }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Full-screen AI console — pick a skill, ask, watch the answer stream in. Keys stay on this device, sent only to the provider you choose.",
-            fontFamily = Dossier.fonts.inter,
-            fontSize = 12.5.sp,
-            color = palette.muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(0.85f),
-        )
+        Spacer(Modifier.height(20.dp))
+        Text("Ask", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 46.sp, color = palette.bone)
+        Text(skill?.name ?: "the console", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
+            fontStyle = FontStyle.Italic, fontSize = 44.sp, lineHeight = 48.sp, color = palette.accent)
+        Text("anything.", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 46.sp, color = palette.bone)
+        Spacer(Modifier.height(16.dp))
+        Text(skill?.tagline ?: "Pick a skill and ask the console. Your keys stay on this device.",
+            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp, lineHeight = 21.sp, color = palette.muted)
         Spacer(Modifier.height(26.dp))
-        suggestionsFor(skill?.id).forEachIndexed { i, s ->
-            FadeUp(delayMs = 850 + i * 120) {
-                SuggestionCard(s, onSuggest)
-                Spacer(Modifier.height(10.dp))
-            }
+        MonoLabel("TRY ASKING", palette.muted)
+        Spacer(Modifier.height(10.dp))
+        suggestionsFor(skill?.id).take(2).forEach { suggestion ->
+            SuggestionCard(suggestion, onSuggest)
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -664,6 +546,14 @@ private fun Hero(skill: Skill?, onSuggest: (String) -> Unit) {
 private data class Suggestion(val num: String, val title: String, val hint: String)
 
 private fun suggestionsFor(skillId: String?): List<Suggestion> = when (skillId) {
+    "global-macro" -> listOf(
+        Suggestion("01", "How could today's news move Gold / USD?", ""),
+        Suggestion("02", "Summarize this week's biggest macro risks", ""),
+    )
+    "daily-brief" -> listOf(
+        Suggestion("01", "Summarize today's economic calendar", ""),
+        Suggestion("02", "Which events matter most for my pairs?", ""),
+    )
     "alert-architect" -> listOf(
         Suggestion("01 //", "Set a gold target alert", "pick a target and channel"),
         Suggestion("02 //", "Where should BTC stops sit?", "risk framing"),
@@ -708,20 +598,19 @@ private fun SuggestionCard(s: Suggestion, onClick: (String) -> Unit) {
     val palette = Dossier.colors
     Row(
         Modifier
-            .fillMaxWidth(0.9f)
-            .clip(RoundedCornerShape(8.dp))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(8.dp))
+            .border(1.dp, palette.line, RoundedCornerShape(16.dp))
             .clickable { onClick(s.title) }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MonoLabel(s.num, palette.red)
-        Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.title, fontFamily = Dossier.fonts.spaceGrotesk, fontSize = 14.sp, color = palette.bone)
-            Text(s.hint, fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim)
+            Text(s.title, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp, color = palette.bone)
         }
+        Spacer(Modifier.width(12.dp))
+        Text("↗", color = palette.muted, fontSize = 18.sp)
     }
 }
 
@@ -980,7 +869,7 @@ private fun Composer(
                         color = palette.dim,
                     )
                 },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = palette.panel2,
                     unfocusedContainerColor = palette.panel2,
@@ -991,21 +880,21 @@ private fun Composer(
                     cursorColor = palette.bone,
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend() }),
+                keyboardActions = KeyboardActions(onSend = { if (!sending && value.isNotBlank()) onSend() }),
             )
             Spacer(Modifier.size(8.dp))
             Box(
                 Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (sending) palette.panel2 else palette.red)
-                    .clickable(enabled = !sending, onClick = onSend),
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (sending) palette.panel2 else palette.accent)
+                    .clickable(enabled = !sending && value.isNotBlank(), onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
                     "Send",
-                    tint = if (sending) palette.dim else Color.White,
+                    tint = if (sending) palette.dim else palette.onAccent,
                     modifier = Modifier.size(18.dp),
                 )
             }

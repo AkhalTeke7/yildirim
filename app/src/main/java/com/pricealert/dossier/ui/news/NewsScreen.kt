@@ -1,7 +1,6 @@
 package com.pricealert.dossier.ui.news
 
 import android.app.Application
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
@@ -10,34 +9,20 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-<<<<<<< HEAD
-=======
 import androidx.compose.foundation.Canvas
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-<<<<<<< HEAD
-=======
 import androidx.compose.foundation.layout.ColumnScope
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-<<<<<<< HEAD
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-=======
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,19 +30,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
-<<<<<<< HEAD
-=======
 import androidx.compose.runtime.LaunchedEffect
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,13 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-<<<<<<< HEAD
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
-=======
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -85,7 +59,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -93,51 +66,35 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.EconEvent
-<<<<<<< HEAD
-import com.pricealert.dossier.ui.components.ButtonVariant
-import com.pricealert.dossier.ui.components.DossierButton
-import com.pricealert.dossier.ui.components.DossierCard
-import com.pricealert.dossier.ui.components.DossierTextField
-=======
 import com.pricealert.dossier.data.normalizeNumber
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
-import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
-<<<<<<< HEAD
-=======
 import java.net.SocketTimeoutException
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-<<<<<<< HEAD
-import java.net.SocketTimeoutException
-=======
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 import java.util.TimeZone
 
-private const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL"
+/**
+ * Calendar countries the app follows. `internal` because the Remote Access
+ * server fetches the same week through the same [EventsApi] call and must not
+ * invent its own country list.
+ */
+internal const val COUNTRIES = "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL"
 
-<<<<<<< HEAD
-=======
-/** Cache schema version — bumped so previously stored rows with bad dates are dropped. */
-private const val CACHE_VERSION = "v2"
-
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val container = app as PriceAlertApp
-    private val cache = app.getSharedPreferences("news_events_cache", Context.MODE_PRIVATE)
 
     private val _events = MutableStateFlow<List<EconEvent>>(emptyList())
     val events: StateFlow<List<EconEvent>> = _events.asStateFlow()
@@ -148,99 +105,105 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
-<<<<<<< HEAD
-    val rangeLabel: String
-        get() {
-            val (from, to) = eventRange()
-=======
+    /** 0 = the week we are living in, -1 = last week, +1 = next week. */
+    private val _weekOffset = MutableStateFlow(defaultWeekOffset())
+    val weekOffset: StateFlow<Int> = _weekOffset.asStateFlow()
+
+    /** Week actually stored in [events], so a rollover on Sunday night is detected. */
+    private var loadedRange: Pair<Long, Long>? = null
+    private var loadedAt = 0L
+
+    /** True once the user walked to another week by hand. */
+    private var pinnedWeek = false
+
     val timeZoneLabel: String get() = TimeZone.getDefault().id
 
-    val rangeLabel: String
-        get() {
-            val (from, to) = currentWeekRange()
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
-            val startFmt = SimpleDateFormat("MMM d", Locale.ENGLISH)
-            val endFmt = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH)
-            return "${startFmt.format(Date(from))} – ${endFmt.format(Date(to - 1L))}"
-        }
+    fun rangeLabel(offset: Int = 0): String {
+        val (from, to) = currentWeekRange(offset)
+        val startFmt = SimpleDateFormat("MMM d", Locale.ENGLISH)
+        val endFmt = SimpleDateFormat("MMM d, yyyy", Locale.ENGLISH)
+        return "${startFmt.format(Date(from))} – ${endFmt.format(Date(to - 1L))}"
+    }
+
+    /** False once the user walked to another week by hand. */
+    fun isFollowingCalendar(): Boolean = !pinnedWeek
 
     init {
-        _events.value = readCachedEvents()
+        // Nothing heavy on the main thread here: the cached week is read inside
+        // the coroutine, otherwise tapping the News tab stalls on JSON parsing.
         load()
     }
 
-<<<<<<< HEAD
-    private fun cacheKey(): String = "week_${eventRange().first}"
-=======
-    private fun cacheKey(): String = "${CACHE_VERSION}_week_${currentWeekRange().first}"
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
-
-    private fun readCachedEvents(): List<EconEvent> = runCatching {
-        val rows = JSONArray(cache.getString(cacheKey(), null) ?: "[]")
-        (0 until rows.length()).mapNotNull { index ->
-            runCatching {
-                val row = rows.getJSONObject(index)
-                EconEvent(
-                    id = row.optString("id"),
-                    title = row.optString("title"),
-                    country = row.optString("country"),
-                    time = row.optLong("time"),
-                    importance = row.optInt("importance"),
-                    actual = row.optString("actual"),
-                    forecast = row.optString("forecast"),
-                    previous = row.optString("previous"),
-                    unit = row.optString("unit"),
-                    period = row.optString("period"),
-                )
-            }.getOrNull()
-        }.sortedBy { it.time }
-    }.getOrDefault(emptyList())
-
-    private fun saveCachedEvents(events: List<EconEvent>) {
-        val rows = JSONArray()
-        events.forEach { event ->
-            rows.put(JSONObject()
-                .put("id", event.id)
-                .put("title", event.title)
-                .put("country", event.country)
-                .put("time", event.time)
-                .put("importance", event.importance)
-                .put("actual", event.actual)
-                .put("forecast", event.forecast)
-                .put("previous", event.previous)
-                .put("unit", event.unit)
-                .put("period", event.period))
+    /** Moves the whole screen to another week and reloads that week's calendar. */
+    fun goToWeek(offset: Int) {
+        val target = offset.coerceIn(-52, 8)
+        pinnedWeek = true
+        if (target == _weekOffset.value) {
+            load()
+            return
         }
-        cache.edit().putString(cacheKey(), rows.toString()).apply()
+        _weekOffset.value = target
+        _events.value = emptyList()
+        _error.value = null
+        load()
+    }
+
+    /** Drops the manual week and follows the calendar again (this week or next). */
+    fun followCalendar() {
+        pinnedWeek = false
+        val target = defaultWeekOffset()
+        if (target == _weekOffset.value) {
+            load()
+            return
+        }
+        _weekOffset.value = target
+        _events.value = emptyList()
+        _error.value = null
+        load()
+    }
+
+    fun cacheKey(offset: Int = 0): String = container.newsEventCache.key(currentWeekRange(offset).first)
+
+    private fun readCachedEvents(offset: Int): List<EconEvent> {
+        val (from, to) = currentWeekRange(offset)
+        return container.newsEventCache.read(from, to)
+    }
+
+    private fun saveCachedEvents(offset: Int, events: List<EconEvent>) {
+        container.newsEventCache.write(currentWeekRange(offset).first, events)
     }
 
     fun load() = viewModelScope.launch {
+        val offset = _weekOffset.value
+        val (from, to) = currentWeekRange(offset)
         _loading.value = true
         _error.value = null
-<<<<<<< HEAD
-        val (from, to) = eventRange()
-=======
-        val (from, to) = currentWeekRange()
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
+        if (_events.value.isEmpty()) {
+            val cached = withContext(Dispatchers.IO) { readCachedEvents(offset) }
+            if (_weekOffset.value == offset && cached.isNotEmpty()) _events.value = cached
+        }
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         try {
-            val freshEvents = container.eventsApi.fetchEvents(
-                iso.format(Date(from)), iso.format(Date(to)), COUNTRIES,
-            )
-<<<<<<< HEAD
-            _events.value = freshEvents
-            saveCachedEvents(freshEvents)
-=======
+            // minImportance = -1 keeps low-importance rows too, so the High /
+            // Medium+ chips filter the local list instead of silently matching
+            // everything the server already trimmed away. If that level is ever
+            // rejected the request falls back to the previous default.
+            val fromIso = iso.format(Date(from))
+            val toIso = iso.format(Date(to))
+            val freshEvents = container.eventsApi.fetchCalendarWeek(fromIso, toIso, COUNTRIES)
+            if (_weekOffset.value != offset) return@launch
             // Calendar feeds are rarely perfectly ordered — own the ordering here.
             val ordered = freshEvents
                 .filter { it.time in from until to }
                 .sortedBy { it.time }
             _events.value = ordered
-            saveCachedEvents(ordered)
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
+            withContext(Dispatchers.IO) { saveCachedEvents(offset, ordered) }
+            loadedRange = from to to
+            loadedAt = System.currentTimeMillis()
         } catch (e: Exception) {
+            if (_weekOffset.value != offset) return@launch
             val reason = if (e is SocketTimeoutException) {
                 "TradingView's economic calendar timed out. Check the device network/proxy and retry, or open the TradingView calendar below."
             } else {
@@ -248,50 +211,93 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
             }
             _error.value = if (_events.value.isNotEmpty()) "$reason Showing saved events below." else reason
         } finally {
-            _loading.value = false
+            if (_weekOffset.value == offset) _loading.value = false
         }
     }
-<<<<<<< HEAD
 
-    private fun eventRange(): Pair<Long, Long> = currentWeekRange()
+    /**
+     * Called when the screen is opened and every minute afterwards: a calendar
+     * week that rolled over (or a list older than five minutes) reloads itself,
+     * so the screen can never keep showing last week's events.
+     */
+    fun refreshIfStale() {
+        // Never stack requests: init already started one.
+        if (_loading.value) return
+        // Follow the calendar without asking: on Saturday/Sunday, or after the
+        // week rolls over while the app is in memory, jump to the next week.
+        if (!pinnedWeek) {
+            val auto = defaultWeekOffset()
+            if (auto != _weekOffset.value) {
+                _weekOffset.value = auto
+                _events.value = emptyList()
+                load()
+                return
+            }
+        }
+        val offset = _weekOffset.value
+        val (from, to) = currentWeekRange(offset)
+        val weekChanged = loadedRange != (from to to)
+        val age = System.currentTimeMillis() - loadedAt
+        if (weekChanged || age > 5 * 60_000L) load()
+    }
 }
 
-private enum class ImpFilter(val label: String) { ALL("All"), HIGH("High"), MEDIUM("Medium+") }
-=======
+/**
+ * Importance levels. The reference site's default view is exactly "Medium+"
+ * (it asks TradingView for `minImportance=0`), so that is the default here too;
+ * High, Medium and Low are the exact levels, and All keeps every row.
+ */
+enum class ImpFilter(val label: String) {
+    ALL("All"),
+    HIGH("High"),
+    MEDIUM_PLUS("Medium+"),
+    MEDIUM("Medium"),
+    LOW("Low"),
 }
 
-enum class ImpFilter(val label: String) { ALL("All"), HIGH("High"), MEDIUM("Medium+") }
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
+private fun importanceBucket(importance: Int): ImpFilter = when {
+    importance >= 1 -> ImpFilter.HIGH
+    importance >= 0 -> ImpFilter.MEDIUM
+    else -> ImpFilter.LOW
+}
 
-/** Matches the canonical site: Monday 00:00 through the next Monday, in local time. */
-private fun currentWeekRange(): Pair<Long, Long> {
+private fun ImpFilter.matches(importance: Int): Boolean = when (this) {
+    ImpFilter.ALL -> true
+    ImpFilter.MEDIUM_PLUS -> importance >= 0
+    else -> importanceBucket(importance) == this
+}
+
+/**
+ * Matches the canonical site: Monday 00:00 through the next Monday, in local
+ * time. [offsetWeeks] shifts the whole window (0 = the week we are in).
+ */
+/** Shared with the Remote Access calendar endpoint: one Monday-to-Monday window. */
+internal fun currentWeekRange(offsetWeeks: Int = 0): Pair<Long, Long> {
     val monday = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
+        add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7) + offsetWeeks * 7)
     }
     val from = monday.timeInMillis
     monday.add(Calendar.DAY_OF_MONTH, 7)
     return from to monday.timeInMillis
 }
 
-<<<<<<< HEAD
-private fun currentWeekdays(): List<Long> {
-    val (from, _) = currentWeekRange()
-    val day = Calendar.getInstance().apply { timeInMillis = from }
-    return (0 until 5).map {
-        day.timeInMillis.also { day.add(Calendar.DAY_OF_MONTH, 1) }
-    }
+/**
+ * Which week the screen should open on: the one we are living in while it still
+ * has weekdays left, otherwise the next one. That is why there is no "next week"
+ * arrow — the screen moves on its own when the week is over.
+ */
+internal fun defaultWeekOffset(): Int {
+    val calendar = Calendar.getInstance()
+    val weekday = calendar.get(Calendar.DAY_OF_WEEK)
+    // Sat/Sun: Monday..Friday of this week are already gone, so show next week.
+    return if (weekday == Calendar.SATURDAY || weekday == Calendar.SUNDAY) 1 else 0
 }
 
-private fun dayId(time: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(time))
-
-private fun countryLabel(code: String): String {
-    val normalized = code.uppercase(Locale.ROOT)
-=======
-/** Monday..Friday local midnights of the current week, strictly in calendar order. */
-private fun weekdayMidnights(): List<Long> {
-    val (from, _) = currentWeekRange()
+/** Monday..Friday local midnights of the requested week, strictly in calendar order. */
+internal fun weekdayMidnights(offsetWeeks: Int = 0): List<Long> {
+    val (from, _) = currentWeekRange(offsetWeeks)
     val day = Calendar.getInstance().apply { timeInMillis = from }
     val days = ArrayList<Long>(5)
     repeat(5) {
@@ -301,6 +307,7 @@ private fun weekdayMidnights(): List<Long> {
     return days
 }
 
+
 /** Local-time yyyy-MM-dd bucket key, so a weekday never crosses over at UTC midnight. */
 private fun localDayId(time: Long): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(time))
@@ -309,27 +316,57 @@ private data class NewsDay(
     val key: String,
     val midnight: Long,
     val isToday: Boolean,
+    val isPast: Boolean,
     val events: List<EconEvent>,
 )
 
-private fun buildDays(events: List<EconEvent>): List<NewsDay> {
+/**
+ * Every weekday of the requested week gets a card, like the site. Today's card
+ * comes first: on a Friday the screen opens on Friday instead of scrolling past
+ * four days that have already happened.
+ */
+private fun buildDays(events: List<EconEvent>, offsetWeeks: Int = 0): List<NewsDay> {
     val grouped = events.groupBy { localDayId(it.time) }
     val todayKey = localDayId(System.currentTimeMillis())
-    return weekdayMidnights().map { midnight ->
+    val todayStart = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val cards = weekdayMidnights(offsetWeeks).map { midnight ->
         val key = localDayId(midnight)
         NewsDay(
             key = key,
             midnight = midnight,
             isToday = key == todayKey,
+            isPast = midnight < todayStart,
             events = grouped[key].orEmpty().sortedBy { it.time },
         )
     }
+    // Days that are already over are not shown for the week we are living in:
+    // on Friday the screen shows Friday, not Friday followed by last Monday.
+    val upcoming = if (offsetWeeks == 0) cards.filterNot { it.isPast } else cards
+    val visible = upcoming.ifEmpty { cards.takeLast(1) }
+    val todayIndex = visible.indexOfFirst { it.isToday }
+    if (todayIndex <= 0) return visible
+    return listOf(visible[todayIndex]) + visible.filterIndexed { index, _ -> index != todayIndex }
+}
+
+/** The day keys that are actually drawn for a week — used for every count. */
+private fun renderedDayIds(offsetWeeks: Int): Set<String> {
+    val todayStart = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val all = weekdayMidnights(offsetWeeks)
+    if (all.isEmpty()) return emptySet()
+    val upcoming = if (offsetWeeks == 0) all.filter { it >= todayStart } else all
+    val visible = upcoming.ifEmpty { listOf(all.last()) }
+    return visible.map { localDayId(it) }.toSet()
 }
 
 private fun countryLabel(code: String): String {
     val normalized = code.uppercase(Locale.ROOT)
     if (normalized.isBlank()) return "—"
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
     val flagCode = if (normalized == "ERL") "EU" else normalized
     val flag = if (flagCode.length == 2 && flagCode.all { it in 'A'..'Z' }) {
         flagCode.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("")
@@ -341,48 +378,50 @@ private fun countryLabel(code: String): String {
 fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val palette = Dossier.colors
     val context = LocalContext.current
-<<<<<<< HEAD
-    val events by viewModel.events.collectAsStateLifecycle()
-    val loading by viewModel.loading.collectAsStateLifecycle()
-    val error by viewModel.error.collectAsStateLifecycle()
-    val errorMessage = error
-=======
     val events by viewModel.events.collectAsState()
     val loading by viewModel.loading.collectAsState()
     val error by viewModel.error.collectAsState()
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 
-    var filter by remember { mutableStateOf(ImpFilter.ALL) }
+    val weekOffset by viewModel.weekOffset.collectAsState()
+
+    var filter by remember { mutableStateOf(ImpFilter.MEDIUM_PLUS) }
     var country by remember { mutableStateOf("All") }
+
+    // The screen owns the clock: a rollover into the next week or a stale list
+    // reloads itself instead of freezing on the week the app was first opened in.
+    LaunchedEffect(Unit) {
+        viewModel.refreshIfStale()
+        while (true) {
+            delay(60_000)
+            viewModel.refreshIfStale()
+        }
+    }
 
     val countries = remember(events) {
         listOf("All") + events.map { it.country }.filter { it.isNotBlank() }.distinct().sorted()
     }
-<<<<<<< HEAD
-    val filtered = events.asSequence()
-        .filter { event ->
-=======
-    val filtered = remember(events, filter, country) {
-        events.filter { event ->
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
-            val matchesImportance = when (filter) {
-                ImpFilter.ALL -> true
-                ImpFilter.HIGH -> event.importance >= 1
-                ImpFilter.MEDIUM -> event.importance >= 0
-            }
-            matchesImportance && (country == "All" || event.country == country)
-<<<<<<< HEAD
+    val isCurrentWeek = viewModel.isFollowingCalendar()
+
+    // Only the days that are actually rendered are counted, so the number in the
+    // header and on the chips always matches what is on screen.
+    val renderedDays = remember(weekOffset) { renderedDayIds(weekOffset) }
+    val inView = remember(events, country, weekOffset) {
+        events.filter {
+            localDayId(it.time) in renderedDays && (country == "All" || it.country == country)
         }
-        .sortedBy { it.time }
-        .toList()
-    val grouped = filtered.groupBy { dayId(it.time) }
-    val todayKey = remember { dayId(System.currentTimeMillis()) }
-    val weekDays = remember(todayKey) {
-        currentWeekdays().sortedBy { if (dayId(it) == todayKey) 0 else 1 }
-=======
-        }.sortedBy { it.time }
     }
-    val days = remember(filtered) { buildDays(filtered) }
+
+    // High / Medium / Low are the three levels the calendar actually publishes
+    // (>=1, 0, <0). Each entry is exact, so "Low" really means low-importance
+    // news instead of quietly matching everything.
+    val byCountry = inView
+    val counts = remember(byCountry) {
+        ImpFilter.entries.associateWith { option -> byCountry.count { option.matches(it.importance) } }
+    }
+    val filtered = remember(byCountry, filter) {
+        byCountry.filter { filter.matches(it.importance) }.sortedBy { it.time }
+    }
+    val days = remember(filtered, weekOffset) { buildDays(filtered, weekOffset) }
     // Like the site: drop a country filter whose code vanished from the payload.
     LaunchedEffect(countries) {
         if (country != "All" && country !in countries) country = "All"
@@ -395,125 +434,13 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
     val statusText = when {
         loading -> "Loading events…"
         error != null -> error
-        filtered.isEmpty() && !loading -> "No events scheduled for the rest of this week — check again Monday or set the filter to All."
+        filtered.isEmpty() && !loading ->
+            "No events left in this week — the calendar moves to the next week on its own, or open the time filter to show everything."
         else -> null
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
     }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
-<<<<<<< HEAD
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            SectionLabel(rune = "𐱅", text = "Weekly Events")
-            DossierCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        MonoLabel("01 // Week")
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "This week",
-                            fontFamily = Dossier.fonts.fraunces,
-                            fontSize = 22.sp,
-                            color = palette.bone,
-                        )
-                        Text(
-                            viewModel.rangeLabel,
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 10.5.sp,
-                            color = palette.muted,
-                        )
-                        Text(
-                            "${events.size} event${if (events.size == 1) "" else "s"} · times in ${TimeZone.getDefault().id}${if (errorMessage != null && events.isNotEmpty()) " · SAVED COPY" else ""}",
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 9.sp,
-                            color = palette.dim,
-                        )
-                    }
-                    val spin = rememberInfiniteTransition(label = "spin")
-                    val angle by spin.animateFloat(
-                        initialValue = 0f, targetValue = 360f,
-                        animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Restart),
-                        label = "rot",
-                    )
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
-                            .clickable(enabled = !loading) { viewModel.load() }
-                            .padding(9.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.Refresh, null,
-                            tint = palette.muted,
-                            modifier = Modifier.size(17.dp).graphicsLayer {
-                                rotationZ = if (loading) angle else 0f
-                            },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ImpFilter.entries.forEach { f ->
-                        FilterChip(f.label, f == filter) { filter = f }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    CountryChip(country, countries) { country = it }
-                }
-            }
-        }
-
-        if (errorMessage != null) {
-            item {
-                DossierCard(Modifier.fillMaxWidth()) {
-                    MonoLabel(
-                        if (events.isNotEmpty()) "REFRESH FAILED · SHOWING SAVED EVENTS" else "TRADINGVIEW EVENT FEED UNAVAILABLE",
-                        palette.red,
-                    )
-                    Spacer(Modifier.height(7.dp))
-                    Text(errorMessage, fontFamily = Dossier.fonts.inter, fontSize = 12.sp, color = palette.muted)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DossierButton("Retry", { viewModel.load() }, variant = ButtonVariant.GHOST,
-                            modifier = Modifier.weight(1f), enabled = !loading)
-                        DossierButton("Open calendar", {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.tradingview.com/economic-calendar/")))
-                            }
-                        }, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        if ((!loading || events.isNotEmpty()) && (errorMessage == null || events.isNotEmpty())) {
-            weekDays.forEachIndexed { index, day ->
-                val key = dayId(day)
-                val label = SimpleDateFormat("EEEE · MMM d", Locale.ENGLISH).format(Date(day)).uppercase(Locale.ROOT)
-                item(key = "h$key") {
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MonoLabel("${(index + 1).toString().padStart(2, '0')} // $label", palette.red)
-                        if (key == todayKey) {
-                            Spacer(Modifier.width(8.dp))
-                            MonoLabel("TODAY", palette.bone)
-                        }
-                    }
-                    Box(Modifier.height(1.dp).fillMaxWidth().background(palette.line))
-                }
-                val dayEvents = grouped[key].orEmpty()
-                if (dayEvents.isEmpty()) {
-                    item(key = "empty$key") { EmptyHint(noEventsMessage(filter, country)) }
-                } else {
-                    items(dayEvents, key = { it.id + it.time }) { event ->
-                        FadeUp { EventRow(event) }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(12.dp)) }
-=======
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "label") {
@@ -522,15 +449,19 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
 
         item(key = "toolbar") {
             WeekToolbar(
-                rangeLabel = viewModel.rangeLabel,
+                rangeLabel = viewModel.rangeLabel(weekOffset),
                 subtitle = subtitle,
                 filter = filter,
                 onFilter = { filter = it },
+                counts = counts,
                 country = country,
                 countries = countries,
                 onCountry = { country = it },
                 loading = loading,
                 onReload = { viewModel.load() },
+                isCurrentWeek = isCurrentWeek,
+                onPreviousWeek = { viewModel.goToWeek(weekOffset - 1) },
+                onThisWeek = { if (!isCurrentWeek) viewModel.followCalendar() },
             )
         }
 
@@ -551,8 +482,11 @@ fun NewsScreen(viewModel: NewsViewModel = androidx.lifecycle.viewmodel.compose.v
             }
         }
 
+        // Site parity: cards are numbered in render order, starting at 02.
+        // No fade-in wrapper here: the screen has to be readable the instant the
+        // tab is tapped, and 520 ms of alpha ramp read as "the app is slow".
         itemsIndexed(days, key = { _, day -> "day-${day.key}" }) { index, day ->
-            FadeUp { DayCard(number = index + 2, day = day, filter = filter, country = country) }
+            DayCard(number = index + 2, day = day, filter = filter, country = country)
         }
 
         item(key = "tail") { Spacer(Modifier.height(10.dp)) }
@@ -597,33 +531,10 @@ private fun NewsCard(
             },
         )
         CornerBrackets(palette.bone)
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
     }
 }
 
 @Composable
-<<<<<<< HEAD
-private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
-    val palette = Dossier.colors
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (active) palette.bone else palette.panel)
-            .border(
-                1.dp,
-                if (active) palette.bone else palette.lineStrong,
-                RoundedCornerShape(999.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    ) {
-        Text(
-            text,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 10.5.sp,
-            letterSpacing = 1.sp,
-            color = if (active) palette.bg else palette.muted,
-=======
 private fun CornerBrackets(color: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val length = 10.dp.toPx()
@@ -648,21 +559,44 @@ private fun WeekToolbar(
     subtitle: String,
     filter: ImpFilter,
     onFilter: (ImpFilter) -> Unit,
+    counts: Map<ImpFilter, Int>,
     country: String,
     countries: List<String>,
     onCountry: (String) -> Unit,
     loading: Boolean,
     onReload: () -> Unit,
+    isCurrentWeek: Boolean,
+    onPreviousWeek: () -> Unit,
+    onThisWeek: () -> Unit,
 ) {
     val palette = Dossier.colors
     NewsCard(headTag = "01 // WEEK", glyph = "𐰀") {
-        Text(
-            rangeLabel,
-            fontFamily = Dossier.fonts.fraunces,
-            fontSize = 30.sp,
-            lineHeight = 32.sp,
-            color = palette.bone,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                rangeLabel,
+                Modifier.weight(1f),
+                fontFamily = Dossier.fonts.fraunces,
+                fontSize = 30.sp,
+                lineHeight = 32.sp,
+                color = palette.bone,
+                maxLines = 1,
+            )
+            WeekArrow("‹", onPreviousWeek)
+        }
+        if (!isCurrentWeek) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "THIS WEEK",
+                Modifier
+                    .border(1.dp, palette.up.copy(alpha = 0.7f))
+                    .clickable(onClick = onThisWeek)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.5.sp,
+                letterSpacing = 1.1.sp,
+                color = palette.up,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             subtitle,
@@ -674,121 +608,142 @@ private fun WeekToolbar(
         )
         Spacer(Modifier.height(15.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ImpFilter.entries.forEach { option ->
-                SiteChip(option.label, option == filter) { onFilter(option) }
-                Spacer(Modifier.width(6.dp))
-            }
-            Spacer(Modifier.weight(1f))
+            ImportanceSelector(
+                selected = filter,
+                counts = counts,
+                onSelect = onFilter,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(6.dp))
             ReloadChip(loading = loading, onReload = onReload)
         }
         Spacer(Modifier.height(9.dp))
-        CountrySelector(country = country, countries = countries, onSelect = onCountry)
+        CountrySelector(selected = country, countries = countries, onSelect = onCountry)
     }
 }
 
-/** The site's `.chip` — square border with an inset red rule when active. */
+/** Square ‹ › control that walks the calendar one week at a time. */
 @Composable
-private fun SiteChip(text: String, active: Boolean, onClick: () -> Unit) {
+private fun WeekArrow(glyph: String, onClick: () -> Unit) {
     val palette = Dossier.colors
-    Column(
+    Text(
+        glyph,
         Modifier
             .background(palette.bg)
-            .border(1.dp, if (active) palette.lineStrong else palette.line)
-            .clickable(onClick = onClick),
+            .border(1.dp, palette.line)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        fontFamily = Dossier.fonts.jetbrainsMono,
+        fontSize = 16.sp,
+        lineHeight = 18.sp,
+        color = palette.bone,
+    )
+}
+
+/**
+ * Importance picker shaped like the country picker: one collapsed row that opens
+ * a list, instead of a strip of chips that had to be squeezed on a phone.
+ */
+@Composable
+private fun ImportanceSelector(
+    selected: ImpFilter,
+    counts: Map<ImpFilter, Int>,
+    onSelect: (ImpFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = Dossier.colors
+    var expanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier
+            .background(palette.bg)
+            .border(1.dp, palette.line)
+            .clickable { expanded = true }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        MonoLabel("IMP", palette.dim)
+        Spacer(Modifier.width(8.dp))
         Text(
-            text.uppercase(Locale.ROOT),
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            selected.label.uppercase(Locale.ROOT),
+            Modifier.weight(1f),
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 10.5.sp,
-            letterSpacing = 1.2.sp,
-            color = if (active) palette.bone else palette.muted,
+            letterSpacing = 1.1.sp,
+            color = palette.bone,
+            maxLines = 1,
         )
-        Box(
+        Text(
+            (counts[selected] ?: 0).toString(),
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 9.5.sp,
+            color = palette.red,
+        )
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.Filled.ExpandMore, "Choose importance", tint = palette.muted, modifier = Modifier.size(16.dp))
+    }
+
+    if (!expanded) return
+
+    Dialog(onDismissRequest = { expanded = false }) {
+        Column(
             Modifier
+                .widthIn(max = 380.dp)
                 .fillMaxWidth()
-                .height(2.dp)
-                .background(if (active) palette.red else Color.Transparent),
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
-        )
+                .background(palette.panel)
+                .border(1.dp, palette.lineStrong)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    MonoLabel("FILTER BY IMPORTANCE", palette.red)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Choose one", fontFamily = Dossier.fonts.fraunces, fontSize = 20.sp, color = palette.bone)
+                }
+                Text(
+                    "CLOSE",
+                    Modifier.clickable { expanded = false }.padding(10.dp),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 9.sp,
+                    color = palette.muted,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            ImpFilter.entries.forEach { option ->
+                val active = option == selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (active) palette.panel2 else Color.Transparent)
+                        .clickable {
+                            onSelect(option)
+                            expanded = false
+                        }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        option.label,
+                        Modifier.weight(1f),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 11.5.sp,
+                        color = if (active) palette.bone else palette.muted,
+                    )
+                    Text(
+                        "${counts[option] ?: 0}",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 10.sp,
+                        color = palette.dim,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (active) Icon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
     }
 }
 
 @Composable
-<<<<<<< HEAD
-private fun CountryChip(selected: String, countries: List<String>, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    var search by remember { mutableStateOf("") }
-    val palette = Dossier.colors
-    val visibleCountries = countries.filter { code ->
-        val label = if (code == "All") "All countries" else countryLabel(code)
-        search.isBlank() || label.contains(search.trim(), ignoreCase = true)
-    }
-    Box {
-        Row(
-            Modifier.clip(RoundedCornerShape(999.dp))
-                .background(palette.panel)
-                .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
-                .clickable { expanded = true }
-                .padding(start = 11.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                if (selected == "All") "ALL" else countryLabel(selected),
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.5.sp,
-                color = palette.bone,
-                maxLines = 1,
-            )
-            Icon(Icons.Filled.ExpandMore, "Choose country", tint = palette.muted, modifier = Modifier.size(16.dp))
-        }
-        if (expanded) {
-            Dialog(onDismissRequest = { expanded = false }) {
-                Column(
-                    Modifier.widthIn(max = 380.dp).fillMaxWidth().heightIn(max = 580.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(palette.panel)
-                        .border(1.dp, palette.lineStrong, RoundedCornerShape(10.dp))
-                        .padding(16.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            MonoLabel("FILTER BY COUNTRY", palette.red)
-                            Text("Choose one", fontFamily = Dossier.fonts.fraunces, fontSize = 20.sp, color = palette.bone)
-                        }
-                        Text(
-                            "CLOSE",
-                            Modifier.clip(RoundedCornerShape(4.dp)).clickable { expanded = false }.padding(10.dp),
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 9.sp,
-                            color = palette.muted,
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    DossierTextField(search, { search = it }, "Search country", placeholder = "Type a country code")
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(visibleCountries, key = { it }) { code ->
-                            val label = if (code == "All") "All countries" else countryLabel(code)
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
-                                    .background(if (selected == code) palette.panel2 else Color.Transparent)
-                                    .clickable {
-                                        onSelect(code)
-                                        search = ""
-                                        expanded = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(label, Modifier.weight(1f), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp,
-                                    color = if (selected == code) palette.bone else palette.muted)
-                                if (selected == code) Icon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        if (visibleCountries.isEmpty()) {
-                            item { EmptyHint("No matching countries") }
-                        }
-=======
 private fun ReloadChip(loading: Boolean, onReload: () -> Unit) {
     val palette = Dossier.colors
     val spin = rememberInfiniteTransition(label = "newsSpin")
@@ -930,7 +885,6 @@ private fun CountrySelector(selected: String, countries: List<String>, onSelect:
                             fontSize = 11.sp,
                             color = palette.dim,
                         )
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
                     }
                 }
             }
@@ -938,65 +892,6 @@ private fun CountrySelector(selected: String, countries: List<String>, onSelect:
     }
 }
 
-<<<<<<< HEAD
-@Composable
-private fun EventRow(event: EconEvent) {
-    val palette = Dossier.colors
-    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
-    DossierCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                timeFmt.format(Date(event.time)) + "\n" + utc4(event.time) + " UTC-4",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.sp,
-                color = palette.muted,
-                lineHeight = 12.sp,
-                modifier = Modifier.width(54.dp),
-            )
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(palette.panel2)
-                    .border(1.dp, palette.line, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    event.country.takeIf(String::isNotBlank)?.let(::countryLabel) ?: "—",
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 10.sp,
-                    color = palette.bone,
-                )
-            }
-            Spacer(Modifier.size(10.dp))
-            ImportanceDots(event.importance)
-            Spacer(Modifier.size(10.dp))
-            if (isReleased(event)) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(3.dp)).background(palette.red)
-                        .padding(horizontal = 5.dp, vertical = 3.dp),
-                ) {
-                    Text("Released", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.bg)
-                }
-            }
-            Text(
-                buildString {
-                    append(event.title)
-                    if (event.period.isNotBlank()) append(" · ${event.period}")
-                },
-                fontFamily = Dossier.fonts.inter,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
-                color = palette.bone,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (event.actual.isNotBlank() || event.forecast.isNotBlank() || event.previous.isNotBlank()) {
-            Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Stat("ACT", withUnit(event.actual, event.unit), palette.red)
-                Stat("FCT", withUnit(event.forecast, event.unit), palette.muted)
-                Stat("PREV", withUnit(event.previous, event.unit), palette.dim)
-=======
 /** The site's dashed `.status` strip. */
 @Composable
 private fun StatusBox(text: String, isError: Boolean, onRetry: () -> Unit, onOpenCalendar: () -> Unit) {
@@ -1060,7 +955,7 @@ private fun DayCard(number: Int, day: NewsDay, filter: ImpFilter, country: Strin
     NewsCard(
         headTag = "${number.toString().padStart(2, '0')} // $weekday",
         glyph = "𐰇",
-        glyphColor = if (day.isToday) palette.red else palette.dim,
+        glyphColor = if (day.isToday) palette.red else if (day.isPast) palette.dim else palette.lineStrong,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1183,16 +1078,12 @@ private fun EventRow(event: EconEvent) {
                 ValueColumn("ACTUAL", formatEventValue(event.actual, event.unit), if (released) palette.bone else palette.muted)
                 ValueColumn("FORECAST", formatEventValue(event.forecast, event.unit), palette.muted)
                 ValueColumn("PREVIOUS", formatEventValue(event.previous, event.unit), palette.dim)
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
             }
         }
     }
 }
 
 @Composable
-<<<<<<< HEAD
-private fun ImportanceDots(importance: Int) {
-=======
 private fun ReleasedPill() {
     val palette = Dossier.colors
     Text(
@@ -1209,7 +1100,6 @@ private fun ReleasedPill() {
 
 @Composable
 private fun ImportanceDot(importance: Int) {
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
     val palette = Dossier.colors
     val color = when {
         importance >= 1 -> palette.red
@@ -1219,17 +1109,10 @@ private fun ImportanceDot(importance: Int) {
     Box(
         Modifier
             .size(8.dp)
-<<<<<<< HEAD
-            .clip(RoundedCornerShape(2.dp))
-=======
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
             .background(color)
     )
 }
 
-<<<<<<< HEAD
-private fun utc4(time: Long): String =
-=======
 @Composable
 private fun ValueColumn(label: String, value: String, color: Color) {
     Column {
@@ -1255,24 +1138,10 @@ private fun localClock(time: Long): String =
     SimpleDateFormat("HH:mm", Locale.US).format(Date(time))
 
 private fun utc4Clock(time: Long): String =
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
     SimpleDateFormat("HH:mm", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("GMT-04:00") }
         .format(Date(time))
 
-<<<<<<< HEAD
-private fun isReleased(event: EconEvent): Boolean {
-    if (event.time > System.currentTimeMillis()) return false
-    val actual = event.actual.trim()
-    return actual.isNotEmpty() && actual != "-" && actual != "—" && !actual.equals("n/a", true)
-}
-
-private fun withUnit(raw: String, unit: String): String {
-    val value = raw.trim()
-    val suffix = unit.trim()
-    if (value.isEmpty() || suffix.isEmpty() || suffix.length > 3 || value.endsWith(suffix, true)) return value
-    return if (value.toDoubleOrNull() != null) "$value$suffix" else value
-=======
 /** Released = its time has passed AND it carries a real actual value (site parity). */
 private fun isReleased(event: EconEvent): Boolean {
     if (event.time > System.currentTimeMillis()) return false
@@ -1292,7 +1161,6 @@ private fun formatEventValue(raw: String, unit: String): String {
     if (!number.isFinite()) return value
     val suffix = unit.trim().takeIf { it.isNotEmpty() && it.length <= 3 } ?: ""
     return synchronized(eventNumberFormat) { eventNumberFormat.format(number) } + suffix
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 }
 
 private fun noEventsMessage(filter: ImpFilter, country: String): String {
@@ -1300,49 +1168,8 @@ private fun noEventsMessage(filter: ImpFilter, country: String): String {
     return when (filter) {
         ImpFilter.ALL -> "No events$suffix"
         ImpFilter.HIGH -> "No high-importance events$suffix"
-        ImpFilter.MEDIUM -> "No mid or high-importance events$suffix"
+        ImpFilter.MEDIUM_PLUS -> "No mid or high importance events$suffix"
+        ImpFilter.MEDIUM -> "No medium-importance events$suffix"
+        ImpFilter.LOW -> "No low-importance events$suffix"
     }
 }
-<<<<<<< HEAD
-
-@Composable
-private fun Stat(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
-    val palette = Dossier.colors
-    if (value.isBlank()) return
-    Row {
-        MonoLabel(label, palette.dim)
-        Spacer(Modifier.size(5.dp))
-        Text(
-            value,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 11.5.sp,
-            color = color,
-        )
-    }
-}
-
-@Composable
-private fun EmptyHint(text: String) {
-    val palette = Dossier.colors
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
-            .padding(18.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            fontFamily = Dossier.fonts.jetbrainsMono,
-            fontSize = 11.sp,
-            color = palette.dim,
-        )
-    }
-}
-
-@Composable
-private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateLifecycle() =
-    this.collectAsState()
-=======
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb

@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.net.wifi.WifiManager
 import androidx.core.content.ContextCompat
 import com.pricealert.dossier.PriceAlertApp
 import kotlinx.coroutines.CoroutineScope
@@ -21,19 +23,47 @@ import kotlinx.coroutines.launch
 /** Keeps the shared TradingView quote feed alive while one or more alerts are armed. */
 class TradingViewStreamService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate() {
         super.onCreate()
-        createChannel()
-        val notification = buildNotification("Connecting to TradingView live quotes…")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        // Android 12+/14 throws when the OS refuses the foreground promotion
+        // (battery saver, background start, revoked notification permission).
+        // Letting that escape onCreate would kill the process behind a black screen
+        // even though the in-process alert engine keeps working without the service.
+        val promoted = runCatching {
+            createChannel()
+            val notification = buildNotification("Connecting to TradingView live quotes…")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure {
+            android.util.Log.e("Yildirim", "foreground monitor could not start", it)
+        }.isSuccess
+        if (!promoted) {
+            stopSelf()
+            return
         }
 
         val app = application as? PriceAlertApp ?: return
-        app.tradingViewFeed.acquire(this)
+        // Keep the CPU and Wi-Fi radio awake while alerts are armed so a locked
+        // screen does not silently stop the quote WebSocket.
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Yildirim:AlertFeed").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Yildirim:AlertWifi").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+        runCatching { app.tradingViewFeed.acquire(this) }
         scope.launch {
             app.tradingViewFeed.status.collect { status ->
                 updateNotification(status)
@@ -41,8 +71,10 @@ class TradingViewStreamService : Service() {
         }
         scope.launch {
             app.tradingViewFeed.ticks.collect { quote ->
-                val triggered = app.alertEngine.processQuote(quote)
-                if (triggered > 0 && !app.alertEngine.hasEnabledAlerts()) stopSelf()
+                runCatching {
+                    val triggered = app.alertEngine.processQuote(quote)
+                    if (triggered > 0 && !app.alertEngine.hasEnabledAlerts()) stopSelf()
+                }
             }
         }
     }
@@ -60,11 +92,7 @@ class TradingViewStreamService : Service() {
     private fun buildNotification(message: String): Notification =
         androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(com.pricealert.dossier.R.drawable.ic_launcher_foreground)
-<<<<<<< HEAD
-            .setContentTitle("Price Alert · TradingView")
-=======
             .setContentTitle("Yildirim · TradingView")
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
             .setContentText(message)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
@@ -79,6 +107,10 @@ class TradingViewStreamService : Service() {
 
     override fun onDestroy() {
         (application as? PriceAlertApp)?.tradingViewFeed?.release(this)
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
+        wifiLock = null
         scope.cancel()
         super.onDestroy()
     }

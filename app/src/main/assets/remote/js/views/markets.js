@@ -1,0 +1,1346 @@
+import { t } from '../i18n.js';
+/**
+ * Markets — live quotes, the shared candle chart and chart appearance.
+ *
+ * Everything on this page is the phone's own state: the watchlist rows are
+ * `TRACKED_PAIRS` with the quotes the TradingView feed holds, the chart is the
+ * *shared* chart feed (opening a symbol here moves the phone's chart too), and the
+ * skin/candle/hidden/drawing writes go through the same settings store. Updates
+ * arrive over the WebSocket; the page never polls.
+ */
+
+import { api, query } from '../api.js';
+import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
+import {
+  button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
+} from '../ui.js';
+import { createChart, DRAWING_TOOLS } from '../chart.js';
+import { openHistoricalBacktest } from './historical-backtest.js';
+
+export default async function marketsView(ctx, container, feature) {
+  const { bus } = ctx;
+  const off = [];
+
+  const pairsRoot = el('div');
+  const chartRoot = el('div', { class: 'chart' });
+  // Split view: pane 0 keeps this chart; extra panes get their own root, canvas
+  // and feed on the phone, so nothing about the shared chart has to change.
+  const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid'];
+  const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
+  const paneCharts = new Map();
+  // Symbol/interval of every extra pane, so the rail and the instrument menu can show the focused one.
+  const paneInfo = new Map();
+  let lastChartStyle = null;
+  let paneLayout = { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 };
+  let focusedPane = 0;
+  // What the interval rail and the instrument menu describe: the focused pane, not always the shared chart.
+  const activeInfo = () => (focusedPane > 0 ? (paneInfo.get(focusedPane) || {}) : snapshot);
+  const chartLegend = el('div', { class: 'chart__legend' });
+  const chartCrosshair = el('div', { class: 'chart__crosshair' });
+  const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
+    el('div', { class: 'spinner' }), el('span', { text: 'requesting candles' }));
+  const indicatorIssueText = el('span');
+  const indicatorIssue = el('div', { class: 'chart-indicator-issue', role: 'status', hidden: true }, indicatorIssueText,
+    el('button', { type: 'button', class: 'chart-indicator-issue__open', text: 'Indicators', onClick: () => indicatorButton.click() }));
+  const selectionBar = el('div', { class: 'chart-selection', style: { display: 'none' }, role: 'toolbar', 'aria-label': 'Selected drawing' });
+  let selectedDrawing = null;
+  const editDrawingNote = () => {
+    if (!selectedDrawing) return;
+    const id = selectedDrawing.id;
+    let note = selectedDrawing.note || '';
+    const dialog = modal({ title: 'Drawing text', body: field({ label: 'Text on drawing', value: note,
+      placeholder: 'Add a note', onInput: value => { note = value.slice(0, 160); } }),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save text', { onClick: () => {
+          if (selectedDrawing?.id === id) chart.setSelectedNote(note);
+          dialog.close();
+        } })] });
+  };
+  const editPosition = () => {
+    if (!selectedDrawing || !['long', 'short'].includes(selectedDrawing.tool) || selectedDrawing.locked) return;
+    const id = selectedDrawing.id;
+    let entry = String(selectedDrawing.p1), target = String(selectedDrawing.p2), stop = String(selectedDrawing.stopPrice);
+    const error = el('p', { role: 'alert', style: { color: 'var(--red)' } });
+    const dialog = modal({ title: 'Position levels', body: el('div', {},
+      field({ label: 'Entry price', value: entry, onInput: value => { entry = value; } }),
+      field({ label: 'Target price', value: target, onInput: value => { target = value; } }),
+      field({ label: 'Stop price', value: stop, onInput: value => { stop = value; } }), error),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save levels', { onClick: () => {
+          if (selectedDrawing?.id !== id || ![entry, target, stop].every(v => v.trim()) ||
+              !chart.setSelectedPosition({ entry: Number(entry), target: Number(target), stop: Number(stop) })) {
+            error.textContent = 'Enter finite prices with stop and target on the correct sides of entry.'; return;
+          }
+          dialog.close();
+        } })] });
+  };
+  const selectionGrip = el('div', { class: 'chart-selection__grip', title: 'Drag toolbar', 'aria-label': 'Drag toolbar' }, '⠿');
+  const selectedColor = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Drawing color', 'aria-label': 'Selected drawing color',
+    onInput: event => chart.setSelectedStyle({ color: event.target.value }) });
+  const selectedFill = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Fill color', 'aria-label': 'Selected drawing fill color',
+    onInput: event => chart.setSelectedStyle({ fillColor: event.target.value }) });
+  const selectedOpacity = el('input', { class: 'chart-selection__opacity', type: 'range', min: '0', max: '100', step: '1', value: '15', title: 'Fill opacity', 'aria-label': 'Selected drawing fill opacity',
+    onInput: event => chart.setSelectedStyle({ fillOpacity: Number(event.target.value) / 100 }) });
+  const selectedWidth = el('select', { class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Selected drawing width',
+    onChange: event => chart.setSelectedStyle({ width: Number(event.target.value) }) },
+    [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
+  const opacityText = el('span', { text: '16%' });
+  const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
+  const lineStyle = el('select', { class: 'chart-drawing-linestyle', title: 'Line style', 'aria-label': 'Selected drawing line style',
+    onChange: event => chart.setSelectedStyle({ dash: event.target.value === 'solid' ? null : event.target.value === 'dashed' ? 'dashed' : 'dotted' }) },
+    [['solid', 'پیوسته'], ['dashed', 'Lines'], ['dotted', 'نقطه‌دار']].map(([v, l]) => el('option', { value: v, text: l })));
+  const lineStyleLabel = el('span', { text: 'سبک خط' });
+  const lineStyleControl = el('label', { class: 'chart-selection__swatch chart-selection__linestyle' }, lineStyleLabel, lineStyle);
+  const channelWidth = el('input', { class: 'chart-channel-width', type: 'range', min: '1', max: '200', step: '1', value: '50', title: 'Channel width', 'aria-label': 'Channel width',
+    onInput: event => chart.setSelectedStyle({ channelWidth: Number(event.target.value) }) });
+  const channelWidthText = el('span', { text: '50' });
+  channelWidth.oninput = (event) => { channelWidthText.textContent = event.target.value; chart.setSelectedStyle({ channelWidth: Number(event.target.value) }); };
+  const channelWidthLabel = el('span', { text: 'عرض چنل' });
+  const channelWidthControl = el('label', { class: 'chart-selection__swatch chart-selection__channelwidth' }, channelWidthLabel, channelWidth, channelWidthText);
+  const lineLabel = el('span', { text: 'Line' }), fillLabel = el('span', { text: 'Fill' }), widthLabel = el('span', { text: 'Width' });
+  const lineSwatch = el('label', { class: 'chart-selection__swatch' }, lineLabel, selectedColor);
+  const fillSwatch = el('label', { class: 'chart-selection__swatch' }, fillLabel, selectedFill);
+  const widthControl = el('label', { class: 'chart-selection__swatch chart-selection__width' }, widthLabel, selectedWidth);
+  const selectionCount = el('span', { class: 'chart-selection__count', hidden: true });
+  const selectionActions = el('div', { class: 'chart-selection__actions' });
+  const duplicateDrawing = iconButton('copy', { title: 'Duplicate selected drawing', onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } });
+  const lockDrawing = iconButton('lock', { title: 'Lock drawing position', onClick: () => chart.toggleSelectedLock() });
+  const deleteDrawing = iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() });
+  const positionButton = iconButton('sliders', { title: 'Edit position levels', onClick: editPosition });
+  const editTextButton = iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote });
+  const groupButton = iconButton('group', { title: 'Group selected drawings', onClick: () => {
+    if (!chart.groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' });
+  } });
+  const ungroupButton = iconButton('ungroup', { title: 'Ungroup selected drawings', onClick: () => chart.ungroupSelected() });
+  selectionActions.append(positionButton, editTextButton, duplicateDrawing, lockDrawing, groupButton, ungroupButton, deleteDrawing);
+  selectionBar.append(selectionGrip, selectionCount, lineSwatch, lineStyleControl, fillSwatch, opacityControl, widthControl, channelWidthControl, selectionActions);
+  let toolbarDrag = null;
+  selectionGrip.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    const bar = selectionBar.getBoundingClientRect(), root = chartRoot.getBoundingClientRect();
+    toolbarDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: bar.left - root.left, top: bar.top - root.top };
+    selectionGrip.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  });
+  selectionGrip.addEventListener('pointermove', event => {
+    if (!toolbarDrag || toolbarDrag.id !== event.pointerId) return;
+    const maxX = Math.max(0, chartRoot.clientWidth - selectionBar.offsetWidth);
+    const maxY = Math.max(0, chartRoot.clientHeight - selectionBar.offsetHeight);
+    selectionBar.style.left = `${Math.max(0, Math.min(maxX, toolbarDrag.left + event.clientX - toolbarDrag.x))}px`;
+    selectionBar.style.top = `${Math.max(0, Math.min(maxY, toolbarDrag.top + event.clientY - toolbarDrag.y))}px`;
+    selectionBar.style.right = 'auto';
+    event.preventDefault();
+  });
+  const endToolbarDrag = event => { if (toolbarDrag?.id === event.pointerId) toolbarDrag = null; };
+  selectionGrip.addEventListener('pointerup', endToolbarDrag);
+  selectionGrip.addEventListener('pointercancel', endToolbarDrag);
+  const clampToolbar = () => {
+    if (!selectionBar.style.left || selectionBar.style.display === 'none') return;
+    const x = parseFloat(selectionBar.style.left), y = parseFloat(selectionBar.style.top);
+    selectionBar.style.left = `${Math.max(0, Math.min(chartRoot.clientWidth - selectionBar.offsetWidth, x))}px`;
+    selectionBar.style.top = `${Math.max(0, Math.min(chartRoot.clientHeight - selectionBar.offsetHeight, y))}px`;
+  };
+  const toolbarObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampToolbar);
+  toolbarObserver?.observe(chartRoot);
+  off.push(() => toolbarObserver?.disconnect());
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar, indicatorIssue);
+
+  const STARRED_INTERVALS_KEY = 'yildirim.chart.starredIntervals';
+  let starredIntervals = new Set();
+  try {
+    const stored = JSON.parse(localStorage.getItem(STARRED_INTERVALS_KEY) || '[]');
+    if (Array.isArray(stored)) starredIntervals = new Set(stored);
+  } catch { /* private mode */ }
+  let intervalDropdown = null;
+
+  const PINNED_TOOLS_KEY = 'yildirim.chart.pinnedTools';
+  let pinnedTools = new Set();
+  try {
+    const stored = JSON.parse(localStorage.getItem(PINNED_TOOLS_KEY) || '[]');
+    if (Array.isArray(stored)) pinnedTools = new Set(stored);
+  } catch { /* private mode */ }
+
+  const intervalButton = el('button', {
+    class: 'chart-interval-select',
+    type: 'button',
+    'aria-label': 'Select candle interval',
+    onClick: () => openIntervalList(),
+  });
+  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, intervalButton);
+  const chartActions = el('div', { class: 'row row--wrap' });
+  const appearanceRoot = el('div', { class: 'stack' });
+  const indicatorRoot = el('div');
+  let indicatorDispose = null;
+  let indicatorDialog = null;
+  const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
+  const indicatorButton = iconButton('function', { title: 'Chart indicators', onClick: async () => {
+    if (indicatorDialog) return;
+    let closed = false;
+    indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
+    try {
+      const module = await import('./indicators.js');
+      const dispose = await module.default(ctx, indicatorRoot, ctx.features.find((f) => f.id === 'indicators') || {});
+      if (closed) dispose?.(); else indicatorDispose = dispose;
+    } catch (error) { if (!closed) render(indicatorRoot, state({ title: 'Could not load indicators', text: error.message, tone: 'error' })); }
+  } });
+  const chartCard = el('section', { class: 'card chart-card' });
+  const chartTicker = el('span', { class: 'chart-head__ticker' });
+  const chartFeedDot = el('span', { class: 'chart-head__dot', 'aria-hidden': 'true' });
+  const chartFeedLabel = el('span', { text: 'Waiting' });
+  const chartFeedStatus = el('span', { class: 'chart-head__feed', role: 'status' }, chartFeedDot, chartFeedLabel);
+  const settingsButton = iconButton('sliders', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
+  const settingsBadge = el('span', { class: 'button__badge', hidden: true });
+  settingsButton.appendChild(settingsBadge);
+  const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
+  const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => cycleLayout() });
+  layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
+  let historyDialog = null;
+  const historyButton = button('Historical backtest', { variant: 'ghost', icon: 'clock', title: 'Historical backtest', onClick: () => {
+    if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
+    historyDialog?.close();
+    historyDialog = openHistoricalBacktest(snapshot.symbol);
+  } });
+  historyButton.classList.add('history-open');
+  historyButton.setAttribute('aria-label', 'Historical backtest');
+
+  let pairs = [];
+  let quotes = new Map();
+  let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle', loading: false };
+  let intervals = [];
+  let renderedIntervalKey = null;
+  let skins = [];
+  let themes = [];
+  let activeSkin = '';
+  let backgrounds = [];
+  let activeBackground = 'default';
+  let customBackground = '#101010';
+  let activeStyle = null;
+  let candleColors = { bull: '', bear: '' };
+  let candleAppearance = {};
+  let candleWrite = Promise.resolve();
+  let hidden = [];
+  let alertDialog = null;
+  let alertPicking = false;
+  let alertLevels = [];
+  let alertChannels = ['Phone'];
+  let insightTimer = 0;
+  let insightGeneration = 0;
+  let insightLoading = false;
+  let insightPending = false;
+  let disposed = false;
+  const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart({ symbol: snapshot.symbol }, snapshot.interval, { primary: true }) },
+    [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
+  const historyWrap = el('span', { class: 'chart-select' }, historySelect);
+  const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', onClick: () => {
+    alertPicking = !alertPicking;
+    chart.setAlertMode(alertPicking);
+    alertButton.setAttribute('aria-pressed', String(alertPicking));
+    toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
+  } });
+
+  // Web drawing rail: the phone chart is untouched; these tools live in the browser.
+  const drawingButtons = new Map();
+  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools' });
+  // Group the existing working tools; no placeholder controls for later phases.
+  const drawingGroups = [
+    ['Pointer', ['none', 'erase']],
+    ['Lines', ['trend', 'ray', 'line', 'h', 'v']],
+    ['Shapes', ['rect', 'ellipse', 'fib', 'channel']],
+    ['Positions', ['long', 'short']],
+    ['Annotate', ['brush', 'text', 'measure']],
+  ];
+  const pinnedToolsContainer = el('div', { class: 'chart-pinned-tools', style: { display: 'none' } });
+  chartRoot.appendChild(pinnedToolsContainer);
+
+  function updatePinnedTools() {
+    pinnedToolsContainer.innerHTML = '';
+    if (pinnedTools.size === 0) {
+      pinnedToolsContainer.style.display = 'none';
+      return;
+    }
+    pinnedToolsContainer.style.display = 'flex';
+    [...pinnedTools].forEach((id) => {
+      const entry = DRAWING_TOOLS.find(item => item.id === id);
+      if (!entry) return;
+      const active = chart.getTool ? chart.getTool() === id : false;
+      const btn = el('button', {
+        class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}`,
+        type: 'button',
+        title: entry.label,
+        'aria-pressed': String(active),
+        onClick: (event) => {
+          event.stopPropagation();
+          selectDrawingTool(id);
+        },
+      },
+      el('span', { class: 'chart-pinned-tool__icon', text: entry.icon }),
+      el('span', { class: 'chart-pinned-tool__label', text: entry.label }),
+      );
+      pinnedToolsContainer.appendChild(btn);
+    });
+  }
+
+  for (const [label, ids] of drawingGroups) {
+    const buttons = el('div', { class: 'chart-drawing-group__tools' });
+    ids.forEach(id => {
+      const entry = DRAWING_TOOLS.find(item => item.id === id);
+      if (!entry) return;
+      const pinned = pinnedTools.has(id);
+      const node = iconButton(entry.icon, { title: entry.label, onClick: () => selectDrawingTool(entry.id) });
+      node.dataset.tool = entry.id;
+      node.setAttribute('aria-pressed', String(entry.id === 'none'));
+      drawingButtons.set(entry.id, node);
+      const pinBtn = el('button', {
+        class: 'chart-drawing-pin',
+        type: 'button',
+        title: pinned ? 'Unpin tool' : 'Pin tool',
+        'aria-pressed': String(pinned),
+        onClick: (event) => {
+          event.stopPropagation();
+          if (pinned) pinnedTools.delete(id);
+          else pinnedTools.add(id);
+          try { localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify([...pinnedTools])); } catch { /* private mode */ }
+          pinBtn.textContent = pinned ? '☆' : '★';
+          pinBtn.setAttribute('aria-pressed', String(!pinned));
+          pinBtn.title = pinned ? 'Pin tool' : 'Unpin tool';
+          updatePinnedTools();
+        },
+        text: pinned ? '★' : '☆',
+      });
+      buttons.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
+    });
+    drawingRail.appendChild(el('section', { class: 'chart-drawing-group', 'aria-label': label },
+      el('div', { class: 'chart-drawing-group__label', text: label }), buttons));
+  }
+  updatePinnedTools();
+  const drawingColor = el('input', {
+    class: 'chart-drawing-color', type: 'color', value: '#f0b90b', title: 'Drawing colour',
+    'aria-label': 'Drawing colour',
+    onInput: (event) => chart.setDrawingStyle({ color: event.target.value }),
+  });
+  const drawingWidth = el('select', {
+    class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Drawing width',
+    onChange: (event) => chart.setDrawingStyle({ width: Number(event.target.value) }),
+  }, [1, 1.6, 2.4, 3.2].map((w) => el('option', { value: String(w), selected: w === 1.6, text: `${w}px` })));
+  const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
+  const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
+  const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
+  const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, undoButton, redoButton, clearDrawingsButton);
+  const drawingName = el('span', { class: 'chart-drawing-menu__selection', text: 'Tools' });
+  let multiSelecting = false;
+  const multiSelectButton = iconButton('multiselect', { title: 'Select multiple drawings', onClick: () => {
+    multiSelecting = !multiSelecting;
+    if (multiSelecting) {
+      selectDrawingTool('none');
+      alertPicking = false;
+      chart.setAlertMode(false);
+      alertButton.setAttribute('aria-pressed', 'false');
+    }
+    multiSelectButton.setAttribute('aria-pressed', String(multiSelecting));
+    chart.setMultiSelectMode(multiSelecting);
+    toast(multiSelecting ? 'Tap drawings to add or remove them from the selection.' : 'Multiple selection mode off');
+  } });
+  multiSelectButton.setAttribute('aria-pressed', 'false');
+  const drawingMenu = el('details', { class: 'chart-drawing-menu' },
+    el('summary', { class: 'chart-drawing-menu__toggle' }, icon('brush', 16),
+      el('span', { text: 'Draw' }), drawingName, icon('chevron', 13)),
+    el('div', { class: 'chart-drawing-menu__panel' },
+      el('div', { class: 'chart-drawing-menu__heading', text: 'Drawing tools' }),
+      drawingRail, drawingStyle));
+  function selectDrawingTool(id) {
+    if (id !== 'none' && multiSelecting) {
+      multiSelecting = false;
+      multiSelectButton.setAttribute('aria-pressed', 'false');
+      chart.setMultiSelectMode(false);
+    }
+    chart.setTool(id);
+    drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
+    drawingName.textContent = id === 'none' ? 'Tools' : (DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Tools');
+    if (!chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
+    if (id !== 'none') {
+      alertPicking = false;
+      chart.setAlertMode(false);
+      alertButton.setAttribute('aria-pressed', 'false');
+    }
+  }
+  function drawingStorageKey() {
+    return `yildirim.webDrawings.${snapshot.symbol || ''}|*`;
+  }
+  function readLocalDrawings() {
+    try {
+      const key = drawingStorageKey();
+      let raw = localStorage.getItem(key);
+      if (raw === null && snapshot.symbol) {
+        // Migrate every old interval sheet once. Keep the originals as a backup;
+        // the canonical key (even when empty) prevents deleted drawings returning.
+        const prefix = `yildirim.webDrawings.${snapshot.symbol}|`;
+        const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+          .filter(k => k?.startsWith(prefix) && k !== key && !k.endsWith('.synced') && !k.endsWith('.pending')).sort();
+        const merged = [], known = new Set(), synced = new Set(), deleted = new Set();
+        let pending = false;
+        keys.forEach((oldKey, keyIndex) => {
+          let rows; try { rows = JSON.parse(localStorage.getItem(oldKey) || '[]'); } catch { rows = []; }
+          if (!Array.isArray(rows)) rows = [];
+          let oldSynced; try { oldSynced = JSON.parse(localStorage.getItem(`${oldKey}.synced`) || '[]'); } catch { oldSynced = []; }
+          if (Array.isArray(oldSynced)) oldSynced.forEach(id => synced.add(id));
+          const wasPending = localStorage.getItem(`${oldKey}.pending`) === '1';
+          if (wasPending && Array.isArray(oldSynced)) {
+            const currentIds = new Set(rows.map(d => String(d.id)));
+            oldSynced.forEach(id => { if (!currentIds.has(String(id))) deleted.add(String(id)); });
+          }
+          pending ||= wasPending;
+          rows.forEach((item, index) => {
+            if (!item || typeof item !== 'object') return;
+            let id = item.id || `legacy-${keyIndex}-${index}`;
+            const existing = merged.find(d => d.id === id);
+            if (existing && JSON.stringify(existing) === JSON.stringify(item)) return;
+            if (known.has(id)) { let n = 0; do { id = `${item.id || 'legacy'}-legacy-${keyIndex}-${index}-${n++}`; } while (known.has(id)); }
+            known.add(id); merged.push({ ...item, id });
+          });
+        });
+        raw = JSON.stringify(merged);
+        localStorage.setItem(key, raw);
+        localStorage.setItem(`${key}.synced`, JSON.stringify([...synced]));
+        if (pending) {
+          localStorage.setItem(`${key}.pending`, '1');
+          localStorage.setItem(`${key}.migrationDeleted`, JSON.stringify([...deleted]));
+        }
+      }
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }
+  // Remember which browser copies have been acknowledged by the phone. A
+  // drawing later removed on the phone must not be resurrected from localStorage.
+  function syncedIds(key) {
+    try { return new Set(JSON.parse(localStorage.getItem(`${key}.synced`) || '[]')); } catch { return new Set(); }
+  }
+  function rememberSynced(key, list) {
+    const ids = syncedIds(key);
+    (list || []).forEach(d => { if (d.id) ids.add(d.id); });
+    try { localStorage.setItem(`${key}.synced`, JSON.stringify([...ids])); } catch { /* private mode */ }
+  }
+  function mergeDrawings(shared, local) {
+    const key = drawingStorageKey(), known = syncedIds(key);
+    const byId = new Map();
+    (shared || []).forEach((d) => {
+      const cached = (local || []).find(item => item.id === d.id);
+      byId.set(d.id, { ...cached, ...d });
+    });
+    (local || []).forEach((d) => {
+      if (!byId.has(d.id) && (!chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d);
+    });
+    return [...byId.values()];
+  }
+  const drawingSyncTimers = new Map();
+  const drawingSyncInFlight = new Map();
+  const pendingDrawings = new Map();
+  let drawingFetchVersion = 0;
+  let drawingRefreshTimer = 0;
+  function persistDrawings(list) {
+    const { symbol, interval } = snapshot;
+    const key = drawingStorageKey();
+    pendingDrawings.set(key, list);
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+      localStorage.setItem(`${key}.pending`, '1');
+    } catch { /* private mode */ }
+    window.clearTimeout(drawingSyncTimers.get(key));
+    drawingSyncTimers.set(key, window.setTimeout(async () => {
+      drawingSyncTimers.delete(key);
+      if (!symbol || !interval) return;
+      const supported = list.filter((d) => chart.supportedSyncTools.has(d.tool));
+      // Preserve write order when a slow PUT overlaps a later edit.
+      const previous = drawingSyncInFlight.get(key) || Promise.resolve();
+      const write = previous.catch(() => {}).then(() => api.put('/api/markets/drawings', { symbol, interval, drawings: supported }));
+      drawingSyncInFlight.set(key, write);
+      try {
+        await write;
+        rememberSynced(key, supported);
+        if (pendingDrawings.get(key) === list) {
+          pendingDrawings.delete(key);
+          try { localStorage.removeItem(`${key}.pending`); } catch { /* private mode */ }
+          if (!disposed && drawingStorageKey() === key) refreshDrawings();
+        }
+      } catch (error) {
+        renderStatus(`Drawings saved in this browser; phone sync failed: ${error.message}`);
+      } finally {
+        if (drawingSyncInFlight.get(key) === write) drawingSyncInFlight.delete(key);
+      }
+    }, 350));
+  }
+  async function loadAlerts() {
+    try {
+      const payload = await api.get('/api/alerts');
+      alertLevels = payload.alerts || [];
+      alertChannels = payload.channels?.length ? payload.channels : ['Phone'];
+      chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+      renderHead();
+    } catch (error) { toast(error.message, { tone: 'error', title: 'Alert levels could not load' }); }
+  }
+  function reviewAlert(price) {
+    alertPicking = false;
+    alertButton.setAttribute('aria-pressed', 'false');
+    const sourceSymbol = snapshot.symbol;
+    const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
+    if (!pair) { chart.setAlertMode(false); return; }
+    const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '', confirmationMode: 'none' };
+    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode) });
+    const dialog = modal({ title: 'Create price alert', onClose: () => { alertDialog = null; chart.setAlertMode(false); }, body: [
+      mono(pair.pair), field({ label: 'Target price', value: draft.target, onInput: (v) => { draft.target = v; } }),
+      field({ label: 'Channel', value: draft.channel, options: alertChannels.map((c) => [c, c]), onChange: (v) => { draft.channel = v; } }),
+      field({ label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS, onChange: (v) => { draft.confirmationMode = v; help.textContent = conditionHelp(v); } }),
+      help,
+      field({ label: 'Note', value: '', onInput: (v) => { draft.note = v; } }),
+    ], actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }), button('Save alert', { icon: 'check', onClick: async (event) => {
+      const target = Number(draft.target);
+      if (!Number.isFinite(target) || target <= 0) { toast('Enter a positive target price', { tone: 'error' }); return; }
+      event.currentTarget.disabled = true;
+      try { await api.post('/api/alerts', draft); dialog.close(); await loadAlerts(); toast('Alert saved and armed on the phone', { tone: 'ok' }); }
+      catch (error) { event.currentTarget.disabled = false; toast(error.message, { tone: 'error' }); }
+    } })] });
+    alertDialog = dialog;
+  }
+
+  const chart = createChart(chartRoot, {
+    onAlert: reviewAlert,
+    onDrawingsChange: persistDrawings,
+    onToolChange: selectDrawingTool,
+    onSelectionChange: (drawing, selection = []) => {
+      selectedDrawing = drawing;
+      const multi = selection.length > 1;
+      selectionCount.hidden = !multi;
+      selectionCount.textContent = `${selection.length} selected`;
+      const supportsDash = drawing && ['trend', 'ray', 'line', 'measure', 'fib', 'h', 'v', 'channel', 'long', 'short'].includes(drawing.tool);
+      lineSwatch.hidden = false; widthControl.hidden = false;
+      lineStyleControl.hidden = !supportsDash || multi;
+      channelWidthControl.hidden = !drawing || drawing.tool !== 'channel' || multi;
+      editTextButton.hidden = multi;
+      positionButton.hidden = multi || !drawing || !['long', 'short'].includes(drawing.tool) || !!drawing.locked;
+      duplicateDrawing.hidden = false; lockDrawing.hidden = multi;
+      duplicateDrawing.title = multi ? 'Duplicate selected drawings' : 'Duplicate selected drawing';
+      duplicateDrawing.setAttribute('aria-label', duplicateDrawing.title);
+      groupButton.hidden = selection.length < 2;
+      ungroupButton.hidden = !selection.some(d => d.groupId);
+      if (drawing) {
+        lockDrawing.title = drawing.locked ? 'Unlock drawing position' : 'Lock drawing position';
+        lockDrawing.setAttribute('aria-label', lockDrawing.title);
+        lockDrawing.setAttribute('aria-pressed', String(!!drawing.locked));
+        deleteDrawing.disabled = selection.some(d => d.locked);
+        selectedColor.value = /^#[0-9a-f]{6}$/i.test(drawing.color || '') ? drawing.color : '#f0b90b';
+        const hasFill = selection.some(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
+        fillSwatch.hidden = !hasFill; opacityControl.hidden = !hasFill;
+        const fills = selection.filter(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
+        const fillDrawing = fills.at(-1) || drawing;
+        const fillOpacity = d => Number.isFinite(d.fillOpacity) ? d.fillOpacity : d.tool === 'rect' ? 0.16 : d.tool === 'channel' ? 0.12 : 0;
+        const mixed = (items, value) => new Set(items.map(value)).size > 1;
+        lineLabel.textContent = mixed(selection, d => d.color || '') ? 'Line (mixed)' : 'Line';
+        fillLabel.textContent = mixed(fills, d => d.fillColor || d.color || '') ? 'Fill (mixed)' : 'Fill';
+        widthLabel.textContent = mixed(selection, d => Number(d.width || 1.6)) ? 'Width (mixed)' : 'Width';
+        selectedFill.value = /^#[0-9a-f]{6}$/i.test(fillDrawing.fillColor || '') ? fillDrawing.fillColor : (/^#[0-9a-f]{6}$/i.test(fillDrawing.color || '') ? fillDrawing.color : '#f0b90b');
+        selectedOpacity.value = String(Math.round(100 * fillOpacity(fillDrawing)));
+        opacityText.textContent = mixed(fills, fillOpacity) ? 'Mixed' : `${selectedOpacity.value}%`;
+        const width = Number(drawing.width || 1.6);
+        selectedWidth.querySelector('[data-custom-width]')?.remove();
+        if (![...selectedWidth.options].some(o => Number(o.value) === width)) {
+          const option = el('option', { value: String(width), text: `${width}px` });
+          option.dataset.customWidth = 'true'; selectedWidth.appendChild(option);
+        }
+        selectedWidth.value = String(width);
+        if (supportsDash) {
+          const dashMap = { null: 'solid', '[5,3]': 'dashed', '[2,2]': 'dotted', '5,3': 'dashed', '2,2': 'dotted' };
+          const dashKey = drawing.dash == null ? null : Array.isArray(drawing.dash) ? drawing.dash.join(',') : drawing.dash;
+          lineStyle.value = dashMap[dashKey] ?? 'solid';
+        }
+        if (drawing.tool === 'channel' && Number.isFinite(drawing.channelWidth)) {
+          channelWidth.value = String(Math.round(drawing.channelWidth));
+          channelWidthText.textContent = channelWidth.value;
+        }
+      }
+      selectionBar.style.display = drawing ? 'flex' : 'none';
+      if (drawing) clampToolbar();
+    },
+    onHover: (hover) => {
+      if (!hover) {
+        render(chartCrosshair, '');
+        return;
+      }
+      const { candle, price } = hover;
+      render(chartCrosshair,
+        el('div', { text: new Date(candle.t).toLocaleString('en-GB', { hour12: false }) }),
+        el('div', { text: `O ${candle.o} · H ${candle.h}` }),
+        el('div', { text: `L ${candle.l} · C ${candle.c}` }),
+        el('div', { text: `cursor ${price.toFixed(5)}` }));
+    },
+  });
+  // Pin floating buttons update when the active tool changes.
+  const _originalSetTool = chart.setTool.bind(chart);
+  chart.setTool = (id) => {
+    _originalSetTool(id);
+    updatePinnedTools();
+  };
+
+  const initialDrawingStyle = chart.getDrawingStyle();
+  drawingColor.value = initialDrawingStyle.color;
+  if (![...drawingWidth.options].some(option => Number(option.value) === initialDrawingStyle.width)) {
+    drawingWidth.appendChild(el('option', { value: String(initialDrawingStyle.width), text: `${initialDrawingStyle.width}px` }));
+  }
+  drawingWidth.value = String(initialDrawingStyle.width);
+
+  render(chartCard,
+    el('div', { class: 'chart-card__head' },
+      el('div', { class: 'chart-head__market' },
+        el('label', { class: 'chart-instrument' },
+          el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
+          el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
+        el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus)),
+      el('div', { class: 'chart-head__actions' }, layoutButton, expandButton)),
+    el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
+    el('div', { class: 'chart-controls' },
+      historyButton,
+      drawingMenu,
+      el('div', { class: 'chart-toolbar__tools' }, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton)),
+    paneGrid);
+  render(container, chartCard);
+
+  // ------------------------------------------------------------------ loading
+
+  async function loadAll() {
+    showPairsLoading();
+    try {
+      const [pairsPayload, chartPayload, skinsPayload, themesPayload, panesPayload] = await Promise.all([
+        api.get('/api/markets/pairs'),
+        api.get('/api/markets/chart'),
+        api.get('/api/markets/skins'),
+        api.get('/api/markets/candle-themes'),
+        api.get('/api/markets/panes'),
+      ]);
+      pairs = pairsPayload.pairs || [];
+      hidden = pairs.filter((pair) => pair.hidden).map((pair) => pair.pair);
+      pairs.forEach((pair) => {
+        if (pair.price !== null && pair.price !== undefined) {
+          quotes.set(pair.symbol, { price: pair.price, change: pair.change, display: pair.display });
+        }
+      });
+      intervals = chartPayload.intervals || [];
+      applyChart(chartPayload);
+      applyPanes(panesPayload);
+      skins = skinsPayload.skins || [];
+      activeSkin = skinsPayload.active || 'steel';
+      backgrounds = skinsPayload.backgrounds || [];
+      activeBackground = skinsPayload.background || 'default';
+      activeStyle = skinsPayload.style || null;
+      if (skinsPayload.backgroundColor) customBackground = skinsPayload.backgroundColor;
+      themes = themesPayload.themes || [];
+      candleColors = {
+        bull: chartPayload.candleColors?.bull || themesPayload.bull,
+        bear: chartPayload.candleColors?.bear || themesPayload.bear,
+      };
+      candleAppearance = chartPayload.candleAppearance || themesPayload.appearance || {};
+      paintChartStyle();
+      renderPairs();
+      renderIntervals();
+      renderHead();
+      renderAppearance();
+      renderDrawings(chartPayload.drawings || []);
+    } catch (error) {
+      render(pairsRoot, state({ title: 'Could not load the watchlist', text: error.message, tone: 'error' }));
+    }
+  }
+
+  function refreshButton() {
+    return button('Refresh prices', {
+      variant: 'ghost',
+      icon: 'refresh',
+      onClick: async (event) => {
+        const target = event.currentTarget;
+        target.disabled = true;
+        try {
+          const result = await api.post('/api/markets/refresh');
+          (result.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));
+          renderPairs();
+          toast(result.message || `Snapshot pulled · ${result.count} markets`, { tone: 'ok' });
+        } catch (error) {
+          toast(error.message, { tone: 'error', title: 'Refresh failed' });
+        } finally {
+          target.disabled = false;
+        }
+      },
+    });
+  }
+
+  function showPairsLoading() {
+    render(pairsRoot, state({ title: 'Loading instruments', spin: true }));
+  }
+
+  // ------------------------------------------------------------------- tables
+
+  function renderPairs() {
+    const matching = pairs;
+    render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === activeInfo().symbol, text: pair.pair })));
+    instrumentSelect.disabled = !matching.length;
+  }
+
+  function renderIntervals() {
+    const activeInterval = activeInfo().interval || snapshot.interval;
+    const key = JSON.stringify([focusedPane, activeInterval, intervals, [...starredIntervals].sort()]);
+    if (key !== renderedIntervalKey) {
+      renderedIntervalKey = key;
+      const activeEntry = intervals.find((entry) => entry.value === activeInterval);
+      const activeLabel = (focusedPane > 0 ? `P${focusedPane + 1} \u00b7 ` : '') + (activeEntry ? activeEntry.label : activeInterval);
+      intervalButton.innerHTML = '';
+      intervalButton.append(
+        el('span', { class: 'chart-interval-select__label', text: activeLabel }),
+        el('span', { class: 'chart-interval-select__arrow', text: '▼' }),
+      );
+    }
+    // Do not rebuild or auto-scroll the rail on every incoming price tick.
+    renderStatus();
+  }
+
+  function openIntervalList() {
+    if (intervalDropdown) return;
+    const items = [...intervals].sort((a, b) => {
+      const aStar = starredIntervals.has(a.value) ? 0 : 1;
+      const bStar = starredIntervals.has(b.value) ? 0 : 1;
+      return aStar - bStar || intervals.indexOf(a) - intervals.indexOf(b);
+    });
+    const rows = items.map((entry) => {
+      const starred = starredIntervals.has(entry.value);
+      const active = entry.value === (activeInfo().interval || snapshot.interval);
+      return el('button', {
+        class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
+        type: 'button',
+        onClick: (event) => {
+          event.stopPropagation();
+          openChart({ symbol: snapshot.symbol, pair: null }, entry.value);
+          intervalDropdown.close();
+          intervalDropdown = null;
+        },
+      },
+      el('button', {
+        class: 'chart-interval-item__star',
+        type: 'button',
+        'aria-pressed': String(starred),
+        title: starred ? 'حذف از فوریته' : 'افزودن به فوریته',
+        onClick: (event) => {
+          event.stopPropagation();
+          if (starred) starredIntervals.delete(entry.value);
+          else starredIntervals.add(entry.value);
+          try { localStorage.setItem(STARRED_INTERVALS_KEY, JSON.stringify([...starredIntervals])); } catch { /* private mode */ }
+          renderIntervals();
+          intervalDropdown.close();
+          intervalDropdown = null;
+          openIntervalList();
+        },
+        text: starred ? '★' : '☆',
+      }),
+      el('span', { class: 'chart-interval-item__label', text: entry.label }),
+      active ? el('span', { class: 'chart-interval-item__active', text: '●' }) : null,
+      );
+    });
+    intervalDropdown = modal({
+      title: 'تایم‌فریم',
+      body: el('div', { class: 'chart-interval-list', style: { padding: '10px 0', minWidth: '200px', maxHeight: '400px', overflowY: 'auto' } }, ...rows),
+      onClose: () => { intervalDropdown = null; },
+    });
+  }
+
+  /** Explain the feed state beside the selected instrument, not in the middle of the header. */
+  function renderStatus(message = '') {
+    const status = snapshot.status || '';
+    const live = /^live\b/i.test(status) && !snapshot.loading && !snapshot.failed;
+    const state = message || snapshot.failed ? 'warn' : live ? 'live' : snapshot.loading ? 'loading' : snapshot.candles?.length ? 'cached' : 'idle';
+    chartFeedDot.dataset.state = state;
+    chartFeedLabel.textContent = message ? 'Issue' : { warn: 'Feed issue', live: 'Live', loading: 'Updating', cached: 'Cached', idle: 'Waiting' }[state];
+    chartFeedStatus.title = message || status || 'Waiting for chart data';
+  }
+
+  function renderChartActions() {
+    clear(chartActions);
+    chartActions.append(
+      iconButton('refresh', {
+        title: snapshot.candles?.length ? `Reload ${snapshot.candles.length} candles` : 'Reload candles',
+        onClick: () => openChart({ symbol: snapshot.symbol }, snapshot.interval, { primary: true }),
+      }));
+    chartActions.lastChild.disabled = !snapshot.symbol;
+  }
+
+  // ------------------------------------------------------------------- header
+
+  function renderHead() {
+    chartTicker.textContent = t(snapshot.symbol || 'no instrument');
+    const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
+    settingsBadge.hidden = armed === 0;
+    settingsBadge.textContent = t(String(armed));
+    settingsButton.title = armed
+      ? `Chart appearance · ${armed} armed alert${armed === 1 ? '' : 's'}`
+      : 'Chart appearance';
+    settingsButton.setAttribute('aria-label', settingsButton.title);
+  }
+
+  function toggleFullChart(force) {
+    const active = typeof force === 'boolean' ? force : !chartCard.classList.contains('chart-card--full');
+    chartCard.classList.toggle('chart-card--full', active);
+    drawingMenu.open = active;
+    document.body.classList.toggle('is-chart-full', active);
+    document.documentElement.classList.toggle('is-chart-full', active);
+    expandButton.setAttribute('aria-pressed', String(active));
+    expandButton.title = active ? 'Leave full screen' : 'Full screen chart';
+    expandButton.setAttribute('aria-label', expandButton.title);
+    window.requestAnimationFrame(() => chart.redraw());
+    const root = document.documentElement;
+    if (active && root.requestFullscreen && !document.fullscreenElement) {
+      root.requestFullscreen().catch(() => {});
+    } else if (!active && document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  function renderDrawings(drawings) {
+    const key = drawingStorageKey();
+    const local = readLocalDrawings();
+    rememberSynced(key, drawings);
+    let savedPending = false;
+    try { savedPending = localStorage.getItem(`${key}.pending`) === '1'; } catch { /* private mode */ }
+    let pending = pendingDrawings.get(key) || (savedPending ? local : null);
+    // Legacy interval queues may only contain one timeframe's copy. Reconcile
+    // them once against the phone before retrying a whole-list PUT, retaining
+    // independent server additions and respecting locally deleted synced IDs.
+    if (savedPending && !pendingDrawings.has(key)) {
+      try {
+        const marker = localStorage.getItem(`${key}.migrationDeleted`);
+        if (marker !== null) {
+          const deleted = new Set(JSON.parse(marker));
+          const ids = new Set(local.map((d) => String(d.id)));
+          pending = [...local, ...drawings.filter((d) => !deleted.has(String(d.id)) && !ids.has(String(d.id)))];
+          localStorage.removeItem(`${key}.migrationDeleted`);
+        }
+      } catch { /* private mode */ }
+    }
+    chart.setDrawings(pending || mergeDrawings(drawings, local));
+    // Retry an interrupted/failed write after the dashboard is reopened.
+    if (savedPending && !pendingDrawings.has(key)) persistDrawings(pending || local);
+  }
+
+  async function refreshDrawings() {
+    const { symbol, interval } = snapshot;
+    const key = drawingStorageKey();
+    const version = ++drawingFetchVersion;
+    if (!symbol || !interval || pendingDrawings.has(key)) return;
+    try {
+      const result = await api.get(`/api/markets/drawings${query({ symbol, interval })}`);
+      if (!disposed && version === drawingFetchVersion && drawingStorageKey() === key && !pendingDrawings.has(key) && Array.isArray(result.drawings)) {
+        renderDrawings(result.drawings);
+      }
+    } catch { /* the next settings event or chart reload will retry */ }
+  }
+
+  function renderAppearance() {
+    render(appearanceRoot,
+      sectionLabel('', 'Chart skin'),
+      el('div', { class: 'row row--wrap' }, skins.map((skin) => chip(skin.label, {
+        active: skin.id === activeSkin,
+        onClick: () => applySkin(skin),
+      }))),
+      sectionLabel('', 'Chart background'),
+      el('div', { class: 'row row--wrap', role: 'group', 'aria-label': 'Chart background' }, [
+        ...backgrounds.map((option) => {
+          const active = option.id === activeBackground;
+          const shown = option.color || activeStyle?.background || '#101010';
+          return el('button', {
+            class: `chip chip--button${active ? ' chip--active' : ''}`,
+            type: 'button',
+            'aria-pressed': String(active),
+            title: option.label,
+            onClick: () => applyBackground({ id: option.id }),
+          },
+          el('span', { style: { width: '14px', height: '14px', borderRadius: '3px', background: shown, border: '1px solid rgba(128,128,128,.6)' } }),
+          el('span', { text: option.label }));
+        }),
+        el('label', { class: `chip chip--button${activeBackground === 'custom' ? ' chip--active' : ''}`, title: 'Pick any colour' },
+          el('span', { text: 'Custom' }),
+          el('input', {
+            type: 'color',
+            value: /^#[0-9a-f]{6}$/i.test(customBackground) ? customBackground : '#101010',
+            style: { width: '22px', height: '18px', padding: '0', border: '0', background: 'none', cursor: 'pointer' },
+            'aria-label': 'Custom chart background colour',
+            onChange: (event) => applyBackground({ color: event.target.value }),
+          })),
+      ]),
+      sectionLabel('', 'Candles'),
+      el('div', { class: 'candle-settings' },
+        el('label', { class: 'candle-settings__previous' },
+          el('input', { type: 'checkbox', checked: Boolean(candleAppearance.previousClose),
+            onChange: event => updateCandles({ previousClose: event.target.checked }) }),
+          el('span', { text: 'Color bars based on previous close' })),
+        ...[['Body', 'showBody', 'bodyUp', 'bodyDown'], ['Borders', 'showBorder', 'borderUp', 'borderDown'], ['Wick', 'showWick', 'wickUp', 'wickDown']].map(([label, show, up, down]) =>
+          el('div', { class: 'candle-settings__row' },
+            el('label', { class: 'candle-settings__toggle' },
+              el('input', { type: 'checkbox', checked: candleAppearance[show] !== false,
+                onChange: event => updateCandles({ [show]: event.target.checked }) }), el('span', { text: label })),
+            ...[[up, 'up'], [down, 'down']].map(([key, direction]) => el('label', { class: 'candle-settings__swatch' },
+              el('input', { type: 'color', value: candleAppearance[key] || (direction === 'up' ? candleColors.bull : candleColors.bear) || '#000000',
+                'aria-label': `${label} ${direction} color`, onChange: event => updateCandles({ [key]: event.target.value }) }))))),
+      ),
+      sectionLabel('', 'Candle presets'),
+      el('div', { class: 'row row--wrap' }, themes.map((theme) => {
+        const preset = theme.appearance || { bodyUp: theme.bull, bodyDown: theme.bear, borderUp: theme.bull, borderDown: theme.bear, wickUp: theme.bull, wickDown: theme.bear };
+        const active = ['bodyUp', 'bodyDown', 'borderUp', 'borderDown', 'wickUp', 'wickDown']
+          .every(key => (candleAppearance[key] || (key.endsWith('Up') ? candleColors.bull : candleColors.bear))?.toLowerCase() === preset[key]?.toLowerCase());
+        return el('button', {
+          class: `chip chip--button${active ? ' chip--active' : ''}`,
+          type: 'button',
+          title: `${theme.bull} / ${theme.bear}`,
+          onClick: () => applyCandles(theme),
+        },
+        el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bull } }),
+        el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bear } }),
+        el('span', { text: theme.label }));
+      })),
+      sectionLabel('', 'Hidden instruments'),
+      el('div', { class: 'row row--wrap' }, pairs.map((pair) => chip(pair.pair, { active: pair.hidden, onClick: () => toggleHidden(pair) }))),
+      el('div', { class: 'row' },
+        mono(`${hidden.length} hidden`),
+        button(hidden.length ? 'Show all' : 'Nothing hidden', {
+          variant: 'quiet',
+          onClick: () => setHidden([]),
+          disabled: hidden.length === 0,
+        })),
+      el('div', { class: 'hint hint--dim' },
+        'A skin also sets its own candle pair, exactly like picking it on the phone. ',
+        'The background is separate: grid, scale text and labels follow its brightness. ',
+        'Hidden instruments stay in the tracked list — they are only folded away.'));
+  }
+
+  // ------------------------------------------------------------------- actions
+
+  // ------------------------------------------------------------- indicator paint
+  //
+  // The canvas never invents an indicator: every run below is the phone's own
+  // interpreter over the candles it already loaded, so an order-block box here
+  // is the same box the app draws.
+
+  function scheduleInsights(delay = 900) {
+    if (disposed || insightTimer) return;
+    insightTimer = window.setTimeout(() => {
+      insightTimer = 0;
+      if (insightLoading) { insightPending = true; return; }
+      loadInsights();
+    }, delay);
+  }
+
+  function showIndicatorIssues(issues) {
+    indicatorIssue.hidden = issues.length === 0;
+    indicatorIssueText.textContent = issues.slice(0, 2).join(' · ') + (issues.length > 2 ? ` · +${issues.length - 2} more` : '');
+  }
+
+  async function loadInsights() {
+    const symbol = snapshot.symbol;
+    const interval = snapshot.interval;
+    if (!symbol || !interval || !(snapshot.candles || []).length) {
+      chart.setInsights(null);
+      showIndicatorIssues([]);
+      return;
+    }
+    const version = ++insightGeneration;
+    insightLoading = true;
+    try {
+      const payload = await api.get(`/api/indicators/chart${query({ symbol, interval })}`);
+      if (version !== insightGeneration) return;
+      const attached = (payload.attached || []).filter((item) => item.visible !== false);
+      const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
+      const issues = [];
+      for (const item of attached) {
+        // The list payload omits code on purpose; the server resolves the stored
+        // attachment snapshot by id, so "Run" never sends an empty code field.
+        const body = { attachmentId: item.id, symbol, interval, settings: item.settings || {} };
+        let answer;
+        try { answer = await api.post('/api/indicators/run', body); }
+        catch (error) {
+          if (version !== insightGeneration) return;
+          issues.push(`${item.title || 'Indicator'}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+          continue;
+        }
+        if (version !== insightGeneration) return;
+        if (answer?.error) {
+          const error = answer.error;
+          const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
+          issues.push(`${item.title || 'Indicator'}${location}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+          continue;
+        }
+        const result = answer?.result;
+        if (!result) { issues.push(`${item.title || 'Indicator'}: No result returned`); continue; }
+        if (result.overlay === false) continue;
+        for (const warning of result.warnings || []) {
+          if (warning.startsWith('Order Blocks:')) issues.push(warning);
+        }
+        Object.keys(merged).filter((key) => key !== 'tables').forEach((key) => { merged[key].push(...(result[key] || [])); });
+        if (result.table) merged.tables.push(result.table);
+      }
+      chart.setInsights(merged);
+      showIndicatorIssues(issues);
+    } catch (error) {
+      if (!disposed && version === insightGeneration) {
+        chart.setInsights(null);
+        showIndicatorIssues([`Indicators: ${String(error.message || 'Could not load indicators').slice(0, 200)}`]);
+      }
+    } finally {
+      insightLoading = false;
+      if (insightPending) { insightPending = false; scheduleInsights(150); }
+    }
+  }
+
+  // -------------------------------------------------------------- split view
+
+  function paneLabelText(pane, index) {
+    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1}`;
+  }
+
+  function ensurePane(index) {
+    let entry = paneCharts.get(index);
+    if (entry) return entry;
+    const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
+    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label);
+    paneGrid.appendChild(root);
+    entry = { root, label, chart: createChart(root, {}) };
+    if (lastChartStyle) { entry.chart.setStyle(lastChartStyle); entry.chart.redraw(); }
+    // Tapping a pane makes the instrument menu and the timeframe rail act on it
+    // instead of the shared chart.
+    root.addEventListener('pointerdown', () => focusPane(index), true);
+    paneCharts.set(index, entry);
+    return entry;
+  }
+
+  function dropPane(index) {
+    const entry = paneCharts.get(index);
+    if (!entry) return;
+    try {
+      entry.chart.destroy?.();
+    } catch (error) {
+      // A pane that never finished building has nothing to release.
+    }
+    entry.root.remove();
+    paneCharts.delete(index);
+    paneInfo.delete(index);
+  }
+
+  chartRoot.addEventListener('pointerdown', () => focusPane(0), true);
+
+  function paintPaneFocus() {
+    chartRoot.classList.toggle('chart--pane-focused', paneLayout.count > 1 && focusedPane === 0);
+    for (const [index, entry] of paneCharts) {
+      entry.root.classList.toggle('chart--pane-focused', index === focusedPane);
+    }
+    paneGrid.dataset.focused = String(focusedPane);
+    chartCard.classList.toggle('chart-card--split', paneLayout.count > 1);
+  }
+
+  function focusPane(index) {
+    if (index === focusedPane || index >= paneLayout.count) return;
+    focusedPane = index;
+    paintPaneFocus();
+    renderIntervals();
+    renderPairs();
+  }
+
+  function applyPanes(payload) {
+    if (!payload || !Array.isArray(payload.panes)) return;
+    paneLayout = {
+      id: payload.layout || 'single',
+      label: payload.label || 'One chart',
+      count: Math.max(1, payload.count || 1),
+      rows: payload.rows || 1,
+      columns: payload.columns || 1,
+    };
+    if (focusedPane >= paneLayout.count) focusedPane = 0;
+    paneGrid.dataset.layout = paneLayout.id;
+    layoutButton.title = `Chart layout \u00b7 ${paneLayout.label}`;
+    layoutButton.setAttribute('aria-label', `Chart layout \u00b7 ${paneLayout.label}`);
+    layoutButton.setAttribute('aria-pressed', String(paneLayout.count > 1));
+    for (let index = 1; index < paneLayout.count; index += 1) {
+      const entry = ensurePane(index);
+      const pane = payload.panes.find((item) => item.index === index);
+      entry.label.textContent = paneLabelText(pane, index);
+      if (pane) {
+        paneInfo.set(index, { symbol: pane.symbol, interval: pane.interval });
+        entry.chart.update(pane);
+      }
+    }
+    for (const index of [...paneCharts.keys()]) {
+      if (index >= paneLayout.count) dropPane(index);
+    }
+    paintPaneFocus();
+    renderIntervals();
+    renderPairs();
+  }
+
+  async function cycleLayout() {
+    const next = PANE_ORDER[(PANE_ORDER.indexOf(paneLayout.id) + 1) % PANE_ORDER.length];
+    try {
+      applyPanes(await api.post('/api/markets/panes/layout', { layout: next }));
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Chart layout' });
+    }
+  }
+
+  async function openChart(row, interval, { primary = false } = {}) {
+    const symbol = row?.symbol || snapshot.symbol;
+    const chosen = interval || snapshot.interval || '15';
+    if (!symbol) {
+      toast('Pick an instrument first', { tone: 'error' });
+      return;
+    }
+    // A focused extra pane takes the change; the shared chart keeps its route.
+    if (focusedPane > 0 && !primary) {
+      chartBusy.style.display = 'flex';
+      try {
+        const result = await api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen });
+        const entry = ensurePane(focusedPane);
+        entry.label.textContent = paneLabelText(result.chart || { symbol, interval: chosen }, focusedPane);
+        paneInfo.set(focusedPane, { symbol, interval: chosen });
+        renderIntervals();
+        renderPairs();
+        if (result.chart) entry.chart.update(result.chart);
+        toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${focusedPane + 1}`, { tone: 'ok' });
+      } catch (error) {
+        toast(error.message, { tone: 'error', title: 'Chart' });
+      } finally {
+        chartBusy.style.display = 'none';
+      }
+      return;
+    }
+    chartBusy.style.display = 'flex';
+    try {
+      const result = await api.post('/api/markets/chart/open', {
+        symbol,
+        interval: chosen,
+        bars: Number(historySelect.value || 300),
+      });
+      applyChart(result);
+      toast(`${symbol} · ${result.interval} — the phone follows this chart`, { tone: 'ok' });
+    } catch (error) {
+      renderPairs(); // Restore the actual instrument if opening the selection failed.
+      toast(error.message, { tone: 'error', title: 'Chart' });
+    } finally {
+      chartBusy.style.display = 'none';
+    }
+  }
+
+  async function toggleHidden(row) {
+    const next = row.hidden ? hidden.filter((pair) => pair !== row.pair) : [...hidden, row.pair];
+    await setHidden(next);
+  }
+
+  async function setHidden(list) {
+    try {
+      const result = await api.put('/api/markets/hidden', { pairs: list });
+      hidden = result.hidden || list;
+      pairs = pairs.map((pair) => ({ ...pair, hidden: hidden.includes(pair.pair) }));
+      renderPairs();
+      renderAppearance();
+      toast(`${hidden.length} instrument(s) hidden`, { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  async function applySkin(skin) {
+    try {
+      const result = await api.put('/api/markets/skin', { id: skin.id });
+      activeSkin = skin.id;
+      if (result.skin) {
+        candleColors = { bull: result.skin.bull, bear: result.skin.bear };
+        candleAppearance = { ...candleAppearance, bodyUp: result.skin.bull, bodyDown: result.skin.bear, borderUp: result.skin.bull, borderDown: result.skin.bear, wickUp: result.skin.bull, wickDown: result.skin.bear };
+      }
+      activeStyle = result.style || null;
+      paintChartStyle();
+      renderAppearance();
+      toast(`Skin '${skin.label}' applied on the phone too`, { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  /** The phone changed skin or background: pull the style it is painting now. */
+  async function refreshStyle() {
+    try {
+      const payload = await api.get('/api/markets/skins');
+      activeSkin = payload.active || activeSkin;
+      backgrounds = payload.backgrounds || backgrounds;
+      activeBackground = payload.background || 'default';
+      activeStyle = payload.style || null;
+      if (payload.backgroundColor) customBackground = payload.backgroundColor;
+      paintChartStyle();
+      renderAppearance();
+    } catch { /* keep the style that is on screen */ }
+  }
+
+  async function applyBackground(choice) {
+    try {
+      const result = await api.put('/api/markets/background', choice);
+      activeBackground = result.background || 'default';
+      activeStyle = result.style || null;
+      if (choice.color) customBackground = choice.color;
+      paintChartStyle();
+      renderAppearance();
+      toast('Chart background updated on the phone too', { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error' });
+    }
+  }
+
+  function updateCandles(patch) {
+    // Serialize partial writes so rapid edits cannot overwrite each other.
+    candleWrite = candleWrite.catch(() => {}).then(async () => {
+      const result = await api.put('/api/markets/candles', patch);
+      candleColors = { bull: result.bull || candleColors.bull, bear: result.bear || candleColors.bear };
+      candleAppearance = result.appearance || { ...candleAppearance, ...patch };
+      paintChartStyle();
+      renderAppearance();
+    }).catch(error => { toast(error.message, { tone: 'error' }); });
+    return candleWrite;
+  }
+
+  function applyCandles(theme) { return updateCandles({ theme: theme.id }); }
+
+  function paintChartStyle() {
+    const skin = activeStyle || skins.find((entry) => entry.id === activeSkin) || skins[0] || {};
+    lastChartStyle = {
+      background: skin.background || '#101010',
+      grid: skin.grid || 'rgba(233,228,214,0.08)',
+      axisText: skin.axisText || '#8b877b',
+      crosshair: skin.crosshair || 'rgba(233,228,214,0.4)',
+      crosshairChip: skin.crosshairChip || '#2b2e31',
+      chipText: skin.chipText || '#f7f8f9',
+      legendTitle: skin.legendTitle || '#e9e4d6',
+      legendLabel: skin.legendLabel || '#8b877b',
+      accent: skin.accent || '#3bc47a',
+      bull: candleColors.bull || skin.bull || '#0ab312',
+      bear: candleColors.bear || skin.bear || '#0f0f0f',
+      ...candleAppearance,
+    };
+    chart.setStyle(lastChartStyle);
+    chart.redraw();
+    for (const entry of paneCharts.values()) {
+      entry.chart.setStyle(lastChartStyle);
+      entry.chart.redraw();
+    }
+  }
+
+  function applyChart(payload) {
+    const symbolChanged = Boolean(payload.symbol && payload.symbol !== snapshot.symbol);
+    if ((payload.symbol && payload.symbol !== snapshot.symbol) || (payload.interval && payload.interval !== snapshot.interval)) {
+      insightGeneration += 1;
+      chart.setInsights(null);
+      showIndicatorIssues([]);
+    }
+    snapshot = { ...snapshot, ...payload };
+    if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
+    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+    chart.update(snapshot);
+    if (Array.isArray(payload.drawings)) renderDrawings(payload.drawings);
+    else if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
+    renderIntervals();
+    renderHead();
+    renderChartActions();
+    renderPairs();
+    scheduleInsights();
+  }
+
+  // ---------------------------------------------------------------- live events
+
+  off.push(bus.on('quotes.update', (data) => {
+    (data?.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));
+    renderPairs();
+    renderHead();
+  }));
+
+  off.push(bus.on('panes.update', (data) => {
+    if (!data || !Number.isInteger(data.index) || data.index === 0) return;
+    const entry = paneCharts.get(data.index);
+    if (!entry) return;
+    entry.chart.update(data);
+    entry.label.textContent = paneLabelText(data, data.index);
+    const known = paneInfo.get(data.index);
+    if (data.symbol && (!known || known.symbol !== data.symbol || known.interval !== data.interval)) {
+      paneInfo.set(data.index, { symbol: data.symbol, interval: data.interval });
+      if (data.index === focusedPane) { renderIntervals(); renderPairs(); }
+    }
+  }));
+
+  off.push(bus.on('chart.update', (data) => {
+    if (!data) return;
+    const symbolChanged = Boolean(data.symbol && data.symbol !== snapshot.symbol);
+    if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
+      insightGeneration += 1;
+      chart.setInsights(null);
+      showIndicatorIssues([]);
+    }
+    snapshot = { ...snapshot, ...data };
+    if (data.requestedBars) historySelect.value = String(data.requestedBars);
+    chart.update(snapshot);
+    if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
+    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+    renderIntervals();
+    renderChartActions();
+    renderStatus();
+    renderPairs();
+    renderHead();
+    scheduleInsights();
+  }));
+
+  off.push(bus.on('indicators.changed', () => scheduleInsights(150)));
+
+  off.push(bus.on('settings.changed', (data) => {
+    if (!data) return;
+    activeSkin = data.chartSkin || activeSkin;
+    candleColors = { bull: data.candleBull || candleColors.bull, bear: data.candleBear || candleColors.bear };
+    if (data.candleAppearance) candleAppearance = data.candleAppearance;
+    hidden = data.hiddenPairs || hidden;
+    pairs = pairs.map((pair) => ({ ...pair, hidden: hidden.includes(pair.pair) }));
+    paintChartStyle();
+    window.clearTimeout(drawingRefreshTimer);
+    drawingRefreshTimer = window.setTimeout(refreshDrawings, 150);
+    renderPairs();
+    renderAppearance();
+    refreshStyle();
+  }));
+
+  off.push(bus.on('alerts.changed', () => loadAlerts()));
+
+  // Escape leaves the full-screen chart, and the browser's own fullscreen exit
+  // has to put the card back too.
+  const onKey = (event) => {
+    if (event.defaultPrevented || event.key !== 'Escape') return;
+    if (drawingMenu.open && !chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
+    else if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
+  };
+  const onOutsideDrawingMenu = (event) => {
+    if (!chartCard.classList.contains('chart-card--full') && drawingMenu.open && !drawingMenu.contains(event.target)) drawingMenu.open = false;
+  };
+  const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };
+  window.addEventListener('keydown', onKey);
+  document.addEventListener('pointerdown', onOutsideDrawingMenu);
+  document.addEventListener('fullscreenchange', onFullscreen);
+  off.push(() => window.removeEventListener('keydown', onKey));
+  off.push(() => document.removeEventListener('pointerdown', onOutsideDrawingMenu));
+  off.push(() => document.removeEventListener('fullscreenchange', onFullscreen));
+
+  await loadAll();
+  await loadAlerts();
+  if (snapshot.symbol) chart.update(snapshot);
+
+  return () => {
+    disposed = true;
+    insightGeneration += 1;
+    window.clearTimeout(insightTimer);
+    window.clearTimeout(drawingRefreshTimer);
+    drawingFetchVersion += 1;
+    off.forEach((dispose) => dispose());
+    alertDialog?.close();
+    indicatorDialog?.close();
+    historyDialog?.close();
+    chart.destroy();
+  };
+}

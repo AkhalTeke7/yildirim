@@ -1,0 +1,27 @@
+# Files that older versions of Yildirim shipped and that no longer exist.
+#
+# When a version replaces a feature, the old files can survive in a working copy
+# that had an archive extracted over it (Windows does not remove files on
+# extract). The Kotlin compiler then fails on files nobody maintains any more --
+# which is exactly what happened to the WebView terminal: it was deleted, but the
+# old checkout kept ui/terminal/*.kt and broke `compileDebugKotlin`.
+#
+# `./gradlew purgeRetiredSources` (wired into preBuild) moves anything listed
+# here to build/stale-sources/<timestamp>/ instead of deleting it, so nothing is
+# lost and the build keeps working.
+#
+# Add a line whenever a file or directory is removed from the project. Paths are
+# repo-relative and end in "/" for directories.
+
+# The OpenCharts WebView terminal (replaced by the native chart, v0.1).
+app/src/main/java/com/pricealert/dossier/ui/terminal/
+app/src/main/java/com/pricealert/dossier/data/local/ChartHistory.kt
+app/src/main/java/com/pricealert/dossier/data/local/TvFrames.kt
+app/src/main/assets/opencharts/
+web/opencharts/
+third_party/
+
+# Share-card nature backgrounds: the card is paper stock now, no full-card photo.
+app/src/main/assets/remote/images/share/alpine.jpg
+app/src/main/assets/remote/images/share/forest.jpg
+app/src/main/assets/remote/images/share/coast.jpg

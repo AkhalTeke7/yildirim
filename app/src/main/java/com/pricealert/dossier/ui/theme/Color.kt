@@ -18,6 +18,15 @@ data class DossierColors(
     val lineFaint: Color,
     val grainAlpha: Float,
     val dark: Boolean,
+    val accent: Color = red,
+    val onAccent: Color = Color.White,
+    val filled: Color = bone,
+    val onFilled: Color = bg,
+    val feature: Color = panel,
+    val onFeature: Color = bone,
+    val featureUp: Color = up,
+    val featureDown: Color = red,
+    val onDanger: Color = Color.White,
 )
 
 val NightPalette = DossierColors(
@@ -35,6 +44,12 @@ val NightPalette = DossierColors(
     lineFaint = Color(0x14E9E4D6),
     grainAlpha = 0.05f,
     dark = true,
+    filled = Color(0xFFFFFFFF),
+    onFilled = Color(0xFF141413),
+    feature = Color(0xFFFFFFFF),
+    onFeature = Color(0xFF141413),
+    featureUp = Color(0xFF146B41),
+    featureDown = Color(0xFFA52C23),
 )
 
 val DayPalette = DossierColors(
@@ -52,6 +67,12 @@ val DayPalette = DossierColors(
     lineFaint = Color(0x12141413),
     grainAlpha = 0.035f,
     dark = false,
+    filled = Color(0xFF141413),
+    onFilled = Color(0xFFF5F1E8),
+    feature = Color(0xFF141413),
+    onFeature = Color(0xFFF5F1E8),
+    featureUp = Color(0xFF6ADEAA),
+    featureDown = Color(0xFFFF9A92),
 )
 
 val DawnPalette = DossierColors(
@@ -69,6 +90,40 @@ val DawnPalette = DossierColors(
     lineFaint = Color(0x14E8E0C7),
     grainAlpha = 0.045f,
     dark = true,
+    filled = Color(0xFFE8E0C7),
+    onFilled = Color(0xFF121614),
+    feature = Color(0xFF1C332B),
+    onFeature = Color(0xFFEDF4E5),
+    featureUp = Color(0xFF7BE0AA),
+    featureDown = Color(0xFFFFA891),
+    onDanger = Color(0xFF121614),
 )
 
-enum class ThemeMode { NIGHT, DAY, DAWN }
+/** Deep navy surfaces with a turquoise UI accent; coral still means loss/error. */
+val NavyPalette = DossierColors(
+    bg = Color(0xFF071725),
+    panel = Color(0xFF0D2235),
+    panel2 = Color(0xFF143149),
+    bone = Color(0xFFE5F4F7),
+    muted = Color(0xFFA4BDC9),
+    dim = Color(0xFF7796A8),
+    red = Color(0xFFFF807A),
+    up = Color(0xFF61DDA8),
+    line = Color(0x24A4D9E3),
+    lineStrong = Color(0x4DA4D9E3),
+    lineMid = Color(0x2EA4D9E3),
+    lineFaint = Color(0x14A4D9E3),
+    grainAlpha = 0.025f,
+    dark = true,
+    accent = Color(0xFF2DD4BF),
+    onAccent = Color(0xFF071725),
+    filled = Color(0xFF2DD4BF),
+    onFilled = Color(0xFF071725),
+    feature = Color(0xFF10384A),
+    onFeature = Color(0xFFE5F4F7),
+    featureUp = Color(0xFF76EDBD),
+    featureDown = Color(0xFFFFA69E),
+    onDanger = Color(0xFF071725),
+)
+
+enum class ThemeMode { NIGHT, DAY, DAWN, NAVY }

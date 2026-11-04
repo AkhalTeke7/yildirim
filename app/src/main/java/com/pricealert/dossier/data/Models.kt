@@ -65,14 +65,12 @@ data class EconEvent(
 ) {
     companion object {
         fun parse(o: JSONObject): EconEvent? {
-            val dateStr = o.optString("date")
-<<<<<<< HEAD
-            val time = runCatching { parseIsoInstant(dateStr) }.getOrNull() ?: return null
-=======
+            val dateStr = listOf("date", "time", "timestamp")
+                .map { o.optString(it).trim() }
+                .firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
             val time = runCatching { parseIsoInstant(dateStr) }.getOrNull()
                 ?: dateStr.toLongOrNull()?.let { if (it < 100_000_000_000L) it * 1000L else it }
                 ?: return null
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
             return EconEvent(
                 id = o.optString("id", dateStr + o.optString("title")),
                 title = o.optString("title", o.optString("indicator", "Event")),
@@ -91,23 +89,6 @@ data class EconEvent(
     }
 }
 
-<<<<<<< HEAD
-/** ISO-8601 parser without java.time Instant (kept explicit for API 26 parity). */
-internal fun parseIsoInstant(iso: String): Long {
-    val clean = iso.replace("Z", "+00:00")
-    val noZone = clean.substringBefore('+')
-    val datePart = noZone.substringBefore('T')
-    val timePart = noZone.substringAfter('T', "00:00:00").substringBefore('.')
-    val (y, mo, d) = datePart.split("-").map { it.toInt() }
-    val parts = timePart.split(":")
-    val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
-    val mi = parts.getOrNull(1)?.toIntOrNull() ?: 0
-    val s = parts.getOrNull(2)?.toIntOrNull() ?: 0
-    val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-    cal.clear()
-    cal.set(y, mo - 1, d, h, mi, s)
-    return cal.timeInMillis
-=======
 /**
  * ISO-8601 parser without java.time Instant (kept explicit for API 26 parity).
  *
@@ -165,7 +146,6 @@ private fun zoneOffsetMillis(zone: String): Long {
     val hours = digits.take(2).toIntOrNull() ?: 0
     val minutes = digits.drop(2).take(2).toIntOrNull() ?: 0
     return sign * (hours * 60L + minutes) * 60_000L
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
 }
 
 /** Persian/Arabic digits and separators -> plain ASCII number string. */

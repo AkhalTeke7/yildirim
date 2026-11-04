@@ -1,0 +1,27 @@
+import com.pricealert.dossier.data.checklist.*
+
+fun main() {
+    val oldDefault = ChecklistState.decode("""{"pair":"Gold","checked":["trend","deleted"]}""")
+    check(oldDefault.groups == PreTradeChecklist.DEFAULT_GROUPS)
+    check(oldDefault.items == PreTradeChecklist.DEFAULT_ITEMS)
+    check(oldDefault.checked == setOf("trend"))
+    val oldCustom = ChecklistState.decode("""{"items":[{"id":"custom","group":"risk","label":"  Old question  "}],"checked":["custom","trend"]}""")
+    check(oldCustom.groups == PreTradeChecklist.DEFAULT_GROUPS)
+    check(oldCustom.items == listOf(ChecklistItem("custom", "Old question", "risk")))
+    check(oldCustom.checked == setOf("custom"))
+    val groups = listOf(ChecklistCategory("risk", "Renamed"), ChecklistCategory("new", "Psychology"))
+    val items = oldCustom.items + ChecklistItem("new1", "New question", "new")
+    val edited = oldCustom.withSheet(groups, items).toggle("new1")
+    check(ChecklistState.decode(edited.encode()) == edited)
+    val deleted = edited.withSheet(groups.drop(1), items)
+    check(deleted.items.map { it.id } == listOf("new1"))
+    check(deleted.checked == setOf("new1"))
+    check(ChecklistState.decode(deleted.encode()) == deleted)
+    val empty = deleted.withSheet(emptyList(), emptyList())
+    check(ChecklistState.decode(empty.encode()) == empty)
+    val restored = deleted.restoreDefaults()
+    check(restored.isDefault && restored.checked.isEmpty())
+    check(ChecklistState.decode(restored.encode()) == restored)
+    check(ChecklistState.decode("bad", "fallback").pair == "fallback")
+    println("OK — old JSON, custom sheets, group deletion/ticks, empty state and restore round-trip")
+}

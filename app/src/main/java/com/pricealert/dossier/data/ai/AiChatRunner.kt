@@ -1,0 +1,225 @@
+package com.pricealert.dossier.data.ai
+
+import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.data.ProviderConfig
+import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.db.AiMessageEntity
+import com.pricealert.dossier.alert.AlertFactory
+import com.pricealert.dossier.data.normalizeNumber
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+/** An AI-drafted alert waiting for the user's explicit Save. */
+data class AlertProposal(
+    val id: String,
+    val pair: String,
+    val level: String,
+    val direction: String,
+    val note: String,
+    val channel: String,
+)
+
+/** Progress of one chat turn, reported while it runs. */
+sealed class AiTurnEvent {
+    /** A new model round starts; streamed text from the previous round is replaced. */
+    object Round : AiTurnEvent()
+
+    /** One streamed chunk of the model's answer. */
+    data class Delta(val text: String) : AiTurnEvent()
+
+    /** A local tool is being executed (its result goes back to the model). */
+    data class Tool(val name: String) : AiTurnEvent()
+
+    /** `draft_alert` produced a proposal the user has to confirm. */
+    data class Proposal(val proposal: AlertProposal) : AiTurnEvent()
+}
+
+/** What one chat turn produced. */
+data class AiTurnResult(
+    val skillId: String,
+    val text: String,
+    val proposals: List<AlertProposal>,
+    val error: String? = null,
+)
+
+/**
+ * The chat turn: user message in, streamed answer out, with the on-device tool
+ * loop in between.
+ *
+ * It used to live inside `AiViewModel.send()`. It moved here unchanged so the AI
+ * screen and the Remote Access web console run the *same* turn: same provider
+ * selection, same three-round tool budget, same `draft_alert` rule (the model
+ * proposes, a human saves), and the same `ai_messages` rows — which is why a
+ * conversation started in a browser shows up in the app's AI thread.
+ */
+class AiChatRunner(private val app: PriceAlertApp) {
+
+    /** Mirrors the website: at most three model rounds per user message. */
+    private val maxRounds = 3
+
+    /**
+     * @param onEvent progress sink. It suspends, so a caller can push each chunk
+     *   somewhere — the AI screen updates a StateFlow, the web console broadcasts
+     *   the delta over its WebSocket.
+     */
+    suspend fun run(
+        skill: Skill,
+        prompt: String,
+        onEvent: suspend (AiTurnEvent) -> Unit = {},
+    ): AiTurnResult {
+        val text = prompt.trim()
+        val skillId = skill.id
+        if (text.isBlank()) return AiTurnResult(skillId, "", emptyList(), "Nothing to send")
+        val dao = app.db.aiMessageDao()
+        val proposals = mutableListOf<AlertProposal>()
+
+        dao.insert(AiMessageEntity(skillId = skillId, role = "user", content = text, time = clock()))
+        val systemPrompt = skill.systemPrompt + LocalTools.systemPromptAddon()
+        var rounds = 0
+        var lastAnswer = ""
+
+        while (rounds < maxRounds) {
+            onEvent(AiTurnEvent.Round)
+            val settings = app.settings.settings.first()
+            val activeId = settings.activeProvider.ifBlank { "demo" }
+            val catalog = providerById(activeId) ?: providerById("demo")!!
+            val config: ProviderConfig? = settings.providers[catalog.id]
+            val history = dao.threadOnce(skillId).map {
+                // Internal tool traffic is replayed to the provider as user context.
+                val role = if (it.role == "tool") "user" else it.role
+                role to it.content
+            }
+
+            val builder = StringBuilder()
+            var failure: String? = null
+            // `AiEngine.streamChat` blocks its own thread and reports through a plain
+            // (non-suspend) callback, so the engine runs on Dispatchers.IO and hands
+            // every chunk over a channel. Draining that channel happens here, in a
+            // coroutine body, which is where a suspending `onEvent` is allowed: the
+            // web console broadcasts each delta as it arrives instead of in one block.
+            val chunks = Channel<ChatStreamEvent>(Channel.UNLIMITED)
+            coroutineScope {
+                launch(Dispatchers.IO) {
+                    try {
+                        app.aiEngine.streamChat(catalog, config, systemPrompt, history) { event ->
+                            chunks.trySend(event)
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (error: Throwable) {
+                        chunks.trySend(ChatStreamEvent.Failed(error.message ?: "The model request failed"))
+                    } finally {
+                        chunks.close()
+                    }
+                }
+                for (event in chunks) {
+                    when (event) {
+                        is ChatStreamEvent.Delta -> {
+                            builder.append(event.text)
+                            onEvent(AiTurnEvent.Delta(event.text))
+                        }
+                        is ChatStreamEvent.Done -> Unit
+                        is ChatStreamEvent.Failed -> failure = event.message
+                    }
+                }
+            }
+            if (failure != null) {
+                return AiTurnResult(skillId, builder.toString(), proposals, failure)
+            }
+
+            val full = builder.toString()
+            val call = LocalTools.parse(full)
+            val cleanText = LocalTools.stripToolFence(full)
+            if (cleanText.isNotBlank()) {
+                lastAnswer = cleanText
+                dao.insert(
+                    AiMessageEntity(
+                        skillId = skillId,
+                        role = "assistant",
+                        content = cleanText,
+                        time = clock(),
+                    )
+                )
+            }
+            if (call == null || rounds == maxRounds - 1) {
+                return AiTurnResult(skillId, lastAnswer, proposals)
+            }
+            rounds++
+
+            if (call.name == "draft_alert") {
+                val proposal = buildProposal(call)
+                if (proposal == null) {
+                    dao.insert(
+                        AiMessageEntity(
+                            skillId = skillId,
+                            role = "tool",
+                            content = "Tool error: draft_alert needs a valid tracked pair and a numeric level. " +
+                                "Fix the call (pair must match the tracked list exactly) or answer normally.",
+                            time = clock(),
+                        )
+                    )
+                    continue
+                }
+                proposals += proposal
+                onEvent(AiTurnEvent.Proposal(proposal))
+                dao.insert(
+                    AiMessageEntity(
+                        skillId = skillId,
+                        role = "tool",
+                        content = "draft_alert received — proposal shown to the user with Save / Discard.",
+                        time = clock(),
+                    )
+                )
+                continue
+            }
+
+            onEvent(AiTurnEvent.Tool(call.name))
+            val result = withContext(Dispatchers.IO) { app.aiTools.execute(call) }
+            dao.insert(
+                AiMessageEntity(
+                    skillId = skillId,
+                    role = "tool",
+                    content = "${call.name}: ${result.toString().take(6_000)}",
+                    time = clock(),
+                )
+            )
+        }
+        return AiTurnResult(skillId, lastAnswer, proposals)
+    }
+
+    /**
+     * A proposal is only accepted when it names a tracked pair and a positive
+     * number, so the Save button can never create a broken alert.
+     */
+    private fun buildProposal(call: ToolCall): AlertProposal? {
+        val args = call.args
+        val pair = args.optString("pair").trim()
+        if (pair !in TRACKED_PAIRS.map { it.pair }) return null
+        val levelRaw = args.optString("level").ifBlank { args.optString("target") }.trim()
+        val level = normalizeNumber(levelRaw)
+        if (level.toDoubleOrNull() == null || level.toDouble() <= 0) return null
+        val channel = args.optString("channel").ifBlank { "Phone" }
+            .let { if (it in AlertFactory.CHANNELS) it else "Phone" }
+        val note = args.optString("note").trim().take(500)
+        val direction = args.optString("direction").trim().ifBlank { "target" }
+        return AlertProposal(
+            id = UUID.randomUUID().toString(),
+            pair = pair,
+            level = level,
+            direction = direction,
+            note = note,
+            channel = channel,
+        )
+    }
+
+    private fun clock(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+}

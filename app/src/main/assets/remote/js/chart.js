@@ -1,0 +1,1870 @@
+/**
+ * Web candle chart — the phone chart's viewport rules, drawn on a browser canvas.
+ *
+ * The native chart is the reference: fractional bar offsets with empty-space
+ * slack, an explicit price window once the user moves it, separate price/time
+ * axis gestures, and filled candle bodies. This file does not change the phone;
+ * it mirrors its geometry so a zoomed chart can still be dragged in X and Y.
+ */
+
+import { DrawingHistory, sameDrawings } from './drawing/history.js';
+import { editDrawing, isPosition, positionLevels, positionRatio } from './drawing/geometry.js';
+import { positionTrace } from './drawing/position-trace.js';
+import { tableLayout } from './pine-table-layout.js';
+import { candleCountdown, candleIntervalMs } from './candle-countdown.js';
+import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
+
+const TOP_MARGIN = 0.06;
+const BOTTOM_MARGIN = 0.04;
+const AXIS_WIDTH = 70;
+const TIME_HEIGHT = 24;
+// Display at the actual device-pixel ratio to avoid browser resampling of the
+// bitmap. PNG export is rendered independently at its requested higher scale.
+const MAX_RESOLUTION = 4;
+const FONT_STACK = '"Trebuchet MS", -apple-system, BlinkMacSystemFont, Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+const font = (size, weight = 400) => `${weight} ${size}px ${FONT_STACK}`;
+const lumaCache = new Map();
+let lumaContext = null;
+/** Relative luminance 0..1 of any CSS colour, so light and dark themes can both be labelled. */
+function luminance(css) {
+  if (lumaCache.has(css)) return lumaCache.get(css);
+  let value = 0.5;
+  try {
+    lumaContext = lumaContext || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    lumaContext.clearRect(0, 0, 1, 1);
+    lumaContext.fillStyle = '#000';
+    lumaContext.fillStyle = css;
+    lumaContext.fillRect(0, 0, 1, 1);
+    const [r, g, b] = lumaContext.getImageData(0, 0, 1, 1).data;
+    const lin = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    value = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  } catch { /* keep the neutral default */ }
+  lumaCache.set(css, value);
+  return value;
+}
+/** Black or white label, whichever reads on [background]. */
+const onColor = (background) => (luminance(background) > 0.4 ? '#0b0e14' : '#ffffff');
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
+const TIME_STEPS = [
+  60000, 3 * 60000, 5 * 60000, 15 * 60000, 30 * 60000, HOUR, 2 * HOUR, 4 * HOUR, 6 * HOUR, 12 * HOUR,
+  DAY, 2 * DAY, 7 * DAY, 30 * DAY, 90 * DAY, 365 * DAY,
+];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const RIGHT_GAP_BARS = 9;
+const MIN_BARS = 4;
+const MAX_TIME_SLOTS = 10000;
+
+export const DRAWING_TOOLS = [
+  { id: 'none', label: 'Cursor', icon: 'cursor' },
+  { id: 'trend', label: 'Trend line', icon: 'trend' },
+  { id: 'ray', label: 'Ray', icon: 'ray' },
+  { id: 'line', label: 'Extended line', icon: 'extended' },
+  { id: 'h', label: 'Horizontal level', icon: 'hline' },
+  { id: 'v', label: 'Vertical level', icon: 'vline' },
+  { id: 'rect', label: 'Box', icon: 'rect' },
+  { id: 'ellipse', label: 'Ellipse', icon: 'ellipse' },
+  { id: 'fib', label: 'Fibonacci retracement', icon: 'fib' },
+  { id: 'channel', label: 'Parallel channel', icon: 'channel' },
+  { id: 'brush', label: 'Freehand', icon: 'brush' },
+  { id: 'text', label: 'Text note', icon: 'text' },
+  { id: 'measure', label: 'Measure', icon: 'measure' },
+  { id: 'long', label: 'Long Position', icon: 'longPosition' },
+  { id: 'short', label: 'Short Position', icon: 'shortPosition' },
+  { id: 'erase', label: 'Eraser', icon: 'eraser' },
+];
+const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
+const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const DRAWING_STYLE_KEY = 'yildirim.chart.drawingStyles.v1';
+const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !== 'none' && id !== 'erase'));
+function cleanDrawingStyle(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const key of ['color', 'fillColor']) {
+    if (typeof value[key] === 'string' && /^#[0-9a-f]{6}$/i.test(value[key])) out[key] = value[key].toLowerCase();
+  }
+  if (Number.isFinite(value.width)) out.width = Math.min(6, Math.max(1, value.width));
+  if (Number.isFinite(value.fillOpacity)) out.fillOpacity = Math.min(1, Math.max(0, value.fillOpacity));
+  if (value.dash === null || value.dash === undefined) out.dash = null;
+  else if (value.dash === 'dashed') out.dash = [5, 3];
+  else if (value.dash === 'dotted') out.dash = [2, 2];
+  else if (Array.isArray(value.dash)) out.dash = value.dash;
+  return out;
+}
+function loadDrawingStyles() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(DRAWING_STYLE_KEY) || '{}');
+    const tools = {};
+    for (const [id, value] of Object.entries(stored?.tools || {})) if (STYLE_TOOLS.has(id)) tools[id] = cleanDrawingStyle(value);
+    return { defaults: cleanDrawingStyle(stored?.defaults), tools };
+  } catch { return { defaults: {}, tools: {} }; }
+}
+
+
+// Visual-only interpolation: the feed, OHLC legend, indicators and alerts use
+// the unmodified candle. Retarget from the current frame, not the previous tick.
+export class LiveCandleTransition {
+  constructor(duration = 220) { this.duration = duration; this.reset(); }
+  reset() { this.time = null; this.from = 0; this.target = 0; this.started = 0; }
+  update(time, close, now, snap = false) {
+    if (!Number.isFinite(close) || time == null) { this.reset(); return; }
+    if (snap || this.time !== time) {
+      this.time = time; this.from = close; this.target = close; this.started = now;
+    } else if (this.target !== close) {
+      this.from = this.value(now); this.target = close; this.started = now;
+    }
+  }
+  value(now) {
+    if (this.time == null) return null;
+    const progress = Math.max(0, Math.min(1, (now - this.started) / Math.max(1, this.duration)));
+    const eased = 1 - (1 - progress) ** 2;
+    return this.from + (this.target - this.from) * eased;
+  }
+  running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
+}
+
+export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  canvas.style.touchAction = 'none';
+  canvas.style.cursor = 'grab';
+  canvas.setAttribute('aria-label', 'Candle chart');
+  canvas.tabIndex = 0;
+  root.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+
+  let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
+  const liveTransition = new LiveCandleTransition();
+  let style = defaultStyle();
+  let drawings = [];
+  let draft = null;
+  let awaitingSecondPoint = false;
+  let selectedId = null;
+  let selectedIds = new Set();
+  let multiSelectMode = false;
+  let editDraft = null;
+  let tool = 'none';
+  const drawingStyles = loadDrawingStyles();
+let drawColor = drawingStyles.defaults.color || '#f0b90b';
+let drawWidth = drawingStyles.defaults.width || 1.6;
+let drawDash = drawingStyles.defaults.dash || null;
+const DASH_STYLES = { solid: null, dashed: [5, 3], dotted: [2, 2] };
+function saveDrawingStyles() {
+  try { window.localStorage.setItem(DRAWING_STYLE_KEY, JSON.stringify(drawingStyles)); }
+  catch { /* Private browsing or storage denied: keep the choice for this session. */ }
+  }
+  const drawingHistory = new DrawingHistory();
+  let cursor = null;
+  const positionTraceCache = new Map();
+  let ratio = 1;
+  let forcedRatio = 0;
+  let frame = 0;
+  let geometry = null;
+  let barsVisible = 70;
+  let manualTimeScale = false;
+  let offsetBars = 0;
+  // Keep a temporarily clipped pan until a loading timeframe has enough data.
+  let pendingOffset = null;
+  let userSpan = null;
+  let userMid = null;
+  let alertMode = false;
+  let draftPrice = null;
+  let alerts = [];
+  let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
+  const pointers = new Map();
+  let gesture = null;
+  let pinch = null;
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const total = () => snapshot.candles?.length || 0;
+  const intervalMs = () => {
+    const interval = String(snapshot.interval || '').toUpperCase();
+    const seconds = interval.match(/^(\d+)S$/);
+    if (seconds && Number(seconds[1]) > 0) return Number(seconds[1]) * 1000;
+    const hours = interval.match(/^(\d+)H$/);
+    if (hours && Number(hours[1]) > 0) return Number(hours[1]) * HOUR;
+    const days = interval.match(/^(\d+)D$/);
+    if (days && Number(days[1]) > 0) return Number(days[1]) * 24 * HOUR;
+    const minutes = Number(interval);
+    if (Number.isFinite(minutes) && minutes > 0) return minutes * 60_000;
+    const all = snapshot.candles || [];
+    return all.length > 1 ? Math.max(1, all[all.length - 1].t - all[all.length - 2].t) : 900_000;
+  };
+
+  // Use the requested timeframe, not the gap between the two newest candles
+  // (which can span a weekend), to decide whether a bar overlaps entry time.
+  function positionIntervalMs() {
+    const interval = String(snapshot.interval || '').toUpperCase();
+    const seconds = interval.match(/^(\d+)S$/);
+    if (seconds && Number(seconds[1]) > 0) return Number(seconds[1]) * 1000;
+    const hours = interval.match(/^(\d+)H$/);
+    if (hours) return Number(hours[1]) * HOUR;
+    const minutes = Number(interval);
+    return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : intervalMs();
+  }
+
+  function visibleCount() {
+    const n = total();
+    if (!n) return 0;
+    const requested = barsVisible > 0 ? barsVisible : n;
+    return clamp(Math.ceil(requested), Math.min(MIN_BARS, n), n);
+  }
+  // Slots may exceed loaded candles: the extra space is empty, not fake data.
+  // Before the first gesture, partial feeds retain the old fit-to-data behavior.
+  function timeSlots() {
+    const n = total();
+    if (!n) return 0;
+    return manualTimeScale ? Math.max(1, Math.ceil(barsVisible)) : visibleCount();
+  }
+  function timeScaleValue() { return manualTimeScale ? barsVisible : Math.min(barsVisible, total()); }
+  function windowRange() {
+    const n = total();
+    const count = visibleCount();
+    if (!n || !count) return [0, 0];
+    const end = clamp(Math.round(n - offsetBars), count, n);
+    return [end - count, end];
+  }
+  function clampOffset(count = visibleCount()) {
+    const n = total();
+    const maxOffset = Math.max(0, n - count);
+    const slack = Math.max(count, timeSlots()) * 0.75;
+    offsetBars = clamp(offsetBars, -slack, maxOffset + slack);
+  }
+  function gapBars() {
+    return RIGHT_GAP_BARS * (1 - clamp(offsetBars / RIGHT_GAP_BARS, 0, 1));
+  }
+  function priceBand(plot) {
+    const frameHeight = Math.max(1, plot.bottom - plot.top);
+    const area = frameHeight;
+    const top = plot.top + area * TOP_MARGIN;
+    const bottom = Math.max(top + 1, plot.bottom - area * BOTTOM_MARGIN);
+    return { top, bottom, height: Math.max(1, bottom - top) };
+  }
+  function fittedRange(start, end) {
+    const all = snapshot.candles || [];
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = start; i < end; i += 1) {
+      const c = all[i];
+      if (!c) continue;
+      if (Number.isFinite(c.l)) low = Math.min(low, c.l);
+      if (Number.isFinite(c.h)) high = Math.max(high, c.h);
+    }
+    if (!Number.isFinite(low) || !Number.isFinite(high)) return null;
+    if (high - low < 1e-9) {
+      const pad = high !== 0 ? Math.abs(high) * 0.001 : 1e-4;
+      low -= pad; high += pad;
+    }
+    const margin = (high - low) * 0.08;
+    return { low: low - margin, high: high + margin };
+  }
+  function activeRange() {
+    const [start, end] = windowRange();
+    const fitted = fittedRange(start, end) || { low: 0, high: 1 };
+    const span = userSpan ?? Math.max(1e-9, fitted.high - fitted.low);
+    const mid = userMid ?? (fitted.low + fitted.high) / 2;
+    return { low: mid - span / 2, span, fitted };
+  }
+  function resetView() {
+    // Keep the requested default even if the first feed is empty or partial;
+    // visibleCount() limits it to the candles available without losing it.
+    barsVisible = 70;
+    manualTimeScale = false;
+    offsetBars = 0;
+    pendingOffset = null;
+    userSpan = null;
+    userMid = null;
+  }
+
+  function makeGeometry(width, height) {
+    const plot = {
+      left: 8,
+      right: Math.max(20, width - AXIS_WIDTH),
+      top: 8,
+      bottom: Math.max(20, height - TIME_HEIGHT),
+    };
+    plot.width = Math.max(10, plot.right - plot.left);
+    plot.height = Math.max(10, plot.bottom - plot.top);
+    const [start, end] = windowRange();
+    const count = Math.max(1, end - start);
+    const slots = Math.max(count, timeSlots());
+    const slot = plot.width / (slots + gapBars());
+    const shift = start - (total() - slots - offsetBars);
+    const band = priceBand(plot);
+    const { low, span, fitted } = activeRange();
+    const xAt = (index) => plot.left + slot * (index - start + 0.5 + shift);
+    const yAt = (price) => band.bottom - ((price - low) / span) * band.height;
+    const indexForTime = (time) => {
+      const all = snapshot.candles || [];
+      if (!all.length) return 0;
+      if (time <= all[0].t) return (time - all[0].t) / intervalMs();
+      const last = all.length - 1;
+      if (time >= all[last].t) return last + (time - all[last].t) / intervalMs();
+      let lo = 0; let hi = last;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (all[mid].t <= time) lo = mid; else hi = mid - 1;
+      }
+      const a = all[lo]; const b = all[Math.min(last, lo + 1)];
+      const frac = b.t === a.t ? 0 : (time - a.t) / (b.t - a.t);
+      return lo + clamp(frac, 0, 1);
+    };
+    const timeForIndex = (index) => {
+      const all = snapshot.candles || [];
+      if (!all.length) return 0;
+      const i = clamp(Math.floor(index), 0, all.length - 1);
+      const j = clamp(i + 1, 0, all.length - 1);
+      const frac = index - i;
+      if (index < 0) return all[0].t + index * intervalMs();
+      if (index > all.length - 1) return all[all.length - 1].t + (index - (all.length - 1)) * intervalMs();
+      return all[i].t + (all[j].t - all[i].t) * frac;
+    };
+    const xOfTime = (time) => xAt(indexForTime(time));
+    return { plot, band, start, end, count, slot, shift, low, span, fitted, xAt, yAt, xOfTime, timeForIndex, indexForTime };
+  }
+
+  function pointOf(x, y) {
+    if (!geometry || total() < 2) return null;
+    const { plot, band, start, slot, shift, low, span, timeForIndex } = geometry;
+    const index = start + (x - plot.left) / slot - 0.5 - shift;
+    const price = low + ((band.bottom - clamp(y, plot.top, plot.bottom)) / band.height) * span;
+    return { t: Math.round(timeForIndex(index)), p: price };
+  }
+  function regionOf(x, y) {
+    if (!geometry) return 'plot';
+    if (x >= geometry.plot.right) return 'price';
+    if (y >= geometry.plot.bottom) return 'time';
+    return 'plot';
+  }
+
+  function applyTimeScale(newCountRaw, anchorBar, pivotFraction) {
+    pendingOffset = null; // The user's new zoom supersedes any pending pan.
+    const n = total();
+    if (!n) return;
+    const { low, span } = activeRange();
+    userSpan = span; userMid = low + span / 2;
+    barsVisible = clamp(newCountRaw, Math.min(MIN_BARS, n), Math.max(MAX_TIME_SLOTS, n));
+    manualTimeScale = true;
+    const count = timeSlots();
+    // xAt() also includes the half-slot and a right-hand gap that shrinks as
+    // the user pans away from the latest bar. Solve for the new offset in all
+    // three gap regions so the candle under the pointer stays anchored.
+    const base = n - count - 0.5 + pivotFraction * count - anchorBar;
+    if (base + pivotFraction * RIGHT_GAP_BARS <= 0) {
+      offsetBars = base + pivotFraction * RIGHT_GAP_BARS;
+    } else if (base >= RIGHT_GAP_BARS) {
+      offsetBars = base;
+    } else {
+      offsetBars = (base + pivotFraction * RIGHT_GAP_BARS) / (1 + pivotFraction);
+    }
+    clampOffset(visibleCount());
+  }
+  function pivotOf(x) {
+    const count = timeSlots();
+    const fraction = clamp((x - geometry.plot.left) / geometry.plot.width, 0, 1);
+    const anchor = total() - count - offsetBars - 0.5 + fraction * (count + gapBars());
+    return { anchor, fraction };
+  }
+  function zoomTime(ratio, pivotX) {
+    if (!geometry || !(ratio > 0)) return;
+    const { anchor, fraction } = pivotOf(pivotX);
+    applyTimeScale(timeScaleValue() / ratio, anchor, fraction);
+  }
+  function zoomTimeFromDrag(dx, pivotX) {
+    if (!geometry || !dx) return;
+    const { anchor, fraction } = pivotOf(pivotX);
+    applyTimeScale(timeScaleValue() * Math.exp(dx * 0.006), anchor, fraction);
+  }
+  function scalePrice(dy, pivotY) {
+    if (!geometry || dy === 0) return;
+    const { low, span, fitted } = activeRange();
+    const fittedSpan = Math.max(1e-9, fitted.high - fitted.low);
+    const factor = Math.exp(dy * 0.006);
+    const newSpan = clamp(span * factor, fittedSpan * 0.02, fittedSpan * 10000);
+    const fraction = (geometry.band.bottom - clamp(pivotY, geometry.plot.top, geometry.plot.bottom)) / geometry.band.height;
+    const pivotPrice = low + fraction * span;
+    const newLow = pivotPrice - fraction * newSpan;
+    userSpan = newSpan;
+    userMid = newLow + newSpan / 2;
+  }
+  function pan(dx, dy) {
+    if (!geometry) return;
+    if (dx !== 0) {
+      pendingOffset = null;
+      const count = visibleCount();
+      const n = total();
+      const maxOffset = Math.max(0, n - count);
+      const slack = Math.max(count, timeSlots()) * 0.75;
+      offsetBars = clamp(offsetBars + dx / geometry.slot, -slack, maxOffset + slack);
+    }
+    if (dy !== 0) {
+      const { low, span } = activeRange();
+      const newLow = low + (dy * span) / geometry.band.height;
+      userSpan = span;
+      userMid = newLow + span / 2;
+    }
+  }
+
+  function localPoint(event) {
+    const box = canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+  function pushHistory() { drawingHistory.record(drawings); }
+  function emitDrawings() {
+    onDrawingsChange?.(drawings.map((d) => ({ ...d })));
+    schedule();
+  }
+  function newId() {
+    return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+function buildDrawing(kind, a, b) {
+  const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, dash: drawDash, ...drawingStyles.tools[kind], t1: a.t, p1: a.p, t2: b.t, p2: b.p };
+    if (isPosition(kind)) return { ...base, ...positionLevels(kind, a.p, b.p, geometry.span * 0.05) };
+    if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
+    if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
+    return base;
+  }
+
+  function selectedDrawing() { return drawings.find((drawing) => drawing.id === selectedId) || null; }
+  function selectedDrawings() { return drawings.filter(d => selectedIds.has(d.id)); }
+  function notifySelection() { onSelectionChange?.(selectedDrawing(), selectedDrawings()); }
+  function setSelection(ids, preferred = null) {
+    selectedIds = expandSelection(drawings, ids);
+    selectedId = preferred && selectedIds.has(preferred) ? preferred : [...selectedIds][0] || null;
+    notifySelection();
+    schedule();
+  }
+  function selectDrawing(drawing, additive = false) {
+    if (!drawing) return setSelection([]);
+    if (additive) return setSelection(toggleUnit(drawings, selectedIds, drawing.id), drawing.id);
+    if (!selectedIds.has(drawing.id)) return setSelection(unitIds(drawings, drawing.id), drawing.id);
+    selectedId = drawing.id;
+    notifySelection(); schedule();
+  }
+  function handles(d, includeLocked = false) {
+    if (!geometry || !d || (d.locked && !includeLocked)) return [];
+    const { xOfTime, yAt, plot } = geometry;
+    const x1 = xOfTime(d.t1), x2 = xOfTime(d.t2), y1 = yAt(d.p1), y2 = yAt(d.p2);
+    if (d.tool === 'h') return [{ part: 'h', x: clamp(x1, plot.left + 10, plot.right - 10), y: y1 }];
+    if (d.tool === 'v') return [{ part: 'v', x: x1, y: clamp(y1, plot.top + 10, plot.bottom - 10) }];
+    if (isPosition(d.tool) && Number.isFinite(d.stopPrice)) return [
+      { part: 'position-entry', x: (x1 + x2) / 2, y: y1 },
+      { part: 'position-target', x: (x1 + x2) / 2, y: y2 },
+      { part: 'position-stop', x: (x1 + x2) / 2, y: yAt(d.stopPrice) },
+      { part: 'position-start', x: x1, y: y1 }, { part: 'position-end', x: x2, y: y1 },
+      { part: 'position-text', x: clamp((x1 + x2) / 2 + 8, plot.left + 6, plot.right - 6), y: clamp(y1 - 14, plot.top + 10, plot.bottom - 10) },
+    ];
+    if (d.tool === 'text') return [{ part: 'move', x: x1, y: y1 }];
+    if (d.tool === 'brush') {
+      const points = d.points || [];
+      if (!points.length) return [];
+      const xs = points.map(pt => xOfTime(pt.t)), ys = points.map(pt => yAt(pt.p));
+      return [{ part: 'brush-nw', x: Math.min(...xs), y: Math.min(...ys) },
+        { part: 'brush-se', x: Math.max(...xs), y: Math.max(...ys) }];
+    }
+    const corners = d.tool === 'rect' || d.tool === 'ellipse' || d.tool === 'fib';
+    const result = [];
+    if (d.tool === 'rect') result.push(
+      { part: 'edge-left', x: Math.min(x1, x2), y: (y1 + y2) / 2 },
+      { part: 'edge-right', x: Math.max(x1, x2), y: (y1 + y2) / 2 },
+      { part: 'edge-top', x: (x1 + x2) / 2, y: Math.min(y1, y2) },
+      { part: 'edge-bottom', x: (x1 + x2) / 2, y: Math.max(y1, y2) },
+    );
+    if (d.tool === 'channel') {
+      const offset = Number.isFinite(d.channelWidth) ? d.channelWidth : (y2 - y1) * 0.5 || 24;
+      const midX = (x1 + x2) / 2, midY = (y1 + y2) / 2;
+      result.push(
+        { part: 'channel-up', x: midX, y: midY - offset },
+        { part: 'channel-down', x: midX, y: midY + offset },
+      );
+    }
+    result.push({ part: 'a', x: x1, y: y1 }, { part: 'b', x: x2, y: y2 });
+    if (corners) result.push({ part: 'ab', x: x1, y: y2 }, { part: 'ba', x: x2, y: y1 });
+    return result;
+  }
+  // The frame is calculated in time/price, then projected with the candle viewport.
+  function groupFrame(items) {
+    if (!geometry || items.length < 2) return null;
+    const bounds = drawingBounds(items);
+    if (!bounds) return null;
+    const left = geometry.xOfTime(bounds.minT), right = geometry.xOfTime(bounds.maxT);
+    const top = geometry.yAt(bounds.maxP), bottom = geometry.yAt(bounds.minP);
+    const x = (left + right) / 2, y = (top + bottom) / 2;
+    const horizontal = bounds.maxT > bounds.minT, vertical = bounds.maxP - bounds.minP > 1e-12;
+    const anchors = [];
+    if (horizontal) anchors.push({ part: 'group-left', x: left, y }, { part: 'group-right', x: right, y });
+    if (vertical) anchors.push({ part: 'group-top', x, y: top }, { part: 'group-bottom', x, y: bottom });
+    if (horizontal && vertical) anchors.push(
+      { part: 'group-top-left', x: left, y: top }, { part: 'group-top-right', x: right, y: top },
+      { part: 'group-bottom-left', x: left, y: bottom }, { part: 'group-bottom-right', x: right, y: bottom },
+    );
+    return { bounds, left, right, top, bottom, anchors };
+  }
+  function deleteSelected() {
+    const chosen = selectedDrawings();
+    if (!chosen.length || chosen.some(d => d.locked)) return;
+    pushHistory();
+    drawings = drawings.filter(d => !selectedIds.has(d.id));
+    selectDrawing(null);
+    emitDrawings();
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    canvas.focus({ preventScroll: true });
+    const p = localPoint(event);
+    pointers.set(event.pointerId, p);
+    canvas.setPointerCapture?.(event.pointerId);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { span: Math.max(1, Math.abs(a.x - b.x)), pivot: (a.x + b.x) / 2 };
+      gesture = null;
+      draft = null;
+      awaitingSecondPoint = false;
+      editDraft = null;
+      return;
+    }
+    if (!geometry) return;
+    if (alertMode) {
+      const anchor = pointOf(p.x, p.y);
+      if (anchor) draftPrice = anchor.p;
+      gesture = { mode: 'alert' };
+      schedule();
+      return;
+    }
+    if (tool === 'erase') {
+      const hit = hitTest(p.x, p.y);
+      const unit = hit ? unitIds(drawings, hit.id) : [];
+      if (unit.length && !drawings.some(d => unit.includes(d.id) && d.locked)) {
+        pushHistory();
+        drawings = drawings.filter(d => !unit.includes(d.id));
+        setSelection([...selectedIds].filter(id => !unit.includes(id)));
+        emitDrawings();
+      }
+      return;
+    }
+    if (tool === 'text') {
+      const anchor = pointOf(p.x, p.y);
+      if (!anchor) return;
+      const text = window.prompt('Text note');
+      if (text && text.trim()) {
+        pushHistory();
+        drawings.push({ ...buildDrawing('text', anchor, anchor), text: text.trim().slice(0, 160) });
+        emitDrawings();
+      }
+      return;
+    }
+    if (tool !== 'none') {
+      const anchor = pointOf(p.x, p.y);
+      if (!anchor) return;
+      const secondClick = awaitingSecondPoint && draft?.tool === tool;
+      if (secondClick) {
+        draft.t2 = anchor.t; draft.p2 = anchor.p;
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+      } else {
+        draft = buildDrawing(tool, anchor, anchor);
+        if (tool === 'brush') draft.points = [{ t: anchor.t, p: anchor.p }];
+      }
+      gesture = { mode: 'draw', x: p.x, y: p.y, moved: false, secondClick };
+      schedule();
+      return;
+    }
+    const region = regionOf(p.x, p.y);
+    if (region === 'plot') {
+      const selected = selectedDrawing();
+      const originals = selectedDrawings();
+      const group = !event.shiftKey && !multiSelectMode && !originals.some(d => d.locked) ? groupFrame(originals) : null;
+      const groupHandle = group?.anchors.map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+      if (groupHandle) {
+        gesture = { mode: 'edit', originals, part: groupHandle.part, bounds: group.bounds,
+          start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false };
+        schedule();
+        return;
+      }
+      const handle = (selectedIds.size === 1 && !event.shiftKey && !multiSelectMode ? handles(selected) : []).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+      const hit = handle ? selected : hitTest(p.x, p.y);
+      if (hit) {
+        const additive = event.shiftKey || multiSelectMode;
+        selectDrawing(hit, additive);
+        if (additive) return;
+        const start = pointOf(p.x, p.y);
+        const originals = selectedDrawings();
+        if (!originals.some(d => d.locked)) gesture = { mode: 'edit', originals, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false };
+        canvas.focus({ preventScroll: true });
+        schedule();
+        return;
+      }
+      selectDrawing(null);
+    }
+    gesture = { mode: region, x: p.x, y: p.y };
+    canvas.style.cursor = region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grabbing';
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    const p = localPoint(event);
+    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, p);
+    cursor = p;
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const span = Math.max(1, Math.abs(a.x - b.x));
+      const pivot = (a.x + b.x) / 2;
+      const ratio = clamp(span / pinch.span, 0.5, 2);
+      if (Math.abs(ratio - 1) > 0.002) {
+        zoomTime(ratio, pivot);
+        pinch = { span, pivot };
+      }
+      schedule();
+      return;
+    }
+    if (!geometry) { schedule(); return; }
+    if (!gesture) {
+      if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
+        const anchor = pointOf(p.x, p.y);
+        draft.t2 = anchor.t; draft.p2 = anchor.p;
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+        schedule();
+      }
+      const region = regionOf(p.x, p.y);
+      canvas.style.cursor = tool !== 'none' ? 'crosshair' : region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab';
+      schedule();
+      return;
+    }
+    if (gesture.mode === 'edit') {
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
+      const point = pointOf(p.x, p.y);
+      if (gesture.moved && point && gesture.start) editDraft = gesture.part.startsWith('group-')
+        ? resizeGroup(gesture.originals, gesture.bounds, gesture.part, point)
+        : gesture.originals.map(d => editDrawing(d, gesture.part, gesture.start, point));
+      schedule();
+      return;
+    }
+    if (gesture.mode === 'alert') {
+      const anchor = pointOf(p.x, p.y);
+      if (anchor) draftPrice = anchor.p;
+      schedule();
+      return;
+    }
+    if (gesture.mode === 'draw' && draft) {
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 3) gesture.moved = true;
+      const anchor = pointOf(p.x, p.y);
+      if (anchor) {
+        if (draft.tool === 'brush') draft.points.push({ t: anchor.t, p: anchor.p });
+        else {
+          draft.t2 = anchor.t; draft.p2 = anchor.p;
+          if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+          if (draft.tool === 'h') { draft.p1 = anchor.p; draft.t2 = draft.t1; }
+          if (draft.tool === 'v') { draft.t1 = anchor.t; draft.t2 = anchor.t; }
+        }
+      }
+      schedule();
+      return;
+    }
+    const dx = p.x - gesture.x;
+    const dy = p.y - gesture.y;
+    if (gesture.mode === 'price') scalePrice(dy, p.y);
+    else if (gesture.mode === 'time') zoomTimeFromDrag(dx, p.x);
+    else pan(dx, dy);
+    gesture.x = p.x; gesture.y = p.y;
+    schedule();
+  });
+
+  function cancelGesture() {
+    pointers.clear();
+    gesture = null;
+    pinch = null;
+    draft = null;
+    awaitingSecondPoint = false;
+    editDraft = null;
+    draftPrice = null;
+  }
+
+  function endPointer(event) {
+    // A secondary-button release is not the end of a primary drawing drag.
+    if (event.button !== undefined && event.button !== 0) return;
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (gesture?.mode === 'edit' && editDraft) {
+      pushHistory();
+      const changed = new Map(editDraft.map(d => [d.id, d]));
+      drawings = drawings.map(d => changed.get(d.id) || d);
+      editDraft = null;
+      notifySelection();
+      emitDrawings();
+    }
+    if (gesture?.mode === 'alert') {
+      if (draftPrice != null) onAlert?.(draftPrice);
+      draftPrice = null;
+    }
+    if (gesture?.mode === 'draw' && draft) {
+      const singlePoint = draft.tool === 'v' || draft.tool === 'h' || isPosition(draft.tool);
+      const moved = draft.tool === 'brush' ? (draft.points?.length || 0) > 2
+        : Math.abs(draft.t2 - draft.t1) > 0 || Math.abs(draft.p2 - draft.p1) > 1e-12;
+      const complete = singlePoint || (moved && (gesture.moved || gesture.secondClick));
+      if (complete) {
+        if (isPosition(draft.tool) && !gesture.moved) {
+          Object.assign(draft, positionLevels(draft.tool, draft.p1, draft.p1, geometry.span * 0.05));
+          draft.t2 = draft.t1 + positionIntervalMs() * 10;
+        } else if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + positionIntervalMs() * 10;
+        pushHistory();
+        drawings.push(draft);
+        const placedPosition = isPosition(draft.tool);
+        if (placedPosition) setSelection([draft.id], draft.id);
+        emitDrawings();
+        const placedVertical = draft.tool === 'v';
+        draft = null;
+        awaitingSecondPoint = false;
+        if (placedVertical || placedPosition) { tool = 'none'; onToolChange?.('none'); }
+      } else if (!gesture.moved && !gesture.secondClick && draft.tool !== 'brush') {
+        // First click: preview follows the cursor until the second click.
+        awaitingSecondPoint = true;
+      } else {
+        draft = null;
+        awaitingSecondPoint = false;
+      }
+    }
+    gesture = null;
+    canvas.style.cursor = tool !== 'none' ? 'crosshair' : 'grab';
+    schedule();
+  }
+  canvas.addEventListener('contextmenu', (event) => {
+    if (tool === 'none') return;
+    // Right-click is a cancellation, never a drawing or a deletion. Preserve
+    // completed drawings, discard only the draft, and return to cursor mode.
+    event.preventDefault();
+    for (const id of pointers.keys()) {
+      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+    }
+    cancelGesture();
+    tool = 'none';
+    canvas.style.cursor = 'grab';
+    onToolChange?.('none');
+    schedule();
+  });
+  function undoDrawings() {
+    const previous = drawingHistory.undo(drawings);
+    if (!previous) return;
+    drawings = previous;
+    setSelection([...selectedIds], selectedId);
+    emitDrawings();
+  }
+  function redoDrawings() {
+    const next = drawingHistory.redo(drawings);
+    if (!next) return;
+    drawings = next;
+    setSelection([...selectedIds], selectedId);
+    emitDrawings();
+  }
+  function onChartKey(event) {
+    if (event.defaultPrevented) return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
+      event.preventDefault();
+      if (key === 'y' || event.shiftKey) redoDrawings(); else undoDrawings();
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawing()) {
+      event.preventDefault(); deleteSelected();
+    } else if (event.key === 'Escape' && (gesture || draft || selectedId || tool !== 'none')) {
+      event.preventDefault();
+      for (const id of pointers.keys()) if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+      cancelGesture();
+      if (tool !== 'none') { tool = 'none'; onToolChange?.('none'); }
+      selectDrawing(null);
+      canvas.style.cursor = 'grab';
+      schedule();
+    }
+  }
+  canvas.addEventListener('keydown', onChartKey);
+  const onWorkspaceKey = event => {
+    if (event.defaultPrevented || event.target === canvas) return;
+    const target = event.target;
+    if (!root.closest('.chart-card')?.contains(target) || target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    onChartKey(event);
+  };
+  document.addEventListener('keydown', onWorkspaceKey);
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', () => { cancelGesture(); schedule(); });
+  canvas.addEventListener('lostpointercapture', (event) => {
+    pointers.delete(event.pointerId);
+    if (!pointers.size && gesture) { cancelGesture(); schedule(); }
+  });
+  canvas.addEventListener('mouseleave', () => { cursor = null; onHover?.(null); schedule(); });
+  canvas.addEventListener('dblclick', () => { resetView(); schedule(); });
+  canvas.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    if (!geometry) return;
+    const p = localPoint(event);
+    if (!event.deltaY) return;
+    if (p.y < geometry.plot.bottom && p.x >= geometry.plot.right) {
+      // Price axis: wheel up stretches the price scale, down contracts it.
+      scalePrice(Math.sign(event.deltaY) * 18, p.y);
+    } else {
+      // Plot and time axis: zoom time around the pointer, keeping price fixed.
+      // Otherwise auto-fit can unexpectedly change Y when the visible bars change.
+      const { low, span } = activeRange();
+      userSpan = span;
+      userMid = low + span / 2;
+      zoomTime(Math.exp(-Math.sign(event.deltaY) * 0.108), p.x);
+    }
+    schedule();
+  }, { passive: false });
+
+  function hitTest(x, y) {
+    if (!geometry) return null;
+    const threshold = 14;
+    let best = null;
+    let bestDistance = Infinity;
+    const distanceToSegment = (px, py, x1, y1, x2, y2) => {
+      const dx = x2 - x1; const dy = y2 - y1;
+      const len = dx * dx + dy * dy;
+      const t = len ? clamp(((px - x1) * dx + (py - y1) * dy) / len, 0, 1) : 0;
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+    drawings.slice().reverse().forEach((d) => {
+      const x1 = geometry.xOfTime(d.t1); const y1 = geometry.yAt(d.p1);
+      const x2 = geometry.xOfTime(d.t2); const y2 = geometry.yAt(d.p2);
+      let distance = Infinity;
+      if (d.tool === 'h') distance = Math.abs(y - y1);
+      else if (d.tool === 'v') distance = Math.abs(x - x1);
+      else if (isPosition(d.tool) && Number.isFinite(d.stopPrice)) {
+        const left = Math.min(x1, x2), right = Math.max(x1, x2);
+        const top = Math.min(y2, geometry.yAt(d.stopPrice)), bottom = Math.max(y2, geometry.yAt(d.stopPrice));
+        distance = x >= left && x <= right && y >= top && y <= bottom ? 0 : Math.min(
+          distanceToSegment(x, y, left, top, right, top), distanceToSegment(x, y, left, bottom, right, bottom),
+          distanceToSegment(x, y, left, top, left, bottom), distanceToSegment(x, y, right, top, right, bottom));
+      } else if (d.tool === 'channel') {
+        const offset = (y2 - y1) * 0.5 || 24;
+        distance = Math.min(distanceToSegment(x, y, x1, y1, x2, y2),
+          distanceToSegment(x, y, x1, y1 + offset, x2, y2 + offset));
+      } else if (d.tool === 'rect') {
+        const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+        const top = Math.min(y1, y2); const bottom = Math.max(y1, y2);
+        distance = x >= left && x <= right && y >= top && y <= bottom ? 0 : Math.min(
+          distanceToSegment(x, y, left, top, right, top),
+          distanceToSegment(x, y, left, bottom, right, bottom),
+          distanceToSegment(x, y, left, top, left, bottom),
+          distanceToSegment(x, y, right, top, right, bottom),
+        );
+      } else if (d.tool === 'ellipse') {
+        const cx = (x1 + x2) / 2; const cy = (y1 + y2) / 2;
+        const rx = Math.max(1, Math.abs(x2 - x1) / 2); const ry = Math.max(1, Math.abs(y2 - y1) / 2);
+        distance = Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
+      } else if (d.tool === 'fib') {
+        distance = Math.min(...FIB_LEVELS.map((level) => distanceToSegment(x, y, x1, y1 + (y2 - y1) * level, x2, y1 + (y2 - y1) * level)));
+      } else if (d.tool === 'brush') {
+        const pts = d.points || [];
+        for (let i = 1; i < pts.length; i += 1) {
+          distance = Math.min(distance, distanceToSegment(x, y,
+            geometry.xOfTime(pts[i - 1].t), geometry.yAt(pts[i - 1].p),
+            geometry.xOfTime(pts[i].t), geometry.yAt(pts[i].p)));
+        }
+      } else if (d.tool === 'text') {
+        distance = Math.hypot(x - x1, y - y1);
+      } else if (d.tool === 'ray' || d.tool === 'line') {
+        const dx = x2 - x1, dy = y2 - y1;
+        const reach = Math.max(geometry.plot.width, geometry.plot.height) / Math.max(1, Math.hypot(dx, dy));
+        const startX = d.tool === 'line' ? x1 - dx * reach : x1;
+        const startY = d.tool === 'line' ? y1 - dy * reach : y1;
+        distance = distanceToSegment(x, y, startX, startY, x2 + dx * reach, y2 + dy * reach);
+      } else {
+        distance = distanceToSegment(x, y, x1, y1, x2, y2);
+      }
+      if (distance < threshold && distance < bestDistance) { best = d; bestDistance = distance; }
+    });
+    return best;
+  }
+
+  // Prefer the browser's exact physical-pixel content box where available.
+  // Observe the root as well: older browsers may silently ignore the box option.
+  let devicePixels = null;
+  const observer = new ResizeObserver((entries) => {
+    const entry = entries.find(item => item.target === canvas);
+    if (entry) {
+      const sizes = entry.devicePixelContentBoxSize;
+      const box = Array.isArray(sizes) ? sizes[0] : sizes;
+      devicePixels = box && box.inlineSize > 0 && box.blockSize > 0
+        ? { width: box.inlineSize, height: box.blockSize } : null;
+    } else if (entries.length) devicePixels = null;
+    schedule();
+  });
+  observer.observe(root);
+  try { observer.observe(canvas, { box: 'device-pixel-content-box' }); }
+  catch { observer.observe(canvas); }
+
+  // A fixed-size chart can retain its CSS size when zoom/DPR changes. Re-arm a
+  // media query for each new ratio, rather than relying on a resize alone.
+  let resolutionQuery = null;
+  const onResolutionChange = () => {
+    devicePixels = null;
+    watchResolution();
+    schedule();
+  };
+  function watchResolution() {
+    resolutionQuery?.removeEventListener?.('change', onResolutionChange);
+    resolutionQuery?.removeListener?.(onResolutionChange);
+    resolutionQuery = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`) || null;
+    if (resolutionQuery?.addEventListener) resolutionQuery.addEventListener('change', onResolutionChange);
+    else resolutionQuery?.addListener?.(onResolutionChange);
+  }
+  watchResolution();
+  function schedule() {
+    if (frame) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      draw();
+      if (liveTransition.running(window.performance.now())) schedule();
+    });
+  }
+  let countdownTimer = null;
+  function refreshCountdownTimer() {
+    if (countdownTimer != null) window.clearTimeout(countdownTimer);
+    countdownTimer = null;
+    const last = snapshot.candles?.at(-1);
+    if (document.hidden || snapshot.loading || snapshot.failed || snapshot.replay ||
+        !candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now())) return;
+    countdownTimer = window.setTimeout(() => {
+      countdownTimer = null;
+      schedule();
+      refreshCountdownTimer();
+    }, 1000 - Date.now() % 1000);
+  }
+  const onVisibilityChange = () => { refreshCountdownTimer(); schedule(); };
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  function resize() {
+    const reportedRatio = window.devicePixelRatio;
+    const deviceRatio = Number.isFinite(reportedRatio) && reportedRatio > 0 ? reportedRatio : 1;
+    ratio = forcedRatio || Math.min(MAX_RESOLUTION, deviceRatio);
+    // Use the canvas's fractional CSS size when possible, so drawing coordinates
+    // and pointer hit testing stay in the same space at non-integral zoom levels.
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(1, rect.width || root.clientWidth);
+    const height = Math.max(1, rect.height || root.clientHeight);
+    // For ratios above the cap, scale the reported size too: never allocate an
+    // uncapped bitmap or make the chart geometry larger than its CSS box.
+    // Some browsers (and some device emulators) report CSS pixels instead of
+    // physical pixels, or briefly deliver the previous size during a zoom.
+    const validDevicePixels = devicePixels
+      && Math.abs(devicePixels.width - width * deviceRatio) <= 2
+      && Math.abs(devicePixels.height - height * deviceRatio) <= 2;
+    const pixelsW = forcedRatio || !validDevicePixels ? Math.round(width * ratio)
+      : Math.round(devicePixels.width * ratio / deviceRatio);
+    const pixelsH = forcedRatio || !validDevicePixels ? Math.round(height * ratio)
+      : Math.round(devicePixels.height * ratio / deviceRatio);
+    if (canvas.width !== pixelsW || canvas.height !== pixelsH) {
+      canvas.width = pixelsW;
+      canvas.height = pixelsH;
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.lineJoin = 'miter';
+    ctx.textRendering = 'optimizeLegibility';
+    return { width, height };
+  }
+
+  /** Snap a CSS coordinate so a [w]-wide line lands exactly on device pixels. */
+  function crisp(value, w = 1) {
+    const dev = Math.max(1, Math.round(w * ratio));
+    const half = (dev % 2) / 2;
+    return (Math.round(value * ratio - half) + half) / ratio;
+  }
+
+  /** Snap an edge (for fills) to the device pixel grid. */
+  function edge(value) {
+    return Math.round(value * ratio) / ratio;
+  }
+
+  // ------------------------------------------------------------ tick helpers
+
+  function decimalsOf(value) {
+    if (!Number.isFinite(value)) return 0;
+    const text = value.toFixed(6).replace(/0+$/, '');
+    const dot = text.indexOf('.');
+    return dot < 0 ? 0 : text.length - dot - 1;
+  }
+
+  /** Decimals the instrument actually quotes, read off the newest candles. */
+  function dataDecimals() {
+    const all = snapshot.candles || [];
+    let decimals = 0;
+    for (let index = Math.max(0, all.length - 30); index < all.length; index += 1) {
+      decimals = Math.max(decimals, decimalsOf(Number(all[index].c)));
+    }
+    // Keep about six significant digits: 3913.36, 152.341, 1.12033.
+    const price = Math.abs(Number(all[all.length - 1]?.c)) || 0;
+    const cap = price >= 1000 ? 2 : price >= 100 ? 3 : price >= 10 ? 4 : 5;
+    return Math.min(cap, decimals);
+  }
+
+  /** 1-2-5 price ticks, roughly one every 44px, the way a terminal spaces them. */
+  function priceTicks(low, high, pixels) {
+    const target = Math.max(3, Math.floor(pixels / 44));
+    const raw = (high - low) / target;
+    const magnitude = 10 ** Math.floor(Math.log10(raw));
+    const norm = raw / magnitude;
+    const step = (norm < 1.5 ? 1 : norm < 3.5 ? 2 : norm < 7.5 ? 5 : 10) * magnitude;
+    const values = [];
+    for (let price = Math.ceil(low / step) * step; price <= high + step * 1e-9; price += step) {
+      values.push(Number(price.toPrecision(12)));
+    }
+    const decimals = Math.min(6, Math.max(decimalsOf(step), dataDecimals()));
+    return { values, step, decimals };
+  }
+
+  /** Time ticks on round clock values (18:00, 06:00, day numbers) not on every Nth candle. */
+  function timeTicks(candles, barWidth) {
+    if (candles.length < 2) return [];
+    const barMs = Math.max(1, candles[1].t - candles[0].t);
+    const pxPerMs = barWidth / barMs;
+    const step = TIME_STEPS.find((value) => value * pxPerMs >= 96) || TIME_STEPS[TIME_STEPS.length - 1];
+    const offset = new Date(candles[0].t).getTimezoneOffset() * 60000;
+    const ticks = [];
+    let cursorIndex = 0;
+    let last = -1;
+    const first = Math.ceil((candles[0].t - offset) / step) * step + offset;
+    for (let time = first; time <= candles[candles.length - 1].t; time += step) {
+      while (cursorIndex < candles.length && candles[cursorIndex].t < time) cursorIndex += 1;
+      if (cursorIndex >= candles.length) break;
+      if (cursorIndex === last || candles[cursorIndex].t - time >= step) continue;
+      last = cursorIndex;
+      // Label the actual candle under the tick, even when the chosen clock
+      // interval is not a multiple of the chart's candle interval (e.g. 3m).
+      const date = new Date(candles[cursorIndex].t);
+      const midnight = date.getHours() === 0 && date.getMinutes() === 0;
+      let label;
+      let strong = false;
+      if (step >= DAY || midnight) {
+        strong = true;
+        label = date.getDate() === 1 ? MONTHS[date.getMonth()] : String(date.getDate());
+        if (step >= 365 * DAY) label = String(date.getFullYear());
+      } else {
+        label = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+      }
+      ticks.push({ index: cursorIndex, label, strong });
+    }
+    return ticks;
+  }
+
+  function draw() {
+    const { width, height } = resize();
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = style.background;
+    ctx.fillRect(0, 0, width, height);
+    if (total() < 2) {
+      geometry = null;
+      watermark(width, height, snapshot.status || 'Waiting for candles…');
+      return;
+    }
+    clampOffset();
+    geometry = makeGeometry(width, height);
+    const { plot, band, start, end, slot, low, span, xAt, yAt } = geometry;
+    const candles = snapshot.candles.slice(start, end);
+    drawInsightBackgrounds();
+    const liveClose = liveTransition.value(window.performance.now());
+    drawCandles(candles, slot, xAt, yAt, liveClose);
+    drawInsights();
+    drawDrawings(liveClose);
+    drawAlerts();
+    drawAxis(width, low, span, yAt, liveClose);
+    drawTimeAxis(candles, xAt, plot, height, slot);
+    drawLegend(width);
+    drawCrosshair(width);
+  }
+
+  function drawCandles(candles, slot, xAt, yAt, liveClose) {
+    const bodyWidth = Math.max(1 / ratio, slot * 0.74);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(geometry.plot.left, geometry.plot.top, geometry.plot.width, geometry.plot.height);
+    ctx.clip();
+    // Wick = 1 CSS px, body parity matched to it so the wick sits dead centre and
+    // every edge lands on a backing pixel (no blurry half-covered columns).
+    const wickDev = Math.max(1, Math.round(ratio));
+    candles.forEach((candle, index) => {
+      const absolute = index + geometry.start;
+      const shownClose = absolute === total() - 1 && liveClose != null ? liveClose : candle.c;
+      const previous = snapshot.candles?.[absolute - 1];
+      const reference = style.previousClose && previous && Number.isFinite(previous.c) ? previous.c : candle.o;
+      const up = shownClose >= reference;
+      const body = (up ? style.bodyUp : style.bodyDown) || (up ? style.bull : style.bear);
+      const border = (up ? style.borderUp : style.borderDown) || body;
+      const wick = (up ? style.wickUp : style.wickDown) || body;
+      let bodyDev = Math.max(wickDev, Math.round(bodyWidth * ratio));
+      if ((bodyDev - wickDev) % 2) bodyDev += 1;
+      const half = (wickDev % 2) / 2;
+      const centre = Math.round(xAt(absolute) * ratio - half) + half;
+      const wickTop = Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio);
+      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio));
+      const bodyTop = Math.round(yAt(Math.max(candle.o, shownClose)) * ratio);
+      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, shownClose)) * ratio));
+      if (style.showWick !== false) {
+        ctx.fillStyle = wick;
+        ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
+      }
+      const left = (centre - bodyDev / 2) / ratio, top = bodyTop / ratio;
+      const width = bodyDev / ratio, height = (bodyBottom - bodyTop) / ratio, edge = 1 / ratio;
+      if (style.showBody !== false) { ctx.fillStyle = body; ctx.fillRect(left, top, width, height); }
+      if (style.showBorder !== false && (style.showBody === false || border !== body)) {
+        ctx.fillStyle = border;
+        ctx.fillRect(left, top, width, Math.min(edge, height));
+        ctx.fillRect(left, top + Math.max(0, height - edge), width, Math.min(edge, height));
+        ctx.fillRect(left, top, Math.min(edge, width), height);
+        ctx.fillRect(left + Math.max(0, width - edge), top, Math.min(edge, width), height);
+      }
+    });
+    ctx.restore();
+  }
+
+
+  function drawInsightBackgrounds() {
+    if (!geometry) return;
+    const { plot, slot, xOfTime } = geometry;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+    (insights.bgcolors || []).forEach((bg) => {
+      const x = xOfTime(bg.time);
+      if (!Number.isFinite(x) || !bg.color) return;
+      ctx.globalAlpha = Number.isFinite(bg.alpha) ? clamp(bg.alpha, 0, 1) : 1;
+      ctx.fillStyle = bg.color;
+      ctx.fillRect(x - slot / 2, plot.top, slot, plot.height);
+    });
+    ctx.restore();
+  }
+
+  // The phone shows indicator tables over the plot (including the OB dashboard).
+  function drawInsightTables(plot) {
+    (insights.tables || []).forEach((table) => {
+      const cols = Math.min(20, Math.max(0, Number(table.columns) || 0));
+      const rows = Math.min(100, Math.max(0, Number(table.rows) || 0));
+      if (!Number.isInteger(cols) || !Number.isInteger(rows) || !cols || !rows || !Array.isArray(table.cells)) return;
+      const grid = tableLayout(table, cols, rows);
+      const visible = table.cells.filter((cell) => Number.isInteger(cell.column) && Number.isInteger(cell.row) &&
+        cell.column >= 0 && cell.column < cols && cell.row >= 0 && cell.row < rows && !grid.covered(cell.column, cell.row));
+      ctx.font = font(10);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const widths = Array(cols).fill(26);
+      visible.forEach((cell) => {
+        const merge = grid.anchor(cell.column, cell.row);
+        if (!merge || merge.endColumn === cell.column) widths[cell.column] = Math.max(widths[cell.column], ctx.measureText(String(cell.text || '')).width + 8);
+      });
+      visible.forEach((cell) => {
+        const merge = grid.anchor(cell.column, cell.row);
+        if (!merge) return;
+        const oldWidth = widths.slice(merge.startColumn, merge.endColumn + 1).reduce((sum, item) => sum + item, 0);
+        const deficit = ctx.measureText(String(cell.text || '')).width + 8 - oldWidth;
+        if (deficit > 0) for (let col = merge.startColumn; col <= merge.endColumn; col += 1) widths[col] += deficit / (merge.endColumn - merge.startColumn + 1);
+      });
+      const offsets = [0]; widths.forEach((width) => offsets.push(offsets.at(-1) + width));
+      const width = offsets.at(-1);
+      const height = rows * 18;
+      const position = table.position || '';
+      const x = position.includes('left') ? plot.left + 6 : position.includes('center') ? plot.left + (plot.width - width) / 2 : plot.right - width - 6;
+      const y = position.includes('bottom') ? plot.bottom - height - 6 : position.includes('middle') ? plot.top + (plot.height - height) / 2 : plot.top + 6;
+      ctx.fillStyle = 'rgba(20,17,13,0.9)'; ctx.fillRect(x, y, width, height);
+      visible.forEach((cell) => {
+        if (!cell.background) return;
+        const merge = grid.anchor(cell.column, cell.row);
+        const endColumn = merge?.endColumn ?? cell.column;
+        const endRow = merge?.endRow ?? cell.row;
+        ctx.fillStyle = cell.background;
+        ctx.globalAlpha = Number.isFinite(cell.backgroundAlpha) ? clamp(cell.backgroundAlpha, 0, 1) : 1;
+        ctx.fillRect(x + offsets[cell.column], y + cell.row * 18, offsets[endColumn + 1] - offsets[cell.column], (endRow - cell.row + 1) * 18);
+      });
+      ctx.strokeStyle = table.border || '#5b584f';
+      ctx.globalAlpha = Number.isFinite(table.borderAlpha) ? clamp(table.borderAlpha, 0, 1) : 1;
+      ctx.lineWidth = 1; ctx.beginPath();
+      for (let boundary = 0; boundary <= cols; boundary += 1) for (let row = 0; row < rows; row += 1) {
+        if (grid.hideVertical(boundary, row)) continue;
+        ctx.moveTo(x + offsets[boundary], y + row * 18); ctx.lineTo(x + offsets[boundary], y + (row + 1) * 18);
+      }
+      for (let boundary = 0; boundary <= rows; boundary += 1) for (let col = 0; col < cols; col += 1) {
+        if (grid.hideHorizontal(col, boundary)) continue;
+        ctx.moveTo(x + offsets[col], y + boundary * 18); ctx.lineTo(x + offsets[col + 1], y + boundary * 18);
+      }
+      ctx.stroke(); ctx.globalAlpha = 1;
+      visible.forEach((cell) => {
+        ctx.fillStyle = cell.color || '#fff';
+        ctx.fillText(String(cell.text || ''), x + offsets[cell.column] + 4, y + cell.row * 18 + 9);
+      });
+    });
+  }
+
+
+  function drawInsights() {
+    if (!geometry) return;
+    const { plot, xOfTime, yAt } = geometry;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+    (insights.boxes || []).forEach((box) => {
+      const x1 = xOfTime(box.leftTime);
+      const open = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8;
+      const x2 = open ? plot.right : xOfTime(box.rightTime);
+      const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+      const top = yAt(Math.max(box.top, box.bottom));
+      const bottom = yAt(Math.min(box.top, box.bottom));
+      if (!Number.isFinite(left) || !Number.isFinite(top) || right - left < 1) return;
+      const fillAlpha = Number.isFinite(box.fillAlpha) ? box.fillAlpha : 0.18;
+      if (fillAlpha > 0.01 && box.fill) {
+        ctx.globalAlpha = Math.min(1, fillAlpha);
+        ctx.fillStyle = box.fill;
+        ctx.fillRect(left, top, right - left, Math.max(1, bottom - top));
+        ctx.globalAlpha = 1;
+      }
+      if (box.border) {
+        ctx.globalAlpha = Number.isFinite(box.borderAlpha) ? Math.min(1, box.borderAlpha) : 1;
+        ctx.strokeStyle = box.border;
+        // Stroke centres and widths must land on physical pixels, not on a
+        // hard-coded half CSS pixel (which blurs on high-DPR displays).
+        ctx.lineWidth = Math.max(1, Math.round(Math.max(1, Math.min(4, box.borderWidth || 1)) * ratio)) / ratio;
+        const half = ctx.lineWidth / 2;
+        const l = crisp(left + half, ctx.lineWidth), t = crisp(top + half, ctx.lineWidth);
+        const r = crisp(right - half, ctx.lineWidth), b = crisp(bottom - half, ctx.lineWidth);
+        ctx.setLineDash(box.dashed ? [5, 3] : []);
+        ctx.strokeRect(l, t, Math.max(0, r - l), Math.max(0, b - t));
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+      if (box.text && bottom - top >= 13 && right - left >= 10) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+        ctx.fillStyle = box.textColor || '#fff';
+        ctx.globalAlpha = Number.isFinite(box.textAlpha) ? clamp(box.textAlpha, 0, 1) : 1;
+        ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+        const textRight = Math.min(right, plot.right) - 4;
+        String(box.text).split('\n').forEach((line, index) => {
+          if (top + 2 + index * 13 + 11 <= bottom) ctx.fillText(line, textRight, top + 2 + index * 13);
+        });
+        ctx.restore();
+      }
+    });
+    (insights.hlines || []).forEach((line) => {
+      const y = yAt(line.price);
+      if (!Number.isFinite(y)) return;
+      ctx.strokeStyle = line.color || style.grid;
+      ctx.lineWidth = 1;
+      ctx.setLineDash(line.dashed ? [5, 3] : []);
+      ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    (insights.lines || []).forEach((line) => {
+      const x1 = xOfTime(line.startTime); const y1 = yAt(line.startPrice);
+      const open = line.endTime >= Number.MAX_SAFE_INTEGER / 8;
+      const x2 = open ? plot.right : xOfTime(line.endTime); const y2 = yAt(line.endPrice);
+      if (![x1, y1, x2, y2].every(Number.isFinite)) return;
+      ctx.strokeStyle = line.color || style.accent;
+      ctx.lineWidth = Math.max(1, Math.min(4, line.width || 1));
+      ctx.setLineDash(line.dashed ? [5, 3] : []);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    (insights.plots || []).forEach((series) => {
+      const values = series.values || [];
+      if (!values.length) return;
+      ctx.strokeStyle = series.color || style.accent;
+      ctx.lineWidth = Math.max(1, Math.min(4, series.width || 1));
+      ctx.beginPath();
+      let started = false;
+      values.forEach((value, index) => {
+        if (!Number.isFinite(value)) { started = false; return; }
+        const x = geometry.xAt(index); const y = yAt(value);
+        if (x < plot.left - 2 || x > plot.right + 2) { started = false; return; }
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    });
+    (insights.labels || []).forEach((label) => {
+      const x = xOfTime(label.time); const y = yAt(label.price);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !label.text) return;
+      ctx.font = font(10.5, 600);
+      const width = ctx.measureText(label.text).width + 8;
+      const top = label.above === false ? y + 4 : y - 16;
+      ctx.fillStyle = style.crosshairChip;
+      ctx.fillRect(x - width / 2, top, width, 13);
+      ctx.fillStyle = label.color || style.chipText;
+      ctx.fillText(label.text, x - width / 2 + 4, top + 10);
+    });
+    drawInsightTables(plot);
+    ctx.restore();
+  }
+
+  function drawDrawings(liveClose) {
+    if (!geometry) return;
+    const changed = editDraft ? new Map(editDraft.map(d => [d.id, d])) : null;
+    const base = changed ? drawings.map(d => changed.get(d.id) || d) : drawings;
+    const all = draft ? [...base, draft] : base;
+    if (!all.length) return;
+    const { plot, xOfTime, yAt } = geometry;
+    const hoveredId = cursor && tool === 'none' && !gesture && regionOf(cursor.x, cursor.y) === 'plot' ? hitTest(cursor.x, cursor.y)?.id : null;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+    all.forEach((d) => {
+      const x1 = xOfTime(d.t1); const y1 = yAt(d.p1);
+      const x2 = xOfTime(d.t2); const y2 = yAt(d.p2);
+      ctx.strokeStyle = d.color || style.accent;
+      ctx.fillStyle = d.color || style.accent;
+      ctx.lineWidth = d.width || 1.6;
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      switch (d.tool) {
+        case 'h':
+          ctx.setLineDash(d.dash || [5, 4]);
+          ctx.moveTo(plot.left, y1); ctx.lineTo(plot.right, y1);
+          break;
+        case 'v':
+          ctx.setLineDash(d.dash || [5, 4]);
+          ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
+          break;
+        case 'rect':
+          ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.16;
+          ctx.fillStyle = d.fillColor || d.color || style.accent;
+          ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          ctx.fillStyle = d.color || style.accent;
+          ctx.globalAlpha = 0.95;
+          ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          break;
+        case 'ellipse':
+          ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(1, Math.abs(x2 - x1) / 2), Math.max(1, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
+          if (d.fillOpacity > 0) {
+            ctx.fillStyle = d.fillColor || d.color || style.accent;
+            ctx.globalAlpha = clamp(d.fillOpacity, 0, 1); ctx.fill();
+            ctx.globalAlpha = 0.95; ctx.fillStyle = d.color || style.accent;
+          }
+          break;
+        case 'fib': {
+          const left = Math.min(x1, x2); const right = Math.max(x1, x2);
+          ctx.setLineDash(d.dash || []);
+          FIB_LEVELS.forEach((level) => {
+            const y = y1 + (y2 - y1) * level;
+            ctx.globalAlpha = level === 0.5 ? 0.95 : 0.6;
+            ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+            ctx.font = '10px "JetBrains Mono", monospace';
+            const fibLabel = `${(level * 100).toFixed(1)}%`;
+            ctx.fillText(fibLabel, clamp(right + 4, plot.left, plot.right - ctx.measureText(fibLabel).width - 6), y + 3);
+          });
+          ctx.globalAlpha = 0.95;
+          break;
+        }
+        case 'channel': {
+          const centerP = (d.p1 + d.p2) / 2;
+          const offset = Number.isFinite(d.channelWidth)
+            ? Math.abs(yAt(centerP - d.channelWidth) - yAt(centerP))
+            : (y2 - y1) * 0.5 || 24;
+          ctx.setLineDash(d.dash || []);
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+          ctx.moveTo(x1, y1 + offset); ctx.lineTo(x2, y2 + offset);
+          ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.12;
+          ctx.fillStyle = d.fillColor || d.color || style.accent;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 + offset); ctx.lineTo(x1, y1 + offset); ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = d.color || style.accent;
+          ctx.globalAlpha = 0.95;
+          break;
+        }
+        case 'brush': {
+          const pts = d.points || [];
+          pts.forEach((pt, i) => {
+            const x = xOfTime(pt.t); const y = yAt(pt.p);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          break;
+        }
+        case 'text':
+          ctx.font = '12px "JetBrains Mono", monospace';
+          ctx.fillText(d.text || '', x1, y1);
+          break;
+        case 'long': case 'short': {
+          if (!Number.isFinite(d.stopPrice)) break;
+          const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
+          const active = selectedIds.has(d.id) || hoveredId === d.id;
+          ctx.globalAlpha = 0.20; ctx.fillStyle = active ? '#22a86d' : '#676a6e';
+          ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
+          ctx.fillStyle = active ? '#e34f57' : '#676a6e';
+          ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
+          const cacheKey = `${d.t1}|${d.p1}|${d.p2}|${d.stopPrice}`;
+          if (positionTraceCache.size > 512) positionTraceCache.clear();
+          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, d.t1, d.p1, d.p2, d.stopPrice, positionIntervalMs()));
+          const trace = d === draft ? null : positionTraceCache.get(cacheKey);
+          if (trace) {
+            const shownPrice = !trace.closed && Number.isFinite(liveClose) ? liveClose : trace.price;
+            const progressY = yAt(clamp(shownPrice, Math.min(d.p2, d.stopPrice), Math.max(d.p2, d.stopPrice)));
+            ctx.globalAlpha = 0.16; ctx.fillStyle = '#20242a';
+            ctx.fillRect(left, Math.min(y1, progressY), width, Math.abs(progressY - y1));
+            const ax = xOfTime(trace.touchTime), ay = y1, bx = xOfTime(trace.priceTime), by = yAt(shownPrice);
+            const angle = Math.atan2(by - ay, bx - ax);
+            ctx.save(); ctx.globalAlpha = 0.95; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+            ctx.setLineDash([]); ctx.beginPath();
+            ctx.moveTo(bx - 7 * Math.cos(angle - 0.5), by - 7 * Math.sin(angle - 0.5)); ctx.lineTo(bx, by);
+            ctx.lineTo(bx - 7 * Math.cos(angle + 0.5), by - 7 * Math.sin(angle + 0.5)); ctx.stroke(); ctx.restore();
+          }
+          ctx.globalAlpha = 0.95; ctx.strokeStyle = d.color || style.accent; ctx.fillStyle = d.color || style.axisText;
+          // The entry line remains visible; no outer border or stop/target borders.
+          ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1);
+          if (active) {
+            const prec = axisPrecision(geometry.span), ratio = positionRatio(d);
+            ctx.font = '11px "JetBrains Mono", monospace';
+            const cx = (left + right) / 2;
+            const pad = 7;
+            // Keep labels inside the plot so they never get cut off by the canvas edges.
+            const fitY = (y) => clamp(y, plot.top + 11, plot.bottom - 2);
+            const fitX = (text) => clamp(cx + 8, plot.left, plot.right - ctx.measureText(text).width - pad);
+            const place = (text, y) => ctx.fillText(text, fitX(text), fitY(y));
+            // Clear rings at entry / target / stop levels — the position model points.
+            const ring = (y, color) => {
+              ctx.beginPath();
+              ctx.strokeStyle = color;
+              ctx.lineWidth = 1.4;
+              ctx.arc(cx, y, 5, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.fillStyle = style.background;
+              ctx.fill();
+            };
+            ring(y1, d.color || style.accent);
+            ring(y2, '#22a86d');
+            ring(ys, '#e34f57');
+            // Text anchor: draggable handle shifts all three labels together.
+            const tx = Number.isFinite(d.textAnchorT) ? xOfTime(d.textAnchorT) : cx + 8;
+            const ty = Number.isFinite(d.textAnchorP) ? yAt(d.textAnchorP) : y1 - 14;
+            place(`Target ${d.p2.toFixed(prec)}`, ty - 16);
+            place(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, ty);
+            place(`Stop ${d.stopPrice.toFixed(prec)}`, ty + 16);
+          }
+          break;
+        }
+        case 'measure': {
+          ctx.setLineDash(d.dash || [4, 3]);
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+          const bars = Math.round((d.t2 - d.t1) / intervalMs());
+          const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;
+          ctx.font = '11px "JetBrains Mono", monospace';
+          const measureLabel = `${bars} bars · ${(d.p2 - d.p1).toFixed(axisPrecision(geometry.span))} · ${pct.toFixed(2)}%`;
+          ctx.fillText(measureLabel, clamp(x2 + 6, plot.left, plot.right - ctx.measureText(measureLabel).width - 6), y2 - 6);
+          break;
+        }
+        case 'ray': {
+          const dx = x2 - x1; const dy = y2 - y1;
+          const scale = dx === 0 && dy === 0 ? 1 : Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
+          ctx.setLineDash(d.dash || []);
+          ctx.moveTo(x1, y1); ctx.lineTo(x1 + dx * Math.max(1, scale), y1 + dy * Math.max(1, scale));
+          break;
+        }
+        case 'line': {
+          const dx = x2 - x1; const dy = y2 - y1;
+          const scale = Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
+          ctx.setLineDash(d.dash || []);
+          ctx.moveTo(x1 - dx * scale, y1 - dy * scale); ctx.lineTo(x2 + dx * scale, y2 + dy * scale);
+          break;
+        }
+        default:
+          ctx.setLineDash(d.dash || []);
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (d.note) {
+        ctx.font = '12px "JetBrains Mono", monospace';
+        const noteX = d.tool === 'h' ? clamp(x1, plot.left, plot.right - 20) : x1;
+        const noteY = d.tool === 'v' ? clamp(y1, plot.top + 20, plot.bottom) : y1;
+        ctx.fillText(d.note, noteX + 6, noteY - 8);
+      }
+      if (selectedIds.has(d.id) && tool === 'none' && selectedIds.size === 1) {
+        handles(d).forEach(h => {
+          ctx.fillStyle = style.background; ctx.strokeStyle = d.locked ? style.axisText : (d.color || style.accent);
+          ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+      }
+    });
+    const chosen = all.filter(d => selectedIds.has(d.id));
+    const frame = tool === 'none' ? groupFrame(chosen) : null;
+    if (frame) {
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = style.accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.rect(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top); ctx.stroke();
+      ctx.setLineDash([]);
+      if (!chosen.some(d => d.locked)) frame.anchors.forEach(h => {
+        ctx.fillStyle = style.background; ctx.strokeStyle = style.accent; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      });
+    }
+    ctx.restore();
+  }
+
+  function drawAlerts() {
+    if (!geometry) return;
+    const { plot, band, yAt, span } = geometry;
+    const levels = alerts.map((a) => ({ price: Number(a.targetPrice ?? a.target), label: 'Alert', color: style.accent }));
+    if (draftPrice != null) levels.push({ price: draftPrice, label: 'New alert', color: '#000000' });
+    ctx.save();
+    ctx.font = font(11.5, 600);
+    levels.forEach(({ price, label, color }) => {
+      if (!Number.isFinite(price)) return;
+      const y = yAt(price);
+      if (y < plot.top || y > plot.bottom) return;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(plot.left, y); ctx.lineTo(plot.right, y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillText(`${label} · ${price.toFixed(priceTicks(geometry.low, geometry.low + span, band.height).decimals)}`, plot.left + 8, y - 6);
+    });
+    ctx.restore();
+  }
+  function drawAxis(width, low, span, yAt, liveClose) {
+    const { plot, band } = geometry;
+    const high = low + span;
+    ctx.save();
+    ctx.fillStyle = style.axisText;
+    ctx.font = font(12);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const { values, decimals } = priceTicks(low, high, band.height);
+    const last = snapshot.candles?.at(-1);
+    const close = Number(last?.c);
+    const clock = !snapshot.loading && !snapshot.failed && !snapshot.replay
+      ? candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now()) : null;
+    let chip = null;
+    if (Number.isFinite(close) && close >= low && close <= high) {
+      const shownClose = liveClose == null ? close : liveClose;
+      const y = crisp(yAt(clamp(shownClose, low, high)));
+      const height = clock ? 34 : 20;
+      const top = clamp(y - 10, plot.top, Math.max(plot.top, plot.bottom - height));
+      chip = { top, height, colour: shownClose >= last.o ? style.bull : style.bear };
+    }
+    values.forEach((price) => {
+      const y = Math.round(yAt(price)) + 0.5;
+      if (chip && y >= chip.top - 6 && y <= chip.top + chip.height + 6) return;
+      ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y);
+    });
+    // No horizontal price guide; keep the current price and its timer together.
+    if (chip) {
+      const boxX = width - AXIS_WIDTH;
+      ctx.fillStyle = chip.colour;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(boxX, chip.top, AXIS_WIDTH - 2, chip.height, 3);
+      else ctx.rect(boxX, chip.top, AXIS_WIDTH - 2, chip.height);
+      ctx.fill();
+      ctx.fillStyle = onColor(chip.colour);
+      ctx.font = font(12, 600);
+      ctx.fillText(close.toFixed(decimals), boxX + 8, chip.top + 10);
+      if (clock) {
+        ctx.font = font(10);
+        ctx.fillText(clock, boxX + 8, chip.top + 25);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawTimeAxis(candles, xAt, plot, height, barWidth) {
+    ctx.save();
+    ctx.fillStyle = style.axisText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const y = plot.bottom + TIME_HEIGHT / 2 + 1;
+    timeTicks(candles, barWidth).forEach(({ index, label, strong }) => {
+      const x = xAt(index + geometry.start);
+      if (x < plot.left + 14 || x > plot.right - 14) return;
+      ctx.font = font(12, strong ? 700 : 400);
+      ctx.fillText(label, x, y);
+    });
+    void height;
+    ctx.restore();
+  }
+
+  function drawLegend(width) {
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = style.legendTitle;
+    ctx.font = font(13, 700);
+    ctx.fillText(snapshot.symbol || '\u2014', 14, 11);
+    ctx.fillStyle = style.legendLabel;
+    ctx.font = font(11.5);
+    ctx.fillText(`${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`, 14, 29);
+    void width;
+    ctx.restore();
+  }
+
+  function drawCrosshair(width) {
+    if (!cursor || !geometry) return;
+    const { plot, band, start, slot, low, span, timeForIndex } = geometry;
+    if (cursor.x < plot.left || cursor.x > plot.right || cursor.y < plot.top || cursor.y > plot.bottom) {
+      onHover?.(null);
+      return;
+    }
+    const index = Math.round(start + (cursor.x - plot.left) / slot - 0.5 - geometry.shift);
+    const candle = index >= start && index < geometry.end ? snapshot.candles[index] : null;
+    const cursorTime = candle?.t ?? timeForIndex(index);
+    const price = low + ((band.bottom - clamp(cursor.y, plot.top, plot.bottom)) / band.height) * span;
+    const x = crisp(cursor.x);
+    const y = crisp(cursor.y);
+    ctx.save();
+    ctx.strokeStyle = style.crosshair;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    // Both guides follow the pointer, including the blank space past the last bar.
+    ctx.moveTo(x, plot.top);
+    ctx.lineTo(x, plot.bottom);
+    ctx.moveTo(plot.left, y);
+    ctx.lineTo(plot.right, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const { decimals } = priceTicks(low, low + span, band.height);
+    const roundRect = (rx, ry, rw, rh) => {
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(rx, ry, rw, rh, 3);
+      else ctx.rect(rx, ry, rw, rh);
+      ctx.fill();
+    };
+    ctx.font = font(12);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = style.crosshairChip;
+    roundRect(width - AXIS_WIDTH, y - 10, AXIS_WIDTH - 2, 20, 3);
+    ctx.fillStyle = style.chipText;
+    ctx.textAlign = 'left';
+    ctx.fillText(price.toFixed(decimals), width - AXIS_WIDTH + 8, y + 0.5);
+
+    // Time chip on the time axis under the vertical line.
+    const stamp = new Date(cursorTime).toLocaleString('en-GB', {
+      weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).replace(',', '');
+    const chipW = ctx.measureText(stamp).width + 16;
+    const chipX = Math.max(plot.left, Math.min(plot.right - chipW, x - chipW / 2));
+    ctx.fillStyle = style.crosshairChip;
+    roundRect(chipX, plot.bottom + 2, chipW, TIME_HEIGHT - 3);
+    ctx.fillStyle = style.chipText;
+    ctx.textAlign = 'center';
+    ctx.fillText(stamp, chipX + chipW / 2, plot.bottom + TIME_HEIGHT / 2 + 1);
+    ctx.restore();
+    onHover?.(candle ? { candle, price, index } : null);
+  }
+
+  function watermark(width, height, text) {
+    ctx.save();
+    ctx.fillStyle = style.axisText;
+    ctx.font = font(12);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, width / 2, height / 2);
+    ctx.restore();
+  }
+  function axisPrecision(span) {
+    if (span >= 1000) return 0;
+    if (span >= 100) return 1;
+    if (span >= 10) return 2;
+    if (span >= 1) return 3;
+    return 5;
+  }
+
+  schedule();
+  return {
+    update(next) {
+      const symbolChanged = next && next.symbol !== snapshot.symbol;
+      const changed = next && (symbolChanged || next.interval !== snapshot.interval);
+      if (changed) {
+        if (!symbolChanged && pendingOffset === null) pendingOffset = offsetBars;
+        // Never carry an unfinished gesture into another set of candles.
+        cancelGesture();
+        selectDrawing(null);
+        cursor = null;
+        onHover?.(null);
+      }
+      snapshot = next || snapshot;
+      refreshCountdownTimer();
+      positionTraceCache.clear();
+      const latest = snapshot.candles?.[snapshot.candles.length - 1];
+      if (latest && Number.isFinite(latest.c)) {
+        liveTransition.update(latest.t, latest.c, window.performance.now(), changed || !!snapshot.loading || !!snapshot.failed);
+      } else liveTransition.reset();
+      // Changing timeframe must retain the user's candle width, pan and manual
+      // price scale. A different instrument still starts with a fresh view.
+      if (symbolChanged) { drawingHistory.clear(); resetView(); }
+      else if (pendingOffset !== null && total() > 1) {
+        // A partial initial feed may be too short for the old pan. Use the
+        // available range for now and retry until the feed completes.
+        const wanted = pendingOffset;
+        offsetBars = wanted;
+        clampOffset();
+        if (offsetBars === wanted || !snapshot.loading) pendingOffset = null;
+      }
+      schedule();
+    },
+    setStyle(next) { style = { ...style, ...(next || {}) }; schedule(); },
+    setAlertMode(enabled) {
+      cancelGesture();
+      alertMode = enabled;
+      canvas.style.cursor = enabled ? 'crosshair' : 'grab';
+      schedule();
+    },
+    setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
+    setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [], ...(next || {}) }; schedule(); },
+    setDrawings(next) {
+      // Never replace the underlying object halfway through a drag.
+      if (gesture?.mode === 'edit') return;
+      const incoming = Array.isArray(next) ? next.map((d) => ({ ...d })) : [];
+      // Undo snapshots must never overwrite newer changes from another device.
+      if (!sameDrawings(incoming, drawings)) drawingHistory.clear();
+      drawings = incoming;
+      setSelection([...selectedIds], selectedId);
+      schedule();
+    },
+    setTool(next) { cancelGesture(); tool = next || 'none'; if (tool !== 'none') selectDrawing(null); canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
+    getTool() { return tool; },
+    deleteSelected,
+    setMultiSelectMode(active) { multiSelectMode = !!active; },
+    groupSelected() {
+      const selected = selectedDrawings();
+      if (selected.length < 2) return false;
+      // Avoid a group whose other members cannot travel to the phone.
+      if (new Set(selected.map(d => SUPPORTED_SYNC.has(d.tool))).size > 1) return false;
+      pushHistory();
+      drawings = groupSelection(drawings, selectedIds, newId());
+      setSelection([...selectedIds], selectedId); emitDrawings(); return true;
+    },
+    ungroupSelected() {
+      if (!selectedDrawings().some(d => d.groupId)) return false;
+      pushHistory();
+      drawings = ungroupSelection(drawings, selectedIds);
+      setSelection([...selectedIds], selectedId); emitDrawings(); return true;
+    },
+    toggleSelectedLock() {
+      const selected = selectedDrawing();
+      if (!selected || selectedIds.size !== 1) return;
+      pushHistory();
+      const next = { ...selected, locked: !selected.locked };
+      drawings = drawings.map(d => d.id === selected.id ? next : d);
+      notifySelection(); emitDrawings();
+    },
+    duplicateSelected() {
+      const chosen = selectedDrawings();
+      if (!chosen.length) return false;
+      // The shared endpoint has a 400-item limit. Do not send a lossy list.
+      if (drawings.filter(d => SUPPORTED_SYNC.has(d.tool)).length + chosen.filter(d => SUPPORTED_SYNC.has(d.tool)).length > 400) return false;
+      pushHistory();
+      const copies = duplicateDrawings(chosen, newId);
+      drawings.push(...copies);
+      setSelection(copies.map(d => d.id), copies[0].id);
+      emitDrawings(); return true;
+    },
+    setSelectedPosition({ entry, target, stop } = {}) {
+      const d = selectedDrawing();
+      if (!d || d.locked || selectedIds.size !== 1 || !isPosition(d.tool) ||
+          ![entry, target, stop].every(Number.isFinite) ||
+          (d.tool === 'long' ? !(stop < entry && entry < target) : !(target < entry && entry < stop))) return false;
+      if (entry === d.p1 && target === d.p2 && stop === d.stopPrice) return true;
+      pushHistory();
+      drawings = drawings.map(item => item.id === d.id ? { ...item, p1: entry, p2: target, stopPrice: stop } : item);
+      notifySelection(); emitDrawings(); return true;
+    },
+    setSelectedNote(text) {
+      const selected = selectedDrawing();
+      if (!selected || selectedIds.size !== 1) return;
+      const note = String(text ?? '').trim().slice(0, 160);
+      if (note === (selected.note || '')) return;
+      pushHistory();
+      drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
+      notifySelection(); emitDrawings();
+    },
+    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth } = {}) {
+      const selected = selectedDrawings();
+      if (!selected.length) return;
+      const changed = new Map();
+      for (const d of selected) {
+        const next = { ...d };
+        if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) next.color = color.toLowerCase();
+        if (Number.isFinite(width)) next.width = clamp(width, 1, 6);
+        if (dash != null) next.dash = dash;
+        const supportsFill = ['rect', 'ellipse', 'channel'].includes(d.tool);
+        if (supportsFill && typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) {
+          next.fillColor = fillColor.toLowerCase();
+          if (d.tool === 'ellipse' && d.fillOpacity == null && !Number.isFinite(fillOpacity)) next.fillOpacity = 0.16;
+        }
+        if (supportsFill && Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
+        if (d.tool === 'channel' && Number.isFinite(channelWidth)) next.channelWidth = clamp(channelWidth, 4, 400);
+        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth'];
+        const patch = {};
+        for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
+        if (!Object.keys(patch).length) continue;
+        changed.set(d.id, next);
+        if (STYLE_TOOLS.has(d.tool)) drawingStyles.tools[d.tool] = { ...drawingStyles.tools[d.tool], ...patch };
+      }
+      if (!changed.size) return;
+      saveDrawingStyles();
+      pushHistory();
+      drawings = drawings.map(d => changed.get(d.id) || d);
+      notifySelection(); emitDrawings();
+    },
+    getDrawingStyle() { return { color: drawColor, width: drawWidth, dash: drawDash }; },
+    setDrawingStyle({ color, width, dash } = {}) {
+      const changes = cleanDrawingStyle({ color, width, dash });
+      if (changes.color) drawColor = changes.color;
+      if (changes.width != null) drawWidth = changes.width;
+      if (changes.dash != null) drawDash = changes.dash;
+      Object.assign(drawingStyles.defaults, changes);
+      // The main toolbar explicitly sets the global default for future shapes.
+      // Drop the corresponding per-tool overrides so that choice is visible.
+      for (const value of Object.values(drawingStyles.tools)) for (const key of Object.keys(changes)) delete value[key];
+      saveDrawingStyles();
+      schedule();
+    },
+    undo: undoDrawings,
+    redo: redoDrawings,
+    clearDrawings() {
+      cancelGesture();
+      if (tool === 'v') { tool = 'none'; canvas.style.cursor = 'grab'; onToolChange?.('none'); }
+      const protectedGroups = new Set(drawings.filter(d => d.locked && d.groupId).map(d => d.groupId));
+      const keep = d => d.locked || (d.groupId && protectedGroups.has(d.groupId));
+      if (!drawings.some(d => !keep(d))) { schedule(); return; }
+      pushHistory();
+      drawings = drawings.filter(keep);
+      setSelection([...selectedIds], selectedId);
+      emitDrawings();
+    },
+    supportedSyncTools: SUPPORTED_SYNC,
+    redraw: schedule,
+    /** Render the current view at [scale]x (default 3x) and resolve a PNG blob. */
+    exportImage(scale = 3) {
+      const savedCursor = cursor;
+      cursor = null;
+      forcedRatio = Math.max(1, Math.min(6, scale));
+      draw();
+      return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          forcedRatio = 0;
+          cursor = savedCursor;
+          draw();
+          if (blob) resolve(blob); else reject(new Error('PNG export failed.'));
+        }, 'image/png');
+      });
+    },
+    destroy() {
+      observer.disconnect();
+      document.removeEventListener('keydown', onWorkspaceKey);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (countdownTimer != null) window.clearTimeout(countdownTimer);
+      resolutionQuery?.removeEventListener?.('change', onResolutionChange);
+      resolutionQuery?.removeListener?.(onResolutionChange);
+      if (frame) window.cancelAnimationFrame(frame);
+      canvas.remove();
+    },
+  };
+}
+
+function defaultStyle() {
+  return {
+    background: '#101010',
+    grid: 'rgba(233, 228, 214, 0.08)',
+    axisText: '#8b877b',
+    crosshair: 'rgba(233, 228, 214, 0.4)',
+    crosshairChip: '#2b2e31',
+    chipText: '#f7f8f9',
+    legendTitle: '#e9e4d6',
+    legendLabel: '#8b877b',
+    accent: '#3bc47a',
+    bull: '#0ab312',
+    bear: '#0f0f0f',
+  };
+}

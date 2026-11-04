@@ -1,0 +1,50 @@
+package com.pricealert.dossier.ui.markets
+
+import com.pricealert.dossier.data.local.Candle
+
+// Minimal drawing stubs; real Compose rendering is not exercised here.
+data class Offset(val x: Float, val y: Float)
+data class Size(val width: Float, val height: Float)
+class Color(val argb: Long) {
+    fun copy(alpha: Float): Color = this
+    fun toArgb(): Int = argb.toInt()
+    companion object { val White = Color(0xffffffff) }
+}
+class UnitPx(private val n: Float) { fun toPx() = n }
+val Int.dp get() = UnitPx(toFloat())
+val Double.dp get() = UnitPx(toFloat())
+val Int.sp get() = UnitPx(toFloat())
+class Typeface { companion object { const val NORMAL = 0; fun create(s: String, n: Int) = Typeface() } }
+class Paint(flags: Int) { var color = 0; var textSize = 0f; var typeface = Typeface(); companion object { const val ANTI_ALIAS_FLAG = 1 } }
+class PathEffect { companion object { fun dashPathEffect(x: FloatArray) = PathEffect() } }
+class NativeCanvas { fun drawText(s: String, x: Float, y: Float, p: Paint) { texts += s } }
+class Canvas { val nativeCanvas = NativeCanvas() }
+class DrawContext { val canvas = Canvas() }
+val drawContext = DrawContext()
+val texts = mutableListOf<String>()
+val fills = mutableListOf<Color>()
+val lines = mutableListOf<Pair<Offset, Offset>>()
+fun drawRect(color: Color, offset: Offset, size: Size) { fills += color }
+fun drawLine(color: Color, from: Offset, to: Offset, strokeWidth: Float, pathEffect: PathEffect? = null) { lines += from to to }
+fun formatPrice(v: Double, precision: Int) = "% .2f".format(v)
+enum class DrawingTool { LONG, SHORT }
+data class ChartDrawing(val tool: DrawingTool, val t1: Long, val t2: Long, val p1: Double, val p2: Double, val stopPrice: Double?)
+
+fun main() {
+    val p = ChartDrawing(DrawingTool.LONG, 1000, 2000, 100.0, 110.0, 95.0)
+    renderPosition(p, false, null, null)
+    check(fills.size == 2 && fills.all { it.argb == 0xff676a6e })
+    check(lines.size == 1 && texts.isEmpty()) // entry line only, no perimeter
+    fills.clear(); lines.clear(); texts.clear()
+    renderPosition(p, true, PositionTrace(1200, 3000, 105.0), 104.0)
+    check(fills[0].argb == 0xff22a86d && fills[1].argb == 0xffe34f57 && fills.size == 3)
+    check(lines.size == 4 && texts.any { it.contains("R:R") }) // entry, dashed shaft, two arrowhead lines
+    check(lines[1].second.y == 104f) // open endpoint uses visual price
+    fills.clear(); lines.clear(); texts.clear()
+    renderPosition(p, true, PositionTrace(1200, 3000, 110.0, true), 104.0)
+    check(lines[1].second.y == 110f) // closed endpoint ignores visual price
+    fills.clear(); lines.clear(); texts.clear()
+    renderPosition(p.copy(tool = DrawingTool.SHORT, p2 = 90.0, stopPrice = 105.0), true, PositionTrace(1200, 3000, 95.0), null)
+    check(fills[0].argb == 0xff22a86d && fills[1].argb == 0xffe34f57 && lines.size == 4)
+    println("OK — native position render branch compiles with stubs, neutral/selected fills, no border and arrow")
+}

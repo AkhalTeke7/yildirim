@@ -26,13 +26,15 @@ object AlertFactory {
         note: String,
         channel: String,
         editingId: String? = null,
+        confirmationConfig: StructureConfirmationConfig? = null,
+        confirmationMode: String? = null,
     ): Result<AlertEntity> {
         val normalized = normalizeNumber(targetRaw)
         val target = normalized.toDoubleOrNull()
         val meta = TRACKED_PAIRS.firstOrNull { it.pair == pair }
         when {
             meta == null -> return Result.failure(IllegalArgumentException("Unknown pair: $pair"))
-            target == null || target <= 0 ->
+            target == null || !target.isFinite() || target <= 0 ->
                 return Result.failure(IllegalArgumentException("Enter a valid target price (e.g. 4168 or 1.2334)"))
             note.length > 500 ->
                 return Result.failure(IllegalArgumentException("Note is limited to 500 characters"))
@@ -42,10 +44,18 @@ object AlertFactory {
         }
         return try {
             val precision = (normalized.split('.').getOrNull(1) ?: "").length
-            val livePrice = runCatching {
-                app.priceApi.fetchPrices()[meta!!.symbol]?.price
-            }.getOrNull()
+            // Prefer the already-streaming price (instant, no network round trip),
+            // then the REST snapshot. Only when both fail is the direction guessed.
+            val livePrice = app.tradingViewFeed.quotes.value[meta!!.symbol]?.price
+                ?: runCatching { app.priceApi.fetchPrices()[meta.symbol]?.price }.getOrNull()
             val state = if (livePrice == null || livePrice < target) "up" else "down"
+            val existing = editingId?.let { app.db.alertDao().byId(it) }
+            val config = (confirmationConfig ?: existing?.let { StructureCodec.config(it.confirmationConfig) }
+                ?: StructureConfirmationConfig.MSS_1M).normalized()
+            val mode = confirmationMode ?: existing?.confirmationMode ?: StructureConfirmationConfig.MODE_NONE
+            if (mode !in setOf(StructureConfirmationConfig.MODE_NONE, StructureConfirmationConfig.MODE_MSS_1M)) {
+                return Result.failure(IllegalArgumentException("Unknown alert condition: $mode"))
+            }
             val entity = AlertEntity(
                 id = editingId ?: UUID.randomUUID().toString(),
                 pair = pair,
@@ -58,7 +68,9 @@ object AlertFactory {
                 state = state,
                 currentPrice = livePrice,
                 enabled = 1,
-                createdAt = isoNow(),
+                createdAt = existing?.createdAt ?: isoNow(),
+                confirmationMode = mode,
+                confirmationConfig = StructureCodec.config(config),
             )
             app.db.alertDao().upsert(entity)
             TradingViewStreamService.sync(app)

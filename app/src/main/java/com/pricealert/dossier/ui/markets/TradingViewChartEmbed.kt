@@ -46,14 +46,9 @@ internal fun TradingViewChartEmbed(
         }
     }
 
-<<<<<<< HEAD
-    LaunchedEffect(chartKey) {
-        delay(18_000)
-=======
     // Only a safety net: the page signals failure itself far earlier.
     LaunchedEffect(chartKey) {
         delay(30_000)
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
         reportAvailability.value(false)
     }
 
@@ -63,7 +58,9 @@ internal fun TradingViewChartEmbed(
         factory = {
             WebView(context).apply {
                 tag = chartKey
-                setBackgroundColor(if (darkTheme) android.graphics.Color.rgb(16, 16, 16) else android.graphics.Color.WHITE)
+                // Transparent until the widget paints, so the native candle chart
+                // behind it stays visible while the iframe loads.
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = WebView.OVER_SCROLL_NEVER
@@ -76,10 +73,7 @@ internal fun TradingViewChartEmbed(
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.loadsImagesAutomatically = true
-<<<<<<< HEAD
-=======
                 settings.setGeolocationEnabled(false)
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
                 webViewClient = object : WebViewClient() {
                     override fun onReceivedError(
                         view: WebView,
@@ -152,7 +146,7 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
             <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
             <meta charset="utf-8">
             <style>
-              html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:${if (darkTheme) "#101010" else "#ffffff"}; }
+              html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; }
               .tradingview-widget-container { width:100%; height:100%; }
               .tradingview-widget-container__widget { width:100%; height:calc(100% - 24px); }
               .tradingview-widget-copyright { height:24px; line-height:24px; text-align:right; padding-right:8px; box-sizing:border-box; font:10px Arial,sans-serif; color:#888; }
@@ -163,31 +157,6 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
             <div class="tradingview-widget-container">
               <div class="tradingview-widget-container__widget"></div>
               <div class="tradingview-widget-copyright"><a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView chart</a></div>
-<<<<<<< HEAD
-              <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async>$config</script>
-              <script>
-                (function() {
-                  var startedAt = Date.now();
-                  var seenFrame = false;
-                  var readyTimer = null;
-                  var check = setInterval(function() {
-                    var frame = document.querySelector('.tradingview-widget-container__widget iframe');
-                    if (frame && !seenFrame) {
-                      seenFrame = true;
-                      readyTimer = setTimeout(function() {
-                        document.title = 'pricealert-chart-ready';
-                      }, 2500);
-                    }
-                    if (Date.now() - startedAt > 18000) {
-                      clearInterval(check);
-                      if (!seenFrame) document.title = 'pricealert-chart-failed';
-                    }
-                  }, 350);
-                  window.addEventListener('pagehide', function() {
-                    clearInterval(check);
-                    if (readyTimer) clearTimeout(readyTimer);
-                  });
-=======
               <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async onerror="document.title='pricealert-chart-failed'">$config</script>
               <script>
                 (function() {
@@ -217,7 +186,6 @@ private fun widgetHtml(symbol: String, darkTheme: Boolean): String {
                   window.addEventListener('error', function() {
                     if (!hasFrame()) report(false);
                   }, true);
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
                 })();
               </script>
             </div>

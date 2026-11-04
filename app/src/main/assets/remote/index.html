@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Yildirim · Remote Access</title>
+  <link rel="stylesheet" href="/styles/ai-console.css">
+  <link rel="stylesheet" href="/styles/dossier.css">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/images/favicon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+</head>
+<body>
+  <!--
+    Served by the phone itself (assets/remote/, Ktor + CIO on the local network).
+    No build step, no framework, no CDN: every byte comes from this device.
+  -->
+  <noscript>
+    <div class="gate">
+      <div class="gate__card">
+        <h1 class="display">JavaScript is off</h1>
+        <p class="hint">
+          This dashboard is a plain ES-module application served by the phone. It needs
+          JavaScript to talk to the local API — nothing is loaded from the internet.
+        </p>
+      </div>
+    </div>
+  </noscript>
+
+  <div id="root"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

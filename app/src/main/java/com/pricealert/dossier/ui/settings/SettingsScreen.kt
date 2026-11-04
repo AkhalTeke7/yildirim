@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,20 +16,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
+import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +63,7 @@ import com.pricealert.dossier.data.ai.ProviderCatalog
 import com.pricealert.dossier.data.ai.maskKey
 import com.pricealert.dossier.data.ai.validateKey
 import com.pricealert.dossier.data.db.SkillEntity
+import com.pricealert.dossier.remote.ServerStatus
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
@@ -61,6 +72,8 @@ import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.PulseDot
 import com.pricealert.dossier.ui.components.SectionLabel
+import com.pricealert.dossier.ui.remote.RemoteAccessPane
+import com.pricealert.dossier.ui.i18n.tr
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,6 +100,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     val flash = _flash.asStateFlow()
 
     fun clearFlash() { _flash.value = null }
+
 
     fun setTheme(mode: ThemeMode) = viewModelScope.launch {
         container.settings.setTheme(mode)
@@ -244,75 +258,122 @@ fun SettingsScreen(
         }
     }
 
+    // Only one pane is open at a time, so the page never becomes a wall of
+    // fields: the list is a short index you tap into.
+    var openPane by remember { mutableStateOf<SettingsPane?>(SettingsPane.APPEARANCE) }
+
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        item {
-            SectionLabel(rune = "𐰠", text = "Settings")
-            FadeUp {
-                DossierCard {
-                    MonoLabel("01 // Appearance", palette.red)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.entries.forEach { m ->
-                            val active = m == themeMode
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (active) palette.bone else palette.panel2)
-                                    .border(
-                                        1.dp,
-                                        if (active) palette.bone else palette.lineStrong,
-                                        RoundedCornerShape(999.dp),
-                                    )
-                                    .clickable { onTheme(m) }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    m.name.lowercase().replaceFirstChar { it.uppercase() },
-                                    fontFamily = Dossier.fonts.jetbrainsMono,
-                                    fontSize = 10.5.sp,
-                                    color = if (active) palette.bg else palette.muted,
+        item(key = "header") {
+            SectionLabel(rune = "—", text = "Preferences & keys")
+            Spacer(Modifier.height(10.dp))
+            Text("Settings", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
+                fontSize = 36.sp, color = palette.bone)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Tap a section to open it. Only one stays open at a time.",
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 11.sp,
+                color = palette.dim,
+            )
+        }
+
+        item(key = "group-appearance") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("PREFERENCES", palette.muted)
+            Spacer(Modifier.height(10.dp))
+        }
+
+        item(key = "appearance") {
+            SettingsPaneCard(
+                pane = SettingsPane.APPEARANCE,
+                open = openPane == SettingsPane.APPEARANCE,
+                summary = tr(themeMode.name.lowercase().replaceFirstChar { it.uppercase() }),
+                onToggle = { openPane = if (openPane == SettingsPane.APPEARANCE) null else SettingsPane.APPEARANCE },
+            ) {
+                MonoLabel("THEME", palette.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.clip(RoundedCornerShape(14.dp)).background(palette.panel2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ThemeMode.entries.forEach { m ->
+                        val active = m == themeMode
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) palette.filled else palette.panel2)
+                                .border(
+                                    1.dp,
+                                    if (active) palette.lineStrong else palette.panel2,
+                                    RoundedCornerShape(999.dp),
                                 )
-                            }
+                                .clickable { onTheme(m) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                m.name.lowercase().replaceFirstChar { it.uppercase() },
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                                fontSize = 10.5.sp,
+                                color = if (active) palette.onFilled else palette.muted,
+                            )
                         }
                     }
                 }
             }
         }
 
-        item {
-            FadeUp(delayMs = 80) {
-                DossierCard {
-                    MonoLabel("02 // Live alert engine", palette.red)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Alerts are evaluated on each TradingView WebSocket price update. There is no polling interval.",
-                        fontFamily = Dossier.fonts.inter,
-                        fontSize = 12.sp,
-                        color = palette.muted,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    DossierButton(
-                        text = "Test phone sound",
-                        onClick = viewModel::testAlarm,
-                        variant = ButtonVariant.GHOST,
-                        leadingIcon = Icons.Filled.NotificationsActive,
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+        item(key = "group-engine") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("ALERTS & MESSAGING", palette.muted)
+            Spacer(Modifier.height(10.dp))
+        }
+
+        item(key = "engine") {
+            SettingsPaneCard(
+                pane = SettingsPane.ENGINE,
+                open = openPane == SettingsPane.ENGINE,
+                summary = "no polling interval",
+                onToggle = { openPane = if (openPane == SettingsPane.ENGINE) null else SettingsPane.ENGINE },
+            ) {
+                Text(
+                    "Alerts are evaluated on each TradingView price update — socket ticks and the REST fallback. There is no polling interval to tune.",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 12.sp,
+                    color = palette.muted,
+                )
+                Spacer(Modifier.height(14.dp))
+                DossierButton(
+                    text = "Test phone sound",
+                    onClick = viewModel::testAlarm,
+                    variant = ButtonVariant.GHOST,
+                    leadingIcon = Icons.Filled.NotificationsActive,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
-        item {
-            SectionLabel(rune = "𐰉", text = "Telegram & Bale bots")
-            DossierCard {
-                MonoLabel("Telegram", palette.red)
-                Spacer(Modifier.height(8.dp))
+        item(key = "bots") {
+            val configured = listOf(
+                "Telegram" to settings.telegramBotToken.isNotBlank(),
+                "Bale" to settings.baleBotToken.isNotBlank(),
+            ).filter { it.second }.map { it.first }
+            SettingsPaneCard(
+                pane = SettingsPane.BOTS,
+                open = openPane == SettingsPane.BOTS,
+                summary = if (configured.isEmpty()) "not connected" else configured.joinToString(" · "),
+                onToggle = { openPane = if (openPane == SettingsPane.BOTS) null else SettingsPane.BOTS },
+            ) {
+                Text(
+                    "Telegram",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = palette.bone,
+                )
+                Spacer(Modifier.height(10.dp))
                 DossierTextField(
                     value = telegramToken,
                     onValueChange = { telegramToken = it },
@@ -334,8 +395,14 @@ fun SettingsScreen(
                 Spacer(Modifier.height(7.dp))
                 DossierButton("Save Telegram", { viewModel.saveTelegram(telegramToken, telegramChat) }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(18.dp))
-                MonoLabel("Bale", palette.red)
-                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Bale",
+                    fontFamily = Dossier.fonts.fraunces,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = palette.bone,
+                )
+                Spacer(Modifier.height(10.dp))
                 DossierTextField(
                     value = baleToken,
                     onValueChange = { baleToken = it },
@@ -357,48 +424,62 @@ fun SettingsScreen(
             }
         }
 
-        item {
-            SectionLabel(rune = "𐰇", text = "AI provider keys")
-            Text(
-                "Keys are stored on this phone and sent directly to the selected provider. The app has no fixed internal proxy; if a connection error names a private address, check Android Wi-Fi/VPN proxy settings and any custom Base URL.",
-                fontFamily = Dossier.fonts.inter,
-                fontSize = 12.sp,
-                color = palette.muted,
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                proxyDescription,
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.sp,
-                color = if (proxyDescription.startsWith("System proxy:")) palette.red else palette.dim,
-            )
+        item(key = "group-providers") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("AI", palette.muted)
+            Spacer(Modifier.height(10.dp))
         }
 
-        items(PROVIDER_CATALOG.size) { i ->
-            FadeUp(delayMs = i * 40) {
-                val catalog = PROVIDER_CATALOG[i]
-                val saved = settings.providers[catalog.id]
-                ProviderCard(
-                    catalog = catalog,
-                    saved = saved,
-                    isActive = settings.activeProvider.ifBlank { "demo" } == catalog.id,
-                    busy = busy,
-                    onSave = { key, model, baseUrl, activate ->
-                        viewModel.saveProvider(catalog, key, model, baseUrl, activate)
-                    },
-                    onTest = { key, model, baseUrl ->
-                        viewModel.testProvider(catalog, key, model, baseUrl)
-                    },
-                    onRemove = { viewModel.removeProvider(catalog) },
-                    onActivate = { viewModel.activateProvider(catalog) },
+        item(key = "providers") {
+            val savedCount = settings.providers.values.count { it.apiKey.isNotBlank() }
+            SettingsPaneCard(
+                pane = SettingsPane.PROVIDERS,
+                open = openPane == SettingsPane.PROVIDERS,
+                summary = "$savedCount of ${PROVIDER_CATALOG.size} with keys",
+                onToggle = { openPane = if (openPane == SettingsPane.PROVIDERS) null else SettingsPane.PROVIDERS },
+            ) {
+                Text(
+                    "Keys are stored on this phone and sent directly to the selected provider. The app has no fixed internal proxy; if a connection error names a private address, check Android Wi-Fi/VPN proxy settings and any custom Base URL.",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 12.sp,
+                    color = palette.muted,
                 )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    proxyDescription,
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 10.sp,
+                    color = if (proxyDescription.startsWith("System proxy:")) palette.red else palette.dim,
+                )
+                Spacer(Modifier.height(12.dp))
+                PROVIDER_CATALOG.forEach { catalog ->
+                    val saved = settings.providers[catalog.id]
+                    ProviderCard(
+                        catalog = catalog,
+                        saved = saved,
+                        isActive = settings.activeProvider.ifBlank { "demo" } == catalog.id,
+                        busy = busy,
+                        onSave = { key, model, baseUrl, activate ->
+                            viewModel.saveProvider(catalog, key, model, baseUrl, activate)
+                        },
+                        onTest = { key, model, baseUrl ->
+                            viewModel.testProvider(catalog, key, model, baseUrl)
+                        },
+                        onRemove = { viewModel.removeProvider(catalog) },
+                        onActivate = { viewModel.activateProvider(catalog) },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
             }
         }
 
-        item {
-            Spacer(Modifier.height(6.dp))
-            SectionLabel(rune = "𐰉", text = "Custom skills")
-            DossierCard {
+        item(key = "skills") {
+            SettingsPaneCard(
+                pane = SettingsPane.SKILLS,
+                open = openPane == SettingsPane.SKILLS,
+                summary = if (skills.isEmpty()) "none yet" else "${skills.size} custom",
+                onToggle = { openPane = if (openPane == SettingsPane.SKILLS) null else SettingsPane.SKILLS },
+            ) {
                 skills.forEach { skill ->
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -415,13 +496,43 @@ fun SettingsScreen(
                         }
                     }
                 }
+                if (skills.isNotEmpty()) Spacer(Modifier.height(10.dp))
                 SkillCreator(onCreate = viewModel::createSkill, busy = busy)
             }
-            Spacer(Modifier.height(14.dp))
+        }
+
+        item(key = "group-remote") {
+            Spacer(Modifier.height(22.dp))
+            MonoLabel("CONNECTION", palette.muted)
+            Spacer(Modifier.height(10.dp))
+        }
+
+        item(key = "remote") {
+            // The summary line follows the server itself, so the row says "serving
+            // on http://…" the moment the foreground service binds the port.
+            val appContext = LocalContext.current.applicationContext
+            val remoteStatusFlow = remember(appContext) {
+                (appContext as? PriceAlertApp)?.server?.status ?: MutableStateFlow(ServerStatus())
+            }
+            val remoteStatus by remoteStatusFlow.collectAsState()
+            SettingsPaneCard(
+                pane = SettingsPane.REMOTE,
+                open = openPane == SettingsPane.REMOTE,
+                summary = when {
+                    remoteStatus.running -> remoteStatus.url ?: "port ${remoteStatus.boundPort}"
+                    remoteStatus.error != null -> "failed to bind"
+                    else -> "stopped"
+                },
+                onToggle = {
+                    openPane = if (openPane == SettingsPane.REMOTE) null else SettingsPane.REMOTE
+                },
+            ) {
+                RemoteAccessPane()
+            }
         }
 
         if (flash != null) {
-            item {
+            item(key = "flash") {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -438,6 +549,74 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+        item(key = "tail") { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+/** The six settings groups, in the order they are listed. */
+private enum class SettingsPane(val tag: String, val title: String, val rune: String) {
+    APPEARANCE("01", "Appearance", "𐰀"),
+    ENGINE("02", "Live alert engine", "𐰚"),
+    BOTS("03", "Telegram & Bale bots", "𐰉"),
+    PROVIDERS("04", "AI provider keys", "𐰇"),
+    SKILLS("05", "Custom skills", "𐰉"),
+    REMOTE("06", "Remote access", "𐱅"),
+}
+
+/**
+ * One collapsed row that expands into its settings. Collapsed rows keep the page
+ * short and act as a table of contents for the group you actually need.
+ */
+@Composable
+private fun SettingsPaneCard(
+    pane: SettingsPane,
+    open: Boolean,
+    summary: String,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = Dossier.colors
+    val shape = when (pane) {
+        SettingsPane.ENGINE, SettingsPane.PROVIDERS -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        SettingsPane.BOTS, SettingsPane.SKILLS -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+        else -> RoundedCornerShape(20.dp)
+    }
+    val symbol = when (pane) {
+        SettingsPane.APPEARANCE -> Icons.Filled.LightMode
+        SettingsPane.ENGINE -> Icons.Filled.ShowChart
+        SettingsPane.BOTS -> Icons.Filled.Send
+        SettingsPane.PROVIDERS -> Icons.Filled.Key
+        SettingsPane.SKILLS -> Icons.Filled.AutoAwesome
+        SettingsPane.REMOTE -> Icons.Filled.Wifi
+    }
+    Column(Modifier.fillMaxWidth().clip(shape).background(palette.panel).border(1.dp, palette.line, shape)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
+                .background(if (open) palette.filled else palette.panel2), contentAlignment = Alignment.Center) {
+                Icon(symbol, null, tint = if (open) palette.onFilled else palette.bone, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(pane.title, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.SemiBold,
+                    fontSize = 19.sp, color = palette.bone)
+                if (summary.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(summary, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                        color = palette.muted, maxLines = 2)
+                }
+            }
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                if (open) "Collapse" else "Expand", tint = palette.muted, modifier = Modifier.size(18.dp))
+        }
+        AnimatedVisibility(visible = open) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                content = content,
+            )
         }
     }
 }

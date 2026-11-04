@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { editDrawing, positionLevels, positionRatio } from '../../app/src/main/assets/remote/js/drawing/geometry.js';
+import { drawingBounds, resizeGroup, duplicateDrawings } from '../../app/src/main/assets/remote/js/drawing/groups.js';
+import { sameDrawings } from '../../app/src/main/assets/remote/js/drawing/history.js';
+
+const long = {id:'l',tool:'long',t1:100,t2:200,p1:100,p2:110,stopPrice:95};
+const short = {id:'s',tool:'short',t1:100,t2:200,p1:100,p2:90,stopPrice:105};
+assert.deepEqual(positionLevels('long',100,90,1),{p2:110,stopPrice:90});
+assert.deepEqual(positionLevels('short',100,110,1),{p2:90,stopPrice:110});
+assert.deepEqual(positionLevels('long',100,100,5),{p2:105,stopPrice:95});
+assert.equal(positionRatio(long),2);assert.equal(positionRatio({...long,stopPrice:100}),null);
+assert.equal(editDrawing(long,'position-target',{t:100,p:100},{t:100,p:115}).p2,115);
+assert.equal(editDrawing(short,'position-stop',{t:100,p:100},{t:100,p:110}).stopPrice,110);
+assert(editDrawing(long,'position-stop',{t:100,p:100},{t:100,p:120}).stopPrice < 100);
+assert(editDrawing(short,'position-target',{t:100,p:100},{t:100,p:120}).p2 < 100);
+assert.deepEqual(editDrawing(long,'position-entry',{t:100,p:100},{t:100,p:102}),{...long,p1:102,p2:112,stopPrice:97});
+assert.deepEqual(editDrawing(long,'move',{t:100,p:100},{t:110,p:102}),{...long,t1:110,t2:210,p1:102,p2:112,stopPrice:97});
+assert.equal(editDrawing(long,'position-end',{t:100,p:100},{t:250,p:102}).t2,250);
+const bounds=drawingBounds([long,short]);assert.deepEqual(bounds,{minT:100,maxT:200,minP:90,maxP:110});
+const resized=resizeGroup([long,short],bounds,'group-top',{t:0,p:130});
+assert.equal(resized[0].p1,110);assert.equal(resized[0].p2,130);assert.equal(resized[0].stopPrice,100);
+assert(!sameDrawings([long],[{...long,stopPrice:96}]));
+const clone=duplicateDrawings([{...long,groupId:'g'}, {...short,groupId:'g'}],(()=>{let id=0;return()=>`copy${++id}`})());
+assert.equal(clone[0].stopPrice,95);assert.notEqual(clone[0].id,'l');assert.equal(clone[0].groupId,clone[1].groupId);
+
+const dom=new JSDOM('<!doctype html><body></body>',{url:'http://phone.test'});
+for(const k of ['window','document','navigator'])Object.defineProperty(globalThis,k,{value:dom.window[k],configurable:true});
+globalThis.ResizeObserver=class{observe(){} disconnect(){}};
+window.requestAnimationFrame=fn=>window.setTimeout(fn,1);window.cancelAnimationFrame=window.clearTimeout;
+let texts=[],arcs=[],fills=[];
+const raw={measureText:()=>({width:40}),getImageData:()=>({data:[0,0,0,255]}),fillText:s=>texts.push(s),arc:(x,y)=>arcs.push({x,y}),fillRect:(x,y,w,h)=>fills.push({x,y,w,h,color:raw.fillStyle})};
+const ctx=new Proxy(raw,{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>{o[k]=v;return true}});
+dom.window.HTMLCanvasElement.prototype.getContext=()=>ctx;dom.window.HTMLCanvasElement.prototype.setPointerCapture=()=>{};
+const {createChart}=await import('../../app/src/main/assets/remote/js/chart.js');
+const root=document.createElement('div');Object.defineProperties(root,{clientWidth:{value:900},clientHeight:{value:500}});document.body.append(root);
+let changes=[],selected=null,tools=[];const chart=createChart(root,{onDrawingsChange:d=>changes.push(structuredClone(d)),onSelectionChange:d=>selected=d,onToolChange:t=>tools.push(t)});
+const canvas=root.querySelector('canvas');const wait=()=>new Promise(r=>setTimeout(r,30));
+function p(type,x,y){const e=new window.MouseEvent(type,{button:0,clientX:x,clientY:y,bubbles:true});Object.defineProperty(e,'pointerId',{value:1});canvas.dispatchEvent(e)}
+const candles=Array.from({length:300},(_,i)=>({t:1700000000000+i*60000,o:100,c:100,h:110,l:90}));
+chart.update({symbol:'XAUUSD',interval:'1',candles});await wait();
+chart.setTool('long');p('pointerdown',220,220);p('pointermove',420,160);p('pointerup',420,160);await wait();
+let saved=changes.at(-1)[0];assert.equal(saved.tool,'long');assert(saved.stopPrice<saved.p1 && saved.p1<saved.p2);
+assert.equal(selected.id,saved.id,'drag placement selected');
+p('pointermove',50,50);p('pointerdown',50,50);p('pointerup',50,50);await wait();
+assert(fills.some(f=>f.color==='#676a6e'),'unselected position uses neutral fill');
+chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
+assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
+assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'));
+// The selected position paints its entry/target/stop rings and handles in one
+// centre column, plus the text anchor and the group frame. Pick the target by
+// geometry (the highest level of a long) instead of by paint order.
+arcs.length=0;chart.redraw();await wait();
+const columnX=arcs[0].x,column=arcs.filter(a=>a.x===columnX);
+let targetHandle={x:columnX,y:Math.min(...column.map(a=>a.y))};
+assert(targetHandle.y<Math.max(...column.map(a=>a.y)),'the level handles are painted in one column');
+p('pointerdown',targetHandle.x,targetHandle.y);p('pointermove',targetHandle.x,targetHandle.y-25);p('pointerup',targetHandle.x,targetHandle.y-25);await wait();
+assert(changes.at(-1)[0].p2>saved.p2);saved=changes.at(-1)[0];
+assert.equal(chart.setSelectedPosition({entry:100,target:90,stop:95}),false);
+assert(chart.setSelectedPosition({entry:100,target:112,stop:96}));await wait();
+assert.equal(changes.at(-1)[0].stopPrice,96);assert(texts.some(x=>x.includes('R:R 3.00')));chart.undo();await wait();assert.equal(changes.at(-1)[0].stopPrice,saved.stopPrice);
+chart.toggleSelectedLock();await wait();assert.equal(chart.setSelectedPosition({entry:100,target:112,stop:96}),false);
+chart.setTool('short');const count=changes.length;p('pointerdown',240,210);p('pointerup',240,210);await wait();
+assert.equal(changes.length,count+1,'one click places short');const placed=changes.at(-1).at(-1);
+assert.equal(placed.tool,'short');assert(placed.p2<placed.p1 && placed.p1<placed.stopPrice);
+assert(Math.abs(positionRatio(placed)-1)<1e-9);assert.equal(placed.t2-placed.t1,10*60000);assert.equal(selected.id,placed.id,'placed position is selected for editing');
+chart.setTool('long');let unchanged=changes.length;p('pointerdown',300,180);p('pointercancel',300,180);await wait();assert.equal(changes.length,unchanged,'cancelled position is not saved');
+chart.setTool('long');p('pointerdown',300,180);p('pointerup',300,180);await wait();
+const clickedLong=changes.at(-1).at(-1);assert.equal(clickedLong.tool,'long');assert(Math.abs(positionRatio(clickedLong)-1)<1e-9);
+assert.equal(selected.id,clickedLong.id);assert.equal(tools.at(-1),'none','tool returns to cursor after placement');assert(chart.setSelectedPosition({entry:100,target:112,stop:96}),'placed position can be edited immediately');
+chart.setTool('short');unchanged=changes.length;
+function multi(type,id,x,y){const e=new window.MouseEvent(type,{button:0,clientX:x,clientY:y,bubbles:true});Object.defineProperty(e,'pointerId',{value:id});canvas.dispatchEvent(e)}
+multi('pointerdown',1,300,180);multi('pointerdown',2,400,180);multi('pointerup',1,300,180);multi('pointerup',2,400,180);await wait();assert.equal(changes.length,unchanged,'pinch cancels position draft');
+chart.update({symbol:'XAUUSD',interval:'3',candles});await wait();assert.equal(changes.at(-1).at(-1).stopPrice,96);
+chart.destroy();console.log('OK — long/short levels, drag handles, locking, group resize, history and canvas placement');

@@ -32,21 +32,17 @@ class BotDeliveryApi(
     }
 
     suspend fun sendTest(channel: String): Result<Unit> =
-<<<<<<< HEAD
-        sendConfigured(channel, "Price Alert test message — bot connection is working.")
-
-    suspend fun sendTriggered(channel: String, event: TriggeredEntity): Result<Unit> {
-        val body = buildString {
-            append("Price Alert triggered\n")
-=======
         sendConfigured(channel, "Yildirim test message — bot connection is working.")
 
     suspend fun sendTriggered(channel: String, event: TriggeredEntity): Result<Unit> {
         val body = buildString {
             append("Yildirim alert triggered\n")
->>>>>>> f78e222c67aeb09e84429e3f5b0ab5e2be289ddb
             append("Market: ").append(event.pair).append('\n')
             append("Target: ").append(event.target)
+            if (event.source == "bearish_mss_5m") append("\nConfirmation: bearish MSS on 5m")
+            if (event.source == "bullish_mss_5m") append("\nConfirmation: bullish MSS on 5m")
+            if (event.source == "bearish_mss_1m") append("\nConfirmation: bearish MSS on 1m")
+            if (event.source == "bullish_mss_1m") append("\nConfirmation: bullish MSS on 1m")
             if (event.note.isNotBlank()) append("\nNote: ").append(event.note)
             append("\nTime: ").append(event.triggeredAt)
         }

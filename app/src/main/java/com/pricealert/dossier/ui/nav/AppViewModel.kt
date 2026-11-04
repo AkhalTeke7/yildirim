@@ -16,6 +16,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val settings = container.settings.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
+
     fun setTheme(mode: ThemeMode) = viewModelScope.launch {
         container.settings.setTheme(mode)
     }

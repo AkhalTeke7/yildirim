@@ -1,8 +1,11 @@
 package com.pricealert.dossier.alert
 
+import androidx.room.withTransaction
 import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.data.PriceQuote
 import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.TriggeredEntity
+import com.pricealert.dossier.data.local.Candle
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
@@ -10,111 +13,149 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
-import com.pricealert.dossier.data.PriceQuote
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * Evaluates incoming TradingView WebSocket quotes against enabled local alerts,
- * records crossings and delivers the selected Phone/Telegram/Bale notification.
- */
+/** Normal alerts fire on a target crossing; conditional alerts wait for a closed 1m MSS. */
 class AlertEngine(private val app: PriceAlertApp) {
-
     private val evaluationLock = Mutex()
     private val deliveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Process each direct TradingView streaming quote immediately. */
     suspend fun processQuote(quote: PriceQuote): Int = evaluate(mapOf(quote.symbol to quote))
-
     suspend fun hasEnabledAlerts(): Boolean = app.db.alertDao().enabledOnce().isNotEmpty()
 
-    private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
-        val alertDao = app.db.alertDao()
-        val alerts = alertDao.enabledOnce()
-        if (alerts.isEmpty()) return@withLock 0
-
-        val crossed = mutableListOf<Pair<AlertEntity, TriggeredEntity>>()
-        val iso = isoNow()
-        for (alert in alerts) {
-            val quote = prices[alert.symbol] ?: continue
-            val compared = truncateToPrecision(quote.price, alert.targetPrecision)
-            val isCrossed = when (alert.state) {
-                "down" -> compared <= alert.target
-                else -> compared >= alert.target
-            }
-            if (!isCrossed) continue
-            val eventId = UUID.randomUUID().toString()
-            val chartImagePath = withContext(Dispatchers.IO) {
-                AlertChartRenderer.render(
-                    context = app,
-                    eventId = eventId,
-                    pair = alert.pair,
-                    symbol = alert.symbol,
-                    target = alert.target,
-                    livePrice = quote.price,
-                    history = app.tradingViewFeed.historyFor(alert.symbol),
-                )
-            }
-            val event = TriggeredEntity(
-                id = eventId,
-                pair = alert.pair,
-                target = alert.targetInputValue.ifBlank { alert.target.toString() },
-                note = alert.note,
-                channel = alert.channel,
-                source = "crossing",
-                triggeredAt = iso,
-                chartImagePath = chartImagePath,
-            )
-            crossed += alert to event
-        }
-
-        if (crossed.isEmpty()) return@withLock 0
-        val triggeredDao = app.db.triggeredDao()
-        crossed.forEach { (alert, event) ->
-            triggeredDao.insert(event)
-            alertDao.delete(alert.id)
-        }
-        val phoneAlert = crossed.firstOrNull { it.first.channel == "Phone" }
-        phoneAlert?.let { AlarmPlayer.start(app, it.second) }
-        val fallbackAlarmClaimed = java.util.concurrent.atomic.AtomicBoolean(phoneAlert != null)
-        crossed.filter { it.first.channel == "Telegram" || it.first.channel == "Bale" }
-            .forEach { (alert, event) ->
-                deliveryScope.launch {
-                    val sent = app.botDelivery.sendTriggered(alert.channel, event)
-                    if (sent.isFailure && fallbackAlarmClaimed.compareAndSet(false, true)) {
-                        AlarmPlayer.start(app, event)
-                    }
-                }
-            }
-        crossed.size
+    suspend fun evaluateSnapshot(): Int {
+        if (!hasEnabledAlerts()) return 0
+        val prices = runCatching { app.priceApi.fetchPrices() }.getOrNull().orEmpty()
+        return if (prices.isNotEmpty()) evaluate(prices) else 0
     }
 
-    /** "Test phone sound" — queues a local triggered event and rings immediately. */
-    suspend fun testSound(pair: String = "Gold / USD") {
+    private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
+        val dao = app.db.alertDao()
+        var fired = 0
+        for (alert in dao.enabledOnce()) {
+            if (alert.armedAt > 0L) continue
+            val quote = prices[alert.symbol] ?: continue
+            if (!quote.price.isFinite() || quote.price <= 0.0) continue
+            // Only the explicit structure condition has a zone radius. Ordinary
+            // alerts use the original target crossing with no second stage.
+            val radius = if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M)
+                StructureCodec.config(alert.confirmationConfig).zoneRadius else 0.0
+            val compared = BigDecimal.valueOf(quote.price)
+                .setScale(alert.targetPrecision.coerceIn(0, 8), RoundingMode.HALF_UP).toDouble()
+            val touched = if (alert.state == "down") compared <= alert.target + radius
+                else compared >= alert.target - radius
+            if (!touched) continue
+            when (alert.confirmationMode) {
+                StructureConfirmationConfig.MODE_NONE ->
+                    if (fire(alert, quote.price, "price", conditional = false)) fired++
+                StructureConfirmationConfig.MODE_MSS_1M ->
+                    dao.arm(alert.id, System.currentTimeMillis(), "Zone reached · waiting for closed 1m MSS",
+                        alert.target, alert.state, alert.confirmationConfig)
+                // Unknown modes fail closed rather than accidentally notifying.
+            }
+        }
+        fired
+    }
+
+    /** Called only by an independent 1m feed with closed candles in time order. */
+    suspend fun processClosedCandles(symbol: String, candles: List<Candle>): Int = evaluationLock.withLock {
+        if (candles.isEmpty()) return@withLock 0
+        val bars = candles.distinctBy { it.time }.sortedBy { it.time }
+        val dao = app.db.alertDao()
+        var fired = 0
+        for (alert in dao.enabledOnce().filter { it.symbol == symbol && it.armedAt > 0L && it.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M }) {
+            val cfg = StructureCodec.config(alert.confirmationConfig)
+            val expected = if (alert.state == "down") 1 else -1
+            var state = StructureCodec.decode(alert.structureState)
+            if (alert.structureState.isNotEmpty() && (state == null || state.configKey != cfg.fingerprint())) {
+                if (alert.lastStructureEvent != "Detector checkpoint invalid · edit alert to restart")
+                    dao.saveStructure(alert.id, alert.armedAt, alert.lastClosedBarTime, alert.structureState,
+                        "Detector checkpoint invalid · edit alert to restart")
+                continue
+            }
+            if (state == null) {
+                // If even the oldest available bar starts after arming, context was lost.
+                if (bars.first().time > alert.armedAt) {
+                    if (alert.lastStructureEvent != "1m history unavailable · waiting")
+                        dao.saveStructure(alert.id, alert.armedAt, 0L, "", "1m history unavailable · waiting")
+                    continue
+                }
+                state = MarketStructureDetector.warmUp(bars, cfg, expected, alert.armedAt)
+            } else if (state.lastBarTime >= 0 && bars.first().time > state.lastBarTime &&
+                bars.none { it.time == state.lastBarTime }) {
+                // Never silently bridge an unknown history gap after a long outage.
+                if (alert.lastStructureEvent != "1m history gap · edit alert to restart")
+                    dao.saveStructure(alert.id, alert.armedAt, state.lastBarTime, alert.structureState,
+                        "1m history gap · edit alert to restart")
+                continue
+            }
+            var activeState: MarketStructureState = state ?: continue
+            var status = alert.lastStructureEvent.ifBlank { "Waiting for closed 1m MSS" }
+            var matched: StructureEvent? = null
+            for (bar in bars) {
+                if (bar.time <= activeState.lastBarTime) continue
+                // A bar that began before zone touch is warm-up only.
+                val step = MarketStructureDetector.advance(activeState, bar, cfg,
+                    emitEvents = bar.time >= alert.armedAt, lockTrend = bar.time < alert.armedAt)
+                activeState = step.state
+                step.events.lastOrNull()?.let { status = "${it.kind.name.replace('_', ' ')} · waiting for MSS" }
+                matched = step.events.firstOrNull { it.kind == StructureEventKind.MSS && it.direction == expected }
+                if (matched != null) break
+            }
+            if (matched != null) {
+                if (fire(alert, matched.close, if (matched.direction < 0) "bearish_mss_1m" else "bullish_mss_1m", conditional = true)) fired++
+            } else if (activeState.lastBarTime > alert.lastClosedBarTime || alert.structureState.isEmpty()) {
+                dao.saveStructure(alert.id, alert.armedAt, activeState.lastBarTime, StructureCodec.encode(activeState), status)
+            }
+        }
+        fired
+    }
+
+    private suspend fun fire(alert: AlertEntity, close: Double, source: String, conditional: Boolean): Boolean {
+        val eventId = UUID.randomUUID().toString()
+        val image = withContext(Dispatchers.IO) {
+            AlertChartRenderer.render(app, eventId, alert.pair, alert.symbol, alert.target,
+                close, app.tradingViewFeed.historyFor(alert.symbol))
+        }
         val event = TriggeredEntity(
-            id = UUID.randomUUID().toString(),
-            pair = pair,
-            target = "TEST",
-            note = "Test sound from phone",
-            channel = "Phone",
-            source = "test",
-            triggeredAt = isoNow(),
+            id = eventId, pair = alert.pair, target = alert.targetInputValue.ifBlank { alert.target.toString() },
+            note = alert.note, channel = alert.channel,
+            source = source,
+            triggeredAt = isoNow(), chartImagePath = image,
         )
+        val claimed = app.db.withTransaction {
+            val dao = app.db.alertDao()
+            val deleted = if (conditional) dao.deleteIfArmed(alert.id, alert.armedAt)
+                else dao.deleteIfPriceAlert(alert.id, alert.target, alert.state, alert.targetPrecision,
+                    alert.targetInputValue, alert.note, alert.channel, alert.symbol)
+            if (deleted == 1) {
+                app.db.triggeredDao().insert(event)
+                true
+            } else false
+        }
+        if (!claimed) return false
+        if (alert.channel == "Phone") AlarmPlayer.start(app, event)
+        else if (alert.channel == "Telegram" || alert.channel == "Bale") deliveryScope.launch {
+            if (app.botDelivery.sendTriggered(alert.channel, event).isFailure) AlarmPlayer.start(app, event)
+        }
+        if (!hasEnabledAlerts()) TradingViewStreamService.sync(app)
+        return true
+    }
+
+    suspend fun testSound(pair: String = "Gold / USD") {
+        val event = TriggeredEntity(id = UUID.randomUUID().toString(), pair = pair, target = "TEST",
+            note = "Test sound from phone", channel = "Phone", source = "test", triggeredAt = isoNow())
         app.db.triggeredDao().insert(event)
         AlarmPlayer.start(app, event)
     }
 
-    private fun truncateToPrecision(value: Double, precision: Int): Double =
-        BigDecimal(value).setScale(precision.coerceAtLeast(0), RoundingMode.FLOOR).toDouble()
-
-    private fun isoNow(): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        fmt.timeZone = TimeZone.getTimeZone("UTC")
-        return fmt.format(Date())
-    }
+    private fun isoNow(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date())
 }

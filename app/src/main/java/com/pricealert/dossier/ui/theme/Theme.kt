@@ -8,7 +8,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import com.pricealert.dossier.ui.i18n.AppLanguage
+import com.pricealert.dossier.ui.i18n.LocalAppLanguage
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 
@@ -17,18 +20,20 @@ val LocalDossier = staticCompositionLocalOf { NightPalette }
 @Composable
 fun PriceAlertTheme(
     mode: ThemeMode,
+    language: AppLanguage = AppLanguage.EN,
     content: @Composable () -> Unit,
 ) {
     val palette = when (mode) {
         ThemeMode.NIGHT -> NightPalette
         ThemeMode.DAY -> DayPalette
         ThemeMode.DAWN -> DawnPalette
+        ThemeMode.NAVY -> NavyPalette
     }
     val scheme = if (palette.dark) {
         darkColorScheme(
-            primary = palette.bone,
-            onPrimary = palette.bg,
-            secondary = palette.red,
+            primary = palette.filled,
+            onPrimary = palette.onFilled,
+            secondary = palette.accent,
             background = palette.bg,
             onBackground = palette.bone,
             surface = palette.panel,
@@ -40,9 +45,9 @@ fun PriceAlertTheme(
         )
     } else {
         lightColorScheme(
-            primary = palette.bone,
-            onPrimary = palette.bg,
-            secondary = palette.red,
+            primary = palette.filled,
+            onPrimary = palette.onFilled,
+            secondary = palette.accent,
             background = palette.bg,
             onBackground = palette.bone,
             surface = palette.panel,
@@ -53,20 +58,27 @@ fun PriceAlertTheme(
             error = palette.red,
         )
     }
+    val bodyFont = AppFonts.inter
+    val titleFont = AppFonts.spaceGrotesk
+    val labelFont = AppFonts.jetbrainsMono
     val typography = Typography(
-        bodyLarge = TextStyle(fontFamily = AppFonts.inter, fontSize = 15.sp, lineHeight = 22.sp),
-        bodyMedium = TextStyle(fontFamily = AppFonts.inter, fontSize = 13.sp, lineHeight = 19.sp),
-        titleLarge = TextStyle(fontFamily = AppFonts.spaceGrotesk, fontSize = 22.sp, lineHeight = 28.sp),
-        titleMedium = TextStyle(fontFamily = AppFonts.spaceGrotesk, fontSize = 17.sp, lineHeight = 23.sp),
+        bodyLarge = TextStyle(fontFamily = bodyFont, fontSize = 15.sp, lineHeight = 22.sp),
+        bodyMedium = TextStyle(fontFamily = bodyFont, fontSize = 13.sp, lineHeight = 19.sp),
+        titleLarge = TextStyle(fontFamily = titleFont, fontSize = 22.sp, lineHeight = 28.sp),
+        titleMedium = TextStyle(fontFamily = titleFont, fontSize = 17.sp, lineHeight = 23.sp),
         labelSmall = TextStyle(
-            fontFamily = AppFonts.jetbrainsMono,
+            fontFamily = labelFont,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,
             lineBreak = LineBreak.Simple,
         ),
-        labelMedium = TextStyle(fontFamily = AppFonts.jetbrainsMono, fontSize = 12.sp, lineHeight = 17.sp),
+        labelMedium = TextStyle(fontFamily = labelFont, fontSize = 12.sp, lineHeight = 17.sp),
     )
-    CompositionLocalProvider(LocalDossier provides palette) {
+    CompositionLocalProvider(
+        LocalDossier provides palette,
+        LocalAppLanguage provides language,
+        LocalLayoutDirection provides language.layoutDirection,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = typography,

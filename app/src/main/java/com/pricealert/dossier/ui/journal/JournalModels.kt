@@ -2,9 +2,11 @@ package com.pricealert.dossier.ui.journal
 
 import com.pricealert.dossier.data.normalizeNumber
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.data.sessions.MarketSessions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -21,7 +23,7 @@ data class JournalFilters(
 )
 
 enum class JournalAnalyzePage(val label: String) {
-    OVERVIEW("Overview"), STRATEGY("Strategy Lab"), CALENDAR("Calendar & Equity")
+    OVERVIEW("Overview"), CALENDAR("Calendar"), STRATEGY("Breakdown")
 }
 
 data class JournalBucket(
@@ -31,7 +33,21 @@ data class JournalBucket(
     val losses: Int,
     val breakeven: Int,
     val pnl: Double,
-)
+    /** Sum of the winning trades in this bucket, never negative. */
+    val grossProfit: Double = 0.0,
+    /** Sum of the losing trades, already made positive so it can be divided. */
+    val grossLoss: Double = 0.0,
+) {
+    /** The bucket's own profit factor: dollars won per dollar lost. */
+    val profitFactor: Double? get() = when {
+        grossLoss > 0.0 -> grossProfit / grossLoss
+        grossProfit > 0.0 -> null
+        else -> null
+    }
+
+    /** Win rate over decided trades, the figure the strategies table prints. */
+    val winRate: Int? get() = (wins + losses).takeIf { it > 0 }?.let { wins * 100 / it }
+}
 
 data class JournalStreak(val code: String, val count: Int)
 
@@ -65,6 +81,16 @@ data class JournalStats(
     val weekdayBuckets: List<JournalBucket>,
     val outcomeStreaks: List<JournalStreak>,
     val daily: Map<String, JournalDay>,
+    /** Deepest peak-to-trough fall of the equity curve, as a positive number. */
+    val maxDrawdown: Double,
+    /** Average R multiple over the trades that recorded a risk. */
+    val avgR: Double?,
+    /** How many trades carried a usable risk, so the average can say its sample. */
+    val rTrades: Int,
+    val longPnl: Double,
+    val shortPnl: Double,
+    /** Attribution by the floor that was open when the record was written. */
+    val sessionBuckets: List<JournalBucket>,
 )
 
 fun journalPnl(raw: String): Double? {
@@ -96,6 +122,68 @@ fun journalStrategies(trade: TradeEntity): List<String> {
     if (fromJson.isNotEmpty()) return fromJson.distinct()
     return trade.strategy.split(',').map(String::trim).filter(String::isNotBlank).distinct()
 }
+
+/**
+ * The journal's query grammar, shared by the journal and the Analyze page — the same one
+ * the website's search box understands. Spaces separate tokens, "quotes" keep a phrase
+ * whole, a leading - excludes what follows, and `key:value` narrows a token to one field.
+ * `tag:breakout -news` is the search a journal actually receives; one substring over
+ * note + tags + pair could not tell "tagged breakout" from "mentioned breakout".
+ */
+fun journalMatchesSearch(trade: TradeEntity, query: String): Boolean {
+    val tokens = journalSearchTokens(query)
+    if (tokens.isEmpty()) return true
+    val tags = trade.tags.split(',').map(String::trim).filter(String::isNotBlank).joinToString(" ")
+    val strategies = journalStrategies(trade).joinToString(" ")
+    val outcome = journalOutcome(trade)
+    val fields = mapOf(
+        "pair" to trade.pair,
+        "note" to trade.note,
+        "tag" to tags,
+        "tags" to tags,
+        "strategy" to strategies,
+        "strategies" to strategies,
+        "out" to outcome,
+        "outcome" to outcome,
+        "dir" to trade.direction,
+        "direction" to trade.direction,
+        "date" to journalTradeDate(trade),
+    )
+    val whole = fields.values.joinToString(" ").lowercase(Locale.ROOT)
+    return tokens.all { token ->
+        val haystack = token.field?.let { fields[it] }?.lowercase(Locale.ROOT) ?: whole
+        val hit = haystack.contains(token.text)
+        if (token.negate) !hit else hit
+    }
+}
+
+private data class JournalSearchToken(val text: String, val negate: Boolean, val field: String?)
+
+private val JOURNAL_SEARCH_FIELDS = setOf(
+    "pair", "note", "tag", "tags", "strategy", "strategies",
+    "out", "outcome", "dir", "direction", "date",
+)
+
+private fun journalSearchTokens(query: String): List<JournalSearchToken> =
+    // A phrase in quotes stays one token; everything else splits on whitespace.
+    Regex("""-?"[^"]*"|\S+""").findAll(query)
+        .map { it.value.replace("\"", "") }
+        .map { raw ->
+            val negate = raw.length > 1 && raw.startsWith("-")
+            var text = if (negate) raw.substring(1) else raw
+            var field: String? = null
+            val split = text.indexOf(':')
+            if (split > 0) {
+                val key = text.substring(0, split).lowercase(Locale.ROOT)
+                if (key in JOURNAL_SEARCH_FIELDS) {
+                    field = key
+                    text = text.substring(split + 1)
+                }
+            }
+            JournalSearchToken(text.lowercase(Locale.ROOT), negate, field)
+        }
+        .filter { it.text.isNotBlank() }
+        .toList()
 
 fun journalImages(trade: TradeEntity): List<JournalImageRef?> {
     val fromJson: List<JournalImageRef?> = runCatching {
@@ -143,6 +231,24 @@ fun journalTradeDate(trade: TradeEntity): String {
     if (stored.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return stored
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(trade.createdAt))
 }
+
+/**
+ * The number each dossier prints: its place in the journal, newest date first — the same
+ * order the list shows. It is not the database row, because a row id keeps counting after
+ * a delete and a journal that had one trade removed went back to `#02`.
+ */
+fun journalRanks(trades: List<TradeEntity>): Map<Long, Int> = trades
+    .sortedWith(
+        compareByDescending<TradeEntity> { journalTradeDate(it) }
+            .thenByDescending { it.createdAt }
+            .thenByDescending { it.id },
+    )
+    .mapIndexed { index, trade -> trade.id to index + 1 }
+    .toMap()
+
+/** `#01`, `#02`… — always two digits so the column cannot jitter. */
+fun journalRankLabel(rank: Int?): String =
+    "#" + (rank?.toString()?.padStart(2, '0') ?: "--")
 
 fun parseJournalDate(raw: String, fallback: Long = System.currentTimeMillis()): Long {
     val value = raw.trim()
@@ -222,13 +328,16 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
             labels.forEach { label -> grouped.getOrPut(label) { mutableListOf() }.add(trade) }
         }
         return grouped.map { (label, rows) ->
+            val values = rows.mapNotNull { journalPnl(it.pnl) }
             JournalBucket(
                 label = label,
                 count = rows.size,
                 wins = rows.count { journalOutcome(it) == "WIN" },
                 losses = rows.count { journalOutcome(it) == "LOSS" },
                 breakeven = rows.count { journalOutcome(it) == "BE" },
-                pnl = rows.sumOf { journalPnl(it.pnl) ?: 0.0 },
+                pnl = values.sum(),
+                grossProfit = values.filter { it > 0.0 }.sum(),
+                grossLoss = -values.filter { it < 0.0 }.sum(),
             )
         }
     }
@@ -247,9 +356,16 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
             val dayIndex = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
             dayIndex == index
         }
-        JournalBucket(day, rows.size, rows.count { journalOutcome(it) == "WIN" },
-            rows.count { journalOutcome(it) == "LOSS" }, rows.count { journalOutcome(it) == "BE" },
-            rows.sumOf { journalPnl(it.pnl) ?: 0.0 })
+        run {
+            // Weekday buckets keep the index signature; the gross legs are filled
+            // in so the same bucket type can feed a win-rate and a profit factor.
+            val values = rows.mapNotNull { journalPnl(it.pnl) }
+            JournalBucket(day, rows.size, rows.count { journalOutcome(it) == "WIN" },
+                rows.count { journalOutcome(it) == "LOSS" }, rows.count { journalOutcome(it) == "BE" },
+                values.sum(),
+                grossProfit = values.filter { it > 0.0 }.sum(),
+                grossLoss = -values.filter { it < 0.0 }.sum())
+        }
     }
     val daily = linkedMapOf<String, JournalDay>()
     trades.forEach { trade ->
@@ -257,6 +373,27 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         val old = daily[key]
         daily[key] = JournalDay(key, (old?.count ?: 0) + 1, (old?.pnl ?: 0.0) + (journalPnl(trade.pnl) ?: 0.0))
     }
+    // The three numbers the analysis page draws that the first pass did not have
+    // to compute: the deepest fall of the curve, the average R, and which floor
+    // was open when each record was written.
+    var peak = equity.firstOrNull() ?: 0.0
+    var maxDrawdown = 0.0
+    equity.forEach { value ->
+        if (value > peak) peak = value
+        maxDrawdown = maxOf(maxDrawdown, peak - value)
+    }
+    val rMultiples = trades.mapNotNull { trade ->
+        val risk = journalPnl(trade.risk)
+        val pnl = journalPnl(trade.pnl)
+        if (risk != null && risk > 0.0 && pnl != null) pnl / risk else null
+    }
+    val sessionOrder = MarketSessions.ALL.map { it.city }
+    val sessionBuckets = bucketsBy { trade ->
+        listOf(MarketSessions.openAt(Instant.ofEpochMilli(trade.createdAt)) ?: "(closed)")
+    }.sortedBy { bucket ->
+        sessionOrder.indexOf(bucket.label).let { index -> if (index < 0) sessionOrder.size else index }
+    }
+
     val decided = wins + losses
     val longTrades = trades.filter { it.direction.equals("Long", true) }
     val shortTrades = trades.filter { it.direction.equals("Short", true) }
@@ -283,5 +420,11 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         pairBuckets = bucketsBy { listOf(it.pair) },
         weekdayBuckets = weekdayBuckets,
         outcomeStreaks = streaks.takeLast(20), daily = daily,
+        maxDrawdown = maxDrawdown,
+        avgR = rMultiples.takeIf { it.isNotEmpty() }?.average(),
+        rTrades = rMultiples.size,
+        longPnl = longTrades.sumOf { journalPnl(it.pnl) ?: 0.0 },
+        shortPnl = shortTrades.sumOf { journalPnl(it.pnl) ?: 0.0 },
+        sessionBuckets = sessionBuckets,
     )
 }

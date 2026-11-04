@@ -1,0 +1,61 @@
+{
+  "width": 1200,
+  "height": 934,
+  "artwork": [
+    {
+      "id": "supplied-26",
+      "label": "Future city",
+      "src": "/images/share/characters/supplied-26.png"
+    },
+    {
+      "id": "supplied-27",
+      "label": "Manga warrior",
+      "src": "/images/share/characters/supplied-27.png"
+    },
+    {
+      "id": "supplied-28",
+      "label": "Minimal dark artwork",
+      "src": "/images/share/characters/supplied-28.png"
+    },
+    {
+      "id": "supplied-29",
+      "label": "Hexagon circuit",
+      "src": "/images/share/characters/supplied-29.png"
+    },
+    {
+      "id": "supplied-30",
+      "label": "Spider emblem",
+      "src": "/images/share/characters/supplied-30.png"
+    },
+    {
+      "id": "supplied-31",
+      "label": "Atomic orbit",
+      "src": "/images/share/characters/supplied-31.png"
+    },
+    {
+      "id": "supplied-32",
+      "label": "Mechanical portrait",
+      "src": "/images/share/characters/supplied-32.png"
+    },
+    {
+      "id": "supplied-33",
+      "label": "Orbital emblem",
+      "src": "/images/share/characters/supplied-33.png"
+    },
+    {
+      "id": "supplied-34",
+      "label": "Cybernetic portrait",
+      "src": "/images/share/characters/supplied-34.png"
+    },
+    {
+      "id": "supplied-35",
+      "label": "Hooded archer",
+      "src": "/images/share/characters/supplied-35.png"
+    },
+    {
+      "id": "supplied-anime",
+      "label": "Levi",
+      "src": "/images/share/characters/supplied-anime.png"
+    }
+  ]
+}

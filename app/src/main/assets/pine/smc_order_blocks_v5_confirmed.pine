@@ -1,0 +1,524 @@
+//@version=5
+indicator("SMC Order Blocks v5 | Confirmed 15m", shorttitle="OB-PD", overlay=true, max_bars_back=2000, max_boxes_count=300, max_lines_count=300, max_labels_count=300)
+
+// =====================================================================
+//  Inputs
+// =====================================================================
+swLen         = input.int(5,      "Swing Length",                 minval=1, group="ZigZag / Legs")
+minLegAtr     = input.float(4.0,  "Min Leg Size (x ATR)",         minval=0.5, step=0.5, group="ZigZag / Legs")
+maxLegs       = input.int(10,     "Max Legs",                     minval=1, maxval=15, group="ZigZag / Legs")
+atrLen        = input.int(14,     "ATR Period",                   minval=1, group="ZigZag / Legs")
+bufAtr        = input.float(0.2,  "Premium/Discount Buffer (xATR)", minval=0.0, step=0.05, group="ZigZag / Legs")
+
+minDispAtr    = input.float(1.5,  "Min Displacement (x ATR)",     minval=0.5, step=0.1, group="Order Blocks")
+strictSide    = input.bool(true,  "Strict Side (Bull=Discount, Bear=Premium)", group="Order Blocks")
+mergeDistAtr  = input.float(0.5,  "OB Merge Distance (x ATR)",    minval=0.0, step=0.1, group="Order Blocks")
+minScore      = input.int(50,     "Min Score to Show",            minval=0, maxval=100, group="Order Blocks")
+showInvalid   = input.bool(false, "Show Invalidated OBs",         group="Order Blocks")
+
+extendBars    = input.int(30,     "Extend Drawings Right (bars)", minval=1, maxval=400, group="Display")
+showZones     = input.bool(false, "Show Premium/Discount Zones",  group="Display")
+showTable     = input.bool(true,  "Show Info Table",              group="Display")
+showObTable   = input.bool(false, "Show Order Blocks Table",      group="Display", tooltip = "Order blocks dashboard table. Off (default): a single compact row on any timeframe. On: expand the full table with tiers, scores and status.")
+colA          = input.color(#00e676, "Tier A color",              group="Display")
+colB          = input.color(#ffeb3b, "Tier B color",              group="Display")
+colC          = input.color(#ff5252, "Tier C color",              group="Display")
+
+// =====================================================================
+//  Types
+// =====================================================================
+type Leg
+    int    id
+    int    sBar
+    int    eBar
+    float  sP
+    float  eP
+    bool   bull
+    float  hi
+    float  lo
+    float  eq
+    float  buf
+    float  sizeAtr
+    float  ts
+    string tier
+    float  alignRatio
+    float  bodyStr
+    float  pbPct
+    int    bosCnt
+    float  volRatio
+
+type OB
+    int    legId
+    bool   bull
+    int    oBar
+    int    cBar
+    float  top
+    float  bot
+    float  coreTop
+    float  coreBot
+    float  eq
+    string side
+    string status
+    string session
+    bool   sweep
+    bool   fvg
+    float  distPct
+    float  legTs
+    int    score
+    string tier
+    string id
+    string mergedFrom
+
+// =====================================================================
+//  Base series (computed on every bar)
+// =====================================================================
+atrV  = ta.atr(atrLen)
+closedAtr = barstate.isconfirmed ? atrV : atrV[1]
+closedBar = bar_index - (barstate.isconfirmed ? 0 : 1)
+volMa = ta.sma(volume, 20)
+ph    = ta.pivothigh(high, swLen, swLen)
+pl    = ta.pivotlow(low,  swLen, swLen)
+
+// Raw swing tracking for BOS (close-based)
+var float lastSH   = na
+var int   lastSHb  = na
+var bool  shBroken = true
+var float lastSL   = na
+var int   lastSLb  = na
+var bool  slBroken = true
+
+if barstate.isconfirmed and not na(ph)
+    lastSH   := ph
+    lastSHb  := bar_index - swLen
+    shBroken := false
+if barstate.isconfirmed and not na(pl)
+    lastSL   := pl
+    lastSLb  := bar_index - swLen
+    slBroken := false
+
+bool bullBOS = false
+bool bearBOS = false
+if barstate.isconfirmed and not na(lastSH) and not shBroken and close > lastSH
+    bullBOS  := true
+    shBroken := true
+if barstate.isconfirmed and not na(lastSL) and not slBroken and close < lastSL
+    bearBOS  := true
+    slBroken := true
+
+int bullRef = bullBOS ? lastSHb : na   // bar index of the broken swing high
+int bearRef = bearBOS ? lastSLb : na   // bar index of the broken swing low
+
+// Major zigzag pivots (alternating, small legs merged)
+var float[] pvP = array.new_float()
+var int[]   pvB = array.new_int()
+var bool[]  pvH = array.new_bool()
+
+addPivot(float p, int b, bool isH) =>
+    int n = array.size(pvP)
+    if n == 0
+        array.push(pvP, p)
+        array.push(pvB, b)
+        array.push(pvH, isH)
+    else
+        bool lastH = array.get(pvH, n - 1)
+        float lastP = array.get(pvP, n - 1)
+        int lastB = array.get(pvB, n - 1)
+        if lastH == isH
+            if b > lastB and ((isH and p > lastP) or (not isH and p < lastP))
+                array.set(pvP, n - 1, p)
+                array.set(pvB, n - 1, b)
+        else if b > lastB and (isH ? p > lastP : p < lastP) and math.abs(p - lastP) >= minLegAtr * atrV
+            array.push(pvP, p)
+            array.push(pvB, b)
+            array.push(pvH, isH)
+    true
+
+if barstate.isconfirmed and not na(ph)
+    addPivot(ph, bar_index - swLen, true)
+if barstate.isconfirmed and not na(pl)
+    addPivot(pl, bar_index - swLen, false)
+
+// Keep all dynamic series references inside max_bars_back.
+while array.size(pvB) > 0
+    if array.get(pvB, 0) >= bar_index - 1998
+        break
+    array.shift(pvP)
+    array.shift(pvB)
+    array.shift(pvH)
+
+// =====================================================================
+//  Leg + trend strength
+// =====================================================================
+computeLeg(int id, int sBar, int eBar, float sP, float eP) =>
+    Leg lg = Leg.new()
+    bool bull = eP > sP
+    float hi = high[bar_index - sBar]
+    float lo = low[bar_index - sBar]
+    int total = 0
+    int aligned = 0
+    int bosCnt = 0
+    float bodySum = 0.0
+    float volSum = 0.0
+    float volMaSum = 0.0
+    float runExt = bull ? high[bar_index - sBar] : low[bar_index - sBar]
+    float opp = runExt
+    float pbSum = 0.0
+    int pbCnt = 0
+    for b = sBar to eBar
+        int o = bar_index - b
+        hi := math.max(hi, high[o])
+        lo := math.min(lo, low[o])
+        total += 1
+        bool al = bull ? close[o] > open[o] : close[o] < open[o]
+        if al
+            aligned += 1
+            bodySum += math.abs(close[o] - open[o]) / nz(atrV[o], 1.0)
+            volSum += volume[o]
+            volMaSum += nz(volMa[o], volume[o])
+        bool isBos = bull ? bullBOS[o] : bearBOS[o]
+        if isBos
+            bosCnt += 1
+        // pullback tracking
+        if bull
+            if high[o] > runExt
+                if runExt - opp > 0
+                    pbSum += runExt - opp
+                    pbCnt += 1
+                runExt := high[o]
+                opp := high[o]
+            else
+                opp := math.min(opp, low[o])
+        else
+            if low[o] < runExt
+                if opp - runExt > 0
+                    pbSum += opp - runExt
+                    pbCnt += 1
+                runExt := low[o]
+                opp := low[o]
+            else
+                opp := math.max(opp, high[o])
+
+    float rng = hi - lo
+    float ratio = total > 0 ? (aligned * 1.0) / total : 0.0
+    float s1 = ratio * 25
+    float bs = aligned > 0 ? bodySum / aligned : 0.0
+    float s2 = bs >= 1.0 ? 25 : bs >= 0.7 ? 20 : bs >= 0.5 ? 15 : bs >= 0.3 ? 10 : 5
+    float pbPct = (pbCnt > 0 and rng > 0) ? (pbSum / pbCnt) / rng * 100 : 0.0
+    float s3 = pbPct <= 10 ? 20 : pbPct <= 20 ? 15 : pbPct <= 30 ? 10 : pbPct <= 40 ? 5 : 0
+    float s4 = math.min(bosCnt * 5, 15)
+    float vr = volMaSum > 0 ? volSum / volMaSum : 0.0
+    float s5 = vr >= 1.5 ? 15 : vr >= 1.2 ? 10 : vr >= 1.0 ? 5 : 0
+    float ts = s1 + s2 + s3 + s4 + s5
+
+    lg.id := id
+    lg.sBar := sBar
+    lg.eBar := eBar
+    lg.sP := sP
+    lg.eP := eP
+    lg.bull := bull
+    lg.hi := hi
+    lg.lo := lo
+    lg.eq := (hi + lo) / 2
+    lg.buf := bufAtr * closedAtr
+    lg.sizeAtr := rng / closedAtr
+    lg.ts := ts
+    lg.tier := ts >= 75 ? "Strong" : ts >= 50 ? "Moderate" : "Weak"
+    lg.alignRatio := ratio
+    lg.bodyStr := bs
+    lg.pbPct := pbPct
+    lg.bosCnt := bosCnt
+    lg.volRatio := vr
+    lg
+
+// =====================================================================
+//  Order Block detection for one BOS event
+// =====================================================================
+detectOB(Leg lg, int j, bool bull) =>
+    OB res = na
+    int o = bar_index - j
+    int ref = bull ? bullRef[o] : bearRef[o]
+    if not na(ref) and ref < j and j - ref <= 300
+        // extreme (pullback low / high) between broken swing and BOS bar
+        int eb = j
+        float ev = bull ? low[o] : high[o]
+        for b = ref to j
+            int oo = bar_index - b
+            if bull and low[oo] < ev
+                ev := low[oo]
+                eb := b
+            else if not bull and high[oo] > ev
+                ev := high[oo]
+                eb := b
+        // origin candle = last opposite candle at/before the extreme
+        int oBar = na
+        for k = 0 to 5
+            int b2 = eb - k
+            int o2 = bar_index - b2
+            bool isOpp = bull ? close[o2] < open[o2] : close[o2] > open[o2]
+            if isOpp
+                oBar := b2
+                break
+        if not na(oBar) and oBar >= lg.sBar and oBar < j
+            int oo = bar_index - oBar
+            float top = high[oo]
+            float bot = low[oo]
+            float mid = (top + bot) / 2
+            bool okSide = math.abs(mid - lg.eq) > lg.buf
+            if strictSide
+                okSide := okSide and (bull ? mid < lg.eq : mid > lg.eq)
+            if okSide
+                float atrJ = nz(atrV[o], atrV)
+                // displacement
+                float ext = bull ? -1e10 : 1e10
+                for b = oBar + 1 to j
+                    int o3 = bar_index - b
+                    if bull
+                        ext := math.max(ext, high[o3])
+                    else
+                        ext := math.min(ext, low[o3])
+                float disp = bull ? ext - low[oo] : high[oo] - ext
+                // FVG after OB candle
+                bool fvg = false
+                if j - oBar >= 2
+                    for b = oBar + 2 to j
+                        int o4 = bar_index - b
+                        int o5 = bar_index - (b - 2)
+                        if bull and low[o4] > high[o5]
+                            fvg := true
+                        if not bull and high[o4] < low[o5]
+                            fvg := true
+                if disp >= minDispAtr * atrJ and fvg
+                    // liquidity sweep
+                    float swLvl = bull ? lastSL[oo] : lastSH[oo]
+                    bool sweep = false
+                    if not na(swLvl)
+                        for b = oBar to math.min(oBar + 3, j)
+                            int o6 = bar_index - b
+                            if bull and low[o6] < swLvl
+                                sweep := true
+                            if not bull and high[o6] > swLvl
+                                sweep := true
+                    // session (UTC)
+                    int hr = hour(time[oo], "UTC")
+                    string sess = (hr >= 8 and hr < 12) ? "london" : (hr >= 13 and hr < 17) ? "new_york" : (hr >= 0 and hr < 4) ? "asia" : "other"
+                    // score
+                    int sc = 10 + 10
+                    if disp >= 2 * minDispAtr * atrJ
+                        sc += 5
+                    sc += 10  // FVG
+                    if sweep
+                        sc += 10
+                    if sess == "london" or sess == "new_york"
+                        sc += 5
+                    sc += lg.tier == "Strong" ? 30 : lg.tier == "Moderate" ? 20 : 10
+                    float rng = lg.hi - lg.lo
+                    float distPct = rng > 0 ? math.abs(mid - lg.eq) / rng * 100 : 0.0
+                    sc += distPct <= 10 ? 20 : distPct <= 20 ? 15 : distPct <= 30 ? 10 : 5
+                    // status
+                    float cTop = math.max(open[oo], close[oo])
+                    float cBot = math.min(open[oo], close[oo])
+                    int rank = 0
+                    bool dead = false
+                    if j < closedBar
+                        for b = j + 1 to closedBar
+                            int o7 = bar_index - b
+                            if bull
+                                if close[o7] < bot
+                                    dead := true
+                                    break
+                                else if close[o7] >= cBot and close[o7] <= cTop
+                                    rank := math.max(rank, 2)
+                                else if low[o7] <= top
+                                    rank := math.max(rank, 1)
+                            else
+                                if close[o7] > top
+                                    dead := true
+                                    break
+                                else if close[o7] >= cBot and close[o7] <= cTop
+                                    rank := math.max(rank, 2)
+                                else if high[o7] >= bot
+                                    rank := math.max(rank, 1)
+                    res := OB.new()
+                    res.legId := lg.id
+                    res.bull := bull
+                    res.oBar := oBar
+                    res.cBar := j
+                    res.top := top
+                    res.bot := bot
+                    res.coreTop := cTop
+                    res.coreBot := cBot
+                    res.eq := lg.eq
+                    res.side := mid < lg.eq ? "discount" : "premium"
+                    res.status := dead ? "invalidated" : rank == 2 ? "mitigated_core" : rank == 1 ? "mitigated_shadow" : "fresh"
+                    res.session := sess
+                    res.sweep := sweep
+                    res.fvg := fvg
+                    res.distPct := distPct
+                    res.legTs := lg.ts
+                    res.score := sc
+                    res.tier := sc >= 80 ? "A" : sc >= 65 ? "B" : sc >= 50 ? "C" : "-"
+                    res.id := (bull ? "BU" : "BE") + str.tostring(oBar)
+                    res.mergedFrom := ""
+    res
+
+// =====================================================================
+//  Drawing containers
+// =====================================================================
+var line[]  dLines  = array.new<line>()
+var box[]   dBoxes  = array.new<box>()
+var label[] dLabels = array.new<label>()
+var table   tb      = na
+
+tierColor(string t) =>
+    t == "A" ? colA : t == "B" ? colB : colC
+
+// =====================================================================
+//  Main (runs on the last bar only, on every timeframe)
+// =====================================================================
+if barstate.islast and closedBar >= 0 and not na(closedAtr)
+    // ---- cleanup
+    for l in dLines
+        line.delete(l)
+    for b in dBoxes
+        box.delete(b)
+    for lb in dLabels
+        label.delete(lb)
+    array.clear(dLines)
+    array.clear(dBoxes)
+    array.clear(dLabels)
+    if not na(tb)
+        table.delete(tb)
+
+    // ---- build pivot points (+ forming leg if big enough)
+    float[] ptP = array.copy(pvP)
+    int[]   ptB = array.copy(pvB)
+    int n = array.size(pvP)
+    if n >= 1
+        bool lastH = array.get(pvH, n - 1)
+        float lastP = array.get(pvP, n - 1)
+        int lastB = array.get(pvB, n - 1)
+        int off = bar_index - lastB
+        float ext = lastP
+        int extB = lastB
+        int firstOffset = bar_index - closedBar
+        if off > firstOffset
+            for k = firstOffset to off - 1
+                if lastH and low[k] < ext
+                    ext := low[k]
+                    extB := bar_index - k
+                if not lastH and high[k] > ext
+                    ext := high[k]
+                    extB := bar_index - k
+        if math.abs(ext - lastP) >= minLegAtr * closedAtr and extB > lastB
+            array.push(ptP, ext)
+            array.push(ptB, extB)
+
+    // ---- legs
+    Leg[] legs = array.new<Leg>()
+    int m = array.size(ptP)
+    if m >= 2
+        int firstLeg = math.max(0, m - 1 - maxLegs)
+        int lid = 0
+        for i = firstLeg to m - 2
+            lid += 1
+            Leg lg = computeLeg(lid, array.get(ptB, i), array.get(ptB, i + 1), array.get(ptP, i), array.get(ptP, i + 1))
+            array.push(legs, lg)
+
+    // ---- draw legs / equilibrium / zones
+    for lg in legs
+        int xr = bar_index + extendBars
+        if showZones
+            array.push(dBoxes, box.new(lg.sBar, lg.hi, xr, lg.eq + lg.buf, border_color=na, bgcolor=color.new(color.red, 92)))
+            array.push(dBoxes, box.new(lg.sBar, lg.eq - lg.buf, xr, lg.lo, border_color=na, bgcolor=color.new(color.green, 92)))
+
+    // ---- detect OBs in each leg
+    OB[] all = array.new<OB>()
+    for lg in legs
+        if lg.eBar > lg.sBar
+            for j = lg.sBar + 1 to lg.eBar
+                int o = bar_index - j
+                if bullBOS[o]
+                    OB x = detectOB(lg, j, true)
+                    if not na(x)
+                        array.push(all, x)
+                if bearBOS[o]
+                    OB y = detectOB(lg, j, false)
+                    if not na(y)
+                        array.push(all, y)
+
+    // ---- filter by score / validity, sort by score desc, merge close ones
+    OB[] cand = array.new<OB>()
+    for x in all
+        if x.score >= minScore and (x.status != "invalidated" or showInvalid)
+            array.push(cand, x)
+
+    float[] scores = array.new_float()
+    for x in cand
+        array.push(scores, x.score)
+    int[] order = array.sort_indices(scores, order.descending)
+
+    OB[] keep = array.new<OB>()
+    for idx in order
+        OB cur = array.get(cand, idx)
+        bool merged = false
+        for kp in keep
+            if kp.bull == cur.bull
+                float gap = math.max(cur.bot - kp.top, kp.bot - cur.top)
+                if gap <= mergeDistAtr * closedAtr
+                    kp.top := math.max(kp.top, cur.top)
+                    kp.bot := math.min(kp.bot, cur.bot)
+                    kp.mergedFrom := kp.mergedFrom == "" ? kp.id + "+" + cur.id : kp.mergedFrom + "+" + cur.id
+                    merged := true
+                    break
+        if not merged
+            array.push(keep, cur)
+
+    // ---- draw OBs
+    for ob in keep
+        color c = ob.status == "invalidated" ? color.gray : tierColor(ob.tier)
+        int tr = ob.status == "fresh" ? 78 : ob.status == "mitigated_shadow" ? 86 : ob.status == "mitigated_core" ? 91 : 95
+        string txt = (ob.bull ? "Bull" : "Bear") + " OB " + ob.tier + " | " + str.tostring(ob.score) + "\n" + ob.status + (ob.sweep ? " | sweep" : "")
+        array.push(dBoxes, box.new(ob.oBar, ob.top, bar_index + extendBars, ob.bot, border_color=c, border_width=2, bgcolor=color.new(c, tr), text=txt, text_size=size.small, text_color=color.white, text_halign=text.align_right))
+
+    // ---- info table: legs plus order blocks. Order blocks stay collapsed
+    //      (one tiny row) until the user expands them with Show Order Blocks Table.
+    int rows = 3 + array.size(legs) + (showObTable ? 2 + math.min(array.size(keep), 8) : 1)
+    tb := table.new(position.top_right, 6, rows, bgcolor=color.new(#1e1e1e, 10), border_color=#2b2b43, border_width=1, frame_color=#2b2b43, frame_width=1)
+    int r = 0
+    if showTable
+        table.cell(tb, 0, r, "LEGS", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 60))
+        table.merge_cells(tb, 0, r, 5, r)
+        r += 1
+        string[] hdr = array.from("Leg", "Dir", "Size ATR", "Trend", "Score", "BOS")
+        for c = 0 to 5
+            table.cell(tb, c, r, array.get(hdr, c), text_color=#d1d4dc, text_size=size.tiny)
+        r += 1
+        for lg in legs
+            color tc = lg.tier == "Strong" ? colA : lg.tier == "Moderate" ? colB : colC
+            table.cell(tb, 0, r, str.tostring(lg.id), text_color=#d1d4dc, text_size=size.tiny)
+            table.cell(tb, 1, r, lg.bull ? "Bull" : "Bear", text_color=lg.bull ? colA : colC, text_size=size.tiny)
+            table.cell(tb, 2, r, str.tostring(lg.sizeAtr, "#.#"), text_color=#d1d4dc, text_size=size.tiny)
+            table.cell(tb, 3, r, lg.tier, text_color=tc, text_size=size.tiny)
+            table.cell(tb, 4, r, str.tostring(lg.ts, "#"), text_color=tc, text_size=size.tiny)
+            table.cell(tb, 5, r, str.tostring(lg.bosCnt), text_color=#d1d4dc, text_size=size.tiny)
+            r += 1
+    table.cell(tb, 0, r, "ORDER BLOCKS (" + str.tostring(array.size(keep)) + ")", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 60))
+    table.merge_cells(tb, 0, r, 5, r)
+    r += 1
+    if showObTable and r < rows
+        string[] hdr2 = array.from("Type", "Tier", "Score", "Status", "Session", "Side")
+        for c = 0 to 5
+            table.cell(tb, c, r, array.get(hdr2, c), text_color=#d1d4dc, text_size=size.tiny)
+        r += 1
+        int shown = 0
+        for ob in keep
+            if shown < 8 and r < rows
+                color c2 = tierColor(ob.tier)
+                table.cell(tb, 0, r, ob.bull ? "Bull" : "Bear", text_color=c2, text_size=size.tiny)
+                table.cell(tb, 1, r, ob.tier, text_color=c2, text_size=size.tiny)
+                table.cell(tb, 2, r, str.tostring(ob.score), text_color=c2, text_size=size.tiny)
+                table.cell(tb, 3, r, ob.status, text_color=#d1d4dc, text_size=size.tiny)
+                table.cell(tb, 4, r, ob.session, text_color=#d1d4dc, text_size=size.tiny)
+                table.cell(tb, 5, r, ob.side, text_color=#d1d4dc, text_size=size.tiny)
+                r += 1
+                shown += 1

@@ -116,6 +116,18 @@ data class AlertEntity(
     val currentPrice: Double?,
     val enabled: Int = 1,
     val createdAt: String,
+    /** The SQL default stays unchanged for Room schema compatibility; new alerts use none. */
+    @ColumnInfo(defaultValue = "'mss5m'") val confirmationMode: String = "none",
+    /** JSON encoding of StructureConfirmationConfig (zone radius + pivot filters). */
+    @ColumnInfo(defaultValue = "'{}'") val confirmationConfig: String = "{}",
+    /** Epoch ms when the zone was reached; 0 = still waiting for the zone. */
+    @ColumnInfo(defaultValue = "0") val armedAt: Long = 0L,
+    /** Open time of the last closed 1m candle pushed into the detector. */
+    @ColumnInfo(defaultValue = "0") val lastClosedBarTime: Long = 0L,
+    /** Persisted MarketStructureState JSON; empty until the first warm-up. */
+    @ColumnInfo(defaultValue = "''") val structureState: String = "",
+    /** Human-readable last pattern outcome, e.g. "Sweep rejected" / "Invalid break". */
+    @ColumnInfo(defaultValue = "''") val lastStructureEvent: String = "",
 )
 
 @Dao
@@ -129,8 +141,53 @@ interface AlertDao {
     @Query("SELECT * FROM alerts WHERE enabled = 1")
     suspend fun enabledOnce(): List<AlertEntity>
 
+    @Query("SELECT * FROM alerts WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): AlertEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(alert: AlertEntity)
+
+    /**
+     * Stage 1 of a two-stage alert. The `armedAt = 0` guard makes arming
+     * idempotent even if a REST check and a live tick race each other.
+     */
+    @Query(
+        "UPDATE alerts SET armedAt = :armedAt, lastClosedBarTime = 0, structureState = '', " +
+            "lastStructureEvent = :status WHERE id = :id AND enabled = 1 AND armedAt = 0 " +
+            "AND target = :target AND state = :direction AND confirmationConfig = :config AND confirmationMode = 'mss1m'"
+    )
+    suspend fun arm(id: String, armedAt: Long, status: String, target: Double, direction: String, config: String): Int
+
+    /** A pause toggle never resurrects a row that was concurrently triggered/deleted. */
+    @Query(
+        "UPDATE alerts SET enabled = :enabled, " +
+            "armedAt = CASE WHEN :enabled = 1 THEN 0 ELSE armedAt END, " +
+            "lastClosedBarTime = CASE WHEN :enabled = 1 THEN 0 ELSE lastClosedBarTime END, " +
+            "structureState = CASE WHEN :enabled = 1 THEN '' ELSE structureState END, " +
+            "lastStructureEvent = CASE WHEN :enabled = 1 THEN '' ELSE lastStructureEvent END WHERE id = :id"
+    )
+    suspend fun setEnabled(id: String, enabled: Int): Int
+
+    @Query(
+        "UPDATE alerts SET lastClosedBarTime = :barTime, structureState = :state, " +
+            "lastStructureEvent = :status WHERE id = :id AND enabled = 1 AND armedAt = :armedAt AND confirmationMode = 'mss1m'"
+    )
+    suspend fun saveStructure(id: String, armedAt: Long, barTime: Long, state: String, status: String): Int
+
+    /** Claim-on-fire: only the caller that deletes the still-armed row may notify. */
+    @Query("DELETE FROM alerts WHERE id = :id AND enabled = 1 AND armedAt = :armedAt AND confirmationMode = 'mss1m'")
+    suspend fun deleteIfArmed(id: String, armedAt: Long): Int
+
+    /** Claim a normal price crossing only if its evaluated settings are still current. */
+    @Query(
+        "DELETE FROM alerts WHERE id = :id AND enabled = 1 AND armedAt = 0 AND confirmationMode = 'none' " +
+            "AND target = :target AND state = :direction AND targetPrecision = :precision " +
+            "AND targetInputValue = :targetInput AND note = :note AND channel = :channel AND symbol = :symbol"
+    )
+    suspend fun deleteIfPriceAlert(
+        id: String, target: Double, direction: String, precision: Int,
+        targetInput: String, note: String, channel: String, symbol: String,
+    ): Int
 
     @Query("DELETE FROM alerts WHERE id = :id")
     suspend fun delete(id: String)
@@ -228,8 +285,10 @@ interface AiMessageDao {
         SkillEntity::class,
         AiMessageEntity::class,
         JournalStrategyEntity::class,
+    IndicatorScriptEntity::class,
+    ChartIndicatorEntity::class,
     ],
-    version = 5,
+    version = 9,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -239,6 +298,8 @@ abstract class DossierDatabase : RoomDatabase() {
     abstract fun skillDao(): SkillDao
     abstract fun aiMessageDao(): AiMessageDao
     abstract fun journalStrategyDao(): JournalStrategyDao
+    abstract fun indicatorScriptDao(): IndicatorScriptDao
+    abstract fun chartIndicatorDao(): ChartIndicatorDao
 
     companion object {
         private val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -279,6 +340,86 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the indicator platform: a saved Pine library plus per-chart
+         * attachments (independent tables on purpose, see IndicatorEntities.kt).
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS indicator_scripts (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "name TEXT NOT NULL, " +
+                        "code TEXT NOT NULL, " +
+                        "version INTEGER NOT NULL, " +
+                        "builtIn INTEGER NOT NULL, " +
+                        "createdAt INTEGER NOT NULL, " +
+                        "updatedAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS chart_indicators (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "scriptId TEXT, " +
+                        "symbol TEXT NOT NULL, " +
+                        "interval TEXT NOT NULL, " +
+                        "title TEXT NOT NULL, " +
+                        "code TEXT NOT NULL, " +
+                        "settingsJson TEXT NOT NULL, " +
+                        "visible INTEGER NOT NULL, " +
+                        "overlay INTEGER NOT NULL, " +
+                        "sortOrder INTEGER NOT NULL, " +
+                        "createdAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_chart_indicators_symbol_interval " +
+                        "ON chart_indicators(symbol, interval)"
+                )
+            }
+        }
+
+        /**
+         * Repairs databases that were created before the `(symbol, interval)` index
+         * was part of [ChartIndicatorEntity].
+         *
+         * Two shapes exist in the wild at version 6:
+         *  - upgraded from 5 -> 6: MIGRATION_5_6 created the index (the entity used to
+         *    disagree with it, which is what crashed startup with
+         *    "Migration didn't properly handle: chart_indicators"),
+         *  - created fresh at 6 by Room from the old entity: the table has no index.
+         *
+         * `IF NOT EXISTS` makes the migration a no-op for the first shape.
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_chart_indicators_symbol_interval " +
+                        "ON chart_indicators(symbol, interval)"
+                )
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alerts ADD COLUMN confirmationMode TEXT NOT NULL DEFAULT 'mss5m'")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN confirmationConfig TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN armedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN lastClosedBarTime INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN structureState TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN lastStructureEvent TEXT NOT NULL DEFAULT ''")
+                // Pre-v8 alerts were ordinary price alerts, not explicit MSS choices.
+                db.execSQL("UPDATE alerts SET confirmationMode = 'none'")
+            }
+        }
+
+        /** v8 had no opt-in selector: existing alerts return to ordinary price alerts. */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE alerts SET confirmationMode = 'none', armedAt = 0, " +
+                    "lastClosedBarTime = 0, structureState = '', lastStructureEvent = '' " +
+                    "WHERE confirmationMode = 'mss5m'")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -287,7 +428,15 @@ abstract class DossierDatabase : RoomDatabase() {
                     context.applicationContext,
                     DossierDatabase::class.java,
                     "price_alert_dossier.db",
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                )
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

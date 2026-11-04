@@ -1,0 +1,52 @@
+//@version=5
+// Momentum Suite — sample shipped with the indicator library.
+// Exercises plots, hlines, plotshape, bgcolor, line.new, switch, while and v5 syntax.
+indicator("Momentum Suite", overlay = false, max_lines_count = 100)
+
+fastLen = input.int(9, "Fast EMA", minval = 2, group = "Momentum")
+slowLen = input.int(21, "Slow EMA", minval = 3, group = "Momentum")
+rsiLen  = input.int(14, "RSI length", minval = 2, group = "Momentum")
+bandPct = input.float(0.15, "Band width %", minval = 0.01, step = 0.01, group = "Levels")
+showBg  = input.bool(true, "Tint background on trend", group = "Style")
+lineCol = input.color(#2962ff, "Fast line", group = "Style")
+slowCol = input.color(#ef5350, "Slow line", group = "Style")
+
+fast = ta.ema(close, fastLen)
+slow = ta.ema(close, slowLen)
+rsi  = ta.rsi(close, rsiLen)
+mid  = (fast + slow) / 2
+upper = mid * (1 + bandPct / 100)
+lower = mid * (1 - bandPct / 100)
+trend = fast > slow ? 1 : fast < slow ? -1 : 0
+spread = math.abs(fast - slow)
+
+plot(fast, "Fast EMA", color = lineCol, linewidth = 2)
+plot(slow, "Slow EMA", color = slowCol, linewidth = 2)
+plot(mid, "Mid", color = color.new(#787b86, 40), linewidth = 1)
+fill(upper, lower, color = color.new(#787b86, 92), title = "Band")
+hline(50, "RSI mid", color = color.new(#ff9800, 60), linestyle = hline.style_dotted)
+
+if showBg and trend != 0
+    bgcolor(trend > 0 ? color.new(#26a69a, 92) : color.new(#ef5350, 92))
+
+crossUp = ta.crossover(fast, slow)
+crossDown = ta.crossunder(fast, slow)
+plotshape(crossUp, "Bull cross", style = shape.triangleup, location = location.belowbar, color = #26a69a, size = size.tiny)
+plotshape(crossDown, "Bear cross", style = shape.triangledown, location = location.abovebar, color = #ef5350, size = size.tiny)
+
+state = switch
+    trend > 0 => "BULL"
+    trend < 0 => "BEAR"
+    => "FLAT"
+
+smooth = 0.0
+steps = 0
+while steps < 3
+    smooth += spread / (steps + 1)
+    steps += 1
+
+if barstate.islast
+    line.new(bar_index - 20, lower, bar_index, upper, color = color.new(#8a8577, 50), width = 1, style = line.style_dashed)
+    label.new(bar_index, upper, text = state + " " + str.tostring(smooth, "#.##"), style = label.style_label_down, color = color.new(#14110d, 20), textcolor = #e8e4da, size = size.small)
+
+alertcondition(crossUp, title = "Momentum cross up", message = "Fast EMA crossed above slow EMA")

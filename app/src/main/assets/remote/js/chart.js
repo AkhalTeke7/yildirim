@@ -180,6 +180,8 @@ function saveDrawingStyles() {
   const total = () => snapshot.candles?.length || 0;
   const intervalMs = () => {
     const interval = String(snapshot.interval || '').toUpperCase();
+    const seconds = interval.match(/^(\d+)S$/);
+    if (seconds && Number(seconds[1]) > 0) return Number(seconds[1]) * 1000;
     const hours = interval.match(/^(\d+)H$/);
     if (hours && Number(hours[1]) > 0) return Number(hours[1]) * HOUR;
     const days = interval.match(/^(\d+)D$/);
@@ -194,6 +196,8 @@ function saveDrawingStyles() {
   // (which can span a weekend), to decide whether a bar overlaps entry time.
   function positionIntervalMs() {
     const interval = String(snapshot.interval || '').toUpperCase();
+    const seconds = interval.match(/^(\d+)S$/);
+    if (seconds && Number(seconds[1]) > 0) return Number(seconds[1]) * 1000;
     const hours = interval.match(/^(\d+)H$/);
     if (hours) return Number(hours[1]) * HOUR;
     const minutes = Number(interval);
@@ -1708,6 +1712,7 @@ function buildDrawing(kind, a, b) {
       schedule();
     },
     setTool(next) { cancelGesture(); tool = next || 'none'; if (tool !== 'none') selectDrawing(null); canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
+    getTool() { return tool; },
     deleteSelected,
     setMultiSelectMode(active) { multiSelectMode = !!active; },
     groupSelected() {

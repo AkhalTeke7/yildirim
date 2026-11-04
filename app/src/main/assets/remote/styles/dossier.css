@@ -1755,10 +1755,23 @@ td.mono-cell {
 .chart-toolbar .field input { height: 46px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); font-size: 13px; }
 .chart-toolbar .field input::placeholder { color: var(--muted); }
 .chart-controls { display: flex; align-items: center; gap: 8px; margin: 0; }
-.chart-intervals { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; }
-.chart-intervals .chip { height: 34px; padding: 0 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); justify-content: center; font-size: 11px; letter-spacing: 0.12em; }
-.chart-intervals .chip:hover { background: var(--panel-2); color: var(--bone); }
-.chart-intervals .chip--active, .chart-intervals .chip--active:hover { background: var(--filled); color: var(--on-filled); }
+.chart-intervals { display: flex; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-2); }
+.chart-interval-select { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: transparent; color: var(--bone); font-size: 12px; font-weight: 600; cursor: pointer; min-width: 90px; justify-content: space-between; }
+.chart-interval-select:hover { border-color: var(--bone); background: var(--panel); }
+.chart-interval-select__arrow { font-size: 10px; color: var(--muted); }
+.chart-interval-select__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Interval dropdown list items */
+.chart-interval-list { display: flex; flex-direction: column; }
+.chart-interval-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 16px; border: 0; background: transparent; color: var(--bone); font-size: 13px; cursor: pointer; text-align: left; }
+.chart-interval-item:hover { background: var(--panel-2); color: var(--up); }
+.chart-interval-item--active { background: var(--filled); color: var(--on-filled); }
+.chart-interval-item--active:hover { background: var(--filled); }
+.chart-interval-item__star { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--muted); cursor: pointer; font-size: 12px; flex-shrink: 0; margin-inline-start: 8px; }
+.chart-interval-item__star:hover { background: var(--panel); color: var(--red); border-color: var(--red); }
+.chart-interval-item__star[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 15%, transparent); }
+.chart-interval-item__label { flex: 1; min-width: 0; }
+.chart-interval-item__active { width: 12px; height: 12px; border-radius: 50%; background: var(--on-filled); flex-shrink: 0; margin-inline-start: 8px; }
 .chart-select { position: relative; display: inline-flex; flex: 1 1 47%; min-width: 0; }
 .chart-select select { appearance: none; -webkit-appearance: none; width: 100%; height: 46px; padding: 0 16px; padding-inline-end: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font: 13px 'JetBrains Mono', monospace; letter-spacing: 0.02em; cursor: pointer; }
 .chart-select::after { content: ''; position: absolute; inset-inline-end: 18px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
@@ -1798,6 +1811,51 @@ html.is-chart-full { overflow: hidden; }
 .chart-topbar .chart-intervals { flex: 1 1 auto; min-width: 0; }
 .chart-topbar .chart-select { flex: 0 0 150px; }
 .chart-card .chart-toolbar__tools > .button.button--icon:hover { color: var(--bone); border-color: var(--line-strong); }
+/* Pinned (starred) drawing tools — floating buttons on the chart */
+.chart-pinned-tools {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  inset-inline-end: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 100;
+  pointer-events: none;
+}
+.chart-pinned-tool {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--bone);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  min-width: 56px;
+  min-height: 56px;
+  flex-shrink: 0;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.chart-pinned-tool:hover { border-color: var(--bone); background: var(--panel); color: var(--up); transform: scale(1.08); }
+.chart-pinned-tool--active { border-color: var(--up); background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); box-shadow: 0 0 0 2px color-mix(in srgb, var(--up) 35%, transparent); }
+.chart-pinned-tool__icon { font-size: 18px; line-height: 1; }
+.chart-pinned-tool__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; line-height: 1.2; }
+
+/* Pin star on drawing toolbar buttons */
+.chart-drawing-tool-wrap { display: inline-flex; align-items: center; gap: 2px; position: relative; }
+.chart-drawing-pin {
+  width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--muted); cursor: pointer; font-size: 11px;
+  display: flex; align-items: center; justify-content: center; line-height: 1;
+}
+.chart-drawing-pin:hover { border-color: var(--bone); color: var(--bone); }
+.chart-drawing-pin[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 15%, transparent); }
 /* Drawing selection bar style controls */
 .chart-selection__linestyle, .chart-selection__channelwidth { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
 .chart-selection__linestyle span, .chart-selection__channelwidth span { color: var(--dim); font-size: 10px; }

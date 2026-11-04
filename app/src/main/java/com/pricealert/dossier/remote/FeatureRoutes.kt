@@ -126,13 +126,22 @@ private const val TAG = "Yildirim.Remote"
 
 /** Timeframes the chart feed speaks — the same list the phone's chart offers. */
 private val REMOTE_CHART_INTERVALS = listOf(
+    "1S" to "1S",
+    "5S" to "5S",
+    "10S" to "10S",
     "1" to "1M",
+    "2" to "2M",
     "3" to "3M",
     "5" to "5M",
+    "10M" to "10M",
     "15" to "15M",
     "30" to "30M",
+    "45M" to "45M",
     "1H" to "1H",
+    "2H" to "2H",
+    "3H" to "3H",
     "4H" to "4H",
+    "5H" to "5H",
     "1D" to "1D",
 )
 

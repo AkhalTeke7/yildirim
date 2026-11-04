@@ -896,3 +896,34 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 ### Order Block v5 identity and settings
 
 `bash tools/tests/run-order-block-compat.sh` runs the actual Pine interpreter against the supplied original and the repaired copy, verifying source recognition and preservation of legacy input values. `run-indicator-scope.sh` also exercises one visible entry for the exact known originals, non-destructive attachment suppression, removal/re-addition, and preservation of unrelated scripts with Room/Android stubs. The optional historical sample regression in `run-pine-order-block.sh` checks that increasing the default processed leg count from two to ten finds valid blocks in a 300-bar EURUSD window without changing the filters. None of these are Android device or live-feed tests.
+
+### Module loading (the “page could not be rendered” class)
+
+```sh
+node tools/tests/check-modules.mjs
+```
+
+Every dashboard file must parse as an **ES module**, because `index.html` loads
+`js/app.js` with `type="module"`. `node --check file.js` does not prove that: Node
+reads a bare `.js` file as CommonJS, whose body is wrapped in a function, so a
+top-level `return` passes there and then fails in the browser. That is exactly how
+`views/markets.js` shipped once: `renderIntervals()` was closed one brace too early,
+which ended `marketsView`, made the cleanup `return () => {…}` module-level, and the
+Markets page rendered “This page could not be rendered — Illegal return statement”
+instead of the chart. The script also resolves every relative import against the
+bundled assets.
+
+`python3 tools/check-dashboard.py` reports the same two problems (`'}' does not
+close anything`, `'return' outside a function`) with file:line, so a contributor
+who only runs the Python checks is warned too.
+
+To look at the page itself without a phone:
+
+```sh
+node tools/preview-dashboard.mjs        # http://localhost:8080 — sample data
+```
+
+It serves `app/src/main/assets/remote/` and the handful of endpoints the Markets
+page calls, which makes “does the chart mount?” a browser question rather than an
+Android one. The candles, drawings and alerts are generated, so they are a shape to
+look at, not market data.

@@ -1,0 +1,216 @@
+/**
+ * Desktop preview of the remote dashboard — no phone, no Android build.
+ *
+ * The dashboard normally talks to Ktor inside the app. This script serves the
+ * same `app/src/main/assets/remote/` tree over HTTP and answers the handful of
+ * endpoints the Markets page calls with **sample data**, so a page that fails to
+ * mount (for example a module that does not parse) can be seen and fixed on a
+ * laptop instead of only on a handset. Nothing here ships with the app, and the
+ * numbers are generated, so treat it as a viewport, not as market data.
+ *
+ *   node tools/preview-dashboard.mjs            # http://localhost:8080
+ *   PORT=9000 node tools/preview-dashboard.mjs
+ *   node tools/preview-dashboard.mjs --verify   # boot check, prints a verdict
+ *
+ * Every request is logged, so a missing endpoint shows up as a 404 line while the
+ * page is being poked at.
+ */
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(fileURLToPath(new URL('../app/src/main/assets/remote/', import.meta.url)));
+const port = Number(process.env.PORT || 8080);
+const verifyOnly = process.argv.includes('--verify');
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+// ------------------------------------------------------------------ sample data
+
+const INTERVALS = [
+  { value: '1', label: '1M', ms: 60e3 },
+  { value: '3', label: '3M', ms: 180e3 },
+  { value: '5', label: '5M', ms: 300e3 },
+  { value: '15', label: '15M', ms: 900e3 },
+  { value: '30', label: '30M', ms: 1800e3 },
+  { value: '1H', label: '1H', ms: 3600e3 },
+  { value: '4H', label: '4H', ms: 14400e3 },
+  { value: '1D', label: '1D', ms: 86400e3 },
+];
+
+const PAIRS = [
+  { pair: 'Gold / USD', symbol: 'XAUUSD', fixed: 2, price: 4152.4, change: 0.42, step: 0.1, rangePct: 0.4 },
+  { pair: 'EUR / USD', symbol: 'EURUSD', fixed: 5, price: 1.0842, change: -0.11, step: 0.00001, rangePct: 0.3 },
+  { pair: 'GBP / USD', symbol: 'GBPUSD', fixed: 5, price: 1.2681, change: 0.07, step: 0.00001, rangePct: 0.3 },
+  { pair: 'Bitcoin / USD', symbol: 'BTCUSD', fixed: 1, price: 68420, change: 1.35, step: 1, rangePct: 1.2 },
+];
+
+// A deterministic walk, so the same shape greets every reload.
+function candles(count, intervalValue, base) {
+  const interval = INTERVALS.find((entry) => entry.value === intervalValue) || INTERVALS[2];
+  const now = Date.UTC(2026, 10, 4, 9, 0, 0);
+  let seed = 7, price = base;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const out = [];
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const open = price;
+    const drift = (random() - 0.48) * base * 0.004;
+    const close = open + drift;
+    const high = Math.max(open, close) + random() * base * 0.002;
+    const low = Math.min(open, close) - random() * base * 0.002;
+    out.push({ t: now - index * interval.ms, o: open, h: high, l: low, c: close, v: Math.round(random() * 900) + 100 });
+    price = close;
+  }
+  return out;
+}
+
+const DRAWINGS = [
+  { id: 'preview-trend', tool: 'trend', color: '#f0b90b', width: 1.6, dash: null,
+    t1: Date.UTC(2026, 10, 4, 6, 30), p1: 4118, t2: Date.UTC(2026, 10, 4, 8, 15), p2: 4144 },
+  { id: 'preview-position', tool: 'long', color: '#4aa3ff', width: 1.6, dash: null,
+    t1: Date.UTC(2026, 10, 4, 7, 20), p1: 4128, p2: 4160, stopPrice: 4112,
+    t2: Date.UTC(2026, 10, 4, 8, 50) },
+];
+
+const ALERTS = [{
+  id: 'preview-alert', pair: 'Gold / USD', symbol: 'XAUUSD', targetInput: '4180', target: 4180,
+  direction: 'above', state: 'up', note: 'Preview level', channel: 'Phone', enabled: true,
+  currentPrice: 4152.4, phase: 'zone', createdAt: Date.now(),
+}];
+
+const FEATURES = [
+  { id: 'markets', title: 'Markets', rune: '𐰃', screen: 'MarketsScreen',
+    summary: 'Live quotes, the shared candle chart and chart appearance.',
+    capabilities: [{ title: 'Chart', operations: [
+      { id: 'chart', title: 'Shared candle chart', method: 'GET', path: '/api/markets/chart', kind: 'read', note: 'Sample data in this preview.' },
+      { id: 'pairs', title: 'Watchlist', method: 'GET', path: '/api/markets/pairs', kind: 'read' },
+    ] }] },
+  { id: 'alerts', title: 'Alerts', rune: '𐰔', summary: 'Price levels armed on the phone.',
+    capabilities: [{ title: 'Alerts', operations: [
+      { id: 'alerts', title: 'List alerts', method: 'GET', path: '/api/alerts', kind: 'read' },
+    ] }] },
+];
+
+const MARKET = {
+  pairs: { pairs: PAIRS },
+  chart: (interval = '5') => ({
+    symbol: 'XAUUSD', interval, status: 'Preview · sample bars', loading: false, failed: false,
+    requestedBars: 300, intervals: INTERVALS.map(({ value, label }) => ({ value, label })),
+    candles: candles(300, interval, 4152), drawings: DRAWINGS,
+    candleColors: { bull: '#0ab312', bear: '#e34f57' },
+  }),
+  skins: {
+    active: 'night', background: 'default', style: { background: '#0d0f12' },
+    skins: [{ id: 'night', background: '#0d0f12' }, { id: 'steel', background: '#dce1e6' }],
+    backgrounds: [{ id: 'default', label: 'Skin default', color: '' }, { id: 'navy', label: 'Navy', color: '#10243a' }],
+  },
+  'candle-themes': {
+    bull: '#0ab312', bear: '#e34f57',
+    themes: [{ id: 'classic', label: 'Green / Red' }],
+    appearance: { bodyUp: '#0ab312', bodyDown: '#e34f57', borderUp: '#0a8f12', borderDown: '#b93b44',
+      wickUp: '#0a8f12', wickDown: '#b93b44', showBody: true, showBorder: true, showWick: true, previousClose: false },
+  },
+  drawings: { drawings: DRAWINGS },
+  quotes: { quotes: PAIRS.map(({ symbol, price, change }) => ({ symbol, price, change, display: String(price) })) },
+};
+
+// ---------------------------------------------------------------------- routes
+
+function api(pathname, method, body) {
+  if (pathname === '/api/status') {
+    return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
+  }
+  if (pathname === '/api/features') return { features: FEATURES };
+  if (pathname === '/api/settings') {
+    return { themeMode: 'NIGHT', themes: [], skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
+  }
+  if (pathname === '/api/markets/pairs') return MARKET.pairs;
+  if (pathname === '/api/markets/skins') return MARKET.skins;
+  if (pathname === '/api/markets/candle-themes') return MARKET['candle-themes'];
+  if (pathname === '/api/markets/quotes') return MARKET.quotes;
+  if (pathname === '/api/markets/drawings') return MARKET.drawings;
+  if (pathname === '/api/markets/chart/open') return MARKET.chart(body?.interval || '5');
+  if (pathname === '/api/markets/chart') return MARKET.chart(typeof body?.interval === 'string' ? body.interval : '5');
+  if (pathname === '/api/markets/refresh') return { message: 'Preview snapshot', count: PAIRS.length, quotes: MARKET.quotes.quotes };
+  if (pathname === '/api/markets/skin' || pathname === '/api/markets/background' || pathname === '/api/markets/candles'
+    || pathname === '/api/markets/hidden' || pathname === '/api/markets/drawings') {
+    return { saved: true, ...MARKET.skins };
+  }
+  if (pathname === '/api/alerts') return { alerts: ALERTS, channels: ['Phone'], pairs: PAIRS.map((pair) => pair.pair) };
+  if (pathname === '/api/alerts/engine') return { total: 1, enabled: 1, feed: 'preview', quotes: PAIRS.length };
+  if (pathname === '/api/indicators/chart') return { attached: [] };
+  if (pathname === '/api/indicators/run') return { result: { overlay: true, boxes: [], plots: [], hlines: [], lines: [], labels: [], bgcolors: [] } };
+  return null;
+}
+
+function readBody(request) {
+  return new Promise((done) => {
+    let raw = '';
+    request.on('data', (chunk) => { raw += chunk; });
+    request.on('end', () => {
+      try { done(raw ? JSON.parse(raw) : {}); } catch { done({}); }
+    });
+  });
+}
+
+function send(response, status, payload, type = 'application/json; charset=utf-8') {
+  response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  response.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+}
+
+// A live channel is optional for the chart, but the shell asks for one. Accept
+// the upgrade, answer the handshake and stay quiet: the page shows "Preview".
+function upgrade(request, socket) {
+  const key = request.headers['sec-websocket-key'];
+  if (!key) { socket.destroy(); return; }
+  const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  socket.on('error', () => socket.destroy());
+}
+
+const server = createServer(async (request, response) => {
+  const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
+  const pathname = url.pathname;
+  if (pathname.startsWith('/api/')) {
+    const body = request.method === 'GET' || request.method === 'HEAD' ? {} : await readBody(request);
+    const payload = api(pathname, request.method, body);
+    if (payload === null) {
+      console.log(`${request.method} ${pathname} → 404 (no preview route)`);
+      return send(response, 404, { error: `No preview route for ${pathname}` });
+    }
+    console.log(`${request.method} ${pathname} → 200`);
+    return send(response, 200, payload);
+  }
+
+  const relative = normalize(pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
+  const file = join(root, relative);
+  if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
+    console.log(`${request.method} ${pathname} → 404`);
+    return send(response, 404, 'Not found', 'text/plain; charset=utf-8');
+  }
+  response.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  createReadStream(file).pipe(response);
+});
+
+server.on('upgrade', (request, socket) => (request.url.startsWith('/ws') ? upgrade(request, socket) : socket.destroy()));
+
+server.listen(port, '0.0.0.0', () => {
+  const address = `http://localhost:${port}`;
+  console.log(`Yildirim dashboard preview · sample data only · ${address}`);
+  console.log(`serving ${root}`);
+  if (verifyOnly) {
+    server.close();
+    console.log('OK — preview server boots and routes are registered');
+  }
+});

@@ -677,6 +677,8 @@ export default async function marketsView(ctx, container, feature) {
         el('span', { class: 'chart-interval-select__arrow', text: '▼' }),
       );
     }
+    // Do not rebuild or auto-scroll the rail on every incoming price tick.
+    renderStatus();
   }
 
   function openIntervalList() {
@@ -725,9 +727,6 @@ export default async function marketsView(ctx, container, feature) {
       body: el('div', { class: 'chart-interval-list', style: { padding: '10px 0', minWidth: '200px', maxHeight: '400px', overflowY: 'auto' } }, ...rows),
       onClose: () => { intervalDropdown = null; },
     });
-  }
-    // Do not rebuild or auto-scroll the rail on every incoming price tick.
-    renderStatus();
   }
 
   /** Explain the feed state beside the selected instrument, not in the middle of the header. */

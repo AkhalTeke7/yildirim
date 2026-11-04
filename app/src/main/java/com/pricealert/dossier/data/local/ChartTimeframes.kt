@@ -36,7 +36,7 @@ enum class ChartTimeframe(val value: String, val label: String, val barMs: Long)
     ;
 
     companion object {
-        /** Everything the feed speaks, in the order both surfaces show it. */
+        /** Every chart timeframe, in the order both surfaces show it. */
         val all: List<ChartTimeframe> = entries
 
         /** The wire values as `(resolution, label)` pairs for the JSON routes. */

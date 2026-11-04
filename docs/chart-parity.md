@@ -20,6 +20,14 @@ there is no "second chart" anywhere — see §2.
 
 1S, 5S, 10S, 1M, 2M, 3M, 5M, 10M, 15M, 30M, 45M, 1H, 2H, 3H, 4H, 5H, 1D.
 
+Not every listed interval is a native TradingView series. `TradingViewChartFeed`
+subscribes to live quote updates on the same socket for 1S/5S/10S, builds OHLC
+bars and caches them by symbol/timeframe; they start collecting when the feed
+opens, so there is no fabricated pre-subscription tick history. For 5H it
+requests 1H bars and folds them into five-hour buckets, including updates to the currently forming
+bucket. This avoids asking the service for the unsupported resolutions that
+returned `series_error`.
+
 Both surfaces read `data/local/ChartTimeframes.kt`, so the two lists cannot drift
 again. Before that file existed they were separate literals — the browser offered
 17 and the phone 8 — and a browser-chosen `10M` reached the phone without any of

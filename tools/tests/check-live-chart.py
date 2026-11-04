@@ -14,13 +14,36 @@ web = (root / 'app/src/main/assets/remote/js/views/markets.js').read_text()
 assert 'private val CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.pairs' in markets
 assert 'private val REMOTE_CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.pairs' in routes
 for interval, label, millis in [
-    ('5S', '5S', '5_000L'), ('1', '1M', '60_000L'), ('3', '3M', '180_000L'), ('5', '5M', '300_000L'),
+    ('1S', '1S', '1_000L'), ('5S', '5S', '5_000L'), ('10S', '10S', '10_000L'),
+    ('1', '1M', '60_000L'), ('3', '3M', '180_000L'), ('5', '5M', '300_000L'),
     ('10M', '10M', '600_000L'), ('15', '15M', '900_000L'), ('30', '30M', '1_800_000L'),
     ('45M', '45M', '2_700_000L'), ('1H', '1H', '3_600_000L'), ('2H', '2H', '7_200_000L'),
     ('4H', '4H', '14_400_000L'), ('5H', '5H', '18_000_000L'), ('1D', '1D', '0L'),
 ]:
     assert f'("{interval}", "{label}", {millis})' in timeframes, (interval, label)
 assert 'fun barMillis(value: String): Long = of(value)?.barMs ?: 0L' in timeframes
+# TradingView rejects synthetic seconds and 5H series. Seconds come from quote
+# updates on the same socket; 5H is made from five one-hour source bars.
+assert '"qsd" -> mergeQuote(packet)' in feed
+assert '"quote_create_session"' in feed and '"quote_add_symbols"' in feed
+assert '"quote_fast_symbols"' in feed and '"lp_time"' in feed
+assert 'val sourceInterval = if (isFiveHourInterval()) "1H" else interval' in feed
+assert '.put(SERIES_SYMBOL).put(sourceInterval).put(sourceBars)' in feed
+assert 'aggregateFiveHourBars(fiveHourSourceBars.values)' in feed
+assert 'Math.floorDiv(bar.time, FIVE_HOUR_MS) * FIVE_HOUR_MS' in feed
+for field in (
+    'open = previous.open', 'high = maxOf(previous.high, bar.high)',
+    'low = minOf(previous.low, bar.low)', 'close = bar.close',
+    'volume = previous.volume + bar.volume',
+):
+    assert field in feed, field
+for field in (
+    'open = previous?.open ?: price', 'high = maxOf(previous?.high ?: price, price)',
+    'low = minOf(previous?.low ?: price, price)', 'close = close',
+):
+    assert field in feed, field
+assert 'private fun isSecondInterval(): Boolean = interval.uppercase() in SECOND_INTERVALS' in feed
+assert 'val SECOND_INTERVALS = setOf("1S", "5S", "10S")' in feed
 # The preview server keeps its own sample data, so it can silently drift back to a
 # shorter timeframe list and make the app look like it lost the seconds.
 preview = (root / 'tools/preview-dashboard.mjs').read_text()
@@ -51,7 +74,6 @@ assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; wid
 assert '.chart-drawing-pin {\n  position: absolute;' in styles
 assert 'chart-pinned-tool__label' not in styles, 'the floating palette lost its labels'
 assert '.chart-pinned-tool {\n  pointer-events: auto;\n  position: relative;\n  width: 30px;' in styles
-assert '.put(SERIES_SYMBOL).put(interval).put(requestedBars)' in feed
 assert 'LiveCandleTransition()' in chart and 'withFrameNanos' in chart
 assert 'legendBar.close' in chart and 'formatPrice(lastPrice' in chart
 assert 'axisScale.values.forEach { price ->' in chart
@@ -72,4 +94,4 @@ assert 'private fun nextDash(' in markets and 'private fun nextChannelWidth(' in
 assert 'contentDescription = "Drawing line style"' in markets
 assert 'contentDescription = "Channel width"' in markets
 
-print('OK — shared timeframe list, line style and channel width parity, interval routing, shared selection, native plot without grid and display-only animation wiring')
+print('OK — shared timeframe list, synthetic second/5H resampling, line style and channel width parity, interval routing, native plot and display-only animation wiring')

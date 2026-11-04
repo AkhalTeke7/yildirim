@@ -1835,8 +1835,9 @@ td.mono-cell {
 .button__badge { position: absolute; top: -6px; inset-inline-end: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
 .button__badge[hidden] { display: none; }
 /* The chart is the page: it takes most of the viewport, and the price axis on its
-   right is a real scale you can scroll. */
-.chart-card .chart { height: clamp(460px, 74vh, 980px); border-radius: 16px; }
+   right is a real scale you can scroll. Keep a 500px floor so candle detail does
+   not collapse at normal browser zoom compared with the larger 90% view. */
+.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }
 .chart-draw .button, .chart-controls > .button--ghost { height: 44px; border-radius: 14px; padding: 0 18px; border-color: var(--line-strong); }
 .chart-draw .button { width: 100%; justify-content: center; background: var(--filled); color: var(--on-filled); border-color: var(--filled); font: 12px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; }
 .chart-draw .button:hover:not(:disabled) { filter: none; background: var(--bone); border-color: var(--bone); color: var(--bg); }

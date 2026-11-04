@@ -78,6 +78,7 @@ assert "title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool'" in web
 assert 'chart-pinned-tool__remove' in web
 assert 'pinnedToolsContainer.remove();' in web
 styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
+assert '.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }' in styles
 assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }' in styles
 assert '.chart-drawing-pin {\n  position: absolute;' in styles
 assert 'chart-pinned-tool__label' not in styles, 'the floating palette lost its labels'

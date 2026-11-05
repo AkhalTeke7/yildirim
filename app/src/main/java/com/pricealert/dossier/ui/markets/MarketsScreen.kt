@@ -360,7 +360,11 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var indicatorsOpen by remember { mutableStateOf(false) }
     var hiddenIndicatorIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var expandedIndicatorTables by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var indicatorListExpanded by remember { mutableStateOf(true) }
+    // Collapsed on first paint, matching the dashboard: the list is a reference
+    // panel, and an open one pushes the candles down the screen before the trader
+    // has asked for it. The header still shows the count, so nothing is hidden
+    // that the trader needs to know about, and expanding is one tap.
+    var indicatorListExpanded by remember { mutableStateOf(false) }
     val activeIndicators = attachedIndicators.filter { it.visible }
     val tableIndicatorIds = indicatorRuntimes.filter { runtime ->
         runtime.inputs.any { it.title == "Show Order Blocks Table" }

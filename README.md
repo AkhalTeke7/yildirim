@@ -343,6 +343,9 @@ chart renders what the script actually produced.
   re-opened in the editor or re-attached later — removing it from the chart
   never deletes the library entry, and deleting a library entry never breaks a
   chart that already uses it.
+* **Split view**: every Android pane owns its own indicator view model, collapsible
+  quick list, hidden eyes and overlays; the indicator panel edits the focused
+  pane's chart rather than one list shared by the whole grid.
 * **Settings**: `input.bool/int/float/string/color/timeframe/source` become
   native controls (switch, stepper, text field, swatch row, timeframe chips)
   grouped exactly like the script's `group=` strings.
@@ -424,7 +427,10 @@ anchored in data space (bar time + price), so they stay glued to the chart while
 you pan, zoom or receive new candles. The drawing tool **stays armed**: draw as
 many shapes as you like, one after another — each new stroke is added to the
 existing list instead of replacing it. The strip's cursor (✕) and the pencil
-icon in the header switch back to panning.
+icon in the header switch back to panning. A Fibonacci retracement starts at
+**100% on the first anchor** and ends at **0% on the second**, with the standard
+78.6 / 61.8 / 50 / 38.2 / 23.6 levels in between, on both the phone and the
+dashboard.
 
 ## Remote Access — the phone as a local web server
 

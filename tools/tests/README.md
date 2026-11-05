@@ -929,3 +929,21 @@ It serves `app/src/main/assets/remote/` and the handful of endpoints the Markets
 page calls, which makes “does the chart mount?” a browser question rather than an
 Android one. The candles, drawings and alerts are generated, so they are a shape to
 look at, not market data.
+
+### Split-view indicators and Fibonacci direction
+
+```sh
+python3 tools/tests/check-split-view.py
+python3 tools/tests/check-native-pane-indicators.py
+node --experimental-default-type=module tools/tests/chart-fibonacci.mjs
+JAVA_HOME=... tools/tests/run-native-drawing.sh
+```
+
+`check-split-view.py` now expects **every** Android pane to receive its own
+indicator layers and quick list instead of gating overlays on the focused pane;
+`check-native-pane-indicators.py` isolates that wiring (one keyed
+`IndicatorsViewModel` per pane, bound to its own feed and unbound on disposal).
+`chart-fibonacci.mjs` runs the real web canvas renderer and checks that a drag
+starts at 100% and ends at 0%, with the standard retracement levels between.
+`run-native-drawing.sh` compiles the same `fibLevelY()` math against a JVM stub;
+neither is an Android build or an on-device test.

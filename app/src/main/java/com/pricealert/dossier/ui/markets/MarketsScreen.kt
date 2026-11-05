@@ -83,6 +83,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -353,31 +354,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var interval by remember { mutableStateOf(DEFAULT_CHART_INTERVAL) }
     var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var pairMenuOpen by remember { mutableStateOf(false) }
-    val indicatorsVm: IndicatorsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val attachedIndicators by indicatorsVm.attached.collectAsStateCompat()
-    val indicatorRuntimes by indicatorsVm.runtimes.collectAsStateCompat()
     var indicatorsOpen by remember { mutableStateOf(false) }
-    // Persisted per chart (symbol|interval) by the indicators view model: hiding
-    // used to live in `remember` here, so switching tabs and coming back showed
-    // every indicator again.
-    val hiddenIndicatorIds by indicatorsVm.hidden.collectAsStateCompat()
-    var expandedIndicatorTables by remember { mutableStateOf<Set<String>>(emptySet()) }
-    // Collapsed on first paint, matching the dashboard: the list is a reference
-    // panel, and an open one pushes the candles down the screen before the trader
-    // has asked for it. The header still shows the count, so nothing is hidden
-    // that the trader needs to know about, and expanding is one tap.
-    var indicatorListExpanded by remember { mutableStateOf(false) }
-    val activeIndicators = attachedIndicators.filter { it.visible }
-    val tableIndicatorIds = indicatorRuntimes.filter { runtime ->
-        runtime.inputs.any { it.title == "Show Order Blocks Table" }
-    }.map { it.attachment.id }.toSet()
-    val indicatorLayers = remember(indicatorRuntimes, hiddenIndicatorIds, expandedIndicatorTables) {
-        indicatorRuntimes.filter { it.attachment.visible && it.attachment.id !in hiddenIndicatorIds }.map { runtime ->
-            val layer = runtime.asLayer()
-            if (runtime.attachment.id in tableIndicatorIds && runtime.attachment.id !in expandedIndicatorTables)
-                layer.copy(drawings = layer.drawings.copy(table = null)) else layer
-        }
-    }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
     val isOnline = selectedMarket?.online == true
     // Split view: the layout, the extra panes, and which pane the controls drive.
@@ -386,6 +363,20 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var focusedPane by remember { mutableStateOf(0) }
     // A narrower layout hides the panes, so focus has to come back to the shared chart.
     LaunchedEffect(paneLayout) { if (focusedPane >= paneLayout.count) focusedPane = 0 }
+    // Every chart owns its own indicator view model. One shared model bound to
+    // the focused pane could only paint overlays on that one chart, and its
+    // hidden eyes applied to the whole grid. Keyed by pane index, each model
+    // follows that pane's symbol|interval and its own candle feed.
+    val paneIndicators = mutableListOf<PaneIndicators>()
+    for (index in 0 until paneLayout.count) {
+        key(index) {
+            val snapshot = paneSnapshot(index, chart, paneFeeds)
+            paneIndicators += rememberPaneIndicators(index, snapshot)
+        }
+    }
+    val focusedUi = paneIndicators.getOrNull(focusedPane)?.ui
+    val focusedSymbol = focusedUi?.symbol?.takeIf { it.isNotBlank() } ?: selectedMarket?.symbol.orEmpty()
+    val focusedInterval = focusedUi?.interval?.takeIf { it.isNotBlank() } ?: interval
 
     LaunchedEffect(viewModel) { viewModel.refresh() }
     // The feed is shared with the web. Follow remote symbol/timeframe changes
@@ -397,26 +388,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
             TRACKED_PAIRS.firstOrNull { it.symbol == chart.symbol }?.let { selectedPair = it.pair }
             if (chart.interval.isNotBlank()) interval = chart.interval
         }
-    }
-    // A multi-chart layout has one chart per pane, and indicators belong to the
-    // chart you are looking at. Binding the main chart regardless meant an
-    // indicator could only ever be attached to pane 1 — never to one pane of a
-    // split layout, which is what "activate on just one part" was asking for.
-    // Observed, not read once: a pane's feed fills in asynchronously, and a
-    // one-shot `.value` would bind the panel to an empty symbol.
-    val focusedFeed = if (focusedPane <= 0) null else paneFeeds.getOrNull(focusedPane - 1)
-    val focusedSnapshot = focusedFeed?.state?.collectAsStateCompat()?.value
-    val focusedSymbol = focusedSnapshot?.symbol?.takeIf { it.isNotBlank() } ?: selectedMarket?.symbol.orEmpty()
-    val focusedInterval = focusedSnapshot?.interval?.takeIf { it.isNotBlank() } ?: interval
-    LaunchedEffect(focusedSymbol, focusedInterval) {
-        if (focusedSymbol.isNotBlank() && focusedInterval.isNotBlank()) {
-            indicatorsVm.bindChart(focusedSymbol, focusedInterval)
-        }
-    }
-    LaunchedEffect(selectedMarket?.symbol, interval, chart.symbol, chart.interval, chart.candles) {
-        indicatorsVm.setCandles(
-            if (chart.symbol == selectedMarket?.symbol && chart.interval == interval) chart.candles else emptyList(),
-        )
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -503,20 +474,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         chart = if (chart.symbol == selectedMarket.symbol && chart.interval == interval) chart
                             else chart.copy(candles = emptyList(), loading = true, failed = false),
                         interval = interval,
-                        indicators = indicatorLayers,
-                        indicatorCount = attachedIndicators.size,
-                        quickIndicators = activeIndicators,
-                        hiddenIndicatorIds = hiddenIndicatorIds,
-                        tableIndicatorIds = tableIndicatorIds,
-                        expandedIndicatorTables = expandedIndicatorTables,
-                        indicatorListExpanded = indicatorListExpanded,
-                        onIndicatorListExpanded = { indicatorListExpanded = it },
-                        onQuickIndicator = { id -> indicatorsVm.setHidden(id, id !in hiddenIndicatorIds) },
-                        onQuickTable = { id ->
-                            val expand = id !in expandedIndicatorTables
-                            expandedIndicatorTables = if (expand) expandedIndicatorTables + id else expandedIndicatorTables - id
-                            indicatorsVm.setDashboardExpanded(id, expand)
-                        },
+                        paneIndicators = paneIndicators,
                         settings = settings,
                         onInterval = {
                             if (focusedPane == 0) {
@@ -553,12 +511,15 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
         item { Spacer(Modifier.height(28.dp)) }
     }
         if (indicatorsOpen) {
-            IndicatorsPanel(
-                viewModel = indicatorsVm,
-                symbol = focusedSymbol.ifBlank { selectedMarket?.symbol.orEmpty() },
-                interval = focusedInterval.ifBlank { interval },
-                onClose = { indicatorsOpen = false },
-            )
+            val focusedIndicators = paneIndicators.getOrNull(focusedPane) ?: paneIndicators.firstOrNull()
+            if (focusedIndicators != null) {
+                IndicatorsPanel(
+                    viewModel = focusedIndicators.vm,
+                    symbol = focusedSymbol.ifBlank { selectedMarket?.symbol.orEmpty() },
+                    interval = focusedInterval.ifBlank { interval },
+                    onClose = { indicatorsOpen = false },
+                )
+            }
         }
     }
 }
@@ -607,21 +568,100 @@ private fun QuickIndicatorList(
     }
 }
 
+/**
+ * One chart pane's indicator state. Split view gives every pane its own
+ * attachments, overlays, hidden eyes and Order Blocks table controls; one list
+ * over the whole grid used to make a hide on one chart switch the same overlay
+ * off on every other chart.
+ */
+private data class PaneIndicatorUi(
+    val index: Int,
+    val symbol: String,
+    val interval: String,
+    val layers: List<IndicatorLayer>,
+    val active: List<ChartIndicatorEntity>,
+    val attachedCount: Int,
+    val hidden: Set<String>,
+    val tableIds: Set<String>,
+    val expandedTables: Set<String>,
+    val listExpanded: Boolean,
+    val onListExpanded: (Boolean) -> Unit,
+    val onVisibility: (String) -> Unit,
+    val onTable: (String) -> Unit,
+)
+
+private data class PaneIndicators(
+    val vm: IndicatorsViewModel,
+    val ui: PaneIndicatorUi,
+)
+
+/** One indicator view model per pane, bound to that pane's own instrument. */
+@Composable
+private fun rememberPaneIndicators(index: Int, snapshot: ChartSnapshot): PaneIndicators {
+    val vm: IndicatorsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "markets-indicators-$index")
+    val attached by vm.attached.collectAsStateCompat()
+    val runtimes by vm.runtimes.collectAsStateCompat()
+    val hidden by vm.hidden.collectAsStateCompat()
+    var listExpanded by remember(index) { mutableStateOf(false) }
+    var expandedTables by remember(index) { mutableStateOf<Set<String>>(emptySet()) }
+    val symbol = snapshot.symbol
+    val interval = snapshot.interval
+    LaunchedEffect(vm, symbol, interval, snapshot.candles) {
+        if (symbol.isNotBlank() && interval.isNotBlank()) {
+            vm.bindChart(symbol, interval)
+            vm.setCandles(snapshot.candles)
+        }
+    }
+    // A pane's view model is keyed by index, so it outlives a layout change.
+    // Release its Room collector and cached overlays when the pane disappears.
+    DisposableEffect(vm) { onDispose { vm.unbind() } }
+    val active = attached.filter { it.visible }
+    val tableIds = runtimes.filter { runtime ->
+        runtime.inputs.any { it.title == "Show Order Blocks Table" }
+    }.map { it.attachment.id }.toSet()
+    val layers = remember(runtimes, hidden, expandedTables, tableIds) {
+        runtimes.filter { it.attachment.visible && it.attachment.id !in hidden }.map { runtime ->
+            val layer = runtime.asLayer()
+            if (runtime.attachment.id in tableIds && runtime.attachment.id !in expandedTables)
+                layer.copy(drawings = layer.drawings.copy(table = null)) else layer
+        }
+    }
+    val ui = PaneIndicatorUi(
+        index = index,
+        symbol = symbol,
+        interval = interval,
+        layers = layers,
+        active = active,
+        attachedCount = attached.size,
+        hidden = hidden,
+        tableIds = tableIds,
+        expandedTables = expandedTables,
+        listExpanded = listExpanded,
+        onListExpanded = { listExpanded = it },
+        onVisibility = { id -> vm.setHidden(id, id !in hidden) },
+        onTable = { id ->
+            val expand = id !in expandedTables
+            expandedTables = if (expand) expandedTables + id else expandedTables - id
+            vm.setDashboardExpanded(id, expand)
+        },
+    )
+    return PaneIndicators(vm, ui)
+}
+
+/** Pane 0 is the shared chart; panes 1..n stream from their own feed. */
+@Composable
+private fun paneSnapshot(index: Int, primary: ChartSnapshot, extra: List<TradingViewChartFeed>): ChartSnapshot {
+    if (index == 0) return primary
+    val feed = extra.getOrNull(index - 1) ?: return ChartSnapshot()
+    return feed.state.collectAsStateCompat().value
+}
+
 @Composable
 private fun MarketCard(
     market: MarketUi,
     chart: ChartSnapshot,
     interval: String,
-    indicators: List<IndicatorLayer>,
-    indicatorCount: Int,
-    quickIndicators: List<ChartIndicatorEntity>,
-    hiddenIndicatorIds: Set<String>,
-    tableIndicatorIds: Set<String>,
-    expandedIndicatorTables: Set<String>,
-    indicatorListExpanded: Boolean,
-    onIndicatorListExpanded: (Boolean) -> Unit,
-    onQuickIndicator: (String) -> Unit,
-    onQuickTable: (String) -> Unit,
+    paneIndicators: List<PaneIndicators>,
     settings: AppSettings,
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
@@ -639,6 +679,22 @@ private fun MarketCard(
     onFocusPane: (Int) -> Unit = {},
     onChooseLayout: (ChartPaneLayout) -> Unit = {},
 ) {
+    // Single-chart views (the card and the full-screen dialog) read pane 0.
+    // Split view hands the whole list to the grid, so every cell paints its own
+    // overlays and its own collapsible indicator list.
+    val primaryUi = paneIndicators.firstOrNull()?.ui
+    val focusedUi = paneIndicators.getOrNull(focusedPane)?.ui
+    val indicators = primaryUi?.layers.orEmpty()
+    val indicatorCount = focusedUi?.attachedCount ?: primaryUi?.attachedCount ?: 0
+    val quickIndicators = primaryUi?.active.orEmpty()
+    val hiddenIndicatorIds = primaryUi?.hidden.orEmpty()
+    val tableIndicatorIds = primaryUi?.tableIds.orEmpty()
+    val expandedIndicatorTables = primaryUi?.expandedTables.orEmpty()
+    val indicatorListExpanded = primaryUi?.listExpanded ?: false
+    val onIndicatorListExpanded: (Boolean) -> Unit = { primaryUi?.onListExpanded?.invoke(it) }
+    val onQuickIndicator: (String) -> Unit = { primaryUi?.onVisibility?.invoke(it) }
+    val onQuickTable: (String) -> Unit = { primaryUi?.onTable?.invoke(it) }
+    val paneUi = paneIndicators.map { it.ui }
     val palette = Dossier.colors
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -1055,18 +1111,15 @@ private fun MarketCard(
         Box(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it }) {
             if (paneLayout.count > 1) {
                 // Split view is a viewing mode: pane 0 keeps the drawing tools and the
-                // alert line, and the extra panes show candles. Indicators are the
-                // exception — they follow the focused pane, because the panel and the
-                // quick list below already act on it and painting them on pane 0
-                // showed an overlay on the chart the trader was not looking at.
+                // alert line, and the extra panes show candles. Every pane still
+                // carries its own indicator overlays and its own quick list —
+                // the eyes and the table controls act on that chart only.
                 SplitChartGrid(
                     layout = paneLayout,
                     primary = chart,
                     extra = paneFeeds,
                     focused = focusedPane,
-                    // The card's own layer list, filtered in MarketsScreen and passed
-                    // in as `indicators` — the same list the single-pane chart uses.
-                    indicatorLayers = indicators,
+                    panes = paneUi,
                     style = ChartPaneStyle(
                         precisionOf = { symbol ->
                             TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: marketMeta.fixed
@@ -2513,25 +2566,21 @@ private fun SplitChartGrid(
     primary: ChartSnapshot,
     extra: List<TradingViewChartFeed>,
     focused: Int,
-    indicatorLayers: List<IndicatorLayer>,
+    panes: List<PaneIndicatorUi>,
     style: ChartPaneStyle,
 ) {
     // Any rows x columns the layout asks for: pane 0 is the shared chart, the
-    // rest are the extra feeds in order.
-    //
-    // Panes stay read-only — no drawings, no alert line. The one thing that does
-    // follow a pane is its overlays, and only on the focused pane: the indicators
-    // panel and the eye list beside the grid already act on that chart, so
-    // painting them anywhere else showed an overlay on a chart nobody was editing.
-    val overlaysOn: List<IndicatorLayer> = indicatorLayers
+    // rest are the extra feeds in order. Each cell receives its own indicator
+    // state — overlays, hidden eyes and the collapsible quick list — so a hide
+    // on one chart never reaches the others.
     Column(Modifier.fillMaxSize()) {
         for (row in 0 until layout.rows) {
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 for (column in 0 until layout.columns) {
                     val index = row * layout.columns + column
-                    val layers = if (index == focused) overlaysOn else emptyList()
-                    if (index == 0) PaneChart(primary, 0, style, layers)
-                    else FeedPane(extra.getOrNull(index - 1), index, style, layers)
+                    val paneUi = panes.getOrNull(index)
+                    if (index == 0) PaneChart(primary, 0, style, paneUi)
+                    else FeedPane(extra.getOrNull(index - 1), index, style, paneUi)
                 }
             }
         }
@@ -2544,24 +2593,23 @@ private fun RowScope.FeedPane(
     feed: TradingViewChartFeed?,
     index: Int,
     style: ChartPaneStyle,
-    layers: List<IndicatorLayer>,
+    paneUi: PaneIndicatorUi?,
 ) {
     if (feed == null) {
         Spacer(Modifier.weight(1f))
         return
     }
     val snapshot by feed.state.collectAsStateCompat()
-    PaneChart(snapshot, index, style, layers)
+    PaneChart(snapshot, index, style, paneUi)
 }
 
-/** One cell: candles, the pane's own symbol label, and a tap target for focus. */
+/** One cell: candles, the pane's own symbol label, overlays and quick indicator list. */
 @Composable
 private fun RowScope.PaneChart(
     snapshot: ChartSnapshot,
     index: Int,
     style: ChartPaneStyle,
-    /** The focused pane draws the chart's overlays; the rest stay bare candles. */
-    indicatorLayers: List<IndicatorLayer> = emptyList(),
+    paneUi: PaneIndicatorUi? = null,
 ) {
     val palette = Dossier.colors
     val focused = index == style.focused
@@ -2579,7 +2627,7 @@ private fun RowScope.PaneChart(
             candles = snapshot.candles,
             precision = style.precisionOf(snapshot.symbol),
             modifier = Modifier.fillMaxSize(),
-            layers = indicatorLayers,
+            layers = paneUi?.layers.orEmpty(),
             resetKey = snapshot.symbol + snapshot.interval,
             viewportKey = snapshot.symbol,
             loading = snapshot.loading,
@@ -2599,6 +2647,13 @@ private fun RowScope.PaneChart(
             fontSize = 8.sp,
             color = if (focused) palette.red else palette.muted,
         )
+        paneUi?.let { ui ->
+            QuickIndicatorList(
+                ui.active, ui.hidden, ui.tableIds, ui.expandedTables,
+                ui.listExpanded, ui.onListExpanded, ui.onVisibility, ui.onTable,
+                Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 26.dp),
+            )
+        }
         if (snapshot.candles.isEmpty()) {
             // The shared chart already explains itself; an extra pane used to sit
             // there as a blank rectangle, which reads as a broken layout.

@@ -208,8 +208,11 @@ CALL_IMPORTS = {
     "Text": ("androidx.compose.material3.Text", r"(?<![\w.])Text\s*[(<]"),
 }
 for path, text in sources.items():
-    imports = set(re.findall(r"^import ([\w.]+)", text, re.M))
-    simple = {name.rsplit(".", 1)[-1] for name in imports}
+    # A star import (`androidx.compose.foundation.layout.*`) satisfies every
+    # symbol in that package. The old pattern stopped at the dot before `*`, so
+    # it reported a wildcard file as missing imports the compiler can see.
+    imports = set(re.findall(r"^import ([\w.*]+)", text, re.M))
+    simple = {name.rsplit(".", 1)[-1] for name in imports if not name.endswith(".*")}
     if any(name.endswith(".*") for name in imports):
         continue
     declared_here = set(re.findall(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(", text))

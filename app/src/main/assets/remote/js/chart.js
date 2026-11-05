@@ -95,7 +95,15 @@ export const DRAWING_TOOLS = [
   { id: 'erase', label: 'Eraser', icon: 'eraser' },
 ];
 const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
-const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+// Retracement fractions measured from the *second* anchor (0%) back to the
+// first (100%). Drawing therefore starts at 100% and ends at 0%, with the
+// standard 78.6 / 61.8 / 50 / 38.2 / 23.6 levels in between.
+export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+
+/** Screen y for a retracement level: level 1 is the first anchor, 0 the second. */
+export function fibLevelY(y1, y2, level) {
+  return y1 + (y2 - y1) * (1 - level);
+}
 const DRAWING_STYLE_KEY = 'yildirim.chart.drawingStyles.v1';
 const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !== 'none' && id !== 'erase'));
 function cleanDrawingStyle(value) {
@@ -1016,7 +1024,10 @@ function buildDrawing(kind, a, b) {
         const rx = Math.max(1, Math.abs(x2 - x1) / 2); const ry = Math.max(1, Math.abs(y2 - y1) / 2);
         distance = Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
       } else if (d.tool === 'fib') {
-        distance = Math.min(...FIB_LEVELS.map((level) => distanceToSegment(x, y, x1, y1 + (y2 - y1) * level, x2, y1 + (y2 - y1) * level)));
+        distance = Math.min(...FIB_LEVELS.map((level) => {
+          const lineY = fibLevelY(y1, y2, level);
+          return distanceToSegment(x, y, x1, lineY, x2, lineY);
+        }));
       } else if (d.tool === 'brush') {
         const pts = d.points || [];
         for (let i = 1; i < pts.length; i += 1) {
@@ -1571,7 +1582,7 @@ function buildDrawing(kind, a, b) {
           const left = Math.min(x1, x2); const right = Math.max(x1, x2);
           ctx.setLineDash(dashOf(d.dash));
           FIB_LEVELS.forEach((level) => {
-            const y = y1 + (y2 - y1) * level;
+            const y = fibLevelY(y1, y2, level);
             ctx.globalAlpha = level === 0.5 ? 0.95 : 0.6;
             ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
             ctx.font = '10px "JetBrains Mono", monospace';

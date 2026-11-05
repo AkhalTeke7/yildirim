@@ -643,8 +643,11 @@ private fun MarketCard(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-    // A wall of panes needs more room than one chart, or each cell is a stamp.
-    val chartHeight = (if (landscape) 300.dp else 336.dp) + if (paneLayout.count > 2) 110.dp else 0.dp
+    // A wall of panes needs more room than one chart, or each cell is a stamp — and the
+    // chart itself scales with the window, so both the single chart and the wall of
+    // panes stop being a fixed number that looks wrong on the next phone.
+    val chartHeight =
+        chartHeightDp(configuration.screenWidthDp, configuration.screenHeightDp, paneLayout.count).dp
 
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
     var targetText by remember(market.symbol) { mutableStateOf("") }

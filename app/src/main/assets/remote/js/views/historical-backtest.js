@@ -1,11 +1,14 @@
 import {api} from '../api.js';
 import {button, el, field, modal} from '../ui.js';
-import {aggregateHistory, openHistoryTrade, advanceHistoryTrade, closeHistoryTrade} from '../historical-simulation.js';
+import {aggregateHistory, mergeAggregated, openHistoryTrade, advanceHistoryTrade, closeHistoryTrade} from '../historical-simulation.js';
+import {
+  REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS,
+  minutesForInterval, intervalForMinutes, labelForMinutes, clampLookbackMonths, nextSpeed,
+} from '../replay-timeframes.js';
 
 /**
  * How many leading bars of the phone's `open` window seed the view. The chart
- * needs more than one to build a price scale, but a whole 5000-bar window would
- * start the replay at the end of the data instead of at the chosen date.
+ * also gets months of aggregated context, so this is only the revealed tip.
  */
 export const REPLAY_SEED_BARS = 6;
 
@@ -14,15 +17,18 @@ export const REPLAY_SEED_BARS = 6;
  *
  * The replay itself does not live here: it borrows the page's main chart through
  * `host`, so the candles the user already has in front of them are the ones that
- * step forward. This module owns the download, the start time and the floating
- * panel; `markets.js` owns the chart and the live feed.
+ * step forward. This module owns the download, the start time, the lookback and
+ * the floating panel; `markets.js` owns the chart, its top timeframes and the
+ * live feed.
  */
 export function openHistoricalBacktest(symbol, host = null) {
   let disposed = false, downloading = false, stopDownload = false, busy = false, running = false;
   let timer = null, progressTimer = null;
-  let historySupported = false, available = false, bars = [], position = null, trades = [];
-  let pendingGap = false, uncertain = false, uncertainCount = 0, timeframe = 1;
-  let sessionEnd = 0;
+  let historySupported = false, available = false, bars = [], context = [], position = null, trades = [];
+  let pendingGap = false, uncertain = false, uncertainCount = 0;
+  let timeframe = 1, speed = 1;
+  let sessionStart = 0, sessionEnd = 0, startMs = 0, contextStart = 0;
+  let lookbackMonths = REPLAY_LOOKBACK_MONTHS;
   /** Provider code from the phone (`XAUUSD`), used for the chart title. */
   let providerSymbol = '';
   /** True once the chart has been handed over; before that it is still live. */
@@ -41,6 +47,7 @@ export function openHistoricalBacktest(symbol, host = null) {
   const vpnNote = el('p', { class: 'history-warning', role: 'note', text: 'If downloading fails or stalls, turn on a VPN (for example a Europe or US location) and try again. HistData blocks some networks and regions.' });
   const date = field({ label: 'Start date (YYYY-MM-DD, UTC−5)', value: '2000-01-01', type: 'date' });
   const time = field({ label: 'Start time (HH:MM, UTC−5)', value: '00:00', type: 'time' });
+  const lookback = field({ label: 'Months of context before start', value: String(REPLAY_LOOKBACK_MONTHS), type: 'number' });
   const quantity = field({ label: 'Quantity (base units)', value: '1000', type: 'number' });
   const spread = field({ label: 'Spread (price)', value: '0', type: 'number' });
   const fee = field({ label: 'Fee per side', value: '0', type: 'number' });
@@ -65,41 +72,30 @@ export function openHistoricalBacktest(symbol, host = null) {
   const progressBar = el('div', { class: 'chart-replay__progress' }, el('i', { class: 'chart-replay__fill', style: { width: '0%' } }));
   const stamp = el('span', { class: 'chart-replay__stamp', text: '—' });
   const percent = el('span', { class: 'chart-replay__percent', text: '0%' });
+  const title = el('span', { class: 'chart-replay__title', text: 'REPLAY · 1M' });
   const gapNote = el('p', { class: 'chart-replay__gap', hidden: true, text: 'A stop or target may have been hit inside the gap; continuing assumes the next open.' });
+  // No separate timeframe row: the chart's own top rail is the only selector.
   const details = el('div', { class: 'chart-replay__details', hidden: true },
-    el('div', { class: 'history-row history-timeframes' }, ...[]),
     el('div', { class: 'history-row' }, ...[]),
     summary, tradeList);
   const overlay = el('div', { class: 'chart-replay', role: 'group', 'aria-label': 'Historical replay controls', hidden: true });
 
   const playButton = button('Play', { variant: 'red', onClick: () => togglePlay() });
-  const nextButton = button('+1 bar', { variant: 'ghost', onClick: () => advance().then(() => paint()) });
+  const nextButton = button('+1 candle', { variant: 'ghost', onClick: () => advance().then(() => paint()) });
+  const speedButton = button('Speed 1×', { variant: 'ghost', onClick: () => { speed = nextSpeed(speed); paint(); } });
   const gapButton = button('Continue across gap', { variant: 'red', onClick: () => advance(true).then(() => paint()) });
   const exitButton = button('Exit', { variant: 'ghost', onClick: () => exitReplay() });
   const moreButton = button('More', { variant: 'ghost', onClick: () => { details.hidden = !details.hidden; moreButton.querySelector('span').textContent = details.hidden ? 'More' : 'Less'; } });
   const buy = button('Buy', { variant: 'ghost', onClick: () => trade('LONG') });
   const sell = button('Sell', { variant: 'ghost', onClick: () => trade('SHORT') });
   const closeTrade = button('Close', { variant: 'ghost', onClick: () => { try { closeNow(); } catch (e) { setMessage(e.message); } } });
-  const timeButtons = [1, 3, 5, 15, 30, 60, 240].map((m) => button(m < 60 ? `${m}M` : `${m / 60}H`, {
-    variant: 'ghost',
-    onClick: () => {
-      timeframe = m;
-      timeButtons.forEach((b, i) => b.setAttribute('aria-pressed', String([1, 3, 5, 15, 30, 60, 240][i] === m)));
-      paint();
-    },
-  }));
-  timeButtons[0].setAttribute('aria-pressed', 'true');
-  const timeframeRow = details.firstChild;
-  timeframeRow.replaceChildren(...timeButtons);
-  details.children[1].replaceChildren(quantity, spread, fee, stop, target);
+  details.children[0].replaceChildren(quantity, spread, fee, stop, target);
   details.append(el('div', { class: 'history-row' }, buy, sell, closeTrade));
 
   overlay.append(
-    el('div', { class: 'chart-replay__head' },
-      el('span', { class: 'chart-replay__title', text: 'REPLAY · M1' }),
-      stamp, percent),
+    el('div', { class: 'chart-replay__head' }, title, stamp, percent),
     progressBar,
-    el('div', { class: 'history-row' }, playButton, nextButton, gapButton, moreButton, exitButton),
+    el('div', { class: 'history-row' }, playButton, nextButton, speedButton, gapButton, moreButton, exitButton),
     gapNote,
     details,
     message,
@@ -111,32 +107,35 @@ export function openHistoricalBacktest(symbol, host = null) {
     overlay.hidden = false;
   }
 
-  /** Hand the revealed bars to the page's own chart, exactly where the live feed goes. */
+  /** Hand the context and revealed bars to the page's own chart. */
   function paint() {
     if (disposed) return;
     if (!host) return;
     // Before "Start replay" there is nothing to show: the chart still belongs to
     // the live feed, and the progress/controls only make sense for revealed bars.
-    if (!bars.length && !started) return;
-    const visible = bars.length ? aggregateHistory(bars, timeframe) : [];
-    const last = bars.at(-1);
-    const span = sessionEnd && bars.length ? sessionEnd - bars[0].t : 0;
-    const ratio = span > 0 && last ? Math.max(0, Math.min(1, (last.t - bars[0].t) / span)) : 0;
+    if (!bars.length && !context.length && !started) return;
+    const visible = mergeAggregated(context, aggregateHistory(bars, timeframe));
+    const last = bars.at(-1) || visible.at(-1);
+    // Progress measures the replay from the chosen start, not the lookback.
+    const span = sessionEnd && sessionStart ? sessionEnd - sessionStart : 0;
+    const ratio = span > 0 && last ? Math.max(0, Math.min(1, (last.t - sessionStart) / span)) : 0;
     host.paint({
       // The phone answers with the provider code (XAUUSD); prefer it so the chart
       // is titled exactly like the archive it is showing.
       symbol: `HISTDATA:${providerSymbol || symbol}`,
-      interval: timeframe < 60 ? `${timeframe}M` : `${timeframe / 60}H`,
+      interval: intervalForMinutes(timeframe),
       candles: visible,
       replay: true,
-      timeframeLabel: `M1 REPLAY`,
+      timeframeLabel: `${labelForMinutes(timeframe)} REPLAY`,
     });
+    title.textContent = `REPLAY · ${labelForMinutes(timeframe)}`;
     progressBar.firstChild.style.width = `${(ratio * 100).toFixed(1)}%`;
     percent.textContent = `${Math.round(ratio * 100)}%`;
     stamp.textContent = last ? `${utcMinus5(last.t)} · close ${Number(last.c).toFixed(5)}` : '—';
     playButton.querySelector('span').textContent = running ? 'Pause' : 'Play';
+    speedButton.querySelector('span').textContent = `Speed ${speed}×`;
     nextButton.disabled = !bars.length || busy || running || pendingGap;
-    playButton.disabled = !bars.length || pendingGap;
+    playButton.disabled = !bars.length || busy || pendingGap;
     gapButton.hidden = !pendingGap;
     gapNote.hidden = !pendingGap;
     buy.disabled = sell.disabled = !bars.length || busy || running || !!position || pendingGap;
@@ -156,7 +155,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     available = info.available;
     if (info.symbol) providerSymbol = info.symbol;
     indexWarning.hidden = !info.differentFeed;
-    setMessage(available ? 'Local history ready. Choose a start date and time.' : 'No history on this phone yet.');
+    setMessage(available ? 'Local history ready. Choose a start date, time and lookback.' : 'No history on this phone yet.');
     // Availability is what enables the start button; refresh it here or it stays
     // disabled until some later repaint happens to run.
     syncDownloadButton();
@@ -210,7 +209,7 @@ export function openHistoricalBacktest(symbol, host = null) {
 
   function syncDownloadButton() {
     download.querySelector('span').textContent = downloading ? 'Stop download' : 'Download history';
-    open.disabled = !available || busy || downloading || running || !!position;
+    open.disabled = !available || busy || downloading || running || !!position || started;
     download.disabled = busy && !downloading;
   }
 
@@ -220,23 +219,30 @@ export function openHistoricalBacktest(symbol, host = null) {
       if (busy) return;
       const start = Date.parse(`${date.input.value}T${time.input.value || '00:00'}:00-05:00`);
       if (!Number.isFinite(start)) { setMessage('Choose a valid start date and time.'); return; }
+      lookbackMonths = clampLookbackMonths(lookback.input.value);
       busy = true;
       syncDownloadButton();
       try {
-        const data = await request('open', { date: date.input.value, time: time.input.value || '00:00' });
+        const data = await request('open', {
+          date: date.input.value,
+          time: time.input.value || '00:00',
+          lookbackMonths,
+          timeframeMinutes: timeframe,
+        });
         if (!data.found) { setMessage('No downloaded bars at or after this start.'); return; }
         if (data.symbol) providerSymbol = data.symbol;
-        // The phone answers `open` with a whole window (up to 5000 bars) that
-        // *starts* at the chosen moment. Showing all of it put the chart at the
-        // tail of the window — days after the date the user picked — and the
-        // progress bar jumped straight to 100%. Keep only enough leading bars to
-        // draw, so the replay really begins where it was asked to.
+        // `candles` is the revealed tip at the chosen moment; `context` is months
+        // of earlier history already aggregated to the selected timeframe.
         const seed = Array.isArray(data.candles) ? data.candles : [];
         bars = seed.slice(0, Math.min(seed.length, REPLAY_SEED_BARS));
-        position = null; trades = []; pendingGap = false; uncertain = false; uncertainCount = 0;
+        context = Array.isArray(data.context) ? data.context : [];
+        startMs = Number(data.start || bars[0]?.t || 0);
+        contextStart = Number(data.contextStart || context[0]?.t || startMs);
+        sessionStart = startMs;
         sessionEnd = Number(data.end || bars.at(-1)?.t || 0);
+        position = null; trades = []; pendingGap = false; uncertain = false; uncertainCount = 0;
         started = true;
-        setMessage('Replay ready · steps use M1. The main chart now shows revealed history.');
+        setMessage(`Replay ready · ${context.length} context candles · one ${labelForMinutes(timeframe)} candle per step. Use the chart's top timeframes.`);
         mountOverlay();
         paint();
         // Closing the prompt must not tear down the replay that just started, so
@@ -261,26 +267,41 @@ export function openHistoricalBacktest(symbol, host = null) {
     paint();
     try {
       const previous = bars.at(-1);
-      const data = await request('next', { after: previous.t, positionOpen: !!position, allowGap });
+      const data = await request('next', {
+        after: previous.t,
+        timeframeMinutes: timeframe,
+        positionOpen: !!position,
+        allowGap,
+      });
       if (disposed) return false;
-      if (data.gap) { pendingGap = true; running = false; setMessage('Gap before next bar. The outcome inside it is unknown: close now or continue under an assumption.'); return false; }
-      if (!data.found) { running = false; setMessage('End of downloaded history.'); return false; }
-      const bar = data.candles[0];
-      const gap = bar.t - previous.t > 60000;
-      if (gap && position) uncertain = true;
-      pendingGap = false;
-      if (position) {
-        const result = advanceHistoryTrade(position, bar);
-        if (result.trade) {
-          trades.push(result.trade);
-          if (uncertain) uncertainCount++;
-          uncertain = false;
-          position = null;
-          setMessage(`${result.trade.reason} · ${result.trade.net.toFixed(2)} quote currency`);
-        } else position = result.position;
+      if (data.gap) {
+        pendingGap = true; running = false;
+        setMessage('Gap before the next candle. The outcome inside it is unknown: close now or continue under an assumption.');
+        return false;
       }
-      bars = [...bars, bar].slice(-5000);
-      if (gap) setMessage('Data gap before this candle; no missing bars were fabricated.');
+      if (!data.found) { running = false; setMessage('End of downloaded history.'); return false; }
+      const chunk = Array.isArray(data.candles) ? data.candles : [];
+      if (!chunk.length) { running = false; setMessage('End of downloaded history.'); return false; }
+      let prior = previous, hadGap = false;
+      for (const bar of chunk) {
+        const gap = bar.t - prior.t > 60000;
+        if (gap) hadGap = true;
+        if (gap && position) uncertain = true;
+        if (position) {
+          const result = advanceHistoryTrade(position, bar);
+          if (result.trade) {
+            trades.push(result.trade);
+            if (uncertain) uncertainCount++;
+            uncertain = false;
+            position = null;
+            setMessage(`${result.trade.reason} · ${result.trade.net.toFixed(2)} quote currency`);
+          } else position = result.position;
+        }
+        prior = bar;
+      }
+      bars = bars.concat(chunk);
+      pendingGap = false;
+      if (hadGap) setMessage('Data gap before this candle; no missing bars were fabricated.');
       return true;
     } catch (e) {
       setMessage(e.message);
@@ -303,11 +324,43 @@ export function openHistoricalBacktest(symbol, host = null) {
     paint();
     const step = async () => {
       if (!running || disposed) return;
-      const ok = await advance();
-      if (!ok || !running || disposed) { running = false; paint(); return; }
-      timer = window.setTimeout(step, 120);
+      for (let i = 0; i < speed; i++) {
+        const ok = await advance();
+        if (!ok || !running || disposed) { running = false; paint(); return; }
+      }
+      timer = window.setTimeout(step, REPLAY_STEP_MS);
     };
     step();
+  }
+
+  /** The main chart's timeframes call this; no second selector is mounted. */
+  async function setTimeframe(value) {
+    if (busy) return;
+    const minutes = minutesForInterval(value);
+    if (minutes === timeframe) { paint(); return; }
+    if (running) { running = false; window.clearTimeout(timer); timer = null; }
+    if (!started) { timeframe = minutes; paint(); return; }
+    // Keep the old timeframe on screen until its replacement context arrives;
+    // mixing old M1 context with a new 1H bucket would draw out-of-order bars.
+    busy = true;
+    paint();
+    try {
+      const data = await request('context', {
+        before: startMs,
+        lookbackMonths,
+        timeframeMinutes: minutes,
+      });
+      if (disposed) return;
+      timeframe = minutes;
+      context = Array.isArray(data.context) ? data.context : [];
+      contextStart = Number(data.contextStart || startMs);
+      sessionStart = startMs;
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      busy = false;
+      paint();
+    }
   }
 
   function trade(side) {
@@ -338,10 +391,11 @@ export function openHistoricalBacktest(symbol, host = null) {
     running = false;
     window.clearTimeout(timer);
     timer = null;
-    bars = [];
+    bars = []; context = [];
     position = null;
     trades = [];
     pendingGap = false;
+    sessionStart = 0; sessionEnd = 0; startMs = 0; contextStart = 0;
     overlay.hidden = true;
     overlay.remove();
     host?.exit?.();
@@ -352,9 +406,9 @@ export function openHistoricalBacktest(symbol, host = null) {
     note, indexWarning, vpnNote, message,
     el('div', { class: 'history-row' }, download),
     el('p', { class: 'history-note', text: 'Keep this panel open while downloading. Stopping or closing the panel stops future periods; an in-flight period may finish on the phone. Completed periods are retained.' }),
-    el('div', { class: 'history-row' }, date, time),
+    el('div', { class: 'history-row' }, date, time, lookback),
     open,
-    el('p', { class: 'history-note', text: 'The replay runs on the main chart behind this panel: Play, +1 bar and Exit live in the floating controls over the candles.' }));
+    el('p', { class: 'history-note', text: 'The replay runs on the main chart behind this panel. Its own top timeframe selector drives the replay; Play, +1 candle, Speed and Exit live in the floating controls over the candles.' }));
 
   const dialog = modal({
     title: `Historical replay · ${symbol}`,
@@ -371,6 +425,8 @@ export function openHistoricalBacktest(symbol, host = null) {
     },
   });
   dialog.node.querySelector('.modal').classList.add('modal--history');
+  dialog.setTimeframe = setTimeframe;
+  dialog.getTimeframe = () => intervalForMinutes(timeframe);
 
   paint();
   syncDownloadButton();

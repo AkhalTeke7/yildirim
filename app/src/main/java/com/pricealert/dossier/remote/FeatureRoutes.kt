@@ -9,6 +9,7 @@ import com.pricealert.dossier.backtest.HistDataDownload
 import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.HistDataStore
+import com.pricealert.dossier.backtest.ReplayClock
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService
@@ -35,6 +36,7 @@ import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.ChartPaneLayout
+import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
@@ -148,6 +150,16 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
     route("/api/markets") {
 
         /** Historical data remains in the phone's app-private database, separate from live feeds. */
+        fun contextJson(store: HistDataStore, symbol: String, before: Long, months: Int, minutes: Int): JSONObject {
+            val from = ReplayClock.lookbackStart(before, months)
+            val until = ReplayClock.bucketStart(before, minutes)
+            val context = store.aggregate(symbol, from, until, minutes)
+            return JSONObject()
+                .put("context", jsonArray(context, RemoteJson::candle))
+                .put("contextStart", context.firstOrNull()?.time ?: before)
+                .put("contextCount", context.size)
+        }
+
         get("history") {
             call.require(deps) ?: return@get
             val requested = call.query("symbol").orEmpty()
@@ -215,31 +227,57 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                             }
                         } finally { historyDownloadProgress.remove(symbol) }
                     }
-                    "open", "next" -> withContext(Dispatchers.IO) {
-                        // Opening accepts a date *and* an optional time, so the
-                        // replay can start at a hand-picked minute of that day.
-                        val first = if (action == "open") {
-                            val day = LocalDate.parse(body.text("date", 10))
-                            val clock = runCatching { LocalTime.parse(body.text("time", 5)) }.getOrElse { LocalTime.MIDNIGHT }
-                            val start = day.atTime(clock).toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
-                            store.atOrAfter(symbol, start)
-                        } else {
-                            require(body.has("after")) { "Missing replay timestamp" }
-                            val after = body.optLong("after", Long.MIN_VALUE)
-                            require(after > 0) { "Invalid replay timestamp" }
-                            store.next(symbol, after)
+                    "open", "context", "next" -> withContext(Dispatchers.IO) {
+                        val minutes = ReplayClock.normalize(body.optInt("timeframeMinutes", 1))
+                        val months = body.optInt("lookbackMonths", ReplayClock.LOOKBACK_MONTHS)
+                            .coerceIn(1, ReplayClock.MAX_LOOKBACK_MONTHS)
+                        when (action) {
+                            "open" -> {
+                                val day = LocalDate.parse(body.text("date", 10))
+                                val clock = runCatching { LocalTime.parse(body.text("time", 5)) }.getOrElse { LocalTime.MIDNIGHT }
+                                val start = day.atTime(clock).toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
+                                val first = store.atOrAfter(symbol, start)
+                                if (first == null) {
+                                    JSONObject().put("found", false).put("gap", false)
+                                        .put("end", JSONObject.NULL).put("start", JSONObject.NULL)
+                                        .put("context", JSONArray()).put("contextStart", JSONObject.NULL)
+                                        .put("candles", JSONArray())
+                                } else {
+                                    val end = store.last(symbol)?.time ?: first.time
+                                    val seed = store.range(symbol, first.time - 1, Long.MAX_VALUE, ReplayClock.SEED_BARS)
+                                    contextJson(store, symbol, first.time, months, minutes)
+                                        .put("found", true).put("gap", false)
+                                        .put("end", end).put("start", first.time)
+                                        .put("candles", jsonArray(seed, RemoteJson::candle))
+                                }
+                            }
+                            "context" -> {
+                                val before = body.optLong("before", 0L)
+                                require(before > 0) { "Invalid replay timestamp" }
+                                contextJson(store, symbol, before, months, minutes)
+                            }
+                            else -> {
+                                require(body.has("after")) { "Missing replay timestamp" }
+                                val after = body.optLong("after", Long.MIN_VALUE)
+                                require(after > 0) { "Invalid replay timestamp" }
+                                val next = store.next(symbol, after)
+                                if (next == null) {
+                                    JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
+                                } else {
+                                    // One *displayed* candle: all M1 bars in the next bar's
+                                    // UTC−5 bucket, never a whole minute at higher timeframes.
+                                    val until = ReplayClock.bucketEnd(next.time, minutes)
+                                    val chunk = store.range(symbol, after, until, minutes)
+                                    val gap = (chunk.firstOrNull()?.time?.minus(after) ?: 0L) > ReplayClock.MINUTE_MS ||
+                                        chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+                                    val withhold = gap && body.optBoolean("positionOpen", false) &&
+                                        !body.optBoolean("allowGap", false)
+                                    val revealed: List<Candle> = if (withhold) emptyList() else chunk
+                                    JSONObject().put("found", true).put("gap", withhold)
+                                        .put("candles", jsonArray(revealed, RemoteJson::candle))
+                                }
+                            }
                         }
-                        val gap = action == "next" && first != null && body.optBoolean("positionOpen", false) &&
-                            !body.optBoolean("allowGap", false) && first.time - body.optLong("after") > 60_000L
-                        // The last stored bar bounds the replay, which is what the
-                        // progress bar measures against.
-                        val end = if (action == "open" && first != null) {
-                            runCatching { store.next(symbol, Long.MAX_VALUE - 2)?.time }.getOrNull()
-                        } else null
-                        JSONObject().put("found", first != null).put("gap", gap)
-                            .put("end", end ?: first?.time ?: JSONObject.NULL)
-                            .put("candles", jsonArray(
-                                if (first == null || gap) emptyList() else if (action == "open") store.window(symbol, first.time, 5000) else listOf(first), RemoteJson::candle))
                     }
                     else -> throw IllegalArgumentException("Unknown historical action")
                 }

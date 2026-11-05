@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.pricealert.dossier.backtest.HistDataDownload
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.HistDataStore
+import com.pricealert.dossier.backtest.ReplayClock
 import com.pricealert.dossier.backtest.SimCosts
 import com.pricealert.dossier.backtest.SimPosition
 import com.pricealert.dossier.backtest.SimSide
@@ -21,6 +22,7 @@ import com.pricealert.dossier.backtest.advanceSimPosition
 import com.pricealert.dossier.backtest.closeSimPosition
 import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.openSimPosition
+import com.pricealert.dossier.backtest.replayChartCandles
 import com.pricealert.dossier.data.local.Candle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,10 +46,11 @@ import java.util.Locale
 /**
  * Everything one historical replay owns, held *outside* the composable tree.
  *
- * The replay used to live in its own dialog with a second 300 dp chart, so the
- * live chart vanished while testing. This state drives the real chart instead:
- * while [active] the visible candle list is revealed M1 history and the floating
- * panel only sends commands.
+ * The replay borrows the real chart: while [active] the visible candle list is
+ * months of aggregated context plus only the M1 bars revealed so far. The
+ * floating panel sends commands; the chart's own top timeframe rail selects
+ * [timeframe]. One Play or "+1 candle" step is one bucket of that timeframe —
+ * not one M1 bar — while every position is still evaluated M1 by M1.
  *
  * Two rules keep it honest:
  *  - nothing here writes to the live feed, the alert engine or settings — the
@@ -68,14 +71,19 @@ internal class ChartReplayState(
     var busy by mutableStateOf(false); private set
     var downloading by mutableStateOf(false); private set
     var message by mutableStateOf("Checking local history…"); private set
+    /** Revealed M1 bars, kept in order for the simulation and progress. */
     var candles by mutableStateOf<List<Candle>>(emptyList()); private set
+    /** Preloaded lookback, already aggregated to [timeframe]. */
+    var context by mutableStateOf<List<Candle>>(emptyList()); private set
     var timeframe by mutableStateOf(1); private set
+    var speed by mutableStateOf(1); private set
     var running by mutableStateOf(false); private set
     var position by mutableStateOf<SimPosition?>(null); private set
     var trades by mutableStateOf<List<SimTrade>>(emptyList()); private set
     var pendingGap by mutableStateOf(false); private set
     var startDate by mutableStateOf(DEFAULT_START)
     var startTime by mutableStateOf("00:00")
+    var lookbackMonths by mutableStateOf(ReplayClock.LOOKBACK_MONTHS.toString())
     var quantity by mutableStateOf("1000")
     var spread by mutableStateOf("0")
     var fee by mutableStateOf("0")
@@ -90,10 +98,15 @@ internal class ChartReplayState(
     private var playJob: Job? = null
     private var client: HistDataDownload? = null
     private var openPositionHasGap = false
+    private var startMs = 0L
     private var sessionStart = 0L
     private var sessionEnd = 0L
 
     val hasPosition: Boolean get() = position != null
+    val intervalValue: String get() = ReplayClock.intervalForMinutes(timeframe)
+    val timeframeLabel: String get() = ReplayClock.labelForMinutes(timeframe)
+    val chartCandles: List<Candle> get() = replayChartCandles(context, candles, timeframe)
+    val lastBar: Candle? get() = candles.lastOrNull()
 
     suspend fun refreshAvailability() {
         available = withContext(Dispatchers.IO) { runCatching { store.first(symbol) != null }.getOrDefault(false) }
@@ -224,17 +237,24 @@ internal class ChartReplayState(
                     message = "No downloaded bars at or after that moment."
                     return@launch
                 }
-                val window = withContext(Dispatchers.IO) { store.window(symbol, first.time, 5_000) }
+                startMs = first.time
+                val seed = withContext(Dispatchers.IO) {
+                    store.range(symbol, startMs - 1, Long.MAX_VALUE, ReplayClock.SEED_BARS)
+                }
+                val freshContext = withContext(Dispatchers.IO) { contextFor(timeframe) }
                 val last = withContext(Dispatchers.IO) { store.last(symbol) }
-                candles = window
-                sessionStart = window.first().time
+                candles = seed
+                context = freshContext
+                // Progress begins at the chosen start; the context is only a lookback.
+                sessionStart = startMs
                 // The session ends at the newest stored bar; the bar treats it as 100 %.
                 sessionEnd = (last?.time ?: first.time).coerceAtLeast(first.time)
                 position = null; trades = emptyList(); pendingGap = false
                 openPositionHasGap = false; uncertainCount = 0
                 progress = 0f
                 active = true
-                message = "Replay at ${firstLabel()} UTC−5 · press Play to step minutes."
+                updateProgress()
+                message = "Replay at ${firstLabel()} UTC−5 · ${freshContext.size} context candles · one $timeframeLabel candle per step."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -250,11 +270,13 @@ internal class ChartReplayState(
         running = false
         active = false
         candles = emptyList()
+        context = emptyList()
         position = null
         trades = emptyList()
         pendingGap = false
         openPositionHasGap = false
         progress = 0f
+        startMs = 0L; sessionStart = 0L; sessionEnd = 0L
         message = if (available) "Replay closed." else "No history on this device yet — download it first."
     }
 
@@ -264,8 +286,9 @@ internal class ChartReplayState(
     }
 
     /**
-     * Reveals one more M1 bar. [busy] is a re-entrancy guard and is always
-     * released in `finally`, so a failed query cannot disable Play for good.
+     * Reveals one *displayed* candle: all M1 bars in the next UTC−5 bucket of
+     * [timeframe]. [busy] is a re-entrancy guard and is always released in
+     * `finally`, so a failed query cannot disable Play for good.
      */
     suspend fun advance(allowOpenPositionGap: Boolean = false, fixedDigits: Int = 2): Boolean {
         if (busy || candles.isEmpty()) return false
@@ -278,27 +301,42 @@ internal class ChartReplayState(
                 running = false
                 return false
             }
+            val until = ReplayClock.bucketEnd(next.time, timeframe)
+            val chunk = withContext(Dispatchers.IO) { store.range(symbol, previous.time, until, timeframe) }
+            if (chunk.isEmpty()) {
+                message = "End of downloaded history."
+                running = false
+                return false
+            }
+            val hasGap = chunk.first().time - previous.time > ReplayClock.MINUTE_MS ||
+                chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
             val open = position
-            if (next.time - previous.time > 60_000L && open != null && !allowOpenPositionGap) {
+            if (hasGap && open != null && !allowOpenPositionGap) {
                 pendingGap = true
-                message = "Gap before the next bar: whether the position survived inside it is unknown."
+                message = "Gap before the next candle: whether the position survived inside it is unknown."
                 running = false
                 return false
             }
             pendingGap = false
-            if (next.time - previous.time > 60_000L && open != null) openPositionHasGap = true
-            if (open != null) when (val step = advanceSimPosition(open, next)) {
-                is SimStep.Open -> position = step.position
-                is SimStep.Closed -> {
-                    if (openPositionHasGap) uncertainCount++
-                    openPositionHasGap = false
-                    position = null
-                    trades = trades + step.trade
-                    message = "${step.trade.reason} · ${money(step.trade.netQuote)} quote currency"
+            if (hasGap && open != null) openPositionHasGap = true
+            var prior = previous
+            for (bar in chunk) {
+                if (bar.time - prior.time > ReplayClock.MINUTE_MS && position != null) openPositionHasGap = true
+                val current = position
+                if (current != null) when (val step = advanceSimPosition(current, bar)) {
+                    is SimStep.Open -> position = step.position
+                    is SimStep.Closed -> {
+                        if (openPositionHasGap) uncertainCount++
+                        openPositionHasGap = false
+                        position = null
+                        trades = trades + step.trade
+                        message = "${step.trade.reason} · ${money(step.trade.netQuote)} quote currency"
+                    }
                 }
+                prior = bar
             }
-            if (next.time - previous.time > 60_000L) message = "Data gap before this candle; no bars were invented."
-            candles = candles + next
+            candles = candles + chunk
+            if (hasGap) message = "Data gap before this candle; no bars were invented."
             updateProgress()
             return true
         } catch (e: CancellationException) {
@@ -311,7 +349,7 @@ internal class ChartReplayState(
         }
     }
 
-    /** Play/pause. One minute bar every 120 ms, so the chart visibly walks forward. */
+    /** Play/pause. Each tick reveals [speed] candles of the selected timeframe. */
     fun togglePlay(scope: CoroutineScope, fixedDigits: Int) {
         if (running) {
             playJob?.cancel(); playJob = null
@@ -322,7 +360,11 @@ internal class ChartReplayState(
         playJob = scope.launch {
             try {
                 while (isActive && running) {
-                    if (!advance(fixedDigits = fixedDigits)) break
+                    var ok = true
+                    for (i in 0 until speed) {
+                        if (!advance(fixedDigits = fixedDigits)) { ok = false; break }
+                    }
+                    if (!ok) break
                     delay(STEP_MS)
                 }
             } finally {
@@ -331,10 +373,41 @@ internal class ChartReplayState(
         }
     }
 
-    fun stepTimeframe(minutes: Int) { timeframe = minutes }
+    fun cycleSpeed() {
+        val index = ReplayClock.SPEEDS.indexOf(speed).coerceAtLeast(0)
+        speed = ReplayClock.SPEEDS[(index + 1) % ReplayClock.SPEEDS.size]
+    }
+
+    /** The chart's top rail calls this; there is no separate replay timeframe row. */
+    fun setTimeframeFromInterval(scope: CoroutineScope, value: String) =
+        setTimeframe(scope, ReplayClock.minutesForInterval(value))
+
+    fun setTimeframe(scope: CoroutineScope, minutes: Int) {
+        val normalized = ReplayClock.normalize(minutes)
+        if (!active) { timeframe = normalized; return }
+        if (busy || normalized == timeframe) return
+        scope.launch {
+            playJob?.cancel(); playJob = null; running = false
+            busy = true
+            try {
+                val fresh = withContext(Dispatchers.IO) { contextFor(normalized) }
+                timeframe = normalized
+                context = fresh
+                sessionStart = startMs
+                updateProgress()
+                message = "Replay at ${firstLabel()} UTC−5 · $timeframeLabel candles. Use the chart's top timeframes."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "Could not change timeframe"
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     fun openTrade(side: SimSide, fixedDigits: Int) {
-        val current = candles.lastOrNull() ?: return
+        val current = lastBar ?: return
         try {
             openPositionHasGap = false
             position = openSimPosition(
@@ -353,7 +426,7 @@ internal class ChartReplayState(
     }
 
     fun closeTrade() {
-        val current = candles.lastOrNull() ?: return
+        val current = lastBar ?: return
         val open = position ?: return
         runCatching { closeSimPosition(open, current.close, current.time).trade }
             .onSuccess { trade ->
@@ -376,6 +449,16 @@ internal class ChartReplayState(
         busy = false
     }
 
+    private fun months(): Int = (lookbackMonths.toIntOrNull() ?: ReplayClock.LOOKBACK_MONTHS)
+        .coerceIn(1, ReplayClock.MAX_LOOKBACK_MONTHS)
+
+    /** Calendar lookback, aggregated to [minutes] and capped for the chart. */
+    private fun contextFor(minutes: Int): List<Candle> {
+        val from = ReplayClock.lookbackStart(startMs, months())
+        val until = ReplayClock.bucketStart(startMs, minutes)
+        return store.aggregate(symbol, from, until, minutes)
+    }
+
     private fun updateProgress() {
         val last = candles.lastOrNull() ?: return
         val span = sessionEnd - sessionStart
@@ -389,7 +472,7 @@ internal class ChartReplayState(
         ?: "—"
 
     companion object {
-        const val STEP_MS = 120L
+        val STEP_MS = ReplayClock.STEP_MS
         const val DEFAULT_START = "2000-01-01"
         private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 

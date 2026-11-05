@@ -1,5 +1,5 @@
 package com.pricealert.dossier.remote
-import com.pricealert.dossier.backtest.Candle
+import com.pricealert.dossier.data.local.Candle
 import io.ktor.server.application.ApplicationCall
 import io.ktor.http.HttpStatusCode
 import org.json.JSONObject

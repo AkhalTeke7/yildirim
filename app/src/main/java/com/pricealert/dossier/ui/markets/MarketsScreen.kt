@@ -129,6 +129,7 @@ import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.journal.JournalCapture
 import com.pricealert.dossier.journal.JournalCaptureService
 import com.pricealert.dossier.journal.JournalSendResult
+import com.pricealert.dossier.backtest.ReplayClock
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.PriceQuote
@@ -718,21 +719,28 @@ private fun MarketCard(
     // a second tap from filing the same chart twice while the first is encoding.
     val journalScope = rememberCoroutineScope()
     var journalBusy by remember(market.symbol) { mutableStateOf(false) }
-
-    if (replayPrompt && replay != null) {
-        ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
-    }
-
-    val drawingKey = ChartDrawings.key(market.symbol, interval)
-    val drawings = remember(settings.chartDrawings, drawingKey) {
-        ChartDrawings.decode(settings.chartDrawings, drawingKey)
-    }
     // While a replay runs the chart shows revealed history instead of the live
     // feed. Declared at the card's own scope — not inside a layout lambda — because
     // the journal action reads them and the action is needed by the full-screen
     // dialog as well as by the rail in the card.
     val replaying = replay?.active == true
-    val replayCandles = replay?.let { replayBars(it.candles, it.timeframe) }.orEmpty()
+    // The card's own timeframe rail is also the replay selector: no second row.
+    val railInterval = if (replaying && replay != null) replay.intervalValue else interval
+    val replayCandles = replay?.chartCandles.orEmpty()
+    val onTimeframe: (String) -> Unit = { chosen ->
+        if (replaying && replay != null && paneLayout.count == 1) {
+            replay.setTimeframeFromInterval(journalScope, chosen)
+        } else onInterval(chosen)
+    }
+
+    if (replayPrompt && replay != null) {
+        ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
+    }
+
+    val drawingKey = ChartDrawings.key(market.symbol, railInterval)
+    val drawings = remember(settings.chartDrawings, drawingKey) {
+        ChartDrawings.decode(settings.chartDrawings, drawingKey)
+    }
     // Files the chart under the trader's eyes — replay bars when a replay is
     // running, otherwise the live feed — with the position tool's levels and any
     // drawing note. The session and the clock are filled in, not asked for:
@@ -751,14 +759,14 @@ private fun MarketCard(
                         capture = JournalCapture(
                             symbol = market.symbol,
                             pair = market.pair,
-                            timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
+                            timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
                             candles = chartBars,
                             drawings = drawings,
                             // No note is passed: send() falls back to the position
                             // drawing's own text, which is the note written next to
                             // the levels being filed.
                             timeframeMinutes = if (replaying) replay?.timeframe ?: 0
-                            else (intervalMillis(interval) / 60_000L).toInt(),
+                            else ReplayClock.minutesForInterval(railInterval),
                         ),
                     )
                 }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
@@ -1067,8 +1075,8 @@ private fun MarketCard(
         // cells in a single bordered box with the active one filled.
         IntervalRail(
             skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground),
-            interval = interval,
-            onInterval = onInterval,
+            interval = railInterval,
+            onInterval = onTimeframe,
         )
         Spacer(Modifier.height(10.dp))
         // Keep the count readable even when the action rail needs to scroll.
@@ -1139,7 +1147,7 @@ private fun MarketCard(
                 precision = marketMeta.fixed,
                 modifier = Modifier.fillMaxWidth().height(chartHeight),
                 layers = indicators,
-                resetKey = if (replaying) "replay-" + market.symbol else market.symbol + interval,
+                resetKey = if (replaying) "replay-${market.symbol}-${replay?.timeframe}" else market.symbol + railInterval,
                 viewportKey = market.symbol,
                 loading = chart.loading && !replaying,
                 bullColor = settings.candleBull,
@@ -1158,9 +1166,9 @@ private fun MarketCard(
                 onUpdateDrawing = updateDrawing,
                 onUpdateDrawingGroup = updateDrawingGroup,
                 symbol = if (replaying) "HISTDATA:" + replay.symbol else market.symbol,
-                timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
+                timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
                 // A replay has no live bar close, so the countdown is switched off.
-                intervalMs = if (replaying) 0L else intervalMillis(interval),
+                intervalMs = if (replaying) 0L else intervalMillis(railInterval),
                 skinId = settings.chartSkin,
                 backgroundColor = settings.chartBackground,
                 // While the alert line is armed the chart places it on its own
@@ -1255,9 +1263,16 @@ private fun MarketCard(
     if (fullscreen) {
         FullscreenChartDialog(
             market = market,
-            chart = chart,
+            chart = if (replaying && replay != null) chart.copy(
+                symbol = "HISTDATA:" + replay.symbol,
+                interval = railInterval,
+                candles = replayCandles,
+                status = "Replay",
+                loading = false,
+                failed = false,
+            ) else chart,
             precision = marketMeta.fixed,
-            interval = interval,
+            interval = railInterval,
             indicators = indicators,
             quickIndicators = quickIndicators,
             hiddenIndicatorIds = hiddenIndicatorIds,
@@ -1271,7 +1286,7 @@ private fun MarketCard(
             drawings = drawings,
             tool = tool,
             onTool = { tool = it },
-            onInterval = onInterval,
+            onInterval = onTimeframe,
             onAddDrawing = addDrawing,
             onRemoveDrawing = removeDrawing,
             selectedDrawingId = selectedDrawingId,

@@ -7,15 +7,33 @@ const context=new Proxy({measureText:()=>({width:40}),getImageData:()=>({data:[0
 dom.window.HTMLCanvasElement.prototype.getContext=()=>context;
 const {api}=await import('../../app/src/main/assets/remote/js/api.js');
 let calls=[], downloads=[], release=null;
-const first={t:1700000000000,o:100,h:102,l:99,c:101,v:0}, later={t:first.t+180000,o:102,h:112,l:101,c:108,v:0};
+const first={t:1700000000000,o:100,h:102,l:99,c:101,v:0};
+const seed=[first,{t:first.t+60000,o:101,h:103,l:100,c:102,v:0}];
+const later={t:first.t+180000,o:102,h:112,l:101,c:108,v:0};
+const contextBars=Array.from({length:12},(_,i)=>({t:first.t-(12-i)*60000,o:99+i,h:101+i,l:98+i,c:100+i,v:0}));
+const hourContext=[{t:first.t-10*3600000,o:99,h:103,l:98,c:102,v:0}];
 api.get=async(path)=>path.includes('/progress')?{active:true,message:'Importing 2020 · 10,000 candles…'}:{symbol:'XAUUSD',available:true,differentFeed:false};
 api.post=async(path,body)=>{
   calls.push(structuredClone(body));
-  // `end` is the last stored bar: the progress bar measures against it.
-  if(body.action==='open')return {found:true,end:first.t+10*60000,candles:[{...first,t:first.t-60000},first]};
+  if(body.action==='open')return {
+    found:true, gap:false, symbol:'XAUUSD',
+    end:first.t+10*60000, start:first.t,
+    context:contextBars, contextStart:contextBars[0].t,
+    candles:seed,
+  };
+  if(body.action==='context')return {
+    context:body.timeframeMinutes===60?hourContext:contextBars,
+    contextStart:body.timeframeMinutes===60?hourContext[0].t:contextBars[0].t,
+  };
   if(body.action==='next'){
-    if(body.positionOpen&&!body.allowGap)return {found:true,gap:true,candles:[]};
-    return {found:true,candles:[later]};
+    if(body.positionOpen && !body.allowGap)return {found:true,gap:true,candles:[]};
+    if(body.timeframeMinutes===60){
+      const from=Number(body.after)+60000;
+      return {found:true,gap:false,candles:Array.from({length:60},(_,i)=>({t:from+i*60000,o:102,h:112,l:101,c:108,v:0}))};
+    }
+    if(body.allowGap)return {found:true,gap:false,candles:[later]};
+    const t=Number(body.after)+60000;
+    return {found:true,gap:false,candles:[{t,o:102,h:112,l:101,c:108,v:0}]};
   }
   if(body.action==='periods')return {periods:['2020','2021']};
   if(body.action==='download'){downloads.push(body.period);await new Promise(r=>release=r);return {ok:true};}
@@ -47,35 +65,63 @@ assert(warning, 'the VPN note is present');
 assert(warning.classList.contains('history-warning'), 'the VPN note uses the red warning style');
 assert(warning.textContent.includes('turn on a VPN')&&/Europe or US/.test(warning.textContent));
 assert(/^[\x20-\x7E]+$/.test(warning.textContent.trim()), 'the VPN note is English only');
+assert(document.body.textContent.includes('Months of context before start'), 'the lookback is configurable');
 
-// Start at a chosen date AND time.
+// Start at a chosen date AND time, with a lookback and a timeframe.
 document.querySelector('input[type="time"]').value='09:30';
 btn('Start replay').click();await wait();
-assert(calls.some(c=>c.action==='open'&&c.date==='2000-01-01'&&c.time==='09:30'), 'date and time are sent');
+const opened=calls.find(c=>c.action==='open');
+assert(opened && opened.date==='2000-01-01' && opened.time==='09:30','date and time are sent');
+assert.equal(opened.lookbackMonths,3,'three months of context are requested by default');
+assert.equal(opened.timeframeMinutes,1,'the replay starts at M1');
 assert(entered.length===1, 'the host is told a replay started');
 assert.equal(overlay.querySelector('.chart-replay').hidden,false, 'the floating panel is shown');
 assert(painted.length>0 && painted.at(-1).replay===true, 'the main chart is painted with replay data');
 assert(painted.at(-1).symbol==='HISTDATA:XAUUSD');
+assert.equal(painted.at(-1).interval,'1','the main chart interval is the replay interval');
+assert.equal(painted.at(-1).timeframeLabel,'1M REPLAY');
+assert(painted.at(-1).candles.length>6,'months of context are visible behind the chosen start');
+assert.equal(painted.at(-1).candles[0].t,contextBars[0].t,'the oldest context candle is behind the start');
 assert.equal(document.querySelector('.modal-backdrop'),null,'the prompt closes and the chart stays');
+assert.equal(overlay.querySelector('.history-timeframes'),null,'there is no separate timeframe panel');
+assert(overlayBtn('+1 candle'),'one step is one displayed candle');
+assert(overlayBtn('Speed 1×'),'playback speed can be increased');
+assert.equal(overlayBtn('Speed 5×'),undefined,'speed starts at 1×');
 
 // Trading lives behind "More" so the panel stays small over the candles.
 overlayBtn('More').click();await wait();
 assert.equal(overlay.querySelector('.chart-replay__details').hidden,false,'More reveals the trade controls');
+assert(![...overlay.querySelectorAll('.chart-replay__details button')].some(b=>['1M','1H','1D'].includes(b.textContent.trim())),'no duplicate timeframe row in More');
 overlayBtn('Buy').click();await wait();
 assert(overlayText().includes('Open LONG'));
-overlayBtn('+1 bar').click();await wait();
+overlayBtn('+1 candle').click();await wait();
 assert(!overlayBtn('Continue across gap').hidden,'a gap asks before revealing');
 assert(!overlayText().includes('estimates'));
-assert(calls.at(-1).positionOpen && !calls.at(-1).allowGap,'gap request must not reveal next bar');
+assert(calls.at(-1).positionOpen && !calls.at(-1).allowGap,'gap request must not reveal next candle');
+assert.equal(calls.at(-1).timeframeMinutes,1,'the step asks for one M1 candle');
 overlayBtn('Continue across gap').click();await wait();
 assert(overlayText().includes('estimates'));
 assert(calls.at(-1).allowGap);
 overlayBtn('Close').click();assert(overlayText().includes('1 trades'));
-// Progress must visibly advance as bars are revealed.
+// Progress must visibly advance as candles are revealed.
 const percent=()=>Number(overlay.querySelector('.chart-replay__percent').textContent.replace('%',''));
-const before=percent();overlayBtn('+1 bar').click();await wait();
+const before=percent();overlayBtn('+1 candle').click();await wait();
 assert(percent()>=before,'the progress figure never goes backwards');
 assert(!overlay.querySelector('.chart-replay__progress').hidden,'a progress bar is drawn');
+
+// Speed cycles; the main chart's timeframe is the only selector.
+overlayBtn('Speed 1×').click();await wait();
+assert(overlayBtn('Speed 5×'),'speed increases to 5×');
+overlayBtn('Speed 5×').click();await wait();
+assert(overlayBtn('Speed 20×'),'and again to 20×');
+await dialog.setTimeframe('1H');await wait();
+assert(calls.some(c=>c.action==='context'&&c.timeframeMinutes===60),'a new timeframe re-aggregates the lookback');
+assert.equal(dialog.getTimeframe(),'1H');
+assert.equal(painted.at(-1).interval,'1H','the main chart shows the selected timeframe');
+assert.equal(painted.at(-1).timeframeLabel,'1H REPLAY');
+assert(/1H/.test(overlay.querySelector('.chart-replay__title').textContent),'the floating panel reports the timeframe');
+overlayBtn('+1 candle').click();await wait();
+assert.equal(calls.at(-1).timeframeMinutes,60,'a 1H step asks for one hourly candle, not one minute');
 
 overlayBtn('Exit').click();await wait();
 assert.equal(overlay.querySelector('.chart-replay')?.hidden ?? true,true,'exiting hides the panel');
@@ -114,4 +160,4 @@ interrupted.close();
 const headless=openHistoricalBacktest('OANDA:XAUUSD');await wait();
 assert.equal(document.querySelector('.chart-replay')?.hidden ?? true, true,'no host means no floating panel');
 headless.close();
-console.log('OK — web replay starts at a date and time, runs on the main chart, shows a VPN notice and survives stopping');
+console.log('OK — web replay preloads context, uses the main chart timeframes, steps one candle and has speed control');

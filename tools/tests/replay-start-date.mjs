@@ -1,10 +1,7 @@
 /**
- * A replay must start at the moment the user picked.
- *
- * The phone answers `open` with a whole window that begins at that date (up to
- * 5000 bars). The web chart used to render the entire window, so the candles on
- * screen were the *tail* of it — minutes or days after the chosen start — and
- * the progress bar jumped straight to 100%. This drives the real Markets view
+ * A replay must start at the moment the user picked, with months of context
+ * behind it. The phone answers `open` with an aggregated lookback (`context`)
+ * plus a short revealed tip (`candles`). This drives the real Markets view
  * against the preview fixture server, starts a replay, and reads back what the
  * chart was actually handed.
  *
@@ -52,15 +49,17 @@ globalThis.fetch = resolvingFetch;
 window.fetch = resolvingFetch;
 
 // Learn what the fixture server sends for `open`, so the assertion is about the
-// difference between the window and what the chart shows.
+// The fixture answers with months of context plus a short revealed tip.
 const openProbe = await (await fetch(`${BASE}/api/markets/history`, {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ symbol: 'XAUUSD', action: 'open', date: '2024-01-02', time: '09:30' }),
+  body: JSON.stringify({ symbol: 'XAUUSD', action: 'open', date: '2024-01-02', time: '09:30',
+    lookbackMonths: 3, timeframeMinutes: 1 }),
 })).json();
-assert(openProbe.found && openProbe.candles.length > 10, 'the fixture server offers a multi-bar window');
-const windowFirst = openProbe.candles[0].t;
-const windowLast = openProbe.candles.at(-1).t;
-assert(windowLast > windowFirst, 'and the window spans real time, so its tail is not its start');
+assert(openProbe.found && openProbe.context.length > 10, 'months of context are preloaded');
+assert(openProbe.candles.length >= 4, 'a short revealed tip starts at the chosen date');
+const startMs = Number(openProbe.start || openProbe.candles[0].t);
+const contextLast = openProbe.context.at(-1).t;
+assert(contextLast < startMs, 'the context ends before the chosen start');
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const { default: marketsView } = await import('../../app/src/main/assets/remote/js/views/markets.js');
@@ -77,7 +76,6 @@ assert(replayButton, 'the chart offers Replay');
 replayButton.click();
 await wait(900);
 
-
 const dialog = window.document.querySelector('.modal-backdrop .modal--history');
 assert(dialog, 'Replay opens the historical panel');
 const start = [...dialog.querySelectorAll('button')].find((b) => /Start replay/i.test(b.textContent));
@@ -86,9 +84,10 @@ assert(start, 'the panel can start a replay');
 const enabledBy = Date.now() + 4000;
 while (start.disabled && Date.now() < enabledBy) await wait(100);
 assert.equal(start.disabled, false, 'the panel enables Start replay once history is known');
+window.document.querySelector('.modal--history input[type="date"]').value = '2024-01-02';
+window.document.querySelector('.modal--history input[type="time"]').value = '09:30';
 start.click();
 await wait(1500);
-
 
 // The floating replay panel appears only once the chart has been handed over.
 const host = root.querySelector('.chart-replay-host');
@@ -97,13 +96,11 @@ assert(panel && !panel.hidden, 'starting a replay puts its controls over the cha
 const stamp = panel.querySelector('.chart-replay__stamp')?.textContent || '';
 assert(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(stamp), `the replay reports a timestamp (got ${JSON.stringify(stamp)})`);
 
-// The decisive assertion: the revealed bar is at the start of the window, not
-// at its end. The old code rendered the tail, one whole hour later.
-// The panel stamps bars in the archive's own clock (UTC−5).
+// The decisive assertion: the revealed bar is at the chosen start, not at the
+// end of a 5000-bar window. The panel stamps bars in the archive's UTC−5 clock.
 const shown = Date.parse(`${stamp.slice(0, 10)}T${stamp.slice(11, 16)}:00Z`) + 5 * 3600_000;
-const tailGap = windowLast - windowFirst;
-assert(shown - windowFirst >= 0 && shown - windowFirst <= 10 * 60_000,
-  `the replay begins at the start of the window, not its tail (shown ${stamp}; window ${new Date(windowFirst).toISOString()} → ${new Date(windowLast).toISOString()}, ${tailGap / 60000} minutes)`);
+assert(shown - startMs >= 0 && shown - startMs <= 10 * 60_000,
+  `the replay begins at the chosen start, not the tail (shown ${stamp}; start ${new Date(startMs).toISOString()}, context ends ${new Date(contextLast).toISOString()})`);
 
 // And a live tick must not yank the chart back to the present.
 const before = host.querySelector('.chart-replay__stamp').textContent;

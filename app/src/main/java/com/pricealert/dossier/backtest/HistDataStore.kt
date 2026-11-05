@@ -102,4 +102,34 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
         return result.asReversed()
     }
 
+    /** M1 bars strictly after [after] and before [until], oldest first. */
+    fun range(symbol: String, after: Long, until: Long, limit: Int): List<Candle> {
+        val result = mutableListOf<Candle>()
+        readableDatabase.rawQuery(
+            "SELECT time,o,h,l,c,v FROM bars WHERE symbol=? AND time>? AND time<? ORDER BY time LIMIT ?",
+            arrayOf(symbol, after.toString(), until.toString(), limit.coerceIn(1, ReplayClock.CONTEXT_MAX_BARS).toString()),
+        ).use { c ->
+            while (c.moveToNext()) result.add(Candle(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4), c.getDouble(5)))
+        }
+        return result
+    }
+
+    /**
+     * Aggregates a calendar lookback into the selected replay timeframe. Only the
+     * most recent [ReplayClock.CONTEXT_MAX_BARS] chart candles are returned, so a
+     * 1M replay still has days of context without pushing 130,000 candles at the
+     * chart or the browser.
+     */
+    fun aggregate(symbol: String, from: Long, until: Long, minutes: Int): List<Candle> {
+        val raw = mutableListOf<Candle>()
+        readableDatabase.rawQuery(
+            "SELECT time,o,h,l,c,v FROM bars WHERE symbol=? AND time>=? AND time<? ORDER BY time LIMIT ?",
+            arrayOf(symbol, from.toString(), until.toString(), ReplayClock.MAX_CONTEXT_M1.toString()),
+        ).use { c ->
+            while (c.moveToNext()) raw.add(Candle(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4), c.getDouble(5)))
+        }
+        val candles = aggregateRevealed(raw, minutes)
+        return if (candles.size > ReplayClock.CONTEXT_MAX_BARS) candles.takeLast(ReplayClock.CONTEXT_MAX_BARS) else candles
+    }
+
 }

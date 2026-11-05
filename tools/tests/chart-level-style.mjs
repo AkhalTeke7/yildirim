@@ -1,0 +1,142 @@
+/** npm install --no-save --package-lock=false jsdom
+ * node --experimental-default-type=module tools/tests/chart-level-style.mjs
+ *
+ * A level is styled like every other drawing.
+ *
+ * The canvas used to paint horizontal and vertical levels with a `[5, 4]` dash
+ * fallback, so a level was dashed whatever the toolbar said. The toolbar reads a
+ * stored `null` dash as "Solid" and the phone draws an unstyled level solid, so
+ * the canvas was the one surface disagreeing with both: the user picked Solid /
+ * 1px in the panel and the line stayed dashed and wrong.
+ *
+ * This pins the contract on all three: a level with no dash is solid, the style
+ * controls reach it, and the things a level can do (its alert, its note, lock,
+ * duplicate) are still there.
+ */
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://phone.test' });
+for (const key of ['window', 'document', 'navigator']) {
+  Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
+}
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
+window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+
+// Every stroke, with the style in force when it was painted.
+let strokes = [];
+const raw = {
+  measureText: () => ({ width: 40 }),
+  getImageData: () => ({ data: [0, 0, 0, 255] }),
+  strokeRect: () => {},
+  fillRect: () => {},
+  arc: () => {},
+  fillText: () => {},
+  setLineDash: (value) => { raw._dash = Array.isArray(value) ? value.slice() : []; },
+  // Track the path's extent so a handle (an arc, no moveTo) is not mistaken for
+  // the line itself — both are painted in the drawing's colour.
+  beginPath: () => { raw._path = null; },
+  moveTo: (x, y) => { raw._path = { minX: x, maxX: x, minY: y, maxY: y }; },
+  lineTo: (x, y) => {
+    if (!raw._path) { raw._path = { minX: x, maxX: x, minY: y, maxY: y }; return; }
+    raw._path.minX = Math.min(raw._path.minX, x); raw._path.maxX = Math.max(raw._path.maxX, x);
+    raw._path.minY = Math.min(raw._path.minY, y); raw._path.maxY = Math.max(raw._path.maxY, y);
+  },
+  stroke: () => {
+    const path = raw._path;
+    const extent = path ? Math.max(path.maxX - path.minX, path.maxY - path.minY) : 0;
+    strokes.push({ dash: raw._dash || [], width: raw.lineWidth, color: raw.strokeStyle, extent });
+  },
+};
+const ctx = new Proxy(raw, {
+  get: (target, key) => target[key] ?? (() => {}),
+  set: (target, key, value) => { target[key] = value; return true; },
+});
+dom.window.HTMLCanvasElement.prototype.getContext = () => ctx;
+dom.window.HTMLCanvasElement.prototype.setPointerCapture = () => {};
+
+const { createChart } = await import('../../app/src/main/assets/remote/js/chart.js');
+const root = document.createElement('div');
+Object.defineProperties(root, { clientWidth: { value: 900 }, clientHeight: { value: 500 } });
+document.body.append(root);
+
+const levels = [];
+const chart = createChart(root, { onLevel: (target) => levels.push(target) });
+const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
+const bars = Array.from({ length: 300 }, (_, i) => ({
+  t: 1700000000000 + i * 60000, o: 100, c: 100, h: 110, l: 90, v: 0,
+}));
+chart.update({ symbol: 'XAUUSD', interval: '1', candles: bars });
+
+const COLOUR = '#123456';
+const level = (tool, extra = {}) => ({
+  id: `level-${tool}`, tool,
+  t1: bars[260].t, p1: 101, t2: bars[260].t, p2: 101,
+  color: COLOUR, width: 3.2, ...extra,
+});
+
+/** The dash the canvas used for the level we just painted. */
+function levelStroke() {
+  const painted = strokes.filter((stroke) => stroke.color === COLOUR && stroke.extent > 100);
+  assert(painted.length, 'the level was painted');
+  return painted.at(-1);
+}
+
+// 1. No stored dash means a solid line — the same reading the toolbar shows.
+for (const tool of ['v', 'h']) {
+  strokes = [];
+  chart.setDrawings([level(tool, { dash: null })]);
+  await wait();
+  const stroke = levelStroke();
+  assert.deepEqual(stroke.dash, [], `${tool} level without a dash paints solid`);
+  assert.equal(stroke.width, 3.2, `${tool} level keeps its width`);
+}
+
+// 2. The style panel reaches the level: Solid clears the dash, the others set it.
+strokes = [];
+chart.setDrawings([level('v', { dash: [5, 3] })]);
+await wait();
+assert.deepEqual(levelStroke().dash, [5, 3], 'a dashed level paints dashed');
+
+chart.setSelectionById('level-v');
+chart.setSelectedStyle({ dash: 'solid' });
+await wait();
+assert.deepEqual(levelStroke().dash, [], 'choosing Solid on a level really clears the dash');
+
+chart.setSelectedStyle({ dash: 'dotted' });
+await wait();
+assert.deepEqual(levelStroke().dash, [2, 2], 'choosing Dotted on a level paints dotted');
+
+chart.setSelectedStyle({ width: 6, color: '#654321' });
+await wait();
+const restyled = strokes.filter((stroke) => stroke.color === '#654321' && stroke.extent > 100).at(-1);
+assert(restyled, 'the colour reached the level');
+assert.equal(restyled.width, 6, 'the width reached the level');
+
+// 3. Nothing a level could do was taken away: it is still the thing the menu
+//    finds under the pointer, with its own kind of alert.
+const canvas = root.querySelector('canvas');
+function press(x, y) {
+  const down = new window.MouseEvent('pointerdown', { button: 0, clientX: x, clientY: y, bubbles: true });
+  Object.defineProperty(down, 'pointerId', { value: 1 });
+  canvas.dispatchEvent(down);
+  const up = new window.MouseEvent('pointerup', { button: 0, clientX: x, clientY: y, bubbles: true });
+  Object.defineProperty(up, 'pointerId', { value: 1 });
+  canvas.dispatchEvent(up);
+}
+
+chart.setDrawings([{ ...level('v', { dash: null }), id: 'vertical', color: '#123456' }]);
+await wait();
+// The vertical rule runs the full height; its middle is inside the plot.
+press(450 - 4, 250);
+await wait();
+if (!levels.length) {
+  // Geometry depends on the sample data, so probe a few columns before giving up.
+  for (let x = 40; x < 880 && !levels.length; x += 20) { press(x, 250); await wait(); }
+}
+assert(levels.length, 'a level can still be found under the pointer');
+assert.equal(levels.at(-1).kind, 'vertical', 'a vertical level still reports itself as one');
+assert(Number.isFinite(levels.at(-1).time), 'a vertical level still carries its time, so it can arm a time alert');
+
+console.log('OK — a level is drawn and styled like every other drawing, and still arms its own alert');

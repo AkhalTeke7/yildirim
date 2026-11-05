@@ -1536,12 +1536,17 @@ function buildDrawing(kind, a, b) {
       ctx.globalAlpha = 0.95;
       ctx.beginPath();
       switch (d.tool) {
+        // A level is styled like any other drawing: no stored dash means solid.
+        // The `[5, 4]` fallback these two cases used to carry made a level dashed
+        // whatever the toolbar said — the panel already reads `null` as "Solid",
+        // and the phone has always drawn an unstyled level solid, so the canvas was
+        // the one surface disagreeing with both.
         case 'h':
-          ctx.setLineDash(dashOf(d.dash, [5, 4]));
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(plot.left, y1); ctx.lineTo(plot.right, y1);
           break;
         case 'v':
-          ctx.setLineDash(dashOf(d.dash, [5, 4]));
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
         case 'rect':

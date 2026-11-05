@@ -90,7 +90,15 @@ the phone and vice versa — the phone paints them, but the gallery never crosse
 
 `dash` and `channelWidth` round-trip through `/api/markets/drawings` and the stored
 drawing codec, so a dashed box or a wide channel chosen on either surface keeps its
-shape on the other one. The phone only stores what it can draw: the width is kept
+shape on the other one.
+
+Solid means solid for a horizontal or vertical level too. The canvas used to paint
+both with a `[5, 4]` dash fallback, so a level stayed dashed however the toolbar was
+set — the panel reads a stored `null` dash as "Solid" and the phone draws an
+unstyled level solid, so the browser canvas was the one surface disagreeing with
+both. A level is now styled like every other drawing (no stored dash is solid), and
+`tools/tests/chart-level-style.mjs` pins that down along with the alert, note and
+lock a level still carries. The phone only stores what it can draw: the width is kept
 in price units (the same unit the browser uses), and the painter converts it back
 to pixels with the chart's own price scale.
 

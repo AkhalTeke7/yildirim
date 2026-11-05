@@ -16,6 +16,9 @@ import java.io.File
  */
 internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "histdata-m1.db", null, 1) {
     companion object {
+        /** Rows between cancellation checks: small enough to feel instant. */
+        private const val CANCEL_STRIDE = 2_048
+
         @Volatile private var shared: HistDataStore? = null
         fun instance(context: Context): HistDataStore = shared ?: synchronized(this) {
             shared ?: HistDataStore(context.applicationContext).also { shared = it }
@@ -99,8 +102,4 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
         return result.asReversed()
     }
 
-    private companion object {
-        /** Rows between cancellation checks: small enough to feel instant. */
-        const val CANCEL_STRIDE = 2_048
-    }
 }

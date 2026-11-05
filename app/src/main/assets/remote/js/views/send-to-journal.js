@@ -10,6 +10,11 @@ import { isPosition } from '../drawing/geometry.js';
  * that tool, and a session stamp filled in by the phone. Nothing here asks for a
  * date, a time or a session: those are the fields the button exists to remove.
  */
+/**
+ * @param {{ chart?: any, snapshot?: any, onSaved?: any }} [options]
+ *   `chart` is the chart module (getDrawings / toImageDataUrl),
+ *   `snapshot` the candles on screen, `onSaved` an optional callback.
+ */
 export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
   if (!chart || !snapshot?.symbol) { toast('Choose an instrument first'); return null; }
 

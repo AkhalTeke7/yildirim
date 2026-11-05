@@ -73,7 +73,7 @@ assert 'if (socket !== webSocket || !attached) return' in feed
 # remains visible at the left and saved pins can render before the chart is created.
 assert 'function togglePin(id)' in web
 assert "title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool'" in web
-assert 'icon(entry.icon, 20)' in web and 'chart?.getTool' in web
+assert 'icon(entry.icon, 18)' in web and 'chart?.getTool' in web
 assert 'chart-pinned-tool__remove' in web
 assert 'pinnedToolsContainer.remove();' in web
 assert "historyButton = button('Replay'" in web
@@ -87,7 +87,14 @@ assert '.chart-pinned-tools {\n  position: absolute;\n  top: 10px;' in styles
 assert 'flex-direction: row;' in styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
 assert '.chart-body > .chart-grid { grid-column: 2;' in styles and '.chart-commandbar' in styles
 assert 'chart-tool-sidebar' in styles and 'Chart settings' in web
-assert 'chart-pinned-tool__label' not in styles, 'the floating palette should remain icon-only'
+# The floating palette wears the same surface as the vertical-level object menu:
+# the shared panel/border tokens and an icon+label row, never a hard-coded dark strip.
+pinned_block = styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
+assert 'background: var(--panel);' in pinned_block, 'the floating palette uses the menu surface'
+assert 'border: 1px solid var(--line-strong);' in pinned_block, 'and the menu border'
+assert 'rgba(12, 13, 16, .94)' not in pinned_block, 'it is no longer a hard-coded dark strip'
+assert '.chart-pinned-tool__label {' in styles, 'each chip shows its tool name beside the icon'
+assert 'chart-pinned-tool__label' in web, 'and the chip markup actually renders that label'
 assert 'LiveCandleTransition()' in chart and 'withFrameNanos' in chart
 assert 'legendBar.close' in chart and 'formatPrice(lastPrice' in chart
 assert 'axisScale.values.forEach { price ->' in chart

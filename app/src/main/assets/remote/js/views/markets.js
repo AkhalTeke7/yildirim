@@ -384,7 +384,8 @@ export default async function marketsView(ctx, container, feature) {
             event.stopPropagation();
             selectDrawingTool(id);
           },
-        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 20))),
+        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 18)),
+          el('span', { class: 'chart-pinned-tool__label', text: entry.label })),
         el('button', {
           class: 'chart-pinned-tool__remove',
           type: 'button',
@@ -870,7 +871,14 @@ export default async function marketsView(ctx, container, feature) {
   };
   document.addEventListener('pointerdown', onMenuDismiss, true);
   off.push(() => document.removeEventListener('pointerdown', onMenuDismiss, true));
-  chartRoot.addEventListener('pointerdown', () => { if (!objectMenu.hidden) closeObjectMenu(); });
+  // Tapping inside the menu must not dismiss it. `objectMenu` is a child of
+  // `chartRoot`, so this listener also saw the pointerdown of the very button the
+  // user was aiming at: it emptied the menu before the browser could dispatch
+  // `click`, which is why "New time alert" only closed the dropdown.
+  chartRoot.addEventListener('pointerdown', (event) => {
+    if (objectMenu.hidden || objectMenu.contains(event.target)) return;
+    closeObjectMenu();
+  });
   chartRoot.append(objectMenu);
 
   chartRoot.append(replayOverlay);
@@ -1819,6 +1827,10 @@ export default async function marketsView(ctx, container, feature) {
 
   off.push(bus.on('chart.update', (data) => {
     if (!data) return;
+    // While a replay owns the chart every live tick would yank the candles back
+    // to today — that is the page flickering between the HistData archive and the
+    // live feed. Only the replay's own paint may write to the chart then.
+    if (replaying) return;
     const symbolChanged = Boolean(data.symbol && data.symbol !== snapshot.symbol);
     if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
       insightGeneration += 1;

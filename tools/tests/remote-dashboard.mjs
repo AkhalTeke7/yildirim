@@ -506,7 +506,11 @@ assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'the star records th
 const chips = [...root.querySelectorAll('.chart-pinned-tool')];
 assert.equal(chips.length, 1, 'the pinned tool floats on the chart');
 assert(chips[0].querySelector('.chart-pinned-tool__icon svg'), 'the floating chip draws the real tool icon');
-assert.equal(chips[0].querySelector('.chart-pinned-tool__label'), null, 'and carries no text label');
+// The strip now mirrors the vertical-level menu: an icon plus its label, on the
+// same white panel, instead of a bare dark icon square.
+const chipLabel = chips[0].querySelector('.chart-pinned-tool__label');
+assert(chipLabel, 'the floating chip carries the tool name beside its icon');
+assert.equal(chipLabel.textContent.trim(), 'Trend line', 'and the label is the tool the chip stands for');
 const pinnedToolbar = root.querySelector('.chart-pinned-tools');
 assert.equal(pinnedToolbar.getAttribute('aria-orientation'), 'horizontal');
 assert(root.querySelector('.chart').contains(chips[0]), 'the palette lives inside the chart, not the page');

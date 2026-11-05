@@ -3,6 +3,13 @@ import {button, el, field, modal} from '../ui.js';
 import {aggregateHistory, openHistoryTrade, advanceHistoryTrade, closeHistoryTrade} from '../historical-simulation.js';
 
 /**
+ * How many leading bars of the phone's `open` window seed the view. The chart
+ * needs more than one to build a price scale, but a whole 5000-bar window would
+ * start the replay at the end of the data instead of at the chosen date.
+ */
+export const REPLAY_SEED_BARS = 6;
+
+/**
  * The start prompt for a replay.
  *
  * The replay itself does not live here: it borrows the page's main chart through
@@ -219,7 +226,13 @@ export function openHistoricalBacktest(symbol, host = null) {
         const data = await request('open', { date: date.input.value, time: time.input.value || '00:00' });
         if (!data.found) { setMessage('No downloaded bars at or after this start.'); return; }
         if (data.symbol) providerSymbol = data.symbol;
-        bars = data.candles;
+        // The phone answers `open` with a whole window (up to 5000 bars) that
+        // *starts* at the chosen moment. Showing all of it put the chart at the
+        // tail of the window — days after the date the user picked — and the
+        // progress bar jumped straight to 100%. Keep only enough leading bars to
+        // draw, so the replay really begins where it was asked to.
+        const seed = Array.isArray(data.candles) ? data.candles : [];
+        bars = seed.slice(0, Math.min(seed.length, REPLAY_SEED_BARS));
         position = null; trades = []; pendingGap = false; uncertain = false; uncertainCount = 0;
         sessionEnd = Number(data.end || bars.at(-1)?.t || 0);
         started = true;

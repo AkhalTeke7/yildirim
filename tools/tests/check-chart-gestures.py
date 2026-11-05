@@ -62,7 +62,9 @@ assert "class: 'chart-tool-sidebar'" in markets and "drawingSidebar, paneGrid" i
 assert "chart-tool-sidebar__scroll" in css
 assert ".chart-body > .chart-grid { grid-column: 2;" in css
 assert ".chart-card--full .chart-body" in css
-assert "function updatePinnedTools()" in markets and "icon(entry.icon, 20)" in markets
+# The floating palette matches the object menu now: an 18px icon and its label.
+assert "function updatePinnedTools()" in markets and "icon(entry.icon, 18)" in markets
+assert "chart-pinned-tool__label', text: entry.label" in markets
 # The replay now borrows the main chart: the button passes a host (overlay,
 # paint, exit) instead of opening a second chart inside a dialog.
 assert "historyButton = button('Replay'" in markets

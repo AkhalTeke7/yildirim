@@ -20,7 +20,13 @@ assert(calls.some(c=>c.symbol==='XAUUSD'&&c.interval==='1'&&!c.paneIndex));
 assert(calls.some(c=>c.symbol==='EURUSD'&&c.interval==='5'&&c.paneIndex===1),'extra pane uses its own feed');
 assert(!calls.some(c=>c.attachmentId==='off'),'inactive indicators are not run');
 assert(!text.some(t=>t.s==='LEGS'),'order block table defaults to collapsed');
-const lists=root.querySelectorAll('.chart-active-indicators');assert.equal(lists.length,2);assert([...lists].every(list=>list.textContent.includes('Order Block')),'every pane lists active indicators');
+// The list starts collapsed: it shows the name and the count, and opening it is
+// what reveals the rows. Asserting names before expanding was stale.
+const lists=root.querySelectorAll('.chart-active-indicators');assert.equal(lists.length,2);
+assert([...lists].every(list=>list.querySelector('.chart-active-indicators__count').textContent==='1'),'every pane counts its active indicators');
+assert([...lists].every(list=>list.querySelector('[aria-label="Expand indicators"]')),'every pane starts collapsed');
+lists[0].querySelector('[aria-label="Expand indicators"]').click();
+assert([...lists].every(list=>list.textContent.includes('Order Block')),'expanding lists every pane\'s active indicators');
 const list=lists[0];
 list.querySelector('[aria-label="Collapse indicators"]').click();assert(!list.textContent.includes('Order Block'));
 list.querySelector('[aria-label="Expand indicators"]').click();

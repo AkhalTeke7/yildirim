@@ -27,10 +27,21 @@ It also checks one structural rule a bracket count cannot see: **more than one
 existing companion is the ordinary way to hit it, and it produces exactly one
 error in a file that otherwise looks fine.
 
-What it still cannot see: a named argument the callee does not declare, an
-out-of-scope local, an overload that does not exist. Those need kotlinc — the
-sandbox has no Gradle toolchain, so run `./gradlew assembleDebug` before trusting
-a change to the Kotlin sources.
+What it still cannot see, and what was tried and rejected for this file:
+
+  * **an out-of-scope local.** `sendToJournal` was declared inside a
+    `DossierCard { }` lambda and read in the `if (fullscreen) { }` that follows.
+    A brace-block scope rule looks right and is wrong: `when (x) { }` opens a
+    brace block but *shares* its parent's scope, so the rule fired 1742 times on
+    correct Compose code.
+  * **a named argument the callee does not declare** (`next(scope, fixedDigits
+    = f)`). Without type resolution the rule cannot tell overloads apart and
+    reported 626 false positives.
+  * **an overload or member that does not exist.**
+
+All three need kotlinc. The sandbox has no Gradle toolchain, so run
+`./gradlew assembleDebug` before trusting a change to the Kotlin sources — this
+file is a floor, not a gate.
 
 It is a tokenizer, not a compiler: it understands line and block comments, plain
 and escaped string literals, character literals, raw (triple-quoted) strings and
@@ -321,6 +332,7 @@ def structural_problems(paths) -> list[str]:
                     "— Kotlin allows one per class; fold the constant into the existing one"
                 )
     return problems
+
 
 
 def main(argv: list[str]) -> int:

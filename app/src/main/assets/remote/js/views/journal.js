@@ -11,8 +11,8 @@ import { t } from '../i18n.js';
 import { openShareCard } from '../share-card.js';
 import { api } from '../api.js';
 import {
-  button, card, chip, download, el, field, fmt, icon, iconButton, meter, modal, mono, pill, render,
-  sectionLabel, state, toast,
+  button, card, chip, confirmAction, download, el, field, fmt, icon, iconButton, meter, modal, mono,
+  pill, render, sectionLabel, state, toast,
 } from '../ui.js';
 
 const OUTCOMES = ['WIN', 'LOSS', 'BE'];
@@ -422,6 +422,14 @@ function toneOfValue(value) {
   }
 
   async function remove(trade) {
+    // A dossier carries screenshots and notes that cannot be recovered, so the
+    // delete asks first — in the app's own card, not the browser's dialog.
+    const confirmed = await confirmAction({
+      title: 'Delete this trade?',
+      message: `${trade.pair || 'This trade'}${trade.date ? ` · ${trade.date}` : ''} and its saved charts will be removed from the phone. This cannot be undone.`,
+      confirmLabel: 'Delete',
+    });
+    if (!confirmed) return;
     try {
       await api.del(`/api/journal/trades/${trade.id}`);
       toast(`Deleted the ${trade.pair} trade`, { tone: 'ok' });
@@ -640,6 +648,12 @@ function toneOfValue(value) {
   }
 
   async function deleteStrategy(name) {
+    const confirmed = await confirmAction({
+      title: 'Remove this strategy?',
+      message: `Trades filed under “${name}” keep the name — the list just stops offering it.`,
+      confirmLabel: 'Remove',
+    });
+    if (!confirmed) return;
     try {
       await api.del(`/api/journal/strategies/${encodeURIComponent(name)}`);
       toast(`Strategy '${name}' deleted`, { tone: 'ok' });

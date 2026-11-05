@@ -420,6 +420,39 @@ export function modal({ title, rune = null, body, actions = null, onClose = null
   return { node: backdrop, close };
 }
 
+/**
+ * Ask before something irreversible, in the app's own card rather than the
+ * browser's confirm() dialog. Resolves true only when the action was confirmed;
+ * Escape, the backdrop and Cancel all resolve false.
+ */
+export function confirmAction({ title, message, confirmLabel = 'Delete', cancelLabel = 'Cancel', tone = 'danger' }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const settle = (value) => {
+      if (answered) return;
+      answered = true;
+      resolve(value);
+      dialog.close();
+    };
+    const dialog = modal({
+      title,
+      rune: '𐰔',
+      body: el('p', { class: 'hint', text: message }),
+      actions: [
+        button(cancelLabel, { variant: 'quiet', onClick: () => settle(false) }),
+        button(confirmLabel, { variant: tone === 'danger' ? 'red' : 'bone', icon: tone === 'danger' ? 'trash' : 'check', onClick: () => settle(true) }),
+      ],
+      // The close button and Escape come through here; the action must then be
+      // treated as refused, never as accepted.
+      onClose: () => settle(false),
+    });
+    dialog.node.querySelector('.modal').classList.add('modal--confirm');
+    // Keyboard users land on Cancel, not on the destructive button: a stray
+    // Enter must not delete a dossier.
+    dialog.node.querySelector('.modal .row .button')?.focus();
+  });
+}
+
 // ------------------------------------------------------------------- formatting
 
 const NUMBER = new Intl.NumberFormat('en-US');

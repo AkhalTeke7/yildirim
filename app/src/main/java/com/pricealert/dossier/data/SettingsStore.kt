@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.ui.i18n.AppLanguage
 import com.pricealert.dossier.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -46,6 +47,14 @@ data class AppSettings(
     val chartDrawings: String = "{}",
     /** The pre-trade checklist sheet: pair, setup, timeframe and ticked answers. */
     val checklist: String = "{}",
+    /**
+     * Indicators the trader switched off on a chart, per `symbol|interval`.
+     * Hiding is a chart decision and has to survive leaving the tab: it used to
+     * live in `remember`, so switching tabs brought every indicator back.
+     * JSON object of scope -> list of attachment ids, so a hidden overlay stays
+     * hidden for that instrument and timeframe only.
+     */
+    val hiddenIndicators: String = "{}",
 )
 
 class SettingsStore(private val context: Context) {
@@ -67,6 +76,7 @@ class SettingsStore(private val context: Context) {
         val CHART_SKIN = stringPreferencesKey("chart_skin")
         val CHART_BACKGROUND = longPreferencesKey("chart_background")
         val CHECKLIST = stringPreferencesKey("pre_trade_checklist_json")
+        val HIDDEN_INDICATORS = stringPreferencesKey("hidden_chart_indicators_json")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -90,6 +100,7 @@ class SettingsStore(private val context: Context) {
             chartBackground = p[Keys.CHART_BACKGROUND] ?: 0L,
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
             checklist = p[Keys.CHECKLIST] ?: "{}",
+            hiddenIndicators = p[Keys.HIDDEN_INDICATORS] ?: "{}",
         )
     }
 
@@ -153,6 +164,22 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setHiddenPairs(pairs: List<String>) {
         context.dataStore.edit { it[Keys.HIDDEN_PAIRS] = pairs.joinToString(",") }
+    }
+
+    /**
+     * Hides or shows one attachment, atomically.
+     *
+     * The change is applied *inside* DataStore's own transaction, reading the
+     * current map there rather than before the write: two eyes tapped in quick
+     * succession (or the phone and the dashboard at once) each read the map
+     * before the other's write and the second one dropped the first.
+     */
+    suspend fun setIndicatorHidden(symbol: String, interval: String, id: String, hidden: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.HIDDEN_INDICATORS] = HiddenIndicators.setHidden(
+                prefs[Keys.HIDDEN_INDICATORS], symbol, interval, id, hidden,
+            )
+        }
     }
 
     suspend fun setActiveProvider(id: String) {

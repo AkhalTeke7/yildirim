@@ -825,7 +825,7 @@ settingPanes[3].open = true;
 settingPanes[3].dispatchEvent(new window.Event('toggle'));
 assert.equal(settingPanes.filter((p) => p.open).length, 1);
 assert(root.textContent.includes('None yet'));
-assert(root.textContent.includes('Manage remote access'));
+assert(root.textContent.includes('Manage desktop mode'));
 assert(root.textContent.includes('Watchlist & session details'));
 dispose();
 const { markdown } = await import('../../app/src/main/assets/remote/js/markdown.js');

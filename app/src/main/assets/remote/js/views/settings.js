@@ -37,7 +37,7 @@ export default async function settingsView(ctx, container, feature) {
     button('Test phone sound', { icon: 'alert', variant: 'ghost', onClick: () => testChannel('Phone') }));
   const remoteRoot = el('div', { class: 'stack' },
     mono(ctx.status?.url || location.origin),
-    button('Manage remote access', { variant: 'ghost', icon: 'device', onClick: () => { location.hash = '#/remote'; } }));
+    button('Manage desktop mode', { variant: 'ghost', icon: 'device', onClick: () => { location.hash = '#/remote'; } }));
   function pane(id, title, glyph, content) {
     const summary = el('span', { class: 'settings-pane__subtitle', text: 'Loading…' });
     paneSummaries[id] = summary;
@@ -61,7 +61,7 @@ export default async function settingsView(ctx, container, feature) {
     mono('AI'),
     el('div', { class: 'settings-group' }, pane('providers', 'AI provider keys', 'key', providerRoot), pane('skills', 'Custom skills', 'sparkles', skillsRoot)),
     mono('CONNECTION'),
-    el('div', { class: 'settings-group' }, pane('remote', 'Remote access', 'device', remoteRoot))));
+    el('div', { class: 'settings-group' }, pane('remote', 'Desktop mode', 'device', remoteRoot))));
 
   async function loadSkills() {
     try {

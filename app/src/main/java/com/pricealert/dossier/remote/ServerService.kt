@@ -146,7 +146,7 @@ class ServerService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Remote Access server", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "Desktop Mode server", NotificationManager.IMPORTANCE_LOW)
                 .apply {
                     description = "Shows while the phone serves its dashboard on the local network"
                 },
@@ -166,7 +166,7 @@ class ServerService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Yildirim · Remote Access")
+            .setContentTitle("Yildirim · Desktop Mode")
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(url ?: message))
             .setContentIntent(openIntent)

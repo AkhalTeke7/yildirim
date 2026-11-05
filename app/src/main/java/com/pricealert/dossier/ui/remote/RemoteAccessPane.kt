@@ -96,7 +96,7 @@ fun RemoteAccessPane(
 
     fun copy(label: String, value: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Remote Access", value))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Desktop Mode", value))
         viewModel.note("Copied $label")
     }
 

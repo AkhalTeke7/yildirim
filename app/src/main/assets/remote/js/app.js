@@ -1,5 +1,5 @@
 /**
- * Yildirim Remote Access — application shell.
+ * Yildirim Desktop Mode — application shell.
  *
  * The phone serves this file from `assets/remote/` over Ktor + CIO on the local
  * network. Everything here is plain ES modules: no framework, no build step, no
@@ -63,7 +63,7 @@ async function boot() {
   await loadTranslations();
   render(root, el('div', { class: 'gate' },
     el('div', { class: 'gate__card' },
-      sectionLabel('𐰘', 'Yildirim · remote access'),
+      sectionLabel('𐰘', 'Yildirim · desktop mode'),
       el('div', { class: 'row', style: { gap: '10px', justifyContent: 'center', padding: '16px 0' } },
         pulse('live'), mono('talking to the phone')))));
 
@@ -91,7 +91,7 @@ async function boot() {
   ctx.features = features;
 
   await applyTheme();
-  document.title = t('Yildirim · Remote Access');
+  document.title = t('Yildirim · Desktop Mode');
   mountShell(status);
   startRouter();
   socket.connect();
@@ -100,12 +100,12 @@ async function boot() {
 function unreachable(error) {
   return el('div', { class: 'gate' },
     el('div', { class: 'gate__card' },
-      sectionLabel('𐰘', 'Yildirim · remote access'),
+      sectionLabel('𐰘', 'Yildirim · desktop mode'),
       el('h1', { class: 'display', style: { margin: '12px 0' }, text: 'The phone is not answering' }),
       el('p', { class: 'hint', text: error?.message || 'No response from the local server.' }),
       el('div', { class: 'stack', style: { gap: '6px', padding: '12px 0' } },
         mono('Check on the phone:'),
-        el('span', { class: 'hint', text: '· Settings → Remote access shows Serving and the address' }),
+        el('span', { class: 'hint', text: '· Settings → Desktop mode shows Serving and the address' }),
         el('span', { class: 'hint', text: '· The browser must be on the same Wi‑Fi or hotspot' }),
         el('span', { class: 'hint', text: '· The address in the bar must be the phone’s IP, not localhost' })),
       button('Try again', { icon: 'refresh', onClick: boot })));
@@ -138,7 +138,7 @@ function pairingGate(status) {
   async function attempt() {
     const code = draft.code.trim();
     if (!/^\d{6}$/.test(code)) {
-      showGateError('The code is six digits — find it under Settings → Remote access on the phone.');
+      showGateError('The code is six digits — find it under Settings → Desktop mode on the phone.');
       return;
     }
     try {
@@ -157,9 +157,9 @@ function pairingGate(status) {
 
   return el('div', { class: 'gate' },
     el('div', { class: 'gate__card' },
-      sectionLabel('𐰘', 'Yildirim · remote access'),
+      sectionLabel('𐰘', 'Yildirim · desktop mode'),
       el('h1', { class: 'display', style: { margin: '14px 0 6px' }, text: 'Pair this browser' }),
-      el('p', { class: 'hint', text: status.pairingHint || 'Open Settings → Remote access on the phone, tap “New pairing code”, and type the six digits here. The code is single-use and expires in five minutes.' }),
+      el('p', { class: 'hint', text: status.pairingHint || 'Open Settings → Desktop mode on the phone, tap “New pairing code”, and type the six digits here. The code is single-use and expires in five minutes.' }),
       status.url ? el('div', { class: 'row row--wrap', style: { padding: '10px 0' } }, pill(status.url)) : null,
       el('div', { class: 'stack', style: { gap: '12px', padding: '6px 0 12px' } }, codeField, nameField),
       errorBox,
@@ -580,7 +580,7 @@ function setTheme(mode) {
 
 /** Rebuild only navigation and the active view; the token, socket and route survive. */
 function refreshLanguage() {
-  document.title = t('Yildirim · Remote Access');
+  document.title = t('Yildirim · Desktop Mode');
   if (navEl) { buildNav(); markActive(router?.current?.id); }
   document.querySelectorAll('[data-language-label]').forEach((node) => {
     const label = t(node.getAttribute('data-language-label'));

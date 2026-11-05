@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.data.db.IndicatorScriptEntity
+import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.pine.PineBar
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -67,6 +69,14 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status.asStateFlow()
 
+    /**
+     * Attachment ids the trader switched off on the chart bound right now.
+     * Persisted in settings, so leaving the tab and coming back keeps the choice;
+     * an id stays hidden only for its own `symbol|interval`.
+     */
+    private val _hidden = MutableStateFlow<Set<String>>(emptySet())
+    val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
+
     private var symbol: String = ""
     private var interval: String = ""
     private var candles: List<Candle> = emptyList()
@@ -94,6 +104,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         cache.clear()
         _attached.value = emptyList()
         _runtimes.value = emptyList()
+        _hidden.value = emptySet()
         candles = emptyList()
         collectJob = viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -102,6 +113,7 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
             }
             store.observeChart(newSymbol, newInterval).collect { items ->
                 _attached.value = items
+                refreshHidden()
                 scheduleRecompute()
             }
         }
@@ -241,6 +253,44 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setVisible(item: ChartIndicatorEntity, visible: Boolean) = viewModelScope.launch {
         withContext(Dispatchers.IO) { store.setVisible(item, visible) }
+    }
+
+    /**
+     * Eyes on the chart: hide or show one attachment for the bound chart only.
+     * Deliberately separate from [setVisible] — detaching and hiding are different
+     * decisions, and the phone's quick list promises that hiding changes nothing
+     * about saved settings.
+     */
+    fun setHidden(id: String, hidden: Boolean) = viewModelScope.launch {
+        val current = _hidden.value
+        if (hidden == (id in current)) return@launch
+        _hidden.value = if (hidden) current + id else current - id
+        withContext(Dispatchers.IO) {
+            val scopeSymbol = symbol.ifBlank { return@withContext }
+            val scopeInterval = interval.ifBlank { return@withContext }
+            // The read-modify-write happens inside the store's transaction, so two
+            // quick taps (or the dashboard writing at the same time) cannot drop
+            // one of the two choices.
+            container.settings.setIndicatorHidden(scopeSymbol, scopeInterval, id, hidden)
+        }
+    }
+
+    /** Reads the stored set for the bound chart; called whenever attachments change. */
+    fun refreshHidden() {
+        val scopeSymbol = symbol
+        val scopeInterval = interval
+        if (scopeSymbol.isBlank() || scopeInterval.isBlank()) { _hidden.value = emptySet(); return }
+        viewModelScope.launch {
+            val stored = withContext(Dispatchers.IO) {
+                HiddenIndicators.idsFor(container.settings.settings.first().hiddenIndicators, scopeSymbol, scopeInterval)
+            }
+            // The chart may have been re-bound while the read was in flight.
+            if (scopeSymbol != symbol || scopeInterval != interval) return@launch
+            // Drop ids that are no longer attached, so a stale entry cannot hide a
+            // re-attached indicator the trader expects to see.
+            val live = _attached.value.map { it.id }.toSet()
+            _hidden.value = if (live.isEmpty()) stored else stored intersect live
+        }
     }
 
     fun updateSettings(item: ChartIndicatorEntity, settings: Map<String, String>) = viewModelScope.launch {

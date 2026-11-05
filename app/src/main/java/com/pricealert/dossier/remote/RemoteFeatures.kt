@@ -428,10 +428,10 @@ object RemoteFeatures {
         ),
         RemoteFeature(
             id = "remote",
-            title = "Remote Access",
+            title = "Desktop Mode",
             rune = "𐰀",
             summary = "This server: status, connection details, pairing and paired devices.",
-            screen = "Settings → Remote Access",
+            screen = "Settings → Desktop Mode",
             capabilities = listOf(
                 RemoteCapability(
                     id = "server",

@@ -1599,7 +1599,12 @@ export default async function marketsView(ctx, container, feature) {
     let entry = paneCharts.get(index);
     if (entry) return entry;
     const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
+    // A pane appears the moment the layout changes, but its indicators are only
+    // listed after the next insights round trip. Start it in the panel's current
+    // state — and hidden — so a new pane cannot flash an open list first.
     const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
+    paneIndicatorList.hidden = true;
+    paneIndicatorList.classList.toggle('is-collapsed', !indicatorListOpen);
     const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label, paneIndicatorList);
     paneGrid.appendChild(root);
     const paneChart = createChart(root, { onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null) });

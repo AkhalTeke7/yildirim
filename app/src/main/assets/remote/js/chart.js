@@ -179,6 +179,8 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   const liveTransition = new LiveCandleTransition();
   let style = defaultStyle();
+  /** Right edge of the painted legend, in px, mirrored to CSS as a custom property. */
+  let legendRight = -1;
   let drawings = [];
   let draft = null;
   let awaitingSecondPoint = false;
@@ -1536,12 +1538,17 @@ function buildDrawing(kind, a, b) {
       ctx.globalAlpha = 0.95;
       ctx.beginPath();
       switch (d.tool) {
+        // A level is styled like any other drawing: no stored dash means solid.
+        // The `[5, 4]` fallback these two cases used to carry made a level dashed
+        // whatever the toolbar said — the panel already reads `null` as "Solid",
+        // and the phone has always drawn an unstyled level solid, so the canvas was
+        // the one surface disagreeing with both.
         case 'h':
-          ctx.setLineDash(dashOf(d.dash, [5, 4]));
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(plot.left, y1); ctx.lineTo(plot.right, y1);
           break;
         case 'v':
-          ctx.setLineDash(dashOf(d.dash, [5, 4]));
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
         case 'rect':
@@ -1630,6 +1637,8 @@ function buildDrawing(kind, a, b) {
           }
           ctx.globalAlpha = 0.95; ctx.strokeStyle = d.color || style.accent; ctx.fillStyle = d.color || style.axisText;
           // The entry line remains visible; no outer border or stop/target borders.
+          // It carries the line style the panel offers for a position.
+          ctx.setLineDash(dashOf(d.dash));
           ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1); ctx.stroke();
           // Handles are painted once by the shared selection code below. Labels
           // use an opaque backing so they stay readable on light and dark charts.
@@ -1656,7 +1665,9 @@ function buildDrawing(kind, a, b) {
           break;
         }
         case 'measure': {
-          ctx.setLineDash(dashOf(d.dash, [4, 3]));
+          // The panel offers a line style for a measurement too, so a stored
+          // `null` dash has to mean solid here as well.
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           const bars = Math.round((d.t2 - d.t1) / intervalMs());
           const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;
@@ -1800,10 +1811,22 @@ function buildDrawing(kind, a, b) {
     ctx.textBaseline = 'top';
     ctx.fillStyle = style.legendTitle;
     ctx.font = font(13, 700);
-    ctx.fillText(snapshot.symbol || '\u2014', 14, 11);
+    const title = snapshot.symbol || '\u2014';
+    ctx.fillText(title, 14, 11);
+    const titleWidth = ctx.measureText(title).width;
     ctx.fillStyle = style.legendLabel;
     ctx.font = font(11.5);
-    ctx.fillText(`${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`, 14, 29);
+    const subtitle = `${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`;
+    ctx.fillText(subtitle, 14, 29);
+    const subWidth = ctx.measureText(subtitle).width;
+    // The legend is painted here, but the indicators pill is a DOM element and
+    // cannot measure canvas text. Publish where the legend ends so the pill can
+    // sit on this row, right after the name, instead of guessing a width.
+    const right = Math.round(14 + Math.max(titleWidth, subWidth));
+    if (legendRight !== right) {
+      legendRight = right;
+      root.style.setProperty('--chart-legend-right', `${right}px`);
+    }
     void width;
     ctx.restore();
   }

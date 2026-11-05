@@ -62,7 +62,13 @@ arrangements (`single`, `split-v`, `split-h`, `grid`, `six`, `nine` =
   `POST /api/markets/panes/layout`, points a pane with
   `POST /api/markets/panes/open`, and receives the extra panes as `panes.update`;
 * on both surfaces, tapping a pane focuses it: the instrument menu and the
-  timeframe rail then drive that pane.
+  timeframe rail then drive that pane;
+* the dashboard carries the quick indicator list on every pane (each pane's eye
+  hides an overlay on that chart only); the app has a single list, over the whole
+  grid, because the app's pane overlays follow the focused pane anyway. A pane
+  added by a layout change starts with that list *collapsed* and empty rather
+  than inheriting an open panel: it has no indicators to show until the next
+  `indicators/run` answers.
 
 The design and the implementation notes live in `docs/chart-split-view.md`.
 
@@ -90,7 +96,15 @@ the phone and vice versa — the phone paints them, but the gallery never crosse
 
 `dash` and `channelWidth` round-trip through `/api/markets/drawings` and the stored
 drawing codec, so a dashed box or a wide channel chosen on either surface keeps its
-shape on the other one. The phone only stores what it can draw: the width is kept
+shape on the other one.
+
+Solid means solid for a horizontal or vertical level too. The canvas used to paint
+both with a `[5, 4]` dash fallback, so a level stayed dashed however the toolbar was
+set — the panel reads a stored `null` dash as "Solid" and the phone draws an
+unstyled level solid, so the browser canvas was the one surface disagreeing with
+both. A level is now styled like every other drawing (no stored dash is solid), and
+`tools/tests/chart-level-style.mjs` pins that down along with the alert, note and
+lock a level still carries. The phone only stores what it can draw: the width is kept
 in price units (the same unit the browser uses), and the painter converts it back
 to pixels with the chart's own price scale.
 

@@ -32,10 +32,12 @@ target resolution TradingView may reject with `series_error`.
 Both surfaces read `data/local/ChartTimeframes.kt`, so the two lists cannot drift
 again. Before that file existed they were separate literals — the browser offered
 17 and the phone 8 — and a browser-chosen `10M` reached the phone without any of
-its chips lighting up. The enum also carries the nominal bar length, so the
-bar-close countdown knows `10M`, `45M` and the second-based intervals instead of
-going quiet; `1D` stays 0 because a daily bar's timestamp does not identify the
-exchange session close.
+its chips lighting up. The enum also carries the nominal bar length: the phone
+passes `ChartTimeframe.barMillis` straight to `PriceChart`, and the browser now
+receives the same `intervalMs` in every chart snapshot while `candleIntervalMs`
+parses all 17 shared codes as a fallback. `2M`, `10M`, `45M`, seconds and
+multi-hour bars all get a live countdown; `1D` stays 0 because a daily bar's
+timestamp does not identify the exchange session close.
 
 `tools/preview-dashboard.mjs` (the sample-data dashboard the browser preview
 serves) keeps its own list as a literal, so `tools/tests/check-live-chart.py`
@@ -126,7 +128,7 @@ entry/target/stop labels at a fixed column.
 | Skins and the 15 named backgrounds | yes | yes |
 | Custom background colour | presets only | yes (stored on the phone, applied to both) |
 | Candle appearance (body / borders / wicks / previous close / colours) | yes | yes |
-| Bar-close countdown | yes (hidden for unsupported intervals, §1) | yes |
+| Bar-close countdown | yes for all 16 intraday intervals (§1) | yes for all 16 intraday intervals (§1) |
 | Requested history (300 / 1000 / 2000 / 5000 bars) | yes | yes |
 | Alert line drawn on the chart | yes | yes |
 | Attached indicators and their tables | yes | yes + an "indicator issue" banner |
@@ -141,9 +143,11 @@ entry/target/stop labels at a fixed column.
 
 ## 6. What is left
 
-Done: one timeframe list (§1), the split view on both surfaces (§2), per-pane
-indicator lists and overlays on the phone (§2), Fibonacci drawn from 100% to 0%
-on both surfaces (§3), and line style / channel width on both surfaces (§4).
+Done: one timeframe list and bar-close countdown duration for every intraday
+interval (§1), the split view on both surfaces (§2), per-pane indicator lists and
+overlays on the phone (§2), Fibonacci drawn from 100% to 0% on both surfaces
+(§3), and line style / channel width on both surfaces (§4). `1D` and replay
+remain deliberately clock-free.
 
 Open:
 

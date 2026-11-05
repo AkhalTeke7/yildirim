@@ -11,9 +11,10 @@ package com.pricealert.dossier.data.local
  * This file is the single source of truth for both: `MarketsScreen.kt` builds its
  * rail from [all] and `FeatureRoutes.kt` serves [all] to the dashboard.
  *
- * [barMs] is the nominal bar duration used by the countdown clock. `1D` is 0 on
- * purpose: a daily candle's timestamp does not identify the exchange session
- * close, so there is no honest countdown for it.
+ * [barMs] is the nominal bar duration used by the countdown clock on the phone
+ * and sent to the browser with every chart snapshot. Every intraday timeframe
+ * has a duration; `1D` is 0 on purpose because a daily candle's timestamp does
+ * not identify the exchange session close, so there is no honest countdown.
  */
 enum class ChartTimeframe(val value: String, val label: String, val barMs: Long) {
     S1("1S", "1S", 1_000L),

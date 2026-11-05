@@ -11,7 +11,7 @@ import { DrawingHistory, sameDrawings } from './drawing/history.js';
 import { editDrawing, isPosition, positionLevels, positionRatio } from './drawing/geometry.js';
 import { positionTrace } from './drawing/position-trace.js';
 import { tableLayout } from './pine-table-layout.js';
-import { candleCountdown, candleIntervalMs } from './candle-countdown.js';
+import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 
 const TOP_MARGIN = 0.06;
@@ -1106,7 +1106,7 @@ function buildDrawing(kind, a, b) {
     countdownTimer = null;
     const last = snapshot.candles?.at(-1);
     if (document.hidden || snapshot.loading || snapshot.failed || snapshot.replay ||
-        !candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now())) return;
+        !candleCountdown(last?.t, snapshotIntervalMs(snapshot), Date.now())) return;
     countdownTimer = window.setTimeout(() => {
       countdownTimer = null;
       schedule();
@@ -1767,7 +1767,7 @@ function buildDrawing(kind, a, b) {
     const last = snapshot.candles?.at(-1);
     const close = Number(last?.c);
     const clock = !snapshot.loading && !snapshot.failed && !snapshot.replay
-      ? candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now()) : null;
+      ? candleCountdown(last?.t, snapshotIntervalMs(snapshot), Date.now()) : null;
     let chip = null;
     if (Number.isFinite(close) && close >= low && close <= high) {
       const shownClose = liveClose == null ? close : liveClose;

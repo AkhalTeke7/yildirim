@@ -19,6 +19,7 @@ import com.pricealert.dossier.data.db.TriggeredEntity
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.local.ChartSnapshot
+import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.pine.PineBox
 import com.pricealert.dossier.pine.PineError
 import com.pricealert.dossier.pine.PineInputSpec
@@ -107,6 +108,9 @@ object RemoteJson {
     fun chart(snapshot: ChartSnapshot): JSONObject = JSONObject()
         .put("symbol", snapshot.symbol)
         .put("interval", snapshot.interval)
+        // Nominal bar length for the browser's live countdown. 1D is 0 on the
+        // phone too: a daily timestamp does not identify the session close.
+        .put("intervalMs", ChartTimeframe.barMillis(snapshot.interval))
         .put("status", snapshot.status)
         .put("loading", snapshot.loading)
         .put("failed", snapshot.failed)

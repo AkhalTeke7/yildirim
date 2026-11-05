@@ -779,7 +779,9 @@ private fun intervalsJson(active: String): JSONArray {
             JSONObject()
                 .put("value", entry.first)
                 .put("label", entry.second)
-                .put("active", entry.first == active),
+                .put("active", entry.first == active)
+                // The browser's countdown uses the same nominal bar length as the phone.
+                .put("barMs", ChartTimeframe.barMillis(entry.first)),
         )
     }
     return array

@@ -1,5 +1,5 @@
 /**
- * Settings — theme, watchlist, messaging bots and the active AI provider.
+ * Settings — theme, messaging bots and the active AI provider.
  *
  * Every write goes through the phone's `SettingsStore`, so the app's own screens
  * re-render from the same DataStore change that this page triggered. Secrets are
@@ -54,8 +54,7 @@ export default async function settingsView(ctx, container, feature) {
     el('header', { class: 'settings-heading' }, sectionLabel('—', 'Preferences & keys'),
       el('h1', { text: 'Settings' }), el('p', { text: 'Tap a section to open it. Only one stays open at a time.' })),
     mono('PREFERENCES'),
-    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [themeRoot,
-      el('details', {}, el('summary', { text: 'Watchlist & session details' }), watchlistRoot, summaryRoot)])),
+    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [themeRoot])),
     mono('ALERTS & MESSAGING'),
     el('div', { class: 'settings-group' }, pane('engine', 'Live alert engine', 'activity', engineRoot), pane('bots', 'Telegram & Bale bots', 'send', messagingRoot)),
     mono('AI'),

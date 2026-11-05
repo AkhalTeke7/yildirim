@@ -258,7 +258,7 @@ export default async function newsView(ctx, container, feature, params) {
       el('div', { class: 'news-event__meta' }, importanceDot(event.importance),
         el('div', { class: 'news-event__clock' }, mono(dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }), 'bone'), mono(`${utc4} UTC-4`)),
         el('span', { class: 'grow' }), countryTag(event.country)),
-      el('div', { class: 'news-event__title' }, released ? pill('Released') : null,
+      el('div', { class: 'news-event__title' }, released ? pill('Released', 'pill--released') : null,
         el('span', { text: event.title }), event.period ? el('em', { text: event.period }) : null),
       stats.some((key) => String(event[key] ?? '').trim()) ? el('div', { class: 'news-event__values' }, stats.map((key) =>
         el('div', {}, mono(key), el('span', { class: 'news-event__value', text: eventValue(event[key], event.unit) })))) : null);

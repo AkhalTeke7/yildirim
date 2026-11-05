@@ -2262,7 +2262,10 @@ private fun Route.sessionsRoutes(deps: ServerDeps) {
     route("/api/sessions") {
         get {
             call.require(deps) ?: return@get
-            call.json(sessionsJson(MarketSessions.view()))
+            // The request instant is also the journal's session stamp, and it is
+            // computed on this side so the browser never re-derives market hours.
+            val now = java.time.Instant.now()
+            call.json(sessionsJson(MarketSessions.view(now)).put("now", MarketSessions.labelAt(now)))
         }
     }
 }

@@ -1997,6 +1997,24 @@ html.is-chart-full { overflow: hidden; }
 .journal-drop[data-state="filled"] .journal-drop__icon { border-color: var(--up); color: var(--up); }
 .journal-drop[data-state="filled"] .journal-drop__action { border-color: var(--bone); background: var(--bone); color: var(--bg); }
 .journal-editor__error { color: var(--red); overflow-wrap: anywhere; }
+.chart-journal-button { flex: 0 0 auto; }
+/* Send to journal — the browser's version of the phone's chart rail button. */
+.send-journal { display: flex; flex-direction: column; gap: 12px; }
+.send-journal__preview {
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  background: var(--panel-2, #101010); min-height: 120px;
+  display: flex; align-items: center; justify-content: center;
+}
+.send-journal__preview img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; }
+.send-journal__empty { color: var(--muted); font-size: 12px; padding: 22px 16px; text-align: center; }
+.send-journal__levels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.send-journal__chip {
+  font: 600 11px/1 ui-monospace, monospace; letter-spacing: .02em;
+  padding: 5px 8px; border-radius: 5px;
+  border: 1px solid var(--line); color: var(--bone); background: rgba(233, 228, 214, .04);
+}
+.send-journal__chip.is-accent { color: var(--green, #3bc47a); border-color: rgba(59, 196, 122, .45); }
+.send-journal__hint { color: var(--muted); font-size: 11px; }
 .journal-editor > .row > .field { flex: 1; min-width: 0; }
 
 

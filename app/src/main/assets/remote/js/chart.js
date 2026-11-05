@@ -2054,6 +2054,18 @@ function buildDrawing(kind, a, b) {
     },
     undo: undoDrawings,
     redo: redoDrawings,
+    /**
+     * The drawings as they are right now, for features that file the chart
+     * somewhere (Send to journal). Copies, so a caller cannot mutate the chart.
+     */
+    getDrawings() { return drawings.map((d) => ({ ...d })); },
+    /**
+     * A PNG data URL of exactly what the canvas shows. Encoding happens here
+     * because the canvas lives here; the caller only decides where it goes.
+     */
+    toImageDataUrl(type = 'image/png') {
+      try { return canvas.toDataURL(type); } catch { return null; }
+    },
     clearDrawings() {
       cancelGesture();
       if (tool === 'v') { tool = 'none'; canvas.style.cursor = 'grab'; onToolChange?.('none'); }

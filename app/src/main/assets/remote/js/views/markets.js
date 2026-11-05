@@ -10,6 +10,7 @@ import { t } from '../i18n.js';
  */
 
 import { api, query } from '../api.js';
+import { openSendToJournal } from './send-to-journal.js';
 import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
 import {
   button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
@@ -257,6 +258,20 @@ export default async function marketsView(ctx, container, feature) {
   } });
   historyButton.classList.add('history-open');
   historyButton.setAttribute('aria-label', 'Replay backtest');
+  // Send to journal: the same action the phone puts on the chart rail. The chart
+  // argument is resolved lazily because the canvas is created further down.
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'book', title: 'Send to journal · fills session and time for you', onClick: () => {
+    openSendToJournal({
+      chart,
+      snapshot: {
+        ...snapshot,
+        pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
+        intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
+      },
+    });
+  } });
+  journalButton.classList.add('chart-journal-button');
+  journalButton.setAttribute('aria-label', 'Send to journal');
 
   let pairs = [];
   let quotes = new Map();
@@ -958,7 +973,7 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
-          chartActions, settingsButton, indicatorButton, alertButton, historyButton, layoutButton, expandButton))),
+          chartActions, settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
     chartBody);
   render(container, chartCard);
 

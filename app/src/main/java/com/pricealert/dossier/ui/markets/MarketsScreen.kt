@@ -698,7 +698,9 @@ private fun MarketCard(
                             timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
                             candles = chartBars,
                             drawings = drawings,
-                            note = positionNote,
+                            // No note is passed: send() falls back to the position
+                            // drawing's own text, which is the note written next to
+                            // the levels being filed.
                             timeframeMinutes = if (replaying) replay?.timeframe ?: 0
                             else (intervalMillis(interval) / 60_000L).toInt(),
                         ),
@@ -1062,7 +1064,9 @@ private fun MarketCard(
                     primary = chart,
                     extra = paneFeeds,
                     focused = focusedPane,
-                    indicatorLayers = indicatorLayers,
+                    // The card's own layer list, filtered in MarketsScreen and passed
+                    // in as `indicators` — the same list the single-pane chart uses.
+                    indicatorLayers = indicators,
                     style = ChartPaneStyle(
                         precisionOf = { symbol ->
                             TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: marketMeta.fixed

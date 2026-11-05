@@ -29,7 +29,19 @@ export default async function marketsView(ctx, container, feature) {
   const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
   const paneCharts = new Map();
   const indicatorList = el('div', { class: 'chart-active-indicators' });
-  const hiddenIndicators = new Set();
+  // Hidden overlays are a per-chart decision, keyed by `symbol|interval`, and the
+  // phone stores them. One global set made hiding an overlay on EURUSD also hide
+  // it on XAUUSD, and switching tabs brought everything back.
+  const hiddenByScope = new Map();
+  const scopeKey = (pane) => `${pane?.symbol || ''}|${pane?.interval || ''}`;
+  const hiddenFor = (pane) => hiddenByScope.get(scopeKey(pane)) || new Set();
+  const setHiddenFor = (pane, id, hidden) => {
+    const key = scopeKey(pane);
+    const next = new Set(hiddenByScope.get(key) || []);
+    if (hidden) next.add(id); else next.delete(id);
+    if (next.size) hiddenByScope.set(key, next); else hiddenByScope.delete(key);
+    return next;
+  };
   const expandedDashboards = new Set();
   const dashboardInputs = new Map();
   let activeIndicators = [];
@@ -325,6 +337,65 @@ export default async function marketsView(ctx, container, feature) {
     class: 'chart-pinned-tools', role: 'toolbar', 'aria-label': 'Starred drawing tools',
     'aria-orientation': 'horizontal', style: { display: 'none' },
   });
+  // Starred tools float over the plot, so they have to be movable: a fixed corner
+  // sat on top of the candles the trader was reading. The grip is the drag
+  // handle, and its position is remembered per device.
+  const PINNED_POS_KEY = 'yildirim.chart.pinnedToolsPosition';
+  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag the starred tools', 'aria-label': 'Drag starred tools' }, '\u2807');
+  pinnedToolsContainer.append(pinnedGrip);
+  let pinnedDrag = null;
+  const clampPinned = () => {
+    if (!pinnedToolsContainer.style.left) return;
+    const x = parseFloat(pinnedToolsContainer.style.left);
+    const y = parseFloat(pinnedToolsContainer.style.top);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
+    const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
+    pinnedToolsContainer.style.left = `${Math.max(0, Math.min(maxX, x))}px`;
+    pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, y))}px`;
+  };
+  const savePinnedPosition = () => {
+    try {
+      localStorage.setItem(PINNED_POS_KEY, JSON.stringify({
+        left: pinnedToolsContainer.style.left, top: pinnedToolsContainer.style.top,
+      }));
+    } catch { /* private mode */ }
+  };
+  const restorePinnedPosition = () => {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
+    if (!saved || typeof saved.left !== 'string' || typeof saved.top !== 'string') return;
+    if (!/^-?\d+px$/.test(saved.left) || !/^-?\d+px$/.test(saved.top)) return;
+    pinnedToolsContainer.style.left = saved.left;
+    pinnedToolsContainer.style.top = saved.top;
+    pinnedToolsContainer.style.insetInlineStart = 'auto';
+    clampPinned();
+  };
+  pinnedGrip.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const box = pinnedToolsContainer.getBoundingClientRect();
+    pinnedDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top };
+    pinnedGrip.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  pinnedGrip.addEventListener('pointermove', (event) => {
+    if (!pinnedDrag || pinnedDrag.id !== event.pointerId) return;
+    const root = chartRoot.getBoundingClientRect();
+    const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
+    const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
+    pinnedToolsContainer.style.left = `${Math.max(0, Math.min(maxX, pinnedDrag.left - root.left + event.clientX - pinnedDrag.x))}px`;
+    pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, pinnedDrag.top - root.top + event.clientY - pinnedDrag.y))}px`;
+    pinnedToolsContainer.style.insetInlineStart = 'auto';
+    event.preventDefault();
+  });
+  const endPinnedDrag = (event) => {
+    if (pinnedDrag?.id !== event.pointerId) return;
+    pinnedDrag = null;
+    savePinnedPosition();
+  };
+  pinnedGrip.addEventListener('pointerup', endPinnedDrag);
+  pinnedGrip.addEventListener('pointercancel', endPinnedDrag);
   chartRoot.appendChild(pinnedToolsContainer);
   // The stars in the rail and the chips on the chart are two views of one set.
   const pinButtons = new Map();
@@ -363,12 +434,16 @@ export default async function marketsView(ctx, container, feature) {
 
   /** Draw the starred tools as a horizontal icon palette over the chart. */
   function updatePinnedTools() {
-    pinnedToolsContainer.innerHTML = '';
+    // Only the chips are rebuilt; the drag grip lives in the container and would
+    // be wiped by innerHTML = '' along with its drag position.
+    for (const chip of [...pinnedToolsContainer.querySelectorAll('.chart-pinned-tool')]) chip.remove();
+    pinnedToolsContainer.querySelector('.chart-pinned-tools__empty')?.remove();
     if (pinnedTools.size === 0) {
       pinnedToolsContainer.style.display = 'none';
       return;
     }
     pinnedToolsContainer.style.display = 'flex';
+    restorePinnedPosition();
     [...pinnedTools].forEach((id) => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
@@ -384,7 +459,8 @@ export default async function marketsView(ctx, container, feature) {
             event.stopPropagation();
             selectDrawingTool(id);
           },
-        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 20))),
+        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 18)),
+          el('span', { class: 'chart-pinned-tool__label', text: entry.label })),
         el('button', {
           class: 'chart-pinned-tool__remove',
           type: 'button',
@@ -870,7 +946,14 @@ export default async function marketsView(ctx, container, feature) {
   };
   document.addEventListener('pointerdown', onMenuDismiss, true);
   off.push(() => document.removeEventListener('pointerdown', onMenuDismiss, true));
-  chartRoot.addEventListener('pointerdown', () => { if (!objectMenu.hidden) closeObjectMenu(); });
+  // Tapping inside the menu must not dismiss it. `objectMenu` is a child of
+  // `chartRoot`, so this listener also saw the pointerdown of the very button the
+  // user was aiming at: it emptied the menu before the browser could dispatch
+  // `click`, which is why "New time alert" only closed the dropdown.
+  chartRoot.addEventListener('pointerdown', (event) => {
+    if (objectMenu.hidden || objectMenu.contains(event.target)) return;
+    closeObjectMenu();
+  });
   chartRoot.append(objectMenu);
 
   chartRoot.append(replayOverlay);
@@ -1339,10 +1422,11 @@ export default async function marketsView(ctx, container, feature) {
     indicatorIssueText.textContent = issues.slice(0, 2).join(' · ') + (issues.length > 2 ? ` · +${issues.length - 2} more` : '');
   }
 
-  function paintIndicatorResults(target, results) {
+  function paintIndicatorResults(target, results, pane = snapshot) {
     const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
+    const hidden = hiddenFor(pane);
     for (const { item, result } of results) {
-      if (!result || result.overlay === false || hiddenIndicators.has(item.id)) continue;
+      if (!result || result.overlay === false || hidden.has(item.id)) continue;
       for (const key of Object.keys(merged).filter(key => key !== 'tables')) merged[key].push(...(result[key] || []));
       if (result.table) {
         // The large Order Blocks dashboard starts hidden; its chart drawings remain visible.
@@ -1354,46 +1438,84 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function repaintIndicatorResults() {
-    paintIndicatorResults(chart, primaryIndicatorResults);
-    for (const entry of paneCharts.values()) paintIndicatorResults(entry.chart, entry.indicatorResults || []);
+    paintIndicatorResults(chart, primaryIndicatorResults, snapshot);
+    for (const entry of paneCharts.values()) {
+      paintIndicatorResults(entry.chart, entry.indicatorResults || [], entry.snapshot);
+    }
   }
 
+  /**
+   * The overlay list, one per chart.
+   *
+   * Each pane draws its own instrument, so each pane carries its own list: the
+   * eye hides an overlay on *that* chart only, and the choice is written to the
+   * phone so it survives a tab switch.
+   */
   function renderIndicatorList() {
-    const lists = [indicatorList, ...[...paneCharts.values()].map(entry => entry.indicatorList)];
-    for (const list of lists) {
-    if (!activeIndicators.length) { render(list); list.hidden = true; continue; }
-    list.hidden = false;
-    list.classList.toggle('is-collapsed', !indicatorListOpen);
-    const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
-      'aria-expanded': String(indicatorListOpen), 'aria-label': indicatorListOpen ? 'Collapse indicators' : 'Expand indicators',
-      onClick: () => { indicatorListOpen = !indicatorListOpen; renderIndicatorList(); } },
-      icon('indicators', 14), el('span', { text: 'Indicators' }),
-      el('span', { class: 'chart-active-indicators__count', text: String(activeIndicators.length) }),
-      el('span', { class: `chart-active-indicators__chevron${indicatorListOpen ? ' is-open' : ''}` }, icon('chevron', 13)));
-    const rows = indicatorListOpen ? activeIndicators.map(item => {
-      const visible = !hiddenIndicators.has(item.id);
-      const results = [...primaryIndicatorResults, ...[...paneCharts.values()].flatMap(entry => entry.indicatorResults || [])];
-      const hasDashboard = results.some(row => row.item.id === item.id && (row.result?.table?.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || '')));
-      return el('div', { class: `chart-active-indicators__row${visible ? '' : ' is-hidden'}` },
-        el('span', { class: 'chart-active-indicators__name', title: item.title || 'Indicator', text: item.title || 'Indicator' }),
-        el('button', { type: 'button', 'aria-label': `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
-          class: 'chart-active-indicators__action', title: `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
-          'aria-pressed': String(visible), onClick: () => {
-            if (visible) hiddenIndicators.add(item.id); else hiddenIndicators.delete(item.id);
-            repaintIndicatorResults(); renderIndicatorList();
-          } }, icon(visible ? 'eye' : 'eyeOff', 15)),
-        hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
-          'aria-expanded': String(expandedDashboards.has(item.id)),
-          'aria-label': `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
-          title: `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table`, onClick: () => {
-            if (expandedDashboards.has(item.id)) expandedDashboards.delete(item.id); else expandedDashboards.add(item.id);
-            // Expansion must also request the script's detailed rows; merely
-            // showing the already-collapsed table leaves the OB section empty.
-            insightGeneration += 1;
-            repaintIndicatorResults(); renderIndicatorList(); scheduleInsights(0);
-          } }, icon('grid', 15)) : null);
-    }) : [];
-    render(list, toggle, rows.length ? el('div', { class: 'chart-active-indicators__rows' }, ...rows) : null);
+    const targets = [
+      { list: indicatorList, pane: snapshot, results: primaryIndicatorResults },
+      ...[...paneCharts.values()].map(entry => ({
+        list: entry.indicatorList, pane: entry.snapshot, results: entry.indicatorResults || [],
+      })),
+    ];
+    for (const target of targets) {
+      const { list, pane, results } = target;
+      const hidden = hiddenFor(pane);
+      const items = activeIndicators;
+      if (!items.length) { render(list); list.hidden = true; continue; }
+      list.hidden = false;
+      list.classList.toggle('is-collapsed', !indicatorListOpen);
+      const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
+        'aria-expanded': String(indicatorListOpen), 'aria-label': indicatorListOpen ? 'Collapse indicators' : 'Expand indicators',
+        onClick: () => { indicatorListOpen = !indicatorListOpen; renderIndicatorList(); } },
+        icon('indicators', 14), el('span', { text: 'Indicators' }),
+        el('span', { class: 'chart-active-indicators__count', text: String(items.length) }),
+        el('span', { class: `chart-active-indicators__chevron${indicatorListOpen ? ' is-open' : ''}` }, icon('chevron', 13)));
+      const rows = indicatorListOpen ? items.map(item => {
+        const visible = !hidden.has(item.id);
+        const hasDashboard = results.some(row => row.item.id === item.id
+          && (row.result?.table?.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || '')));
+        return el('div', { class: `chart-active-indicators__row${visible ? '' : ' is-hidden'}` },
+          el('span', { class: 'chart-active-indicators__name', title: item.title || 'Indicator', text: item.title || 'Indicator' }),
+          el('button', { type: 'button', 'aria-label': `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
+            class: 'chart-active-indicators__action', title: `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
+            'aria-pressed': String(visible), onClick: () => toggleIndicator(pane, item, visible) },
+            icon(visible ? 'eye' : 'eyeOff', 15)),
+          hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
+            'aria-expanded': String(expandedDashboards.has(item.id)),
+            'aria-label': `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
+            title: `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table`, onClick: () => {
+              if (expandedDashboards.has(item.id)) expandedDashboards.delete(item.id); else expandedDashboards.add(item.id);
+              // Expansion must also request the script's detailed rows; merely
+              // showing the already-collapsed table leaves the OB section empty.
+              insightGeneration += 1;
+              repaintIndicatorResults(); renderIndicatorList(); scheduleInsights(0);
+            } }, icon('grid', 15)) : null);
+      }) : [];
+      render(list, toggle, rows.length ? el('div', { class: 'chart-active-indicators__rows' }, ...rows) : null);
+    }
+  }
+
+  /**
+   * Hide or show one overlay on one chart, then tell the phone. Painting happens
+   * straight away so the eye feels immediate; the write is what makes the choice
+   * survive leaving the tab, and it is the same store the phone's own list uses.
+   */
+  async function toggleIndicator(pane, item, hidden) {
+    setHiddenFor(pane, item.id, hidden);
+    repaintIndicatorResults();
+    renderIndicatorList();
+    if (!pane?.symbol || !pane?.interval) return;
+    try {
+      await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}/hidden`, {
+        symbol: pane.symbol, interval: pane.interval, hidden,
+      });
+    } catch (error) {
+      // Put the eye back: an unsaved hide would silently return on the next load.
+      setHiddenFor(pane, item.id, !hidden);
+      repaintIndicatorResults();
+      renderIndicatorList();
+      toast(error.message, { tone: 'error', title: 'Indicators' });
     }
   }
 
@@ -1409,6 +1531,14 @@ export default async function marketsView(ctx, container, feature) {
       const payload = await api.get(`/api/indicators/chart${query({ symbol, interval })}`);
       if (disposed || version !== insightGeneration) return;
       activeIndicators = (payload.attached || []).filter(item => item.visible !== false);
+      // The phone owns the hidden set; adopt it so a tab switch (or a second
+      // browser) shows the same thing. Only this chart was asked about (the
+      // attachments are shared), so its own key is the one that gets replaced.
+      if (Array.isArray(payload.hidden)) {
+        const key = scopeKey({ symbol, interval });
+        if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));
+        else hiddenByScope.delete(key);
+      }
       renderIndicatorList();
       const targets = [{ index: 0, chart, snapshot }, ...[...paneCharts.entries()].map(([index, entry]) => ({ index, chart: entry.chart, snapshot: entry.snapshot, entry }))];
       const issues = [];
@@ -1442,7 +1572,9 @@ export default async function marketsView(ctx, container, feature) {
           }
         }
         if (target.entry) target.entry.indicatorResults = results; else primaryIndicatorResults = results;
-        paintIndicatorResults(target.chart, results);
+        // Each pane draws its own instrument, so it answers to its own hidden set.
+        if (target.entry) paintIndicatorResults(target.chart, results, pane);
+        else paintIndicatorResults(target.chart, results, snapshot);
       }
       showIndicatorIssues(issues);
       renderIndicatorList();
@@ -1482,6 +1614,30 @@ export default async function marketsView(ctx, container, feature) {
     root.addEventListener('focusin', () => focusPane(index));
     paneCharts.set(index, entry);
     return entry;
+  }
+
+  /**
+   * Extra panes need their hidden set too.
+   *
+   * `loadInsights` only asks the phone about the shared chart, so a pane that
+   * opens later (or is switched to another instrument) would paint every overlay
+   * even though its chart remembers some of them as off.
+   */
+  async function hydratePaneHidden(index, pane) {
+    if (!pane?.symbol || !pane?.interval) return;
+    const key = scopeKey(pane);
+    try {
+      const payload = await api.get(`/api/indicators/chart${query({ symbol: pane.symbol, interval: pane.interval })}`);
+      if (disposed || !paneCharts.has(index)) return;
+      if (!Array.isArray(payload.hidden)) return;
+      if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));
+      else hiddenByScope.delete(key);
+      repaintIndicatorResults();
+      renderIndicatorList();
+    } catch (error) {
+      // The overlay still works without the stored eyes; a later reload will
+      // bring the answer back. Silence beats an error toast over the candles.
+    }
   }
 
   function dropPane(index) {
@@ -1541,7 +1697,7 @@ export default async function marketsView(ctx, container, feature) {
       const entry = ensurePane(index);
       const pane = payload.panes.find((item) => item.index === index);
       entry.label.textContent = paneLabelText(pane, index);
-      if (pane) { entry.snapshot = pane; entry.chart.update(pane); }
+      if (pane) { entry.snapshot = pane; entry.chart.update(pane); hydratePaneHidden(index, pane); }
     }
     for (const index of [...paneCharts.keys()]) {
       if (index >= paneLayout.count) dropPane(index);
@@ -1631,6 +1787,7 @@ export default async function marketsView(ctx, container, feature) {
           entry.chart.setInsights(null);
           entry.snapshot = result.chart;
           entry.chart.update(result.chart);
+          hydratePaneHidden(paneIndex, result.chart);
           scheduleInsights(150);
         }
         if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); }
@@ -1819,6 +1976,10 @@ export default async function marketsView(ctx, container, feature) {
 
   off.push(bus.on('chart.update', (data) => {
     if (!data) return;
+    // While a replay owns the chart every live tick would yank the candles back
+    // to today — that is the page flickering between the HistData archive and the
+    // live feed. Only the replay's own paint may write to the chart then.
+    if (replaying) return;
     const symbolChanged = Boolean(data.symbol && data.symbol !== snapshot.symbol);
     if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
       insightGeneration += 1;

@@ -22,6 +22,12 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('../app/src/main/assets/remote/', import.meta.url)));
+
+/** Per-chart hidden overlay ids, so the preview behaves like the phone. */
+const HIDDEN_INDICATORS = new Map();
+
+/** Dossiers filed in this preview session, so delete can be exercised. */
+const JOURNAL_TRADES = [];
 const port = Number(process.env.PORT || 8080);
 const verifyOnly = process.argv.includes('--verify');
 
@@ -212,13 +218,60 @@ function panesPayload() {
 
 // ---------------------------------------------------------------------- routes
 
-function api(pathname, method, body) {
+const SESSIONS = [
+  { id: 'syd', city: 'Sydney', tone: 'muted', open: false, start: 480, end: 1020, hint: 'Opens in 6h', minutes: 360, segments: [] },
+  { id: 'tyo', city: 'Tokyo', tone: 'red', open: false, start: 540, end: 1080, hint: 'Opens in 7h', minutes: 420, segments: [] },
+  { id: 'ldn', city: 'London', tone: 'up', open: true, start: 480, end: 1020, hint: 'Closes in 3h', minutes: 180, segments: [] },
+  { id: 'nyc', city: 'New York', tone: 'bone', open: true, start: 480, end: 1020, hint: 'Closes in 3h', minutes: 180, segments: [] },
+];
+
+const STRATEGIES = ['BOS retest 15m', 'Breakout', 'Range', 'Liquidity sweep'];
+
+function api(pathname, method, body, url) {
   if (pathname === '/api/status') {
     return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
   }
   if (pathname === '/api/features') return { features: FEATURES };
   if (pathname === '/api/settings') {
     return { themeMode: 'NIGHT', themes: [], skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
+  }
+  // Send to journal reads both of these: the session stamp it fills in, and the
+  // strategy list its picker offers.
+  if (pathname === '/api/sessions') {
+    return {
+      zone: 'UTC', utcOffset: 'UTC+0', clock: '14:00', date: 'Monday, 15 January',
+      note: 'Hours move by 1h when daylight saving changes in each city.',
+      now: 'London + New York', overlap: { label: 'London / New York', active: true, times: '13:00 – 17:00', segments: [] },
+      sessions: SESSIONS,
+    };
+  }
+  // Saving and deleting a dossier, so the journal's confirm flow can be driven
+  // in this preview exactly as it runs against the phone.
+  if (pathname === '/api/journal/trades' && method === 'POST') {
+    const saved = { id: `preview-trade-${JOURNAL_TRADES.length + 1}`, ...body };
+    JOURNAL_TRADES.unshift(saved);
+    return { saved: true, trade: saved };
+  }
+  if (pathname.startsWith('/api/journal/trades/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/journal/trades/'.length));
+    const index = JOURNAL_TRADES.findIndex((trade) => trade.id === id);
+    if (index >= 0) JOURNAL_TRADES.splice(index, 1);
+    return { deleted: index >= 0, id };
+  }
+  if (pathname === '/api/journal/trades') return { count: JOURNAL_TRADES.length, trades: JOURNAL_TRADES };
+  if (pathname === '/api/journal/pairs') return { pairs: PAIRS.map((pair) => pair.pair) };
+  if (pathname === '/api/journal/stats') {
+    // Just enough for the header the journal paints above its list.
+    const wins = JOURNAL_TRADES.filter((trade) => Number.parseFloat(String(trade.pnl)) > 0).length;
+    return {
+      count: JOURNAL_TRADES.length, wins, losses: JOURNAL_TRADES.length - wins,
+      net: JOURNAL_TRADES.reduce((sum, trade) => sum + (Number.parseFloat(String(trade.pnl)) || 0), 0),
+      winRate: JOURNAL_TRADES.length ? (wins / JOURNAL_TRADES.length) * 100 : 0,
+      byStrategy: [], bySession: [], equity: [],
+    };
+  }
+  if (pathname === '/api/journal/strategies') {
+    return { count: STRATEGIES.length, strategies: STRATEGIES.map((name, index) => ({ id: `preview-${index}`, name, description: '', entryRules: '', exitRules: '' })) };
   }
   if (pathname === '/api/markets/pairs') return MARKET.pairs;
   if (pathname === '/api/markets/skins') return MARKET.skins;
@@ -290,12 +343,27 @@ function api(pathname, method, body) {
   if (pathname === '/api/alerts') return { alerts: ALERTS, channels: ['Phone'], pairs: PAIRS.map((pair) => pair.pair) };
   if (pathname === '/api/alerts/engine') return { total: 1, enabled: 1, feed: 'preview', quotes: PAIRS.length };
   // Two attached studies, so the collapsed-by-default indicator list is visible.
-  if (pathname === '/api/indicators/chart') return {
-    attached: [
-      { id: 'preview-ema', name: 'EMA 21 / 55', visible: true, settings: {} },
-      { id: 'preview-rsi', name: 'RSI 14', visible: true, settings: {} },
-    ],
-  };
+  if (pathname === '/api/indicators/chart' && method === 'GET') {
+    // Hidden overlays are per chart, exactly like the phone stores them.
+    const scope = `${url.searchParams.get('symbol') || 'XAUUSD'}|${url.searchParams.get('interval') || '5'}`;
+    return {
+      symbol: url.searchParams.get('symbol') || 'XAUUSD',
+      interval: url.searchParams.get('interval') || '5',
+      attached: [
+        { id: 'preview-ema', name: 'EMA 21 / 55', title: 'EMA 21 / 55', visible: true, settings: {} },
+        { id: 'preview-rsi', name: 'RSI 14', title: 'RSI 14', visible: true, settings: {} },
+      ],
+      hidden: HIDDEN_INDICATORS.get(scope) || [],
+    };
+  }
+  if (pathname.startsWith('/api/indicators/chart/') && pathname.endsWith('/hidden')) {
+    const id = decodeURIComponent(pathname.slice('/api/indicators/chart/'.length, -'/hidden'.length));
+    const scope = `${body?.symbol || 'XAUUSD'}|${body?.interval || '5'}`;
+    const current = new Set(HIDDEN_INDICATORS.get(scope) || []);
+    if (body?.hidden) current.add(id); else current.delete(id);
+    HIDDEN_INDICATORS.set(scope, [...current]);
+    return { id, hidden: Boolean(body?.hidden), hiddenIds: [...current] };
+  }
   if (pathname === '/api/indicators/run') return { result: { overlay: true, boxes: [], plots: [], hlines: [], lines: [], labels: [], bgcolors: [] } };
   return null;
 }
@@ -330,7 +398,7 @@ const server = createServer(async (request, response) => {
   const pathname = url.pathname;
   if (pathname.startsWith('/api/')) {
     const body = request.method === 'GET' || request.method === 'HEAD' ? {} : await readBody(request);
-    const payload = api(pathname, request.method, body);
+    const payload = api(pathname, request.method, body, url);
     if (payload === null) {
       console.log(`${request.method} ${pathname} → 404 (no preview route)`);
       return send(response, 404, { error: `No preview route for ${pathname}` });

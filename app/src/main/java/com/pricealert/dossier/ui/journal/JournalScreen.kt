@@ -62,7 +62,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -71,8 +70,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import com.pricealert.dossier.ui.i18n.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +105,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.pricealert.dossier.ui.common.DossierConfirmDialog
+import com.pricealert.dossier.ui.i18n.Text
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.data.journal.JOURNAL_DETAIL_DIMENSION
@@ -564,30 +563,30 @@ fun JournalScreen(
         }
     }
     pendingDeleteTrade?.let { trade ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteTrade = null },
-            title = { Text("Delete dossier?") },
-            text = { Text("This trade and its locally stored images will be removed.") },
-            confirmButton = { TextButton(onClick = { viewModel.deleteTrade(trade); pendingDeleteTrade = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { pendingDeleteTrade = null }) { Text("Cancel") } },
+        DossierConfirmDialog(
+            title = "Delete this trade?",
+            message = "This trade and its locally stored images will be removed. This cannot be undone.",
+            confirmLabel = "Delete",
+            onConfirm = { viewModel.deleteTrade(trade); pendingDeleteTrade = null },
+            onDismiss = { pendingDeleteTrade = null },
         )
     }
     pendingDeleteStrategy?.let { name ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteStrategy = null },
-            title = { Text("Remove strategy?") },
-            text = { Text("Trades using “$name” keep the strategy name, just like the website.") },
-            confirmButton = { TextButton(onClick = { viewModel.deleteStrategy(name); pendingDeleteStrategy = null }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { pendingDeleteStrategy = null }) { Text("Cancel") } },
+        DossierConfirmDialog(
+            title = "Remove this strategy?",
+            message = "Trades filed under “$name” keep the name — the list just stops offering it, just like the website.",
+            confirmLabel = "Remove",
+            onConfirm = { viewModel.deleteStrategy(name); pendingDeleteStrategy = null },
+            onDismiss = { pendingDeleteStrategy = null },
         )
     }
     if (clearDialog) {
-        AlertDialog(
-            onDismissRequest = { clearDialog = false },
-            title = { Text("Clear all dossiers?") },
-            text = { Text("This removes every local trade and its images. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { viewModel.clearAll(); clearDialog = false }) { Text("Clear all") } },
-            dismissButton = { TextButton(onClick = { clearDialog = false }) { Text("Cancel") } },
+        DossierConfirmDialog(
+            title = "Clear all dossiers?",
+            message = "This removes every local trade and its images. This cannot be undone.",
+            confirmLabel = "Clear all",
+            onConfirm = { viewModel.clearAll(); clearDialog = false },
+            onDismiss = { clearDialog = false },
         )
     }
     lightboxSrc?.let { src ->
@@ -699,12 +698,12 @@ fun JournalAnalysisScreen(
         item { Spacer(Modifier.height(18.dp)) }
     }
     deleteTrade?.let { trade ->
-        AlertDialog(
-            onDismissRequest = { deleteTrade = null },
-            title = { Text("Delete dossier?") },
-            text = { Text("This trade and its locally stored images will be removed.") },
-            confirmButton = { TextButton(onClick = { viewModel.deleteTrade(trade); deleteTrade = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleteTrade = null }) { Text("Cancel") } },
+        DossierConfirmDialog(
+            title = "Delete this trade?",
+            message = "This trade and its locally stored images will be removed. This cannot be undone.",
+            confirmLabel = "Delete",
+            onConfirm = { viewModel.deleteTrade(trade); deleteTrade = null },
+            onDismiss = { deleteTrade = null },
         )
     }
     lightboxSrc?.let { src ->
@@ -1475,6 +1474,13 @@ private fun JournalTradeForm(
     var direction by remember(initial?.id) { mutableStateOf(initial?.direction ?: "Long") }
     var outcome by remember(initial?.id) { mutableStateOf(initial?.let(::journalOutcome) ?: "WIN") }
     var selectedStrategies by remember(initial?.id) { mutableStateOf(initial?.let(::journalStrategies)?.toSet() ?: strategies.firstOrNull()?.let(::setOf).orEmpty()) }
+    // Entry / stop / exit / risk are what a position tool carries, so a trade sent
+    // from the chart has them and one typed by hand can add them. PnL stays free
+    // text because it may be a currency amount or a planned percentage.
+    var entry by remember(initial?.id) { mutableStateOf(initial?.entry.orEmpty()) }
+    var stop by remember(initial?.id) { mutableStateOf(initial?.stop.orEmpty()) }
+    var exit by remember(initial?.id) { mutableStateOf(initial?.exit.orEmpty()) }
+    var risk by remember(initial?.id) { mutableStateOf(initial?.risk.orEmpty()) }
     var pnl by remember(initial?.id) { mutableStateOf(initial?.pnl.orEmpty()) }
     var tags by remember(initial?.id) { mutableStateOf(initial?.tags.orEmpty()) }
     var notes by remember(initial?.id) { mutableStateOf(initial?.note.orEmpty()) }
@@ -1548,7 +1554,17 @@ private fun JournalTradeForm(
         }
         if (quickStrategyError.isNotBlank()) Text(quickStrategyError, color = palette.red, fontFamily = Dossier.fonts.inter, fontSize = 10.sp)
         Spacer(Modifier.height(10.dp))
-        DossierTextField(pnl, { pnl = it }, "PnL (USD)", placeholder = "+42 or -18")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DossierTextField(entry, { entry = it }, "Entry", modifier = Modifier.weight(1f), placeholder = "4140.25")
+            DossierTextField(stop, { stop = it }, "Stop", modifier = Modifier.weight(1f), placeholder = "4130.00")
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DossierTextField(exit, { exit = it }, "Exit", modifier = Modifier.weight(1f), placeholder = "4162.50")
+            DossierTextField(risk, { risk = it }, "Risk", modifier = Modifier.weight(1f), placeholder = "1:2")
+        }
+        Spacer(Modifier.height(10.dp))
+        DossierTextField(pnl, { pnl = it }, "PnL", placeholder = "+42, -18, or 2%")
         Spacer(Modifier.height(10.dp))
         DossierTextField(tags, { tags = it }, "Tags", placeholder = "breakout, london, retest")
         Spacer(Modifier.height(10.dp))
@@ -1625,6 +1641,10 @@ private fun JournalTradeForm(
                             pair = pair,
                             direction = direction,
                             strategy = selected.joinToString(", "),
+                            entry = entry.trim(),
+                            stop = stop.trim(),
+                            exit = exit.trim(),
+                            risk = risk.trim(),
                             pnl = pnl.trim(),
                             result = outcome,
                             note = notes.trim(),

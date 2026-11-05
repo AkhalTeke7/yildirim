@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { button, el, field, modal, toast } from '../ui.js';
+import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
 import { isPosition } from '../drawing/geometry.js';
 
 /**
@@ -34,6 +34,26 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     label: 'Note', rows: 3, value: noteDrawing?.note || '',
     placeholder: 'What is this chart saying? left empty still files the snapshot',
   });
+  // Strategies: the chart normally carries none, so the row is a picker over what
+  // the journal already knows. At least one is needed or Analyze cannot group the
+  // entry; the picked set is what gets posted.
+  const chosen = new Set();
+  const strategyRow = el('div', { class: 'row row--wrap send-journal__strategies' });
+  const paintStrategies = (names) => {
+    strategyRow.replaceChildren();
+    if (!names.length) {
+      strategyRow.append(el('span', { class: 'send-journal__hint' }, 'No strategies saved yet — add one in the journal.'));
+      return;
+    }
+    names.forEach((name) => strategyRow.append(uiChip(name, {
+      active: chosen.has(name),
+      onClick: () => {
+        if (chosen.has(name)) chosen.delete(name); else chosen.add(name);
+        paintStrategies(names);
+      },
+    })));
+  };
+  paintStrategies([]);
   const status = el('div', { class: 'journal-editor__error', role: 'status' });
   const preview = el('div', { class: 'send-journal__preview' });
   const image = el('img', { alt: 'Chart snapshot' });
@@ -53,7 +73,20 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     : el('div', { class: 'send-journal__levels' },
         el('span', { class: 'send-journal__hint' }, 'No position tool on the chart — the snapshot is filed as analysis.'));
 
-  const body = el('div', { class: 'send-journal' }, preview, summary, note, status);
+  const body = el('div', { class: 'send-journal' }, preview, summary,
+    el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note, status);
+  // Fetch the strategies when the dialog opens, not on save: the trader should see
+  // what they are choosing from before they commit to anything.
+  const loadStrategies = api.get('/api/journal/strategies')
+    .then((payload) => {
+      const names = (Array.isArray(payload) ? payload : payload?.strategies || [])
+        .map((entry) => (typeof entry === 'string' ? entry : entry?.name))
+        .filter(Boolean);
+      paintStrategies(names);
+      return names;
+    })
+    .catch(() => []);
+
   const dialog = modal({
     title: 'Send to journal', rune: '𐰴', body,
     actions: [
@@ -65,7 +98,13 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
         try {
           // The phone owns the clock: asking it for the live stamp means the entry
           // and the Sessions panel can never disagree by a timezone.
-          const sessions = await api.get('/api/sessions').catch(() => null);
+          // An entry with no strategy cannot be grouped in Analyze, so the journal's
+          // own saved list stands in when the chart carried no choice.
+          const [sessions, known] = await Promise.all([
+            api.get('/api/sessions').catch(() => null),
+            loadStrategies,
+          ]);
+          const strategies = chosen.size ? [...chosen] : (known || []).slice(0, 1);
           const stamp = sessions?.now || 'Closed';
           const now = new Date();
           const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -78,12 +117,15 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             result: position ? 'OPEN' : 'ANALYSIS',
             entry: position ? number(position.p1) : '',
             exit: position ? number(position.p2) : '',
-            pnl: reward != null ? reward.toFixed(2) : '',
+            // Same rule as the phone: risk is one percent by convention, so the
+            // plan's R:R *is* the percentage the journal records.
+            pnl: ratio ? `${ratio.toFixed(2)}%` : '',
             risk: ratio ? `1:${ratio.toFixed(2)}` : '',
+            stop: Number.isFinite(stop) ? number(stop) : '',
             timeframe: snapshot.intervalLabel || snapshot.interval || '',
             note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
             tags: tagsFor(stamp, position ? (isShort ? 'Short' : 'Long') : null),
-            strategies: [],
+            strategies,
             images: captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : [],
             createdAt: Date.now(),
           };

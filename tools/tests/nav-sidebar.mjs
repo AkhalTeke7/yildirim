@@ -36,7 +36,7 @@ const features = [
   { id: 'checklist', title: 'Pre-trade checklist', rune: '𐰵', summary: 'sheet', capabilities: route(2) },
   { id: 'ai', title: 'AI Console', rune: '𐰗', summary: 'models', capabilities: route(11) },
   { id: 'settings', title: 'Settings', rune: '𐰑', summary: 'config', capabilities: route(5) },
-  { id: 'remote', title: 'Remote Access', rune: '𐱅', summary: 'server', capabilities: route(14) },
+  { id: 'remote', title: 'Desktop Mode', rune: '𐱅', summary: 'server', capabilities: route(14) },
 ];
 const payload = {
   '/api/status': { paired: true, url: '192.168.1.7:8080', device: { name: 'Studio desktop' }, devices: 1, maxDevices: 24 },
@@ -94,7 +94,7 @@ assert.deepEqual(
 assert.deepEqual(
   items.map((item) => item.querySelector('.nav__label').textContent),
   ['Markets', 'Alerts', 'Journal', 'News', 'Market sessions', 'Pre-trade checklist', 'AI Console', 'Settings',
-    'Remote Access', 'Every endpoint'],
+    'Desktop Mode', 'Every endpoint'],
   'the phone names the destinations',
 );
 

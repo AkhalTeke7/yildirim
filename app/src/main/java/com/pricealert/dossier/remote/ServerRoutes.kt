@@ -529,9 +529,9 @@ private fun contentTypeOf(path: String): ContentType =
 
 // --------------------------------------------------------------------- plumbing
 
-internal const val SERVER_NAME = "Yildirim Remote Access"
+internal const val SERVER_NAME = "Yildirim Desktop Mode"
 internal const val PAIR_HINT =
-    "Pair this browser first: open Settings → Remote Access on the phone and enter the 6-digit code"
+    "Pair this browser first: open Settings → Desktop Mode on the phone and enter the 6-digit code"
 
 /** Sends [payload] as `application/json`. */
 internal suspend fun ApplicationCall.json(

@@ -152,10 +152,19 @@ if screen:
         problems.append("MarketsScreen.kt: SplitChartGrid still hard-codes a layout branch")
     pane = between(screen, "private fun RowScope.PaneChart(", "/** Solid -> dashed")
     if pane:
-        # Extra panes are read-only: no drawings, no indicator layers, no alert line.
-        for forbidden in ("drawings =", "layers =", "alertLine =", "onAddDrawing"):
+        # Extra panes are read-only: no drawings, no alert line. Indicator overlays
+        # are the one exception — they belong to one chart, and that chart is the
+        # focused pane, so the grid must gate them and nothing else may reach a pane.
+        for forbidden in ("drawings =", "alertLine =", "onAddDrawing"):
             if forbidden in pane:
                 problems.append(f"MarketsScreen.kt: extra panes must stay read-only (`{forbidden}`)")
+        if "layers = indicatorLayers" not in pane:
+            problems.append("MarketsScreen.kt: a pane's overlays must come from its `indicatorLayers` argument")
+    if "val layers = if (index == focused) overlaysOn else emptyList()" not in grid:
+        problems.append(
+            "MarketsScreen.kt: SplitChartGrid must paint overlays on the focused pane only "
+            "(the indicator panel edits that chart, so anything else puts them on the wrong one)"
+        )
 
 # --------------------------------------------------------------------------- web
 markets = read(WEB / "js/views/markets.js")

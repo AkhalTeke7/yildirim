@@ -56,11 +56,11 @@ Rules that keep the existing behaviour intact:
 * extra panes are `TradingViewChartFeed` instances with their own socket,
   backoff and cache. Each costs one socket, and the ceiling is nine panes because
   is what the layout can show;
-* panes 1..n are **read-only** on the phone in the first pass: candles, axes,
-  crosshair, countdown. Drawing tools, indicators, the alert line and the
-  floating toolbars stay with pane 0. That keeps the toolbar plumbing untouched
-  and makes the first release a layout feature rather than a state-machine
-  rewrite.
+* panes 1..n stay **read-only** on the phone: candles, axes, crosshair,
+  countdown. Drawing tools, the alert line and the floating toolbars stay with
+  pane 0. The one exception is the indicator overlays, which follow the *focused*
+  pane — the indicators panel beside the grid already edits that chart, so
+  painting the layers on pane 0 put them on the chart nobody was looking at.
 
 ## Wire format
 
@@ -125,8 +125,9 @@ Kotlin:
 * `MarketsScreen.kt` — a `GridView` button in the chart header opens the layout menu;
   `SplitChartGrid` arranges `RowScope.PaneChart` / `RowScope.FeedPane` cells;
   tapping a pane focuses it and the instrument menu plus the timeframe rail then
-  act on that pane (`selectPane`). Pane 0 keeps drawings, indicators and the alert
-  line; extra panes are read-only (candles, axes, crosshair, countdown).
+  act on that pane (`selectPane`). Pane 0 keeps the drawings and the alert line;
+  indicator layers are drawn on whichever pane is focused, and the rest stay
+  read-only (candles, axes, crosshair, countdown).
 
 Browser:
 
@@ -141,8 +142,9 @@ Browser:
 ## Tests
 
 * `tools/tests/check-split-view.py` — source guard for all of the above (both
-  surfaces, the routes, the capability declaration, the broadcast, and that extra
-  panes carry no drawings, indicator layers or alert line);
+  surfaces, the routes, the capability declaration, the broadcast, that extra
+  panes carry no drawings or alert line, and that overlays reach a pane only
+  through the focused-pane gate);
 * `tools/tests/remote-dashboard.mjs` — jsdom: the layout button opens a menu of
   six arrangements, picking one mounts the right number of `.chart-grid > .chart`
   canvases (1, 2, 4, 9), `panes.update` labels its own pane, and each canvas keeps
@@ -151,8 +153,8 @@ Browser:
 ## Still open
 
 * the layout is per session (in memory), not persisted in `SettingsStore`;
-* drawings, indicators and the alert line stay on pane 0; an extra pane cannot yet
-  be drawn on;
+* drawings and the alert line stay on pane 0; an extra pane cannot yet be drawn
+  on, and only the focused pane shows indicator overlays;
 * the full-screen chart dialog still shows the single shared chart.
 
 ### Dashboard indicators in split view
@@ -161,11 +163,13 @@ The dashboard takes the visible attachments from the primary chart and runs each
 one separately against every loaded pane's feed. The indicator run route accepts
 an optional `paneIndex` (default 0) and verifies the requested symbol and interval
 against that feed; it does not switch the shared live chart or alerts. Each pane
-shows a collapsible active-indicator list. Show/Hide and dashboard expansion are
-browser-session display controls shared across the panes; they do not modify the
-saved attachment settings. Recognized Order Blocks tables start hidden, while the
-indicator's drawings stay visible; use Show table to expand them. Non-overlay
-studies are not drawn on the price chart.
+shows a collapsible active-indicator list. Show/Hide is per chart (`symbol|interval`)
+on both surfaces and is written to the phone (`PUT /api/indicators/chart/{id}/hidden`,
+stored in `SettingsStore.hiddenIndicators` via `HiddenIndicators`), so a switch-off
+survives a tab switch or an app restart; dashboard expansion stays a browser-session
+display control and does not modify the saved attachment settings. Recognized
+Order Blocks tables start hidden, while the indicator's drawings stay visible; use
+Show table to expand them. Non-overlay studies are not drawn on the price chart.
 
 Click or focus a chart pane to target it with the instrument, timeframe and bar
 count controls. The selected pane is outlined; its values are reflected in the

@@ -219,7 +219,7 @@ class ServerManager(private val app: PriceAlertApp) {
             context.startService(ServerService.intent(context, ServerService.ACTION_STOP))
         }.onFailure {
             // The service was not running; make sure the engine is down anyway.
-            shutdown("Stopped from the Remote Access pane")
+            shutdown("Stopped from the Desktop Mode pane")
         }
     }
 
@@ -468,7 +468,7 @@ class ServerManager(private val app: PriceAlertApp) {
         val chain = generateSequence(error) { it.cause }.map { it.message ?: it::class.java.simpleName }
         return when {
             chain.any { it.contains("Address already in use", true) || it.contains("EADDRINUSE", true) } ->
-                "Port is already in use on this device — pick another port in Remote Access"
+                "Port is already in use on this device — pick another port in Desktop Mode"
             chain.any { it.contains("Permission denied", true) || it.contains("EACCES", true) } ->
                 "Android refused to open this port — choose a port above 1024"
             chain.any { it.contains("Cannot assign requested address", true) } ->

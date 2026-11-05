@@ -1871,7 +1871,10 @@ html.is-chart-full { overflow: hidden; }
 .chart-topbar .chart-intervals { flex: 1 1 auto; min-width: 0; }
 .chart-topbar .chart-select { flex: 0 0 150px; }
 .chart-card .chart-toolbar__tools > .button.button--icon:hover { color: var(--bone); border-color: var(--line-strong); }
-/* Starred tools float in a single TradingView-style strip over the chart. */
+/* Starred tools float in a card over the chart, drawn with the same surface as
+   the vertical-level object menu: one panel, one border, one radius, and the
+   same icon+label row rhythm. It used to be a hard-coded dark strip that looked
+   nothing like the menu sitting right next to it. */
 .chart-pinned-tools {
   position: absolute;
   top: 10px;
@@ -1879,42 +1882,57 @@ html.is-chart-full { overflow: hidden; }
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   max-width: calc(100% - 20px);
-  padding: 5px;
+  padding: 8px;
   overflow-x: auto;
   overflow-y: hidden;
-  border: 1px solid rgba(255, 255, 255, .14);
-  border-radius: 11px;
-  background: rgba(12, 13, 16, .94);
-  box-shadow: 0 5px 18px rgba(0, 0, 0, .42);
-  backdrop-filter: blur(12px);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--bone);
+  font: 12px/1.35 'Inter', sans-serif;
+  box-shadow: 0 12px 30px #0006;
   z-index: 100;
   pointer-events: auto;
   scrollbar-width: none;
 }
 .chart-pinned-tools::-webkit-scrollbar { display: none; }
+/* The grip is the drag handle: the palette floats over the candles, so it has to
+   be movable, and nothing else in the card should start a drag. */
+.chart-pinned-tools__grip {
+  flex: 0 0 auto; display: grid; place-items: center;
+  padding: 0 6px 0 2px; margin-inline-end: 2px;
+  color: var(--muted); cursor: grab; touch-action: none; user-select: none;
+  font-size: 16px; line-height: 1;
+}
+.chart-pinned-tools__grip:active { cursor: grabbing; color: var(--bone); }
 .chart-pinned-tool {
   pointer-events: auto;
   position: relative;
-  flex: 0 0 38px;
-  width: 38px;
-  height: 38px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
+  border-radius: 9px;
   background: transparent;
-  color: #d5d7db;
-  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease, color 120ms ease;
+  color: var(--bone);
+  transition: background 120ms ease, box-shadow 120ms ease, color 120ms ease;
 }
-.chart-pinned-tool:hover { border-color: rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .1); color: #fff; transform: none; }
-.chart-pinned-tool--active { border-color: rgba(255, 255, 255, .24); background: rgba(255, 255, 255, .14); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+.chart-pinned-tool:hover,
+.chart-pinned-tool:focus-within { background: var(--panel-2); }
+.chart-pinned-tool--active { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .chart-pinned-tool__action {
-  display: grid; place-items: center; width: 100%; height: 100%;
-  border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0;
-  border-radius: inherit;
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; padding: 8px; border: 0; border-radius: inherit;
+  background: transparent; color: inherit; cursor: pointer;
+  font: 500 12px/1.2 'Inter', sans-serif; text-align: left; white-space: nowrap;
 }
-.chart-pinned-tool__icon { display: grid; place-items: center; line-height: 1; }
-.chart-pinned-tool__icon svg { display: block; width: 20px; height: 20px; }
+.chart-pinned-tool__icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; line-height: 1; }
+.chart-pinned-tool__icon svg { display: block; width: 18px; height: 18px; }
+.chart-pinned-tool__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 480px) {
+  .chart-pinned-tools { padding: 6px; gap: 0; }
+  .chart-pinned-tool__action { padding: 9px 8px; }
+}
 /* Each chip can unpin itself; the cross only shows while the chip is used. */
 .chart-pinned-tool__remove {
   position: absolute; top: -6px; inset-inline-start: -6px;
@@ -1947,7 +1965,10 @@ html.is-chart-full { overflow: hidden; }
 /* Drawing selection bar style controls */
 .chart-selection__linestyle, .chart-selection__channelwidth { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
 .chart-selection__linestyle span, .chart-selection__channelwidth span { color: var(--dim); font-size: 10px; }
-.chart-drawing-linestyle { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--bone); font-size: 11px; cursor: pointer; min-width: 70px; }
+/* A native select is as wide as its widest option, so switching Solid → Dotted
+   widened this control and shoved the rest of the toolbar sideways: the "the bar
+   moves when I change the line style" report. One width for every option. */
+.chart-drawing-linestyle { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--bone); font-size: 11px; cursor: pointer; width: 78px; min-width: 78px; }
 .chart-channel-width { width: 80px; height: 6px; accent-color: var(--accent); cursor: pointer; }
 /* Emoji flags: keep the system emoji face first so the letters never show as boxes. */
 .news-flag { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
@@ -1966,6 +1987,12 @@ html.is-chart-full { overflow: hidden; }
 .modal__head > .section-label { flex: 1; min-width: 0; padding-bottom: 0; }
 .modal__head .section-label__text { overflow-wrap: anywhere; }
 .modal__head > .button--icon { flex: 0 0 36px; width: 36px; height: 36px; }
+/* A confirmation is one sentence and two buttons: keep it the size of its job
+   instead of the full editor card, while staying on the same surface tokens. */
+.modal--confirm { width: min(420px, 100%); border-radius: 14px; padding: 20px; }
+.modal--confirm .stack { gap: 4px; }
+.modal--confirm .row { justify-content: flex-end; margin-top: 14px; }
+.modal--confirm .hint { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
 .modal--image { width: min(1400px, 100%); }
 .journal-image-viewer { width: 100%; height: 70vh; height: 70dvh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .journal-image-viewer img { display: block; width: 100%; height: 100%; object-fit: contain; }

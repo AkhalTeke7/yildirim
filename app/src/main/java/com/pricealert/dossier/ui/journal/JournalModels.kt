@@ -93,11 +93,37 @@ data class JournalStats(
     val sessionBuckets: List<JournalBucket>,
 )
 
+/**
+ * A journal P&L, as a number the analyze pages can add up.
+ *
+ * Three shapes reach this: a currency amount (`+42`, `-18`), a percentage
+ * (`2%`, `2.5٪` — the Persian percent sign is written in Persian too), and the
+ * risk figure `1:2`, which is not a P&L at all and must never be read as one.
+ *
+ * The old parser filtered the string down to `[0-9.-]` first, which turned `1:2`
+ * into **12** and `2.5%` into 2.5 dollars. Both are worse than returning null, so
+ * the ratio shape is rejected outright and a percent keeps its value while being
+ * marked as a percent by [journalPnlIsPercent].
+ */
 fun journalPnl(raw: String): Double? {
-    val cleaned = normalizeNumber(raw).filter { it in "0123456789.-" }
-    val prefix = Regex("^-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)").find(cleaned)?.value ?: return null
-    val value = prefix.toDoubleOrNull() ?: return null
-    return value.takeIf { it.isFinite() }
+    val text = normalizeNumber(raw).trim()
+    if (text.isBlank()) return null
+    // `1:2`, `1 : 2`, `1/2` — the risk column's shape, never a P&L.
+    if (Regex("^\\s*-?\\d+(?:\\.\\d+)?\\s*[:/]\\s*-?\\d+(?:\\.\\d+)?\\s*$").matches(text)) return null
+    // A leading sign, digits, and an optional percent sign on either end.
+    val match = Regex("^([+-]?)(\\d+(?:[.,]\\d*)?|[.,]\\d+)\\s*(%|٪)?$").find(text) ?: return null
+    if (match.groupValues[3].isNotBlank()) {
+        // The sign lives in its own capture group, so it has to be put back.
+        val magnitude = match.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+        return if (match.groupValues[1] == "-") -magnitude else magnitude
+    }
+    return text.filter { it in "0123456789.-" }.toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+/** True when the stored P&L is a percentage rather than a currency amount. */
+fun journalPnlIsPercent(raw: String): Boolean {
+    val text = normalizeNumber(raw).trim()
+    return text.endsWith("%") || text.endsWith("٪")
 }
 
 fun journalHasPnl(raw: String): Boolean = journalPnl(raw) != null

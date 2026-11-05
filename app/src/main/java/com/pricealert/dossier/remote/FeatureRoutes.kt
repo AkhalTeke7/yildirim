@@ -31,6 +31,7 @@ import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.ChartPaneLayout
@@ -1492,6 +1493,7 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         tags = field("tags", initial?.tags ?: "", Limits.NOTE),
         imagesJson = encodeJournalImages(images),
         timeframe = field("timeframe", initial?.timeframe ?: "", Limits.NAME),
+        stop = field("stop", initial?.stop ?: "", 40),
         risk = field("risk", initial?.risk ?: "", Limits.NAME),
         entryReason = field("entryReason", initial?.entryReason ?: "", Limits.TEXT),
         exitReason = field("exitReason", initial?.exitReason ?: "", Limits.TEXT),
@@ -2016,15 +2018,59 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 deps.app.indicators.prepareScope(symbol, interval)
             }.onFailure { Log.w(TAG, "indicator defaults for $symbol failed", it) }
             val items = deps.app.indicators.chartOnce(symbol, interval)
+            // Hiding is a per-chart decision stored in settings, so the dashboard
+            // and the phone agree: an overlay switched off on either surface comes
+            // back off, even after leaving the tab.
+            val hidden = HiddenIndicators.idsFor(
+                deps.app.settings.settings.first().hiddenIndicators, symbol, interval,
+            )
             call.json(
                 JSONObject()
                     .put("symbol", symbol)
                     .put("interval", interval)
                     .put("count", items.size)
                     .put("attached", jsonArray(items) { item -> RemoteJson.attachment(item, false) })
+                    .put("hidden", JSONArray(hidden.toList()))
                     .put("library", jsonArray(deps.app.indicators.libraryOnce()) { script ->
                         RemoteJson.script(script, false)
                     }),
+            )
+        }
+
+        /**
+         * Eyes on the chart: hides or shows one attached indicator for a chart
+         * without touching the attachment itself. This is what the dashboard's
+         * eye button calls, and it is stored in settings so the choice survives
+         * leaving the tab (and matches the phone's quick list).
+         */
+        put("chart/{id}/hidden") {
+            call.require(deps) ?: return@put
+            val id = call.parameters["id"].orEmpty()
+            val item = deps.app.db.chartIndicatorDao().byId(id)
+            if (item == null) {
+                call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$id'")
+                return@put
+            }
+            val body = call.bodyObject()
+            if (!body.has("hidden")) {
+                call.fail(HttpStatusCode.BadRequest, "'hidden' is required (true hides, false shows)")
+                return@put
+            }
+            val symbol = body.text("symbol", Limits.NAME).ifBlank { item.symbol }
+            val interval = body.text("interval", 8).ifBlank { item.interval }
+            val hidden = body.bool("hidden", false)
+            // One atomic edit, not read-then-write: the phone's own quick list can
+            // be changing the same map, and a lost update would show up as an eye
+            // that quietly flips back on the next load.
+            deps.app.settings.setIndicatorHidden(symbol, interval, id, hidden)
+            val after = deps.app.settings.settings.first().hiddenIndicators
+            call.json(
+                JSONObject()
+                    .put("id", id)
+                    .put("symbol", symbol)
+                    .put("interval", interval)
+                    .put("hidden", hidden)
+                    .put("hiddenIds", JSONArray(HiddenIndicators.idsFor(after, symbol, interval).toList())),
             )
         }
 

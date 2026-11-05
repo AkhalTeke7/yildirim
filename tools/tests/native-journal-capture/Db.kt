@@ -1,0 +1,27 @@
+package com.pricealert.dossier.data.db
+
+data class TradeEntity(
+    val id: Long = 0,
+    val pair: String,
+    val direction: String,
+    val strategy: String,
+    val entry: String,
+    val exit: String,
+    val pnl: String,
+    val result: String,
+    val note: String,
+    val imagePath: String?,
+    val createdAt: Long,
+    val timeframe: String = "",
+    val risk: String = "",
+    val entryReason: String = "",
+    val exitReason: String = "",
+    val emotion: String = "",
+    val mistake: String = "",
+    val externalId: String = "",
+    val journalDate: String = "",
+    val strategiesJson: String = "[]",
+    val tags: String = "",
+    val imagesJson: String = "[]",
+    val stop: String = "",
+)

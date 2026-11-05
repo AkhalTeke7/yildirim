@@ -112,6 +112,25 @@ function cleanDrawingStyle(value) {
   else if (Array.isArray(value.dash)) out.dash = value.dash;
   return out;
 }
+/**
+ * Canvas-safe dash: `setLineDash` only accepts an array of numbers, and a stray
+ * string throws and kills the rest of the frame. Every paint goes through here.
+ */
+function dashOf(value, fallback = []) {
+  return Array.isArray(value) && value.length ? value : fallback;
+}
+/**
+ * A style name from the toolbar to the dash the canvas wants. Mirrors the phone's
+ * `ChartStyle.dashOf`: 'solid' means no dash at all, and an unknown name falls
+ * back to solid instead of to a string that would throw mid-frame.
+ */
+function dashFromStyle(value) {
+  if (Array.isArray(value)) return value.length ? value : null;
+  const key = typeof value === 'string' ? value.toLowerCase() : '';
+  if (key === 'dashed' || key === 'dash') return [5, 3];
+  if (key === 'dotted' || key === 'dot') return [2, 2];
+  return null;
+}
 function loadDrawingStyles() {
   try {
     const stored = JSON.parse(window.localStorage.getItem(DRAWING_STYLE_KEY) || '{}');
@@ -1248,19 +1267,38 @@ function buildDrawing(kind, a, b) {
     }
     clampOffset();
     geometry = makeGeometry(width, height);
-    const { plot, band, start, end, slot, low, span, xAt, yAt } = geometry;
+    const { plot, start, end, slot, low, span, xAt, yAt } = geometry;
     const candles = snapshot.candles.slice(start, end);
-    drawInsightBackgrounds();
-    const liveClose = liveTransition.value(window.performance.now());
-    drawCandles(candles, slot, xAt, yAt, liveClose);
-    drawInsights();
-    drawDrawings(liveClose);
-    drawAlerts();
-    drawTimeAlerts();
-    drawAxis(width, low, span, yAt, liveClose);
-    drawTimeAxis(candles, xAt, plot, height, slot);
-    drawLegend(width);
-    drawCrosshair(width);
+    // One bad drawing must not end the frame half-painted. The layer helpers
+    // apply clips with save()/restore(); a throw between them left the clip (and
+    // the dash) applied, which is the stray outline the user saw around the
+    // chart after changing a line style. Always restore, and keep painting.
+    ctx.save();
+    try {
+      drawInsightBackgrounds();
+      const liveClose = liveTransition.value(window.performance.now());
+      drawCandles(candles, slot, xAt, yAt, liveClose);
+      drawInsights();
+      try { drawDrawings(liveClose); } catch (error) { reportDrawError(error); }
+      drawAlerts();
+      drawTimeAlerts();
+      drawAxis(width, low, span, yAt, liveClose);
+      drawTimeAxis(candles, xAt, plot, height, slot);
+      drawLegend(width);
+      drawCrosshair(width);
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  // A drawing that cannot be painted should degrade to "not drawn", not to a
+  // half-painted frame. Reported once per shape so the console stays readable.
+  const reportedDrawErrors = new Set();
+  function reportDrawError(error) {
+    const key = String(error?.message || error);
+    if (reportedDrawErrors.has(key)) return;
+    reportedDrawErrors.add(key);
+    console.warn('A drawing could not be painted:', error);
   }
 
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
@@ -1499,11 +1537,11 @@ function buildDrawing(kind, a, b) {
       ctx.beginPath();
       switch (d.tool) {
         case 'h':
-          ctx.setLineDash(d.dash || [5, 4]);
+          ctx.setLineDash(dashOf(d.dash, [5, 4]));
           ctx.moveTo(plot.left, y1); ctx.lineTo(plot.right, y1);
           break;
         case 'v':
-          ctx.setLineDash(d.dash || [5, 4]);
+          ctx.setLineDash(dashOf(d.dash, [5, 4]));
           ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
         case 'rect':
@@ -1524,7 +1562,7 @@ function buildDrawing(kind, a, b) {
           break;
         case 'fib': {
           const left = Math.min(x1, x2); const right = Math.max(x1, x2);
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           FIB_LEVELS.forEach((level) => {
             const y = y1 + (y2 - y1) * level;
             ctx.globalAlpha = level === 0.5 ? 0.95 : 0.6;
@@ -1541,7 +1579,7 @@ function buildDrawing(kind, a, b) {
           const offset = Number.isFinite(d.channelWidth)
             ? Math.abs(yAt(centerP - d.channelWidth) - yAt(centerP))
             : (y2 - y1) * 0.5 || 24;
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           ctx.moveTo(x1, y1 + offset); ctx.lineTo(x2, y2 + offset);
           ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.12;
@@ -1618,7 +1656,7 @@ function buildDrawing(kind, a, b) {
           break;
         }
         case 'measure': {
-          ctx.setLineDash(d.dash || [4, 3]);
+          ctx.setLineDash(dashOf(d.dash, [4, 3]));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           const bars = Math.round((d.t2 - d.t1) / intervalMs());
           const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;
@@ -1630,19 +1668,19 @@ function buildDrawing(kind, a, b) {
         case 'ray': {
           const dx = x2 - x1; const dy = y2 - y1;
           const scale = dx === 0 && dy === 0 ? 1 : Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x1 + dx * Math.max(1, scale), y1 + dy * Math.max(1, scale));
           break;
         }
         case 'line': {
           const dx = x2 - x1; const dy = y2 - y1;
           const scale = Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1 - dx * scale, y1 - dy * scale); ctx.lineTo(x2 + dx * scale, y2 + dy * scale);
           break;
         }
         default:
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
       }
       ctx.stroke();
@@ -2013,12 +2051,19 @@ function buildDrawing(kind, a, b) {
     setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth } = {}) {
       const selected = selectedDrawings();
       if (!selected.length) return;
+      // `dash` arrives as a style name ('solid' | 'dashed' | 'dotted') from the
+      // toolbar. Storing that string made every later frame call
+      // `ctx.setLineDash('dashed')`, which throws (setLineDash wants an array of
+      // lengths) and aborted the rest of the frame — that is the stray outline
+      // and the frozen canvas the user saw after changing a line style.
+      const hasDash = dash !== undefined;
+      const dashValue = hasDash ? dashFromStyle(dash) : null;
       const changed = new Map();
       for (const d of selected) {
         const next = { ...d };
         if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) next.color = color.toLowerCase();
         if (Number.isFinite(width)) next.width = clamp(width, 1, 6);
-        if (dash != null) next.dash = dash;
+        if (hasDash) next.dash = dashValue;
         const supportsFill = ['rect', 'ellipse', 'channel'].includes(d.tool);
         if (supportsFill && typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) {
           next.fillColor = fillColor.toLowerCase();
@@ -2044,7 +2089,8 @@ function buildDrawing(kind, a, b) {
       const changes = cleanDrawingStyle({ color, width, dash });
       if (changes.color) drawColor = changes.color;
       if (changes.width != null) drawWidth = changes.width;
-      if (changes.dash != null) drawDash = changes.dash;
+      // Same rule as a selected drawing: a style name must never be stored raw.
+      if (dash !== undefined) { drawDash = dashFromStyle(dash); changes.dash = drawDash; }
       Object.assign(drawingStyles.defaults, changes);
       // The main toolbar explicitly sets the global default for future shapes.
       // Drop the corresponding per-tool overrides so that choice is visible.

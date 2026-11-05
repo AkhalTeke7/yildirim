@@ -16,8 +16,13 @@ chartui = (base / 'java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').rea
 remote = (base / 'java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
 source = (base / 'assets/pine/ict_market_structure.pine').read_bytes()
 assert hashlib.sha256(source).hexdigest() == 'f190e5314e8b495d0c94de2a8587009b9171da288cc22379f9beb19c4c3edfd6'
-assert 'version = 10' in db and 'MIGRATION_7_8' in db and 'MIGRATION_8_9' in db
+# The schema version moves whenever a column is added, so the guard is that the
+# migration chain is unbroken, not that it stops at one particular number.
+assert re.search(r'version = (\d+)', db), 'the database declares a version'
+assert 'MIGRATION_7_8' in db and 'MIGRATION_8_9' in db
 assert 'MIGRATION_9_10' in db
+version = int(re.search(r'version = (\d+)', db).group(1))
+assert f'MIGRATION_10_{version}' in db or version <= 10, 'the newest migration is registered'
 part = db.split('private val MIGRATION_7_8', 1)[1].split('private val MIGRATION_8_9', 1)[0]
 sql = re.findall(r'db\.execSQL\("([^\"]+)"\)', part)
 assert len(sql) == 7
@@ -63,12 +68,25 @@ assert 'MODE_MSS_1M' in monitor and 'MODE_NONE' in factory
 assert 'AlertConditionPicker' in ui and 'AlertConditionPicker' in chartui
 assert 'confirmationMode' in remote
 # v9 -> v10 adds the time-alert kind. Existing rows must keep meaning "price".
-part = db.split('private val MIGRATION_9_10', 1)[1].split('@Volatile', 1)[0]
+# Bound the slice at the *next migration*, so adding a later one cannot leak its
+# columns into this assertion.
+part = db.split('private val MIGRATION_9_10', 1)[1].split('private val MIGRATION_1', 1)[0]
 columns = re.findall(r'ADD COLUMN (\w+) ([A-Z]+) NOT NULL DEFAULT (.+?)"', part)
 assert columns == [('kind', 'TEXT', "'price'"), ('triggerTime', 'INTEGER', '0')], columns
 for name, kind, default in columns:
     conn.execute(f'ALTER TABLE alerts ADD COLUMN {name} {kind} NOT NULL DEFAULT {default}')
 assert conn.execute("SELECT kind, triggerTime FROM alerts WHERE id='pre-v8'").fetchone() == ('price', 0)
+# v10 -> v11 adds the journal's stop price. Run it against a real table so a
+# migration that forgets the DEFAULT is caught before it runs on a phone.
+m = re.search(r'private val MIGRATION_10_11.*?db\.execSQL\("([^\"]+)"\)', db, re.S)
+assert m, 'MIGRATION_10_11 exists and runs one statement'
+stop_sql = m.group(1)
+assert 'ADD COLUMN stop' in stop_sql, stop_sql
+conn.execute('CREATE TABLE trades (id INTEGER PRIMARY KEY, pair TEXT)')
+conn.execute("INSERT INTO trades (id, pair) VALUES (1, 'Gold / USD')")
+conn.execute(stop_sql)
+assert conn.execute('SELECT stop FROM trades WHERE id=1').fetchone() == ('',)
+
 assert 'dueTimeAlerts' in db and 'deleteIfTimeAlert' in db
 assert 'processTimeAlerts' in engine and 'fireTime' in engine and 'source = "time"' in engine
 assert 'createTime' in factory and 'KIND_TIME' in factory

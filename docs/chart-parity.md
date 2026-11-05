@@ -62,7 +62,13 @@ arrangements (`single`, `split-v`, `split-h`, `grid`, `six`, `nine` =
   `POST /api/markets/panes/layout`, points a pane with
   `POST /api/markets/panes/open`, and receives the extra panes as `panes.update`;
 * on both surfaces, tapping a pane focuses it: the instrument menu and the
-  timeframe rail then drive that pane.
+  timeframe rail then drive that pane;
+* the dashboard carries the quick indicator list on every pane (each pane's eye
+  hides an overlay on that chart only); the app has a single list, over the whole
+  grid, because the app's pane overlays follow the focused pane anyway. A pane
+  added by a layout change starts with that list *collapsed* and empty rather
+  than inheriting an open panel: it has no indicators to show until the next
+  `indicators/run` answers.
 
 The design and the implementation notes live in `docs/chart-split-view.md`.
 

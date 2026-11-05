@@ -2748,6 +2748,9 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 /* A compact, single surface avoids a stack of oversized controls over the plot. */
 .chart-active-indicators { position: absolute; z-index: 7; left: 10px; top: 58px; width: min(280px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); box-shadow: 0 3px 12px #0002; overflow: hidden; font: 12px/1.3 sans-serif; }
 .chart-active-indicators[hidden] { display: none; }
+/* Nothing to show yet: an empty list must not paint a bare panel for the frame or
+   two between a pane appearing and its indicators being listed. */
+.chart-active-indicators:empty { display: none; }
 /* Collapsed, the pill belongs to the legend row, right after the symbol name:
    the canvas publishes where the legend ends (`--chart-legend-right`). The open
    panel keeps the room below the legend, where a 280px list can unfold. */

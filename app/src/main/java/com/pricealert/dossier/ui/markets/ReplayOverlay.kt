@@ -95,7 +95,7 @@ internal fun ReplayOverlay(
                 accent = true,
                 onClick = { state.togglePlay(scope, fixed) },
             )
-            OverlayButton("+1 bar", enabled = !state.running) { state.next(scope, fixedDigits = fixed) }
+            OverlayButton("+1 bar", enabled = !state.running) { state.next(scope) }
             if (state.pendingGap) {
                 OverlayButton("Continue across gap", accent = true) { state.next(scope, allowOpenPositionGap = true) }
             }

@@ -1234,6 +1234,8 @@ private fun MarketCard(
             onCreate = onCreate,
             onBars = onBars,
             onClose = { fullscreen = false },
+            onSendToJournal = sendToJournal,
+            journalBusy = journalBusy,
         )
     }
     if (colorSheet) {
@@ -1930,6 +1932,9 @@ private fun FullscreenChartDialog(
     onCreate: (String, String, String, String, String, (Boolean, String) -> Unit) -> Unit,
     onBars: (Int) -> Unit,
     onClose: () -> Unit,
+    /** Files the chart exactly as the card's rail does; the dialog draws the same rail. */
+    onSendToJournal: () -> Unit = {},
+    journalBusy: Boolean = false,
 ) {
     val palette = Dossier.colors
     val skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)
@@ -2055,7 +2060,7 @@ private fun FullscreenChartDialog(
                         onIndicators = onOpenIndicators,
                         onAppearance = onOpenAppearance,
                         indicatorCount = indicators.size,
-                        onSendToJournal = sendToJournal,
+                        onSendToJournal = onSendToJournal,
                         journalBusy = journalBusy,
                         sideInsets = railInsets,
                     )

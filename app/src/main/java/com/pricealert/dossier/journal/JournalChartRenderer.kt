@@ -10,6 +10,7 @@ import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.DrawingTool
+import com.pricealert.dossier.ui.markets.isPosition
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -68,7 +69,7 @@ internal object JournalChartRenderer {
         // The price window must hold the candles *and* every level the position
         // tool carries; otherwise a target above the visible range is cropped off
         // and the picture stops telling the story.
-        val positions = drawings.filter { isPositionTool(it.tool) }
+        val positions = drawings.filter { isPosition(it.tool) }
         val levels = positions.flatMap { position -> listOfNotNull(position.p1, position.p2, position.stopPrice) }
         var low = min(bars.minOf { it.low }, levels.minOrNull() ?: bars.minOf { it.low })
         var high = max(bars.maxOf { it.high }, levels.maxOrNull() ?: bars.maxOf { it.high })
@@ -237,9 +238,6 @@ internal object JournalChartRenderer {
         runCatching { File(path).takeIf { it.parentFile?.name == "journal" }?.delete() }
     }
 
-    private fun isPositionTool(tool: DrawingTool): Boolean =
-        tool == DrawingTool.LONG || tool == DrawingTool.SHORT
-
     private fun format(value: Double, precision: Int): String =
         String.format(Locale.US, "%.${precision.coerceIn(0, 8)}f", value)
 
@@ -274,7 +272,7 @@ internal data class PositionSummary(
  * one the chart was drawn for, and the oldest is the one placed first.
  */
 internal fun ChartDrawing.positionSummary(): PositionSummary? {
-    if (tool != DrawingTool.LONG && tool != DrawingTool.SHORT) return null
+    if (!isPosition(tool)) return null
     val risk = stopPrice?.let { kotlin.math.abs(p1 - it) }
     val reward = kotlin.math.abs(p2 - p1)
     return PositionSummary(
@@ -287,4 +285,4 @@ internal fun ChartDrawing.positionSummary(): PositionSummary? {
 }
 
 /** The drawing tools the position summary understands, for callers filtering. */
-internal fun ChartDrawing.isPositionTool(): Boolean = tool == DrawingTool.LONG || tool == DrawingTool.SHORT
+internal fun ChartDrawing.isPositionTool(): Boolean = isPosition(tool)

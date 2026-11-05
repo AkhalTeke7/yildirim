@@ -79,25 +79,66 @@ const PANE_SHAPES = {
 };
 let paneLayout = 'single';
 
-// A day of M1-ish history so the replay panel has something to walk through in
-// this preview. Each bar is one minute; the store on a phone holds years.
+// Three months of M1-ish context plus a few hours after the chosen start, so
+// the replay has real history behind it in this preview. Each bar is one minute;
+// the store on a phone holds years. Fixed UTC−5 like the archive.
 const HISTORY = (() => {
   const bars = [];
   let price = 4140;
-  const start = Date.UTC(2024, 0, 2, 5, 0); // 00:00 UTC−5
-  for (let i = 0; i < 600; i += 1) {
+  const contextStart = Date.UTC(2023, 9, 2, 5, 0);  // 00:00 UTC−5, three months before
+  const start = Date.UTC(2024, 0, 2, 5, 0);         // 00:00 UTC−5
+  const count = Math.round((start + 600 * 60_000 - contextStart) / 60_000) + 1;
+  for (let i = 0; i < count; i += 1) {
     const drift = Math.sin(i / 17) * 0.6 + Math.cos(i / 5) * 0.25;
     const open = price;
     price = Math.max(1, price + drift);
     const close = price;
     bars.push({
-      t: start + i * 60_000,
+      t: contextStart + i * 60_000,
       o: Number(open.toFixed(2)), h: Number((Math.max(open, close) + 0.35).toFixed(2)),
       l: Number((Math.min(open, close) - 0.35).toFixed(2)), c: Number(close.toFixed(2)), v: 0,
     });
   }
-  return { bars, cursor: 0 };
+  return { bars, cursor: 0, start };
 })();
+
+// The same fixed UTC−5 buckets and main-chart minute choices as the real app.
+const REPLAY_MINUTE_MS = 60_000;
+const REPLAY_OFFSET_MS = 5 * 3600_000;
+const REPLAY_MAX_MINUTES = 24 * 60;
+const REPLAY_SEED_BARS = 6;
+const REPLAY_CONTEXT_MAX_BARS = 5_000;
+const REPLAY_SUPPORTED_MINUTES = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, REPLAY_MAX_MINUTES];
+const replayMinutes = (value) => {
+  const n = Number(value);
+  return REPLAY_SUPPORTED_MINUTES.includes(n) ? n : 1;
+};
+const replayBucketStart = (t, minutes) => {
+  const span = replayMinutes(minutes) * REPLAY_MINUTE_MS;
+  return Math.floor((t - REPLAY_OFFSET_MS) / span) * span + REPLAY_OFFSET_MS;
+};
+const replayBucketEnd = (t, minutes) => replayBucketStart(t, minutes) + replayMinutes(minutes) * REPLAY_MINUTE_MS;
+const replayLookbackStart = (start, months) => {
+  const count = Math.min(12, Math.max(1, Math.round(Number(months) || 3)));
+  return start - count * 30 * 24 * 3600_000;
+};
+function aggregateReplayContext(from, until, minutes) {
+  const span = replayMinutes(minutes) * REPLAY_MINUTE_MS;
+  const out = [];
+  for (const bar of HISTORY.bars) {
+    if (bar.t < from || bar.t >= until) continue;
+    const t = replayBucketStart(bar.t, minutes);
+    const prev = out.at(-1);
+    if (!prev || prev.t !== t) out.push({ t, o: bar.o, h: bar.h, l: bar.l, c: bar.c, v: bar.v });
+    else {
+      prev.h = Math.max(prev.h, bar.h);
+      prev.l = Math.min(prev.l, bar.l);
+      prev.c = bar.c;
+      prev.v += bar.v;
+    }
+  }
+  return out.slice(-REPLAY_CONTEXT_MAX_BARS);
+}
 
 const paneSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'BTCUSD'];
 const paneIntervals = ['5', '15', '1H', '4H'];
@@ -304,21 +345,47 @@ function api(pathname, method, body, url) {
     const action = body?.action;
     if (action === 'periods') return { periods: [] };
     if (action === 'download') return { ok: true, period: body.period, imported: 0, missing: [] };
+    const minutes = replayMinutes(body?.timeframeMinutes);
+    const months = body?.lookbackMonths || 3;
     if (action === 'open') {
-      const from = Math.max(0, HISTORY.bars.findIndex((bar) => Number.isFinite(bar.t) && Boolean(body?.date)));
-      HISTORY.cursor = Math.min(HISTORY.bars.length - 1, from + 60);
+      const wanted = Date.parse(`${body?.date || '2024-01-02'}T${body?.time || '00:00'}:00-05:00`);
+      const from = Math.max(0, HISTORY.bars.findIndex((bar) => bar.t >= wanted));
+      const startMs = HISTORY.bars[from]?.t || HISTORY.start;
+      const until = replayBucketStart(startMs, minutes);
+      const context = aggregateReplayContext(replayLookbackStart(startMs, months), until, minutes);
+      const candles = HISTORY.bars.slice(from, from + REPLAY_SEED_BARS);
+      HISTORY.cursor = from + candles.length - 1;
       return {
         found: true, gap: false, symbol: 'XAUUSD',
-        end: HISTORY.bars.at(-1).t,
-        candles: HISTORY.bars.slice(Math.max(0, HISTORY.cursor - 120), HISTORY.cursor + 1),
+        end: HISTORY.bars.at(-1).t, start: startMs,
+        context, contextStart: context[0]?.t || startMs,
+        candles,
       };
+    }
+    if (action === 'context') {
+      const before = Number(body?.before) || HISTORY.start;
+      const until = replayBucketStart(before, minutes);
+      const context = aggregateReplayContext(replayLookbackStart(before, months), until, minutes);
+      return { context, contextStart: context[0]?.t || before };
     }
     if (action === 'next') {
       const after = Number(body?.after);
-      const index = HISTORY.bars.findIndex((bar) => bar.t > after);
-      if (index < 0) return { found: false, gap: false, candles: [] };
-      HISTORY.cursor = index;
-      return { found: true, gap: false, symbol: 'XAUUSD', end: HISTORY.bars.at(-1).t, candles: [HISTORY.bars[index]] };
+      const first = HISTORY.bars.findIndex((bar) => bar.t > after);
+      if (first < 0) return { found: false, gap: false, candles: [] };
+      const until = replayBucketEnd(HISTORY.bars[first].t, minutes);
+      const chunk = [];
+      for (let i = first; i < HISTORY.bars.length && chunk.length < minutes; i += 1) {
+        if (HISTORY.bars[i].t >= until) break;
+        chunk.push(HISTORY.bars[i]);
+      }
+      const gap = chunk[0].t - after > REPLAY_MINUTE_MS ||
+        chunk.some((bar, i) => i > 0 && bar.t - chunk[i - 1].t > REPLAY_MINUTE_MS);
+      const withhold = gap && body?.positionOpen && !body?.allowGap;
+      HISTORY.cursor = first + chunk.length - 1;
+      return {
+        found: true, gap: Boolean(withhold), symbol: 'XAUUSD',
+        end: HISTORY.bars.at(-1).t, candles: withhold ? [] : chunk,
+      };
     }
   }
   if (pathname === '/api/markets/chart/open') return MARKET.chart(body?.interval || '5');

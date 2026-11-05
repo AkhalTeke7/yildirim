@@ -52,9 +52,8 @@ is still browser-local. The phone's rail scrolls to the active interval instead.
 arrangements (`single`, `split-v`, `split-h`, `grid`, `six`, `nine` =
 1/2/2/4/6/9 charts), and a layout button in both chart headers opens that list.
 
-* pane 0 is always `app.chartFeed`, so the alert line, the drawings, the
-  indicators, `chart.update` and the alert renderer keep following the same
-  instrument;
+* pane 0 is always `app.chartFeed`, so the alert line, the drawings,
+  `chart.update` and the alert renderer keep following the same instrument;
 * extra panes have their own socket and cache and are read-only (candles, axes,
   crosshair, countdown); on the dashboard they use the same skin, background and
   candle appearance as pane 0;
@@ -63,12 +62,14 @@ arrangements (`single`, `split-v`, `split-h`, `grid`, `six`, `nine` =
   `POST /api/markets/panes/open`, and receives the extra panes as `panes.update`;
 * on both surfaces, tapping a pane focuses it: the instrument menu and the
   timeframe rail then drive that pane;
-* the dashboard carries the quick indicator list on every pane (each pane's eye
-  hides an overlay on that chart only); the app has a single list, over the whole
-  grid, because the app's pane overlays follow the focused pane anyway. A pane
-  added by a layout change starts with that list *collapsed* and empty rather
-  than inheriting an open panel: it has no indicators to show until the next
-  `indicators/run` answers.
+* both surfaces carry a collapsible quick indicator list on every pane, and each
+  pane's eye hides an overlay on that chart only. Android uses one indicator view model per pane,
+  keyed by pane index: its attachments, overlays, hidden eyes, Order Blocks table
+  controls and list state follow that pane's own `symbol|interval`. The dashboard
+  still runs the primary chart's attachments
+  against each pane's feed, with per-chart hidden state. A pane added by a layout
+  change starts collapsed and empty rather than inheriting an open panel: it has
+  no indicators to show until the next run answers.
 
 The design and the implementation notes live in `docs/chart-split-view.md`.
 
@@ -84,6 +85,13 @@ The design and the implementation notes live in `docs/chart-split-view.md`.
 mirrors it as `SUPPORTED_SYNC` in `chart.js` (`mergeDrawings` keeps everything else
 in localStorage). So a Fibonacci or a channel drawn in the browser is invisible on
 the phone and vice versa — the phone paints them, but the gallery never crosses.
+
+A Fibonacci retracement starts at **100% on the first anchor** and ends at **0%
+on the second** on both surfaces, with the standard 78.6 / 61.8 / 50 / 38.2 /
+23.6 levels measured back from the 0% end. `FIB_LEVELS` keeps the retracement
+fractions; `fibLevelY()` places level 1 on the first anchor and level 0 on the
+second, and both the painter and the hit test use it. `chart-fibonacci.mjs` and
+the native drawing harness pin the direction.
 
 ## 4. Per-drawing properties
 
@@ -133,14 +141,16 @@ entry/target/stop labels at a fixed column.
 
 ## 6. What is left
 
-Done: one timeframe list (§1), line style / channel width on both surfaces (§4)
-and the split view on both surfaces (§2).
+Done: one timeframe list (§1), the split view on both surfaces (§2), per-pane
+indicator lists and overlays on the phone (§2), Fibonacci drawn from 100% to 0%
+on both surfaces (§3), and line style / channel width on both surfaces (§4).
 
 Open:
 
-* **split view follow-ups** (§2): drawings, indicators and the alert line are
-  pane-0 only, the layout is per session rather than persisted, and the
-  full-screen dialog still shows one chart;
+* **split view follow-ups** (§2): drawings and the alert line are pane-0 only,
+  the layout is per session rather than persisted, and the full-screen dialog
+  still shows one chart; the dashboard still runs the primary chart's indicator
+  attachments on every pane rather than each pane's own;
 * more than nine panes: each extra pane is another chart session on the phone's
   TradingView login, so the grid stops at 3×3;
 * the browser-only conveniences: starred timeframes, pinned tools (a small

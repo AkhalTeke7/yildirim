@@ -10,5 +10,14 @@ fun main() {
     check(extendedDrawingEnds(DrawingTool.TREND, a, b, 100f) == a to b)
     check(extendedDrawingEnds(DrawingTool.RAY, a, a, 100f) == a to a)
     check(FIB_LEVELS == listOf(0f, 0.236f, 0.382f, 0.5f, 0.618f, 0.786f, 1f))
+    // A Fibonacci is drawn from 100% at the first anchor down to 0% at the
+    // second: level 1 sits on y1 and level 0 on y2, with the standard levels
+    // in between measured back from the 0% end.
+    fun close(value: Float, expected: Float) = kotlin.math.abs(value - expected) < 0.001f
+    check(close(fibLevelY(10f, 110f, 1f), 10f))
+    check(close(fibLevelY(10f, 110f, 0f), 110f))
+    check(close(fibLevelY(10f, 110f, 0.786f), 31.4f))
+    check(close(fibLevelY(10f, 110f, 0.236f), 86.4f))
+    check(close(fibLevelY(10f, 110f, 0.5f), 60f))
     println("OK — native extended-line geometry and Fibonacci levels")
 }

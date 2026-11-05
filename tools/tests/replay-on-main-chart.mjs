@@ -113,6 +113,10 @@ assert(/^[\x20-\x7E]+$/.test(vpn.textContent.trim()), 'the VPN note is English')
 assert(dialog.querySelector('input[type="time"]'), 'a start time can be chosen');
 
 assert(inDialog('Start replay'), 'the prompt has a start button');
+// A date near the end of the fixture keeps the progress denominator short
+// enough for one Play tick to move a whole percent on screen.
+window.document.querySelector('.modal--history input[type="date"]').value = '2024-01-02';
+window.document.querySelector('.modal--history input[type="time"]').value = '09:30';
 inDialog('Start replay').click();
 await wait(400);
 assert.equal(doc('.modal--history'), null, 'the prompt closes once the replay starts');
@@ -136,9 +140,9 @@ assert(afterPlay > first, `play advances progress (${first} -> ${afterPlay})`);
 const stamp = $('.chart-replay__stamp').textContent;
 assert(/close/.test(stamp), 'the panel shows the revealed bar');
 
-// +1 bar also advances.
+// +1 candle also advances.
 const before = pct();
-byText('button', '+1 bar').click();
+byText('button', '+1 candle').click();
 await wait(200);
 assert(pct() >= before, 'one bar steps forward');
 

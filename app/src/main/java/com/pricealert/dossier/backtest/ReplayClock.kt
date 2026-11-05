@@ -1,0 +1,78 @@
+package com.pricealert.dossier.backtest
+
+import com.pricealert.dossier.data.local.ChartTimeframe
+import java.time.Instant
+import java.time.ZoneOffset
+
+/**
+ * One clock for both replay surfaces.
+ *
+ * HistData is stored as fixed UTC−5 M1 bars. A replay step is one *displayed*
+ * candle: the M1 bars in one fixed UTC−5 bucket of the selected timeframe. All
+ * position handling still walks those M1 bars one by one, so a step never looks
+ * ahead and intrabar stop/target priority is unchanged.
+ */
+object ReplayClock {
+    const val MINUTE_MS = 60_000L
+    const val OFFSET_MS = 5 * 60 * MINUTE_MS
+    const val MAX_MINUTES = 24 * 60
+    const val LOOKBACK_MONTHS = 3
+    const val MAX_LOOKBACK_MONTHS = 12
+    const val SEED_BARS = 6
+    const val CONTEXT_MAX_BARS = 5_000
+    const val MAX_CONTEXT_M1 = 400_000
+    const val STEP_MS = 80L
+
+    /** Every main-chart timeframe that M1 history can honestly reproduce. */
+    val SUPPORTED_MINUTES: Set<Int> = setOf(1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, MAX_MINUTES)
+    val SPEEDS: List<Int> = listOf(1, 5, 20, 60)
+
+    fun normalize(minutes: Int): Int = if (minutes in SUPPORTED_MINUTES) minutes else 1
+
+    fun duration(minutes: Int): Long = normalize(minutes) * MINUTE_MS
+
+    fun bucketStart(time: Long, minutes: Int): Long {
+        val span = duration(minutes)
+        return Math.floorDiv(time - OFFSET_MS, span) * span + OFFSET_MS
+    }
+
+    fun bucketEnd(time: Long, minutes: Int): Long = bucketStart(time, minutes) + duration(minutes)
+
+    /** Second-resolution chips resolve to M1: the archive has no finer bars. */
+    fun minutesForInterval(value: String?): Int {
+        val timeframe = ChartTimeframe.of(value) ?: return 1
+        return when {
+            timeframe.barMs == 0L -> MAX_MINUTES
+            timeframe.barMs < MINUTE_MS -> 1
+            else -> (timeframe.barMs / MINUTE_MS).toInt().coerceIn(1, MAX_MINUTES)
+        }
+    }
+
+    /** The wire value the phone's top rail and the dashboard dropdown expect. */
+    fun intervalForMinutes(minutes: Int): String = when (normalize(minutes)) {
+        2 -> "2"
+        3 -> "3"
+        5 -> "5"
+        10 -> "10"
+        15 -> "15"
+        30 -> "30"
+        45 -> "45M"
+        60 -> "1H"
+        120 -> "2H"
+        180 -> "3H"
+        240 -> "4H"
+        300 -> "5H"
+        MAX_MINUTES -> "1D"
+        else -> "1"
+    }
+
+    fun labelForMinutes(minutes: Int): String = ChartTimeframe.label(intervalForMinutes(minutes))
+
+    /** Calendar months in the archive's fixed UTC−5 clock, not a 30-day guess. */
+    fun lookbackStart(start: Long, months: Int): Long {
+        val count = months.coerceIn(1, MAX_LOOKBACK_MONTHS).toLong()
+        val zone = ZoneOffset.ofHours(-5)
+        return Instant.ofEpochMilli(start).atOffset(zone).toLocalDate()
+            .minusMonths(count).atStartOfDay().toInstant(zone).toEpochMilli()
+    }
+}

@@ -184,18 +184,30 @@ const wait = () => new Promise((r) => setTimeout(r, 35));
   const {REPLAY_SEED_BARS} = await import('../../app/src/main/assets/remote/js/views/historical-backtest.js');
   assert(REPLAY_SEED_BARS >= 4 && REPLAY_SEED_BARS <= 40,
     'the seed is enough to build a price scale but far from the 5000-bar window');
+  assert(!source.includes('history-timeframes'), 'no separate backtest timeframe row');
+  assert.match(source, /context = Array\.isArray\(data\.context\)/, 'months of context are preloaded');
+  assert.match(source, /lookbackMonths/, 'the lookback is configurable');
+  assert.match(source, /setTimeframe/, 'the main chart can change the replay timeframe');
+  assert.match(source, /\+1 candle/, 'a step is one displayed candle, not one M1 bar');
+  assert.match(source, /Speed \$\{speed\}×/, 'playback speed is adjustable');
+  assert.match(source, /REPLAY_STEP_MS/, 'play uses a named step delay');
 
   const markets = await import('node:fs').then((fs) => fs.readFileSync(
     new URL('../../app/src/main/assets/remote/js/views/markets.js', import.meta.url), 'utf8'));
   const socketHandler = markets.split("bus.on('chart.update'")[1].split("bus.on('indicators.changed'")[0];
   assert.match(socketHandler, /if \(replaying\) return;/,
     'live chart ticks are ignored while a replay owns the chart');
+  assert.match(markets, /historyDialog\?\.setTimeframe\?\.\(chosen\)/,
+    'the chart top rail drives the replay timeframe');
+  assert.match(markets, /historyDialog\?\.getTimeframe\?\.\(\) \|\| chosen/,
+    'the rail highlights the normalized replay timeframe');
 }
 
 // ------------------------------------------ 4c. the style control keeps its width
 {
   const fs = await import('node:fs');
   const styles = fs.readFileSync(new URL('../../app/src/main/assets/remote/styles/dossier.css', import.meta.url), 'utf8');
+  assert(!styles.includes('.history-timeframes'), 'the separate timeframe row is gone from the stylesheet too');
   const rule = styles.split('.chart-drawing-linestyle {')[1].split('}')[0];
   // A native select grows to its widest option; without a pinned width the bar
   // shifts sideways every time the style changes.

@@ -1,17 +1,55 @@
 /** Replay uses only revealed HistData bid bars; the logic mirrors SimulatedPosition.kt. */
+import { bucketStart, normalizeMinutes, SUPPORTED_MINUTES } from './replay-timeframes.js';
+
 export function aggregateHistory(bars, minutes) {
-  if (![1,3,5,15,30,60,240].includes(minutes)) throw new Error('Invalid timeframe');
-  if (minutes === 1) return bars;
-  const duration=minutes*60000, offset=5*3600000, out=[];
+  if (!SUPPORTED_MINUTES.includes(Number(minutes))) throw new Error('Invalid timeframe');
+  const m = normalizeMinutes(minutes);
+  if (m === 1) return bars;
+  const out = [];
   for (const b of bars) {
-    const t=Math.floor((b.t-offset)/duration)*duration+offset, prev=out.at(-1);
+    const t = bucketStart(b.t, m);
+    const prev = out.at(-1);
     if (!prev || prev.t !== t) {
       if (prev && prev.t >= t) throw new Error('Bars must be ordered');
-      out.push({...b,t});
-    } else { prev.h=Math.max(prev.h,b.h);prev.l=Math.min(prev.l,b.l);prev.c=b.c;prev.v=(prev.v||0)+(b.v||0); }
+      out.push({ ...b, t });
+    } else {
+      prev.h = Math.max(prev.h, b.h);
+      prev.l = Math.min(prev.l, b.l);
+      prev.c = b.c;
+      prev.v = (prev.v || 0) + (b.v || 0);
+    }
   }
   return out;
 }
+
+/** Joins two ordered aggregated candle lists, merging one shared bucket. */
+export function mergeAggregated(left, right) {
+  if (!left.length) return right.slice();
+  if (!right.length) return left.slice();
+  const out = left.slice();
+  const last = out.at(-1);
+  const first = right[0];
+  if (last.t === first.t) {
+    out[out.length - 1] = {
+      ...last,
+      h: Math.max(last.h, first.h),
+      l: Math.min(last.l, first.l),
+      c: first.c,
+      v: (last.v || 0) + (first.v || 0),
+    };
+    out.push(...right.slice(1));
+  } else {
+    if (last.t > first.t) throw new Error('Replay candles must be ordered');
+    out.push(...right);
+  }
+  return out;
+}
+
+/** Adds one freshly revealed M1 chunk to the chart's aggregated candles. */
+export function appendAggregated(display, chunk, minutes) {
+  return mergeAggregated(display, aggregateHistory(chunk, minutes));
+}
+
 export function openHistoryTrade(side, bar, quantity, stop, target, spread, fee) {
   if (!['LONG','SHORT'].includes(side) || ![bar.c,quantity,spread,fee].every(Number.isFinite) || bar.c<=0 || quantity<=0 || spread<0 || fee<0) throw new Error('Invalid quantity, spread or fee');
   const entry=bar.c+(side==='LONG'?spread:0), exitQuote=bar.c+(side==='SHORT'?spread:0);

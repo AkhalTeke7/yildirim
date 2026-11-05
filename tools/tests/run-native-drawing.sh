@@ -4,7 +4,8 @@ cd "$(dirname "$0")/../.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 # Compile the actual shared geometry functions with a tiny Offset stand-in. This
-# tests their math on the JVM; it is not a substitute for an Android UI test.
+# tests extended-line math and the Fibonacci 100% -> 0% placement on the JVM;
+# it is not a substitute for an Android UI test.
 python3 - "$tmp/Geometry.kt" <<'PY'
 import sys
 from pathlib import Path

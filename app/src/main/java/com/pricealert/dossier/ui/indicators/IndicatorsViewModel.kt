@@ -94,6 +94,10 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun bindChart(newSymbol: String, newInterval: String) {
+        if (newSymbol.isBlank() || newInterval.isBlank()) {
+            unbind()
+            return
+        }
         if (newSymbol == symbol && newInterval == interval) return
         symbol = newSymbol
         interval = newInterval
@@ -117,6 +121,28 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
                 scheduleRecompute()
             }
         }
+    }
+
+    /**
+     * Stop following a chart when its pane leaves the screen. A pane's view
+     * model is keyed by pane index, so it survives a layout change; without
+     * this it would keep a Room collector and a stale attachment list alive for
+     * a chart nobody can see.
+     */
+    fun unbind() {
+        collectJob?.cancel()
+        recomputeJob?.cancel()
+        collectJob = null
+        recomputeJob = null
+        recomputePending = false
+        cache.clear()
+        symbol = ""
+        interval = ""
+        candles = emptyList()
+        expandedDashboards = emptySet()
+        _attached.value = emptyList()
+        _runtimes.value = emptyList()
+        _hidden.value = emptySet()
     }
 
     fun setDashboardExpanded(id: String, expanded: Boolean) {

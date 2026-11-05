@@ -433,7 +433,7 @@ internal fun PriceChart(
                     val x1 = xOf(d.t1); val x2 = xOf(d.t2)
                     val y1 = yOf(d.p1); val y2 = yOf(d.p2)
                     FIB_LEVELS.minOf { level ->
-                        val y = y1 + (y2 - y1) * level
+                        val y = fibLevelY(y1, y2, level)
                         distanceToSegment(position, Offset(x1, y), Offset(x2, y))
                     }
                 }
@@ -1516,7 +1516,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 typeface = Typeface.create("monospace", Typeface.NORMAL)
             }
             FIB_LEVELS.forEach { level ->
-                val y = y1 + (y2 - y1) * level
+                val y = fibLevelY(y1, y2, level)
                 drawLine(color.copy(alpha = 0.8f), Offset(x1, y), Offset(x2, y), strokeWidth = stroke, pathEffect = dash)
                 drawContext.canvas.nativeCanvas.drawText(String.format(Locale.US, "%.1f%%", level * 100f), maxOf(x1, x2) + 4.dp.toPx(), y, paint)
             }
@@ -1564,7 +1564,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     }
 }
 
+// Retracement fractions measured from the *second* anchor (0%) back to the
+// first (100%). Drawing starts at 100% and ends at 0%, with the standard
+// 78.6 / 61.8 / 50 / 38.2 / 23.6 levels in between.
 private val FIB_LEVELS = listOf(0f, 0.236f, 0.382f, 0.5f, 0.618f, 0.786f, 1f)
+
+/** Screen y for a retracement level: level 1 is the first anchor, 0 the second. */
+fun fibLevelY(y1: Float, y2: Float, level: Float): Float = y1 + (y2 - y1) * (1f - level)
 
 private fun extendedDrawingEnds(tool: DrawingTool, a: Offset, b: Offset, extent: Float): Pair<Offset, Offset> {
     if (tool != DrawingTool.RAY && tool != DrawingTool.LINE) return a to b

@@ -255,11 +255,15 @@ export default async function marketsView(ctx, container, feature) {
         replaying = true;
         snapshot = { ...snapshot, ...payload };
         chart.update(snapshot);
+        renderIntervals();
         renderHead();
       },
+      /** The start prompt handed the chart over; keep the top rail in sync. */
+      enter: () => { replaying = true; renderIntervals(); },
       /** Hand the chart back to the live feed when the replay closes. */
       exit: () => {
         replaying = false;
+        historyDialog = null;
         replayOverlay.replaceChildren();
         chart.update(snapshot);
         // Ask the phone for the live chart again: applyChart resets the symbol,
@@ -1775,6 +1779,14 @@ export default async function marketsView(ctx, container, feature) {
     const chosen = interval || current.interval || '15';
     if (!symbol) {
       toast('Pick an instrument first', { tone: 'error' });
+      return;
+    }
+    // While a replay owns the main chart, its top rail selects the replay's
+    // timeframe. There is no second timeframe panel and no live-feed request.
+    if (replaying && focusedPane === 0) {
+      historyDialog?.setTimeframe?.(chosen);
+      snapshot = { ...snapshot, interval: historyDialog?.getTimeframe?.() || chosen };
+      renderIntervals();
       return;
     }
     // A focused extra pane takes the change; the shared chart keeps its route.

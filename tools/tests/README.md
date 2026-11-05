@@ -889,7 +889,7 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Web historical replay
 
-`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the separate replay panel and fullscreen entry with mock APIs, including polling live download/import status. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
+`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the floating replay panel and fullscreen entry with mock APIs, including months of preloaded context, the main-chart timeframe selector, one-candle steps, speed control and polling live download/import status. `replay-web-behavior.mjs` checks every shared chart interval, fixed UTC−5 buckets and one-candle aggregation; `check-replay-timeframes.py` guards the same rules across phone Kotlin, browser JS and the extracted routes. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, lookback context, one-candle `next` chunks, gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
 
 ### User-derived Pine v5 Order Blocks
 
@@ -929,3 +929,21 @@ It serves `app/src/main/assets/remote/` and the handful of endpoints the Markets
 page calls, which makes “does the chart mount?” a browser question rather than an
 Android one. The candles, drawings and alerts are generated, so they are a shape to
 look at, not market data.
+
+### Split-view indicators and Fibonacci direction
+
+```sh
+python3 tools/tests/check-split-view.py
+python3 tools/tests/check-native-pane-indicators.py
+node --experimental-default-type=module tools/tests/chart-fibonacci.mjs
+JAVA_HOME=... tools/tests/run-native-drawing.sh
+```
+
+`check-split-view.py` now expects **every** Android pane to receive its own
+indicator layers and quick list instead of gating overlays on the focused pane;
+`check-native-pane-indicators.py` isolates that wiring (one keyed
+`IndicatorsViewModel` per pane, bound to its own feed and unbound on disposal).
+`chart-fibonacci.mjs` runs the real web canvas renderer and checks that a drag
+starts at 100% and ends at 0%, with the standard retracement levels between.
+`run-native-drawing.sh` compiles the same `fibLevelY()` math against a JVM stub;
+neither is an Android build or an on-device test.

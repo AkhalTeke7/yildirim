@@ -19,9 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pricealert.dossier.backtest.aggregateRevealed
-import kotlinx.coroutines.launch
-import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.theme.Dossier
@@ -35,7 +32,8 @@ internal fun replayPrice(value: Double, fixed: Int): String =
  *
  * Kept deliberately small and translucent: it must not hide the candles it is
  * driving. It is drawn inside the chart's own `Box`, so it floats above the plot
- * without taking layout space from it.
+ * without taking layout space from it. Timeframes come from the chart's top rail,
+ * not a second row here.
  */
 @Composable
 internal fun ReplayOverlay(
@@ -56,7 +54,7 @@ internal fun ReplayOverlay(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "REPLAY · $fixed-MIN BAR".replace("$fixed-MIN", "M1"),
+                "REPLAY · ${state.timeframeLabel}",
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 10.sp,
                 color = palette.red,
@@ -78,7 +76,7 @@ internal fun ReplayOverlay(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            state.candles.lastOrNull()?.let { bar ->
+            state.lastBar?.let { bar ->
                 val local = java.time.Instant.ofEpochMilli(bar.time)
                     .atOffset(java.time.ZoneOffset.ofHours(-5))
                     .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
@@ -93,9 +91,11 @@ internal fun ReplayOverlay(
             OverlayButton(
                 label = if (state.running) "Pause" else "Play",
                 accent = true,
+                enabled = !state.busy,
                 onClick = { state.togglePlay(scope, fixed) },
             )
-            OverlayButton("+1 bar", enabled = !state.running) { state.next(scope) }
+            OverlayButton("+1 candle", enabled = !state.running && !state.busy) { state.next(scope) }
+            OverlayButton("Speed ${state.speed}×") { state.cycleSpeed() }
             if (state.pendingGap) {
                 OverlayButton("Continue across gap", accent = true) { state.next(scope, allowOpenPositionGap = true) }
             }
@@ -113,23 +113,14 @@ internal fun ReplayOverlay(
         }
         if (details) {
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(1, 5, 15, 60, 240).forEach { minutes ->
-                    OverlayButton(
-                        label = if (minutes < 60) "${minutes}M" else "${minutes / 60}H",
-                        accent = state.timeframe == minutes,
-                    ) { state.stepTimeframe(minutes) }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OverlayButton("Buy", enabled = state.position == null && !state.running) {
+                OverlayButton("Buy", enabled = state.position == null && !state.running && !state.busy) {
                     state.openTrade(com.pricealert.dossier.backtest.SimSide.LONG, fixed)
                 }
-                OverlayButton("Sell", enabled = state.position == null && !state.running) {
+                OverlayButton("Sell", enabled = state.position == null && !state.running && !state.busy) {
                     state.openTrade(com.pricealert.dossier.backtest.SimSide.SHORT, fixed)
                 }
-                OverlayButton("Close", enabled = state.position != null && !state.running) { state.closeTrade() }
+                OverlayButton("Close", enabled = state.position != null && !state.running && !state.busy) { state.closeTrade() }
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -205,7 +196,7 @@ private fun OverlayButton(
 }
 
 /**
- * The prompt shown before a replay starts: a date and a time to jump to.
+ * The prompt shown before a replay starts: a date, a time and the lookback.
  *
  * This replaces the old full-screen backtest dialog. Downloading and deleting
  * live in a small dialog; everything after "Start" happens on the main chart.
@@ -232,7 +223,7 @@ internal fun ReplayStartDialog(
         ) {
             Text("Historical replay · $symbol", color = palette.bone, fontSize = 17.sp)
             Text(
-                "HistData bid M1, fixed UTC−5. The replay borrows the main chart; live alerts are not touched.",
+                "HistData bid M1, fixed UTC−5. Months of earlier candles load automatically; the replay borrows the main chart and its top timeframe rail. Live alerts are not touched.",
                 color = palette.muted, fontSize = 11.sp,
             )
             // The one line the user asked for: red, in English.
@@ -272,6 +263,12 @@ internal fun ReplayStartDialog(
                 label = "Start time (HH:MM, UTC−5)",
                 placeholder = "00:00",
             )
+            DossierTextField(
+                value = state.lookbackMonths,
+                onValueChange = { state.lookbackMonths = it },
+                label = "Months of context before start (1–12)",
+                placeholder = "3",
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton("Start replay", {
                     state.open(scope)
@@ -280,14 +277,11 @@ internal fun ReplayStartDialog(
                 DossierButton("Close", onDismiss, enabled = !state.downloading)
             }
             Text(
-                "Steps are one minute; a stop wins when both levels are hit inside one bar. " +
+                "Play and +1 candle reveal one candle of the chart's selected timeframe; Speed reveals more candles per tick. " +
+                    "Positions still use every M1 bar, and a stop wins when both levels are hit inside one bar. " +
                     "Downloaded periods are skipped on the next run; the newest month is a snapshot.",
                 color = palette.muted, fontSize = 9.sp,
             )
         }
     }
 }
-
-/** Bars for the chart: revealed M1 aggregated to the chosen timeframe. */
-internal fun replayBars(candles: List<Candle>, timeframe: Int): List<Candle> =
-    if (timeframe <= 1) candles else aggregateRevealed(candles, timeframe)

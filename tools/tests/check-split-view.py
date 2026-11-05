@@ -7,7 +7,7 @@ here (the phone module needs the Android SDK):
   phone data   data/local/ChartPanes.kt        ChartPaneLayout + the extra feeds
   phone routes remote/FeatureRoutes.kt         /api/markets/panes{,/layout,/open}
   phone wiring PriceAlertApp.kt, RemoteSync.kt chartPanes, panes.update
-  phone UI     ui/markets/MarketsScreen.kt     layout button + SplitChartGrid
+  phone UI     ui/markets/MarketsScreen.kt     layout button + SplitChartGrid, one indicator VM per pane
   web          js/views/markets.js, dossier.css one grid, one chart per pane
 
 Run: python3 tools/tests/check-split-view.py
@@ -141,30 +141,58 @@ if screen:
         "private fun RowScope.PaneChart(",
         "private data class ChartPaneStyle(",
         "if (paneLayout.count > 1) {",
+        # Every pane owns its own indicator view model, overlays and quick list.
+        "private data class PaneIndicatorUi(",
+        "private data class PaneIndicators(",
+        "private fun rememberPaneIndicators(index: Int, snapshot: ChartSnapshot): PaneIndicators",
+        "private fun paneSnapshot(index: Int, primary: ChartSnapshot, extra: List<TradingViewChartFeed>): ChartSnapshot",
+        "paneIndicators += rememberPaneIndicators(index, snapshot)",
+        "panes = paneUi,",
+        "viewModel = focusedIndicators.vm",
     ):
         need(screen, needle, "MarketsScreen.kt")
+    for stale in (
+        "val indicatorsVm: IndicatorsViewModel",
+        "val layers = if (index == focused) overlaysOn else emptyList()",
+        "indicatorLayers = indicators",
+    ):
+        forbid(screen, stale, "MarketsScreen.kt")
     grid = between(screen, "private fun SplitChartGrid(", "private fun RowScope.FeedPane(")
     # One generic rows x columns loop, so a new layout needs no new branch here.
-    for needle in ("for (row in 0 until layout.rows)", "for (column in 0 until layout.columns)"):
+    for needle in (
+        "for (row in 0 until layout.rows)",
+        "for (column in 0 until layout.columns)",
+        "panes: List<PaneIndicatorUi>",
+        "val paneUi = panes.getOrNull(index)",
+        "PaneChart(primary, 0, style, paneUi)",
+        "FeedPane(extra.getOrNull(index - 1), index, style, paneUi)",
+    ):
         if needle not in grid:
             problems.append(f"MarketsScreen.kt: SplitChartGrid is missing `{needle}`")
     if "ChartPaneLayout.SPLIT_V ->" in grid:
         problems.append("MarketsScreen.kt: SplitChartGrid still hard-codes a layout branch")
+    forbid(grid, "if (index == focused) overlaysOn", "MarketsScreen.kt")
     pane = between(screen, "private fun RowScope.PaneChart(", "/** Solid -> dashed")
     if pane:
-        # Extra panes are read-only: no drawings, no alert line. Indicator overlays
-        # are the one exception — they belong to one chart, and that chart is the
-        # focused pane, so the grid must gate them and nothing else may reach a pane.
+        # Extra panes stay read-only for drawings and alerts, but each one paints
+        # its own indicator layers and carries its own collapsible quick list.
         for forbidden in ("drawings =", "alertLine =", "onAddDrawing"):
             if forbidden in pane:
                 problems.append(f"MarketsScreen.kt: extra panes must stay read-only (`{forbidden}`)")
-        if "layers = indicatorLayers" not in pane:
-            problems.append("MarketsScreen.kt: a pane's overlays must come from its `indicatorLayers` argument")
-    if "val layers = if (index == focused) overlaysOn else emptyList()" not in grid:
-        problems.append(
-            "MarketsScreen.kt: SplitChartGrid must paint overlays on the focused pane only "
-            "(the indicator panel edits that chart, so anything else puts them on the wrong one)"
-        )
+        for needle in (
+            "layers = paneUi?.layers.orEmpty()",
+            "paneUi?.let { ui ->",
+            "QuickIndicatorList(",
+            "ui.active, ui.hidden, ui.tableIds, ui.expandedTables",
+            "ui.listExpanded, ui.onListExpanded, ui.onVisibility, ui.onTable",
+        ):
+            if needle not in pane:
+                problems.append(f"MarketsScreen.kt: a pane is missing `{needle}`")
+
+vm = read(APP / "ui/indicators/IndicatorsViewModel.kt")
+if vm:
+    need(vm, "fun unbind()", "IndicatorsViewModel.kt")
+    need(vm, "collectJob?.cancel()", "IndicatorsViewModel.kt")
 
 # --------------------------------------------------------------------------- web
 markets = read(WEB / "js/views/markets.js")
@@ -231,10 +259,15 @@ if doc:
     need(doc, "Status: implemented", "docs/chart-split-view.md")
     for path in ("ChartPanes.kt", "/api/markets/panes", "panes.update", "chart-grid"):
         need(doc, path, "docs/chart-split-view.md")
+    need(doc, "one `IndicatorsViewModel` per pane", "docs/chart-split-view.md")
+    forbid(doc, "only the focused pane shows indicator overlays", "docs/chart-split-view.md")
+    forbid(doc, "through the focused-pane gate", "docs/chart-split-view.md")
 
 parity = read(ROOT / "docs/chart-parity.md")
 if parity:
     forbid(parity, "split view — phone and web", "docs/chart-parity.md")
+    need(parity, "one indicator view model per pane", "docs/chart-parity.md")
+    forbid(parity, "the app has a single list", "docs/chart-parity.md")
 
 if problems:
     print(f"{len(problems)} problem(s):")
@@ -244,5 +277,5 @@ if problems:
 
 print(
     "OK — split view parity: one ChartPaneLayout on both surfaces, pane 0 stays the shared "
-    "chart, extra panes stream as panes.update, and the dashboard shares styling across panes"
+    "chart, extra panes stream as panes.update, and every phone pane owns its own indicators"
 )

@@ -252,11 +252,15 @@ internal fun tradeCardText(
         else -> formatAmount(pnl)
     }
     val result = journalOutcome(trade)
+    // A planned percentage and a booked currency amount are not the same unit; the
+    // card used to print "USD" after both.
+    val pnlUnit = if (journalPnlIsPercent(trade.pnl)) "%" else "USD"
     val direction = compact(trade.direction).uppercase(Locale.ROOT)
     val meta = buildList {
         if (strategies.isNotEmpty()) add("STRATEGIES" to strategies.joinToString(" · "))
         compact(trade.tags).takeIf { it.isNotEmpty() }?.let { add("TAGS" to it) }
         compact(trade.entry).takeIf { it.isNotEmpty() }?.let { add("ENTRY" to it) }
+        compact(trade.stop).takeIf { it.isNotEmpty() }?.let { add("STOP" to it) }
         compact(trade.exit).takeIf { it.isNotEmpty() }?.let { add("EXIT" to it) }
     }.take(3)
     return TradeCardText(
@@ -265,7 +269,7 @@ internal fun tradeCardText(
         setup = listOf(strategies.joinToString(" · "), timeframeText).filter { it.isNotEmpty() }.joinToString(" · "),
         result = result,
         direction = if (direction == "LONG" || direction == "SHORT") direction else "",
-        pnlText = if (amount.isEmpty()) "—" else "$amount USD",
+        pnlText = if (amount.isEmpty()) "—" else "$amount $pnlUnit",
         hasPnl = amount.isNotEmpty(),
         meta = meta,
         notes = compact(trade.note),

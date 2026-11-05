@@ -128,7 +128,6 @@ import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.journal.JournalCapture
 import com.pricealert.dossier.journal.JournalCaptureService
 import com.pricealert.dossier.journal.JournalSendResult
-import com.pricealert.dossier.journal.isPositionTool
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.PriceQuote
@@ -667,9 +666,6 @@ private fun MarketCard(
     val sendToJournal: () -> Unit = {
         if (!journalBusy) {
             val chartBars = if (replaying) replayCandles else chart.candles
-            val positionNote = drawings.firstOrNull { it.isPositionTool() && it.note.isNotBlank() }?.note
-                ?: drawings.firstOrNull { it.note.isNotBlank() }?.note
-                ?: ""
             journalBusy = true
             journalScope.launch {
                 // The button reports the session and the clock it filled in, so

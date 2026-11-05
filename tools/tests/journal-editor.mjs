@@ -46,7 +46,12 @@ assert([...editor.querySelectorAll('button[aria-pressed="true"]')].some((b) => b
 assert.equal(editor.querySelectorAll('.journal-editor__image').length, 3);
 assert.deepEqual([...editor.querySelectorAll('.journal-editor__image .section-label__text')].map((n) => n.textContent),
   ['01 — 1MIN CHART', '02 — 15MIN CHART', '03 — 1H CHART']);
-for (const label of ['Entry', 'Exit', 'Timeframe', 'Risk', 'Emotion', 'Mistake', 'Entry reason', 'Exit reason', 'Strategies (comma separated)'])
+// Entry, stop, exit and risk are what a chart's position tool carries, so the
+// editor collects them now. Everything the Add-Trade flow never defined — emotion,
+// mistake, the two reason fields, the old free-text strategy line — must stay out.
+for (const label of ['Entry', 'Stop', 'Exit', 'Risk'])
+  assert([...editor.querySelectorAll('.field__label')].some((n) => n.textContent === label), label);
+for (const label of ['Timeframe', 'Emotion', 'Mistake', 'Entry reason', 'Exit reason', 'Strategies (comma separated)'])
   assert(![...editor.querySelectorAll('.field__label')].some((n) => n.textContent === label), label);
 clickText(editor, 'Save dossier');
 assert(editor.textContent.includes('text-only trades need notes'));
@@ -98,7 +103,11 @@ assert([...editor.querySelectorAll('.chip--active')].some((b) => b.textContent =
 clickText(editor, 'Save dossier'); await tick();
 assert.equal(requests.at(-1).method, 'PUT'); assert.equal(requests.at(-1).path, '/api/journal/trades/7');
 saved = requests.at(-1).payload;
-for (const key of ['entry', 'exit', 'timeframe', 'risk', 'entryReason', 'exitReason', 'emotion', 'mistake', 'createdAt', 'externalId']) assert(!(key in saved), key);
+// The editor owns these four now, so they ride along on an edit — empty when the
+// legacy row had none, which is what the server's `initial?.x ?: ""` keeps.
+for (const key of ['entry', 'stop', 'exit', 'risk']) assert(key in saved, key);
+// Fields the Add-Trade flow never defined stay untouched on a legacy edit.
+for (const key of ['timeframe', 'entryReason', 'exitReason', 'emotion', 'mistake', 'createdAt', 'externalId']) assert(!(key in saved), key);
 assert.deepEqual(saved.images, storedImages.map(({ src, caption, slot }) => ({ src, caption, slot })));
 assert.deepEqual(saved.strategies, legacy.strategies);
 dispose();

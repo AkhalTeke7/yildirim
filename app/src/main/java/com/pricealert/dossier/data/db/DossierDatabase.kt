@@ -43,6 +43,12 @@ data class TradeEntity(
     @ColumnInfo(defaultValue = "'[]'") val strategiesJson: String = "[]",
     @ColumnInfo(defaultValue = "''") val tags: String = "",
     @ColumnInfo(defaultValue = "'[]'") val imagesJson: String = "[]",
+    /**
+     * The stop the position tool carried when the chart was sent to the journal.
+     * Entry and exit already had columns; without this one the stop was drawn on
+     * the picture and then lost, so the risk was only ever readable in `note`.
+     */
+    @ColumnInfo(defaultValue = "''") val stop: String = "",
 )
 
 @Dao
@@ -317,7 +323,7 @@ interface AiMessageDao {
     IndicatorScriptEntity::class,
     ChartIndicatorEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -461,6 +467,12 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN stop TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -478,6 +490,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
+                    MIGRATION_10_11,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

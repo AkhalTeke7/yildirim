@@ -112,6 +112,19 @@ const note = dialog.querySelector('textarea');
 assert(note, 'a note can be typed');
 note.value = 'Waiting for the retest';
 
+// The strategy picker is filled from the phone's own list when the dialog opens.
+await until(() => dialog.querySelectorAll('.send-journal__strategies .chip').length > 0, 'the strategy chips');
+const chips = [...dialog.querySelectorAll('.send-journal__strategies .chip')];
+assert(chips.length > 0, 'strategies are offered');
+assert(chips.some((chip) => chip.textContent.includes('BOS retest')), "the journal's own list is used");
+// Picking one is what gets posted. The row re-renders on click, so re-query.
+const pickedName = chips[0].textContent;
+chips[0].click();
+await wait(80);
+const after = [...dialog.querySelectorAll('.send-journal__strategies .chip')];
+assert(after.some((chip) => chip.textContent === pickedName && chip.classList.contains('chip--active')),
+  'a chip toggles on');
+
 const pin = docAll('.modal button').find((b) => b.textContent.trim() === 'Pin to journal');
 assert(pin, 'the dialog has a save button');
 pin.click();
@@ -134,11 +147,26 @@ const stampLine = entry.note.split('\n')[1] || '';
 assert(/^(Sydney|Tokyo|London|New York|Closed)( \+ (Sydney|Tokyo|London|New York))* · \d{2}:\d{2}$/.test(stampLine),
   `the note ends with a session and a clock (${JSON.stringify(stampLine)})`);
 assert(/^\d{4}-\d{2}-\d{2}$/.test(entry.journalDate), 'the date is filled in too');
+// The stop is posted as its own field, not only drawn on the picture.
+if (entry.direction !== 'Analysis') {
+  assert(entry.stop, 'the stop price is filed with the entry');
+  assert(/^\d+(\.\d+)?$/.test(entry.stop), `the stop is a number (${entry.stop})`);
+  // With no number typed, the plan's R:R becomes the percentage.
+  if (entry.pnl) assert(/%$/.test(entry.pnl) || /^[+\-]?\d/.test(entry.pnl), `pnl is a value (${entry.pnl})`);
+  if (entry.pnl) assert(entry.pnl.endsWith('%'), `a plan without a typed pnl files as a percent (${entry.pnl})`);
+}
+assert(entry.strategies && entry.strategies.length > 0, 'a strategy is always filed, so Analyze can group it');
+assert.equal(entry.strategies[0], pickedName, 'the picked strategy is the one filed');
 assert.equal(entry.images.length, 1, 'the snapshot rides along with the entry');
 assert(entry.images[0].src.startsWith('data:image/png'), 'as an image, not a path');
 // Tags carry the session for the journal filters.
 if (!/^Closed · /.test(stampLine)) {
   assert(/session:[A-Z]/.test(entry.tags), `the session is tagged for filtering (${entry.tags})`);
 }
-console.log('OK — Send to journal: chart action-bar button, canvas preview, note kept, session and clock filled in, snapshot attached');
+// Printed so the values are reviewable, not merely asserted.
+console.log('  filed:', JSON.stringify({
+  direction: entry.direction, entry: entry.entry, stop: entry.stop, exit: entry.exit,
+  risk: entry.risk, pnl: entry.pnl, strategies: entry.strategies,
+}));
+console.log('OK — Send to journal: action-bar button, canvas preview, note kept, session and clock filled in, levels + strategy filed');
 await cleanup?.();

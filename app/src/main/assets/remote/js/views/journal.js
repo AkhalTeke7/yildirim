@@ -91,7 +91,10 @@ export default async function journalView(ctx, container, feature) {
     render(statsRoot,
       el('div', { class: 'journal-summary' },
         mono(`Net result · ${trades.length} trades · All time`),
-        el('div', { class: `journal-summary__net ${toneOfValue(stats.net)}`, text: `${fmt.signed(stats.net)} USD` }),
+        // Net adds currency amounts and planned percentages into one figure, so it
+        // is labelled with the unit the journal actually uses rather than a currency
+        // it cannot guarantee.
+        el('div', { class: `journal-summary__net ${toneOfValue(stats.net)}`, text: `${fmt.signed(stats.net)} ${trades.some((trade) => pnlUnit(trade.pnl) === '%') ? 'mixed' : 'USD'}` }),
         meter(decided ? stats.wins / decided : 0, 'up'),
         el('div', { class: 'grid grid--3' }, statCell('Trades', String(trades.length)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
       // The numbers live on their own page, so this is a link, not a mode: one
@@ -105,7 +108,13 @@ export default async function journalView(ctx, container, feature) {
       el('span', { class: `stat__value${tone ? ` ${tone}` : ''}`, text: String(value) }));
   }
 
-  function toneOfValue(value) {
+  /** A planned percentage and a booked currency amount are different units. */
+function pnlUnit(raw) {
+  const text = String(raw == null ? '' : raw).trim();
+  return text.endsWith('%') || text.endsWith('٪') ? '%' : 'USD';
+}
+
+function toneOfValue(value) {
     const number = Number(value);
     if (!Number.isFinite(number) || number === 0) return '';
     return number > 0 ? 'up' : 'down';
@@ -304,7 +313,7 @@ export default async function journalView(ctx, container, feature) {
         el('span', { class: 'journal-trade__strategies', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }),
         mono(trade.journalDate || fmt.date(trade.createdAt)),
         el('span', { class: 'grow' }),
-        el('span', { class: `journal-trade__pnl ${toneOfValue(trade.pnlValue)}`, text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)} USD` }),
+        el('span', { class: `journal-trade__pnl ${toneOfValue(trade.pnlValue)}`, text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)} ${pnlUnit(trade.pnl)}` }),
         iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
       el('div', { class: `journal-charts${images.length ? '' : ' journal-charts--empty'}` },
         images.length
@@ -380,16 +389,13 @@ export default async function journalView(ctx, container, feature) {
           kvCell('Date', trade.journalDate),
           kvCell('Timeframe', trade.timeframe || '—'),
           kvCell('Entry', trade.entry || '—'),
+          kvCell('Stop', trade.stop || '—'),
           kvCell('Exit', trade.exit || '—'),
           kvCell('P/L', trade.pnl || '—'),
           kvCell('Risk', trade.risk || '—'),
           kvCell('Result', trade.result),
-          kvCell('Emotion', trade.emotion || '—'),
           kvCell('Strategies', (trade.strategies || []).join(', ') || '—'),
           kvCell('Tags', trade.tags || '—'),
-          kvCell('Entry reason', trade.entryReason || '—'),
-          kvCell('Exit reason', trade.exitReason || '—'),
-          kvCell('Mistake', trade.mistake || '—'),
           kvCell('Note', trade.note || '—')),
         images.length ? el('div', { class: 'trade-images' }, images) : null,
         mono(`stored ${fmt.dateTime(trade.createdAt)} · id ${trade.id}`),
@@ -437,7 +443,8 @@ export default async function journalView(ctx, container, feature) {
       journalDate: trade?.journalDate || localDate,
       direction: trade?.direction || 'Long',
       result: trade?.outcome || trade?.result || 'WIN',
-      pnl: trade?.pnl || '', tags: trade?.tags || '', note: trade?.note || '',
+      entry: trade?.entry || '', stop: trade?.stop || '', exit: trade?.exit || '',
+      risk: trade?.risk || '', pnl: trade?.pnl || '', tags: trade?.tags || '', note: trade?.note || '',
     };
     const selected = new Set(trade ? (trade.strategies || []) : strategies.slice(0, 1));
     const slots = [null, null, null], overflow = [];
@@ -568,7 +575,13 @@ export default async function journalView(ctx, container, feature) {
       sectionLabel('', 'Strategies · pick one or more'), strategyRow,
       mono('Tap to select multiple — at least one required.'),
       el('div', { class: 'row' }, quickStrategy, addStrategy),
-      field({ label: 'PnL (USD)', value: draft.pnl, placeholder: '+42 or -18', onInput: (value) => { draft.pnl = value; } }),
+      el('div', { class: 'row' },
+        field({ label: 'Entry', value: draft.entry, placeholder: '4140.25', onInput: (value) => { draft.entry = value; } }),
+        field({ label: 'Stop', value: draft.stop, placeholder: '4130.00', onInput: (value) => { draft.stop = value; } })),
+      el('div', { class: 'row' },
+        field({ label: 'Exit', value: draft.exit, placeholder: '4162.50', onInput: (value) => { draft.exit = value; } }),
+        field({ label: 'Risk', value: draft.risk, placeholder: '1:2', onInput: (value) => { draft.risk = value; } })),
+      field({ label: 'PnL', value: draft.pnl, placeholder: '+42, -18, or 2%', onInput: (value) => { draft.pnl = value; } }),
       field({ label: 'Tags', value: draft.tags, placeholder: 'breakout, london, retest', onInput: (value) => { draft.tags = value; } }),
       field({ label: 'Notes', value: draft.note, rows: 3, placeholder: 'Plan, execution, mistake, lesson… text-only trades need notes', onInput: (value) => { draft.note = value; } }),
       el('div', { class: 'journal-editor__images' }, imageCards),

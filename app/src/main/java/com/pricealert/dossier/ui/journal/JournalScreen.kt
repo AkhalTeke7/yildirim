@@ -1475,6 +1475,13 @@ private fun JournalTradeForm(
     var direction by remember(initial?.id) { mutableStateOf(initial?.direction ?: "Long") }
     var outcome by remember(initial?.id) { mutableStateOf(initial?.let(::journalOutcome) ?: "WIN") }
     var selectedStrategies by remember(initial?.id) { mutableStateOf(initial?.let(::journalStrategies)?.toSet() ?: strategies.firstOrNull()?.let(::setOf).orEmpty()) }
+    // Entry / stop / exit / risk are what a position tool carries, so a trade sent
+    // from the chart has them and one typed by hand can add them. PnL stays free
+    // text because it may be a currency amount or a planned percentage.
+    var entry by remember(initial?.id) { mutableStateOf(initial?.entry.orEmpty()) }
+    var stop by remember(initial?.id) { mutableStateOf(initial?.stop.orEmpty()) }
+    var exit by remember(initial?.id) { mutableStateOf(initial?.exit.orEmpty()) }
+    var risk by remember(initial?.id) { mutableStateOf(initial?.risk.orEmpty()) }
     var pnl by remember(initial?.id) { mutableStateOf(initial?.pnl.orEmpty()) }
     var tags by remember(initial?.id) { mutableStateOf(initial?.tags.orEmpty()) }
     var notes by remember(initial?.id) { mutableStateOf(initial?.note.orEmpty()) }
@@ -1548,7 +1555,17 @@ private fun JournalTradeForm(
         }
         if (quickStrategyError.isNotBlank()) Text(quickStrategyError, color = palette.red, fontFamily = Dossier.fonts.inter, fontSize = 10.sp)
         Spacer(Modifier.height(10.dp))
-        DossierTextField(pnl, { pnl = it }, "PnL (USD)", placeholder = "+42 or -18")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DossierTextField(entry, { entry = it }, "Entry", modifier = Modifier.weight(1f), placeholder = "4140.25")
+            DossierTextField(stop, { stop = it }, "Stop", modifier = Modifier.weight(1f), placeholder = "4130.00")
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DossierTextField(exit, { exit = it }, "Exit", modifier = Modifier.weight(1f), placeholder = "4162.50")
+            DossierTextField(risk, { risk = it }, "Risk", modifier = Modifier.weight(1f), placeholder = "1:2")
+        }
+        Spacer(Modifier.height(10.dp))
+        DossierTextField(pnl, { pnl = it }, "PnL", placeholder = "+42, -18, or 2%")
         Spacer(Modifier.height(10.dp))
         DossierTextField(tags, { tags = it }, "Tags", placeholder = "breakout, london, retest")
         Spacer(Modifier.height(10.dp))
@@ -1625,6 +1642,10 @@ private fun JournalTradeForm(
                             pair = pair,
                             direction = direction,
                             strategy = selected.joinToString(", "),
+                            entry = entry.trim(),
+                            stop = stop.trim(),
+                            exit = exit.trim(),
+                            risk = risk.trim(),
                             pnl = pnl.trim(),
                             result = outcome,
                             note = notes.trim(),

@@ -3,6 +3,7 @@ package com.pricealert.dossier.journal
 import android.content.Context
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
 import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.sessions.MarketSessions
@@ -31,6 +32,8 @@ data class JournalCapture(
     val drawings: List<ChartDrawing>,
     val note: String = "",
     val strategies: List<String> = emptyList(),
+    /** A P&L the trader typed. Blank means "derive it from the plan's R:R". */
+    val pnl: String = "",
     /** Bars per candle — 15 for the 15m replay, 1 for live. Powers the `tf:` tag. */
     val timeframeMinutes: Int = 0,
 )
@@ -77,6 +80,22 @@ object JournalCaptureService {
         val session = MarketSessions.labelAt(moment, zone)
         val time = moment.atZone(zone).format(clockFormat)
         val position = capture.drawings.firstNotNullOfOrNull { it.positionSummary() }
+        // The note may come from the sheet the trader typed in, or from the drawing
+        // itself when the capture carried none. The position tool's own text wins,
+        // because that is the note written next to the levels being filed.
+        val note = capture.note.trim().ifBlank {
+            capture.drawings.firstOrNull { it.isPositionTool() && it.note.isNotBlank() }?.note
+                ?: capture.drawings.firstOrNull { it.note.isNotBlank() }?.note
+                ?: ""
+        }
+        // An entry with no strategy cannot be grouped in Analyze, and the journal
+        // already knows which strategies this trader uses. Only fall back when the
+        // caller offered none — an explicit choice is never overridden.
+        val strategies = capture.strategies.filter { it.isNotBlank() }.ifEmpty {
+            withContext(Dispatchers.IO) {
+                runCatching { repository.strategiesOnce().map { it.name } }.getOrDefault(emptyList())
+            }.ifEmpty { DEFAULT_JOURNAL_STRATEGIES.take(1) }
+        }
         val precision = TRACKED_PAIRS.firstOrNull { it.symbol == capture.symbol }?.fixed ?: 2
 
         // Encoding a 2400x1360 PNG and writing it is tens of milliseconds of real
@@ -88,7 +107,7 @@ object JournalCaptureService {
             symbol = capture.symbol,
             timeframeLabel = capture.timeframeLabel,
             session = session,
-            note = capture.note,
+            note = note,
             directions = listOfNotNull(position?.direction),
         ) }
 
@@ -98,18 +117,24 @@ object JournalCaptureService {
         val trade = TradeEntity(
             pair = capture.pair,
             direction = position?.direction ?: "Analysis",
-            strategy = capture.strategies.firstOrNull() ?: "",
+            strategy = strategies.firstOrNull() ?: "",
             entry = position?.entry?.let { format(it, precision) } ?: "",
             exit = position?.target?.let { format(it, precision) } ?: "",
-            pnl = position?.let { format(absoluteDistance(it.entry, it.target), precision) } ?: "",
+            stop = position?.stop?.let { format(it, precision) } ?: "",
+            // The trader's own number wins; otherwise the plan's R:R is the percent;
+            // otherwise the reward in price points, which is all a stop-less tool has.
+            pnl = capture.pnl.trim().ifBlank {
+                position?.let { percentFromRiskReward(it.riskReward) }?.takeIf { it.isNotBlank() }
+                    ?: position?.let { format(absoluteDistance(it.entry, it.target), precision) } ?: ""
+            },
             result = if (position == null) "ANALYSIS" else "OPEN",
-            note = noteText(capture.note, session, time),
+            note = noteText(note, session, time),
             imagePath = imagePath,
             createdAt = moment.toEpochMilli(),
             timeframe = capture.timeframeLabel,
             risk = position?.riskReward?.let { String.format(Locale.US, "1:%.2f", it) } ?: "",
             journalDate = moment.atZone(zone).format(dateFormat),
-            strategiesJson = encodeJournalStrategies(capture.strategies),
+            strategiesJson = encodeJournalStrategies(strategies),
             tags = tagsFor(position?.direction, session, capture.timeframeMinutes),
             imagesJson = encodeJournalImages(
                 listOfNotNull(
@@ -154,6 +179,21 @@ object JournalCaptureService {
             if (timeframeMinutes > 0) add("tf:${timeframeMinutes}m")
         }
         return parts.distinct().joinToString(", ")
+    }
+
+    /**
+     * The P&L an entry gets when the trader did not type one.
+     *
+     * The plan's own reward-to-risk decides it: R:R 1:2 means the target is twice
+     * the stop distance, which the journal records as **2%** — risk is one percent
+     * by convention, so the R:R figure *is* the percentage. `1:1.5` becomes 1.5%.
+     *
+     * Returns "" when the tool has no stop, because then there is no risk to relate
+     * the reward to. A value the trader typed always wins over this.
+     */
+    fun percentFromRiskReward(ratio: Double?): String {
+        if (ratio == null || !ratio.isFinite() || ratio <= 0.0) return ""
+        return String.format(Locale.US, "%.2f%%", ratio)
     }
 
     private fun absoluteDistance(a: Double, b: Double): Double = kotlin.math.abs(b - a)

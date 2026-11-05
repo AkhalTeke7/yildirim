@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Native-led field contract source guards; not a runtime Android/API test."""
+import re
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 main = root / 'app/src/main'
 native = (main / 'java/com/pricealert/dossier/ui/journal/JournalScreen.kt').read_text().split('private fun JournalTradeForm(', 1)[1].split('private fun emptyTrade()', 1)[0]
 web = (main / 'assets/remote/js/views/journal.js').read_text().split('  function openEditor(trade)', 1)[1].split('// -------------------------------------------------------------- strategies', 1)[0]
 routes = (main / 'java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
-for label in ['Pair', 'Date', 'Quick add strategy', 'PnL (USD)', 'Tags', 'Notes']:
+# PnL is no longer "(USD)": the entry can also carry the plan's R:R as a percent.
+for label in ['Pair', 'Date', 'Quick add strategy', 'PnL', 'Tags', 'Notes',
+              'Entry', 'Stop', 'Exit', 'Risk']:
     assert f'"{label}"' in native, label
     assert f"label: '{label}'" in web, label
 for label in ['01 — 1MIN CHART', '02 — 15MIN CHART', '03 — 1H CHART']:
@@ -17,9 +20,19 @@ assert 'selectedStrategies.isEmpty()' in native and '!selected.size' in web
 assert 'notes.isBlank() && images.none' in native and '!draft.note.trim() && !slots.some' in web
 assert 'val savedImages = finalImages + overflowImages' in native
 assert '...slots.filter(Boolean), ...overflow' in web
-for key in ['entry', 'exit', 'timeframe', 'risk', 'entryReason', 'exitReason', 'emotion', 'mistake']:
+# Fields the Add-Trade form does not collect must not appear in the view either.
+# `entry`/`stop`/`exit`/`risk` are collected now, so they are asserted present above.
+for key in ['timeframe', 'entryReason', 'exitReason', 'emotion', 'mistake']:
     assert f"label: '{key}'" not in web
     assert f'{key} = field("{key}", initial?.{key} ?: "",' in routes, key
+LEVELS = {'entry': 'Entry', 'stop': 'Stop', 'exit': 'Exit', 'risk': 'Risk'}
+for key, label in LEVELS.items():
+    # Route persists it…
+    assert f'{key} = field("{key}", initial?.{key} ?: "",' in routes, key
+    # …the phone form collects it under that label…
+    assert f'"{label}"' in native, key
+    # …and the browser form offers the same label.
+    assert f"label: '{label}'" in web, key
 assert 'if (rawSrc.startsWith("data:image/"))' in routes
 assert 'app.journal.storeImageDataUrl(rawSrc)' in routes
 assert 'rawSrc.length <= Limits.IMAGE' in routes
@@ -86,3 +99,18 @@ assert "el('figcaption', { class: 'journal-chart__label' }" in journal_js, (
 
 print('OK — native-led editor field/default/validation/slot contract, journal-order dossier '
       'numbers on both surfaces, and the one-row dossier layout with whole charts')
+
+# ------------------------------------------------------- no orphaned detail fields
+# A field the Add-Trade form never collects cannot be shown in the detail view: it
+# would print "—" forever. Emotion, Entry reason, Exit reason and Mistake did
+# exactly that until they were removed. This reads the detail block and the editor
+# block and requires the first to be a subset of what the second offers.
+detail_block = journal_js.split("class: 'trade-detail'", 1)[1].split('images.length', 1)[0]
+editor_block = journal_js.split('function openEditor', 1)[1].split(
+    '// -------------------------------------------------------------- strategies', 1)[0]
+shown = set(re.findall(r"kvCell\('([^']+)'", detail_block))
+offered = set(re.findall(r"label: '([^']+)'", editor_block))
+# Fields that are not editable by nature, plus the two that ride along with the form.
+inherent = {'Date', 'Timeframe', 'Result', 'Strategies', 'Tags', 'Note', 'P/L', 'Stop'}
+orphans = {field for field in shown if field not in offered and field not in inherent}
+assert not orphans, f'detail shows fields the form never collects: {sorted(orphans)}'

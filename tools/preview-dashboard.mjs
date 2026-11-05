@@ -212,6 +212,15 @@ function panesPayload() {
 
 // ---------------------------------------------------------------------- routes
 
+const SESSIONS = [
+  { id: 'syd', city: 'Sydney', tone: 'muted', open: false, start: 480, end: 1020, hint: 'Opens in 6h', minutes: 360, segments: [] },
+  { id: 'tyo', city: 'Tokyo', tone: 'red', open: false, start: 540, end: 1080, hint: 'Opens in 7h', minutes: 420, segments: [] },
+  { id: 'ldn', city: 'London', tone: 'up', open: true, start: 480, end: 1020, hint: 'Closes in 3h', minutes: 180, segments: [] },
+  { id: 'nyc', city: 'New York', tone: 'bone', open: true, start: 480, end: 1020, hint: 'Closes in 3h', minutes: 180, segments: [] },
+];
+
+const STRATEGIES = ['BOS retest 15m', 'Breakout', 'Range', 'Liquidity sweep'];
+
 function api(pathname, method, body) {
   if (pathname === '/api/status') {
     return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
@@ -219,6 +228,19 @@ function api(pathname, method, body) {
   if (pathname === '/api/features') return { features: FEATURES };
   if (pathname === '/api/settings') {
     return { themeMode: 'NIGHT', themes: [], skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
+  }
+  // Send to journal reads both of these: the session stamp it fills in, and the
+  // strategy list its picker offers.
+  if (pathname === '/api/sessions') {
+    return {
+      zone: 'UTC', utcOffset: 'UTC+0', clock: '14:00', date: 'Monday, 15 January',
+      note: 'Hours move by 1h when daylight saving changes in each city.',
+      now: 'London + New York', overlap: { label: 'London / New York', active: true, times: '13:00 – 17:00', segments: [] },
+      sessions: SESSIONS,
+    };
+  }
+  if (pathname === '/api/journal/strategies') {
+    return { count: STRATEGIES.length, strategies: STRATEGIES.map((name, index) => ({ id: `preview-${index}`, name, description: '', entryRules: '', exitRules: '' })) };
   }
   if (pathname === '/api/markets/pairs') return MARKET.pairs;
   if (pathname === '/api/markets/skins') return MARKET.skins;

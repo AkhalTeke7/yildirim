@@ -650,6 +650,55 @@ private fun MarketCard(
     val drawings = remember(settings.chartDrawings, drawingKey) {
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
     }
+    // While a replay runs the chart shows revealed history instead of the live
+    // feed. Declared at the card's own scope — not inside a layout lambda — because
+    // the journal action reads them and the action is needed by the full-screen
+    // dialog as well as by the rail in the card.
+    val replaying = replay?.active == true
+    val replayCandles = replay?.let { replayBars(it.candles, it.timeframe) }.orEmpty()
+    // Files the chart under the trader's eyes — replay bars when a replay is
+    // running, otherwise the live feed — with the position tool's levels and any
+    // drawing note. The session and the clock are filled in, not asked for:
+    // that is the whole point of the button.
+    val sendToJournal: () -> Unit = {
+        if (!journalBusy) {
+            val chartBars = if (replaying) replayCandles else chart.candles
+            val positionNote = drawings.firstOrNull { it.isPositionTool() && it.note.isNotBlank() }?.note
+                ?: drawings.firstOrNull { it.note.isNotBlank() }?.note
+                ?: ""
+            journalBusy = true
+            journalScope.launch {
+                // The button reports the session and the clock it filled in, so
+                // the trader sees what the entry says without opening the journal.
+                val result = runCatching {
+                    JournalCaptureService.send(
+                        context = context,
+                        repository = (context.applicationContext as PriceAlertApp).journal,
+                        capture = JournalCapture(
+                            symbol = market.symbol,
+                            pair = market.pair,
+                            timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
+                            candles = chartBars,
+                            drawings = drawings,
+                            note = positionNote,
+                            timeframeMinutes = if (replaying) replay?.timeframe ?: 0
+                            else (intervalMillis(interval) / 60_000L).toInt(),
+                        ),
+                    )
+                }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
+                journalBusy = false
+                Toast.makeText(
+                    context,
+                    when (result) {
+                        is JournalSendResult.Saved -> "Saved to journal · ${result.session} · ${result.time}"
+                        is JournalSendResult.Failed -> "Could not save: ${result.message}"
+                    },
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
     var multiSelectMode by remember(drawingKey) { mutableStateOf(false) }
@@ -983,54 +1032,6 @@ private fun MarketCard(
         }
         Spacer(Modifier.height(8.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
-        // While a replay runs the chart shows revealed history instead of the live
-        // feed, and the floating panel below drives it. Everything else in the
-        // screen keeps working: the replay is a lens, not a modal takeover.
-        val replaying = replay?.active == true
-        val replayCandles = replay?.let { replayBars(it.candles, it.timeframe) }.orEmpty()
-        // Files the chart under the trader's eyes — replay bars when a replay is
-        // running, otherwise the live feed — with the position tool's levels and any
-        // drawing note. The session and the clock are filled in, not asked for:
-        // that is the whole point of the button.
-        val sendToJournal: () -> Unit = {
-            if (!journalBusy) {
-                val chartBars = if (replaying) replayCandles else chart.candles
-                val positionNote = drawings.firstOrNull { it.isPositionTool() && it.note.isNotBlank() }?.note
-                    ?: drawings.firstOrNull { it.note.isNotBlank() }?.note
-                    ?: ""
-                journalBusy = true
-                journalScope.launch {
-                    // The button reports the session and the clock it filled in, so
-                    // the trader sees what the entry says without opening the journal.
-                    val result = runCatching {
-                        JournalCaptureService.send(
-                            context = context,
-                            repository = (context.applicationContext as PriceAlertApp).journal,
-                            capture = JournalCapture(
-                                symbol = market.symbol,
-                                pair = market.pair,
-                                timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
-                                candles = chartBars,
-                                drawings = drawings,
-                                note = positionNote,
-                                timeframeMinutes = if (replaying) replay?.timeframe ?: 0
-                                else (intervalMillis(interval) / 60_000L).toInt(),
-                            ),
-                        )
-                    }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
-                    journalBusy = false
-                    Toast.makeText(
-                        context,
-                        when (result) {
-                            is JournalSendResult.Saved -> "Saved to journal · ${result.session} · ${result.time}"
-                            is JournalSendResult.Failed -> "Could not save: ${result.message}"
-                        },
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-        }
-        // SNIP:journal
         Box(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it }) {
             if (paneLayout.count > 1) {
                 // Split view is a viewing mode: pane 0 keeps the drawing tools, the

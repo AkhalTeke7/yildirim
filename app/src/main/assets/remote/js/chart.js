@@ -179,6 +179,8 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   const liveTransition = new LiveCandleTransition();
   let style = defaultStyle();
+  /** Right edge of the painted legend, in px, mirrored to CSS as a custom property. */
+  let legendRight = -1;
   let drawings = [];
   let draft = null;
   let awaitingSecondPoint = false;
@@ -1809,10 +1811,22 @@ function buildDrawing(kind, a, b) {
     ctx.textBaseline = 'top';
     ctx.fillStyle = style.legendTitle;
     ctx.font = font(13, 700);
-    ctx.fillText(snapshot.symbol || '\u2014', 14, 11);
+    const title = snapshot.symbol || '\u2014';
+    ctx.fillText(title, 14, 11);
+    const titleWidth = ctx.measureText(title).width;
     ctx.fillStyle = style.legendLabel;
     ctx.font = font(11.5);
-    ctx.fillText(`${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`, 14, 29);
+    const subtitle = `${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`;
+    ctx.fillText(subtitle, 14, 29);
+    const subWidth = ctx.measureText(subtitle).width;
+    // The legend is painted here, but the indicators pill is a DOM element and
+    // cannot measure canvas text. Publish where the legend ends so the pill can
+    // sit on this row, right after the name, instead of guessing a width.
+    const right = Math.round(14 + Math.max(titleWidth, subWidth));
+    if (legendRight !== right) {
+      legendRight = right;
+      root.style.setProperty('--chart-legend-right', `${right}px`);
+    }
     void width;
     ctx.restore();
   }

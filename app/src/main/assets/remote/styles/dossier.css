@@ -2748,7 +2748,15 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 /* A compact, single surface avoids a stack of oversized controls over the plot. */
 .chart-active-indicators { position: absolute; z-index: 7; left: 10px; top: 58px; width: min(280px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); box-shadow: 0 3px 12px #0002; overflow: hidden; font: 12px/1.3 sans-serif; }
 .chart-active-indicators[hidden] { display: none; }
-.chart-active-indicators.is-collapsed { width: fit-content; max-width: calc(100% - 24px); }
+/* Collapsed, the pill belongs to the legend row, right after the symbol name:
+   the canvas publishes where the legend ends (`--chart-legend-right`). The open
+   panel keeps the room below the legend, where a 280px list can unfold. */
+.chart-active-indicators.is-collapsed {
+  left: min(calc(var(--chart-legend-right, 120px) + 12px), 52%);
+  top: 9px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+}
 .chart-active-indicators button { color: inherit; font: inherit; cursor: pointer; }
 .chart-active-indicators button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chart-active-indicators__toggle { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; background: transparent; text-align: left; font-weight: 600 !important; }
@@ -2764,6 +2772,8 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-active-indicators__action:hover, .chart-active-indicators__action[aria-expanded="true"] { background: var(--panel-2); }
 .chart-active-indicators__action[aria-pressed="false"] { opacity: .6; }
 .chart--pane .chart-active-indicators { top: 36px; }
+/* A pane's legend is the same canvas legend, one size down. */
+.chart--pane .chart-active-indicators.is-collapsed { top: 7px; left: min(calc(var(--chart-legend-right, 90px) + 8px), 46%); }
 
 /* Drawing rail shares the chart body in normal, split and fullscreen layouts. */
 .chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }

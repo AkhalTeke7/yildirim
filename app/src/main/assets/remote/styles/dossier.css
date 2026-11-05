@@ -304,12 +304,13 @@ textarea {
    first 20px of the window — exactly as the phone's does. */
 .nav {
   position: fixed;
+  /* Proportional drawer: the 300px stays as the cap, not the only size. */
+  width: clamp(240px, 22vw, 300px);
   /* Measured, not guessed: the header wraps on a narrow phone and a fixed 57px put the
      panel over the menu button that opens it. */
   top: var(--topbar-h, 57px);
   bottom: 0;
   inset-inline-start: 0;
-  width: 300px;
   z-index: 60;
   border-inline-end: 1px solid var(--line-strong);
   background: var(--panel);
@@ -474,7 +475,9 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  width: 100%;
   max-width: 1400px;
+  margin-inline: auto;
 }
 
 .grid {
@@ -1034,7 +1037,8 @@ td.mono-cell {
 .chart {
   position: relative;
   width: 100%;
-  height: 420px;
+  /* Follows the window, bounded at both ends: no fixed 420px slab. */
+  height: clamp(240px, 52vh, 520px);
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -1256,8 +1260,10 @@ td.mono-cell {
 
 .qr {
   display: block;
-  width: 176px;
-  height: 176px;
+  /* Shrinks to fit a narrow phone, never grows past its 176px box. */
+  width: clamp(132px, 42vw, 176px);
+  height: auto;
+  aspect-ratio: 1 / 1;
   margin: 0 auto;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -1285,7 +1291,7 @@ td.mono-cell {
   }
 
   .chart {
-    height: 320px;
+    height: clamp(220px, 46vh, 320px);
   }
 }
 
@@ -1302,18 +1308,28 @@ td.mono-cell {
 .chart-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .chart-grid > .chart { min-width: 0; }
 .chart-grid[data-layout='split-v'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, 340px); }
+/* Pane rows breathe with the window instead of pinning one pixel count. */
+.chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, clamp(190px, 30vh, 340px)); }
 .chart-grid[data-layout='grid'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, 300px);
+  grid-template-rows: repeat(2, clamp(170px, 26vh, 300px));
 }
 .chart-grid[data-layout='six'] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, 280px);
+  grid-template-rows: repeat(2, clamp(150px, 24vh, 280px));
 }
 .chart-grid[data-layout='nine'] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, 230px);
+  grid-template-rows: repeat(3, clamp(130px, 18vh, 230px));
+}
+/* On a phone three panes across leaves slivers; fold to two and keep rows real. */
+@media (max-width: 700px) {
+  .chart-grid[data-layout='six'],
+  .chart-grid[data-layout='nine'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, clamp(150px, 24vh, 280px));
+    grid-auto-rows: clamp(150px, 24vh, 280px);
+  }
 }
 /* A slim, independently scrollable drawing rail sits beside all chart panes. */
 .chart-body { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: stretch; min-width: 0; min-height: 0; direction: ltr; }
@@ -1337,7 +1353,7 @@ td.mono-cell {
 }
 .chart-head__actions { display: flex; align-items: center; gap: 6px; }
 /* The layout menu: the shape is drawn, so the list is read at a glance. */
-.chart-layout-list { display: grid; gap: 4px; padding: 4px 0; min-width: 250px; }
+.chart-layout-list { display: grid; gap: 4px; padding: 4px 0; min-width: min(250px, 100%); }
 .chart-layout-item {
   display: flex; align-items: center; gap: 12px; padding: 10px 12px; width: 100%;
   border: 1px solid transparent; border-radius: 10px; background: transparent;
@@ -1352,7 +1368,7 @@ td.mono-cell {
 .chart-card--split .chart-toolbar { margin-bottom: 10px; }
 
 .chart-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
-.chart-toolbar select { min-width: 200px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
+.chart-toolbar select { min-width: min(200px, 100%); padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
 .chart-toolbar .field { flex: 1; }
 .journal-heading h1 { margin: 8px 0; font: 36px 'Fraunces', serif; }
 /* One dossier is one line of the journal, not a card in a grid: the header row carries
@@ -1526,14 +1542,14 @@ td.mono-cell {
 
 .analysis-strategy .field { margin: 0; }
 .analysis-strategy .field__label { display: none; }
-.analysis-strategy select { height: 44px; min-width: 170px; padding: 0 34px 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--bone); font-size: 13px; }
+.analysis-strategy select { height: 44px; min-width: min(170px, 100%); padding: 0 34px 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--bone); font-size: 13px; }
 
 .analysis-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .analysis-filters__label { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--dim); margin-inline-end: 2px; }
 .analysis-filters .field { margin: 0; }
 .analysis-filters .field__label { display: none; }
 .analysis-filters select, .analysis-filters input { height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--bone); font-size: 12px; }
-.analysis-filters input { min-width: 200px; }
+.analysis-filters input { min-width: min(200px, 100%); }
 
 /* ------------------------------------------------------------------ figures */
 
@@ -1709,14 +1725,14 @@ td.mono-cell {
   .analysis-controls { width: 100%; }
   .analysis-range { flex: 1 1 100%; justify-content: space-between; }
   .analysis-range__chip { padding: 0 10px; }
-  .analysis-strategy { flex: 1 1 130px; min-width: 130px; }
-  .analysis-strategy select { width: 100%; min-width: 130px; }
+  .analysis-strategy { flex: 1 1 130px; min-width: min(130px, 100%); }
+  .analysis-strategy select { width: 100%; min-width: min(130px, 100%); }
   .analysis-curve { height: 190px; }
   .analysis-table__head, .analysis-table__row { grid-template-columns: minmax(0, 1.4fr) 44px 56px 64px; }
   .analysis-table__head span:nth-child(4), .analysis-table__row > span:nth-child(4) { display: none; }
   .analysis-table__head span:nth-child(6), .analysis-table__row > span:nth-child(6) { display: none; }
   .analysis-session { grid-template-columns: minmax(66px, 84px) minmax(0, 1fr) 56px; }
-  .analysis-filters input { min-width: 130px; flex: 1; }
+  .analysis-filters input { min-width: min(130px, 100%); flex: 1; }
 }
 
 /* Brand and interactive emphasis follow the accent, not the loss colour. */
@@ -2128,7 +2144,7 @@ html.is-chart-full { overflow: hidden; }
 }
 .field--select select:focus { border-color: var(--bone); }
 .news-head__filters .news-importance-filter select,
-.news-head__filters .news-country select { width: auto; min-width: 210px; max-width: 100%; }
+.news-head__filters .news-country select { width: auto; min-width: min(210px, 100%); max-width: 100%; }
 .news-head__filters .news-country { margin-inline-start: 0; }
 
 .modal--share { width: min(640px, 100%); }
@@ -2629,7 +2645,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   z-index: 6;
   top: 0;
   left: 0;
-  min-width: 214px;
+  min-width: min(214px, 100%);
   max-width: min(280px, calc(100% - 12px));
   padding: 8px;
   border: 1px solid var(--line-strong);
@@ -2667,7 +2683,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-object-menu__icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; }
 .chart-object-menu__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-object-menu [data-kind='vertical'] { border-color: var(--line-strong); }
-@media (max-width: 480px) { .chart-object-menu { min-width: 190px; padding: 6px; } .chart-object-menu__item { padding: 9px 8px; } }
+@media (max-width: 480px) { .chart-object-menu { min-width: min(190px, 100%); padding: 6px; } .chart-object-menu__item { padding: 9px 8px; } }
 .chart-toolbar__tools .button[aria-pressed="true"] { background: var(--filled); color: var(--on-filled); }
 
 /* Historical replay is a separate, session-only chart, never the live feed. */

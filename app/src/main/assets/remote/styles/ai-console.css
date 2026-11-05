@@ -32,7 +32,8 @@
 /* ---------------- skill rail ---------------- */
 
 .ai-rail {
-  width: 300px;
+  /* Grows with the window up to its 300px design width, never a fixed slab. */
+  width: clamp(220px, 24vw, 300px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -1312,7 +1313,7 @@ button.ai-chip:hover {
 
 .ai-toast-item {
   pointer-events: auto;
-  min-width: 280px;
+  min-width: min(280px, 100%);
   max-width: 420px;
   border: 1px solid rgba(233, 228, 214, 0.2);
   background: #101010;
@@ -1442,7 +1443,7 @@ button.ai-chip:hover {
 
 @media (max-width: 1020px) {
   .ai-rail {
-    width: 250px;
+    width: clamp(200px, 26vw, 250px);
   }
   .ai-suggestions {
     grid-template-columns: 1fr;
@@ -1474,7 +1475,7 @@ button.ai-chip:hover {
     overflow-y: hidden;
   }
   .ai-skill {
-    min-width: 190px;
+    min-width: min(190px, 100%);
     padding: 10px 12px;
   }
   .ai-skill-tag {

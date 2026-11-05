@@ -1635,6 +1635,8 @@ function buildDrawing(kind, a, b) {
           }
           ctx.globalAlpha = 0.95; ctx.strokeStyle = d.color || style.accent; ctx.fillStyle = d.color || style.axisText;
           // The entry line remains visible; no outer border or stop/target borders.
+          // It carries the line style the panel offers for a position.
+          ctx.setLineDash(dashOf(d.dash));
           ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1); ctx.stroke();
           // Handles are painted once by the shared selection code below. Labels
           // use an opaque backing so they stay readable on light and dark charts.
@@ -1661,7 +1663,9 @@ function buildDrawing(kind, a, b) {
           break;
         }
         case 'measure': {
-          ctx.setLineDash(dashOf(d.dash, [4, 3]));
+          // The panel offers a line style for a measurement too, so a stored
+          // `null` dash has to mean solid here as well.
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           const bars = Math.round((d.t2 - d.t1) / intervalMs());
           const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;

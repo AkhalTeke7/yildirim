@@ -27,6 +27,7 @@ window.cancelAnimationFrame = (id) => window.clearTimeout(id);
 // Every stroke, with the style in force when it was painted.
 let strokes = [];
 const raw = {
+  _saved: [],
   measureText: () => ({ width: 40 }),
   getImageData: () => ({ data: [0, 0, 0, 255] }),
   strokeRect: () => {},
@@ -48,6 +49,10 @@ const raw = {
     const extent = path ? Math.max(path.maxX - path.minX, path.maxY - path.minY) : 0;
     strokes.push({ dash: raw._dash || [], width: raw.lineWidth, color: raw.strokeStyle, extent });
   },
+  // A real canvas restores the pen on restore(); a no-op would let one drawing's
+  // width leak into the next one painted, which is not a thing the chart does.
+  save: () => { raw._saved.push({ lineWidth: raw.lineWidth, strokeStyle: raw.strokeStyle, fillStyle: raw.fillStyle, globalAlpha: raw.globalAlpha, _dash: raw._dash }); },
+  restore: () => { Object.assign(raw, raw._saved.pop() || {}); },
 };
 const ctx = new Proxy(raw, {
   get: (target, key) => target[key] ?? (() => {}),
@@ -76,21 +81,34 @@ const level = (tool, extra = {}) => ({
   color: COLOUR, width: 3.2, ...extra,
 });
 
-/** The dash the canvas used for the level we just painted. */
+/**
+ * The dash the canvas used for the drawing we just painted: the longest path in
+ * its colour, so a short label box stroked in the same colour is not picked up.
+ */
 function levelStroke() {
-  const painted = strokes.filter((stroke) => stroke.color === COLOUR && stroke.extent > 100);
-  assert(painted.length, 'the level was painted');
-  return painted.at(-1);
+  const painted = strokes.filter((stroke) => stroke.color === COLOUR && stroke.extent > 40);
+  assert(painted.length, 'the drawing was painted');
+  return painted.reduce((longest, stroke) => (stroke.extent >= longest.extent ? stroke : longest));
 }
 
-// 1. No stored dash means a solid line — the same reading the toolbar shows.
-for (const tool of ['v', 'h']) {
+// 1. No stored dash means a solid line, for every tool whose line style the
+//    panel offers (markets.js `supportsDash`).
+const STYLEABLE = ['h', 'v', 'trend', 'ray', 'line', 'measure', 'fib', 'channel', 'long', 'short'];
+for (const tool of STYLEABLE) {
   strokes = [];
-  chart.setDrawings([level(tool, { dash: null })]);
+  const drawing = level(tool, { dash: null, p2: 109, t2: bars[290].t });
+  // A position needs a stop to paint at all.
+  if (tool === 'long' || tool === 'short') drawing.stopPrice = 97;
+  chart.setDrawings([drawing]);
   await wait();
   const stroke = levelStroke();
-  assert.deepEqual(stroke.dash, [], `${tool} level without a dash paints solid`);
-  assert.equal(stroke.width, 3.2, `${tool} level keeps its width`);
+  assert.deepEqual(stroke.dash, [], `${tool} without a dash paints solid`);
+  assert.equal(stroke.width, 3.2, `${tool} keeps its width`);
+
+  strokes = [];
+  chart.setDrawings([{ ...drawing, dash: [5, 3] }]);
+  await wait();
+  assert.deepEqual(levelStroke().dash, [5, 3], `${tool} with a dash paints dashed`);
 }
 
 // 2. The style panel reaches the level: Solid clears the dash, the others set it.
@@ -100,6 +118,7 @@ await wait();
 assert.deepEqual(levelStroke().dash, [5, 3], 'a dashed level paints dashed');
 
 chart.setSelectionById('level-v');
+await wait();
 chart.setSelectedStyle({ dash: 'solid' });
 await wait();
 assert.deepEqual(levelStroke().dash, [], 'choosing Solid on a level really clears the dash');
@@ -110,7 +129,8 @@ assert.deepEqual(levelStroke().dash, [2, 2], 'choosing Dotted on a level paints 
 
 chart.setSelectedStyle({ width: 6, color: '#654321' });
 await wait();
-const restyled = strokes.filter((stroke) => stroke.color === '#654321' && stroke.extent > 100).at(-1);
+const restyled = strokes.filter((stroke) => stroke.color === '#654321' && stroke.extent > 40)
+  .reduce((longest, stroke) => (stroke.extent >= longest.extent ? stroke : longest), { extent: -1 });
 assert(restyled, 'the colour reached the level');
 assert.equal(restyled.width, 6, 'the width reached the level');
 
@@ -139,4 +159,4 @@ assert(levels.length, 'a level can still be found under the pointer');
 assert.equal(levels.at(-1).kind, 'vertical', 'a vertical level still reports itself as one');
 assert(Number.isFinite(levels.at(-1).time), 'a vertical level still carries its time, so it can arm a time alert');
 
-console.log('OK — a level is drawn and styled like every other drawing, and still arms its own alert');
+console.log(`OK — ${STYLEABLE.length} drawings (levels included) are styled by the panel, and a level still arms its own alert`);

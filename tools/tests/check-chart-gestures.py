@@ -63,7 +63,11 @@ assert "chart-tool-sidebar__scroll" in css
 assert ".chart-body > .chart-grid { grid-column: 2;" in css
 assert ".chart-card--full .chart-body" in css
 assert "function updatePinnedTools()" in markets and "icon(entry.icon, 20)" in markets
-assert "historyButton = button('Replay'" in markets and "openHistoricalBacktest(snapshot.symbol)" in markets
+# The replay now borrows the main chart: the button passes a host (overlay,
+# paint, exit) instead of opening a second chart inside a dialog.
+assert "historyButton = button('Replay'" in markets
+assert "openHistoricalBacktest(snapshot.symbol, {" in markets
+assert "chartRoot.append(replayOverlay)" in markets
 
 # 7. The chart keeps the room it was given.
 assert ".chart-topbar" in css

@@ -97,7 +97,9 @@ fun Application.remoteModule(deps: ServerDeps) {
 
 private suspend fun PipelineContext<Unit, ApplicationCall>.guard(deps: ServerDeps) {
     val address = call.request.origin.remoteHost
-    if (!LocalNetwork.isLocalClient(address)) {
+    // A VPN tunnel rewrites the peer address, so the range check alone would
+    // refuse the laptop next to the phone. Remember whether a tunnel is up.
+    if (!LocalNetwork.isLocalClient(address, LocalNetwork.tunnelUp(deps.app))) {
         Log.w("Yildirim.Remote", "refused non-local peer $address")
         call.fail(HttpStatusCode.Forbidden, "This server only accepts connections from the local network")
         finish()

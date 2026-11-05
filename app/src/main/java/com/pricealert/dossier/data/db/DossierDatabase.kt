@@ -112,6 +112,8 @@ data class AlertEntity(
     val note: String,
     val channel: String,
     val symbol: String,
+    /** "price" (a level crossing) or "time" (a vertical level: the clock fires it). */
+    @ColumnInfo(defaultValue = "'price'") val kind: String = KIND_PRICE,
     val state: String,           // "up" (price must rise to target) or "down"
     val currentPrice: Double?,
     val enabled: Int = 1,
@@ -128,7 +130,19 @@ data class AlertEntity(
     @ColumnInfo(defaultValue = "''") val structureState: String = "",
     /** Human-readable last pattern outcome, e.g. "Sweep rejected" / "Invalid break". */
     @ColumnInfo(defaultValue = "''") val lastStructureEvent: String = "",
-)
+    /**
+     * Epoch ms a time alert fires at. A time alert has no price: `target` keeps
+     * the epoch for the shared rows, and this column is the clock the engine
+     * compares against, so the two kinds never drift apart.
+     */
+    @ColumnInfo(defaultValue = "0") val triggerTime: Long = 0L,
+) {
+    val isTimeAlert: Boolean get() = kind == KIND_TIME
+    companion object {
+        const val KIND_PRICE = "price"
+        const val KIND_TIME = "time"
+    }
+}
 
 @Dao
 interface AlertDao {
@@ -140,6 +154,14 @@ interface AlertDao {
 
     @Query("SELECT * FROM alerts WHERE enabled = 1")
     suspend fun enabledOnce(): List<AlertEntity>
+
+    /** Time alerts due at [now] or earlier; the room stays the single source. */
+    @Query("SELECT * FROM alerts WHERE enabled = 1 AND kind = 'time' AND triggerTime > 0 AND triggerTime <= :now")
+    suspend fun dueTimeAlerts(now: Long): List<AlertEntity>
+
+    /** The nearest armed time alert, so the alarm can be scheduled ahead. */
+    @Query("SELECT * FROM alerts WHERE enabled = 1 AND kind = 'time' AND triggerTime > :now ORDER BY triggerTime ASC LIMIT 1")
+    suspend fun nextTimeAlert(now: Long): AlertEntity?
 
     @Query("SELECT * FROM alerts WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): AlertEntity?
@@ -188,6 +210,13 @@ interface AlertDao {
         id: String, target: Double, direction: String, precision: Int,
         targetInput: String, note: String, channel: String, symbol: String,
     ): Int
+
+    /** Claim a time alert only if its clock is still exactly the one that fired. */
+    @Query(
+        "DELETE FROM alerts WHERE id = :id AND enabled = 1 AND kind = 'time' " +
+            "AND triggerTime = :triggerTime AND channel = :channel"
+    )
+    suspend fun deleteIfTimeAlert(id: String, triggerTime: Long, channel: String): Int
 
     @Query("DELETE FROM alerts WHERE id = :id")
     suspend fun delete(id: String)
@@ -288,7 +317,7 @@ interface AiMessageDao {
     IndicatorScriptEntity::class,
     ChartIndicatorEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -420,6 +449,18 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the time-alert kind. Existing rows stay ordinary price alerts
+         * (`kind = 'price'`, `triggerTime = 0`), so nothing already armed changes
+         * meaning or starts firing on the clock.
+         */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alerts ADD COLUMN kind TEXT NOT NULL DEFAULT 'price'")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN triggerTime INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -436,6 +477,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    MIGRATION_9_10,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

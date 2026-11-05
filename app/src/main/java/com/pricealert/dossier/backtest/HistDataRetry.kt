@@ -17,6 +17,9 @@ internal fun <T> retryHistDataTimeout(
     repeat(3) { attempt ->
         checkCancelled()
         try { return operation() } catch (e: IOException) {
+            // A cancelled download is final: retrying would resurrect it after the
+            // user already asked it to stop.
+            if (e is HistDataDownload.CancellationSignal) throw e
             if (e !is SocketTimeoutException && (e !is HistDataHttpException || e.code !in setOf(500, 502, 503, 504))) throw e
             failure = e
             if (attempt < 2) {

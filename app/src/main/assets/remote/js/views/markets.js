@@ -14,7 +14,7 @@ import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
 import {
   button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
-import { createChart, DRAWING_TOOLS } from '../chart.js';
+import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
 
 export default async function marketsView(ctx, container, feature) {
@@ -33,7 +33,9 @@ export default async function marketsView(ctx, container, feature) {
   const dashboardInputs = new Map();
   let activeIndicators = [];
   let primaryIndicatorResults = [];
-  let indicatorListOpen = true;
+  // Collapsed on first paint: the list is a tool, not the content. It remembers
+  // the user's own choice for the session after they open it.
+  let indicatorListOpen = false;
   // The menu itself comes from the phone (GET /api/markets/panes → layouts); this
   // copy is only the fallback until the first payload lands.
   let paneLayouts = [
@@ -58,6 +60,13 @@ export default async function marketsView(ctx, container, feature) {
   const indicatorIssue = el('div', { class: 'chart-indicator-issue', role: 'status', hidden: true }, indicatorIssueText,
     el('button', { type: 'button', class: 'chart-indicator-issue__open', text: 'Indicators', onClick: () => indicatorButton.click() }));
   const selectionBar = el('div', { class: 'chart-selection', style: { display: 'none' }, role: 'toolbar', 'aria-label': 'Selected drawing' });
+  // One floating menu for whatever was tapped on the plot: a box, a horizontal
+  // level or a vertical level. It replaces the old toolbar button that put the
+  // chart into a "click a box" mode, so the alert lives where the box is.
+  const objectMenu = el('div', {
+    class: 'chart-object-menu', role: 'menu', hidden: true, 'aria-label': 'Drawing actions',
+  });
+  let objectMenuTarget = null;
   let selectedDrawing = null;
   const editDrawingNote = () => {
     if (!selectedDrawing) return;
@@ -219,10 +228,32 @@ export default async function marketsView(ctx, container, feature) {
   layoutButton.setAttribute('aria-haspopup', 'menu');
   let historyDialog = null;
   let chart = null;
+  // A replay borrows this chart instead of opening a second one. The overlay is
+  // the floating control strip drawn over the candles; the module fills it.
+  const replayOverlay = el('div', { class: 'chart-replay-host' });
+  let replaying = false;
   const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay · Historical backtest', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
     historyDialog?.close();
-    historyDialog = openHistoricalBacktest(snapshot.symbol);
+    historyDialog = openHistoricalBacktest(snapshot.symbol, {
+      overlay: replayOverlay,
+      /** Draw revealed history where the live feed normally goes. */
+      paint: (payload) => {
+        replaying = true;
+        snapshot = { ...snapshot, ...payload };
+        chart.update(snapshot);
+        renderHead();
+      },
+      /** Hand the chart back to the live feed when the replay closes. */
+      exit: () => {
+        replaying = false;
+        replayOverlay.replaceChildren();
+        chart.update(snapshot);
+        // Ask the phone for the live chart again: applyChart resets the symbol,
+        // interval, candles and drawings to what the feed actually holds.
+        api.get('/api/markets/chart').then((fresh) => applyChart(fresh)).catch(() => {});
+      },
+    });
   } });
   historyButton.classList.add('history-open');
   historyButton.setAttribute('aria-label', 'Replay backtest');
@@ -245,7 +276,6 @@ export default async function marketsView(ctx, container, feature) {
   let hidden = [];
   let alertDialog = null;
   let alertPicking = false;
-  let boxAlertPane = null;
   let alertLevels = [];
   let alertChannels = ['Phone'];
   let insightTimer = 0;
@@ -257,31 +287,13 @@ export default async function marketsView(ctx, container, feature) {
     [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
   const historyWrap = el('span', { class: 'chart-select' }, historySelect);
   const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', onClick: () => {
-    cancelBoxAlert();
+    closeObjectMenu();
     alertPicking = !alertPicking;
     chart.setAlertMode(alertPicking);
     alertButton.setAttribute('aria-pressed', String(alertPicking));
     toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
   } });
 
-  const boxAlertButton = iconButton('rect', { title: 'Create box alert', onClick: () => {
-    if (boxAlertPane != null) { cancelBoxAlert(); return; }
-    alertPicking = false;
-    chart.setAlertMode(false);
-    alertButton.setAttribute('aria-pressed', 'false');
-    const target = focusedPane === 0 ? chart : paneCharts.get(focusedPane)?.chart;
-    if (!target) return;
-    target.setBoxAlertMode(true);
-    boxAlertPane = focusedPane;
-    boxAlertButton.setAttribute('aria-pressed', 'true');
-    toast('Click a drawn box or indicator box to create an alert.');
-  } });
-  boxAlertButton.setAttribute('aria-pressed', 'false');
-  function cancelBoxAlert() {
-    if (boxAlertPane != null) (boxAlertPane === 0 ? chart : paneCharts.get(boxAlertPane)?.chart)?.setBoxAlertMode(false);
-    boxAlertPane = null;
-    boxAlertButton.setAttribute('aria-pressed', 'false');
-  }
 
   // A dedicated rail keeps drawing tools close to the chart in normal and fullscreen views.
   const drawingButtons = new Map();
@@ -445,7 +457,7 @@ export default async function marketsView(ctx, container, feature) {
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
     if (id !== 'none') {
-      cancelBoxAlert();
+      closeObjectMenu();
       alertPicking = false;
       chart.setAlertMode(false);
       alertButton.setAttribute('aria-pressed', 'false');
@@ -563,9 +575,35 @@ export default async function marketsView(ctx, container, feature) {
       const payload = await api.get('/api/alerts');
       alertLevels = payload.alerts || [];
       alertChannels = payload.channels?.length ? payload.channels : ['Phone'];
-      chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+      paintAlerts();
       renderHead();
     } catch (error) { toast(error.message, { tone: 'error', title: 'Alert levels could not load' }); }
+  }
+
+  /**
+   * Price alerts are horizontal levels, time alerts are vertical rules: the
+   * chart draws each kind in its own place, and a pane only shows its own symbol.
+   */
+  function paintAlerts() {
+    const mine = alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol);
+    chart.setAlerts(mine.filter((a) => a.kind !== 'time' && !a.isTimeAlert));
+    chart.setTimeAlerts(mine.filter((a) => a.kind === 'time' || a.isTimeAlert)
+      .map((a) => ({
+        id: a.id,
+        triggerTime: Number(a.triggerTime),
+        // The note is the label when there is one; otherwise the moment itself.
+        label: (a.note || '').trim() || timeAlertLabel(Number(a.triggerTime), snapshot.interval),
+      })));
+    for (const [, entry] of paneCharts) {
+      if (typeof entry.chart.setTimeAlerts !== 'function') continue;
+      const own = alertLevels.filter((a) => a.enabled && a.symbol === entry.snapshot?.symbol
+        && (a.kind === 'time' || a.isTimeAlert));
+      entry.chart.setTimeAlerts(own.map((a) => ({
+        id: a.id,
+        triggerTime: Number(a.triggerTime),
+        label: (a.note || '').trim() || timeAlertLabel(Number(a.triggerTime), entry.snapshot?.interval),
+      })));
+    }
   }
   function reviewBoxAlert(box, paneIndex) {
     if (!box) { toast('No box at that point. Select a box or cancel box alert mode.'); return; }
@@ -573,9 +611,8 @@ export default async function marketsView(ctx, container, feature) {
     const symbol = pane?.symbol;
     const pair = pairs.find(entry => entry.symbol === symbol);
     if (!pair || !Number.isFinite(box.top) || !Number.isFinite(box.bottom) || box.bottom <= 0 || box.top < box.bottom) {
-      cancelBoxAlert(); toast('This box does not have valid alert levels.', { tone: 'error' }); return;
+      toast('This box does not have valid alert levels.', { tone: 'error' }); return;
     }
-    cancelBoxAlert();
     const quoted = Number(quotes.get(symbol)?.price);
     const lastClose = Number(pane.candles?.at(-1)?.c);
     const price = Number.isFinite(quoted) && quoted > 0 ? quoted : lastClose;
@@ -618,9 +655,214 @@ export default async function marketsView(ctx, container, feature) {
     alertDialog = dialog;
   }
 
+  // ------------------------------------------------------- floating object menu
+  // Tapping a box or a level opens its own menu next to it. This replaces the
+  // old "Create box alert" chart-toolbar button, which armed a click mode and
+  // then sent the user to a dialog far away from the drawing they had picked.
+
+  /**
+   * Where in the chart the menu should open. Pane 0 is `chartRoot`; an extra pane
+   * has its own root, so the anchor is measured on the chart that was tapped.
+   */
+  function menuAnchor(target) {
+    const host = target?.pane ? paneCharts.get(target.pane) : null;
+    const bounds = chartRoot.getBoundingClientRect();
+    const own = host?.root.getBoundingClientRect();
+    const width = host ? own.width : bounds.width;
+    const point = host?.chart.drawingPoint?.(target.id) || chart.drawingPoint?.(target.id);
+    if (!point) return { x: width / 2, y: 60 };
+    // A pane's menu still lives in the main chart root, so offset it by the
+    // pane's own box; drawingPoint is relative to that pane's plot.
+    return host
+      ? { x: point.x + (own.left - bounds.left), y: point.y + (own.top - bounds.top) }
+      : { x: point.x, y: point.y };
+  }
+
+  function closeObjectMenu() {
+    if (objectMenu.hidden) return;
+    objectMenu.hidden = true;
+    objectMenu.innerHTML = '';
+    objectMenuTarget = null;
+  }
+
+  /** One entry in the menu: an icon, a label and an optional accent tone. */
+  function menuItem(iconName, label, onClick, { tone = '', title = null, disabled = false } = {}) {
+    const item = el('button', {
+      class: `chart-object-menu__item${tone ? ` chart-object-menu__item--${tone}` : ''}`,
+      type: 'button',
+      role: 'menuitem',
+      title: title || label,
+      disabled,
+      onClick: (event) => {
+        event.stopPropagation();
+        if (disabled) return;
+        closeObjectMenu();
+        onClick?.();
+      },
+    }, el('span', { class: 'chart-object-menu__icon' }, icon(iconName)),
+      el('span', { class: 'chart-object-menu__label', text: label }));
+    return item;
+  }
+
+  function menuHeader(title, subtitle = '') {
+    return el('div', { class: 'chart-object-menu__head' },
+      el('span', { class: 'chart-object-menu__title', text: title }),
+      subtitle ? el('span', { class: 'chart-object-menu__sub', text: subtitle }) : null);
+  }
+
+  /**
+   * Place the open menu next to its drawing, kept inside the chart. It is
+   * measured after it is shown because its height depends on how many actions
+   * the target allows.
+   */
+  function placeObjectMenu(anchor) {
+    objectMenu.hidden = false;
+    const bounds = chartRoot.getBoundingClientRect();
+    const width = objectMenu.offsetWidth || 220;
+    const height = objectMenu.offsetHeight || 160;
+    const gap = 10;
+    let left = anchor.x + gap;
+    if (left + width > bounds.width - 6) left = anchor.x - width - gap;
+    left = Math.max(6, Math.min(bounds.width - width - 6, left));
+    let top = anchor.y - height / 2;
+    top = Math.max(6, Math.min(bounds.height - height - 6, top));
+    objectMenu.style.left = `${Math.round(left)}px`;
+    objectMenu.style.top = `${Math.round(top)}px`;
+  }
+
+  const openObjectMenu = (target) => {
+    if (!target) return;
+    objectMenuTarget = target;
+    objectMenu.innerHTML = '';
+    objectMenu.dataset.kind = target.kind || 'box';
+    // A pane shows its own instrument, so the menu must speak about that pair.
+    const pane = target.pane ? paneCharts.get(target.pane)?.snapshot : null;
+    const symbol = pane?.symbol || snapshot.symbol;
+    const interval = pane?.interval || snapshot.interval;
+    const pair = pairs.find((entry) => entry.symbol === symbol);
+    const precision = pair?.fixed ?? 5;
+    const head = target.kind === 'vertical'
+      ? menuHeader('Vertical level · time', timeAlertLabel(target.time, interval))
+      : target.kind === 'horizontal'
+        ? menuHeader('Horizontal level · price', Number(target.price).toFixed(precision))
+        : menuHeader(target.source === 'indicator' ? 'Indicator box' : 'Box',
+          `${Number(target.top).toFixed(precision)} – ${Number(target.bottom).toFixed(precision)}`);
+
+    const items = [];
+    if (target.kind === 'vertical') {
+      // A vertical level is a moment, so its alert is a time alert — a distinct
+      // kind from a price alert, armed from the clock rather than the quote.
+      items.push(menuItem('clock', 'New time alert', () => reviewTimeAlert(target.time, symbol, interval),
+        { title: 'Ring when this moment arrives' }));
+    } else if (target.kind === 'horizontal') {
+      items.push(menuItem('alert', 'New price alert', () => reviewAlert(target.price, symbol),
+        { title: 'Ring when price reaches this level' }));
+    } else {
+      items.push(menuItem('alert', 'Alert from box', () => reviewBoxAlert(target, target.pane || 0),
+        { title: 'Pick an edge of the box as the alert level' }));
+    }
+
+    const owner = target.pane ? paneCharts.get(target.pane)?.chart : chart;
+    const known = target.id ? owner?.findDrawing?.(target.id) : null;
+    if (known) {
+      items.push(menuItem('pencil', 'Edit note', () => {
+        owner.setSelectionById?.(known.id);
+        editDrawingNoteFor(known.id, owner);
+      }));
+      items.push(menuItem(known.locked ? 'lock' : 'lock',
+        known.locked ? 'Unlock position' : 'Lock position',
+        () => owner.toggleLockById(known.id),
+        { tone: known.locked ? 'warn' : '' }));
+      items.push(menuItem('trash', 'Delete', () => owner.deleteDrawingById(known.id), { tone: 'danger' }));
+    }
+
+    const node = el('div', { class: 'chart-object-menu__panel', role: 'none' }, head,
+      el('div', { class: 'chart-object-menu__items', role: 'none' }, items));
+    objectMenu.append(node);
+    placeObjectMenu(menuAnchor(target));
+    objectMenu.querySelector('button:not([disabled])')?.focus?.({ preventScroll: true });
+  };
+
+  /** Edit the note of a specific drawing without relying on the shared selection. */
+  function editDrawingNoteFor(id, owner = chart) {
+    const drawing = owner.findDrawing?.(id);
+    if (!drawing) return;
+    let note = drawing.note || '';
+    const dialog = modal({ title: 'Drawing note', body: field({ label: 'Note on drawing', value: note,
+      placeholder: 'Add a note', onInput: (value) => { note = value.slice(0, 160); } }),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save note', { onClick: () => {
+          owner.setNoteById?.(id, note);
+          dialog.close();
+        } })] });
+  }
+
+  /**
+   * A time alert: the moment, a channel and a note. No price, no box edge and
+   * no market-structure condition — the clock is the whole trigger.
+   */
+  function reviewTimeAlert(when, sourceSymbol = snapshot.symbol, interval = snapshot.interval) {
+    const time = Number(when);
+    const pair = pairs.find((entry) => entry.symbol === sourceSymbol) || { pair: sourceSymbol, symbol: sourceSymbol };
+    if (!Number.isFinite(time)) { toast('That vertical level has no valid time.', { tone: 'error' }); return; }
+    const localInput = (value) => {
+      const date = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+    const draft = {
+      pair: pair.pair, triggerTime: localInput(time), channel: alertChannels[0], note: '',
+    };
+    const preview = el('p', { class: 'hint hint--dim' });
+    const paintPreview = () => {
+      const value = new Date(draft.triggerTime).getTime();
+      preview.textContent = Number.isFinite(value)
+        ? `Rings ${new Date(value).toLocaleString('en-GB', { hour12: false })} — ${timeAlertLabel(value, interval)} on the chart.`
+        : 'Pick a date and a time.';
+    };
+    paintPreview();
+    const dialog = modal({ title: 'Create time alert', body: [mono(pair.pair),
+      el('p', { class: 'hint hint--dim', text: 'A time alert is a moment, not a price: it rings when the clock reaches it, whatever the market is doing.' }),
+      field({ label: 'When', type: 'datetime-local', value: draft.triggerTime,
+        onInput: (value) => { draft.triggerTime = value; paintPreview(); } }),
+      field({ label: 'Channel', value: draft.channel, options: alertChannels.map((c) => [c, c]), onChange: (value) => { draft.channel = value; } }),
+      field({ label: 'Note', value: draft.note, onInput: (value) => { draft.note = value; } }),
+      preview],
+      actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }),
+        button('Arm time alert', { icon: 'clock', onClick: async (event) => {
+          const value = new Date(draft.triggerTime).getTime();
+          if (!Number.isFinite(value)) { toast('Pick the moment the alert should fire.', { tone: 'error' }); return; }
+          if (value <= Date.now()) { toast('That moment has already passed.', { tone: 'error' }); return; }
+          event.currentTarget.disabled = true;
+          try {
+            await api.post('/api/alerts', { ...draft, kind: 'time', triggerTime: value });
+            dialog.close();
+            await loadAlerts();
+            toast('Time alert armed on the phone', { tone: 'ok' });
+          } catch (error) {
+            event.currentTarget.disabled = false;
+            toast(error.message, { tone: 'error', title: 'Rejected' });
+          }
+        } })] });
+    alertDialog = dialog;
+  }
+
+  // A click anywhere that is not the menu closes it, and so does Escape.
+  const onMenuDismiss = (event) => {
+    if (objectMenu.hidden) return;
+    if (objectMenu.contains(event.target)) return;
+    closeObjectMenu();
+  };
+  document.addEventListener('pointerdown', onMenuDismiss, true);
+  off.push(() => document.removeEventListener('pointerdown', onMenuDismiss, true));
+  chartRoot.addEventListener('pointerdown', () => { if (!objectMenu.hidden) closeObjectMenu(); });
+  chartRoot.append(objectMenu);
+
+  chartRoot.append(replayOverlay);
   chart = createChart(chartRoot, {
     onAlert: reviewAlert,
-    onBoxAlert: box => reviewBoxAlert(box, 0),
+    onBoxAlert: (box) => openObjectMenu(box ? { ...box, kind: 'box' } : null),
+    onLevel: (level) => openObjectMenu(level),
     onDrawingsChange: persistDrawings,
     onToolChange: selectDrawingTool,
     onSelectionChange: (drawing, selection = []) => {
@@ -716,7 +958,7 @@ export default async function marketsView(ctx, container, feature) {
       el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
       el('div', { class: 'chart-controls' },
         el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
-          chartActions, settingsButton, indicatorButton, alertButton, boxAlertButton, historyButton, layoutButton, expandButton))),
+          chartActions, settingsButton, indicatorButton, alertButton, historyButton, layoutButton, expandButton))),
     chartBody);
   render(container, chartCard);
 
@@ -1213,7 +1455,7 @@ export default async function marketsView(ctx, container, feature) {
     const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
     const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label, paneIndicatorList);
     paneGrid.appendChild(root);
-    const paneChart = createChart(root, { onBoxAlert: box => reviewBoxAlert(box, index) });
+    const paneChart = createChart(root, { onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null) });
     // A pane created after the initial load (for example when switching from one
     // chart to a 3×3 grid) must start with the same skin and candle palette as pane 0.
     paneChart.setStyle(currentChartStyle());
@@ -1251,7 +1493,7 @@ export default async function marketsView(ctx, container, feature) {
 
   function focusPane(index) {
     if (index === focusedPane || index >= paneLayout.count) return;
-    cancelBoxAlert();
+    closeObjectMenu();
     focusedPane = index;
     paintPaneFocus();
     const current = focusedSnapshot();
@@ -1275,7 +1517,6 @@ export default async function marketsView(ctx, container, feature) {
       rows: payload.rows || 1,
       columns: payload.columns || 1,
     };
-    if (boxAlertPane != null && boxAlertPane >= paneLayout.count) cancelBoxAlert();
     if (focusedPane >= paneLayout.count) focusedPane = 0;
     paneGrid.dataset.layout = paneLayout.id;
     layoutButton.title = `Chart layout \u00b7 ${paneLayout.label}`;
@@ -1508,6 +1749,9 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function applyChart(payload) {
+    // While a replay is on screen the chart belongs to revealed history; a live
+    // tick must not repaint it. The replay's own paint() bypasses this.
+    if (replaying && !payload.replay) return;
     const symbolChanged = Boolean(payload.symbol && payload.symbol !== snapshot.symbol);
     if ((payload.symbol && payload.symbol !== snapshot.symbol) || (payload.interval && payload.interval !== snapshot.interval)) {
       insightGeneration += 1;
@@ -1522,7 +1766,7 @@ export default async function marketsView(ctx, container, feature) {
     }
     snapshot = { ...snapshot, ...payload };
     if (focusedPane === 0 && payload.requestedBars) historySelect.value = String(payload.requestedBars);
-    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+    paintAlerts();
     chart.update(snapshot);
     if (Array.isArray(payload.drawings)) renderDrawings(payload.drawings);
     else if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
@@ -1576,7 +1820,7 @@ export default async function marketsView(ctx, container, feature) {
     if (focusedPane === 0 && data.requestedBars) historySelect.value = String(data.requestedBars);
     chart.update(snapshot);
     if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
-    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+    paintAlerts();
     renderIntervals();
     renderChartActions();
     renderStatus();
@@ -1612,7 +1856,7 @@ export default async function marketsView(ctx, container, feature) {
   // has to put the card back too.
   const onKey = (event) => {
     if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
-    if (boxAlertPane != null) { cancelBoxAlert(); return; }
+    if (!objectMenu.hidden) { closeObjectMenu(); return; }
     if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
   };
   const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };

@@ -119,18 +119,22 @@ export default async function alertsView(ctx, container, feature) {
       rows: alerts,
       render: (alert) => {
         const live = quotes.get(alert.symbol)?.price ?? alert.currentPrice;
-        const distance = Number.isFinite(live) && Number.isFinite(alert.target)
+        // A time alert watches the clock, so a price distance would be nonsense.
+        const timeAlert = alert.kind === 'time' || alert.isTimeAlert === true;
+        const distance = !timeAlert && Number.isFinite(live) && Number.isFinite(alert.target)
           ? ((alert.target - live) / live) * 100
           : null;
         return {
           pair: el('div', { class: 'stack', style: { gap: '2px' } },
             el('span', { class: 'pair', text: alert.pair }),
             alert.note ? el('span', { class: 'hint hint--dim', text: alert.note }) : null),
-          direction: chip(alert.direction === 'below' ? 'falls to' : 'rises to', {
-            tone: alert.direction === 'below' ? 'red' : 'up',
-          }),
-          target: fmt.price(alert.target, alert.precision),
-          live: Number.isFinite(live) ? fmt.price(live, alert.precision) : '—',
+          direction: timeAlert
+            ? chip('at a time', { tone: '' })
+            : chip(alert.direction === 'below' ? 'falls to' : 'rises to', {
+              tone: alert.direction === 'below' ? 'red' : 'up',
+            }),
+          target: timeAlert ? (alert.targetInput || '—') : fmt.price(alert.target, alert.precision),
+          live: timeAlert ? '—' : Number.isFinite(live) ? fmt.price(live, alert.precision) : '—',
           distance: distance === null
             ? '—'
             : el('span', { class: distance >= 0 ? 'up' : 'down', text: fmt.percent(distance) }),
@@ -140,7 +144,10 @@ export default async function alertsView(ctx, container, feature) {
             type: 'button',
             'aria-pressed': String(alert.enabled),
             onClick: () => toggle(alert),
-            text: !alert.enabled ? 'paused' : alert.phase === 'confirmation' ? 'waiting for 1m MSS' : alert.confirmationMode === 'mss1m' ? 'waiting for zone' : 'waiting for target',
+            text: !alert.enabled ? 'paused'
+              : timeAlert ? 'waiting for its time'
+                : alert.phase === 'confirmation' ? 'waiting for 1m MSS'
+                  : alert.confirmationMode === 'mss1m' ? 'waiting for zone' : 'waiting for target',
             title: alert.structureStatus || 'Click to pause or resume',
           }),
           actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },

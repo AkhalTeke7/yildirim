@@ -627,10 +627,14 @@ private fun MarketCard(
     var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol) { mutableStateOf(false) }
-    var historyOpen by remember(market.symbol) { mutableStateOf(false) }
     var layoutMenuOpen by remember { mutableStateOf(false) }
+    // A replay borrows *this* chart: no second chart, no second window.
+    val replay = rememberChartReplay(market.symbol)
+    var replayPrompt by remember(market.symbol) { mutableStateOf(false) }
 
-    if (historyOpen) HistoricalBacktest(market, settings, onClose = { historyOpen = false })
+    if (replayPrompt && replay != null) {
+        ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
+    }
 
     val drawingKey = ChartDrawings.key(market.symbol, interval)
     val drawings = remember(settings.chartDrawings, drawingKey) {
@@ -876,8 +880,14 @@ private fun MarketCard(
         )
 
         Spacer(Modifier.height(14.dp))
-        if (com.pricealert.dossier.backtest.HistDataProtocol.providerSymbol(market.symbol) != null) {
-            DossierButton("Historical backtest", onClick = { historyOpen = true }, modifier = Modifier.fillMaxWidth())
+        if (replay != null) {
+            DossierButton(
+                text = if (replay.active) "Replay running · controls on chart" else "Historical replay",
+                onClick = {
+                    if (replay.active) replay.exit() else replayPrompt = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(12.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -963,6 +973,11 @@ private fun MarketCard(
         }
         Spacer(Modifier.height(8.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
+        // While a replay runs the chart shows revealed history instead of the live
+        // feed, and the floating panel below drives it. Everything else in the
+        // screen keeps working: the replay is a lens, not a modal takeover.
+        val replaying = replay?.active == true
+        val replayCandles = replay?.let { replayBars(it.candles, it.timeframe) }.orEmpty()
         Box(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it }) {
             if (paneLayout.count > 1) {
                 // Split view is a viewing mode: pane 0 keeps the drawing tools, the
@@ -986,13 +1001,13 @@ private fun MarketCard(
                 )
             } else {
             PriceChart(
-                candles = chart.candles,
+                candles = if (replaying) replayCandles else chart.candles,
                 precision = marketMeta.fixed,
                 modifier = Modifier.fillMaxWidth().height(chartHeight),
                 layers = indicators,
-                resetKey = market.symbol + interval,
+                resetKey = if (replaying) "replay-" + market.symbol else market.symbol + interval,
                 viewportKey = market.symbol,
-                loading = chart.loading,
+                loading = chart.loading && !replaying,
                 bullColor = settings.candleBull,
                 bearColor = settings.candleBear,
                 candleAppearance = settings.candleAppearance,
@@ -1008,9 +1023,10 @@ private fun MarketCard(
                 onToggleSelection = toggleSelection,
                 onUpdateDrawing = updateDrawing,
                 onUpdateDrawingGroup = updateDrawingGroup,
-                symbol = market.symbol,
-                timeframeLabel = intervalLabel(interval),
-                intervalMs = intervalMillis(interval),
+                symbol = if (replaying) "HISTDATA:" + replay.symbol else market.symbol,
+                timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
+                // A replay has no live bar close, so the countdown is switched off.
+                intervalMs = if (replaying) 0L else intervalMillis(interval),
                 skinId = settings.chartSkin,
                 backgroundColor = settings.chartBackground,
                 // While the alert line is armed the chart places it on its own
@@ -1023,6 +1039,16 @@ private fun MarketCard(
                     null
                 },
             )
+            if (replaying && replay != null) {
+                // Floating *over* the chart it drives: progress, play/pause, one bar.
+                ReplayOverlay(
+                    state = replay,
+                    fixed = marketMeta.fixed,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 8.dp),
+                )
+            }
             QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
                 indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
                 Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 32.dp))

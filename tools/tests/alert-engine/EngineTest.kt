@@ -74,5 +74,33 @@ fun main() = runBlocking {
     check(removed.confirmationMode == "none")
     check(AlertFactory.create(factoryApp, "Gold / USD", "101", "", "Phone", confirmationMode = "bad").isFailure)
     check(AlertFactory.create(factoryApp, "Gold / USD", "NaN", "", "Phone").isFailure)
-    println("OK — optional condition, immediate crossing, staged closed 1m MSS, direction, snapshot, stale edit and duplicate safety")
+    // Time alerts: a vertical level fires on the clock, not on a quote. The
+    // engine must ring exactly once, and a price alert must never be swept up by
+    // the clock query.
+    val clockApp = PriceAlertApp(); val clock = AlertEngine(clockApp); val clockRows = clockApp.db.alerts.rows
+    val due = 1_800_000_000_000L
+    clockRows["time-due"] = AlertEntity("time-due", target = due.toDouble(), kind = "time", state = "time", triggerTime = due)
+    clockRows["time-later"] = AlertEntity("time-later", target = (due + 60_000L).toDouble(), kind = "time", state = "time", triggerTime = due + 60_000L)
+    clockRows["price-untouched"] = AlertEntity("price-untouched")
+    check(clock.processTimeAlerts(due - 1L) == 0) { "a time alert not due yet must not ring" }
+    check(clock.processTimeAlerts(due) == 1) { "a due time alert rings once" }
+    check(clockApp.db.triggered.events.single().source == "time")
+    check(clockApp.db.triggered.events.single().chartImagePath == null) { "a clock has no price chart to render" }
+    check(clockRows["time-due"] == null) { "a fired time alert is consumed" }
+    check(clockRows["time-later"] != null && clockRows["price-untouched"] != null)
+    check(clock.processTimeAlerts(due) == 0) { "no duplicate ring" }
+    check(clock.nextTimeAlertAt(due) == due + 60_000L) { "the next moment is reported for scheduling" }
+    check(clock.nextTimeAlertAt(due + 60_000L) == null)
+    // An ordinary price alert is never returned by the clock query.
+    check(clockApp.db.alerts.dueTimeAlerts(due + 10_000_000L).none { it.id == "price-untouched" })
+    // A time alert is created through the factory with the same validation path.
+    val timeFactory = PriceAlertApp()
+    val created = AlertFactory.createTime(timeFactory, "Gold / USD", due + 3_600_000L, "London open", "Phone").getOrThrow()
+    check(created.kind == AlertEntity.KIND_TIME && created.triggerTime == due + 3_600_000L)
+    check(created.state == "time" && created.target == (due + 3_600_000L).toDouble())
+    check(AlertFactory.createTime(timeFactory, "Gold / USD", 1L, "", "Phone").isFailure) { "a moment in the past is rejected" }
+    check(AlertFactory.createTime(timeFactory, "Nope / USD", due + 60_000L, "", "Phone").isFailure)
+    check(created.targetInputValue.isNotBlank()) { "the list shows the moment, not an epoch" }
+
+    println("OK — optional condition, immediate crossing, staged closed 1m MSS, direction, snapshot, stale edit, duplicate safety and clock-fired time alerts")
 }

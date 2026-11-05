@@ -76,7 +76,9 @@ assert "title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool'" in web
 assert 'icon(entry.icon, 20)' in web and 'chart?.getTool' in web
 assert 'chart-pinned-tool__remove' in web
 assert 'pinnedToolsContainer.remove();' in web
-assert "historyButton = button('Replay'" in web and 'openHistoricalBacktest(snapshot.symbol)' in web
+assert "historyButton = button('Replay'" in web
+assert "openHistoricalBacktest(snapshot.symbol, {" in web
+assert "chartRoot.append(replayOverlay)" in web
 styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
 assert '.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }' in styles
 assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }' in styles

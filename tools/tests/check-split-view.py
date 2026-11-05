@@ -174,7 +174,10 @@ if markets:
         "chartRoot.addEventListener('pointerdown', () => focusPane(0), true)",
         "function focusedSnapshot()",
         "bus.on('panes.update'",
-        "const paneChart = createChart(root, { onBoxAlert: box => reviewBoxAlert(box, index) })",
+        # A pane's box opens the same floating menu as pane 0, never a modal.
+        "const paneChart = createChart(root, { onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null) })",
+        "const objectMenu = el('div', {",
+        "onLevel: (level) => openObjectMenu(level)",
         "function currentChartStyle()",
         "paneChart.setStyle(currentChartStyle())",
         "for (const target of [chart, ...[...paneCharts.values()].map((entry) => entry.chart)])",

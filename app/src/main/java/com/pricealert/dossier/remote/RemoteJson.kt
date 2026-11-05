@@ -131,6 +131,10 @@ object RemoteJson {
         .put("createdAt", alert.createdAt)
         .put("phase", if (alert.enabled != 1) "paused" else if (alert.armedAt > 0L) "confirmation" else "zone")
         .put("confirmationMode", alert.confirmationMode)
+        .put("kind", alert.kind)
+        .put("triggerTime", alert.triggerTime)
+        // A time alert is "armed until its clock", never "waiting for a target".
+        .put("isTimeAlert", alert.isTimeAlert)
         .put("armedAt", alert.armedAt)
         .put("lastClosedBarTime", alert.lastClosedBarTime)
         .put("structureStatus", alert.lastStructureEvent)

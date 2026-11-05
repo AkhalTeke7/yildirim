@@ -1997,6 +1997,24 @@ html.is-chart-full { overflow: hidden; }
 .journal-drop[data-state="filled"] .journal-drop__icon { border-color: var(--up); color: var(--up); }
 .journal-drop[data-state="filled"] .journal-drop__action { border-color: var(--bone); background: var(--bone); color: var(--bg); }
 .journal-editor__error { color: var(--red); overflow-wrap: anywhere; }
+.chart-journal-button { flex: 0 0 auto; }
+/* Send to journal — the browser's version of the phone's chart rail button. */
+.send-journal { display: flex; flex-direction: column; gap: 12px; }
+.send-journal__preview {
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  background: var(--panel-2, #101010); min-height: 120px;
+  display: flex; align-items: center; justify-content: center;
+}
+.send-journal__preview img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; }
+.send-journal__empty { color: var(--muted); font-size: 12px; padding: 22px 16px; text-align: center; }
+.send-journal__levels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.send-journal__chip {
+  font: 600 11px/1 ui-monospace, monospace; letter-spacing: .02em;
+  padding: 5px 8px; border-radius: 5px;
+  border: 1px solid var(--line); color: var(--bone); background: rgba(233, 228, 214, .04);
+}
+.send-journal__chip.is-accent { color: var(--green, #3bc47a); border-color: rgba(59, 196, 122, .45); }
+.send-journal__hint { color: var(--muted); font-size: 11px; }
 .journal-editor > .row > .field { flex: 1; min-width: 0; }
 
 
@@ -2577,6 +2595,52 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-selection__actions .button:disabled { opacity: .4; cursor: not-allowed; }
 
 .chart-selection__count { align-self: center; color: var(--bone); font: 600 11px/1.2 'Inter', sans-serif; white-space: nowrap; }
+
+/* Floating menu for a tapped box or level: the actions live on the drawing. */
+.chart-object-menu {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  min-width: 214px;
+  max-width: min(280px, calc(100% - 12px));
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--bone);
+  box-shadow: 0 12px 30px #0006;
+  font: 12px/1.35 'Inter', sans-serif;
+}
+.chart-object-menu[hidden] { display: none; }
+.chart-object-menu__head { display: grid; gap: 2px; padding: 4px 6px 8px; border-bottom: 1px solid var(--line); }
+.chart-object-menu__title { font: 600 10px/1.2 'Inter', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.chart-object-menu__sub { font: 500 12px/1.3 'JetBrains Mono', monospace; color: var(--bone); }
+.chart-object-menu__panel { display: grid; }
+.chart-object-menu__items { display: grid; gap: 2px; padding-top: 6px; }
+.chart-object-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--bone);
+  font: 500 12px/1.2 'Inter', sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.chart-object-menu__item:hover, .chart-object-menu__item:focus-visible { background: var(--panel-2); outline: none; }
+.chart-object-menu__item:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.chart-object-menu__item--danger { color: var(--red); }
+.chart-object-menu__item--warn { color: var(--accent); }
+.chart-object-menu__item[disabled] { opacity: .4; cursor: not-allowed; }
+.chart-object-menu__icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; }
+.chart-object-menu__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-object-menu [data-kind='vertical'] { border-color: var(--line-strong); }
+@media (max-width: 480px) { .chart-object-menu { min-width: 190px; padding: 6px; } .chart-object-menu__item { padding: 9px 8px; } }
 .chart-toolbar__tools .button[aria-pressed="true"] { background: var(--filled); color: var(--on-filled); }
 
 /* Historical replay is a separate, session-only chart, never the live feed. */
@@ -2599,6 +2663,43 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-card--full .chart-controls > .history-open { flex: none; width: 38px; height: 38px; padding: 9px; border-radius: 10px; }
 .chart-card--full .history-open span { display: none; }
 .chart-card--full .history-open svg { width: 18px; height: 18px; }
+
+/*
+ * The floating replay panel, drawn *over* the chart it drives. It is a child of
+ * the chart root, so it never takes layout space from the candles and stays put
+ * while the page scrolls or the chart goes full screen.
+ */
+.chart-replay-host { position: absolute; top: 8px; right: 8px; z-index: 6; max-width: min(520px, calc(100% - 16px)); pointer-events: none; }
+.chart-replay-host:empty { display: none; }
+.chart-replay {
+  pointer-events: auto;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--red) 55%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+  backdrop-filter: blur(6px);
+}
+.chart-replay[hidden], .chart-replay__gap[hidden], .chart-replay__details[hidden] { display: none !important; }
+.chart-replay__head { display: flex; align-items: center; gap: 8px; font: 10px/1.2 'JetBrains Mono', monospace; }
+.chart-replay__title { color: var(--red); letter-spacing: 0.08em; flex: 1 1 auto; }
+.chart-replay__stamp { color: var(--muted); }
+.chart-replay__percent { color: var(--muted); }
+.chart-replay__progress { height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 22%, transparent); overflow: hidden; }
+.chart-replay__fill { display: block; height: 100%; background: var(--red); transition: width 120ms linear; }
+.chart-replay__gap { margin: 0; font-size: 9px; line-height: 1.4; color: var(--red); }
+.chart-replay .history-row { gap: 6px; }
+.chart-replay .history-row .button { padding: 4px 8px; font-size: 10px; border-radius: 7px; }
+.chart-replay .history-row .button--ghost { border: 1px solid var(--line); }
+.chart-replay .history-row .button:disabled { opacity: 0.45; }
+.chart-replay .history-row .button[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
+.chart-replay__details { display: grid; gap: 6px; }
+.chart-replay .history-grid .field__label { font-size: 9px; }
+.chart-replay .history-grid input { padding: 4px 6px; font-size: 10px; }
+.chart-replay .history-summary, .chart-replay .history-trades { font-size: 9px; }
+.chart-replay .history-status { font-size: 9px; color: var(--muted); }
 
 /* Compact active studies, over the chart rather than another toolbar row. */
 /* A compact, single surface avoids a stack of oversized controls over the plot. */

@@ -27,6 +27,7 @@ import com.pricealert.dossier.data.ai.maskKey
 import com.pricealert.dossier.data.ai.mergeSkills
 import com.pricealert.dossier.data.ai.providerById
 import com.pricealert.dossier.data.ai.validateKey
+import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.data.db.TradeEntity
@@ -95,6 +96,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
@@ -213,8 +215,12 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         } finally { historyDownloadProgress.remove(symbol) }
                     }
                     "open", "next" -> withContext(Dispatchers.IO) {
+                        // Opening accepts a date *and* an optional time, so the
+                        // replay can start at a hand-picked minute of that day.
                         val first = if (action == "open") {
-                            val start = LocalDate.parse(body.text("date", 10)).atStartOfDay().toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
+                            val day = LocalDate.parse(body.text("date", 10))
+                            val clock = runCatching { LocalTime.parse(body.text("time", 5)) }.getOrElse { LocalTime.MIDNIGHT }
+                            val start = day.atTime(clock).toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
                             store.atOrAfter(symbol, start)
                         } else {
                             require(body.has("after")) { "Missing replay timestamp" }
@@ -224,8 +230,15 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         }
                         val gap = action == "next" && first != null && body.optBoolean("positionOpen", false) &&
                             !body.optBoolean("allowGap", false) && first.time - body.optLong("after") > 60_000L
-                        JSONObject().put("found", first != null).put("gap", gap).put("candles", jsonArray(
-                            if (first == null || gap) emptyList() else if (action == "open") store.window(symbol, first.time, 5000) else listOf(first), RemoteJson::candle))
+                        // The last stored bar bounds the replay, which is what the
+                        // progress bar measures against.
+                        val end = if (action == "open" && first != null) {
+                            runCatching { store.next(symbol, Long.MAX_VALUE - 2)?.time }.getOrNull()
+                        } else null
+                        JSONObject().put("found", first != null).put("gap", gap)
+                            .put("end", end ?: first?.time ?: JSONObject.NULL)
+                            .put("candles", jsonArray(
+                                if (first == null || gap) emptyList() else if (action == "open") store.window(symbol, first.time, 5000) else listOf(first), RemoteJson::candle))
                     }
                     else -> throw IllegalArgumentException("Unknown historical action")
                 }
@@ -828,6 +841,37 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
             val pair = body.text("pair", Limits.NAME)
+            // A time alert carries a moment, not a price: it is the same list and
+            // the same delivery, but the engine fires it from the clock.
+            if (body.text("kind", 16) == AlertEntity.KIND_TIME) {
+                val pairMeta = TRACKED_PAIRS.firstOrNull { it.pair == pair }
+                if (pairMeta == null) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown pair: $pair")
+                    return@post
+                }
+                val triggerTime = when (val raw = body.opt("triggerTime")) {
+                    is Number -> raw.toLong()
+                    is String -> raw.trim().toLongOrNull() ?: 0L
+                    else -> 0L
+                }
+                AlertFactory.createTime(
+                    deps.app,
+                    pair,
+                    triggerTime,
+                    body.text("note", Limits.NOTE),
+                    body.text("channel", Limits.NAME),
+                    body.text("id", 64).ifBlank { null },
+                ).fold(
+                    onSuccess = { alert ->
+                        syncMonitor(deps.app)
+                        call.json(RemoteJson.alert(alert).put("saved", true))
+                    },
+                    onFailure = { error ->
+                        call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Alert rejected")
+                    },
+                )
+                return@post
+            }
             val target = body.text("target", 40).ifBlank { body.text("targetInput", 40) }
             if (pair.isBlank() || target.isBlank()) {
                 call.fail(HttpStatusCode.BadRequest, "Both 'pair' and 'target' are required")
@@ -989,6 +1033,8 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                     .put("feed", deps.app.tradingViewFeed.status.value)
                     .put("quotes", deps.app.tradingViewFeed.quotes.value.size)
                     .put("triggeredCount", deps.app.db.triggeredDao().count())
+                    .put("timeAlerts", alerts.count { it.isTimeAlert && it.enabled == 1 })
+                    .put("nextTimeAlert", runCatching { deps.app.db.alertDao().nextTimeAlert(System.currentTimeMillis())?.triggerTime }.getOrNull())
                     .put("channels", JSONArray(AlertFactory.CHANNELS)),
             )
         }
@@ -2216,7 +2262,10 @@ private fun Route.sessionsRoutes(deps: ServerDeps) {
     route("/api/sessions") {
         get {
             call.require(deps) ?: return@get
-            call.json(sessionsJson(MarketSessions.view()))
+            // The request instant is also the journal's session stamp, and it is
+            // computed on this side so the browser never re-derives market hours.
+            val now = java.time.Instant.now()
+            call.json(sessionsJson(MarketSessions.view(now)).put("now", MarketSessions.labelAt(now)))
         }
     }
 }

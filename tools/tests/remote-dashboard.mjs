@@ -208,7 +208,7 @@ assert(!root.textContent.includes('Loading the calendar'));
 dispose();
 api.get = async (path) => {
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold / USD', symbol: 'XAUUSD' }, { pair: 'EUR / USD', symbol: 'EURUSD' }] };
-  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '1', label: '1M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '1H', label: '1H' }, { value: '4H', label: '4H' }, { value: '1D', label: '1D' }], candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '1', label: '1M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '1H', label: '1H' }, { value: '4H', label: '4H' }, { value: '1D', label: '1D' }], drawings: MARKET_DRAWINGS, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
   if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }], background: 'default', style: { background: '#dce1e6ff' }, backgrounds: [{ id: 'default', label: 'Skin default', color: '' }, { id: 'navy', label: 'Navy', color: '#10243a' }] };
   return { themes: [] };
 };
@@ -245,6 +245,18 @@ api.post = async (path, body) => {
   return {};
 };
 const getMarket = api.get;
+const alertPosts = [];
+const marketPost = api.post;
+api.post = async (path, body) => {
+  if (path === '/api/alerts') { alertPosts.push(body); return { saved: true, id: 'posted' }; }
+  return marketPost(path, body);
+};
+// A box and a vertical level the chart can hit-test. The box covers bars 150-170
+// at 9..11; the vertical level sits on bar 180.
+const MARKET_DRAWINGS = [
+  { id: 'menu-box', tool: 'rect', color: '#f0b90b', width: 1.6, t1: 150 * 60000, t2: 170 * 60000, p1: 11, p2: 9, fillColor: '#f0b90b', fillOpacity: 0.16 },
+  { id: 'menu-vline', tool: 'v', color: '#f0b90b', width: 1.6, t1: 180 * 60000, t2: 180 * 60000, p1: 10, p2: 10 },
+];
 let panesAvailable = true;
 const PANE_SHAPES = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2], six: [6, 2, 3], nine: [9, 3, 3] };
 const PANE_LABELS = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes', six: 'Six panes', nine: 'Nine panes' };
@@ -265,6 +277,16 @@ api.get = async (path) => {
   }
   return getMarket(path);
 };
+// jsdom has no layout: give chart roots a real box so hit-testing (and therefore
+// the drawing menus) works on true pixel distances instead of a 1×1 sliver.
+Object.defineProperty(dom.window.Element.prototype, 'clientWidth', {
+  configurable: true,
+  get() { return this.classList?.contains('chart') ? 900 : 0; },
+});
+Object.defineProperty(dom.window.Element.prototype, 'clientHeight', {
+  configurable: true,
+  get() { return this.classList?.contains('chart') ? 500 : 0; },
+});
 // A persisted favorite should render immediately, before the chart instance exists.
 localStorage.setItem('yildirim.chart.pinnedTools', '["trend"]');
 dispose = await markets(ctx, root, {});
@@ -290,6 +312,62 @@ assert.equal(drawingRail.querySelectorAll('[data-tool]').length, 16, 'all drawin
 assert(drawingRail.querySelector('[data-tool="long"]') && drawingRail.querySelector('[data-tool="short"]'), 'position tools are present');
 assert(root.querySelector('.chart-tool-sidebar [title="Select multiple drawings"]'));
 assert(root.querySelector('.chart-tool-sidebar [aria-label="Drawing colour"]'));
+// Box alerts moved onto the drawings themselves: no toolbar mode, no top-of-chart button.
+assert(!root.querySelector('[title="Create box alert"]'), 'the box-alert toolbar button is gone');
+assert(root.querySelector('.chart-object-menu'), 'the floating object menu is mounted inside the chart');
+assert(root.querySelector('.chart-object-menu').hidden, 'and it starts closed');
+
+const marketCanvas = root.querySelector('.chart-grid > .chart canvas');
+const tap = (x, y) => {
+  for (const type of ['pointerdown', 'pointerup']) {
+    marketCanvas.dispatchEvent(new window.MouseEvent(type, { button: 0, clientX: x, clientY: y, bubbles: true }));
+  }
+};
+// jsdom has no layout, so the chart is a sliver wide; the drawing's own reported
+// point is the only honest place to tap.
+const boxFill = rects.findLast((entry) => entry.canvas === marketCanvas && entry.fill === '#f0b90b' && entry.args[2] > 0);
+assert(boxFill, 'the fixture box is painted');
+tap(boxFill.args[0] + boxFill.args[2] / 2, boxFill.args[1] + boxFill.args[3] / 2);
+const objectMenu = root.querySelector('.chart-object-menu');
+assert(!objectMenu.hidden, 'a tap on a box opens its menu right there');
+assert(objectMenu.textContent.includes('Alert from box'), 'the box menu offers the box alert');
+assert(objectMenu.textContent.includes('Delete'), 'and acts on the drawing it belongs to');
+document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+assert(objectMenu.hidden, 'a click elsewhere dismisses it');
+
+// A vertical level is a different kind of alert: its menu offers a time alert.
+// The vertical line sits at a fixed x, mid-plot in y.
+let opened = false;
+for (let y = 60; y < 420 && !opened; y += 20) {
+  tap(533, y);
+  if (!objectMenu.hidden && objectMenu.dataset.kind === 'vertical') { opened = true; break; }
+  if (!objectMenu.hidden) document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+}
+assert(opened, 'a vertical level opens its menu too');
+assert(objectMenu.textContent.includes('New time alert'), 'a vertical level offers a time alert');
+assert(objectMenu.textContent.includes('Vertical level · time'), 'and says the alert is about a moment, not a price');
+assert(!objectMenu.textContent.includes('New price alert'), 'never a price alert for a moment');
+
+// The menu opens the time-alert form in place: a moment, a channel and a note —
+// no price field, and the whole draft is posted as a time alert.
+alertPosts.length = 0;
+[...objectMenu.querySelectorAll('button')].find((b) => b.textContent.includes('New time alert')).click();
+let timeDialog = document.querySelector('.modal-backdrop');
+assert(timeDialog, 'the time alert form opens');
+assert(![...timeDialog.querySelectorAll('.field__label')].some((l) => /Target price/.test(l.textContent)),
+  'a time alert has no target price');
+const whenField = [...timeDialog.querySelectorAll('.field')].find((f) => f.textContent.startsWith('When')).querySelector('input');
+assert.equal(whenField.type, 'datetime-local', 'the moment is chosen on a date-and-time control');
+whenField.value = '2026-12-01T09:30';
+whenField.dispatchEvent(new window.Event('input'));
+[...timeDialog.querySelectorAll('button')].find((b) => b.textContent.includes('Arm time alert')).click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+const posted = alertPosts.find((entry) => entry.kind === 'time');
+assert(posted, 'the alert is posted to the phone');
+assert.equal(posted.kind, 'time', 'and is a time alert, not a price alert');
+assert.equal(posted.triggerTime, new Date('2026-12-01T09:30').getTime(), 'carrying the chosen epoch');
+assert(!('target' in posted), 'with no price attached');
+document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
 const settingsButton = root.querySelector('[title="Chart settings"]');
 settingsButton.click();
 let settingsDialog = document.querySelector('.modal-backdrop');

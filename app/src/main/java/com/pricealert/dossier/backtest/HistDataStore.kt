@@ -6,7 +6,14 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.pricealert.dossier.data.local.Candle
 import java.io.File
 
-/** App-private, indexed M1 store. Each download is committed atomically. */
+/**
+ * App-private, indexed M1 store. Each downloaded period is committed atomically.
+ *
+ * Import is one transaction with **one compiled statement** bound per row: that is
+ * the fast path on Android (the JNI crossing is what costs, so the statement is
+ * compiled once, never per row), and [HistDataProtocol.readArchive] streams rows
+ * out of the ZIP without building a `String` per line.
+ */
 internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "histdata-m1.db", null, 1) {
     companion object {
         @Volatile private var shared: HistDataStore? = null
@@ -26,6 +33,13 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
 
     fun downloaded(symbol: String, period: String): Boolean = readableDatabase.rawQuery("SELECT 1 FROM periods WHERE symbol=? AND period=?", arrayOf(symbol, period)).use { it.moveToFirst() }
 
+    /**
+     * Streams one archive into the store inside a single transaction.
+     *
+     * [checkCancelled] is consulted every [CANCEL_STRIDE] rows — a few thousand
+     * rows are milliseconds — so pressing cancel rolls the period back promptly
+     * instead of leaving the app busy until a whole year finished.
+     */
     fun importArchive(
         symbol: String,
         period: String,
@@ -34,21 +48,28 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
         checkCancelled: () -> Unit,
     ): Int {
         val db = writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             val stmt = db.compileStatement("INSERT OR IGNORE INTO bars(symbol,time,o,h,l,c,v) VALUES(?,?,?,?,?,?,?)")
             var n = 0
             try {
-                n = file.inputStream().use { input -> HistDataProtocol.readArchive(input, symbol, period, progress = progress) { bar ->
-                    if (n++ % 1024 == 0) checkCancelled()
-                    stmt.bindString(1, symbol); stmt.bindLong(2, bar.time)
-                    stmt.bindDouble(3, bar.open); stmt.bindDouble(4, bar.high); stmt.bindDouble(5, bar.low); stmt.bindDouble(6, bar.close); stmt.bindDouble(7, bar.volume)
+                stmt.bindString(1, symbol)
+                n = file.inputStream().use { input -> HistDataProtocol.readArchive(input, symbol, period) { bar ->
+                    if (n % CANCEL_STRIDE == 0) checkCancelled()
+                    n++
+                    stmt.bindLong(2, bar.time)
+                    stmt.bindDouble(3, bar.open)
+                    stmt.bindDouble(4, bar.high)
+                    stmt.bindDouble(5, bar.low)
+                    stmt.bindDouble(6, bar.close)
+                    stmt.bindDouble(7, bar.volume)
                     stmt.executeInsert()
                 } }
             } finally { stmt.close() }
             checkCancelled()
             db.execSQL("INSERT OR IGNORE INTO periods(symbol,period) VALUES(?,?)", arrayOf(symbol, period))
             db.setTransactionSuccessful()
+            progress(n)
             return n
         } finally { db.endTransaction() }
     }
@@ -67,6 +88,8 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
     fun first(symbol: String): Candle? = queryOne("SELECT time,o,h,l,c,v FROM bars WHERE symbol=? ORDER BY time LIMIT 1", arrayOf(symbol))
     fun atOrAfter(symbol: String, time: Long): Candle? = queryOne("SELECT time,o,h,l,c,v FROM bars WHERE symbol=? AND time>=? ORDER BY time LIMIT 1", arrayOf(symbol, time.toString()))
     fun next(symbol: String, time: Long): Candle? = queryOne("SELECT time,o,h,l,c,v FROM bars WHERE symbol=? AND time>? ORDER BY time LIMIT 1", arrayOf(symbol, time.toString()))
+    /** The newest stored bar: the replay's progress measures against it. */
+    fun last(symbol: String): Candle? = queryOne("SELECT time,o,h,l,c,v FROM bars WHERE symbol=? ORDER BY time DESC LIMIT 1", arrayOf(symbol))
     private fun queryOne(sql: String, args: Array<String>): Candle? = readableDatabase.rawQuery(sql, args).use { if (it.moveToFirst()) Candle(it.getLong(0), it.getDouble(1), it.getDouble(2), it.getDouble(3), it.getDouble(4), it.getDouble(5)) else null }
     fun window(symbol: String, time: Long, limit: Int = 500): List<Candle> {
         val result = mutableListOf<Candle>()
@@ -74,5 +97,10 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
             while (c.moveToNext()) result.add(Candle(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4), c.getDouble(5)))
         }
         return result.asReversed()
+    }
+
+    private companion object {
+        /** Rows between cancellation checks: small enough to feel instant. */
+        const val CANCEL_STRIDE = 2_048
     }
 }

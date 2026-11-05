@@ -51,6 +51,27 @@ const TIME_STEPS = [
   DAY, 2 * DAY, 7 * DAY, 30 * DAY, 90 * DAY, 365 * DAY,
 ];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Time alerts are a separate kind: a vertical level has no price, so its alert
+// fires on the clock, not on a quoted value.
+const TIME_ALERT_COLOR = '#e0a63a';
+/**
+ * A moment in time, written the way the axis would write it: a short clock for
+ * an intraday alert and a date once the alert is a day or more away.
+ */
+export function timeAlertLabel(time, interval = '') {
+  const value = Number(time);
+  if (!Number.isFinite(value)) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const seconds = String(interval || '').toUpperCase().endsWith('S');
+  const stamp = seconds ? `${clock}:${pad(date.getSeconds())}` : clock;
+  const midnight = date.getHours() === 0 && date.getMinutes() === 0 && (!seconds || date.getSeconds() === 0);
+  const sameDay = date.toDateString() === new Date().toDateString();
+  if (sameDay && !midnight) return stamp;
+  return `${MONTHS[date.getMonth()]} ${date.getDate()} · ${stamp}`;
+}
 const RIGHT_GAP_BARS = 9;
 const MIN_BARS = 4;
 const MAX_TIME_SLOTS = 10000;
@@ -123,7 +144,7 @@ export class LiveCandleTransition {
   running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
 }
 
-export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onLevel = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -171,9 +192,11 @@ function saveDrawingStyles() {
   let userSpan = null;
   let userMid = null;
   let alertMode = false;
-  let boxAlertMode = false;
   let draftPrice = null;
   let alerts = [];
+  // Time alerts stand on a vertical level instead of a price, so they cannot
+  // live in `alerts` (which is a list of price levels drawn across the plot).
+  let timeAlerts = [];
   let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
   const pointers = new Map();
   let gesture = null;
@@ -511,6 +534,13 @@ function buildDrawing(kind, a, b) {
     emitDrawings();
   }
 
+  /**
+   * The box under the pointer, with everything a floating alert menu needs.
+   *
+   * `id`/`tool`/`locked` identify a drawn rectangle so the menu can act on it
+   * (alert, lock, delete) without guessing from price levels; indicator boxes
+   * have no drawing behind them and only expose their levels.
+   */
   function boxAtPoint(x, y) {
     if (!geometry || regionOf(x, y) !== 'plot') return null;
     const { xOfTime, yAt, plot } = geometry;
@@ -518,14 +548,69 @@ function buildDrawing(kind, a, b) {
       x >= Math.min(left, right) && x <= Math.max(left, right) && y >= Math.min(top, bottom) && y <= Math.max(top, bottom);
     for (const d of [...drawings].reverse()) {
       if (d.tool === 'rect' && contains(xOfTime(d.t1), xOfTime(d.t2), yAt(d.p1), yAt(d.p2)))
-        return { top: Math.max(d.p1, d.p2), bottom: Math.min(d.p1, d.p2), source: 'drawing' };
+        return { top: Math.max(d.p1, d.p2), bottom: Math.min(d.p1, d.p2), source: 'drawing',
+          id: d.id, tool: d.tool, locked: !!d.locked };
     }
     for (const box of [...(insights.boxes || [])].reverse()) {
       const right = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8 ? plot.right : xOfTime(box.rightTime);
       if (Number.isFinite(box.top) && Number.isFinite(box.bottom) && contains(xOfTime(box.leftTime), right, yAt(box.top), yAt(box.bottom)))
-        return { top: Math.max(box.top, box.bottom), bottom: Math.min(box.top, box.bottom), source: 'indicator' };
+        return { top: Math.max(box.top, box.bottom), bottom: Math.min(box.top, box.bottom), source: 'indicator',
+          id: null, tool: 'rect', locked: true };
     }
     return null;
+  }
+
+  /**
+   * The level under the pointer: a horizontal level is a price, a vertical level
+   * is a moment in time. Neither is a box, so both come back through `onLevel`;
+   * the menu that opens decides which kind of alert the level can carry.
+   */
+  function levelAtPoint(x, y) {
+    if (!geometry || regionOf(x, y) !== 'plot') return null;
+    const { xOfTime, yAt } = geometry;
+    const near = 10;
+    for (const d of [...drawings].reverse()) {
+      if (d.tool === 'h') {
+        const ly = yAt(d.p1);
+        if (Math.abs(y - ly) <= near)
+          return { kind: 'horizontal', price: d.p1, id: d.id, tool: 'h', locked: !!d.locked };
+      } else if (d.tool === 'v') {
+        const lx = xOfTime(d.t1);
+        if (Math.abs(x - lx) <= near)
+          return { kind: 'vertical', time: d.t1, id: d.id, tool: 'v', locked: !!d.locked };
+      }
+    }
+    return null;
+  }
+
+  /** Draw the armed time alerts as vertical rules in the plot. */
+  function drawTimeAlerts() {
+    if (!geometry) return;
+    const { plot, xOfTime } = geometry;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+    ctx.font = font(10.5, 600);
+    timeAlerts.forEach((entry) => {
+      const time = Number(entry.triggerTime);
+      if (!Number.isFinite(time)) return;
+      const x = xOfTime(time);
+      if (!Number.isFinite(x) || x < plot.left - 1 || x > plot.right + 1) return;
+      const color = entry.color || style.timeAlert || TIME_ALERT_COLOR;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(x, plot.top); ctx.lineTo(x, plot.bottom); ctx.stroke();
+      ctx.setLineDash([]);
+      const label = `⏱ ${entry.label || timeAlertLabel(time, snapshot.interval)}`;
+      const width = ctx.measureText(label).width + 10;
+      const left = clamp(x + 3, plot.left, Math.max(plot.left, plot.right - width));
+      ctx.globalAlpha = 0.14;
+      ctx.fillRect(left, plot.top + 4, width, 15);
+      ctx.globalAlpha = 1;
+      ctx.fillText(label, left + 5, plot.top + 15);
+    });
+    ctx.restore();
   }
 
   canvas.addEventListener('pointerdown', (event) => {
@@ -544,10 +629,6 @@ function buildDrawing(kind, a, b) {
       return;
     }
     if (!geometry) return;
-    if (boxAlertMode) {
-      gesture = { mode: 'box-alert', x: p.x, y: p.y, moved: false };
-      return;
-    }
     if (alertMode) {
       const anchor = pointOf(p.x, p.y);
       if (anchor) draftPrice = anchor.p;
@@ -620,6 +701,15 @@ function buildDrawing(kind, a, b) {
         return;
       }
       selectDrawing(null);
+      // A tap that lands on nothing gives the drawing behind it a menu: the box
+      // menu for a rectangle, the level menu for a horizontal or vertical level.
+      const box = boxAtPoint(p.x, p.y);
+      const level = box ? null : levelAtPoint(p.x, p.y);
+      if (box || level) {
+        gesture = { mode: 'pick', x: p.x, y: p.y, moved: false, box, level };
+        canvas.style.cursor = 'pointer';
+        return;
+      }
     }
     gesture = { mode: region, x: p.x, y: p.y };
     canvas.style.cursor = region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grabbing';
@@ -654,8 +744,12 @@ function buildDrawing(kind, a, b) {
       schedule();
       return;
     }
-    if (gesture.mode === 'box-alert') {
-      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 6) gesture.moved = true;
+    if (gesture.mode === 'pick') {
+      // Dragging away from the drawing turns the tap into a normal chart pan.
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 5) {
+        gesture = { mode: regionOf(gesture.x, gesture.y), x: gesture.x, y: gesture.y };
+        canvas.style.cursor = 'grabbing';
+      }
       return;
     }
     if (gesture.mode === 'edit') {
@@ -720,14 +814,33 @@ function buildDrawing(kind, a, b) {
       notifySelection();
       emitDrawings();
     }
+    // A tap that selected a box or a level (but never moved it) opens that
+    // object's menu: dragging still moves the drawing, a click asks what to do
+    // with it. This is the whole replacement for the old "box alert" mode.
+    if (gesture?.mode === 'edit' && !gesture.moved && gesture.start) {
+      const at = localPoint(event);
+      const box = boxAtPoint(at.x, at.y);
+      const level = box ? null : levelAtPoint(at.x, at.y);
+      if (level || box) {
+        gesture = null;
+        canvas.style.cursor = 'grab';
+        if (level) onLevel?.(level);
+        else onBoxAlert?.(box);
+        schedule();
+        return;
+      }
+    }
     if (gesture?.mode === 'alert') {
       if (draftPrice != null) onAlert?.(draftPrice);
       draftPrice = null;
     }
-    if (gesture?.mode === 'box-alert' && !gesture.moved) {
-      const box = boxAtPoint(gesture.x, gesture.y);
-      if (box) { boxAlertMode = false; onBoxAlert?.(box); }
-      else onBoxAlert?.(null);
+    if (gesture?.mode === 'pick') {
+      if (gesture.level) onLevel?.(gesture.level);
+      else if (gesture.box) onBoxAlert?.(gesture.box);
+      gesture = null;
+      canvas.style.cursor = 'grab';
+      schedule();
+      return;
     }
     if (gesture?.mode === 'draw' && draft) {
       const singlePoint = draft.tool === 'v' || draft.tool === 'h' || isPosition(draft.tool);
@@ -1143,6 +1256,7 @@ function buildDrawing(kind, a, b) {
     drawInsights();
     drawDrawings(liveClose);
     drawAlerts();
+    drawTimeAlerts();
     drawAxis(width, low, span, yAt, liveClose);
     drawTimeAxis(candles, xAt, plot, height, slot);
     drawLegend(width);
@@ -1766,18 +1880,68 @@ function buildDrawing(kind, a, b) {
     setAlertMode(enabled) {
       cancelGesture();
       alertMode = enabled;
-      if (enabled) boxAlertMode = false;
-      canvas.style.cursor = enabled ? 'crosshair' : 'grab';
-      schedule();
-    },
-    setBoxAlertMode(enabled) {
-      cancelGesture();
-      boxAlertMode = enabled;
-      if (enabled) alertMode = false;
       canvas.style.cursor = enabled ? 'crosshair' : 'grab';
       schedule();
     },
     setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
+    /**
+     * Armed time alerts for the instrument on screen. Each entry is
+     * `{ id, triggerTime, label? }`; they are drawn as vertical rules so a time
+     * alert is visibly a different kind from a price line.
+     */
+    setTimeAlerts(next) { timeAlerts = Array.isArray(next) ? next : []; schedule(); },
+    /** The drawing behind an id, for a menu that must act on what was tapped. */
+    findDrawing(id) { return drawings.find(d => d.id === id) || null; },
+    /** Select one drawing by id (the menu needs a selection to edit its note). */
+    setSelectionById(id) {
+      const target = drawings.find(d => d.id === id);
+      if (!target) return false;
+      selectDrawing(target);
+      return true;
+    },
+    /** Replace the note on one drawing by id. */
+    setNoteById(id, note) {
+      const target = drawings.find(d => d.id === id);
+      if (!target) return false;
+      pushHistory();
+      drawings = drawings.map(d => (d.id === id ? { ...d, note: String(note || '').slice(0, 160) } : d));
+      notifySelection(); emitDrawings();
+      return true;
+    },
+    /**
+     * Where a drawing sits on screen, relative to the plot, so a menu can open
+     * beside it. A box anchors at its centre, a level at its visible middle.
+     */
+    drawingPoint(id) {
+      const d = drawings.find(entry => entry.id === id);
+      if (!geometry || !d) return null;
+      const { plot, xOfTime, yAt } = geometry;
+      let x; let y;
+      if (d.tool === 'h') { x = (plot.left + plot.right) / 2; y = yAt(d.p1); }
+      else if (d.tool === 'v') { x = xOfTime(d.t1); y = (plot.top + plot.bottom) / 2; }
+      else { x = (xOfTime(d.t1) + xOfTime(d.t2)) / 2; y = (yAt(d.p1) + yAt(d.p2)) / 2; }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      return { x, y };
+    },
+    /** Delete one drawing by id, used by the box menu without changing selection. */
+    deleteDrawingById(id) {
+      if (!drawings.some(d => d.id === id)) return false;
+      pushHistory();
+      drawings = drawings.filter(d => d.id !== id);
+      setSelection([...selectedIds].filter(key => selectedIds.has(key) && key !== id), selectedId === id ? null : selectedId);
+      emitDrawings();
+      return true;
+    },
+    /** Lock or unlock one drawing by id; locked shapes resist every edit. */
+    toggleLockById(id) {
+      const target = drawings.find(d => d.id === id);
+      if (!target) return false;
+      pushHistory();
+      drawings = drawings.map(d => (d.id === id ? { ...d, locked: !d.locked } : d));
+      setSelection([...selectedIds], selectedId);
+      emitDrawings();
+      return true;
+    },
     setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [], ...(next || {}) }; schedule(); },
     setDrawings(next) {
       // Never replace the underlying object halfway through a drag.
@@ -1890,6 +2054,18 @@ function buildDrawing(kind, a, b) {
     },
     undo: undoDrawings,
     redo: redoDrawings,
+    /**
+     * The drawings as they are right now, for features that file the chart
+     * somewhere (Send to journal). Copies, so a caller cannot mutate the chart.
+     */
+    getDrawings() { return drawings.map((d) => ({ ...d })); },
+    /**
+     * A PNG data URL of exactly what the canvas shows. Encoding happens here
+     * because the canvas lives here; the caller only decides where it goes.
+     */
+    toImageDataUrl(type = 'image/png') {
+      try { return canvas.toDataURL(type); } catch { return null; }
+    },
     clearDrawings() {
       cancelGesture();
       if (tool === 'v') { tool = 'none'; canvas.style.cursor = 'grab'; onToolChange?.('none'); }
@@ -1946,6 +2122,7 @@ function defaultStyle() {
     legendTitle: '#e9e4d6',
     legendLabel: '#8b877b',
     accent: '#3bc47a',
+    timeAlert: '#e0a63a',
     bull: '#0ab312',
     bear: '#0f0f0f',
   };

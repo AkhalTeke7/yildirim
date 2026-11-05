@@ -125,6 +125,19 @@ object MarketSessions {
      * way. When two floors overlap the earlier one wins, so a trade is counted
      * once rather than twice.
      */
+    /**
+     * The journal's session line for [moment]: the open floors in market order,
+     * or "Closed" between New York's close and Sydney's open.
+     *
+     * The journal stores this as text, so it must be a finished sentence and not
+     * an id a later reader has to resolve.
+     */
+    fun labelAt(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String {
+        val today = moment.atZone(zone).toLocalDate()
+        val open = ALL.filter { overlaps(it, moment, today) }.map { it.city }
+        return open.joinToString(" + ").ifBlank { "Closed" }
+    }
+
     fun openAt(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
         val today = moment.atZone(zone).toLocalDate()
         return ALL.firstOrNull { session -> overlaps(session, moment, today) }?.city

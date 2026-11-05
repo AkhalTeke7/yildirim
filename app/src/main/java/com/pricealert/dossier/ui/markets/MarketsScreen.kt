@@ -44,6 +44,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -84,6 +85,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +125,10 @@ import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureConfirmationConfig
 import com.pricealert.dossier.ui.alerts.AlertConditionPicker
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
+import com.pricealert.dossier.journal.JournalCapture
+import com.pricealert.dossier.journal.JournalCaptureService
+import com.pricealert.dossier.journal.JournalSendResult
+import com.pricealert.dossier.journal.isPositionTool
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.PriceQuote
@@ -627,10 +633,18 @@ private fun MarketCard(
     var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol) { mutableStateOf(false) }
-    var historyOpen by remember(market.symbol) { mutableStateOf(false) }
     var layoutMenuOpen by remember { mutableStateOf(false) }
+    // A replay borrows *this* chart: no second chart, no second window.
+    val replay = rememberChartReplay(market.symbol)
+    var replayPrompt by remember(market.symbol) { mutableStateOf(false) }
+    // Send to journal: the file write runs on the card's scope, and the flag keeps
+    // a second tap from filing the same chart twice while the first is encoding.
+    val journalScope = rememberCoroutineScope()
+    var journalBusy by remember(market.symbol) { mutableStateOf(false) }
 
-    if (historyOpen) HistoricalBacktest(market, settings, onClose = { historyOpen = false })
+    if (replayPrompt && replay != null) {
+        ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
+    }
 
     val drawingKey = ChartDrawings.key(market.symbol, interval)
     val drawings = remember(settings.chartDrawings, drawingKey) {
@@ -876,8 +890,14 @@ private fun MarketCard(
         )
 
         Spacer(Modifier.height(14.dp))
-        if (com.pricealert.dossier.backtest.HistDataProtocol.providerSymbol(market.symbol) != null) {
-            DossierButton("Historical backtest", onClick = { historyOpen = true }, modifier = Modifier.fillMaxWidth())
+        if (replay != null) {
+            DossierButton(
+                text = if (replay.active) "Replay running · controls on chart" else "Historical replay",
+                onClick = {
+                    if (replay.active) replay.exit() else replayPrompt = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(12.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -963,6 +983,54 @@ private fun MarketCard(
         }
         Spacer(Modifier.height(8.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
+        // While a replay runs the chart shows revealed history instead of the live
+        // feed, and the floating panel below drives it. Everything else in the
+        // screen keeps working: the replay is a lens, not a modal takeover.
+        val replaying = replay?.active == true
+        val replayCandles = replay?.let { replayBars(it.candles, it.timeframe) }.orEmpty()
+        // Files the chart under the trader's eyes — replay bars when a replay is
+        // running, otherwise the live feed — with the position tool's levels and any
+        // drawing note. The session and the clock are filled in, not asked for:
+        // that is the whole point of the button.
+        val sendToJournal: () -> Unit = {
+            if (!journalBusy) {
+                val chartBars = if (replaying) replayCandles else chart.candles
+                val positionNote = drawings.firstOrNull { it.isPositionTool() && it.note.isNotBlank() }?.note
+                    ?: drawings.firstOrNull { it.note.isNotBlank() }?.note
+                    ?: ""
+                journalBusy = true
+                journalScope.launch {
+                    // The button reports the session and the clock it filled in, so
+                    // the trader sees what the entry says without opening the journal.
+                    val result = runCatching {
+                        JournalCaptureService.send(
+                            context = context,
+                            repository = (context.applicationContext as PriceAlertApp).journal,
+                            capture = JournalCapture(
+                                symbol = market.symbol,
+                                pair = market.pair,
+                                timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
+                                candles = chartBars,
+                                drawings = drawings,
+                                note = positionNote,
+                                timeframeMinutes = if (replaying) replay?.timeframe ?: 0
+                                else (intervalMillis(interval) / 60_000L).toInt(),
+                            ),
+                        )
+                    }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
+                    journalBusy = false
+                    Toast.makeText(
+                        context,
+                        when (result) {
+                            is JournalSendResult.Saved -> "Saved to journal · ${result.session} · ${result.time}"
+                            is JournalSendResult.Failed -> "Could not save: ${result.message}"
+                        },
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+        // SNIP:journal
         Box(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it }) {
             if (paneLayout.count > 1) {
                 // Split view is a viewing mode: pane 0 keeps the drawing tools, the
@@ -986,13 +1054,13 @@ private fun MarketCard(
                 )
             } else {
             PriceChart(
-                candles = chart.candles,
+                candles = if (replaying) replayCandles else chart.candles,
                 precision = marketMeta.fixed,
                 modifier = Modifier.fillMaxWidth().height(chartHeight),
                 layers = indicators,
-                resetKey = market.symbol + interval,
+                resetKey = if (replaying) "replay-" + market.symbol else market.symbol + interval,
                 viewportKey = market.symbol,
-                loading = chart.loading,
+                loading = chart.loading && !replaying,
                 bullColor = settings.candleBull,
                 bearColor = settings.candleBear,
                 candleAppearance = settings.candleAppearance,
@@ -1008,9 +1076,10 @@ private fun MarketCard(
                 onToggleSelection = toggleSelection,
                 onUpdateDrawing = updateDrawing,
                 onUpdateDrawingGroup = updateDrawingGroup,
-                symbol = market.symbol,
-                timeframeLabel = intervalLabel(interval),
-                intervalMs = intervalMillis(interval),
+                symbol = if (replaying) "HISTDATA:" + replay.symbol else market.symbol,
+                timeframeLabel = if (replaying) "M1 REPLAY" else intervalLabel(interval),
+                // A replay has no live bar close, so the countdown is switched off.
+                intervalMs = if (replaying) 0L else intervalMillis(interval),
                 skinId = settings.chartSkin,
                 backgroundColor = settings.chartBackground,
                 // While the alert line is armed the chart places it on its own
@@ -1023,6 +1092,16 @@ private fun MarketCard(
                     null
                 },
             )
+            if (replaying && replay != null) {
+                // Floating *over* the chart it drives: progress, play/pause, one bar.
+                ReplayOverlay(
+                    state = replay,
+                    fixed = marketMeta.fixed,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 8.dp),
+                )
+            }
             QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
                 indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
                 Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 32.dp))
@@ -1976,6 +2055,8 @@ private fun FullscreenChartDialog(
                         onIndicators = onOpenIndicators,
                         onAppearance = onOpenAppearance,
                         indicatorCount = indicators.size,
+                        onSendToJournal = sendToJournal,
+                        journalBusy = journalBusy,
                         sideInsets = railInsets,
                     )
                     var chartSize by remember { mutableStateOf(IntSize.Zero) }
@@ -2129,6 +2210,9 @@ private fun DrawingRail(
     onIndicators: () -> Unit,
     onAppearance: () -> Unit,
     indicatorCount: Int,
+    /** Files the chart as a journal entry; disabled while a send is in flight. */
+    onSendToJournal: () -> Unit,
+    journalBusy: Boolean,
     sideInsets: Modifier,
 ) {
     val palette = Dossier.colors
@@ -2190,6 +2274,20 @@ private fun DrawingRail(
                 Icons.AutoMirrored.Filled.ShowChart,
                 contentDescription = "Draw alert line",
                 tint = if (alertArmed) palette.onFilled else palette.muted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(enabled = !journalBusy, onClick = onSendToJournal),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.NoteAdd,
+                contentDescription = "Send to journal",
+                tint = if (journalBusy) palette.dim else palette.muted,
                 modifier = Modifier.size(18.dp),
             )
         }

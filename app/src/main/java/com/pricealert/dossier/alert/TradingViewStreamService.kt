@@ -17,7 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Keeps the shared TradingView quote feed alive while one or more alerts are armed. */
@@ -64,6 +66,14 @@ class TradingViewStreamService : Service() {
             }
         }
         runCatching { app.tradingViewFeed.acquire(this) }
+        // A time alert is fired by the clock, not by a quote: this beat is what
+        // makes a vertical level ring even when the market feed is silent.
+        scope.launch {
+            while (isActive) {
+                runCatching { app.alertEngine.processTimeAlerts() }
+                delay(TIME_TICK_MS)
+            }
+        }
         scope.launch {
             app.tradingViewFeed.status.collect { status ->
                 updateNotification(status)
@@ -118,6 +128,9 @@ class TradingViewStreamService : Service() {
     companion object {
         private const val CHANNEL_ID = "pa_tv_live_monitor"
         private const val NOTIFICATION_ID = 4430
+
+        /** One second is the resolution of a time alert; ticks cost nothing when none is armed. */
+        private const val TIME_TICK_MS = 1_000L
 
         /** Starts/stops the foreground monitor based on enabled alerts in Room. */
         suspend fun sync(context: Context) {

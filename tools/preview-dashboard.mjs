@@ -72,6 +72,27 @@ const PANE_SHAPES = {
   nine: { label: 'Nine panes', count: 9, rows: 3, columns: 3 },
 };
 let paneLayout = 'single';
+
+// A day of M1-ish history so the replay panel has something to walk through in
+// this preview. Each bar is one minute; the store on a phone holds years.
+const HISTORY = (() => {
+  const bars = [];
+  let price = 4140;
+  const start = Date.UTC(2024, 0, 2, 5, 0); // 00:00 UTC−5
+  for (let i = 0; i < 600; i += 1) {
+    const drift = Math.sin(i / 17) * 0.6 + Math.cos(i / 5) * 0.25;
+    const open = price;
+    price = Math.max(1, price + drift);
+    const close = price;
+    bars.push({
+      t: start + i * 60_000,
+      o: Number(open.toFixed(2)), h: Number((Math.max(open, close) + 0.35).toFixed(2)),
+      l: Number((Math.min(open, close) - 0.35).toFixed(2)), c: Number(close.toFixed(2)), v: 0,
+    });
+  }
+  return { bars, cursor: 0 };
+})();
+
 const paneSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'BTCUSD'];
 const paneIntervals = ['5', '15', '1H', '4H'];
 
@@ -107,6 +128,13 @@ const DRAWINGS = [
   { id: 'preview-position', tool: 'long', color: '#4aa3ff', width: 1.6, dash: null,
     t1: Date.UTC(2026, 10, 4, 7, 20), p1: 4128, p2: 4160, stopPrice: 4112,
     t2: Date.UTC(2026, 10, 4, 8, 50) },
+  // A box and a vertical level, because their tap menus are the alert entry points.
+  { id: 'preview-box', tool: 'rect', color: '#f0b90b', width: 1.6,
+    t1: Date.UTC(2026, 10, 4, 7, 0), t2: Date.UTC(2026, 10, 4, 8, 30), p1: 4172, p2: 4144,
+    fillColor: '#f0b90b', fillOpacity: 0.16 },
+  { id: 'preview-vline', tool: 'v', color: '#e0a63a', width: 1.6,
+    t1: Date.UTC(2026, 10, 4, 9, 0), t2: Date.UTC(2026, 10, 4, 9, 0), p1: 4152, p2: 4152,
+    note: 'London open' },
 ];
 
 const ALERTS = [{
@@ -212,6 +240,34 @@ function api(pathname, method, body) {
     const pane = panesPayload().panes[index];
     return { index, symbol: pane.symbol, interval: pane.interval, chart: pane };
   }
+  // ---- historical replay, so the over-chart panel can be exercised here.
+  if (pathname === '/api/markets/history' && method === 'GET') {
+    return { symbol: 'XAUUSD', available: true, differentFeed: false, first: HISTORY.bars[0].t };
+  }
+  if (pathname === '/api/markets/history/progress') {
+    return { active: false, message: null };
+  }
+  if (pathname === '/api/markets/history' && method === 'POST') {
+    const action = body?.action;
+    if (action === 'periods') return { periods: [] };
+    if (action === 'download') return { ok: true, period: body.period, imported: 0, missing: [] };
+    if (action === 'open') {
+      const from = Math.max(0, HISTORY.bars.findIndex((bar) => Number.isFinite(bar.t) && Boolean(body?.date)));
+      HISTORY.cursor = Math.min(HISTORY.bars.length - 1, from + 60);
+      return {
+        found: true, gap: false, symbol: 'XAUUSD',
+        end: HISTORY.bars.at(-1).t,
+        candles: HISTORY.bars.slice(Math.max(0, HISTORY.cursor - 120), HISTORY.cursor + 1),
+      };
+    }
+    if (action === 'next') {
+      const after = Number(body?.after);
+      const index = HISTORY.bars.findIndex((bar) => bar.t > after);
+      if (index < 0) return { found: false, gap: false, candles: [] };
+      HISTORY.cursor = index;
+      return { found: true, gap: false, symbol: 'XAUUSD', end: HISTORY.bars.at(-1).t, candles: [HISTORY.bars[index]] };
+    }
+  }
   if (pathname === '/api/markets/chart/open') return MARKET.chart(body?.interval || '5');
   if (pathname === '/api/markets/chart') return MARKET.chart(typeof body?.interval === 'string' ? body.interval : '5');
   if (pathname === '/api/markets/refresh') return { message: 'Preview snapshot', count: PAIRS.length, quotes: MARKET.quotes.quotes };
@@ -219,9 +275,27 @@ function api(pathname, method, body) {
     || pathname === '/api/markets/hidden' || pathname === '/api/markets/drawings') {
     return { saved: true, ...MARKET.skins };
   }
+  if (pathname === '/api/alerts' && method === 'POST') {
+    ALERTS.push({
+      id: `preview-alert-${ALERTS.length}`, pair: body?.pair || 'Gold / USD', symbol: 'XAUUSD',
+      kind: body?.kind === 'time' ? 'time' : 'price',
+      triggerTime: Number(body?.triggerTime) || 0,
+      targetInput: body?.targetInput || body?.target || '4180',
+      target: Number(body?.target) || 4180, direction: 'above', state: 'up',
+      note: body?.note || '', channel: body?.channel || 'Phone', enabled: true,
+      currentPrice: 4152.4, phase: 'zone', createdAt: Date.now(),
+    });
+    return { saved: true };
+  }
   if (pathname === '/api/alerts') return { alerts: ALERTS, channels: ['Phone'], pairs: PAIRS.map((pair) => pair.pair) };
   if (pathname === '/api/alerts/engine') return { total: 1, enabled: 1, feed: 'preview', quotes: PAIRS.length };
-  if (pathname === '/api/indicators/chart') return { attached: [] };
+  // Two attached studies, so the collapsed-by-default indicator list is visible.
+  if (pathname === '/api/indicators/chart') return {
+    attached: [
+      { id: 'preview-ema', name: 'EMA 21 / 55', visible: true, settings: {} },
+      { id: 'preview-rsi', name: 'RSI 14', visible: true, settings: {} },
+    ],
+  };
   if (pathname === '/api/indicators/run') return { result: { overlay: true, boxes: [], plots: [], hlines: [], lines: [], labels: [], bgcolors: [] } };
   return null;
 }

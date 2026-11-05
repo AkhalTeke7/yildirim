@@ -15,13 +15,23 @@ assert 'private val CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe
 assert 'private val REMOTE_CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.pairs' in routes
 for interval, label, millis in [
     ('1S', '1S', '1_000L'), ('5S', '5S', '5_000L'), ('10S', '10S', '10_000L'),
-    ('1', '1M', '60_000L'), ('3', '3M', '180_000L'), ('5', '5M', '300_000L'),
-    ('10M', '10M', '600_000L'), ('15', '15M', '900_000L'), ('30', '30M', '1_800_000L'),
-    ('45M', '45M', '2_700_000L'), ('1H', '1H', '3_600_000L'), ('2H', '2H', '7_200_000L'),
+    ('1', '1M', '60_000L'), ('2', '2M', '120_000L'), ('3', '3M', '180_000L'),
+    ('5', '5M', '300_000L'), ('10M', '10M', '600_000L'), ('15', '15M', '900_000L'),
+    ('30', '30M', '1_800_000L'), ('45M', '45M', '2_700_000L'),
+    ('1H', '1H', '3_600_000L'), ('2H', '2H', '7_200_000L'), ('3H', '3H', '10_800_000L'),
     ('4H', '4H', '14_400_000L'), ('5H', '5H', '18_000_000L'), ('1D', '1D', '0L'),
 ]:
     assert f'("{interval}", "{label}", {millis})' in timeframes, (interval, label)
 assert 'fun barMillis(value: String): Long = of(value)?.barMs ?: 0L' in timeframes
+# The browser's clock uses the same bar length, not a second short hard-coded list.
+remote_json = (root / 'app/src/main/java/com/pricealert/dossier/remote/RemoteJson.kt').read_text()
+assert '.put("intervalMs", ChartTimeframe.barMillis(snapshot.interval))' in remote_json
+assert '.put("barMs", ChartTimeframe.barMillis(entry.first))' in routes
+chart_countdown = (root / 'app/src/main/assets/remote/js/candle-countdown.js').read_text()
+chart_js = (root / 'app/src/main/assets/remote/js/chart.js').read_text()
+assert "if (/^\\d+D$/.test(code)) return 0;" in chart_countdown
+assert 'snapshotIntervalMs(snapshot)' in chart_js
+assert 'candleIntervalMs(snapshot.interval)' not in chart_js
 # Seconds come from quote updates on the same socket; non-native minute/hour
 # intervals are built from 1M, 15M or 1H source bars instead of direct series calls.
 assert '"qsd" -> mergeQuote(packet)' in feed
@@ -58,6 +68,9 @@ preview = (root / 'tools/preview-dashboard.mjs').read_text()
 preview_pairs = re.findall(r"\{ value: '([^']+)', label: '([^']+)', ms:", preview)
 kotlin_pairs = re.findall(r'[A-Z0-9]+\("([^"]+)", "([^"]+)", [0-9_]+L\)', timeframes)
 assert preview_pairs == kotlin_pairs, (preview_pairs, kotlin_pairs)
+assert "].map((entry) => ({ ...entry, barMs: entry.value === '1D' ? 0 : entry.ms }));" in preview
+assert 'intervalMs: INTERVALS.find' in preview
+assert '({ value, label, barMs })' in preview
 assert "pathname === '/api/markets/panes'" in preview
 assert "pathname === '/api/markets/panes/layout'" in preview
 assert "pathname === '/api/markets/panes/open'" in preview
@@ -93,8 +106,22 @@ pinned_block = styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
 assert 'background: var(--panel);' in pinned_block, 'the floating palette uses the menu surface'
 assert 'border: 1px solid var(--line-strong);' in pinned_block, 'and the menu border'
 assert 'rgba(12, 13, 16, .94)' not in pinned_block, 'it is no longer a hard-coded dark strip'
-assert '.chart-pinned-tool__label {' in styles, 'each chip shows its tool name beside the icon'
-assert 'chart-pinned-tool__label' in web, 'and the chip markup actually renders that label'
+assert '.chart-pinned-tool__label' not in styles, 'icon-only chips no longer carry a text label'
+assert 'chart-pinned-tool__label' not in web, 'and the chip markup renders only the icon'
+pinned_action = styles.split('.chart-pinned-tool__action {', 1)[1].split('}', 1)[0]
+assert 'width: 32px; height: 32px;' in pinned_action, 'the icon chips are compact squares'
+assert 'left: 10px;' in pinned_block, 'the palette stays glued to the left edge'
+assert 'const PINNED_LEFT_PX = 10;' in web
+assert 'pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;' in web
+assert 'pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };' in web, 'only the Y drag is tracked'
+assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in web, 'only Y is remembered'
+# Chart settings section headers are bolder, and the redundant panels are gone.
+settings_view = (root / 'app/src/main/assets/remote/js/views/settings.js').read_text()
+assert "class: 'stack chart-settings'" in web
+assert '.chart-settings .section-label__text {' in styles
+assert 'font-weight: 700;' in styles.split('.chart-settings .section-label__text {', 1)[1].split('}', 1)[0]
+assert "sectionLabel('', 'Hidden instruments')" not in web
+assert "Watchlist & session details" not in settings_view
 assert 'LiveCandleTransition()' in chart and 'withFrameNanos' in chart
 assert 'legendBar.close' in chart and 'formatPrice(lastPrice' in chart
 assert 'axisScale.values.forEach { price ->' in chart
@@ -115,4 +142,4 @@ assert 'private fun nextDash(' in markets and 'private fun nextChannelWidth(' in
 assert 'contentDescription = "Drawing line style"' in markets
 assert 'contentDescription = "Channel width"' in markets
 
-print('OK — shared timeframe list, synthetic seconds/2M/45M/5H resampling, line style and channel width parity, interval routing, native plot and display-only animation wiring')
+print('OK — shared 17-timeframe list and countdown durations, synthetic seconds/2M/45M/5H resampling, icon-only Y-drag pinned palette, bold chart settings headers, redundant panels removed, interval routing, native plot and display-only animation wiring')

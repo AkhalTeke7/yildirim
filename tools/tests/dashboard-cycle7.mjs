@@ -160,20 +160,20 @@ const bus = await import('../../app/src/main/assets/remote/js/bus.js');
   grip.dispatchEvent(point('pointerup', 260, 180));
   await wait(80);
 
-  assert.match(palette.style.left, /^\d+px$/, 'dragging writes a horizontal position');
-  assert.match(palette.style.top, /^\d+px$/, 'and a vertical one');
-  assert.notEqual(palette.style.left, '0px', 'the palette actually moved');
+  assert.equal(palette.style.left, '10px', 'the palette stays glued to the left edge');
+  assert.match(palette.style.top, /^\d+px$/, 'dragging writes a vertical position');
+  assert.notEqual(palette.style.top, '10px', 'the palette actually moved down');
   const saved = JSON.parse(window.localStorage.getItem('yildirim.chart.pinnedToolsPosition') || 'null');
-  assert(saved && saved.left === palette.style.left && saved.top === palette.style.top,
-    'the position is remembered for next time');
+  assert(saved && saved.top === palette.style.top && !('left' in saved),
+    'only the Y position is remembered for next time');
 
   // Pinning another tool re-renders the chips and must keep the moved position.
   const before = {left: palette.style.left, top: palette.style.top};
   const star = root.querySelector('.chart-drawing-pin:not([aria-pressed="true"])');
   star.click();
   await wait(120);
-  assert.equal(palette.style.left, before.left, 'a chip change keeps the horizontal position');
-  assert.equal(palette.style.top, before.top, 'a chip change keeps the vertical position');
+  assert.equal(palette.style.left, before.left, 'a chip change keeps the left edge fixed');
+  assert.equal(palette.style.top, before.top, 'and keeps the vertical position');
   assert(palette.querySelector('.chart-pinned-tools__grip'), 'and keeps the grip');
 
   // Coming back to the chart later (the view is rebuilt, the DOM is fresh) has to
@@ -181,8 +181,8 @@ const bus = await import('../../app/src/main/assets/remote/js/bus.js');
   window.localStorage.setItem('yildirim.chart.pinnedToolsPosition', JSON.stringify({left: '120px', top: '80px'}));
   root.querySelector('.chart-drawing-pin[aria-pressed="true"]').click();
   await wait(120);
-  assert.equal(palette.style.left, '120px', 'a rebuilt palette returns to the remembered spot');
-  assert.equal(palette.style.top, '80px', 'vertically too');
+  assert.equal(palette.style.left, '10px', 'a saved X value is ignored on rebuild');
+  assert.equal(palette.style.top, '80px', 'and the remembered Y comes back');
 }
 
 // ------------------------------------------------------ 3. delete asks first

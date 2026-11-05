@@ -65,7 +65,7 @@ const INTERVALS = [
   { value: '4H', label: '4H', ms: 14400e3 },
   { value: '5H', label: '5H', ms: 18000e3 },
   { value: '1D', label: '1D', ms: 86400e3 },
-];
+].map((entry) => ({ ...entry, barMs: entry.value === '1D' ? 0 : entry.ms }));
 
 // Split view has to answer too, otherwise the chart card's Promise.all fails and
 // the preview looks broken rather than sparse.
@@ -211,7 +211,8 @@ const MARKET = {
   pairs: { pairs: PAIRS },
   chart: (interval = '5') => ({
     symbol: 'XAUUSD', interval, status: 'Preview · sample bars', loading: false, failed: false,
-    requestedBars: 300, intervals: INTERVALS.map(({ value, label }) => ({ value, label })),
+    requestedBars: 300, intervalMs: INTERVALS.find((entry) => entry.value === interval)?.barMs || 0,
+    intervals: INTERVALS.map(({ value, label, barMs }) => ({ value, label, barMs })),
     candles: candles(300, interval, 4152), drawings: DRAWINGS,
     candleColors: { bull: '#0ab312', bear: '#e34f57' },
   }),

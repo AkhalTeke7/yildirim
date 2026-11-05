@@ -1408,13 +1408,13 @@ td.mono-cell {
 .journal-chart__caption { font-family: 'Vazirmatn', 'Inter', sans-serif; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journal-note { background: var(--panel-2); padding: 15px; border-radius: 10px; }
 .journal-note p { white-space: pre-wrap; margin-bottom: 0; }
-.remote-ai { height: calc(100dvh - 200px); min-height: 580px; border: 1px solid var(--line); border-radius: 12px; --font-mono: 'JetBrains Mono', monospace; --font-display: 'Fraunces', serif; --font-orkhon: 'Orkhon', serif; }
+.remote-ai { height: calc(100dvh - 150px); min-height: 560px; border: 1px solid var(--line); border-radius: 12px; --font-mono: 'JetBrains Mono', monospace; --font-display: 'Fraunces', serif; --font-orkhon: 'Orkhon', serif; }
 .remote-ai .ai-stage { min-height: 260px; }
 .remote-ai .ai-rail { background: var(--panel); }
 .remote-ai .ai-composer-dock { padding: 16px 24px; background: var(--panel); border-top: 1px solid var(--line); }
 .remote-ai .ai-composer-dock textarea { min-height: 65px; }
 .remote-ai .ai-composer-chips { padding: 10px 24px; }
-.remote-ai .msg { display: block; margin: 16px auto; max-width: 900px; padding: 15px; }
+.remote-ai .msg { display: block; margin: 10px auto; max-width: 900px; padding: 12px; }
 .remote-ai .msg-user { background: var(--panel-2); border-radius: 14px; }
 .remote-ai .msg-text { white-space: pre-wrap; }
 .remote-ai .ai-hero { position: relative; min-height: 100%; }
@@ -1430,7 +1430,7 @@ td.mono-cell {
 .journal-summary .stat__value { font-size: 23px; }
 
 /* Roomy dossier-style console: skills become a compact top strip. */
-.remote-ai { height: calc(100dvh - 170px); min-height: 700px; width: 100%; flex-direction: column; border-radius: 18px; background: var(--panel); }
+.remote-ai { height: calc(100dvh - 140px); min-height: 560px; width: 100%; flex-direction: column; border-radius: 18px; background: var(--panel); }
 .remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 12px; padding: 8px 16px; border-inline-end: 0; border-bottom: 1px solid var(--line); max-height: none; }
 .remote-ai .ai-rail-head { padding: 0; flex-shrink: 0; }
 .remote-ai .ai-skill-list { display: flex; flex: 1; min-width: 0; gap: 8px; overflow-x: auto; padding: 4px; }
@@ -1443,7 +1443,7 @@ td.mono-cell {
 .remote-ai .ai-bg { display: none; }
 .remote-ai .ai-stage { background: var(--panel); }
 .remote-ai .ai-thread { padding: 28px clamp(16px, 4vw, 64px); }
-.remote-ai .msg-text { white-space: normal; font: 16px/1.8 'Inter', sans-serif; }
+.remote-ai .msg-text { white-space: normal; font: 15px/1.7 'Inter', sans-serif; }
 .remote-ai .msg-user { border: 1px solid var(--line); }
 .remote-ai .ai-hero h1 { font-family: 'Fraunces', serif; color: var(--bone); }
 .markdown { overflow-wrap: anywhere; min-width: 0; }
@@ -1483,37 +1483,37 @@ td.mono-cell {
 .settings-pane__body > .stack > .row:first-child { padding: 4px; border-radius: 14px; background: var(--panel-2); }
 .settings-pane__body .chip--active { background: var(--panel); color: var(--bone); box-shadow: 0 1px 4px var(--line); }
 .remote-ai { background-color: var(--bg); border: 0; border-radius: 0; }
-.remote-ai .ai-rail { background: transparent; border: 0; padding: 4px 0 12px; }
-.remote-ai .ai-rail > .btn { font-size: 0; width: 42px; height: 42px; padding: 10px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); }
-.remote-ai .ai-skill { border-radius: 999px; padding: 12px 18px; background: var(--panel); border: 1px solid var(--line); }
+.remote-ai .ai-rail { background: transparent; border: 0; padding: 2px 0 8px; }
+.remote-ai .ai-rail > .btn { font-size: 0; width: 34px; height: 34px; padding: 8px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); }
+.remote-ai .ai-skill { border-radius: 999px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); }
 .remote-ai .ai-skill-glyph { display: none; }
-.remote-ai .ai-skill-name { font: 12px 'JetBrains Mono', monospace; }
+.remote-ai .ai-skill-name { font: 11px 'JetBrains Mono', monospace; }
 .remote-ai .ai-skill.active { background: var(--bone); color: var(--bg); }
 .remote-ai .ai-skill.active .ai-skill-name { color: var(--bg); }
 .remote-ai .ai-skill.active::after { display: none; }
 .remote-ai .ai-stage { background-color: var(--bg); background-image: linear-gradient(var(--line-faint) 1px, transparent 1px), linear-gradient(90deg, var(--line-faint) 1px, transparent 1px), radial-gradient(ellipse at top right, color-mix(in srgb, var(--red) 10%, transparent), transparent 55%); background-size: 34px 34px, 34px 34px, 100% 100%; }
-.remote-ai .ai-thread { padding: 20px clamp(20px, 4vw, 64px); }
-.remote-ai .ai-hero { align-items: flex-start; gap: 18px; max-width: 900px; margin: auto; padding: 30px 0; }
+.remote-ai .ai-thread { padding: 14px clamp(14px, 3vw, 48px); }
+.remote-ai .ai-hero { align-items: flex-start; gap: 14px; max-width: 900px; margin: auto; padding: 18px 0; }
 .remote-ai .ai-hero-eyebrow { text-align: start; width: 100%; }
-.remote-ai .ai-hero h1 { text-align: start; margin: 0; font: 700 clamp(40px, 4vw, 64px)/1.05 'Fraunces', serif; letter-spacing: -.025em; }
+.remote-ai .ai-hero h1 { text-align: start; margin: 0; font: 700 clamp(34px, 3.4vw, 54px)/1.05 'Fraunces', serif; letter-spacing: -.025em; }
 .remote-ai .ai-hero h1 span, .remote-ai .ai-hero h1 em { display: block; }
 .remote-ai .ai-hero h1 em { color: var(--red); }
-.remote-ai .ai-hero-sub { text-align: start; margin: 0; max-width: 540px; font: 12px/1.9 'JetBrains Mono', monospace; color: var(--muted); }
+.remote-ai .ai-hero-sub { text-align: start; margin: 0; max-width: 540px; font: 11px/1.7 'JetBrains Mono', monospace; color: var(--muted); }
 .ai-suggestions { display: grid; gap: 8px; width: min(100%, 620px); margin-top: 6px; }
 .ai-suggestions .btn { white-space: normal; justify-content: space-between; text-align: start; border-radius: 16px; background: var(--panel); letter-spacing: 0; text-transform: none; line-height: 1.7; }
 .ai-suggestions .btn::after { content: '↗'; margin-inline-start: 16px; color: var(--muted); }
-.remote-ai .ai-composer-dock { padding: 14px 20px; }
-.ai-dossier-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.ai-dossier-chips .btn { border-radius: 999px; padding: 6px 12px; font-size: 10px; background: var(--panel-2); }
+.remote-ai .ai-composer-dock { padding: 10px 14px; }
+.ai-dossier-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.ai-dossier-chips .btn { border-radius: 999px; padding: 4px 10px; font-size: 9.5px; background: var(--panel-2); }
 .ai-compose-row { display: flex; gap: 10px; align-items: end; }
 .ai-compose-row .field { flex: 1; min-width: 0; }
 .ai-compose-row .field > .field__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.remote-ai .ai-compose-row textarea { min-height: 56px; max-height: 160px; border-radius: 18px; background: var(--panel-2); font: 13px/1.5 'JetBrains Mono', monospace; }
-.ai-compose-row > .btn { border-radius: 18px; background: var(--red); border-color: var(--red); color: white; min-height: 56px; width: 56px; padding: 16px; font-size: 0; }
-.ai-compose-row > .btn svg { width: 22px; height: 22px; }
+.remote-ai .ai-compose-row textarea { min-height: 44px; max-height: 120px; border-radius: 14px; background: var(--panel-2); font: 12.5px/1.45 'JetBrains Mono', monospace; }
+.ai-compose-row > .btn { border-radius: 14px; background: var(--red); border-color: var(--red); color: white; min-height: 44px; width: 44px; padding: 12px; font-size: 0; }
+.ai-compose-row > .btn svg { width: 18px; height: 18px; }
 .ai-tools { font: 10px 'JetBrains Mono', monospace; color: var(--muted); margin-top: 8px; }
 .ai-tools summary { cursor: pointer; }
-@media (max-width: 800px) { .settings-heading h1 { font-size: 36px; } .settings-pane__copy strong { font-size: 19px; } .remote-ai .ai-rail { flex-wrap: nowrap; max-height: none; gap: 6px; } .remote-ai .ai-skill-list { order: 0; flex-basis: auto; } .remote-ai .ai-hero h1 { font-size: 42px; } .remote-ai .ai-thread { padding: 12px 20px; } }
+@media (max-width: 800px) { .settings-heading h1 { font-size: 36px; } .settings-pane__copy strong { font-size: 19px; } .remote-ai .ai-rail { flex-wrap: nowrap; max-height: none; gap: 6px; } .remote-ai .ai-skill-list { order: 0; flex-basis: auto; } .remote-ai .ai-hero h1 { font-size: 42px; } .remote-ai .ai-thread { padding: 8px 14px; } }
 
 /* ======================================================= performance analysis
 
@@ -1742,8 +1742,8 @@ td.mono-cell {
 .remote-ai .ai-stage { background-image: linear-gradient(var(--line-faint) 1px, transparent 1px), linear-gradient(90deg, var(--line-faint) 1px, transparent 1px), radial-gradient(ellipse at top right, color-mix(in srgb, var(--accent) 10%, transparent), transparent 55%); }
 .ai-compose-row > .button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .analysis-tabs button.active { border-bottom-color: var(--accent); }
-.ai-compose-row > .button { border-radius: 18px; min-height: 56px; width: 56px; padding: 16px; font-size: 0; }
-.ai-compose-row > .button svg { width: 22px; height: 22px; }
+.ai-compose-row > .button { border-radius: 14px; min-height: 44px; width: 44px; padding: 12px; font-size: 0; }
+.ai-compose-row > .button svg { width: 18px; height: 18px; }
 
 /* Dedicated themed surface/foreground pairs: never invert body text for a card. */
 .button:not(.button--ghost):not(.button--quiet):not(.button--red) { background: var(--filled); border-color: var(--filled); color: var(--on-filled); }
@@ -1769,12 +1769,12 @@ td.mono-cell {
 .brand__logo { display: block; width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px; background: #fff; object-fit: contain; }
 
 /* Layout corrections: neutral alignments and bounded, horizontal console rail. */
-.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 190px); min-height: 520px; overflow: hidden; }
-.remote-ai .ai-rail { display: flex; flex-direction: row; align-items: center; flex: 0 0 auto; min-height: 56px; max-height: none; gap: 8px; }
-.remote-ai .ai-skill-list { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; overflow-x: auto; overflow-y: hidden; flex: 1 1 0; min-width: 0; max-height: 66px; padding: 4px; }
+.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 140px); min-height: 560px; overflow: hidden; }
+.remote-ai .ai-rail { display: flex; flex-direction: row; align-items: center; flex: 0 0 auto; min-height: 44px; max-height: none; gap: 6px; }
+.remote-ai .ai-skill-list { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; overflow-x: auto; overflow-y: hidden; flex: 1 1 0; min-width: 0; max-height: 48px; padding: 2px; }
 .remote-ai .ai-skill { width: auto; flex: 0 0 auto; margin: 0; }
-.remote-ai .ai-rail > .button { flex: 0 0 40px; width: 40px; height: 40px; padding: 10px; border-radius: 50%; font-size: 0; background: var(--panel); color: var(--bone); border: 1px solid var(--line); }
-.remote-ai .ai-rail > .button svg { width: 18px; height: 18px; flex-shrink: 0; }
+.remote-ai .ai-rail > .button { flex: 0 0 34px; width: 34px; height: 34px; padding: 8px; border-radius: 50%; font-size: 0; background: var(--panel); color: var(--bone); border: 1px solid var(--line); }
+.remote-ai .ai-rail > .button svg { width: 16px; height: 16px; flex-shrink: 0; }
 .remote-ai .ai-right { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
 .remote-ai .ai-stage { flex: 1 1 0; min-height: 0; overflow: hidden; }
 .remote-ai .ai-thread { position: absolute; inset: 0; overflow-y: auto; min-width: 0; }
@@ -1863,6 +1863,15 @@ td.mono-cell {
 .chart-drawer__summary { cursor: pointer; font: 10.5px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .chart-drawer__summary:hover { color: var(--bone); }
 .chart-drawer__body { display: grid; gap: 14px; padding-top: 14px; }
+/* Chart settings groups are easier to scan with a heavier heading line. */
+.chart-settings .section-label { padding-bottom: 8px; }
+.chart-settings .section-label__text {
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--bone);
+}
+.chart-settings .section-label__rule { background: var(--line-strong); }
 .chart-status { display: flex; align-items: center; gap: 10px; }
 .chart-status__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; }
 .chart-status__dot--live { background: var(--up); }
@@ -1894,17 +1903,18 @@ html.is-chart-full { overflow: hidden; }
 .chart-pinned-tools {
   position: absolute;
   top: 10px;
-  inset-inline-start: 10px;
+  left: 10px;
+  right: auto;
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 2px;
   max-width: calc(100% - 20px);
-  padding: 8px;
+  padding: 5px;
   overflow-x: auto;
   overflow-y: hidden;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--panel);
   color: var(--bone);
   font: 12px/1.35 'Inter', sans-serif;
@@ -1914,13 +1924,12 @@ html.is-chart-full { overflow: hidden; }
   scrollbar-width: none;
 }
 .chart-pinned-tools::-webkit-scrollbar { display: none; }
-/* The grip is the drag handle: the palette floats over the candles, so it has to
-   be movable, and nothing else in the card should start a drag. */
+/* The grip only slides the palette up and down; it stays glued to the left. */
 .chart-pinned-tools__grip {
   flex: 0 0 auto; display: grid; place-items: center;
-  padding: 0 6px 0 2px; margin-inline-end: 2px;
+  padding: 0 4px 0 1px; margin-inline-end: 1px;
   color: var(--muted); cursor: grab; touch-action: none; user-select: none;
-  font-size: 16px; line-height: 1;
+  font-size: 14px; line-height: 1;
 }
 .chart-pinned-tools__grip:active { cursor: grabbing; color: var(--bone); }
 .chart-pinned-tool {
@@ -1928,7 +1937,7 @@ html.is-chart-full { overflow: hidden; }
   position: relative;
   flex: 0 0 auto;
   min-width: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   color: var(--bone);
   transition: background 120ms ease, box-shadow 120ms ease, color 120ms ease;
@@ -1937,17 +1946,16 @@ html.is-chart-full { overflow: hidden; }
 .chart-pinned-tool:focus-within { background: var(--panel-2); }
 .chart-pinned-tool--active { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .chart-pinned-tool__action {
-  display: flex; align-items: center; gap: 9px;
-  width: 100%; padding: 8px; border: 0; border-radius: inherit;
+  display: grid; place-items: center; gap: 0;
+  width: 32px; height: 32px; padding: 5px; border: 0; border-radius: inherit;
   background: transparent; color: inherit; cursor: pointer;
-  font: 500 12px/1.2 'Inter', sans-serif; text-align: left; white-space: nowrap;
+  font: 0/0 'Inter', sans-serif; text-align: center; white-space: nowrap;
 }
 .chart-pinned-tool__icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; line-height: 1; }
 .chart-pinned-tool__icon svg { display: block; width: 18px; height: 18px; }
-.chart-pinned-tool__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 480px) {
-  .chart-pinned-tools { padding: 6px; gap: 0; }
-  .chart-pinned-tool__action { padding: 9px 8px; }
+  .chart-pinned-tools { padding: 4px; gap: 0; }
+  .chart-pinned-tool__action { width: 30px; height: 30px; padding: 4px; }
 }
 /* Each chip can unpin itself; the cross only shows while the chip is used. */
 .chart-pinned-tool__remove {
@@ -1996,7 +2004,7 @@ html.is-chart-full { overflow: hidden; }
 .chart-status__dot--live { background: var(--up); }
 .chart-status__dot--warn { background: var(--red); }
 .chart-status .mono { color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
-@media(max-width:700px) { .brand { flex-wrap: wrap; gap: 8px; } .brand__sub { max-width: 180px; } .chart-toolbar { grid-template-columns: minmax(0,1fr); } .chart-toolbar__tools { margin-inline-start: 0; } .remote-ai { min-height: 480px; height: calc(100dvh - 230px); } .remote-ai .ai-rail { flex-wrap: nowrap; } .remote-ai .ai-skill-list { order: 0; flex-basis: 0; } .remote-ai .ai-stage { min-height: 0; } }
+@media(max-width:700px) { .brand { flex-wrap: wrap; gap: 8px; } .brand__sub { max-width: 180px; } .chart-toolbar { grid-template-columns: minmax(0,1fr); } .chart-toolbar__tools { margin-inline-start: 0; } .remote-ai { min-height: 460px; height: calc(100dvh - 170px); } .remote-ai .ai-rail { flex-wrap: nowrap; } .remote-ai .ai-skill-list { order: 0; flex-basis: 0; } .remote-ai .ai-stage { min-height: 0; } }
 
 /* Dialog actions stay at the outer edge, independent of title length. */
 .modal__head { justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--panel); padding-block: 4px; }
@@ -2101,6 +2109,11 @@ html.is-chart-full { overflow: hidden; }
 .news-event__clock .mono:last-child { font-size: 8.5px; }
 .news-event__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin-top: 8px; font: 500 13.5px/1.5 'Inter', sans-serif; overflow-wrap: anywhere; }
 .news-event--released .news-event__title { color: var(--muted); }
+.news-event--released .news-event__title .pill--released {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  border-color: color-mix(in srgb, var(--red) 32%, transparent);
+  color: var(--red);
+}
 .news-event__title em { font-family: 'Fraunces', serif; color: var(--muted); }
 .news-event__values { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; }
 .news-event__values > div { display: grid; gap: 5px; min-width: 70px; }

@@ -223,11 +223,15 @@ const wait = () => new Promise((r) => setTimeout(r, 35));
   assert.match(block, /background: var\(--panel\);/, 'the palette sits on the menu surface');
   assert.match(block, /border: 1px solid var\(--line-strong\);/, 'with the menu border');
   assert.doesNotMatch(block, /rgba\(12, 13, 16/, 'and is no longer a hard-coded dark strip');
-  assert.match(styles, /\.chart-pinned-tool__label \{/, 'each chip shows its tool name');
+  assert.doesNotMatch(styles, /\.chart-pinned-tool__label/, 'the floating chips are icon-only');
+  assert.match(styles, /\.chart-pinned-tool__action \{[^}]*width: 32px; height: 32px;/s,
+    'and each icon sits in a compact square');
 
   const markets = fs.readFileSync(new URL('../../app/src/main/assets/remote/js/views/markets.js', import.meta.url), 'utf8');
-  assert.match(markets, /chart-pinned-tool__label', text: entry\.label/,
-    'and the chip actually renders the label next to its icon');
+  assert.doesNotMatch(markets, /chart-pinned-tool__label/, 'the chip markup renders no tool name');
+  assert.match(markets, /const PINNED_LEFT_PX = 10;/, 'the palette stays glued to the left');
+  assert.match(markets, /pinnedDrag = \{ id: event\.pointerId, y: event\.clientY, top: box\.top \};/,
+    'and the drag only tracks the Y axis');
 }
 
 console.log('OK — menu clicks survive, time alert path intact, replay starts at its date, line styles stay canvas-safe, a bad frame cannot leak the plot clip, the style control keeps its width, palette wears the menu surface');

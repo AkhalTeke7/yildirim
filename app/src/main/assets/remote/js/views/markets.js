@@ -206,7 +206,7 @@ export default async function marketsView(ctx, container, feature) {
   });
   const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, quickIntervals, intervalButton);
   const chartActions = el('div', { class: 'row row--wrap' });
-  const appearanceRoot = el('div', { class: 'stack' });
+  const appearanceRoot = el('div', { class: 'stack chart-settings' });
   let appearanceDialog = null;
   const openAppearance = () => {
     if (appearanceDialog?.node?.isConnected) return;
@@ -341,44 +341,37 @@ export default async function marketsView(ctx, container, feature) {
     class: 'chart-pinned-tools', role: 'toolbar', 'aria-label': 'Starred drawing tools',
     'aria-orientation': 'horizontal', style: { display: 'none' },
   });
-  // Starred tools float over the plot, so they have to be movable: a fixed corner
-  // sat on top of the candles the trader was reading. The grip is the drag
-  // handle, and its position is remembered per device.
+  // Starred tools stay glued to the left edge and only slide up or down the
+  // chart. The grip is the sole drag handle; only the Y position is remembered.
   const PINNED_POS_KEY = 'yildirim.chart.pinnedToolsPosition';
-  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag the starred tools', 'aria-label': 'Drag starred tools' }, '\u2807');
+  const PINNED_LEFT_PX = 10;
+  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag the starred tools vertically', 'aria-label': 'Drag starred tools vertically' }, '\u2807');
   pinnedToolsContainer.append(pinnedGrip);
   let pinnedDrag = null;
   const clampPinned = () => {
-    if (!pinnedToolsContainer.style.left) return;
-    const x = parseFloat(pinnedToolsContainer.style.left);
     const y = parseFloat(pinnedToolsContainer.style.top);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
     const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
-    pinnedToolsContainer.style.left = `${Math.max(0, Math.min(maxX, x))}px`;
-    pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, y))}px`;
+    pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;
+    pinnedToolsContainer.style.insetInlineStart = 'auto';
+    pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, Number.isFinite(y) ? y : 10))}px`;
   };
   const savePinnedPosition = () => {
     try {
-      localStorage.setItem(PINNED_POS_KEY, JSON.stringify({
-        left: pinnedToolsContainer.style.left, top: pinnedToolsContainer.style.top,
-      }));
+      localStorage.setItem(PINNED_POS_KEY, JSON.stringify({ top: pinnedToolsContainer.style.top }));
     } catch { /* private mode */ }
   };
   const restorePinnedPosition = () => {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
-    if (!saved || typeof saved.left !== 'string' || typeof saved.top !== 'string') return;
-    if (!/^-?\d+px$/.test(saved.left) || !/^-?\d+px$/.test(saved.top)) return;
-    pinnedToolsContainer.style.left = saved.left;
-    pinnedToolsContainer.style.top = saved.top;
-    pinnedToolsContainer.style.insetInlineStart = 'auto';
+    if (saved && typeof saved.top === 'string' && /^-?\d+px$/.test(saved.top)) {
+      pinnedToolsContainer.style.top = saved.top;
+    }
     clampPinned();
   };
   pinnedGrip.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     const box = pinnedToolsContainer.getBoundingClientRect();
-    pinnedDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top };
+    pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };
     pinnedGrip.setPointerCapture?.(event.pointerId);
     event.preventDefault();
     event.stopPropagation();
@@ -386,10 +379,9 @@ export default async function marketsView(ctx, container, feature) {
   pinnedGrip.addEventListener('pointermove', (event) => {
     if (!pinnedDrag || pinnedDrag.id !== event.pointerId) return;
     const root = chartRoot.getBoundingClientRect();
-    const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
     const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
-    pinnedToolsContainer.style.left = `${Math.max(0, Math.min(maxX, pinnedDrag.left - root.left + event.clientX - pinnedDrag.x))}px`;
     pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, pinnedDrag.top - root.top + event.clientY - pinnedDrag.y))}px`;
+    pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;
     pinnedToolsContainer.style.insetInlineStart = 'auto';
     event.preventDefault();
   });
@@ -463,8 +455,7 @@ export default async function marketsView(ctx, container, feature) {
             event.stopPropagation();
             selectDrawingTool(id);
           },
-        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 18)),
-          el('span', { class: 'chart-pinned-tool__label', text: entry.label })),
+        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 18))),
         el('button', {
           class: 'chart-pinned-tool__remove',
           type: 'button',
@@ -1389,19 +1380,9 @@ export default async function marketsView(ctx, container, feature) {
         el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bear } }),
         el('span', { text: theme.label }));
       })),
-      sectionLabel('', 'Hidden instruments'),
-      el('div', { class: 'row row--wrap' }, pairs.map((pair) => chip(pair.pair, { active: pair.hidden, onClick: () => toggleHidden(pair) }))),
-      el('div', { class: 'row' },
-        mono(`${hidden.length} hidden`),
-        button(hidden.length ? 'Show all' : 'Nothing hidden', {
-          variant: 'quiet',
-          onClick: () => setHidden([]),
-          disabled: hidden.length === 0,
-        })),
       el('div', { class: 'hint hint--dim' },
         'A skin also sets its own candle pair, exactly like picking it on the phone. ',
-        'The background is separate: grid, scale text and labels follow its brightness. ',
-        'Hidden instruments stay in the tracked list — they are only folded away.'));
+        'The background is separate: grid, scale text and labels follow its brightness.'));
   }
 
   // ------------------------------------------------------------------- actions

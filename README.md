@@ -288,7 +288,8 @@ What the canvas draws, in both surfaces:
   crosshair), a sliver of air above the candles and a volume lane under them.
 * **Legend, top-left** — symbol, timeframe, `O H L C` (muted labels, values in the
   candle colour, `C` bold), change %, volume, and a bar-close countdown on the
-  right (`−04:32`; daily and weekly bars have none).
+  right (`−04:32`) for every shared intraday timeframe; `1D` has none because a
+  daily timestamp does not identify the exchange session close.
 * **Tap the plot** — full-bleed dashed crosshair: the lines run edge to edge like
   the reference, in black on Steel and slate on Night, with a price chip on the
   price scale and a time chip on the time scale. The legend follows that bar.

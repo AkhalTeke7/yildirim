@@ -2551,9 +2551,10 @@ private val CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.pairs
 private fun intervalLabel(interval: String): String = ChartTimeframe.label(interval)
 
 /**
- * Nominal bar duration for the countdown clock. Daily candle timestamps do not
- * necessarily identify the exchange session close, so `1D` and anything the feed
- * does not know keep the timer off.
+ * Nominal bar duration for the countdown clock: every shared intraday timeframe
+ * has one, so `2M`, seconds and synthetic multi-hour bars all tick. `1D` and an
+ * unknown interval stay at 0 — a daily candle timestamp does not identify the
+ * exchange session close, so there is no honest countdown.
  */
 private fun intervalMillis(interval: String): Long = ChartTimeframe.barMillis(interval)
 

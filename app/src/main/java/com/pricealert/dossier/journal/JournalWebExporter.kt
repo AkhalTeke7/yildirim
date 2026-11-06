@@ -26,7 +26,7 @@ import kotlin.coroutines.resume
  * URL and writes it to `files/journal/` — the exact place and shape the saved
  * entry expects, identical to [JournalChartRenderer]'s output.
  *
- * Why loopback HTTP rather than bundled assets: the SPA's `/api/*` calls are
+ * Why loopback HTTP rather than bundled assets: the SPA's `/api` calls are
  * relative, and only the app's server can answer them (it reads the chart
  * store, the candles and the drawings). Loading the page offline would boot a
  * shell without data, so the server must actually serve the capture.

@@ -10,6 +10,7 @@ import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.HistDataStore
 import com.pricealert.dossier.backtest.ReplayClock
+import com.pricealert.dossier.backtest.isRefreshTarget
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService

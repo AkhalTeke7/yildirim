@@ -66,13 +66,14 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
   const paintJournals = () => {
     const list = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
     if (!list.some((entry) => entry.id === journalSel)) journalSel = 'live';
-    const chips = list.map((entry) => uiChip(entry.name, {
+    // "+ New" leads the row — same order as the phone's send-to-journal sheet.
+    const chips = [uiChip(creatingJournal ? 'Cancel' : '+ New', {
+      onClick: () => { creatingJournal = !creatingJournal; paintJournals(); },
+    })];
+    chips.push(...list.map((entry) => uiChip(entry.name, {
       active: journalSel === entry.id,
       onClick: () => { journalSel = entry.id; paintJournals(); },
-    }));
-    chips.push(uiChip(creatingJournal ? 'Cancel' : '+ New', {
-      onClick: () => { creatingJournal = !creatingJournal; paintJournals(); },
-    }));
+    })));
     journalRow.replaceChildren(...chips);
     if (creatingJournal) {
       const nameField = field({ label: 'New journal', placeholder: 'e.g. Scalp live' });

@@ -1873,17 +1873,27 @@ function buildDrawing(kind, a, b) {
             ctx.save();
             ctx.font = '11px "JetBrains Mono", monospace';
             ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
-            const labels = [`Target ${d.p2.toFixed(prec)}`,
-              `Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`,
-              `Stop ${d.stopPrice.toFixed(prec)}`];
-            const step = 16;
-            const centerY = clamp(y1, plot.top + 27, Math.max(plot.top + 27, plot.bottom - 18));
-            labels.forEach((text, index) => {
+            // Each label sits on its own line, whatever the direction is; sorting
+            // by line Y and forcing a minimum gap keeps them apart when the levels
+            // are close, then the ladder is clamped inside the plot.
+            const minGap = 17;
+            const clampCenter = (value) => clamp(value, plot.top + 10, plot.bottom - 4);
+            const labels = [
+              { text: `Target ${d.p2.toFixed(prec)}`, cy: clampCenter(y2) },
+              { text: `Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, cy: clampCenter(y1) },
+              { text: `Stop ${d.stopPrice.toFixed(prec)}`, cy: clampCenter(ys) },
+            ].sort((a, b) => a.cy - b.cy);
+            for (let i = 1; i < labels.length; i += 1) {
+              if (labels[i].cy - labels[i - 1].cy < minGap) labels[i].cy = labels[i - 1].cy + minGap;
+            }
+            const ladderOverflow = labels[labels.length - 1].cy - (plot.bottom - 4);
+            if (ladderOverflow > 0) labels.forEach((label) => { label.cy -= ladderOverflow; });
+            ctx.textBaseline = 'middle';
+            labels.forEach(({ text, cy }) => {
               const w = Math.min(plot.width, ctx.measureText(text).width + 8);
               const x = clamp(right + 8, plot.left, Math.max(plot.left, plot.right - w));
-              const y = centerY + (index - 1) * step;
-              ctx.fillStyle = '#20242a'; ctx.fillRect(x, y - 11, w, 14);
-              ctx.fillStyle = '#ffffff'; ctx.fillText(text, x + 4, y, Math.max(0, w - 8));
+              ctx.fillStyle = '#20242a'; ctx.fillRect(x, cy - 8, w, 16);
+              ctx.fillStyle = '#ffffff'; ctx.fillText(text, x + 4, cy, Math.max(0, w - 8));
             });
             ctx.restore();
           }

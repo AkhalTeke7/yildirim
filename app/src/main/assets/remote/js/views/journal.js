@@ -123,8 +123,10 @@ export default async function journalView(ctx, container, feature) {
     if (selected && Number(selected.builtin) !== 1) {
       actions.push(chip('Delete journal', { tone: 'red', onClick: deleteJournal }));
     }
-    const children = [el('div', { class: 'journal-scope-bar__row' }, track,
-      el('div', { class: 'journal-scope-bar__actions' }, ...actions))];
+    // Actions (+ New journal) lead the row: they sit inline BEFORE the
+    // Live/Backtest/All scope chips, matching the reading order.
+    const children = [el('div', { class: 'journal-scope-bar__row' },
+      el('div', { class: 'journal-scope-bar__actions' }, ...actions), track)];
     if (creating) {
       const nameField = field({ label: 'New journal', placeholder: 'e.g. Scalp live' });
       const addJournal = button('Add', { variant: 'ghost', icon: 'plus', onClick: async () => {

@@ -507,8 +507,10 @@ fun JournalScreen(
                 folders = folders,
                 selected = filters.journal,
                 onSelect = { viewModel.setFilters(filters.copy(journal = it)) },
-                trailingContent = {
+                leadingContent = {
                     StrategyFilterChip("+ New", showCreate) { showCreate = !showCreate }
+                },
+                trailingContent = {
                     if (selectedIsCustom) {
                         StrategyFilterChip("Delete", false) { pendingDeleteFolder = filters.journal }
                     }
@@ -1865,6 +1867,7 @@ private fun JournalScopeChips(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -1872,6 +1875,7 @@ private fun JournalScopeChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        leadingContent?.invoke()
         folders.forEach { folder ->
             StrategyFilterChip(folder.name, selected == folder.id) { onSelect(folder.id) }
         }

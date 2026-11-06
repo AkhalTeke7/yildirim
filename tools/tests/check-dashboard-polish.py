@@ -27,7 +27,9 @@ assert 'border-radius: 999px' in released
 assert 'color: var(--red);' in released
 
 # AI console: the reference's light editorial sheet — vertical skill rail, serif hero, dock.
-assert '.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }' in styles
+assert '.remote-ai { display: grid; grid-template-columns: clamp(232px, 23vw, 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }' in styles
+assert '.remote-ai .ai-sheet-head { grid-column: 1 / -1; }' in styles
+assert '.ai-dossier-chips .ai-cache-bar' in styles and '.ai-dossier-chips .ai-cache-btn' in styles
 rail = styles.split('.remote-ai .ai-rail { display: flex; flex-direction: column;', 1)[1].split('}', 1)[0]
 assert 'align-items: stretch' in rail
 assert '.remote-ai .ai-rail-head {' in styles and '.remote-ai .ai-rail-count' in styles
@@ -56,4 +58,28 @@ assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in markets
 head = styles.split('.chart-card--full > .chart-card__head {', 1)
 assert len(head) == 2 and 'display: none' in head[1].split('}', 1)[0], 'full screen hides the market picker row'
 
-print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console and icon-only Y-drag starred tools')
+print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console, icon-only Y-drag starred tools, floating Target/Stop zone color rows, a grid-laid AI console with the cache bar in the composer chips, and no double-click jump on the chart')
+
+# Position tools: the floating menu offers Target/Stop zone colors, mirroring the phone toolbar.
+chart = (root / 'app/src/main/assets/remote/js/chart.js').read_text()
+assert "label: 'Target color'" in markets and "label: 'Stop color'" in markets
+assert "'aria-label': 'Target zone color'" in markets and "'aria-label': 'Stop zone color'" in markets
+assert 'zoneFillOf(' in chart
+assert "const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];" in chart
+screen = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
+assert '"Target color"' in screen and '"Stop color"' in screen
+assert 'onTargetColor' in screen and 'onStopColor' in screen
+assert 'drawingTargetId' in screen and 'drawingStopId' in screen
+stylekt = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartStyle.kt').read_text()
+assert 'val targetColor: String? = null' in stylekt and 'val stopColor: String? = null' in stylekt
+routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
+assert 'targetColor' in routes and 'stopColor' in routes
+paint = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
+assert 'drawing.targetColor' in paint and 'drawing.stopColor' in paint
+# The AI console: messages stay inside a real scrolling stage, and the
+# export/clear/wipe row lives in the composer chips with Daily Brief.
+ai = (root / 'app/src/main/assets/remote/js/views/ai.js').read_text()
+assert 'const cacheBar = el(' in ai
+assert "cacheBar," in ai.split("el('div', { class: 'ai-dossier-chips' }", 1)[1]
+assert "el('div', { class: 'ai-rail-foot' },\n          newChatButton))," in ai
+assert "addEventListener('dblclick'" not in chart

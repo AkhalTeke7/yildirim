@@ -16,7 +16,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
@@ -41,10 +40,7 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
     }
 
     /** Stable random id, never derived from the hardware. Cleared on reinstall. */
-    private val deviceId: String
-        get() = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
-            prefs.edit().putString("device_id", it).apply()
-        }
+    private val deviceId: String get() = AdminConfig.deviceId(context)
 
     /** Runs until the scope is cancelled. Never throws. */
     suspend fun run(scope: CoroutineScope) {

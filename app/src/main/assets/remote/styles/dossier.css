@@ -1542,6 +1542,8 @@ td.mono-cell {
 .remote-ai .ai-composer-dock { flex: 0 0 auto; padding: 10px clamp(14px, 2.4vw, 36px) 12px; background: transparent; border-top: 1px solid var(--line); }
 .ai-composer-wrap { max-width: 1060px; margin-inline: auto; }
 .ai-dossier-chips { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.ai-dossier-chips .ai-cache-bar { flex: 0 0 auto; gap: 6px; margin: 0 0 0 2px; margin-inline-end: auto; padding: 0; border: 0; }
+.ai-dossier-chips .ai-cache-btn { flex: 0 0 auto; height: 28px; padding: 6px 10px; font-size: 7px; }
 .ai-chip { display: inline-flex; align-items: center; gap: 9px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 4px; background: rgba(255, 253, 246, 0.6); font: 8.5px var(--font-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--bone); }
 .ai-chip__rune { font-family: var(--font-orkhon); font-size: 14px; color: var(--red); }
 .ai-chip--provider { cursor: pointer; }
@@ -1567,7 +1569,7 @@ td.mono-cell {
 .ai-hint-sep { color: var(--line-strong); }
 @media (max-width: 1060px) { .ai-suggestions { grid-template-columns: 1fr; width: min(560px, 100%); } }
 @media (max-width: 900px) { .remote-ai .ai-rail { width: 236px; } }
-@media (max-width: 800px) { .settings-heading h1 { font-size: 36px; } .settings-pane__copy strong { font-size: 19px; } .remote-ai { height: auto; min-height: 640px; } .remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 10px; padding: 10px 12px; border-inline-end: 0; border-bottom: 1px solid var(--line); } .remote-ai .ai-rail-head, .remote-ai .ai-skill-new, .remote-ai .ai-rail-foot { display: none; } .remote-ai .ai-skill-list { flex-direction: row; align-items: center; overflow: visible; gap: 8px; padding: 0; } .remote-ai .ai-skill { min-width: 170px; } .remote-ai .ai-skill-tag, .remote-ai .ai-skill-builtin { display: none; } .remote-ai .ai-stage { min-height: 480px; } .remote-ai .ai-hero { position: relative; inset: auto; min-height: 100%; } .ai-composer-foot .hints { display: none; } }
+@media (max-width: 800px) { .settings-heading h1 { font-size: 36px; } .settings-pane__copy strong { font-size: 19px; } .remote-ai { height: auto; min-height: 640px; grid-template-columns: 1fr; grid-template-rows: auto auto auto; } .remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 10px; padding: 10px 12px; border-inline-end: 0; border-bottom: 1px solid var(--line); } .remote-ai .ai-rail-head, .remote-ai .ai-skill-new, .remote-ai .ai-rail-foot { display: none; } .remote-ai .ai-skill-list { flex-direction: row; align-items: center; overflow: visible; gap: 8px; padding: 0; } .remote-ai .ai-skill { min-width: 170px; } .remote-ai .ai-skill-tag, .remote-ai .ai-skill-builtin { display: none; } .remote-ai .ai-stage { min-height: 480px; } .remote-ai .ai-hero { position: relative; inset: auto; min-height: 100%; } .ai-composer-foot .hints { display: none; } }
 
 /* ======================================================= performance analysis
 
@@ -1816,8 +1818,13 @@ td.mono-cell {
 /* Brand artwork stays white-backed and untinted in every theme. */
 .brand__logo { display: block; width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px; background: #fff; object-fit: contain; }
 
-/* Layout corrections: neutral alignments and bounded, horizontal console rail. */
-.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }
+/* Layout corrections: the console is a two-dimensional sheet — header across the
+   top, skill rail on the left, stage + composer on the right. The previous
+   flex-column stacked header, rail and stage vertically inside a clipped,
+   fixed-height box, which collapsed the skill list, squeezed the thread and
+   hid the messages below the composer. */
+.remote-ai { display: grid; grid-template-columns: clamp(232px, 23vw, 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }
+.remote-ai .ai-sheet-head { grid-column: 1 / -1; }
 .remote-ai .ai-rail { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 auto; min-height: 0; max-height: none; gap: 0; }
 .remote-ai .ai-skill-list { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; overflow-x: hidden; overflow-y: auto; flex: 1 1 0; min-width: 0; max-height: none; padding: 2px; }
 .remote-ai .ai-skill { width: 100%; flex: 0 0 auto; margin: 0; }
@@ -2898,3 +2905,15 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .inbox-card__body { display: grid; gap: 8px; padding: 14px 16px; }
 .inbox-card__title { margin: 0; font-size: 16px; font-weight: 600; }
 .inbox-card__text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+
+/* Feedback — bug reports and feature requests, mirrored by the in-app screen */
+.feedback-page { display: grid; gap: 14px; margin-top: 14px; }
+.feedback-card { display: grid; gap: 12px; padding: 18px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; max-width: 720px; }
+.feedback-kinds { display: flex; gap: 8px; flex-wrap: wrap; }
+.feedback-kind { display: inline-flex; gap: 8px; align-items: center; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
+.feedback-kind.is-on { border-color: var(--bone); color: var(--bone); background: var(--panel); }
+.feedback-kind:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.feedback-message { width: 100%; min-height: 132px; resize: vertical; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); color: inherit; font: inherit; }
+.feedback-message:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.feedback-preview { max-width: 280px; max-height: 210px; border-radius: 10px; border: 1px solid var(--line); }
+.feedback-error { color: var(--red); min-height: 1.2em; margin: 0; }

@@ -109,7 +109,7 @@ const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !=
 function cleanDrawingStyle(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out = {};
-  for (const key of ['color', 'fillColor']) {
+  for (const key of ['color', 'fillColor', 'targetColor', 'stopColor']) {
     if (typeof value[key] === 'string' && /^#[0-9a-f]{6}$/i.test(value[key])) out[key] = value[key].toLowerCase();
   }
   if (Number.isFinite(value.width)) out.width = Math.min(6, Math.max(1, value.width));
@@ -126,6 +126,14 @@ function cleanDrawingStyle(value) {
  */
 function dashOf(value, fallback = []) {
   return Array.isArray(value) && value.length ? value : fallback;
+}
+
+/**
+ * Zone fill for a position drawing: honors a per-drawing target/stop color when
+ * it is a valid #RRGGBB string, otherwise the theme-dependent default.
+ */
+function zoneFillOf(value, fallback) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
 /**
  * A style name from the toolbar to the dash the canvas wants. Mirrors the phone's
@@ -536,6 +544,50 @@ function buildDrawing(kind, a, b) {
     if (corners) result.push({ part: 'ab', x: x1, y: y2 }, { part: 'ba', x: x2, y: y1 });
     return result;
   }
+
+  /**
+   * The cursor shown while hovering a draggable handle. The handles themselves
+   * are invisible on the web — the cursor is the only affordance — so every
+   * hit-tested part maps to a direction-aware resize cursor.
+   */
+  function resizeCursor(part, d) {
+    if (part.startsWith('edge-') || part === 'position-start' || part === 'position-end' || part === 'v' ||
+        part === 'group-left' || part === 'group-right') return 'ew-resize';
+    if (part === 'h' || part.startsWith('position-') || part === 'channel-up' || part === 'channel-down' ||
+        part === 'group-top' || part === 'group-bottom') return 'ns-resize';
+    if (part === 'brush-nw' || part === 'brush-se') return 'nwse-resize';
+    if (part === 'group-top-left' || part === 'group-bottom-right') return 'nwse-resize';
+    if (part === 'group-top-right' || part === 'group-bottom-left') return 'nesw-resize';
+    if (part === 'a' || part === 'b' || part === 'ab' || part === 'ba') {
+      if (!geometry || !d) return 'nwse-resize';
+      const { xOfTime, yAt } = geometry;
+      const sameDiagonal = (xOfTime(d.t2) - xOfTime(d.t1)) * (yAt(d.p2) - yAt(d.p1)) >= 0;
+      const aIsFirst = part === 'a' || part === 'b';
+      return (sameDiagonal === aIsFirst) ? 'nwse-resize' : 'nesw-resize';
+    }
+    return 'move';
+  }
+
+  /** The resize cursor for the handle under p, or null when none is hovered. Mirrors the pointerdown hit-test. */
+  function handleCursorAt(p, shiftKey) {
+    if (tool !== 'none' || multiSelectMode || shiftKey) return null;
+    const chosen = selectedDrawings();
+    if (chosen.some(d => d.locked)) return null;
+    if (chosen.length > 1) {
+      const frame = groupFrame(chosen);
+      const groupHandle = frame?.anchors.map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+      if (groupHandle) return resizeCursor(groupHandle.part, null);
+      return null;
+    }
+    if (chosen.length === 1) {
+      const selected = chosen[0];
+      const handle = handles(selected).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+      if (handle) return resizeCursor(handle.part, selected);
+    }
+    return null;
+  }
   // The frame is calculated in time/price, then projected with the candle viewport.
   function groupFrame(items) {
     if (!geometry || items.length < 2) return null;
@@ -769,7 +821,8 @@ function buildDrawing(kind, a, b) {
         schedule();
       }
       const region = regionOf(p.x, p.y);
-      canvas.style.cursor = tool !== 'none' ? 'crosshair' : region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab';
+      const handleCursor = handleCursorAt(p, event.shiftKey);
+      canvas.style.cursor = tool !== 'none' ? 'crosshair' : handleCursor ?? (region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab');
       schedule();
       return;
     }
@@ -963,7 +1016,6 @@ function buildDrawing(kind, a, b) {
     if (!pointers.size && gesture) { cancelGesture(); schedule(); }
   });
   canvas.addEventListener('mouseleave', () => { cursor = null; onHover?.(null); schedule(); });
-  canvas.addEventListener('dblclick', () => { resetView(); schedule(); });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     if (!geometry) return;
@@ -1625,9 +1677,9 @@ function buildDrawing(kind, a, b) {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
           const active = selectedIds.has(d.id) || hoveredId === d.id;
-          ctx.globalAlpha = 0.20; ctx.fillStyle = active ? '#22a86d' : '#676a6e';
+          ctx.globalAlpha = 0.20; ctx.fillStyle = zoneFillOf(d.targetColor, active ? '#22a86d' : '#676a6e');
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = active ? '#e34f57' : '#676a6e';
+          ctx.fillStyle = zoneFillOf(d.stopColor, active ? '#e34f57' : '#676a6e');
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
           const cacheKey = `${d.t1}|${d.p1}|${d.p2}|${d.stopPrice}`;
           if (positionTraceCache.size > 512) positionTraceCache.clear();
@@ -1713,12 +1765,6 @@ function buildDrawing(kind, a, b) {
         const noteY = d.tool === 'v' ? clamp(y1, plot.top + 20, plot.bottom) : y1;
         ctx.fillText(d.note, noteX + 6, noteY - 8);
       }
-      if (selectedIds.has(d.id) && tool === 'none' && selectedIds.size === 1) {
-        handles(d).forEach(h => {
-          ctx.fillStyle = style.background; ctx.strokeStyle = d.locked ? style.axisText : (d.color || style.accent);
-          ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        });
-      }
     });
     const chosen = all.filter(d => selectedIds.has(d.id));
     const frame = tool === 'none' ? groupFrame(chosen) : null;
@@ -1727,10 +1773,6 @@ function buildDrawing(kind, a, b) {
       ctx.strokeStyle = style.accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.rect(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top); ctx.stroke();
       ctx.setLineDash([]);
-      if (!chosen.some(d => d.locked)) frame.anchors.forEach(h => {
-        ctx.fillStyle = style.background; ctx.strokeStyle = style.accent; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      });
     }
     ctx.restore();
   }
@@ -2082,7 +2124,7 @@ function buildDrawing(kind, a, b) {
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       notifySelection(); emitDrawings();
     },
-    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth } = {}) {
+    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth, targetColor, stopColor } = {}) {
       const selected = selectedDrawings();
       if (!selected.length) return;
       // `dash` arrives as a style name ('solid' | 'dashed' | 'dotted') from the
@@ -2105,7 +2147,10 @@ function buildDrawing(kind, a, b) {
         }
         if (supportsFill && Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
         if (d.tool === 'channel' && Number.isFinite(channelWidth)) next.channelWidth = clamp(channelWidth, 4, 400);
-        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth'];
+        const isPositionTool = d.tool === 'long' || d.tool === 'short';
+        if (isPositionTool && typeof targetColor === 'string' && /^#[0-9a-f]{6}$/i.test(targetColor)) next.targetColor = targetColor.toLowerCase();
+        if (isPositionTool && typeof stopColor === 'string' && /^#[0-9a-f]{6}$/i.test(stopColor)) next.stopColor = stopColor.toLowerCase();
+        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];
         const patch = {};
         for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
         if (!Object.keys(patch).length) continue;
@@ -2173,6 +2218,21 @@ function buildDrawing(kind, a, b) {
           if (blob) resolve(blob); else reject(new Error('PNG export failed.'));
         }, 'image/png');
       });
+    },
+    /**
+     * Restore the default viewport (fit the latest bars). The double-click
+     * shortcut is gone at the user's request; this stays for scripted callers.
+     */
+    resetView() { resetView(); schedule(); },
+    /** Internal: screen positions of the single-selection draw handles. Tests drag by these; nothing is painted. */
+    handlePoints() {
+      if (tool !== 'none') return [];
+      if (selectedIds.size > 1) {
+        const frame = groupFrame(selectedDrawings());
+        return frame ? frame.anchors.map(({ part, x, y }) => ({ part, x, y })) : [];
+      }
+      const selected = selectedDrawing();
+      return selected ? handles(selected).map(({ part, x, y }) => ({ part, x, y })) : [];
     },
     destroy() {
       observer.disconnect();

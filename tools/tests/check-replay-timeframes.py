@@ -49,8 +49,11 @@ assert "internal fun mergeAggregated" in aggregation
 assert "internal fun replayChartCandles" in aggregation
 
 # ------------------------------------------------------- store and HTTP routes
-for text in ("fun range(", "fun aggregate(", "aggregateRevealed(raw, minutes)",
-             "ReplayClock.CONTEXT_MAX_BARS", "ReplayClock.MAX_CONTEXT_M1"):
+# Aggregation runs inside SQLite (one grouped pass, at most CONTEXT_MAX_BARS
+# rows cross into Kotlin) — the old path read up to MAX_CONTEXT_M1 M1 bars into
+# objects on every timeframe switch.
+for text in ("fun range(", "fun aggregate(", "GROUP BY bucket", "ORDER BY bucket DESC",
+             "ReplayClock.CONTEXT_MAX_BARS", "ReplayClock.OFFSET_MS"):
     assert text in store, f"HistDataStore.kt is missing {text}"
 for text in ('"open", "context", "next"', "contextJson(", "ReplayClock.bucketEnd",
              "store.range(symbol, after, until, minutes)", "store.last(symbol)",

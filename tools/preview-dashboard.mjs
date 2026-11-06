@@ -215,6 +215,11 @@ const FEATURES = [
     capabilities: [{ title: 'Alerts', operations: [
       { id: 'alerts', title: 'List alerts', method: 'GET', path: '/api/alerts', kind: 'read' },
     ] }] },
+  { id: 'feedback', title: 'Feedback', rune: '𐰰', screen: 'FeedbackScreen',
+    summary: 'Report a bug (with a screenshot) or ask for a new feature — straight to the team.',
+    capabilities: [{ title: 'Feedback', operations: [
+      { id: 'send', title: 'File a bug report or a feature request', method: 'POST', path: '/api/feedback', kind: 'action', note: 'In this preview the report is accepted and dropped.' },
+    ] }] },
 ];
 
 const MARKET = {
@@ -310,6 +315,9 @@ function api(pathname, method, body, url) {
   }
   // Saving and deleting a dossier, so the journal's confirm flow can be driven
   // in this preview exactly as it runs against the phone.
+  if (pathname === '/api/feedback' && method === 'POST') {
+    return { ok: true, id: 1, received: { kind: body?.kind, hasImage: typeof body?.imageDataUrl === 'string' && body.imageDataUrl.length > 0 } };
+  }
   if (pathname === '/api/journal/trades' && method === 'POST') {
     const saved = { id: `preview-trade-${JOURNAL_TRADES.length + 1}`, ...body };
     JOURNAL_TRADES.unshift(saved);

@@ -73,6 +73,8 @@ export default async function aiView(ctx, container, feature, params = {}) {
   const wipeButton = el('button', {
     class: 'ai-cache-btn ghost danger', type: 'button', title: 'Delete every AI thread on the phone', onClick: () => wipeHistory(),
   }, icon('trash'), el('span', { text: 'Wipe' }), wipeDot);
+  // Moved to the composer dock next to the Daily Brief chip: export/cache/wipe are page actions, not rail navigation.
+  const cacheBar = el('div', { class: 'ai-cache-bar' }, exportButton, clearCacheButton, wipeButton);
 
   // Full-bleed light sheet, like the reference console: a thin header strip, the
   // skill rail (header, cards, dashed New skill), and the stage + composer on the right.
@@ -89,8 +91,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
         skillRoot,
         newSkillButton(),
         el('div', { class: 'ai-rail-foot' },
-          newChatButton,
-          el('div', { class: 'ai-cache-bar' }, exportButton, clearCacheButton, wipeButton))),
+          newChatButton)),
       el('div', { class: 'ai-right' },
         el('section', { class: 'ai-stage' },
           el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-grid' })), threadRoot),
@@ -323,6 +324,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
           el('span', { class: 'ai-chip ai-chip--skill' },
             el('span', { class: 'ai-chip__rune', text: skill?.rune || '𐰴' }),
             el('span', { text: (skill?.name || 'Console').toUpperCase() })),
+          cacheBar,
           providerButton),
         el('div', { class: 'ai-compose-row' },
           el('button', {

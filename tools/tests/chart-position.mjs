@@ -51,11 +51,11 @@ assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'));
 // three levels and two horizontal endpoints. No duplicate rings or text handle.
 for (const background of ['#f0f0f0','#101010']) {
   arcs.length=0;fills.length=0;textPaint.length=0;chart.setStyle({background});await wait();
-  assert.equal(arcs.length,5,'one ring per editable handle');
+  assert.equal(arcs.length,0,'no handle rings are painted');assert.equal(chart.handlePoints().length,5,'five functional handles remain hit-testable');
   for(const prefix of ['Target ','Entry ','Stop ']) assert(textPaint.some(x=>x.text.startsWith(prefix)&&x.color==='#ffffff'),'position labels have readable white text');
   assert(fills.filter(f=>f.color==='#20242a').length>=3,'labels have opaque high-contrast backgrounds');
 }
-const columnX=arcs[0].x,column=arcs.filter(a=>a.x===columnX);
+const handlePoints=chart.handlePoints();const columnX=handlePoints[0].x,column=handlePoints.filter(a=>Math.abs(a.x-columnX)<0.5);
 let targetHandle={x:columnX,y:Math.min(...column.map(a=>a.y))};
 assert(targetHandle.y<Math.max(...column.map(a=>a.y)),'the level handles are painted in one column');
 p('pointerdown',targetHandle.x,targetHandle.y);p('pointermove',targetHandle.x,targetHandle.y-25);p('pointerup',targetHandle.x,targetHandle.y-25);await wait();

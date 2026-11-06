@@ -70,6 +70,7 @@ import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.data.admin.FeatureGate
 import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.ui.admin.InboxScreen
+import com.pricealert.dossier.ui.admin.FeedbackScreen
 import com.pricealert.dossier.ui.admin.AdminOverlay
 import com.pricealert.dossier.ui.admin.Gated
 import com.pricealert.dossier.ui.ai.AiScreen
@@ -112,6 +113,7 @@ private val destinations = listOf(
     Dest("checklist", "Checklist", "checklist"),
     Dest("ai", "AI", "image"),
     Dest("inbox", "Inbox", "inbox"),
+    Dest("feedback", "Feedback", "send"),
     Dest("settings", "Settings", "sliders"),
 )
 
@@ -180,6 +182,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
                         }
                     }
                     composable("inbox") { TabReveal { Gated("inbox") { InboxScreen() } } }
+                    composable("feedback") { TabReveal { Gated("feedback") { FeedbackScreen() } } }
                     composable("news") { TabReveal { Gated("news") { NewsScreen() } } }
                     // Both are sections, not screens: they bring no scroller of their
                     // own, so the page supplies one and they stay usable inside Markets
@@ -251,6 +254,7 @@ private fun welcomeFor(route: String): String = when {
     route == "alerts" -> "Create & Track Alerts"
     route == "news" -> "Weekly Economic Pulse"
     route == "inbox" -> "Announcements"
+    route == "feedback" -> "Send Feedback"
     route == "settings" -> "Settings & API Keys"
     else -> WELCOME
 }

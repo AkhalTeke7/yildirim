@@ -61,7 +61,9 @@ data class RemoteFeature(
  *  - Indicators — the Pine Script library, per-chart attachments and the
  *    interpreter that runs them over the loaded candles;
  *  - Settings — theme, chart appearance, messaging bots, providers;
- *  - Remote Access — this server: status, pairing, paired devices.
+ *  - Remote Access — this server: status, pairing, paired devices;
+ *  - Feedback — the bug-report / feature-request line to the team, with an optional
+ *    screenshot, answered by the admin panel's «بازخورد» tab.
  *
  * Nothing is listed that the app cannot do, and no endpoint here is served from
  * mock data.
@@ -329,6 +331,25 @@ object RemoteFeatures {
                         op("inbox", "Announcements, newest first", "GET", "/api/inbox", "read"),
                         op("inboxRead", "Mark announcements as read", "POST", "/api/inbox/read", "action", "ids: [..] or all: true"),
                         op("inboxClear", "Clear the inbox", "DELETE", "/api/inbox", "action"),
+                    ),
+                ),
+            ),
+        ),
+        RemoteFeature(
+            id = "feedback",
+            title = "Feedback",
+            rune = "𐰰",
+            summary = "Report a bug (with a screenshot) or ask for a new feature — straight to the team.",
+            screen = "FeedbackScreen",
+            capabilities = listOf(
+                RemoteCapability(
+                    id = "feedback",
+                    title = "Send feedback",
+                    operations = listOf(
+                        op(
+                            "send", "File a bug report or a feature request", "POST", "/api/feedback", "action",
+                            "kind: bug | feature · message · optional imageDataUrl, re-encoded by the phone",
+                        ),
                     ),
                 ),
             ),

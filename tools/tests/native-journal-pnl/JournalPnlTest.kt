@@ -6,7 +6,7 @@ package com.pricealert.dossier.ui.journal
  *
  * `journalPnl` decides the win/loss split and every number on the Analyze page,
  * so a wrong parse is not a cosmetic bug. It used to filter the string down to
- * `[0-9.-]` first, which read `1:2` as **12** and `2.5%` as 2.5 dollars.
+ * `[0-9.-]` first, which read `1:2` as **12** and `2.5%` as 2.5 (it kept the value but the journal dealt in dollars then).
  */
 // normalizeNumber is supplied by the extracted production file.
 object JournalPnlTest {

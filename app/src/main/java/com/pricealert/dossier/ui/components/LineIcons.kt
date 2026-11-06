@@ -76,6 +76,7 @@ object LineIconPaths {
         "pencil" to listOf("M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"),
         "plus" to listOf("M12 5v14", "M5 12h14"),
         "refresh" to listOf("M20 12a8 8 0 1 1-2.6-5.9", "M20 4v5h-5"),
+        "send" to listOf("M4 12l16-8-6 16-2.5-7.5z"),
         "sliders" to listOf(
             "M4 8h10",
             "M18 8h2",

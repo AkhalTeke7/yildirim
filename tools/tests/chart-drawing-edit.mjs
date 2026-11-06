@@ -21,7 +21,7 @@ const box={id:'box',tool:'rect',t1:bars[255].t,p1:106,t2:bars[275].t,p2:96};
 const other={id:'other',tool:'h',t1:bars[260].t,p1:108,t2:bars[260].t,p2:108};
 chart.setDrawings([box,other]);await wait();let r=rects.at(-1);assert(r&&r.w>0&&r.h>0);
 // Click the border to select without changing data; the four corner handles appear.
-p('pointerdown',r.x+r.w/2,r.y+r.h);p('pointerup',r.x+r.w/2,r.y+r.h);await wait();assert.equal(selected.id,'box');assert.equal(changes.length,0);assert(arcs.length>=4);
+p('pointerdown',r.x+r.w/2,r.y+r.h);p('pointerup',r.x+r.w/2,r.y+r.h);await wait();assert.equal(selected.id,'box');assert.equal(changes.length,0);assert(chart.handlePoints().length>=4, 'the single selection reports draggable handles');assert.equal(arcs.length,0,'no handle rings are painted');
 chart.setSelectedStyle({color:'#112233', width:3.2, fillColor:'#aabbcc', fillOpacity:0.35});await wait();
 assert.equal(changes.at(-1).find(d=>d.id==='box').fillColor,'#aabbcc');
 assert.equal(changes.at(-1).find(d=>d.id==='box').fillOpacity,0.35);
@@ -30,7 +30,7 @@ assert.equal(changes.at(-1).find(d=>d.id==='other').color,undefined);
 chart.undo();await wait();assert.equal(changes.at(-1).find(d=>d.id==='box').color,undefined);
 chart.redo();await wait();assert.equal(changes.at(-1).find(d=>d.id==='box').color,'#112233');
 // Drag the first corner and check the second corner remains fixed.
-let h=arcs.at(-4);p('pointerdown',h.x,h.y);p('pointermove',h.x-35,h.y-30);p('pointerup',h.x-35,h.y-30);await wait();let changed=changes.at(-1).find(d=>d.id==='box');assert.notEqual(changed.t1,box.t1);assert.notEqual(changed.p1,box.p1);assert.equal(changed.t2,box.t2);assert.equal(changed.p2,box.p2);assert.equal(changed.color,'#112233');assert.equal(changed.fillColor,'#aabbcc');
+let h=chart.handlePoints().find(h=>h.part==='a');p('pointerdown',h.x,h.y);p('pointermove',h.x-35,h.y-30);p('pointerup',h.x-35,h.y-30);await wait();let changed=changes.at(-1).find(d=>d.id==='box');assert.notEqual(changed.t1,box.t1);assert.notEqual(changed.p1,box.p1);assert.equal(changed.t2,box.t2);assert.equal(changed.p2,box.p2);assert.equal(changed.color,'#112233');assert.equal(changed.fillColor,'#aabbcc');
 chart.setSelectedNote('Breakout setup');await wait();assert.equal(changes.at(-1).find(d=>d.id==='box').note,'Breakout setup');assert(texts.includes('Breakout setup'),'note is painted on drawing');
 chart.undo();await wait();assert.equal(changes.at(-1).find(d=>d.id==='box').note,undefined);chart.redo();await wait();assert.equal(changes.at(-1).find(d=>d.id==='box').note,'Breakout setup');
 chart.deleteSelected();await wait();assert.deepEqual(changes.at(-1).map(d=>d.id),['other']);assert.equal(selected,null);
@@ -40,7 +40,7 @@ chart.clearDrawings();await wait();assert.deepEqual(changes.at(-1),[],'clear-all
 chart.setDrawings([box,other]); await wait(); r=rects.at(-1);
 p('pointerdown',r.x+r.w/2,r.y+r.h);p('pointerup',r.x+r.w/2,r.y+r.h);await wait();
 for (let i=0;i<4;i++) {
-  const edge=arcs.at(-8+i); const before=changes.length;
+  const edge=chart.handlePoints().filter(h=>h.part.startsWith('edge-'))[i]; const before=changes.length;
   p('pointerdown',edge.x,edge.y);p('pointermove',edge.x+(i<2?22:0),edge.y+(i>=2?22:0));p('pointerup',edge.x+(i<2?22:0),edge.y+(i>=2?22:0));await wait();
   assert.equal(changes.length,before+1,'edge commits exactly once');
   const edited=changes.at(-1)[0];

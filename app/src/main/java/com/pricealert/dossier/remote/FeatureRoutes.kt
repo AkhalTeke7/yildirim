@@ -121,6 +121,57 @@ import java.util.concurrent.ConcurrentHashMap
  * The paths below are exactly the ones [RemoteFeatures] declares; the build's
  * endpoint inventory check compares the two lists.
  */
+
+// ====================================================================== feedback
+
+/**
+ * File a bug report or a feature request with the admin Worker — the same place the phone
+ * reads announcements from. The dashboard posts `{ kind, message, imageDataUrl? }`; the
+ * image is decoded, bounded and re-encoded on the phone so it always fits the Worker's
+ * 600 KB cap, then relayed. The user never sees the Worker's address or its APP_KEY.
+ */
+private fun Route.feedbackRoutes(deps: ServerDeps) {
+    route("/api/feedback") {
+        post {
+            call.require(deps) ?: return@post
+            val gate = com.pricealert.dossier.data.admin.FeatureGate
+            if (!gate.isEnabled("feedback")) {
+                call.fail(HttpStatusCode.Forbidden, gate.message("feedback"))
+                return@post
+            }
+            val body = call.bodyObject()
+            val kind = when (body.text("kind", 16).lowercase(Locale.ROOT)) {
+                "bug" -> "bug"
+                "feature" -> "feature"
+                else -> {
+                    call.fail(HttpStatusCode.BadRequest, "kind must be 'bug' or 'feature'")
+                    return@post
+                }
+            }
+            val message = body.text("message", Limits.TEXT)
+            if (message.length < 3) {
+                call.fail(HttpStatusCode.BadRequest, "Write a little more so the team can act on it")
+                return@post
+            }
+            val imageDataUrl = body.rawText("imageDataUrl", Limits.IMAGE + 100)
+            val image = if (imageDataUrl.isNotBlank()) {
+                com.pricealert.dossier.data.admin.FeedbackRelay.encodeFeedbackImageDataUrl(imageDataUrl)
+                    ?: run {
+                        call.fail(HttpStatusCode.BadRequest, "The attached image could not be decoded")
+                        return@post
+                    }
+            } else null
+            val id = runCatching {
+                com.pricealert.dossier.data.admin.FeedbackRelay.send(deps.app, kind, message, image, platform = "web")
+            }.getOrElse { error ->
+                call.fail(HttpStatusCode.BadGateway, error.message?.take(200) ?: "The report could not reach the team")
+                return@post
+            }
+            call.json(JSONObject().put("ok", true).put("id", id ?: JSONObject.NULL))
+        }
+    }
+}
+
 internal fun Route.featureRoutes(deps: ServerDeps) {
     marketsRoutes(deps)
     alertsRoutes(deps)
@@ -132,6 +183,7 @@ internal fun Route.featureRoutes(deps: ServerDeps) {
     indicatorRoutes(deps)
     settingsRoutes(deps)
     inboxRoutes(deps)
+    feedbackRoutes(deps)
 }
 
 private const val TAG = "Yildirim.Remote"
@@ -675,6 +727,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         ChartDrawings.dash((0 until array.length()).map { array.optDouble(it).toFloat() })
                     } ?: ChartDrawings.dashOf(item.optString("dash").takeIf { it.isNotBlank() }),
                     channelWidth = ChartDrawings.channelWidth(item.optDouble("channelWidth")),
+                    targetColor = ChartDrawings.color(item.optString("targetColor")),
+                    stopColor = ChartDrawings.color(item.optString("stopColor")),
                 )
             }
             val key = ChartDrawings.key(symbol, interval)
@@ -862,6 +916,8 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .put("stopPrice", drawing.stopPrice)
             .put("dash", if (drawing.dash.isEmpty()) JSONObject.NULL else JSONArray(drawing.dash))
             .put("channelWidth", drawing.channelWidth?.toString()?.toDouble())
+            .put("targetColor", drawing.targetColor)
+            .put("stopColor", drawing.stopColor)
     }
 
 // ======================================================================== alerts

@@ -28,6 +28,7 @@
       <button data-tab="overview" class="on">نمای کلی</button>
       <button data-tab="features">قابلیت‌ها</button>
       <button data-tab="notify">ارسال نوتیف</button>
+      <button data-tab="feedback">بازخورد<span id="fbBadge" class="badge" hidden></span></button>
       <button data-tab="devices">دستگاه‌ها</button>
       <button data-tab="crashes">خرابی‌ها</button>
       <button data-tab="audit">گزارش</button>
@@ -47,6 +48,7 @@
         <div class="stat"><span id="stActive">–</span><label>فعال در ۲۴ ساعت</label></div>
         <div class="stat"><span id="stTotal">–</span><label>کل دستگاه‌ها</label></div>
         <div class="stat"><span id="stCrash">–</span><label>خرابی در ۲۴ ساعت</label></div>
+        <button id="stFeedbackTile" class="stat stat-link" type="button"><span id="stFeedback">–</span><label>بازخورد جدید</label></button>
       </div>
 
       <div class="card">
@@ -142,6 +144,22 @@
         <h2>پیام‌های ارسال‌شده</h2>
         <p class="muted">حذف یک پیام فقط از دستگاه‌هایی که هنوز نگرفته‌اند جلوگیری می‌کند.</p>
         <div id="messageList"></div>
+      </div>
+    </section>
+
+    <!-- FEEDBACK -->
+    <section id="tab-feedback" hidden>
+      <div class="card">
+        <div class="row between">
+          <h2>بازخورد کاربران</h2>
+          <div id="fbFilters" class="row" role="group" aria-label="فیلتر نوع بازخورد">
+            <button class="btn ghost small on" data-kind="">همه</button>
+            <button class="btn ghost small" data-kind="bug">باگ‌ها</button>
+            <button class="btn ghost small" data-kind="feature">قابلیت‌های جدید</button>
+          </div>
+        </div>
+        <p class="muted">باگ‌ریپورت یا درخواست قابلیت که کاربر از داخل اپ یا داشبورد وب فرستاده است؛ با عکس اگر پیوست کرده باشد.</p>
+        <div id="feedbackList"></div>
       </div>
     </section>
 

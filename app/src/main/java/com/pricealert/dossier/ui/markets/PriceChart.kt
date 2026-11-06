@@ -277,15 +277,6 @@ internal fun PriceChart(
         return low + ((band.bottom - clamped) / extent).toDouble() * span
     }
 
-    fun resetView() {
-        pendingOffset = null
-        barsVisible = 70f
-        manualTimeScale = false
-        offsetBars = 0f
-        userSpan = null
-        userMid = null
-    }
-
     /** Re-anchors the time scale, including the right-hand gap and fractional pan. */
     fun applyTimeScale(newCountRaw: Float, anchorBar: Float, pivotFraction: Float) {
         pendingOffset = null
@@ -883,7 +874,9 @@ internal fun PriceChart(
                             val inside = position.x < box.plotRight && position.y < box.plotBottom
                             crosshair = if (crosshair == null && inside) position else null
                         },
-                        onDoubleTap = { resetView() },
+                        // No double-tap reset: it fired on accident and threw the
+                        // chart away from the user's place (the web had the same
+                        // double-click handler, removed for the same reason).
                     )
                 }
             },
@@ -1444,8 +1437,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val left = minOf(xOf(drawing.t1), xOf(drawing.t2)); val right = maxOf(xOf(drawing.t1), xOf(drawing.t2))
             val entry = yOf(drawing.p1); val target = yOf(drawing.p2); val stopY = yOf(stop)
             val width = (right - left).coerceAtLeast(1f)
-            val rewardColor = if (selected) Color(0xFF22A86D) else Color(0xFF676A6E)
-            val riskColor = if (selected) Color(0xFFE34F57) else Color(0xFF676A6E)
+            val rewardColor = drawing.targetColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+                ?: if (selected) Color(0xFF22A86D) else Color(0xFF676A6E)
+            val riskColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+                ?: if (selected) Color(0xFFE34F57) else Color(0xFF676A6E)
             drawRect(rewardColor.copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
             drawRect(riskColor.copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {

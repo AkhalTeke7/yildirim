@@ -803,7 +803,9 @@ dispose = await ai(ctx, root, {});
 assert(root.querySelector('.ai-rail'));
 assert(root.querySelector('.ai-rail .ai-skill-new[title]'));
 assert(root.querySelector('.ai-rail .ai-newchat[title]'));
-assert.equal(root.querySelectorAll('.ai-rail .ai-cache-btn[title]').length, 3);
+assert.equal(root.querySelectorAll('.ai-composer-dock .ai-cache-btn[title]').length, 3, 'export/clear/wipe live in the composer dock');
+assert.equal(root.querySelectorAll('.ai-dossier-chips .ai-cache-bar').length, 1, 'sitting next to the Daily Brief chip');
+assert(!root.querySelector('.ai-rail .ai-cache-btn'), 'the rail keeps navigation only (New skill / New chat)');
 assert(root.querySelector('.ai-stage'));
 assert(root.querySelector('.ai-composer-dock textarea'));
 assert(root.querySelector('.ai-hero h1'));
@@ -907,7 +909,7 @@ await new Promise((resolve) => setTimeout(resolve, 20));
 
 assert(root.textContent.includes('Your edge, in numbers'), 'the mock’s headline');
 assert.equal(root.querySelectorAll('.analysis-kpi').length, 6, 'six figures across the top');
-assert(root.querySelector('.analysis-kpi__value').textContent === '+$550', 'formatted like the mock: +$550');
+assert(root.querySelector('.analysis-kpi__value').textContent === '+550%', 'formatted like the mock: +550%');
 assert.equal(root.querySelectorAll('.analysis-column').length >= 5, true, 'a weekday bar per bucket');
 assert.equal(root.querySelectorAll('.analysis-sessions .analysis-session').length, 4, 'Sydney, Tokyo, London, New York');
 assert(root.textContent.includes('Sessions read from the time each record was written'),

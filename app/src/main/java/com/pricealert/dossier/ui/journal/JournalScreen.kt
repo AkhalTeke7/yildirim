@@ -113,6 +113,7 @@ import com.pricealert.dossier.data.journal.JOURNAL_DETAIL_DIMENSION
 import com.pricealert.dossier.data.journal.JOURNAL_PREVIEW_DIMENSION
 import com.pricealert.dossier.data.journal.journalImageDecodeOptions
 import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.ui.components.ButtonVariant
@@ -323,6 +324,8 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val strategies = repository.observeStrategies()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val folders = repository.observeFolders()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _filters = MutableStateFlow(JournalFilters())
     val filters = _filters.asStateFlow()
@@ -354,7 +357,17 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearAll() = viewModelScope.launch(Dispatchers.IO) { repository.clearAll() }
 
-    suspend fun exportJson(): String = repository.exportJson()
+    fun createFolder(name: String) = viewModelScope.launch(Dispatchers.IO) {
+        val created = repository.createFolder(name)
+        if (created != null) setFilters(filters.value.copy(journal = created.id))
+    }
+
+    fun deleteFolder(id: String) = viewModelScope.launch(Dispatchers.IO) {
+        repository.deleteFolder(id)
+        if (filters.value.journal == id) setFilters(filters.value.copy(journal = "live"))
+    }
+
+    suspend fun exportJson(scope: String = "all"): String = repository.exportJson(scope)
 
     suspend fun importJson(text: String): JournalImportResult = repository.importJson(text)
 }
@@ -371,8 +384,10 @@ fun JournalScreen(
     val trades by viewModel.trades.collectAsState()
     val strategyEntities by viewModel.strategies.collectAsState()
     val strategies = remember(strategyEntities) { strategyEntities.map { it.name } }
+    val folders by viewModel.folders.collectAsState()
 
     var tradeSheetOpen by remember { mutableStateOf(false) }
+    var pendingDeleteFolder by remember { mutableStateOf<String?>(null) }
     var editingTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var pendingDeleteTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var pendingDeleteStrategy by remember { mutableStateOf<String?>(null) }
@@ -395,19 +410,24 @@ fun JournalScreen(
     }
     var message by remember { mutableStateOf("") }
     var exportMeta by remember { mutableStateOf("") }
+    var exportScope by remember { mutableStateOf("all") }
+    var exportScopeDialog by remember { mutableStateOf(false) }
 
     val createDocument = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         if (uri != null) scope.launch {
             runCatching {
-                val json = viewModel.exportJson()
+                val json = viewModel.exportJson(exportScope)
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                         ?: error("Could not create the export file")
                 }
-                val images = trades.sumOf { journalImages(it).count { image -> image != null } }
-                exportMeta = "${trades.size} trades · $images images"
+                val scopedTrades = if (exportScope == "all") trades else trades.filter { it.journal == exportScope }
+                val images = scopedTrades.sumOf { journalImages(it).count { image -> image != null } }
+                val scopeName = if (exportScope == "all") "All journals"
+                    else folders.firstOrNull { it.id == exportScope }?.name ?: exportScope
+                exportMeta = "${scopedTrades.size} trades · $images images · $scopeName"
                 message = "Exported yildirim-journal.json ✓"
             }.onFailure { message = "Export failed: ${it.message ?: "unknown error"}" }
         }
@@ -427,9 +447,12 @@ fun JournalScreen(
         }
     }
 
-    val allStats = remember(trades) { analyzeJournal(trades) }
-    val filteredTrades = remember(trades, filters) {
-        trades.asSequence()
+    val journalScopedTrades = remember(trades, filters.journal) {
+        trades.filter { filters.journal.isBlank() || it.journal == filters.journal }
+    }
+    val allStats = remember(journalScopedTrades) { analyzeJournal(journalScopedTrades) }
+    val filteredTrades = remember(journalScopedTrades, filters) {
+        journalScopedTrades.asSequence()
             .sortedByDescending(::journalTradeDate)
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
@@ -447,7 +470,7 @@ fun JournalScreen(
     ) {
         item {
             JournalTopBar(
-                onExport = { createDocument.launch("yildirim-journal.json") },
+                onExport = { exportScopeDialog = true },
                 onImport = { openDocument.launch(arrayOf("application/json", "text/*", "*/*")) },
                 onClearAll = { clearDialog = true },
             )
@@ -473,7 +496,40 @@ fun JournalScreen(
             Text("Trade dossiers", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
                 fontSize = 30.sp, color = palette.bone)
         }
-        item { JournalStatsCard(allStats, trades.size) }
+        item {
+            var showCreate by remember { mutableStateOf(false) }
+            var newJournalName by remember { mutableStateOf("") }
+            val selectedIsCustom = folders.firstOrNull { it.id == filters.journal }?.builtin == 0
+            JournalScopeChips(
+                folders = folders,
+                selected = filters.journal,
+                onSelect = { viewModel.setFilters(filters.copy(journal = it)) },
+                trailingContent = {
+                    StrategyFilterChip("+ New", showCreate) { showCreate = !showCreate }
+                    if (selectedIsCustom) {
+                        StrategyFilterChip("Delete", false) { pendingDeleteFolder = filters.journal }
+                    }
+                },
+            )
+            if (showCreate) {
+                Spacer(Modifier.height(9.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DossierTextField(newJournalName, { newJournalName = it }, "Journal name",
+                        placeholder = "e.g. Scalp live", modifier = Modifier.weight(1f))
+                    Text("ADD", Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                        val clean = newJournalName.trim()
+                        if (clean.isNotBlank()) {
+                            viewModel.createFolder(clean)
+                            newJournalName = ""
+                            showCreate = false
+                        }
+                    }.padding(horizontal = 12.dp, vertical = 12.dp),
+                        fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                        letterSpacing = 1.6.sp, color = palette.red)
+                }
+            }
+        }
+        item { JournalStatsCard(allStats, journalScopedTrades.size) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 DossierButton(
@@ -556,6 +612,8 @@ fun JournalScreen(
             JournalTradeForm(
                 initial = editingTrade,
                 strategies = strategies,
+                journals = folders,
+                defaultJournal = filters.journal.ifBlank { "live" },
                 onAddStrategy = viewModel::addStrategy,
                 onStoreImage = { viewModel.storeImage(it) },
                 onSave = { trade -> viewModel.saveTrade(trade); tradeSheetOpen = false },
@@ -571,6 +629,16 @@ fun JournalScreen(
             onDismiss = { pendingDeleteTrade = null },
         )
     }
+    pendingDeleteFolder?.let { id ->
+        val name = folders.firstOrNull { it.id == id }?.name ?: "This journal"
+        DossierConfirmDialog(
+            title = "Delete “$name”?",
+            message = "Trades filed in “$name” move to Live — no entries are deleted.",
+            confirmLabel = "Delete journal",
+            onConfirm = { viewModel.deleteFolder(id); pendingDeleteFolder = null },
+            onDismiss = { pendingDeleteFolder = null },
+        )
+    }
     pendingDeleteStrategy?.let { name ->
         DossierConfirmDialog(
             title = "Remove this strategy?",
@@ -578,6 +646,19 @@ fun JournalScreen(
             confirmLabel = "Remove",
             onConfirm = { viewModel.deleteStrategy(name); pendingDeleteStrategy = null },
             onDismiss = { pendingDeleteStrategy = null },
+        )
+    }
+    if (exportScopeDialog) {
+        ExportJournalDialog(
+            folders = folders,
+            tradesByJournal = trades.groupingBy { it.journal }.eachCount(),
+            onPick = { scope ->
+                exportScope = scope
+                exportScopeDialog = false
+                val tag = if (scope == "all") "" else "-$scope"
+                createDocument.launch("yildirim-journal$tag.json")
+            },
+            onDismiss = { exportScopeDialog = false },
         )
     }
     if (clearDialog) {
@@ -634,14 +715,18 @@ fun JournalAnalysisScreen(
     val trades by viewModel.trades.collectAsState()
     val strategyEntities by viewModel.strategies.collectAsState()
     val strategies = remember(strategyEntities) { strategyEntities.map { it.name } }
+    val folders by viewModel.folders.collectAsState()
     val filters by viewModel.filters.collectAsState()
     var page by remember { mutableStateOf(JournalAnalyzePage.OVERVIEW) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var calendarDay by remember { mutableStateOf<String?>(null) }
     var lightboxSrc by remember { mutableStateOf<String?>(null) }
     var deleteTrade by remember { mutableStateOf<TradeEntity?>(null) }
-    val filteredTrades = remember(trades, filters) {
-        trades.asSequence().sortedByDescending(::journalTradeDate)
+    val journalScopedTrades = remember(trades, filters.journal) {
+        trades.filter { filters.journal.isBlank() || it.journal == filters.journal }
+    }
+    val filteredTrades = remember(journalScopedTrades, filters) {
+        journalScopedTrades.asSequence().sortedByDescending(::journalTradeDate)
             .filter { filters.pair.isBlank() || it.pair == filters.pair }
             .filter { filters.outcome.isBlank() || journalOutcome(it) == filters.outcome }
             .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
@@ -665,6 +750,13 @@ fun JournalAnalysisScreen(
                     .border(1.dp, palette.line, RoundedCornerShape(999.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
             }
+        }
+        item {
+            JournalScopeChips(
+                folders = folders,
+                selected = filters.journal,
+                onSelect = { viewModel.setFilters(filters.copy(journal = it)) },
+            )
         }
         item { AnalysisNavigation(selected = page, onSelect = { page = it; calendarDay = null }) }
         item {
@@ -1462,6 +1554,8 @@ private fun CalendarGrid(
 @Composable
 private fun JournalTradeForm(
     initial: TradeEntity?, strategies: List<String>,
+    journals: List<JournalFolderEntity> = emptyList(),
+    defaultJournal: String = "live",
     onAddStrategy: (String) -> Unit,
     onStoreImage: suspend (Uri) -> String?,
     onSave: (TradeEntity) -> Unit,
@@ -1474,6 +1568,7 @@ private fun JournalTradeForm(
     var direction by remember(initial?.id) { mutableStateOf(initial?.direction ?: "Long") }
     var outcome by remember(initial?.id) { mutableStateOf(initial?.let(::journalOutcome) ?: "WIN") }
     var selectedStrategies by remember(initial?.id) { mutableStateOf(initial?.let(::journalStrategies)?.toSet() ?: strategies.firstOrNull()?.let(::setOf).orEmpty()) }
+    var journalSel by remember(initial?.id) { mutableStateOf(initial?.journal?.takeIf(String::isNotBlank) ?: defaultJournal) }
     // Entry / stop / exit / risk are what a position tool carries, so a trade sent
     // from the chart has them and one typed by hand can add them. PnL stays free
     // text because it may be a currency amount or a planned percentage.
@@ -1515,6 +1610,13 @@ private fun JournalTradeForm(
         }
         Spacer(Modifier.height(12.dp))
         MenuSelect("Pair", pair, JOURNAL_PAIRS, { pair = it })
+        if (journals.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            val currentJournal = journals.firstOrNull { it.id == journalSel }?.name ?: "Live"
+            MenuSelect("Journal", currentJournal, journals.map { it.name }) { name ->
+                journals.firstOrNull { it.name == name }?.let { journalSel = it.id }
+            }
+        }
         Spacer(Modifier.height(10.dp))
         DossierTextField(tradeDate, { tradeDate = it }, "Date", placeholder = "YYYY-MM-DD")
         Spacer(Modifier.height(10.dp))
@@ -1638,6 +1740,7 @@ private fun JournalTradeForm(
                     onSave(
                         (initial ?: emptyTrade()).copy(
                             id = initial?.id ?: 0,
+                            journal = journalSel,
                             pair = pair,
                             direction = direction,
                             strategy = selected.joinToString(", "),
@@ -1661,6 +1764,87 @@ private fun JournalTradeForm(
             }
         }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/**
+ * Export asks WHICH journal to back up: one folder or every journal at once.
+ * The file always carries every journal definition, so a scoped backup still
+ * restores into the right folder names.
+ */
+@Composable
+private fun ExportJournalDialog(
+    folders: List<JournalFolderEntity>,
+    tradesByJournal: Map<String, Int>,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = Dossier.colors
+    val shape = RoundedCornerShape(14.dp)
+    val total = tradesByJournal.values.sum()
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .background(palette.panel, shape)
+                .border(1.dp, palette.lineStrong, shape)
+                .padding(20.dp),
+        ) {
+            Text("Export journal", color = palette.bone, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text("Backs up the trades, strategies and images of the picked folder. The file always carries every journal, so names survive a restore.",
+                color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(12.dp))
+            folders.forEach { folder -> ExportScopeRow(folder.name, tradesByJournal[folder.id] ?: 0) { onPick(folder.id) } }
+            ExportScopeRow("All journals", total) { onPick("all") }
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                Text("Cancel", color = palette.muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportScopeRow(name: String, count: Int, onPick: () -> Unit) {
+    val palette = Dossier.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onPick)
+            .background(palette.panel2)
+            .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, Modifier.weight(1f), color = palette.bone, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text("$count trade${if (count == 1) "" else "s"}", fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 9.sp, letterSpacing = 1.4.sp, color = palette.dim)
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
+/** The folder strip used by both the list and the analysis pages. */
+@Composable
+private fun JournalScopeChips(
+    folders: List<JournalFolderEntity>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        folders.forEach { folder ->
+            StrategyFilterChip(folder.name, selected == folder.id) { onSelect(folder.id) }
+        }
+        StrategyFilterChip("All", selected.isBlank()) { onSelect("") }
+        trailingContent?.invoke()
     }
 }
 

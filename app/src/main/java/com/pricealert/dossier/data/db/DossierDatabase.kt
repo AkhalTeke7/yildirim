@@ -49,6 +49,22 @@ data class TradeEntity(
      * the picture and then lost, so the risk was only ever readable in `note`.
      */
     @ColumnInfo(defaultValue = "''") val stop: String = "",
+    /**
+     * The journal this entry is filed under — `live` (the chart rail), `backtest`
+     * (a replay capture), or the id of a custom journal the trader created.
+     * Room keeps the SQL default even after this lands so an upgrade never loses rows.
+     */
+    @ColumnInfo(defaultValue = "'live'") val journal: String = "live",
+)
+
+/** A journal folder: built-ins (`live`, `backtest`) plus any the trader creates. */
+@Entity(tableName = "journal_folders")
+data class JournalFolderEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long = 0L,
+    /** 1 for Backtest/Live — built-ins cannot be renamed or deleted. */
+    @ColumnInfo(defaultValue = "0") val builtin: Int = 0,
 )
 
 @Dao
@@ -79,6 +95,30 @@ interface TradeDao {
 
     @Query("UPDATE trades SET strategy = :newName WHERE strategy = :oldName")
     suspend fun renameStrategy(oldName: String, newName: String)
+
+    @Query("UPDATE trades SET journal = :to WHERE journal = :from")
+    suspend fun rehomeJournal(from: String, to: String): Int
+}
+
+@Dao
+interface JournalFolderDao {
+    @Query("SELECT * FROM journal_folders ORDER BY builtin DESC, CASE id WHEN 'live' THEN 0 WHEN 'backtest' THEN 1 ELSE 2 END, createdAt ASC, name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<JournalFolderEntity>>
+
+    @Query("SELECT * FROM journal_folders ORDER BY builtin DESC, CASE id WHEN 'live' THEN 0 WHEN 'backtest' THEN 1 ELSE 2 END, createdAt ASC, name COLLATE NOCASE ASC")
+    suspend fun allOnce(): List<JournalFolderEntity>
+
+    @Query("SELECT * FROM journal_folders WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): JournalFolderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(folder: JournalFolderEntity)
+
+    @Update
+    suspend fun update(folder: JournalFolderEntity)
+
+    @Query("DELETE FROM journal_folders WHERE id = :id AND builtin = 0")
+    suspend fun deleteCustom(id: String): Int
 }
 
 /** Strategies managed by the trader; each trade stores the selected strategy name. */
@@ -328,12 +368,14 @@ interface AiMessageDao {
         JournalStrategyEntity::class,
     IndicatorScriptEntity::class,
     ChartIndicatorEntity::class,
+    JournalFolderEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
     abstract fun tradeDao(): TradeDao
+    abstract fun journalFolderDao(): JournalFolderDao
     abstract fun alertDao(): AlertDao
     abstract fun triggeredDao(): TriggeredDao
     abstract fun skillDao(): SkillDao
@@ -479,6 +521,25 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Built-in journals: the ones the replay and the chart rail file into.
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS journal_folders (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        name TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        builtin INTEGER NOT NULL DEFAULT 0
+                    )
+                """.trimIndent())
+                db.execSQL("INSERT OR IGNORE INTO journal_folders (id, name, createdAt, builtin) VALUES ('live', 'Live', 0, 1)")
+                db.execSQL("INSERT OR IGNORE INTO journal_folders (id, name, createdAt, builtin) VALUES ('backtest', 'Backtest', 0, 1)")
+                // Existing entries were filed from the live chart rail — the replay
+                // path keeps its own label only from this build on.
+                db.execSQL("ALTER TABLE trades ADD COLUMN journal TEXT NOT NULL DEFAULT 'live'")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -497,6 +558,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

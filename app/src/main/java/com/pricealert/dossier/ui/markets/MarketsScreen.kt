@@ -764,7 +764,7 @@ private fun MarketCard(
     // confirmed SEND writes to the journal (silent-save was the old behavior).
     var journalSheetOpen by remember(market.symbol) { mutableStateOf(false) }
     val timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval)
-    val saveJournalEntry: (String, List<String>, List<String>) -> Unit = { note, strategies, extraUris ->
+    val saveJournalEntry: (String, List<String>, List<String>, String) -> Unit = { note, strategies, extraUris, journal ->
         if (!journalBusy) {
             val chartBars = if (replaying) replayCandles else chart.candles
             journalBusy = true
@@ -791,6 +791,7 @@ private fun MarketCard(
                             extraImages = extras,
                             timeframeMinutes = if (replaying) replay?.timeframe ?: 0
                             else ReplayClock.minutesForInterval(railInterval),
+                            journal = journal,
                         ),
                     )
                 }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
@@ -818,8 +819,10 @@ private fun MarketCard(
             drawings = drawings,
             repository = (context.applicationContext as PriceAlertApp).journal,
             sending = journalBusy,
+            // The rail files into Live; a replay files into Backtest — both overridable.
+            defaultJournal = if (replaying) "backtest" else "live",
             onDismiss = { if (!journalBusy) journalSheetOpen = false },
-            onSend = { note, strategies, extraUris -> saveJournalEntry(note, strategies, extraUris) },
+            onSend = { note, strategies, extraUris, journal -> saveJournalEntry(note, strategies, extraUris, journal) },
         )
     }
 

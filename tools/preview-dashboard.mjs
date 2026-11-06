@@ -37,7 +37,25 @@ const FONTS = {
 const HIDDEN_INDICATORS = new Map();
 
 /** Dossiers filed in this preview session, so delete can be exercised. */
-const JOURNAL_TRADES = [];
+const JOURNAL_TRADES = [
+  { id: 'preview-trade-1', externalId: 'preview-seed-1', pair: 'Gold / USD', direction: 'Long',
+    outcome: 'WIN', result: 'WIN', pnlValue: 12.5, pnl: '+12.5%', strategy: 'Breakout',
+    strategies: ['Breakout'], note: 'London breakout held — logged from a chart snapshot.',
+    journalDate: '2026-10-30', createdAt: 1761955200000, images: [], journal: 'live', timeframe: '15M' },
+  { id: 'preview-trade-2', externalId: 'preview-seed-2', pair: 'GBP / USD', direction: 'Short',
+    outcome: 'LOSS', result: 'LOSS', pnlValue: -4, pnl: '-4%', strategy: 'Range',
+    strategies: ['Range'], note: 'Stopped at the range top; the plan invalidated and the stop did its job.',
+    journalDate: '2026-11-02', createdAt: 1762190400000, images: [], journal: 'backtest', timeframe: '1H' },
+  { id: 'preview-trade-3', externalId: 'preview-seed-3', pair: 'EUR / USD', direction: 'Long',
+    outcome: 'WIN', result: 'WIN', pnlValue: 8, pnl: '+8%', strategy: 'BOS retest 15m',
+    strategies: ['BOS retest 15m'], note: 'Retest entry from the replay, filed into Scalp.',
+    journalDate: '2026-11-04', createdAt: 1762262400000, images: [], journal: 'scalp', timeframe: '5M' },
+];
+const JOURNAL_FOLDERS = [
+  { id: 'live', name: 'Live', createdAt: 0, builtin: true },
+  { id: 'backtest', name: 'Backtest', createdAt: 1, builtin: true },
+  { id: 'scalp', name: 'Scalp', createdAt: 2, builtin: false },
+];
 const port = Number(process.env.PORT || 8080);
 const verifyOnly = process.argv.includes('--verify');
 
@@ -318,8 +336,40 @@ function api(pathname, method, body, url) {
   if (pathname === '/api/feedback' && method === 'POST') {
     return { ok: true, id: 1, received: { kind: body?.kind, hasImage: typeof body?.imageDataUrl === 'string' && body.imageDataUrl.length > 0 } };
   }
+  if (pathname === '/api/journal/export') {
+    const raw = url?.searchParams?.get('journal');
+    const effective = raw == null || raw === 'all' || raw === '' ? null : raw;
+    const rows = JOURNAL_TRADES.filter((trade) => effective == null || (trade.journal || 'live') === effective);
+    return {
+      version: 2, exportedAt: new Date().toISOString(),
+      strategies: STRATEGIES,
+      journals: effective == null ? JOURNAL_FOLDERS : JOURNAL_FOLDERS.filter((folder) => folder.id === effective),
+      trades: rows,
+    };
+  }
+  if (pathname === '/api/journal/folders' && method === 'GET') {
+    return { count: JOURNAL_FOLDERS.length, folders: JOURNAL_FOLDERS };
+  }
+  if (pathname === '/api/journal/folders' && method === 'POST') {
+    const name = String(body?.name || '').trim().slice(0, 60);
+    if (!name) return { error: "'name' is required" };
+    const created = { id: `custom-${JOURNAL_FOLDERS.length}-${Date.now()}`, name, createdAt: Date.now(), builtin: false };
+    JOURNAL_FOLDERS.push(created);
+    return { ...created, saved: true };
+  }
+  if (pathname.startsWith('/api/journal/folders/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/journal/folders/'.length));
+    const index = JOURNAL_FOLDERS.findIndex((folder) => folder.id === id);
+    if (index < 0) return { error: `No journal with id '${id}'` };
+    if (JOURNAL_FOLDERS[index].builtin) return { error: 'Built-in journals cannot be deleted' };
+    let moved = 0;
+    for (const trade of JOURNAL_TRADES) { if ((trade.journal || 'live') === id) { trade.journal = 'live'; moved += 1; } }
+    JOURNAL_FOLDERS.splice(index, 1);
+    return { deleted: true, id, moved };
+  }
   if (pathname === '/api/journal/trades' && method === 'POST') {
     const saved = { id: `preview-trade-${JOURNAL_TRADES.length + 1}`, ...body };
+    if (!saved.journal) saved.journal = 'live';
     JOURNAL_TRADES.unshift(saved);
     return { saved: true, trade: saved };
   }
@@ -329,16 +379,40 @@ function api(pathname, method, body, url) {
     if (index >= 0) JOURNAL_TRADES.splice(index, 1);
     return { deleted: index >= 0, id };
   }
-  if (pathname === '/api/journal/trades') return { count: JOURNAL_TRADES.length, trades: JOURNAL_TRADES };
+  if (pathname === '/api/journal/trades') {
+    const journal = url?.searchParams?.get('journal') ?? null;
+    const pair = url?.searchParams?.get('pair') ?? null;
+    const rows = JOURNAL_TRADES.filter((trade) =>
+      (journal == null || journal === 'all' || (trade.journal || 'live') === journal) &&
+      (pair == null || trade.pair === pair));
+    return { count: rows.length, trades: rows };
+  }
   if (pathname === '/api/journal/pairs') return { pairs: PAIRS.map((pair) => pair.pair) };
   if (pathname === '/api/journal/stats') {
-    // Just enough for the header the journal paints above its list.
-    const wins = JOURNAL_TRADES.filter((trade) => Number.parseFloat(String(trade.pnl)) > 0).length;
+    // The analysis page wants the full stats shape; the journal header wants
+    // count/wins/net. Honors journal=live (default), journal=backtest and
+    // journal=all — the same filter the phone applies before analyzeJournal().
+    const rawJournal = url?.searchParams?.get('journal');
+    const effective = rawJournal == null ? 'live' : (rawJournal === 'all' || rawJournal === '' ? null : rawJournal);
+    const rows = JOURNAL_TRADES.filter((trade) => effective == null || (trade.journal || 'live') === effective);
+    const pnlOf = (trade) => Number.parseFloat(String(trade.pnlValue ?? trade.pnl)) || 0;
+    const wins = rows.filter((trade) => pnlOf(trade) > 0).length;
+    const losses = rows.length - wins;
+    const grossProfit = rows.filter((t) => pnlOf(t) > 0).reduce((sum, t) => sum + pnlOf(t), 0);
+    const grossLoss = Math.abs(rows.filter((t) => pnlOf(t) < 0).reduce((sum, t) => sum + pnlOf(t), 0));
     return {
-      count: JOURNAL_TRADES.length, wins, losses: JOURNAL_TRADES.length - wins,
-      net: JOURNAL_TRADES.reduce((sum, trade) => sum + (Number.parseFloat(String(trade.pnl)) || 0), 0),
-      winRate: JOURNAL_TRADES.length ? (wins / JOURNAL_TRADES.length) * 100 : 0,
-      byStrategy: [], bySession: [], equity: [],
+      journal: effective ?? 'all', totalTrades: rows.length, days: null,
+      trades: rows.length, wins, losses, breakeven: 0,
+      net: rows.reduce((sum, trade) => sum + pnlOf(trade), 0),
+      winRate: rows.length ? (wins / rows.length) * 100 : null,
+      profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+      grossProfit, grossLoss,
+      avgR: null, expectancy: null, averageWin: wins ? grossProfit / wins : null, averageLoss: losses ? -grossLoss / losses : null,
+      maxDrawdown: 0, bestWinStreak: 0, worstLossStreak: 0, currentStreak: '—',
+      equity: [], daily: [],
+      weekdayBuckets: [], sessionBuckets: [], strategyBuckets: [], pairBuckets: [],
+      histogram: [], outcomeStreaks: [], best: null, worst: null,
+      byStrategy: [], bySession: [],
     };
   }
   if (pathname === '/api/journal/strategies') {

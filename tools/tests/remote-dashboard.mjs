@@ -43,14 +43,22 @@ const emit = (name, payload) => listeners.get(name)?.forEach((handler) => handle
 const root = document.createElement('main'); document.body.append(root);
 const trade = { id: 1, pair: 'Gold / USD', direction: 'Long', outcome: 'WIN', result: 'WIN', pnlValue: 25, strategies: ['Breakout'], note: 'test note', createdAt: 123, images: [{ url: '/api/journal/images/chart.jpg', caption: 'Entry chart' }] };
 api.get = async (path) => {
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
   if (path.endsWith('/trades')) return { trades: [trade] };
   if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
-  if (path.endsWith('/stats')) return { trades: 1, wins: 1, losses: 0, breakeven: 0, net: 25, winRate: 100 };
+  if (path.includes('/stats')) return { trades: 1, wins: 1, losses: 0, breakeven: 0, net: 25, winRate: 100 };
   return { pairs: [] };
 };
 let dispose = await journal(ctx, root, {});
 assert(!root.textContent.includes('Loading the journal'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+const scopeStrip = root.querySelector('.journal-scope__chips');
+assert(scopeStrip, 'the journal offers its folders as chips');
+assert([...scopeStrip.querySelectorAll('.chip')].some((chip) => chip.textContent === 'Live'), 'Live is on the scope strip');
+assert([...scopeStrip.querySelectorAll('.chip')].some((chip) => chip.textContent === 'Backtest'), 'Backtest is on the scope strip');
 // The numbers moved to their own page: the journal keeps a link, not a mode.
 assert(!root.querySelector('.journal-analysis'));
 assert(!root.querySelector('.analysis-workspace'));
@@ -164,8 +172,12 @@ const journalFixture = async (path) => {
   if (path.endsWith('/trades')) {
     return { trades: [numbered(9, '2026-10-03', 999, 'GBP / USD'), numbered(5, '2026-10-02', 555, 'EUR / USD'), numbered(2, '2026-10-01', 222, 'Gold / USD')] };
   }
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
   if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
-  if (path.endsWith('/stats')) return { trades: 3, wins: 3, losses: 0, breakeven: 0, net: 30, winRate: 100 };
+  if (path.includes('/stats')) return { trades: 3, wins: 3, losses: 0, breakeven: 0, net: 30, winRate: 100 };
   return { pairs: [] };
 };
 api.get = journalFixture;
@@ -181,6 +193,34 @@ assert.deepEqual(
   'and the newest journal date is #01',
 );
 dispose();
+// Scope round-trip: a backtest trade hides behind the Live default, an All chip
+// shows it, and the stats call follows the scope.
+let scopedStatsRequest = '';
+api.get = async (path) => {
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
+  if (path.endsWith('/trades')) return { trades: [
+    { ...numbered(21, '2026-10-05', 21, 'Gold / USD'), journal: 'live' },
+    { ...numbered(22, '2026-10-06', 22, 'GBP / USD'), journal: 'backtest' },
+  ] };
+  if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
+  if (path.includes('/stats')) { scopedStatsRequest = path; return { trades: 1, wins: 1, losses: 0, breakeven: 0, net: 10, winRate: 100 }; }
+  return { pairs: [] };
+};
+let disposeScope = await journal(ctx, root, {});
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the Live scope hides the backtest dossier');
+[...root.querySelectorAll('.journal-scope__chips .chip')].find((chip) => chip.textContent === 'Backtest').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the Backtest scope shows it');
+assert(root.querySelector('.journal-trade__pair').textContent.includes('GBP'), 'the right dossier is listed');
+assert(scopedStatsRequest.includes('journal=backtest'), 'the stats call follows the scope');
+[...root.querySelectorAll('.journal-scope__chips .chip')].find((chip) => chip.textContent === 'All').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.journal-trade').length, 2, 'All shows every journal');
+assert(scopedStatsRequest.includes('journal=all'), 'All passes journal=all');
+disposeScope();
 api.get = async (path) => {
   if (path.includes('/events')) throw new Error('Calendar fetch failed: Read timed out');
   return { countries: ['US'] };
@@ -900,6 +940,10 @@ const analysisTrades = [
 let statsRequest = '';
 api.get = async (path) => {
   if (path.includes('/api/journal/stats')) { statsRequest = path; return statsPayload; }
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
   if (path.endsWith('/trades')) return { trades: analysisTrades };
   return {};
 };
@@ -922,12 +966,22 @@ assert(root.querySelectorAll('.analysis-insights__list li').length >= 3, 'the pa
 assert(root.textContent.includes('BOS retest leads your strategies'), 'and names the leader');
 assert(root.querySelector('.analysis-curve__line'), 'the equity curve is drawn, not a table of numbers');
 assert(statsRequest.includes('days=30'), 'the default range is 30 days');
+assert(statsRequest.includes('journal=live'), 'the default scope is the Live journal');
 
 // A range chip is a request, not a repaint: the phone recomputes the whole page.
-[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === '90D').click();
+const findRangeChip = (label) => [...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === label);
+findRangeChip('90D').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert(statsRequest.includes('days=90'));
-assert(root.querySelector('[aria-pressed="true"].analysis-range__chip').textContent === '90D');
+assert(findRangeChip('90D').getAttribute('aria-pressed') === 'true', 'the 90D chip stays pressed');
+
+// The Analyze scope defaults to Live; switching to Backtest refetches through the phone.
+[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === 'Backtest').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(statsRequest.includes('journal=backtest'), 'the Backtest scope refetches with journal=backtest');
+[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === 'Live').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(statsRequest.includes('journal=live'), 'switching back lands on Live');
 
 // A day in the calendar fills the day card and links back to the journal.
 root.querySelector('.analysis-calendar__cell.is-up').click();

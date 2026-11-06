@@ -1254,7 +1254,11 @@ private fun Route.journalRoutes(deps: ServerDeps) {
             call.require(deps) ?: return@get
             val trades = deps.app.journal.tradesOnce()
             val pair = call.query("pair")
-            val result = if (pair.isNullOrBlank()) trades else trades.filter { it.pair == pair }
+            val journal = call.query("journal")?.trim()
+            val result = trades.filter { trade ->
+                (pair.isNullOrBlank() || trade.pair == pair) &&
+                    (journal.isNullOrBlank() || journal == "all" || trade.journal == journal)
+            }
             call.json(
                 JSONObject()
                     .put("count", result.size)
@@ -1326,6 +1330,52 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                     .put("pairs", JSONArray(JOURNAL_PAIRS))
                     .put("strategies", JSONArray(deps.app.journal.strategiesOnce().map { it.name })),
             )
+        }
+
+        /** Every journal — built-ins first — the picker source for the form. */
+        get("folders") {
+            call.require(deps) ?: return@get
+            val folders = deps.app.journal.foldersOnce()
+            call.json(
+                JSONObject()
+                    .put("count", folders.size)
+                    .put("folders", jsonArray(folders, RemoteJson::journalFolder)),
+            )
+        }
+
+        /** A bare `{"name":…}` adds a custom journal. */
+        post("folders") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val name = body.text("name", Limits.NAME)
+            if (name.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'name' is required")
+                return@post
+            }
+            val created = deps.app.journal.createFolder(name)
+            if (created == null) {
+                call.fail(HttpStatusCode.Conflict, "Could not create that journal")
+                return@post
+            }
+            call.json(RemoteJson.journalFolder(created).put("saved", true))
+        }
+
+        /** Built-ins stay put; a custom journal is removed and its trades move to Live. */
+        delete("folders/{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"].orEmpty()
+            val target = deps.app.journal.foldersOnce().firstOrNull { it.id == id }
+            if (target == null) {
+                call.fail(HttpStatusCode.NotFound, "No journal with id '$id'")
+                return@delete
+            }
+            if (target.builtin == 1) {
+                call.fail(HttpStatusCode.BadRequest, "Built-in journals cannot be deleted")
+                return@delete
+            }
+            val moved = deps.app.journal.tradesOnce().count { it.journal == id }
+            deps.app.journal.deleteFolder(id)
+            call.ok("Journal '${target.name}' deleted — $moved trade(s) moved to Live")
         }
 
         /**
@@ -1452,6 +1502,21 @@ private fun Route.journalRoutes(deps: ServerDeps) {
          */
         get("stats") {
             call.require(deps) ?: return@get
+            // Default scope matches the phone's Analyze page: Live. `all` (or an
+            // empty value) covers every journal; an id the phone does not know is
+            // a 400, not an empty report.
+            val rawJournal = call.query("journal")?.trim()
+            val effectiveJournal: String? = when {
+                rawJournal == null -> "live"
+                rawJournal.isBlank() || rawJournal.equals("all", ignoreCase = true) -> null
+                else -> rawJournal
+            }
+            if (effectiveJournal != null &&
+                deps.app.journal.foldersOnce().none { it.id == effectiveJournal }
+            ) {
+                call.fail(HttpStatusCode.BadRequest, "Unknown journal '$effectiveJournal' (use live, backtest, all or a journal id)")
+                return@get
+            }
             val pair = call.query("pair").orEmpty()
             val outcome = call.query("outcome").orEmpty()
             val strategy = call.query("strategy").orEmpty()
@@ -1465,7 +1530,8 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                 java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(calendar.time)
             }
             val trades = deps.app.journal.tradesOnce().filter { trade ->
-                (pair.isBlank() || trade.pair == pair) &&
+                (effectiveJournal == null || trade.journal == effectiveJournal) &&
+                    (pair.isBlank() || trade.pair == pair) &&
                     (outcome.isBlank() || journalOutcome(trade) == outcome) &&
                     (strategy.isBlank() || strategy in journalStrategies(trade)) &&
                     (since == null || journalTradeDate(trade) >= since) &&
@@ -1476,12 +1542,25 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                 RemoteJson.stats(analyzeJournal(trades))
                     .put("totalTrades", trades.size)
                     .put("days", days ?: JSONObject.NULL)
+                    .put("journal", effectiveJournal ?: "all")
             )
         }
 
         get("export") {
             call.require(deps) ?: return@get
-            val backup = runCatching { deps.app.journal.exportJson() }
+            // Export scope: one journal, or every folder ("all", the default). Same
+            // shape as the stats scope; unknown ids are refused, not silently
+            // turned into an empty backup.
+            val rawJournal = call.query("journal")?.trim()
+            val scope = when {
+                rawJournal == null || rawJournal.isBlank() || rawJournal.equals("all", ignoreCase = true) -> "all"
+                deps.app.journal.foldersOnce().any { it.id == rawJournal } -> rawJournal
+                else -> {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown journal '$rawJournal' (use live, backtest, all or a journal id)")
+                    return@get
+                }
+            }
+            val backup = runCatching { deps.app.journal.exportJson(scope) }
                 .getOrElse { error ->
                     call.fail(
                         HttpStatusCode.InternalServerError,
@@ -1494,8 +1573,9 @@ private fun Route.journalRoutes(deps: ServerDeps) {
 
         /**
          * Accepts the exact shape `export` produced — a `{"trades":[…],
-         * "strategies":[…]}` object, a bare array, or `{"backup":"…"}` wrapping
-         * either. Images ride along as data URLs and are written by the repository.
+         * "strategies":[…], "journals":[…]}` object (journals are recreated when
+         * missing), a bare array, or `{"backup":"…"}` wrapping either. Images ride
+         * along as data URLs and are written by the repository.
          */
         post("import") {
             call.require(deps) ?: return@post
@@ -1616,6 +1696,16 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         if (images.none { it?.src == stored }) images.add(0, JournalImageRef(stored, "", 0))
     }
 
+    // Journals are fixed ids (built-ins plus whatever the device holds) — the
+    // web UI always picks from GET /api/journal/folders, so an id the phone does
+    // not know is a stale client, an old backup or a hand-rolled call: reject it
+    // instead of filing the trade somewhere invisible.
+    val tradeJournal = field("journal", initial?.journal ?: "live", Limits.NAME).ifBlank { "live" }
+    if (tradeJournal != "live" && tradeJournal != "backtest" &&
+        app.journal.foldersOnce().none { it.id == tradeJournal }
+    ) {
+        throw IllegalArgumentException("Unknown journal '$tradeJournal'")
+    }
     val journalDate = field("journalDate", initial?.journalDate ?: todayStamp(), 10)
     val createdAt = when (val raw = if (body.has("createdAt")) body.opt("createdAt") else null) {
         is Number -> raw.toLong()
@@ -1628,6 +1718,7 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
 
     return (initial ?: tradeShell(pair)).copy(
         id = initial?.id ?: 0L,
+        journal = tradeJournal,
         pair = pair,
         direction = direction,
         strategy = strategies.joinToString(", "),

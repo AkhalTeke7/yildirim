@@ -141,7 +141,7 @@ class PriceAlertApp : Application() {
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)
         indicators = IndicatorStore(this, db.indicatorScriptDao(), db.chartIndicatorDao())
-        journal = JournalRepository(this, db.tradeDao(), db.journalStrategyDao())
+        journal = JournalRepository(this, db.tradeDao(), db.journalStrategyDao(), db.journalFolderDao())
         aiTools = AiTools(this)
         aiChat = AiChatRunner(this)
         alertEngine = AlertEngine(this)

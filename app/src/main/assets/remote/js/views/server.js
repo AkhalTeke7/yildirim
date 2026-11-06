@@ -191,7 +191,9 @@ export default async function serverView(ctx, container, feature) {
     }
     render(addressRoot,
       status?.url ? addressRow('Dashboard address', status.url) : el('div', { class: 'hint', text: 'Connect the phone to Wi-Fi to get an address.' }),
-      status?.ipUrl && status.ipUrl !== status.url ? addressRow('Direct IP address', status.ipUrl) : null);
+      status?.ipUrl && status.ipUrl !== status.url ? addressRow('Direct IP address', status.ipUrl) : null,
+      // The backend already exposes loopbackUrl; browsers on the phone itself need it when a VPN captures LAN traffic.
+      status?.loopbackUrl && status.loopbackUrl !== status.url && status.loopbackUrl !== status.ipUrl ? addressRow('This phone (VPN-safe)', status.loopbackUrl) : null);
   }
 
   function renderHostname() {

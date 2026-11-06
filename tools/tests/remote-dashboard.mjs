@@ -193,7 +193,7 @@ const allFilter = root.querySelector('.news-importance-filter select');
 allFilter.value = 'ALL'; allFilter.dispatchEvent(new window.Event('change'));
 assert(root.textContent.includes('The calendar did not answer'), 'filters must not hide a fetch failure');
 assert(!root.textContent.includes('No events match'));
-assert([...root.querySelectorAll('button')].some((b) => b.textContent.includes('Previous')));
+assert([...root.querySelectorAll('button')].some((b) => b.textContent.includes('Try again')), 'the failure state offers a retry');
 dispose();
 let completeNews;
 api.get = (path) => path.includes('/events') ? new Promise((resolve) => { completeNews = resolve; }) : Promise.resolve({ countries: ['US'] });

@@ -2032,14 +2032,6 @@ html.is-chart-full { overflow: hidden; }
 .chart-drawing-pin[aria-pressed='true'] { opacity: 1; pointer-events: auto; }
 .chart-drawing-pin:hover { border-color: var(--bone); color: var(--bone); }
 .chart-drawing-pin[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 18%, var(--panel)); }
-/* Drawing selection bar style controls */
-.chart-selection__linestyle, .chart-selection__channelwidth { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
-.chart-selection__linestyle span, .chart-selection__channelwidth span { color: var(--dim); font-size: 10px; }
-/* A native select is as wide as its widest option, so switching Solid → Dotted
-   widened this control and shoved the rest of the toolbar sideways: the "the bar
-   moves when I change the line style" report. One width for every option. */
-.chart-drawing-linestyle { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--bone); font-size: 11px; cursor: pointer; width: 78px; min-width: 78px; }
-.chart-channel-width { width: 80px; height: 6px; accent-color: var(--accent); cursor: pointer; }
 /* Emoji flags: keep the system emoji face first so the letters never show as boxes. */
 .news-flag { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .news-flagimg { display: inline-block; width: 20px; height: 15px; object-fit: cover; border-radius: 2px; vertical-align: -2px; box-shadow: 0 0 0 1px var(--line-faint); }
@@ -2138,22 +2130,13 @@ html.is-chart-full { overflow: hidden; }
   color: var(--bone);
   color-scheme: light;
 }
-/* Week header: kicker, serif title, meta line, switch, hairline, filters. */
+/* Week header: kicker, serif title, meta line, hairline, filters. */
 .news-head { display: grid; gap: 16px; padding: 0; }
-.news-head__top { display: flex; align-items: end; justify-content: space-between; gap: 22px; flex-wrap: wrap; }
 .news-head__titles { display: grid; gap: 10px; min-width: 0; }
 .news-kicker { font: 10.5px 'JetBrains Mono', monospace; letter-spacing: 0.24em; text-transform: uppercase; color: var(--muted); }
 .news-title { margin: 0; font: 640 40px/1.06 'Fraunces', Georgia, serif; letter-spacing: -0.02em; color: var(--bone); }
 .news-meta { margin: 0; font: 10.5px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
 .news-head__rule { height: 1px; background: var(--line); }
-
-/* Previous / Today / Next — editorial hairline switch on the sheet. */
-.news-nav { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: rgba(23, 23, 22, 0.04); }
-.news-nav__btn { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px; border: 0; border-radius: 4px; background: transparent; color: var(--bone); cursor: pointer; font: 10px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }
-.news-nav__btn svg { width: 12px; height: 12px; flex: none; }
-.news-nav__btn--prev svg { transform: rotate(180deg); }
-.news-nav__btn:hover { background: rgba(23, 23, 22, 0.06); }
-.news-nav__btn--on, .news-nav__btn--on:hover { background: var(--filled); color: var(--on-filled); }
 
 .news-head__filters { display: flex; flex-wrap: wrap; gap: 16px; }
 .news-head__filters .field { gap: 8px; min-width: 0; }
@@ -2181,13 +2164,13 @@ html.is-chart-full { overflow: hidden; }
 .news-event__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin: 0; flex: 1 1 240px; min-width: 0; font: 500 13px/1.45 'Inter', sans-serif; color: var(--bone); overflow-wrap: anywhere; }
 .news-event--released .news-event__title { color: var(--muted); }
 .news-event--released .pill--released {
-  background: transparent;
-  border: 1px solid rgba(23, 23, 22, 0.26);
-  border-radius: 2px;
-  color: #7a766b;
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--red) 34%, transparent);
+  border-radius: 999px;
+  color: var(--red);
   font-size: 8px;
   letter-spacing: 0.18em;
-  padding: 3px 8px 2px;
+  padding: 3px 9px 2px;
 }
 .news-event__title em { font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 450; font-size: 11.5px; color: var(--muted); }
 .news-event__values { display: flex; align-items: center; gap: clamp(18px, 2.8vw, 44px); margin-inline-start: auto; }
@@ -2196,8 +2179,6 @@ html.is-chart-full { overflow: hidden; }
 .news-event__value { font: 500 12px 'JetBrains Mono', monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
 .news-event__values > div:first-child .news-event__value { color: var(--bone); font-weight: 650; }
 @media(max-width:700px) {
-  .news-nav { width: 100%; justify-content: space-between; }
-  .news-nav__btn { flex: 1; justify-content: center; padding: 0 10px; }
   .news-title { font-size: 30px; }
   .news-head__filters { gap: 12px; }
   .news-days { gap: 28px; }
@@ -2211,21 +2192,31 @@ html.is-chart-full { overflow: hidden; }
 .news-days { display: flex; flex-direction: column; gap: 36px; }
 .news-importance { display: inline-block; width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
 
-/* Roomier controls for the two calendar filters (the header mock's shapes). */
+/* The two calendar filters, set in the page's editorial language: hairline
+   mono selects on the sheet, not floating rounded form boxes. The chevron rides
+   inside the select itself (background image), so it stays centred at any height. */
 .field--select { position: relative; }
-.field--select::after {
-  content: '';
-  position: absolute;
-  inset-inline-end: 20px;
-  bottom: 20px;
-  width: 8px;
-  height: 8px;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  transform: rotate(45deg);
-  pointer-events: none;
+.field--select select:focus { border-color: var(--bone); }
+.news-head__filters .field { align-self: end; }
+.news-head__filters .field select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 34px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1.2l4 3.6 4-3.6' stroke='%236f6a63' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 12px center / 10px;
+  color: var(--bone);
+  font: 10.5px 'JetBrains Mono', monospace;
+  letter-spacing: 0.08em;
+  cursor: pointer;
 }
-.news-head__filters .field select,
+.news-head__filters .field select:hover { border-color: var(--bone); }
+.news-head__filters .field select:focus { outline: none; border-color: var(--bone); }
+.news-head__filters .field--select::after { display: none; }
+.news-head__filters .news-importance-filter select,
+.news-head__filters .news-country select { width: auto; min-width: min(210px, 100%); max-width: 100%; }
+.news-head__filters .news-country { margin-inline-start: 0; }
 .chart-card .field select,
 .chart-card .chart-select select {
   appearance: none;
@@ -2239,10 +2230,6 @@ html.is-chart-full { overflow: hidden; }
   font-size: 14px;
   cursor: pointer;
 }
-.field--select select:focus { border-color: var(--bone); }
-.news-head__filters .news-importance-filter select,
-.news-head__filters .news-country select { width: auto; min-width: min(210px, 100%); max-width: 100%; }
-.news-head__filters .news-country { margin-inline-start: 0; }
 /* Always visible re-request: the week is served from a five-minute on-phone cache. */
 .news-refresh { align-self: end; min-height: 38px; }
 
@@ -2699,26 +2686,31 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .candle-settings__swatch input { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
 
 
-/* Floating drawing inspector. Controls stay readable and usable on touch screens. */
-.chart-selection { position: absolute; z-index: 4; top: 48px; right: 12px; max-width: calc(100% - 16px); display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 9px 10px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); color: var(--bone); box-shadow: 0 8px 26px #0004; }
-.chart-selection [hidden] { display: none; }
-.chart-selection__grip { align-self: center; color: var(--muted); cursor: grab; touch-action: none; user-select: none; padding: 6px 3px; font-size: 19px; line-height: 1; }
-.chart-selection__grip:active { cursor: grabbing; }
-.chart-selection__swatch { display: flex; flex-direction: column; align-items: stretch; gap: 5px; color: var(--muted); font: 600 10px/1.1 'Inter', sans-serif; white-space: nowrap; }
-.chart-selection__width { min-width: 46px; }
-.chart-selection__color { width: 42px; height: 32px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel-2); cursor: pointer; }
-.chart-selection__opacity-control { width: 92px; }
-.chart-selection__opacity-label { display: flex; justify-content: space-between; gap: 6px; }
-.chart-selection__opacity { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.chart-selection .chart-drawing-width, .chart-card--full .chart-selection .chart-drawing-width { width: 74px; height: 32px; padding: 0 6px; border-radius: 7px; font: 11px 'Inter', sans-serif; }
-.chart-selection__actions { display: flex; gap: 4px; padding-left: 7px; border-left: 1px solid var(--line); }
-.chart-selection__actions .button.button--icon { width: 34px; height: 34px; min-width: 34px; border-radius: 8px; }
-.chart-selection :is(input, select, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 480px) {
-  .chart-selection { top: 8px; right: 8px; width: min(260px, calc(100% - 16px)); gap: 6px; padding: 8px; }
-  .chart-selection__opacity-control { width: 72px; }
-  .chart-selection .chart-drawing-width, .chart-card--full .chart-selection .chart-drawing-width { width: 66px; }
-}
+/* Floating drawing inspector — the phone's FloatingDrawingToolbar: a compact
+   card with a drag-only header (tool title + price range) and one tappable row
+   per action. Metrics mirror the phone's DrawingMenuCard. */
+.chart-dmenu { position: absolute; z-index: 6; top: 8px; left: 8px; width: 232px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); color: var(--bone); box-shadow: 0 14px 34px #0007; font: 12px/1.4 'Inter', sans-serif; }
+.chart-dmenu__head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 11px 6px 10px 14px; cursor: grab; touch-action: none; user-select: none; }
+.chart-dmenu__head:active { cursor: grabbing; }
+.chart-dmenu__heading { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.chart-dmenu__title { font: 600 10px/1.2 'Inter', sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-dmenu__subtitle { font: 500 12px/1.3 'JetBrains Mono', monospace; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-dmenu__grip { flex: 0 0 30px; height: 30px; display: grid; place-items: center; color: var(--dim); font-size: 18px; line-height: 1; }
+.chart-dmenu__sep { flex: 0 0 auto; height: 1px; background: var(--line); }
+.chart-dmenu__list { flex: 1 1 auto; min-height: 140px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 2px; align-content: start; padding: 6px; }
+.chart-dmenu__item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: transparent; color: var(--bone); font: 500 12.5px/1.2 'Inter', sans-serif; text-align: left; cursor: pointer; }
+.chart-dmenu__item:hover { background: var(--panel-2); }
+.chart-dmenu__item:focus-visible { outline: none; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.chart-dmenu__item--danger { color: var(--red); }
+.chart-dmenu__item--danger:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
+.chart-dmenu__item:disabled { opacity: .4; cursor: not-allowed; }
+.chart-dmenu__icon { flex: 0 0 18px; width: 18px; height: 18px; display: grid; place-items: center; color: currentColor; }
+.chart-dmenu__dot { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong); }
+.chart-dmenu__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-dmenu__trailing { flex: 0 0 auto; font: 500 10.5px/1 'JetBrains Mono', monospace; color: var(--muted); }
+.chart-dmenu__hint { padding: 7px 10px; font: 10px/1.5 'Inter', sans-serif; color: var(--muted); }
+.chart-dmenu__colorprobe { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+@media (max-width: 480px) { .chart-dmenu { width: min(208px, calc(100% - 12px)); } .chart-dmenu__item { padding: 10px; } }
 
 /* Keep failed indicator runs visible without hiding other successful overlays. */
 .chart-indicator-issue { position: absolute; z-index: 5; left: 10px; bottom: 32px; max-width: min(480px, calc(100% - 20px)); display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); color: var(--bone); font: 11px/1.35 sans-serif; box-shadow: 0 3px 12px #0004; }
@@ -2732,11 +2724,6 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-drawing-group__tools { display: grid; grid-template-columns: repeat(auto-fit, 36px); gap: 5px; }
 .chart-drawing-group__tools .button.button--icon { width: 36px; height: 36px; }
 .chart-drawing-group__tools .button.button--icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.chart-selection__actions .button[aria-pressed="true"] { background: var(--filled); color: var(--on-filled); }
-.chart-selection__actions .button:disabled { opacity: .4; cursor: not-allowed; }
-
-.chart-selection__count { align-self: center; color: var(--bone); font: 600 11px/1.2 'Inter', sans-serif; white-space: nowrap; }
 
 /* Floating menu for a tapped box or level: the actions live on the drawing. */
 .chart-object-menu {

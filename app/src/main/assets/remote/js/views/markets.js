@@ -72,7 +72,6 @@ export default async function marketsView(ctx, container, feature) {
   const indicatorIssueText = el('span');
   const indicatorIssue = el('div', { class: 'chart-indicator-issue', role: 'status', hidden: true }, indicatorIssueText,
     el('button', { type: 'button', class: 'chart-indicator-issue__open', text: 'Indicators', onClick: () => indicatorButton.click() }));
-  const selectionBar = el('div', { class: 'chart-selection', style: { display: 'none' }, role: 'toolbar', 'aria-label': 'Selected drawing' });
   // One floating menu for whatever was tapped on the plot: a box, a horizontal
   // level or a vertical level. It replaces the old toolbar button that put the
   // chart into a "click a box" mode, so the alert lives where the box is.
@@ -111,76 +110,182 @@ export default async function marketsView(ctx, container, feature) {
           dialog.close();
         } })] });
   };
-  const selectionGrip = el('div', { class: 'chart-selection__grip', title: 'Drag toolbar', 'aria-label': 'Drag toolbar' }, '⠿');
-  const selectedColor = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Drawing color', 'aria-label': 'Selected drawing color',
+  // Floating menu opened by tapping a placed drawing — the phone's
+  // FloatingDrawingToolbar. The list rows are rebuilt on every selection
+  // change (the phone rebuilds its card too); the drag handle on the header
+  // mirrors the phone's header-drag, rows below stay tappable.
+  const drawingMenu = el('div', { class: 'chart-dmenu', style: { display: 'none' }, role: 'menu', 'aria-label': 'Drawing actions' });
+  const dmenuHead = el('div', { class: 'chart-dmenu__head', title: 'Drag to move' });
+  const dmenuTitle = el('div', { class: 'chart-dmenu__title' });
+  const dmenuSubtitle = el('div', { class: 'chart-dmenu__subtitle' });
+  const dmenuList = el('div', { class: 'chart-dmenu__list' });
+  dmenuHead.append(el('div', { class: 'chart-dmenu__heading' }, dmenuTitle, dmenuSubtitle),
+    el('span', { class: 'chart-dmenu__grip', 'aria-hidden': 'true', text: '⠿' }));
+  drawingMenu.append(dmenuHead, el('div', { class: 'chart-dmenu__sep' }), dmenuList);
+  const selectedColor = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Line color',
     onInput: event => chart.setSelectedStyle({ color: event.target.value }) });
-  const selectedFill = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Fill color', 'aria-label': 'Selected drawing fill color',
+  const selectedFill = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Fill color',
     onInput: event => chart.setSelectedStyle({ fillColor: event.target.value }) });
-  const selectedOpacity = el('input', { class: 'chart-selection__opacity', type: 'range', min: '0', max: '100', step: '1', value: '15', title: 'Fill opacity', 'aria-label': 'Selected drawing fill opacity',
-    onInput: event => chart.setSelectedStyle({ fillOpacity: Number(event.target.value) / 100 }) });
-  const selectedWidth = el('select', { class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Selected drawing width',
-    onChange: event => chart.setSelectedStyle({ width: Number(event.target.value) }) },
-    [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
-  const opacityText = el('span', { text: '16%' });
-  const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
-  const lineStyle = el('select', { class: 'chart-drawing-linestyle', title: 'Line style', 'aria-label': 'Selected drawing line style',
-    onChange: event => chart.setSelectedStyle({ dash: event.target.value === 'solid' ? null : event.target.value === 'dashed' ? 'dashed' : 'dotted' }) },
-    [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']].map(([v, l]) => el('option', { value: v, text: l })));
-  const lineStyleLabel = el('span', { text: 'Line style' });
-  const lineStyleControl = el('label', { class: 'chart-selection__swatch chart-selection__linestyle' }, lineStyleLabel, lineStyle);
-  const channelWidth = el('input', { class: 'chart-channel-width', type: 'range', min: '1', max: '200', step: '1', value: '50', title: 'Channel width', 'aria-label': 'Channel width',
-    onInput: event => chart.setSelectedStyle({ channelWidth: Number(event.target.value) }) });
-  const channelWidthText = el('span', { text: '50' });
-  channelWidth.oninput = (event) => { channelWidthText.textContent = event.target.value; chart.setSelectedStyle({ channelWidth: Number(event.target.value) }); };
-  const channelWidthLabel = el('span', { text: 'Channel width' });
-  const channelWidthControl = el('label', { class: 'chart-selection__swatch chart-selection__channelwidth' }, channelWidthLabel, channelWidth, channelWidthText);
-  const lineLabel = el('span', { text: 'Line' }), fillLabel = el('span', { text: 'Fill' }), widthLabel = el('span', { text: 'Width' });
-  const lineSwatch = el('label', { class: 'chart-selection__swatch' }, lineLabel, selectedColor);
-  const fillSwatch = el('label', { class: 'chart-selection__swatch' }, fillLabel, selectedFill);
-  const widthControl = el('label', { class: 'chart-selection__swatch chart-selection__width' }, widthLabel, selectedWidth);
-  const selectionCount = el('span', { class: 'chart-selection__count', hidden: true });
-  const selectionActions = el('div', { class: 'chart-selection__actions' });
-  const duplicateDrawing = iconButton('copy', { title: 'Duplicate selected drawing', onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } });
-  const lockDrawing = iconButton('lock', { title: 'Lock drawing position', onClick: () => chart.toggleSelectedLock() });
-  const deleteDrawing = iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() });
-  const positionButton = iconButton('sliders', { title: 'Edit position levels', onClick: editPosition });
-  const editTextButton = iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote });
-  const groupButton = iconButton('group', { title: 'Group selected drawings', onClick: () => {
-    if (!chart.groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' });
-  } });
-  const ungroupButton = iconButton('ungroup', { title: 'Ungroup selected drawings', onClick: () => chart.ungroupSelected() });
-  selectionActions.append(positionButton, editTextButton, duplicateDrawing, lockDrawing, groupButton, ungroupButton, deleteDrawing);
-  selectionBar.append(selectionGrip, selectionCount, lineSwatch, lineStyleControl, fillSwatch, opacityControl, widthControl, channelWidthControl, selectionActions);
-  let toolbarDrag = null;
-  selectionGrip.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    const bar = selectionBar.getBoundingClientRect(), root = chartRoot.getBoundingClientRect();
-    toolbarDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: bar.left - root.left, top: bar.top - root.top };
-    selectionGrip.setPointerCapture?.(event.pointerId);
-    event.preventDefault();
-  });
-  selectionGrip.addEventListener('pointermove', event => {
-    if (!toolbarDrag || toolbarDrag.id !== event.pointerId) return;
-    const maxX = Math.max(0, chartRoot.clientWidth - selectionBar.offsetWidth);
-    const maxY = Math.max(0, chartRoot.clientHeight - selectionBar.offsetHeight);
-    selectionBar.style.left = `${Math.max(0, Math.min(maxX, toolbarDrag.left + event.clientX - toolbarDrag.x))}px`;
-    selectionBar.style.top = `${Math.max(0, Math.min(maxY, toolbarDrag.top + event.clientY - toolbarDrag.y))}px`;
-    selectionBar.style.right = 'auto';
-    event.preventDefault();
-  });
-  const endToolbarDrag = event => { if (toolbarDrag?.id === event.pointerId) toolbarDrag = null; };
-  selectionGrip.addEventListener('pointerup', endToolbarDrag);
-  selectionGrip.addEventListener('pointercancel', endToolbarDrag);
-  const clampToolbar = () => {
-    if (!selectionBar.style.left || selectionBar.style.display === 'none') return;
-    const x = parseFloat(selectionBar.style.left), y = parseFloat(selectionBar.style.top);
-    selectionBar.style.left = `${Math.max(0, Math.min(chartRoot.clientWidth - selectionBar.offsetWidth, x))}px`;
-    selectionBar.style.top = `${Math.max(0, Math.min(chartRoot.clientHeight - selectionBar.offsetHeight, y))}px`;
+  drawingMenu.append(selectedColor, selectedFill);
+
+  const FILL_TOOLS = new Set(['rect', 'ellipse', 'channel']);
+  const SHARED_TOOLS = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
+  const WIDTH_STEPS = [1, 1.6, 2, 2.4, 3.2, 4, 6];
+  const OPACITY_STEPS = [0, 0.15, 0.3, 0.5, 0.75, 1];
+  const CHANNEL_RATIOS = [0.25, 0.5, 1, 1.5];
+  const cssColor = (value) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : null);
+  const cssColorOrDefault = (value) => cssColor(value) || '#f0b90b';
+  const fillDefault = (drawing) => (drawing?.tool === 'rect' ? 0.16 : drawing?.tool === 'channel' ? 0.12 : 0);
+  const fillOpacityOf = (drawing) => (Number.isFinite(drawing?.fillOpacity) ? drawing.fillOpacity : fillDefault(drawing));
+  const dashKey = (dash) => {
+    if (dash == null) return 'solid';
+    if (Array.isArray(dash)) return Number(dash[0]) >= 4 ? 'dashed' : 'dotted';
+    const text = String(dash).toLowerCase();
+    return (text === 'dashed' || text === 'dash') ? 'dashed' : (text === 'dotted' || text === 'dot') ? 'dotted' : 'solid';
   };
-  const toolbarObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampToolbar);
-  toolbarObserver?.observe(chartRoot);
-  off.push(() => toolbarObserver?.disconnect());
-  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar, indicatorIssue, indicatorList);
+  const dashLabel = (dash) => ({ solid: 'SOLID', dashed: 'DASH', dotted: 'DOT' }[dashKey(dash)]);
+  const nextDashKey = (key) => (key === 'solid' ? 'dashed' : key === 'dashed' ? 'dotted' : 'solid');
+  const dashArg = (key) => (key === 'solid' ? null : key);
+  const precision = () => pairs.find(entry => entry.symbol === snapshot.symbol)?.fixed ?? 5;
+  const fmtPrice = (value) => Number(value).toFixed(precision());
+  const mixed = (items, pick) => new Set(items.map(pick)).size > 1;
+
+  function titleFor(drawing, selection) {
+    return selection.length > 1 ? `${selection.length} SELECTED` : String(drawing?.tool || '').toUpperCase();
+  }
+
+  function subtitleFor(drawing, selection) {
+    if (selection.length > 1) {
+      const values = selection.flatMap(d => [d.p1, d.p2]).filter(Number.isFinite);
+      return values.length ? `${fmtPrice(Math.max(...values))} - ${fmtPrice(Math.min(...values))}` : '';
+    }
+    if (!drawing) return '';
+    if (drawing.tool === 'v') {
+      return new Date(drawing.t1).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+    if (drawing.tool === 'h') return fmtPrice(drawing.p1);
+    return `${fmtPrice(Math.max(drawing.p1, drawing.p2))} - ${fmtPrice(Math.min(drawing.p1, drawing.p2))}`;
+  }
+
+  function dmenuRow({ icon: iconName, dot = null, label, trailing = '', danger = false, disabled = false, onClick }) {
+    const item = el('button', { class: `chart-dmenu__item${danger ? ' chart-dmenu__item--danger' : ''}`, type: 'button', role: 'menuitem',
+      disabled, title: label,
+      onClick: (event) => { event.stopPropagation(); if (disabled) return; onClick?.(); } });
+    if (dot) item.append(el('span', { class: 'chart-dmenu__dot', style: { background: dot } }));
+    else item.append(el('span', { class: 'chart-dmenu__icon' }, icon(iconName)));
+    item.append(el('span', { class: 'chart-dmenu__label', text: label }));
+    if (trailing) item.append(el('span', { class: 'chart-dmenu__trailing', text: trailing }));
+    return item;
+  }
+
+  function buildDrawingMenu(drawing, selection) {
+    dmenuTitle.textContent = titleFor(drawing, selection);
+    dmenuSubtitle.textContent = subtitleFor(drawing, selection);
+    const multi = selection.length > 1;
+    const single = !multi && drawing;
+    const fills = selection.filter(d => FILL_TOOLS.has(d.tool));
+    const colorMixed = mixed(selection, d => String(d.color || '').toLowerCase());
+    const widthMixed = mixed(selection, d => Number(d.width ?? 1.6));
+    const fillMixed = fills.length > 1 && mixed(fills, d => String(d.fillColor || d.color || '').toLowerCase());
+    const opacityMixed = fills.length > 1 && mixed(fills, d => fillOpacityOf(d).toFixed(2));
+    const widthNow = Number(drawing?.width ?? selection[0]?.width ?? 1.6);
+    const opacityNow = fillOpacityOf(fills.at(-1) || drawing);
+    const firstDashSource = selection[0];
+    const rows = [];
+    // One-tap alert, same as the phone: box boundary for rectangles, price level for hlines.
+    if (single && drawing.tool === 'rect') {
+      rows.push(dmenuRow({ icon: 'alert', label: 'Alert from box',
+        onClick: () => reviewBoxAlert({ kind: 'box', source: 'drawing', id: drawing.id,
+          top: Math.max(drawing.p1, drawing.p2), bottom: Math.min(drawing.p1, drawing.p2) }, 0) }));
+    }
+    if (single && drawing.tool === 'h') {
+      rows.push(dmenuRow({ icon: 'alert', label: 'New price alert', onClick: () => reviewAlert(drawing.p1, snapshot.symbol) }));
+    }
+    // Line colour — a filled dot standing in for the phone's tinted circle icon.
+    rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => selectedColor.click() }));
+    // Fill colour + opacity, fillable tools only.
+    if (fills.length) {
+      rows.push(dmenuRow({ dot: cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => selectedFill.click() }));
+      rows.push(dmenuRow({ icon: 'droplet', label: 'Fill opacity', trailing: opacityMixed ? 'Mixed' : `${Math.round(opacityNow * 100)}%`,
+        onClick: () => { const next = OPACITY_STEPS.find(step => step > fillOpacityOf(fills.at(-1) || drawing) + 0.001) ?? 0; chart.setSelectedStyle({ fillOpacity: next }); } }));
+    }
+    // Width — tap cycles the phone's preset steps.
+    rows.push(dmenuRow({ icon: 'lineWeight', label: 'Width', trailing: widthMixed ? 'Mixed' : `${widthNow}px`,
+      onClick: () => { const i = WIDTH_STEPS.indexOf(widthNow); chart.setSelectedStyle({ width: WIDTH_STEPS[(Math.max(0, i) + 1) % WIDTH_STEPS.length] }); } }));
+    // Dash style — tap cycles SOLID → DASH → DOT.
+    rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
+      onClick: () => chart.setSelectedStyle({ dash: dashArg(nextDashKey(dashKey(firstDashSource?.dash))) }) }));
+    // Channel width — ratio of the channel span, like the phone.
+    if (selection.some(d => d.tool === 'channel')) {
+      const channel = selection.find(d => d.tool === 'channel');
+      const span = Math.abs((channel?.p2 ?? 0) - (channel?.p1 ?? 0)) || Math.abs(channel?.p1 ?? 1) * 0.002 || 1;
+      const ratio = Number.isFinite(channel?.channelWidth) ? channel.channelWidth / span : null;
+      rows.push(dmenuRow({ icon: 'channelWidth', label: 'Channel width', trailing: ratio == null ? 'CH 50%' : `CH ${Math.round(ratio * 100)}%`,
+        onClick: () => {
+          const step = ratio == null ? CHANNEL_RATIOS[0] : ratio < 0.4 ? CHANNEL_RATIOS[1] : ratio < 0.75 ? CHANNEL_RATIOS[2] : ratio < 1.25 ? CHANNEL_RATIOS[3] : CHANNEL_RATIOS[0];
+          chart.setSelectedStyle({ channelWidth: Math.min(400, Math.max(4, Math.round(span * step))) });
+        } }));
+    }
+    // Edit position levels — single long/short, unlocked only.
+    if (single && ['long', 'short'].includes(drawing.tool) && !drawing.locked) {
+      rows.push(dmenuRow({ icon: 'sliders', label: 'Edit position levels', onClick: editPosition }));
+    }
+    // Note (single only, like the phone).
+    if (single) rows.push(dmenuRow({ icon: 'text', label: 'Edit note', onClick: editDrawingNote }));
+    // Duplicate.
+    rows.push(dmenuRow({ icon: 'copy', label: multi ? 'Duplicate all' : 'Duplicate',
+      onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } }));
+    // Ungroup — only when something in the selection is grouped.
+    if (selection.some(d => d.groupId)) rows.push(dmenuRow({ icon: 'ungroup', label: 'Ungroup', onClick: () => chart.ungroupSelected() }));
+    // Group — multi only, and only when every selected drawing lives in the same storage bucket.
+    if (multi) {
+      const buckets = new Set(selection.map(d => (SHARED_TOOLS.has(d.tool) ? 'shared' : 'local')));
+      if (buckets.size <= 1) {
+        rows.push(dmenuRow({ icon: 'group', label: 'Group',
+          onClick: () => { if (!chart.groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' }); } }));
+      } else {
+        rows.push(el('div', { class: 'chart-dmenu__hint', text: 'Group works on shared or local tools separately.' }));
+      }
+    }
+    // Lock — single selection only, like the phone.
+    if (single) {
+      rows.push(dmenuRow({ icon: drawing.locked ? 'unlock' : 'lock', label: drawing.locked ? 'Unlock position' : 'Lock position', onClick: () => chart.toggleSelectedLock() }));
+    }
+    // Delete — disabled while any locked drawing is selected (existing behaviour).
+    rows.push(dmenuRow({ icon: 'trash', label: 'Delete', danger: true, disabled: selection.some(d => d.locked), onClick: () => chart.deleteSelected() }));
+    dmenuList.replaceChildren(...rows);
+  }
+
+  let dmenuDrag = null;
+  dmenuHead.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    const menu = drawingMenu.getBoundingClientRect(), root = chartRoot.getBoundingClientRect();
+    dmenuDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: menu.left - root.left, top: menu.top - root.top };
+    dmenuHead.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  });
+  dmenuHead.addEventListener('pointermove', event => {
+    if (!dmenuDrag || dmenuDrag.id !== event.pointerId) return;
+    const maxX = Math.max(0, chartRoot.clientWidth - drawingMenu.offsetWidth);
+    const maxY = Math.max(0, chartRoot.clientHeight - drawingMenu.offsetHeight);
+    drawingMenu.style.left = `${Math.max(0, Math.min(maxX, dmenuDrag.left + event.clientX - dmenuDrag.x))}px`;
+    drawingMenu.style.top = `${Math.max(0, Math.min(maxY, dmenuDrag.top + event.clientY - dmenuDrag.y))}px`;
+    drawingMenu.style.right = 'auto';
+    event.preventDefault();
+  });
+  const endDmenuDrag = event => { if (dmenuDrag?.id === event.pointerId) dmenuDrag = null; };
+  dmenuHead.addEventListener('pointerup', endDmenuDrag);
+  dmenuHead.addEventListener('pointercancel', endDmenuDrag);
+  const clampDmenu = () => {
+    if (!drawingMenu.style.left || drawingMenu.style.display === 'none') return;
+    const x = parseFloat(drawingMenu.style.left), y = parseFloat(drawingMenu.style.top);
+    drawingMenu.style.left = `${Math.max(0, Math.min(Math.max(0, chartRoot.clientWidth - drawingMenu.offsetWidth), x))}px`;
+    drawingMenu.style.top = `${Math.max(0, Math.min(Math.max(0, chartRoot.clientHeight - drawingMenu.offsetHeight), y))}px`;
+  };
+  const dmenuObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampDmenu);
+  dmenuObserver?.observe(chartRoot);
+  off.push(() => dmenuObserver?.disconnect());
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy, drawingMenu, indicatorIssue, indicatorList);
 
   const STARRED_INTERVALS_KEY = 'yildirim.chart.starredIntervals';
   let starredIntervals = new Set();
@@ -960,57 +1065,10 @@ export default async function marketsView(ctx, container, feature) {
     onToolChange: selectDrawingTool,
     onSelectionChange: (drawing, selection = []) => {
       selectedDrawing = drawing;
-      const multi = selection.length > 1;
-      selectionCount.hidden = !multi;
-      selectionCount.textContent = `${selection.length} selected`;
-      const supportsDash = drawing && ['trend', 'ray', 'line', 'measure', 'fib', 'h', 'v', 'channel', 'long', 'short'].includes(drawing.tool);
-      lineSwatch.hidden = false; widthControl.hidden = false;
-      lineStyleControl.hidden = !supportsDash || multi;
-      channelWidthControl.hidden = !drawing || drawing.tool !== 'channel' || multi;
-      editTextButton.hidden = multi;
-      positionButton.hidden = multi || !drawing || !['long', 'short'].includes(drawing.tool) || !!drawing.locked;
-      duplicateDrawing.hidden = false; lockDrawing.hidden = multi;
-      duplicateDrawing.title = multi ? 'Duplicate selected drawings' : 'Duplicate selected drawing';
-      duplicateDrawing.setAttribute('aria-label', duplicateDrawing.title);
-      groupButton.hidden = selection.length < 2;
-      ungroupButton.hidden = !selection.some(d => d.groupId);
-      if (drawing) {
-        lockDrawing.title = drawing.locked ? 'Unlock drawing position' : 'Lock drawing position';
-        lockDrawing.setAttribute('aria-label', lockDrawing.title);
-        lockDrawing.setAttribute('aria-pressed', String(!!drawing.locked));
-        deleteDrawing.disabled = selection.some(d => d.locked);
-        selectedColor.value = /^#[0-9a-f]{6}$/i.test(drawing.color || '') ? drawing.color : '#f0b90b';
-        const hasFill = selection.some(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
-        fillSwatch.hidden = !hasFill; opacityControl.hidden = !hasFill;
-        const fills = selection.filter(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
-        const fillDrawing = fills.at(-1) || drawing;
-        const fillOpacity = d => Number.isFinite(d.fillOpacity) ? d.fillOpacity : d.tool === 'rect' ? 0.16 : d.tool === 'channel' ? 0.12 : 0;
-        const mixed = (items, value) => new Set(items.map(value)).size > 1;
-        lineLabel.textContent = mixed(selection, d => d.color || '') ? 'Line (mixed)' : 'Line';
-        fillLabel.textContent = mixed(fills, d => d.fillColor || d.color || '') ? 'Fill (mixed)' : 'Fill';
-        widthLabel.textContent = mixed(selection, d => Number(d.width || 1.6)) ? 'Width (mixed)' : 'Width';
-        selectedFill.value = /^#[0-9a-f]{6}$/i.test(fillDrawing.fillColor || '') ? fillDrawing.fillColor : (/^#[0-9a-f]{6}$/i.test(fillDrawing.color || '') ? fillDrawing.color : '#f0b90b');
-        selectedOpacity.value = String(Math.round(100 * fillOpacity(fillDrawing)));
-        opacityText.textContent = mixed(fills, fillOpacity) ? 'Mixed' : `${selectedOpacity.value}%`;
-        const width = Number(drawing.width || 1.6);
-        selectedWidth.querySelector('[data-custom-width]')?.remove();
-        if (![...selectedWidth.options].some(o => Number(o.value) === width)) {
-          const option = el('option', { value: String(width), text: `${width}px` });
-          option.dataset.customWidth = 'true'; selectedWidth.appendChild(option);
-        }
-        selectedWidth.value = String(width);
-        if (supportsDash) {
-          const dashMap = { null: 'solid', '[5,3]': 'dashed', '[2,2]': 'dotted', '5,3': 'dashed', '2,2': 'dotted' };
-          const dashKey = drawing.dash == null ? null : Array.isArray(drawing.dash) ? drawing.dash.join(',') : drawing.dash;
-          lineStyle.value = dashMap[dashKey] ?? 'solid';
-        }
-        if (drawing.tool === 'channel' && Number.isFinite(drawing.channelWidth)) {
-          channelWidth.value = String(Math.round(drawing.channelWidth));
-          channelWidthText.textContent = channelWidth.value;
-        }
-      }
-      selectionBar.style.display = drawing ? 'flex' : 'none';
-      if (drawing) clampToolbar();
+      if (!drawing) { drawingMenu.style.display = 'none'; return; }
+      buildDrawingMenu(drawing, selection);
+      drawingMenu.style.display = 'flex';
+      clampDmenu();
     },
     onHover: (hover) => {
       if (!hover) {

@@ -137,6 +137,15 @@ fun RemoteAccessPane(
         status.ipUrl?.takeIf { it != status.url }?.let { ipUrl ->
             CopyRow(label = "Direct IP address", value = ipUrl, hint = null, onCopy = { copy("the IP address", ipUrl) })
         }
+        // Browsers on this phone only: a VPN captures LAN traffic, loopback it does not.
+        status.loopbackUrl?.takeIf { it != status.url && it != status.ipUrl }?.let { loop ->
+            CopyRow(
+                label = "Browser on this phone",
+                value = loop,
+                hint = "Works even with a VPN on — loopback never enters the tunnel.",
+                onCopy = { copy("the phone-browser address", loop) },
+            )
+        }
         if (status.running && status.url == null) {
             Text("Connect to Wi-Fi to get an address.", fontSize = 11.sp, color = palette.muted)
         }

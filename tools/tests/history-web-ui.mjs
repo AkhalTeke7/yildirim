@@ -12,7 +12,7 @@ const seed=[first,{t:first.t+60000,o:101,h:103,l:100,c:102,v:0}];
 const later={t:first.t+180000,o:102,h:112,l:101,c:108,v:0};
 const contextBars=Array.from({length:12},(_,i)=>({t:first.t-(12-i)*60000,o:99+i,h:101+i,l:98+i,c:100+i,v:0}));
 const hourContext=[{t:first.t-10*3600000,o:99,h:103,l:98,c:102,v:0}];
-api.get=async(path)=>path.includes('/progress')?{active:true,message:'Importing 2020 · 10,000 candles…'}:{symbol:'XAUUSD',available:true,differentFeed:false};
+api.get=async(path)=>path.includes('/progress')?{active:true,message:'Importing 2020 · 10,000 candles…'}:{symbol:'XAUUSD',available:true,differentFeed:false,first:Date.UTC(2020,0,1),last:first.t+30*86400000};
 api.post=async(path,body)=>{
   calls.push(structuredClone(body));
   if(body.action==='open')return {
@@ -67,11 +67,15 @@ assert(warning.textContent.includes('turn on a VPN')&&/Europe or US/.test(warnin
 assert(/^[\x20-\x7E]+$/.test(warning.textContent.trim()), 'the VPN note is English only');
 assert(document.body.textContent.includes('Months of context before start'), 'the lookback is configurable');
 
-// Start at a chosen date AND time, with a lookback and a timeframe.
+// Start at a chosen date AND time, with a lookback and a timeframe. The prompt closes
+// once the replay starts, so read the picker before clicking.
+const dateInput=document.querySelector('input[type="date"]');
 document.querySelector('input[type="time"]').value='09:30';
 btn('Start replay').click();await wait();
 const opened=calls.find(c=>c.action==='open');
-assert(opened && opened.date==='2000-01-01' && opened.time==='09:30','date and time are sent');
+assert(opened && opened.date===dateInput.value && opened.time==='09:30','date and time are sent');
+assert(dateInput.value!=='2000-01-01','the impossible 2000-01-01 default is clamped to what the archive serves');
+assert(dateInput.min && opened.date>=dateInput.min,'the picker floor is the earliest start with context');
 assert.equal(opened.lookbackMonths,3,'three months of context are requested by default');
 assert.equal(opened.timeframeMinutes,1,'the replay starts at M1');
 assert(entered.length===1, 'the host is told a replay started');

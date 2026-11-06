@@ -10,7 +10,7 @@ import { t } from '../i18n.js';
 
 import { api, query } from '../api.js';
 import {
-  button, el, field, icon, mono, pill, render, state, toast,
+  button, el, field, mono, pill, render, state,
 } from '../ui.js';
 
 /** The app's own importance buckets (`ImpFilter`), with the same boundaries. */
@@ -30,7 +30,6 @@ export default async function newsView(ctx, container, feature, params) {
   let dayStarts = [];
   let serverNow = 0;
   const filterRow = el('div', { class: 'news-head__filters' });
-  const navRow = el('div', { class: 'news-nav', role: 'group', 'aria-label': 'Week navigation' });
   const weekKicker = el('span', { class: 'news-kicker', text: 'WEEK' });
   const weekTitle = el('h1', { class: 'news-title', text: 'This week' });
   const weekMeta = el('p', { class: 'news-meta', text: 'Requesting the calendar…' });
@@ -50,12 +49,10 @@ export default async function newsView(ctx, container, feature, params) {
   let savedCopy = false;
 
   // The week is the page's own header, like the app's News screen: kicker, title,
-  // meta line, the Previous/Today/Next switch and then the two filters.
+  // meta line and then the two filters.
   const workspace = el('div', { class: 'news-workspace stack' },
     el('header', { class: 'news-head' },
-      el('div', { class: 'news-head__top' },
-        el('div', { class: 'news-head__titles' }, weekKicker, weekTitle, weekMeta),
-        navRow),
+      el('div', { class: 'news-head__titles' }, weekKicker, weekTitle, weekMeta),
       el('div', { class: 'news-head__rule' }),
       filterRow),
     listRoot);
@@ -111,21 +108,6 @@ export default async function newsView(ctx, container, feature, params) {
   }
 
   function renderWeek(payload) {
-    const currentWeek = week == null || week === 0;
-    render(navRow,
-      el('button', {
-        class: 'news-nav__btn news-nav__btn--prev', type: 'button', 'aria-label': 'Previous week',
-        onClick: () => move(-1),
-      }, icon('chevron'), el('span', { text: 'Previous' })),
-      el('button', {
-        class: `news-nav__btn news-nav__btn--today${currentWeek ? ' news-nav__btn--on' : ''}`,
-        type: 'button', 'aria-pressed': String(currentWeek),
-        onClick: () => { week = null; load(); },
-      }, el('span', { text: 'Today' })),
-      el('button', {
-        class: 'news-nav__btn', type: 'button', 'aria-label': 'Next week',
-        onClick: () => move(1),
-      }, el('span', { text: 'Next' }), icon('chevron')));
     if (payload.from == null) {
       weekKicker.textContent = t('WEEK');
       weekTitle.textContent = t('This week');
@@ -154,16 +136,6 @@ export default async function newsView(ctx, container, feature, params) {
     target.setUTCDate(target.getUTCDate() + 4 - day);
     const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
     return Math.ceil(((target - yearStart) / 86400000 + 1) / 7);
-  }
-
-  function move(step) {
-    const next = (week ?? 0) + step;
-    if (next < -8 || next > 8) {
-      toast('The calendar endpoint serves eight weeks either side', { tone: 'error' });
-      return;
-    }
-    week = next;
-    load();
   }
 
   function renderFilters() {
@@ -216,7 +188,7 @@ export default async function newsView(ctx, container, feature, params) {
     if (!rows.length && !dayStarts.length) {
       render(listRoot, state({
         title: events.length ? 'No events match this filter' : 'The feed returned no events for this week',
-        text: events.length ? 'Try another importance or country filter.' : 'Try the previous week or refresh. No events were supplied by the phone for this date range.',
+        text: events.length ? 'Try another importance or country filter.' : 'Refresh to ask the phone for the calendar again. No events were supplied by the phone for this date range.',
         action: button('Refresh calendar', { icon: 'refresh', onClick: () => load(true) }),
       }));
       if (failure) listRoot.prepend(failure);

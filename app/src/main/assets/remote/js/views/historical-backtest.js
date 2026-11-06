@@ -178,14 +178,41 @@ export function openHistoricalBacktest(symbol, host = null) {
     indexWarning.hidden = !info.differentFeed;
     setMessage(available ? 'Local history ready. Choose a start date, time and lookback.' : 'No history on this phone yet.');
     // The backtest never reaches into the reserved day: it stays on the chart.
-    if (lastMs) {
-      date.input.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
-      rangeNote.textContent = `Data through ${utcMinus5Day(lastMs)} (UTC−5) — the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)}; the final day stays on the chart.`;
-      rangeNote.hidden = false;
-    } else {
-      date.input.removeAttribute('max');
-      rangeNote.hidden = true;
-    }
+    // The earliest start carries the chosen months of context, so the picker is
+    // clamped to what the archive can serve instead of failing on start.
+    const applyWindow = () => {
+      if (lastMs) date.input.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
+      else date.input.removeAttribute('max');
+      const months = clampLookbackMonths(lookback.input.value);
+      if (oldestMs) {
+        const earliestMs = calendarMonths(oldestMs, months);
+        // The picker speaks UTC−5 calendar days while the guard compares absolute
+        // time, so the floor is the first UTC−5 day whose 00:00 is not before the
+        // earliest allowed instant — never the UTC−5 date of that instant, which
+        // would roll the picker one day too far back.
+        const floorDay = new Date(earliestMs - 5 * 3600_000);
+        floorDay.setUTCHours(0, 0, 0, 0);
+        let floorMs = floorDay.getTime() + 5 * 3600_000;
+        if (floorMs < earliestMs) floorMs += DAY_MS;
+        const earliest = new Date(floorMs - 5 * 3600_000).toISOString().slice(0, 10);
+        date.input.min = earliest;
+        if (date.input.value && date.input.value < earliest) date.input.value = earliest;
+        const latest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : 'the newest downloaded day';
+        rangeNote.textContent = `Data through ${utcMinus5Day(lastMs || oldestMs)} (UTC−5) — the earliest start with ${months} months of context is ${earliest}; pick a start between ${earliest} and ${latest}. The final day stays on the chart.`;
+        rangeNote.hidden = false;
+      } else {
+        date.input.removeAttribute('min');
+        if (lastMs) {
+          rangeNote.textContent = `Data through ${utcMinus5Day(lastMs)} (UTC−5) — the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)}; the final day stays on the chart.`;
+          rangeNote.hidden = false;
+        } else {
+          rangeNote.hidden = true;
+        }
+      }
+    };
+    applyWindow();
+    // Raising the lookback pushes the earliest allowed start further out.
+    lookback.input.oninput = applyWindow;
     // Availability is what enables the start button; refresh it here or it stays
     // disabled until some later repaint happens to run.
     syncDownloadButton();

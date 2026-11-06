@@ -3,9 +3,9 @@
 import re
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
-colors = (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Color.kt').read_text()
+colors = (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Color.kt').read_text(encoding="utf-8")
 navy = colors.split('val NavyPalette = DossierColors(', 1)[1].split('\n)', 1)[0]
-css = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text().split("[data-theme='navy'] {", 1)[1].split('}', 1)[0]
+css = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text(encoding="utf-8").split("[data-theme='navy'] {", 1)[1].split('}', 1)[0]
 fields = dict(re.findall(r'(\w+) = Color\(0xFF([0-9A-F]{6})\)', navy))
 for field in ['bg', 'panel', 'panel2', 'bone', 'muted', 'dim', 'red', 'up', 'accent', 'onAccent']:
     token = {'panel2': 'panel-2', 'onAccent': 'on-accent'}.get(field, field)
@@ -19,6 +19,6 @@ for fg, bg in [('bone', 'bg'), ('bone', 'panel'), ('muted', 'panel'), ('onAccent
     a, b = sorted([luminance(fields[fg]), luminance(fields[bg])])
     assert (b + .05) / (a + .05) >= 4.5, (fg, bg)
 assert fields['red'] != fields['accent'] != fields['up']
-assert 'ThemeMode.NAVY -> NavyPalette' in (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Theme.kt').read_text()
-assert "'navy'" in (root / 'app/src/main/assets/remote/js/app.js').read_text()
+assert 'ThemeMode.NAVY -> NavyPalette' in (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Theme.kt').read_text(encoding="utf-8")
+assert "'navy'" in (root / 'app/src/main/assets/remote/js/app.js').read_text(encoding="utf-8")
 print('OK — Navy palette parity, theme registration and text contrast')

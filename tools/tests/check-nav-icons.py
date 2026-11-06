@@ -103,7 +103,7 @@ assert "import androidx.compose.runtime.LaunchedEffect" in shell, (
 # The same two faults existed in the browser: a preventDefault on pointerdown ate
 # the click, and a drag flag cleared on the next tick was always gone by the time
 # the click arrived.
-app_js = (root / "app/src/main/assets/remote/js/app.js").read_text()
+app_js = (root / "app/src/main/assets/remote/js/app.js").read_text(encoding="utf-8")
 assert "if (dragging) return;" in app_js, (
     "the handle and the window's edge listener must not both begin a drag"
 )

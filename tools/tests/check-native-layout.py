@@ -4,9 +4,9 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 ui = root / 'app/src/main/java/com/pricealert/dossier/ui'
-shell = (ui / 'nav/AppScaffold.kt').read_text()
-journal = (ui / 'journal/JournalScreen.kt').read_text()
-manifest = (root / 'app/src/main/AndroidManifest.xml').read_text()
+shell = (ui / 'nav/AppScaffold.kt').read_text(encoding="utf-8")
+journal = (ui / 'journal/JournalScreen.kt').read_text(encoding="utf-8")
+manifest = (root / 'app/src/main/AndroidManifest.xml').read_text(encoding="utf-8")
 assert 'android:windowSoftInputMode="adjustResize"' in manifest
 assert 'import androidx.compose.foundation.layout.imePadding' in shell
 assert 'Column(Modifier.fillMaxSize().imePadding())' in shell

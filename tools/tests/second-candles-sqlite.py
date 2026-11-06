@@ -2,7 +2,7 @@
 import re
 import sqlite3
 from pathlib import Path
-source = (Path(__file__).resolve().parents[2] / 'app/src/main/java/com/pricealert/dossier/data/local/SecondCandleStore.kt').read_text()
+source = (Path(__file__).resolve().parents[2] / 'app/src/main/java/com/pricealert/dossier/data/local/SecondCandleStore.kt').read_text(encoding="utf-8")
 create = re.search(r'db\.execSQL\("""(CREATE TABLE second_candles.*?WITHOUT ROWID)"""\)', source, re.S).group(1)
 update = re.search(r'db\.execSQL\("""(UPDATE second_candles SET.*?)""",', source, re.S).group(1)
 query = re.search(r'"(SELECT time, open, high, low, close FROM \(SELECT .*?ORDER BY time)"', source).group(1)
@@ -37,7 +37,7 @@ tick('Y', cutoff-1000, 1)
 db.execute('DELETE FROM second_candles WHERE time < ?', (cutoff,))
 assert db.execute('SELECT count(*) FROM second_candles WHERE time < ?', (cutoff,)).fetchone()[0] == 0
 assert '24L * 60L * 60L * 1000L' in source
-feed = (Path(__file__).resolve().parents[2] / 'app/src/main/java/com/pricealert/dossier/data/local/TradingViewChartFeed.kt').read_text()
+feed = (Path(__file__).resolve().parents[2] / 'app/src/main/java/com/pricealert/dossier/data/local/TradingViewChartFeed.kt').read_text(encoding="utf-8")
 assert 'if (secondCandleStore != null) requestQuoteStream()' in feed
 assert 'val store = secondCandleStore\n        if (isSecondInterval() && store != null)' in feed
 assert 'store.read(openedSymbol' in feed and 'store.record(symbol, tickTime, price)' in feed

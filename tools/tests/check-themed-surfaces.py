@@ -3,8 +3,8 @@
 import re
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
-source = (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Color.kt').read_text()
-stylesheet = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
+source = (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Color.kt').read_text(encoding="utf-8")
+stylesheet = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text(encoding="utf-8")
 def lum(color):
     rgb = [int(color[i:i+2], 16) / 255 for i in (0,2,4)]
     rgb = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in rgb]
@@ -64,7 +64,7 @@ for tone in ('up', 'red', 'bone', 'muted'):
     assert f'.session-badge--{tone} ' in stylesheet, f'the badge carries a {tone} tone'
 
 # The app draws the same pill from the same rule, with no translucent wash anywhere.
-sessions = (root / 'app/src/main/java/com/pricealert/dossier/ui/sessions/SessionsScreen.kt').read_text()
+sessions = (root / 'app/src/main/java/com/pricealert/dossier/ui/sessions/SessionsScreen.kt').read_text(encoding="utf-8")
 assert 'private fun StatusPill(' in sessions, 'one pill composable, used by clock and rows'
 assert sessions.count('StatusPill(') >= 3, 'both the clock pill and the row pill use it'
 assert 'line.copy(alpha = 0.55f)' not in sessions and 'line.copy(alpha = 0.5f)' not in sessions, (
@@ -74,7 +74,7 @@ pill = sessions.split('private fun StatusPill(', 1)[1].split('\n}', 1)[0]
 assert 'mix(palette.panel2, tone, 0.16f)' in pill and 'palette.bone' in pill, (
     'the pill blends its tone into panel-2 and writes in bone'
 )
-sessions_js = (root / 'app/src/main/assets/remote/js/views/sessions.js').read_text()
+sessions_js = (root / 'app/src/main/assets/remote/js/views/sessions.js').read_text(encoding="utf-8")
 assert 'badgeTone(view.overlap.tone)' in sessions_js, 'the web badge wears the same tone'
 assert 'line-faint' not in sessions_js
 

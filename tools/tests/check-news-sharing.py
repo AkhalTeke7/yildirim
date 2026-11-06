@@ -2,10 +2,10 @@
 """Source regression guards; these do not execute Android storage/HTTP."""
 from pathlib import Path
 root = Path(__file__).resolve().parents[2] / 'app/src/main/java/com/pricealert/dossier'
-native = (root / 'ui/news/NewsScreen.kt').read_text()
-remote = (root / 'remote/FeatureRoutes.kt').read_text().split('private fun Route.newsRoutes', 1)[1].split('// =========================================================================== ai', 1)[0]
-cache = (root / 'data/local/NewsEventCache.kt').read_text()
-api = (root / 'data/local/EventsApi.kt').read_text()
+native = (root / 'ui/news/NewsScreen.kt').read_text(encoding="utf-8")
+remote = (root / 'remote/FeatureRoutes.kt').read_text(encoding="utf-8").split('private fun Route.newsRoutes', 1)[1].split('// =========================================================================== ai', 1)[0]
+cache = (root / 'data/local/NewsEventCache.kt').read_text(encoding="utf-8")
+api = (root / 'data/local/EventsApi.kt').read_text(encoding="utf-8")
 assert 'container.newsEventCache.read(from, to)' in native
 assert 'container.newsEventCache.write(' in native
 assert 'deps.app.newsEventCache' in remote
@@ -24,7 +24,7 @@ assert 'catch (cancel: kotlinx.coroutines.CancellationException)' in api
 assert 'fetchEvents(fromIso, toIso, countries, -1)' in api
 assert 'fetchEvents(fromIso, toIso, countries, 0)' in api
 assert 'error !is SocketTimeoutException' in api
-web = (Path(__file__).resolve().parents[2] / 'app/src/main/assets/remote/js/views/news.js').read_text()
+web = (Path(__file__).resolve().parents[2] / 'app/src/main/assets/remote/js/views/news.js').read_text(encoding="utf-8")
 assert 'function savedNotice' in web and "class: 'news-notice', role: 'status'" in web
 assert 'table({' not in web
 assert 'function calendarDays()' in web and 'function eventCard(event)' in web

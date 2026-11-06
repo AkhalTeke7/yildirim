@@ -11,7 +11,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 assets = root / 'app/src/main/assets/remote'
-data = json.loads((assets / 'share-presets.json').read_text())
+data = json.loads((assets / 'share-presets.json').read_text(encoding="utf-8"))
 
 # ------------------------------------------------------------------- manifest
 assert (data['width'], data['height']) == (1200, 934)
@@ -23,7 +23,7 @@ for item in artwork:
     assert (assets / item['src'].lstrip('/')).read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
 assert any(item['label'] == 'Levi' for item in artwork), 'The anime artwork is the Levi entry'
 assert not any('your artwork' in item['label'].lower() for item in artwork), 'No own-artwork entry'
-expected = json.loads((root / 'tools/tests/share-artwork-hashes.json').read_text())
+expected = json.loads((root / 'tools/tests/share-artwork-hashes.json').read_text(encoding="utf-8"))
 assert {Path(a['src']).name for a in artwork} == set(expected)
 for name, digest in expected.items():
     assert hashlib.sha256((assets / 'images/share/characters' / name).read_bytes()).hexdigest() == digest, name
@@ -43,8 +43,8 @@ def contrast(a, b):
     return (high + .05) / (low + .05)
 
 
-web = (assets / 'js/share-card.js').read_text()
-native = (root / 'app/src/main/java/com/pricealert/dossier/ui/journal/JournalShareCard.kt').read_text()
+web = (assets / 'js/share-card.js').read_text(encoding="utf-8")
+native = (root / 'app/src/main/java/com/pricealert/dossier/ui/journal/JournalShareCard.kt').read_text(encoding="utf-8")
 
 THEME_KEYS = [
     'paper', 'card', 'border', 'ink', 'muted', 'body', 'win', 'winPill', 'winInk',
@@ -209,7 +209,7 @@ assert 'x.globalCompositeOperation = \'multiply\'' in web, (
 assert 'Card stock' in web and 'CARD STOCK' in native, 'the stock picker is on both dialogs'
 assert 'Object.values(CARD_THEMES)' in web and 'TradeCard.themes.forEach' in native
 assert 'share-card-photos share-card-characters' in web, 'the artwork is one row in the dialog'
-sheet = (assets / 'styles/dossier.css').read_text()
+sheet = (assets / 'styles/dossier.css').read_text(encoding="utf-8")
 assert 'scroll-snap-type: x mandatory' in sheet, 'the artwork row snaps as it is swiped'
 assert '.share-card-photos {' in sheet and 'display: flex' in sheet.split('.share-card-photos {')[1].split('}')[0], (
     'the catalog is a scrolling strip, not a grid that grows past the dialog'
@@ -235,7 +235,7 @@ relay = web.split('if (isRemoteLink(src)) {', 1)[1].split('throw failed(', 1)[0]
 assert 'await fetch(api.url(' in relay, 'the relay goes through the phone, with the token'
 assert 'fromBlob(relayed)' in relay, 'and the answer is drawn from blob bytes'
 assert 'This external image cannot be exported' not in web, 'the dead-end message is gone'
-feature_routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
+feature_routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text(encoding="utf-8")
 assert 'get("image") {' in feature_routes, 'the phone serves that relay'
 assert 'ContentType.Image.PNG' in feature_routes and 'decodeJournalImage(' in feature_routes, (
     'it re-encodes what it fetched as PNG, so the browser never sees third-party bytes'
@@ -274,9 +274,9 @@ assert 'BOS retest' not in web and 'STOIC' not in web, 'No demo trade values'
 
 # ------------------------------------------------------------------- the font
 assert (root / 'app/src/main/res/font/vazirmatn_regular.ttf').read_bytes().startswith(b'\x00\x01\x00\x00')
-assert '"vazirmatn.ttf" to R.font.vazirmatn_variable' in (root / 'app/src/main/java/com/pricealert/dossier/remote/ServerRoutes.kt').read_text()
-assert "url('/fonts/vazirmatn.ttf')" in (assets / 'styles/dossier.css').read_text()
-assert 'vazirmatn_variable' in (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Type.kt').read_text()
+assert '"vazirmatn.ttf" to R.font.vazirmatn_variable' in (root / 'app/src/main/java/com/pricealert/dossier/remote/ServerRoutes.kt').read_text(encoding="utf-8")
+assert "url('/fonts/vazirmatn.ttf')" in (assets / 'styles/dossier.css').read_text(encoding="utf-8")
+assert 'vazirmatn_variable' in (root / 'app/src/main/java/com/pricealert/dossier/ui/theme/Type.kt').read_text(encoding="utf-8")
 assert 'R.font.vazirmatn_regular' in native
 
 # --------------------------------------------------- the whole card, in the preview
@@ -284,7 +284,7 @@ assert 'R.font.vazirmatn_regular' in native
 # 1200x934 card is taller than the window it is shown in, so its bottom edge — the last
 # of the chart and the footer — sat below the fold and the card had to be scrolled to be
 # believed. Both surfaces now fit the preview to the room they have and keep the frame.
-css = (assets / 'styles/dossier.css').read_text()
+css = (assets / 'styles/dossier.css').read_text(encoding="utf-8")
 preview = css.split('.share-card-preview canvas {', 1)[1].split('}', 1)[0]
 assert 'max-height' in preview, 'the preview is capped, so the whole card is on screen'
 assert 'width: auto' in preview and 'max-width: 100%' in preview, (
@@ -307,7 +307,7 @@ assert 'screenHeightDp' in native_preview, (
 assert 'ContentScale.FillWidth' not in native, 'filling the width is what put half of it below the fold'
 
 # --------------------------------------------------------------- reachability
-journal = (assets / 'js/views/journal.js').read_text()
+journal = (assets / 'js/views/journal.js').read_text(encoding="utf-8")
 assert journal.count('onClick: () => openShareCard(trade)') == 2
 print(
     'OK — paper card manifest, eleven unchanged artworks, four paper stocks (no black) '

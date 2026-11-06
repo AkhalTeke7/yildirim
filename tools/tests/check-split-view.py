@@ -29,7 +29,7 @@ def read(path: Path) -> str:
     if not path.exists():
         problems.append(f"{path.relative_to(ROOT)}: missing")
         return ""
-    return path.read_text()
+    return path.read_text(encoding="utf-8")
 
 
 def need(text: str, needle: str, where: str) -> None:

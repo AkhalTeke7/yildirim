@@ -2,10 +2,10 @@
 """Static guards for the compact dashboard polish pass."""
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
-styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
-markets = (root / 'app/src/main/assets/remote/js/views/markets.js').read_text()
-settings = (root / 'app/src/main/assets/remote/js/views/settings.js').read_text()
-news = (root / 'app/src/main/assets/remote/js/views/news.js').read_text()
+styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text(encoding="utf-8")
+markets = (root / 'app/src/main/assets/remote/js/views/markets.js').read_text(encoding="utf-8")
+settings = (root / 'app/src/main/assets/remote/js/views/settings.js').read_text(encoding="utf-8")
+news = (root / 'app/src/main/assets/remote/js/views/news.js').read_text(encoding="utf-8")
 
 # Two redundant settings panels are gone from the UI, but their backing state
 # and endpoints remain available for the phone.
@@ -61,24 +61,24 @@ assert len(head) == 2 and 'display: none' in head[1].split('}', 1)[0], 'full scr
 print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console, icon-only Y-drag starred tools, floating Target/Stop zone color rows, a grid-laid AI console with the cache bar in the composer chips, and no double-click jump on the chart')
 
 # Position tools: the floating menu offers Target/Stop zone colors, mirroring the phone toolbar.
-chart = (root / 'app/src/main/assets/remote/js/chart.js').read_text()
+chart = (root / 'app/src/main/assets/remote/js/chart.js').read_text(encoding="utf-8")
 assert "label: 'Target color'" in markets and "label: 'Stop color'" in markets
 assert "'aria-label': 'Target zone color'" in markets and "'aria-label': 'Stop zone color'" in markets
 assert 'zoneFillOf(' in chart
 assert "const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];" in chart
-screen = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
+screen = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text(encoding="utf-8")
 assert '"Target color"' in screen and '"Stop color"' in screen
 assert 'onTargetColor' in screen and 'onStopColor' in screen
 assert 'drawingTargetId' in screen and 'drawingStopId' in screen
-stylekt = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartStyle.kt').read_text()
+stylekt = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartStyle.kt').read_text(encoding="utf-8")
 assert 'val targetColor: String? = null' in stylekt and 'val stopColor: String? = null' in stylekt
-routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
+routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text(encoding="utf-8")
 assert 'targetColor' in routes and 'stopColor' in routes
-paint = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
+paint = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text(encoding="utf-8")
 assert 'drawing.targetColor' in paint and 'drawing.stopColor' in paint
 # The AI console: messages stay inside a real scrolling stage, and the
 # export/clear/wipe row lives in the composer chips with Daily Brief.
-ai = (root / 'app/src/main/assets/remote/js/views/ai.js').read_text()
+ai = (root / 'app/src/main/assets/remote/js/views/ai.js').read_text(encoding="utf-8")
 assert 'const cacheBar = el(' in ai
 assert "cacheBar," in ai.split("el('div', { class: 'ai-dossier-chips' }", 1)[1]
 assert "el('div', { class: 'ai-rail-foot' },\n          newChatButton))," in ai

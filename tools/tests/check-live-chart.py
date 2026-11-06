@@ -2,12 +2,12 @@
 import re
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
-markets = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
-routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
-feed = (root / 'app/src/main/java/com/pricealert/dossier/data/local/TradingViewChartFeed.kt').read_text()
-chart = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
-timeframes = (root / 'app/src/main/java/com/pricealert/dossier/data/local/ChartTimeframes.kt').read_text()
-web = (root / 'app/src/main/assets/remote/js/views/markets.js').read_text()
+markets = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text(encoding="utf-8")
+routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text(encoding="utf-8")
+feed = (root / 'app/src/main/java/com/pricealert/dossier/data/local/TradingViewChartFeed.kt').read_text(encoding="utf-8")
+chart = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text(encoding="utf-8")
+timeframes = (root / 'app/src/main/java/com/pricealert/dossier/data/local/ChartTimeframes.kt').read_text(encoding="utf-8")
+web = (root / 'app/src/main/assets/remote/js/views/markets.js').read_text(encoding="utf-8")
 # One list for both surfaces: the phone's rail and the dashboard's dropdown are the
 # same timeframes, so a browser choice always lights up a chip on the phone (and the
 # countdown knows the bar length instead of silently disappearing).
@@ -24,11 +24,11 @@ for interval, label, millis in [
     assert f'("{interval}", "{label}", {millis})' in timeframes, (interval, label)
 assert 'fun barMillis(value: String): Long = of(value)?.barMs ?: 0L' in timeframes
 # The browser's clock uses the same bar length, not a second short hard-coded list.
-remote_json = (root / 'app/src/main/java/com/pricealert/dossier/remote/RemoteJson.kt').read_text()
+remote_json = (root / 'app/src/main/java/com/pricealert/dossier/remote/RemoteJson.kt').read_text(encoding="utf-8")
 assert '.put("intervalMs", ChartTimeframe.barMillis(snapshot.interval))' in remote_json
 assert '.put("barMs", ChartTimeframe.barMillis(entry.first))' in routes
-chart_countdown = (root / 'app/src/main/assets/remote/js/candle-countdown.js').read_text()
-chart_js = (root / 'app/src/main/assets/remote/js/chart.js').read_text()
+chart_countdown = (root / 'app/src/main/assets/remote/js/candle-countdown.js').read_text(encoding="utf-8")
+chart_js = (root / 'app/src/main/assets/remote/js/chart.js').read_text(encoding="utf-8")
 assert "if (/^\\d+D$/.test(code)) return 0;" in chart_countdown
 assert 'snapshotIntervalMs(snapshot)' in chart_js
 assert 'candleIntervalMs(snapshot.interval)' not in chart_js
@@ -64,7 +64,7 @@ assert 'private fun isSecondInterval(): Boolean = interval.uppercase() in SECOND
 assert 'val SECOND_INTERVALS = setOf("1S", "5S", "10S")' in feed
 # The preview server keeps its own sample data, so it can silently drift back to a
 # shorter timeframe list and make the app look like it lost the seconds.
-preview = (root / 'tools/preview-dashboard.mjs').read_text()
+preview = (root / 'tools/preview-dashboard.mjs').read_text(encoding="utf-8")
 preview_pairs = re.findall(r"\{ value: '([^']+)', label: '([^']+)', ms:", preview)
 kotlin_pairs = re.findall(r'[A-Z0-9]+\("([^"]+)", "([^"]+)", [0-9_]+L\)', timeframes)
 assert preview_pairs == kotlin_pairs, (preview_pairs, kotlin_pairs)
@@ -92,7 +92,7 @@ assert 'pinnedToolsContainer.remove();' in web
 assert "historyButton = button('Replay'" in web
 assert "openHistoricalBacktest(snapshot.symbol, {" in web
 assert "chartRoot.append(replayOverlay)" in web
-styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text()
+styles = (root / 'app/src/main/assets/remote/styles/dossier.css').read_text(encoding="utf-8")
 assert '.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }' in styles
 assert '.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }' in styles
 assert '.chart-drawing-pin {\n  position: absolute;' in styles
@@ -116,7 +116,7 @@ assert 'pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;' in web
 assert 'pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };' in web, 'only the Y drag is tracked'
 assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in web, 'only Y is remembered'
 # Chart settings section headers are bolder, and the redundant panels are gone.
-settings_view = (root / 'app/src/main/assets/remote/js/views/settings.js').read_text()
+settings_view = (root / 'app/src/main/assets/remote/js/views/settings.js').read_text(encoding="utf-8")
 assert "class: 'stack chart-settings'" in web
 assert '.chart-settings .section-label__text {' in styles
 assert 'font-weight: 700;' in styles.split('.chart-settings .section-label__text {', 1)[1].split('}', 1)[0]
@@ -128,7 +128,7 @@ assert 'axisScale.values.forEach { price ->' in chart
 assert '// Grid: solid hairlines' not in chart and 'Offset(plotLeft, crisp(lastY, lineW))' not in chart
 # Line style and channel width travel with the drawing, so a dashed box or a wide
 # channel looks the same on both surfaces instead of silently going solid.
-style = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartStyle.kt').read_text()
+style = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartStyle.kt').read_text(encoding="utf-8")
 assert 'val dash: List<Float> = emptyList(),' in style
 assert 'val channelWidth: Float? = null,' in style
 assert 'fun dashOf(style: String?): List<Float>' in style

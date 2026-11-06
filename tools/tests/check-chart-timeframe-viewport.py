@@ -1,8 +1,8 @@
 """Source-level guard for Compose wiring; not a substitute for device testing."""
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
-chart = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
-markets = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
+chart = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text(encoding="utf-8")
+markets = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text(encoding="utf-8")
 for name in ('barsVisible', 'offsetBars', 'userSpan', 'userMid'):
     assert f'var {name} by remember(viewportKey)' in chart, name
 for name in ('draft', 'crosshair', 'visualClose'):

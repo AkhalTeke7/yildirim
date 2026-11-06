@@ -4,7 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-source = Path('app/src/main/java/com/pricealert/dossier/backtest/HistDataStore.kt').read_text()
+source = Path('app/src/main/java/com/pricealert/dossier/backtest/HistDataStore.kt').read_text(encoding="utf-8")
 create = re.search(r'db.execSQL\("(CREATE TABLE bars [^\"]+)"\)', source).group(1)
 periods = re.search(r'db.execSQL\("(CREATE TABLE periods [^\"]+)"\)', source).group(1)
 trigger = re.search(r'db.execSQL\("""(CREATE TRIGGER reject_conflicting.*?)"""\)', source, re.S).group(1)

@@ -7,13 +7,13 @@ import re
 
 root = Path(__file__).resolve().parents[2]
 base = root / 'app/src/main'
-db = (base / 'java/com/pricealert/dossier/data/db/DossierDatabase.kt').read_text()
-engine = (base / 'java/com/pricealert/dossier/alert/AlertEngine.kt').read_text()
-monitor = (base / 'java/com/pricealert/dossier/alert/StructureMonitor.kt').read_text()
-factory = (base / 'java/com/pricealert/dossier/alert/AlertFactory.kt').read_text()
-ui = (base / 'java/com/pricealert/dossier/ui/alerts/AlertScreen.kt').read_text()
-chartui = (base / 'java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
-remote = (base / 'java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
+db = (base / 'java/com/pricealert/dossier/data/db/DossierDatabase.kt').read_text(encoding="utf-8")
+engine = (base / 'java/com/pricealert/dossier/alert/AlertEngine.kt').read_text(encoding="utf-8")
+monitor = (base / 'java/com/pricealert/dossier/alert/StructureMonitor.kt').read_text(encoding="utf-8")
+factory = (base / 'java/com/pricealert/dossier/alert/AlertFactory.kt').read_text(encoding="utf-8")
+ui = (base / 'java/com/pricealert/dossier/ui/alerts/AlertScreen.kt').read_text(encoding="utf-8")
+chartui = (base / 'java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text(encoding="utf-8")
+remote = (base / 'java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text(encoding="utf-8")
 source = (base / 'assets/pine/ict_market_structure.pine').read_bytes()
 assert hashlib.sha256(source).hexdigest() == 'f190e5314e8b495d0c94de2a8587009b9171da288cc22379f9beb19c4c3edfd6'
 # The schema version moves whenever a column is added, so the guard is that the
@@ -90,9 +90,9 @@ assert conn.execute('SELECT stop FROM trades WHERE id=1').fetchone() == ('',)
 assert 'dueTimeAlerts' in db and 'deleteIfTimeAlert' in db
 assert 'processTimeAlerts' in engine and 'fireTime' in engine and 'source = "time"' in engine
 assert 'createTime' in factory and 'KIND_TIME' in factory
-tick_service = (base / 'java/com/pricealert/dossier/alert/TradingViewStreamService.kt').read_text()
+tick_service = (base / 'java/com/pricealert/dossier/alert/TradingViewStreamService.kt').read_text(encoding="utf-8")
 assert 'TIME_TICK_MS' in tick_service and 'processTimeAlerts' in tick_service
-assert '"kind", alert.kind' in (base / 'java/com/pricealert/dossier/remote/RemoteJson.kt').read_text()
+assert '"kind", alert.kind' in (base / 'java/com/pricealert/dossier/remote/RemoteJson.kt').read_text(encoding="utf-8")
 assert 'KIND_TIME' in remote and 'triggerTime' in remote
 
 # ------------------------------------------------------------------ time alerts
@@ -142,6 +142,6 @@ assert 'deleteIfPriceAlert' not in engine.split('private suspend fun fireTime', 
 assert 'processTimeAlerts()' in engine and 'evaluateSnapshot' in engine
 assert 'processTimeAlerts' in tick_service
 # The alert screen names the kind instead of pretending a clock has a direction.
-screen = (base / 'java/com/pricealert/dossier/ui/alerts/AlertScreen.kt').read_text()
+screen = (base / 'java/com/pricealert/dossier/ui/alerts/AlertScreen.kt').read_text(encoding="utf-8")
 assert 'isTimeAlert' in screen and 'TIME' in screen
 print('OK — legacy and v8 migration, optional condition wiring, clock-fired time alerts and exact Pine asset')

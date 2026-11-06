@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringI
     csv.write_text('20250102 120000;1.1;1.2;1.0;1.15;0\n20250702 120000;1.1;1.2;1.0;1.15;0\n')
     z = tmp / 'HISTDATA_COM_NT_EURUSD_M1_2025.zip'
     with zipfile.ZipFile(z, 'w') as f:
-        f.writestr(name, csv.read_text())
+        f.writestr(name, csv.read_text(encoding="utf-8"))
         f.writestr('status.txt', 'metadata')
     # Both the documented underscore form and the actual M12000 ZIP naming are accepted.
     assert h.ZIP_NAME.fullmatch('HISTDATA_COM_NT_EURUSD_M12000.zip')

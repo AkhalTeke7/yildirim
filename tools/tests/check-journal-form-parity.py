@@ -4,9 +4,9 @@ import re
 from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 main = root / 'app/src/main'
-native = (main / 'java/com/pricealert/dossier/ui/journal/JournalScreen.kt').read_text().split('private fun JournalTradeForm(', 1)[1].split('private fun emptyTrade()', 1)[0]
-web = (main / 'assets/remote/js/views/journal.js').read_text().split('  function openEditor(trade)', 1)[1].split('// -------------------------------------------------------------- strategies', 1)[0]
-routes = (main / 'java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
+native = (main / 'java/com/pricealert/dossier/ui/journal/JournalScreen.kt').read_text(encoding="utf-8").split('private fun JournalTradeForm(', 1)[1].split('private fun emptyTrade()', 1)[0]
+web = (main / 'assets/remote/js/views/journal.js').read_text(encoding="utf-8").split('  function openEditor(trade)', 1)[1].split('// -------------------------------------------------------------- strategies', 1)[0]
+routes = (main / 'java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text(encoding="utf-8")
 # PnL is no longer "(USD)": the entry can also carry the plan's R:R as a percent.
 for label in ['Pair', 'Date', 'Quick add strategy', 'PnL', 'Tags', 'Notes',
               'Entry', 'Stop', 'Exit', 'Risk']:
@@ -40,9 +40,9 @@ assert 'rawSrc.length <= Limits.IMAGE' in routes
 # The number a dossier prints is its place in the journal, newest date first — never the
 # database row. A row id keeps counting after a delete, so a journal that had one trade
 # removed started its next trade at #02 on the phone and in the browser.
-sheet = (main / 'java/com/pricealert/dossier/ui/journal/JournalScreen.kt').read_text()
-models = (main / 'java/com/pricealert/dossier/ui/journal/JournalModels.kt').read_text()
-journal_js = (main / 'assets/remote/js/views/journal.js').read_text()
+sheet = (main / 'java/com/pricealert/dossier/ui/journal/JournalScreen.kt').read_text(encoding="utf-8")
+models = (main / 'java/com/pricealert/dossier/ui/journal/JournalModels.kt').read_text(encoding="utf-8")
+journal_js = (main / 'assets/remote/js/views/journal.js').read_text(encoding="utf-8")
 assert 'fun journalRanks(trades: List<TradeEntity>): Map<Long, Int>' in models, (
     'the app must derive dossier numbers from the journal order'
 )
@@ -76,7 +76,7 @@ assert '`#${trade.id}`' not in journal_js, 'the web does not print the row id as
 # ------------------------------------------------------------ one dossier, one row
 # The journal reads as one line per trade, with the charts side by side and big enough to
 # recognise without opening the dossier. Styles are the page's own; only the layout moved.
-css = (main / 'assets/remote/styles/dossier.css').read_text()
+css = (main / 'assets/remote/styles/dossier.css').read_text(encoding="utf-8")
 assert '.journal-trades { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }' in css, (
     'the journal is one row per dossier, not a grid of cards'
 )

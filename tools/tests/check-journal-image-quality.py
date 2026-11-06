@@ -3,10 +3,10 @@
 from pathlib import Path
 root = Path(__file__).resolve().parents[2] / 'app/src/main'
 java = root / 'java/com/pricealert/dossier'
-quality = (java / 'data/journal/JournalImageQuality.kt').read_text()
-repo = (java / 'data/journal/JournalRepository.kt').read_text()
-screen = (java / 'ui/journal/JournalScreen.kt').read_text()
-routes = (java / 'remote/FeatureRoutes.kt').read_text()
+quality = (java / 'data/journal/JournalImageQuality.kt').read_text(encoding="utf-8")
+repo = (java / 'data/journal/JournalRepository.kt').read_text(encoding="utf-8")
+screen = (java / 'ui/journal/JournalScreen.kt').read_text(encoding="utf-8")
+routes = (java / 'remote/FeatureRoutes.kt').read_text(encoding="utf-8")
 assert 'JOURNAL_PREVIEW_DIMENSION = 1280' in quality
 assert 'JOURNAL_DETAIL_DIMENSION = 4096' in quality
 assert 'Bitmap.Config.ARGB_8888' in quality

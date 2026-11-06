@@ -52,15 +52,21 @@ export default async function journalView(ctx, container, feature) {
   const strategyRoot = el('div', { class: 'stack' });
   const filterRoot = el('div', { class: 'journal-filters' });
   const backupRoot = el('div', { class: 'row row--wrap' });
-  // The journal switch lives at the very top of the page — a single track,
-  // like the phone — not inside a card below the heading.
+  // The journal switch sits inline on the heading row, right after the
+  // title — '+ New journal' leads, then the Live/Backtest/All track. The
+  // create-a-journal row renders just below the heading.
   const scopeRoot = el('div', { class: 'journal-scope-bar' });
+  const scopeCreateRoot = el('div', { class: 'stack journal-scope__create-wrap' });
 
   // Strategies belong beside the analysis, not under the last trade: the buckets the
   // numbers use are the same names the dossiers carry, so they are read together.
   render(container,
-    scopeRoot,
-    el('div', { class: 'journal-heading' }, sectionLabel('—', 'Journal'), el('h1', { class: 'display', text: 'Trade dossiers' })),
+    el('div', { class: 'journal-heading' },
+      sectionLabel('—', 'Journal'),
+      el('div', { class: 'journal-heading__row' },
+        el('h1', { class: 'display', text: 'Trade dossiers' }),
+        scopeRoot)),
+    scopeCreateRoot,
     card({ title: 'Net result · All time', rune: '𐰴' }, statsRoot),
     card({ title: 'Strategies', rune: '𐰴', actions: addStrategyButton() }, strategyRoot),
     card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, filterRoot, searchField),
@@ -119,14 +125,14 @@ export default async function journalView(ctx, container, feature) {
       ...list.map(segment),
       chip('All', { active: journal === 'all', onClick: () => { if (journal !== 'all') applyJournal('all'); } }));
     const selected = list.find((entry) => entry.id === journal);
-    const actions = [chip(creating ? 'Cancel' : '+ New journal', { onClick: () => { creating = !creating; renderScope(); } })];
+    // '+ New journal' leads the track inline — the single-line heading row
+    // reads: Trade dossiers  [ + New journal ][ Live | Backtest | All ]
+    // (a custom journal also offers a trailing red Delete).
+    const row = [chip(creating ? 'Cancel' : '+ New journal', { onClick: () => { creating = !creating; renderScope(); } }), track];
     if (selected && Number(selected.builtin) !== 1) {
-      actions.push(chip('Delete journal', { tone: 'red', onClick: deleteJournal }));
+      row.push(chip('Delete journal', { tone: 'red', onClick: deleteJournal }));
     }
-    // Actions (+ New journal) lead the row: they sit inline BEFORE the
-    // Live/Backtest/All scope chips, matching the reading order.
-    const children = [el('div', { class: 'journal-scope-bar__row' },
-      el('div', { class: 'journal-scope-bar__actions' }, ...actions), track)];
+    scopeRoot.replaceChildren(el('div', { class: 'journal-scope-bar__row' }, ...row));
     if (creating) {
       const nameField = field({ label: 'New journal', placeholder: 'e.g. Scalp live' });
       const addJournal = button('Add', { variant: 'ghost', icon: 'plus', onClick: async () => {
@@ -139,9 +145,10 @@ export default async function journalView(ctx, container, feature) {
           applyJournal(created.id);
         } catch (error) { toast(error.message || 'Could not create the journal', { tone: 'error' }); }
       } });
-      children.push(el('div', { class: 'row row--wrap journal-scope__create' }, nameField, addJournal));
+      scopeCreateRoot.replaceChildren(el('div', { class: 'row row--wrap journal-scope__create' }, nameField, addJournal));
+    } else {
+      scopeCreateRoot.replaceChildren();
     }
-    scopeRoot.replaceChildren(...children);
   }
 
   async function applyJournal(id) {

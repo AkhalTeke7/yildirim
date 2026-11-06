@@ -531,14 +531,18 @@ export default async function marketsView(ctx, container, feature) {
     pinnedToolsContainer.style.left = left != null ? `${left}px` : `${PINNED_EDGE}px`;
     clampPinned();
   };
-  pinnedGrip.addEventListener('pointerdown', (event) => {
+  const startPinnedDrag = (event) => {
     if (event.button !== 0) return;
+    // The whole bar drags — grip and dead space both. Only the buttons (chips,
+    // unpin crosses) keep their click: a press that lands on one is not a drag.
+    if (event.target.closest?.('button')) return;
     const box = pinnedToolsContainer.getBoundingClientRect();
     pinnedDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top };
     pinnedGrip.setPointerCapture?.(event.pointerId);
     event.preventDefault();
     event.stopPropagation();
-  });
+  };
+  pinnedToolsContainer.addEventListener('pointerdown', startPinnedDrag);
   pinnedGrip.addEventListener('pointermove', (event) => {
     if (!pinnedDrag || pinnedDrag.id !== event.pointerId) return;
     const root = chartRoot.getBoundingClientRect();
@@ -1162,6 +1166,20 @@ export default async function marketsView(ctx, container, feature) {
         el('div', { text: `cursor ${price.toFixed(5)}` }));
     },
   });
+  // The journal's offscreen capture asks the live chart for exactly what the
+  // web paints — one forced-ratio render of the main canvas, cursor hidden,
+  // as a PNG data URL. The Kotlin side bridges to this at send time.
+  window.yildirimJournalSnapshot = (scale = 2.5) => {
+    try {
+      return chart.exportImage(scale).then((blob) => new Promise((resolve) => {
+        if (!blob) { resolve(null); return; }
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result || null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      }));
+    } catch { return Promise.resolve(null); }
+  };
   // Pin floating buttons update when the active tool changes.
   const _originalSetTool = chart.setTool.bind(chart);
   chart.setTool = (id) => {
@@ -2194,6 +2212,7 @@ export default async function marketsView(ctx, container, feature) {
     // The pinned palette is a chart overlay: it must not outlive the page.
     pinnedToolsContainer.remove();
     for (const index of [...paneCharts.keys()]) dropPane(index);
+    if (window.yildirimJournalSnapshot) delete window.yildirimJournalSnapshot;
     chart.destroy();
   };
 }

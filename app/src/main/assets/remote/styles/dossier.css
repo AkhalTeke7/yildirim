@@ -1376,6 +1376,7 @@ td.mono-cell {
 .chart-toolbar select { min-width: min(200px, 100%); padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
 .chart-toolbar .field { flex: 1; }
 .journal-heading h1 { margin: 8px 0; font: 36px 'Fraunces', serif; }
+.journal-heading__row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; }
 /* One dossier is one line of the journal, not a card in a grid: the header row carries
    the number, the pair and the trade's own facts, and the charts sit side by side across
    the full width — big enough to read without opening the trade. */
@@ -1946,6 +1947,7 @@ html.is-chart-full { overflow: hidden; }
   top: 10px;
   left: 10px;
   right: auto;
+  cursor: grab;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -2899,10 +2901,10 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .send-journal__attachment-remove:hover { background: rgba(10, 10, 10, .9); }
 
 /* --------------------------------------------------------- journal scope bar —
-   The Live / Backtest / All switch moved to the very top of the journal page as
-   one track (the phone's stadium control), with the page actions beside it. */
-.journal-scope-bar { display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; }
-.journal-scope-bar__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+   The Live / Backtest / All track sits inline on the heading row, right
+   after the title — '+ New journal' leads, then the track, then Delete. */
+.journal-scope-bar { min-width: 0; }
+.journal-scope-bar__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .journal-scope__track {
   display: inline-flex; align-items: center; gap: 3px; padding: 5px;
   border-radius: 999px; background: #1B241F; border: 1px solid var(--line);
@@ -2920,7 +2922,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   background: var(--bone); border-color: transparent; color: var(--bg); font-weight: 700;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
-.journal-scope-bar__actions { display: flex; align-items: center; gap: 8px; }
+.journal-scope__create-wrap { margin: 2px 0 18px; }
 .journal-scope__create { align-items: flex-end; }
 /* The bare toolbar select matches the buttons beside it — same height, no label. */
 .journal-export-scope {

@@ -51,6 +51,7 @@ import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.journal.JournalChartRenderer
+import com.pricealert.dossier.journal.JournalWebExporter
 import com.pricealert.dossier.journal.positionSummary
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.components.DossierButton
@@ -108,21 +109,25 @@ internal fun SendToJournalSheet(
     val position = rememberedPosition(drawings)
     val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
 
-    // Snapshot preview: rendered to the journal folder and then decoded. The file
-    // is ours and is deleted on dispose — the send itself renders a fresh one.
+    // Snapshot preview: the web chart's own canvas rendered to the journal folder
+    // and then decoded. The file is ours and is deleted on dispose — the send
+    // itself renders a fresh one. Web-true when the phone's server is running;
+    // the native reference renderer otherwise.
     val previewPathState = remember { mutableStateOf<String?>(null) }
     val previewBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, candles, drawings) {
-        val bitmap = withContext(Dispatchers.IO) {
-            JournalChartRenderer.render(
-                context = context,
-                candles = candles,
-                drawings = drawings,
-                symbol = symbol,
-                timeframeLabel = timeframeLabel,
-            )?.let { path ->
-                previewPathState.value = path
-                BitmapFactory.decodeFile(path)?.asImageBitmap()
+        val bitmap = JournalWebExporter.captureOrFallback(context) {
+            withContext(Dispatchers.IO) {
+                JournalChartRenderer.render(
+                    context = context,
+                    candles = candles,
+                    drawings = drawings,
+                    symbol = symbol,
+                    timeframeLabel = timeframeLabel,
+                )
             }
+        }?.let { path ->
+            previewPathState.value = path
+            BitmapFactory.decodeFile(path)?.asImageBitmap()
         }
         value = bitmap
     }

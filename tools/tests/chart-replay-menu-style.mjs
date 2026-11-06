@@ -203,16 +203,17 @@ const wait = () => new Promise((r) => setTimeout(r, 35));
     'the rail highlights the normalized replay timeframe');
 }
 
-// ------------------------------------------ 4c. the style control keeps its width
+// --------------------------- 4c. the jumpy native line-style select is gone
 {
   const fs = await import('node:fs');
   const styles = fs.readFileSync(new URL('../../app/src/main/assets/remote/styles/dossier.css', import.meta.url), 'utf8');
   assert(!styles.includes('.history-timeframes'), 'the separate timeframe row is gone from the stylesheet too');
-  const rule = styles.split('.chart-drawing-linestyle {')[1].split('}')[0];
-  // A native select grows to its widest option; without a pinned width the bar
-  // shifts sideways every time the style changes.
-  assert.match(rule, /width:\s*78px;/, 'the line-style control has one fixed width');
-  assert.match(rule, /min-width:\s*78px;/, 'and a minimum that matches it');
+  // The native select whose width grew with its widest option — and shoved the
+  // toolbar sideways — no longer exists. The phone-style menu cycles
+  // SOLID → DASH → DOT on tap with a trailing mono label instead.
+  assert(!styles.includes('.chart-drawing-linestyle'), 'the jumpy native line-style select is gone from the stylesheet');
+  const markets = fs.readFileSync(new URL('../../app/src/main/assets/remote/js/views/markets.js', import.meta.url), 'utf8');
+  assert.match(markets, /label: 'Line style'/, 'the drawing menu cycles the line style');
 }
 
 // --------------------------------------------------------------- 1. palette skin

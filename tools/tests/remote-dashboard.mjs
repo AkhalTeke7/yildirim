@@ -316,6 +316,9 @@ assert(root.querySelector('.chart-tool-sidebar [aria-label="Drawing colour"]'));
 assert(!root.querySelector('[title="Create box alert"]'), 'the box-alert toolbar button is gone');
 assert(root.querySelector('.chart-object-menu'), 'the floating object menu is mounted inside the chart');
 assert(root.querySelector('.chart-object-menu').hidden, 'and it starts closed');
+const drawingMenu = root.querySelector('.chart-dmenu');
+assert(drawingMenu, 'the phone-style drawing menu is mounted too');
+assert.equal(drawingMenu.style.display, 'none', 'and it starts closed');
 
 const marketCanvas = root.querySelector('.chart-grid > .chart canvas');
 const tap = (x, y) => {
@@ -329,29 +332,31 @@ const boxFill = rects.findLast((entry) => entry.canvas === marketCanvas && entry
 assert(boxFill, 'the fixture box is painted');
 tap(boxFill.args[0] + boxFill.args[2] / 2, boxFill.args[1] + boxFill.args[3] / 2);
 const objectMenu = root.querySelector('.chart-object-menu');
-assert(!objectMenu.hidden, 'a tap on a box opens its menu right there');
-assert(objectMenu.textContent.includes('Alert from box'), 'the box menu offers the box alert');
-assert(objectMenu.textContent.includes('Delete'), 'and acts on the drawing it belongs to');
-document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
-assert(objectMenu.hidden, 'a click elsewhere dismisses it');
+assert(objectMenu.hidden, 'a tap on a drawing does not open the small object menu');
+assert.equal(drawingMenu.style.display, 'flex', 'the phone-style drawing menu opens instead');
+assert(drawingMenu.textContent.includes('Alert from box'), 'the drawing menu offers the box alert');
+assert(drawingMenu.textContent.includes('Delete'), 'and acts on the drawing it belongs to');
+// An empty tap clears the selection, so the drawing menu closes.
+tap(5, 250);
+assert.equal(drawingMenu.style.display, 'none', 'an empty tap closes the drawing menu');
 
 // A vertical level is a different kind of alert: its menu offers a time alert.
 // The vertical line sits at a fixed x, mid-plot in y.
 let opened = false;
 for (let y = 60; y < 420 && !opened; y += 20) {
   tap(533, y);
-  if (!objectMenu.hidden && objectMenu.dataset.kind === 'vertical') { opened = true; break; }
-  if (!objectMenu.hidden) document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+  if (drawingMenu.style.display === 'flex' && drawingMenu.textContent.includes('New time alert')) { opened = true; break; }
+  if (drawingMenu.style.display === 'flex') document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
 }
-assert(opened, 'a vertical level opens its menu too');
-assert(objectMenu.textContent.includes('New time alert'), 'a vertical level offers a time alert');
-assert(objectMenu.textContent.includes('Vertical level · time'), 'and says the alert is about a moment, not a price');
-assert(!objectMenu.textContent.includes('New price alert'), 'never a price alert for a moment');
+assert(opened, 'a vertical level opens the drawing menu too');
+assert(drawingMenu.textContent.includes('New time alert'), 'a vertical level offers a time alert');
+assert(objectMenu.hidden, 'and no second menu stacks on top of it');
+assert(!drawingMenu.textContent.includes('New price alert'), 'never a price alert for a moment');
 
 // The menu opens the time-alert form in place: a moment, a channel and a note —
 // no price field, and the whole draft is posted as a time alert.
 alertPosts.length = 0;
-[...objectMenu.querySelectorAll('button')].find((b) => b.textContent.includes('New time alert')).click();
+[...drawingMenu.querySelectorAll('button')].find((b) => b.textContent.includes('New time alert')).click();
 let timeDialog = document.querySelector('.modal-backdrop');
 assert(timeDialog, 'the time alert form opens');
 assert(![...timeDialog.querySelectorAll('.field__label')].some((l) => /Target price/.test(l.textContent)),

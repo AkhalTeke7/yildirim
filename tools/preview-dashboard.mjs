@@ -340,7 +340,7 @@ function api(pathname, method, body, url) {
   if (pathname === '/api/markets/skins') return MARKET.skins;
   if (pathname === '/api/markets/candle-themes') return MARKET['candle-themes'];
   if (pathname === '/api/markets/quotes') return MARKET.quotes;
-  if (pathname === '/api/markets/drawings') return MARKET.drawings;
+  if (pathname === '/api/markets/drawings' && method === 'GET') return MARKET.drawings;
   if (pathname === '/api/markets/panes') return panesPayload();
   if (pathname === '/api/markets/panes/layout') {
     const requested = typeof body?.layout === 'string' ? body.layout : '';
@@ -413,6 +413,15 @@ function api(pathname, method, body, url) {
   if (pathname === '/api/markets/chart/open') return MARKET.chart(body?.interval || '5');
   if (pathname === '/api/markets/chart') return MARKET.chart(typeof body?.interval === 'string' ? body.interval : '5');
   if (pathname === '/api/markets/refresh') return { message: 'Preview snapshot', count: PAIRS.length, quotes: MARKET.quotes.quotes };
+  if (pathname === '/api/markets/drawings' && method === 'PUT') {
+    // The preview stands in for the phone: keep writes, so the dashboard's
+    // persist → refetch round trip sees what a real phone would return.
+    const next = Array.isArray(body?.drawings)
+      ? body.drawings.filter((d) => d && typeof d.id === 'string' && typeof d.tool === 'string').slice(0, 400)
+      : [];
+    DRAWINGS.splice(0, DRAWINGS.length, ...next);
+    return { saved: true, count: next.length };
+  }
   if (pathname === '/api/markets/skin' || pathname === '/api/markets/background' || pathname === '/api/markets/candles'
     || pathname === '/api/markets/hidden' || pathname === '/api/markets/drawings') {
     return { saved: true, ...MARKET.skins };

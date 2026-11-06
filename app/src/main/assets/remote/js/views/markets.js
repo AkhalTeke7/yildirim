@@ -201,6 +201,9 @@ export default async function marketsView(ctx, container, feature) {
     if (single && drawing.tool === 'h') {
       rows.push(dmenuRow({ icon: 'alert', label: 'New price alert', onClick: () => reviewAlert(drawing.p1, snapshot.symbol) }));
     }
+    if (single && drawing.tool === 'v') {
+      rows.push(dmenuRow({ icon: 'clock', label: 'New time alert', onClick: () => reviewTimeAlert(drawing.t1) }));
+    }
     // Line colour — a filled dot standing in for the phone's tinted circle icon.
     rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => selectedColor.click() }));
     // Fill colour + opacity, fillable tools only.
@@ -923,6 +926,14 @@ export default async function marketsView(ctx, container, feature) {
 
   const openObjectMenu = (target) => {
     if (!target) return;
+    // One menu per tap. A drawing on the shared chart already reopened the
+    // phone-style drawing menu when it was selected at pointerdown, so this
+    // smaller menu would only stack on top of it — route the tap back through
+    // the selection instead. It stays for indicator boxes (no drawing behind
+    // them) and for panes, which have no selection menu of their own.
+    if (target.pane == null && target.id) {
+      if (chart?.setSelectionById?.(target.id)) return;
+    }
     objectMenuTarget = target;
     objectMenu.innerHTML = '';
     objectMenu.dataset.kind = target.kind || 'box';

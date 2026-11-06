@@ -7,10 +7,10 @@
  */
 
 import { api } from '../api.js';
+import { downscaleImage } from '../image-downscale.js';
 import { button, el, icon, mono, pill, render, sectionLabel, state, toast } from '../ui.js';
 
 const MAX_MESSAGE = 4000;
-const MAX_IMAGE_CHARS = 3_400_000; // comfortably under the phone's 4M-char body limit
 
 export default async function feedbackView(ctx, container, feature) {
   const page = el('div', { class: 'feedback-page' });
@@ -90,29 +90,10 @@ export default async function feedbackView(ctx, container, feature) {
     if (!picked) return;
     errorLine.textContent = '';
     try {
-      setImage(await downscale(picked));
+      setImage(await downscaleImage(picked));
     } catch (error) {
       errorLine.textContent = error.message || 'That image could not be read.';
     }
-  }
-
-  /** Canvas re-encode: long edge ≤1600px, JPEG quality stepped down until it fits. */
-  async function downscale(picked) {
-    const bitmap = await createImageBitmap(picked);
-    const scaleTo = (limit) => {
-      const longEdge = Math.max(bitmap.width, bitmap.height);
-      const scale = Math.min(1, limit / longEdge);
-      return { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) };
-    };
-    for (const [limit, quality] of [[1600, 0.82], [1600, 0.6], [1200, 0.72], [900, 0.66]]) {
-      const { width, height } = scaleTo(limit);
-      const canvas = document.createElement('canvas');
-      canvas.width = width; canvas.height = height;
-      canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
-      const url = canvas.toDataURL('image/jpeg', quality);
-      if (url.length <= MAX_IMAGE_CHARS) return url;
-    }
-    throw new Error('That screenshot is too big even after resizing — crop it and try again.');
   }
 
   /* -------------------------------------------------------------- submit */

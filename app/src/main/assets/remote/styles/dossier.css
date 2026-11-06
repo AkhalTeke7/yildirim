@@ -2917,3 +2917,19 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .feedback-message:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
 .feedback-preview { max-width: 280px; max-height: 210px; border-radius: 10px; border: 1px solid var(--line); }
 .feedback-error { color: var(--red); min-height: 1.2em; margin: 0; }
+
+/* Send-to-journal attachments — the extra photos the trader pins to the entry. */
+.send-journal__attach-row { display: flex; align-items: center; gap: 10px; }
+.send-journal__attachments { display: flex; flex-wrap: wrap; gap: 8px; }
+.send-journal__attachments:empty { display: none; }
+.send-journal__attachment {
+  position: relative; width: 96px; height: 72px; border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--line);
+}
+.send-journal__attachment img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.send-journal__attachment-remove {
+  position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 999px;
+  border: 0; background: rgba(10, 10, 10, .72); color: var(--bone);
+  font: 600 13px/1 ui-monospace, monospace; cursor: pointer; padding: 0;
+}
+.send-journal__attachment-remove:hover { background: rgba(10, 10, 10, .9); }

@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+const dom = new JSDOM('<!doctype html><body></body>', {url:'http://phone.test', pretendToBeVisual:true});
+for (const k of ['window','document','navigator','localStorage']) Object.defineProperty(globalThis, k, {value: dom.window[k], configurable:true});
+globalThis.ResizeObserver = class {observe(){} disconnect(){}};
+const context = new Proxy({measureText:()=>({width:40}), getImageData:()=>({data:[0,0,0,255]})},{get:(o,k)=>o[k]??(()=>{}), set:(o,k,v)=>{o[k]=v;return true}});
+dom.window.HTMLCanvasElement.prototype.getContext = () => context;
+const {createChart} = await import('/home/user/yildirim/app/src/main/assets/remote/js/chart.js');
+const root = document.createElement('div');
+document.body.appendChild(root);
+const chart = createChart(root, {});
+const bars = Array.from({length:40},(_,i)=>({t:1700000000000+i*60000,o:100+i,h:102+i,l:99+i,c:101+i,v:1}));
+chart.update({symbol:'HISTDATA:XAUUSD', interval:'1', candles:bars.slice(0,20), status:'Replay', replay:true, timeframeLabel:'1M REPLAY'});
+// two replay ticks arrive in quick succession with two and five new candles
+chart.update({symbol:'HISTDATA:XAUUSD', interval:'1', candles:bars.slice(0,22), status:'Replay', replay:true, timeframeLabel:'1M REPLAY'});
+chart.update({symbol:'HISTDATA:XAUUSD', interval:'1', candles:bars.slice(0,27), status:'Replay', replay:true, timeframeLabel:'1M REPLAY'});
+await new Promise(r=>setTimeout(r, 500));
+chart.update({symbol:'HISTDATA:XAUUSD', interval:'1', candles:bars, status:'Replay', replay:true, timeframeLabel:'1M REPLAY'});
+await new Promise(r=>setTimeout(r, 50));
+chart.update({symbol:'OANDA:XAUUSD', interval:'1', candles:bars, status:'Live'});
+console.log('OK — replay reveal path: no exceptions across tail reveals, animation settle and a non-replay update');
+process.exit(0);

@@ -194,6 +194,22 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
 
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   const liveTransition = new LiveCandleTransition();
+  // Replay only: the freshly revealed tail eases in (~210 ms, ease-out cubic)
+  // instead of popping onto the plot. The live feed is untouched.
+  const reveal = { count: 0, started: 0, duration: 210 };
+  const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+  function revealProgress() {
+    if (!snapshot.replay || reveal.count <= 0) return 1;
+    const elapsed = window.performance.now() - reveal.started;
+    if (reduceMotion() || elapsed >= reveal.duration) { reveal.count = 0; return 1; }
+    const t = Math.max(0, Math.min(1, elapsed / reveal.duration));
+    const u = 1 - t;
+    return 1 - u * u * u;
+  }
+  function revealRunning() {
+    return snapshot.replay && reveal.count > 0 && !reduceMotion() &&
+      window.performance.now() - reveal.started < reveal.duration;
+  }
   let style = defaultStyle();
   /** Right edge of the painted legend, in px, mirrored to CSS as a custom property. */
   let legendRight = -1;
@@ -1183,7 +1199,7 @@ function buildDrawing(kind, a, b) {
     frame = window.requestAnimationFrame(() => {
       frame = 0;
       draw();
-      if (liveTransition.running(window.performance.now())) schedule();
+      if (liveTransition.running(window.performance.now()) || revealRunning()) schedule();
     });
   }
   let countdownTimer = null;
@@ -1401,6 +1417,7 @@ function buildDrawing(kind, a, b) {
   }
 
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
+    const tailFrom = reveal.count > 0 ? total() - reveal.count : Infinity;
     const bodyWidth = Math.max(1 / ratio, slot * 0.74);
     ctx.save();
     ctx.beginPath();
@@ -1411,6 +1428,11 @@ function buildDrawing(kind, a, b) {
     const wickDev = Math.max(1, Math.round(ratio));
     candles.forEach((candle, index) => {
       const absolute = index + geometry.start;
+      const tail = absolute >= tailFrom;
+      const grow = tail ? revealProgress() : 1;
+      const openDev = yAt(candle.o) * ratio;
+      const scaleD = (v) => openDev + (v - openDev) * grow;
+      if (tail) ctx.globalAlpha = grow;
       const shownClose = absolute === total() - 1 && liveClose != null ? liveClose : candle.c;
       const previous = snapshot.candles?.[absolute - 1];
       const reference = style.previousClose && previous && Number.isFinite(previous.c) ? previous.c : candle.o;
@@ -1422,10 +1444,10 @@ function buildDrawing(kind, a, b) {
       if ((bodyDev - wickDev) % 2) bodyDev += 1;
       const half = (wickDev % 2) / 2;
       const centre = Math.round(xAt(absolute) * ratio - half) + half;
-      const wickTop = Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio);
-      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio));
-      const bodyTop = Math.round(yAt(Math.max(candle.o, shownClose)) * ratio);
-      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, shownClose)) * ratio));
+      const wickTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio)));
+      const wickBottom = Math.max(wickTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio))));
+      const bodyTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.o, shownClose)) * ratio)));
+      const bodyBottom = Math.max(bodyTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.o, shownClose)) * ratio))));
       if (style.showWick !== false) {
         ctx.fillStyle = wick;
         ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
@@ -1440,6 +1462,7 @@ function buildDrawing(kind, a, b) {
         ctx.fillRect(left, top, Math.min(edge, width), height);
         ctx.fillRect(left + Math.max(0, width - edge), top, Math.min(edge, width), height);
       }
+      if (tail) ctx.globalAlpha = 1;
     });
     ctx.restore();
   }
@@ -1994,6 +2017,7 @@ function buildDrawing(kind, a, b) {
   schedule();
   return {
     update(next) {
+      const prevCount = snapshot.candles?.length || 0;
       const symbolChanged = next && next.symbol !== snapshot.symbol;
       const changed = next && (symbolChanged || next.interval !== snapshot.interval);
       if (changed) {
@@ -2005,6 +2029,11 @@ function buildDrawing(kind, a, b) {
         onHover?.(null);
       }
       snapshot = next || snapshot;
+      const added = (snapshot.candles?.length || 0) - prevCount;
+      if (snapshot.replay && added > 0 && !symbolChanged && !changed) {
+        reveal.count = added;
+        reveal.started = window.performance.now();
+      } else if (!snapshot.replay || changed) reveal.count = 0;
       refreshCountdownTimer();
       positionTraceCache.clear();
       const latest = snapshot.candles?.[snapshot.candles.length - 1];

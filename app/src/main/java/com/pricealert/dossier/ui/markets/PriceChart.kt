@@ -116,6 +116,8 @@ internal fun PriceChart(
     alertLine: Double? = null,
     /** When set, tap/drag on the plot reports the price under the finger. */
     onPlaceAlert: ((Double) -> Unit)? = null,
+    /** Replay only: newly revealed candles grow/fade in instead of popping onto the plot. */
+    barReveal: Boolean = false,
 ) {
     val density = LocalDensity.current
     // Scales and legend use the system sans (Roboto) like TradingView, with
@@ -178,6 +180,30 @@ internal fun PriceChart(
                 frame = androidx.compose.runtime.withFrameNanos { it }
                 visualClose = liveCandle.time to (liveTransition.value(frame) ?: liveCandle.close)
             }
+        }
+    }
+
+    /** Replay: the tail of bars added by the latest commit eases in, ~220 ms cubic-out. */
+    val reveal = remember(resetKey) { mutableFloatStateOf(1f) }
+    val pendingRevealBars = remember(resetKey) { mutableIntStateOf(0) }
+    var lastCommittedBars by remember(resetKey) { mutableIntStateOf(total) }
+    LaunchedEffect(resetKey, barReveal, total) {
+        if (!barReveal) { lastCommittedBars = total; pendingRevealBars.intValue = 0; reveal.floatValue = 1f; return@LaunchedEffect }
+        if (total > lastCommittedBars) {
+            pendingRevealBars.intValue = total - lastCommittedBars
+            lastCommittedBars = total
+            val started = withFrameNanos { it }
+            while (true) {
+                val frame = withFrameNanos { it }
+                val t = ((frame - started) / 220_000_000f).coerceIn(0f, 1f)
+                val u = 1f - t
+                reveal.floatValue = 1f - u * u * u // easeOutCubic
+                if (t >= 1f) break
+            }
+            pendingRevealBars.intValue = 0
+            reveal.floatValue = 1f
+        } else {
+            lastCommittedBars = total
         }
     }
 
@@ -1022,20 +1048,31 @@ internal fun PriceChart(
                 val body = Color(if (up) candleStyle.bodyUp else candleStyle.bodyDown)
                 val border = Color(if (up) candleStyle.borderUp else candleStyle.borderDown)
                 val wick = Color(if (up) candleStyle.wickUp else candleStyle.wickDown)
-                val wickTop = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
-                val wickBottom = maxOf(wickTop + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
-                val bodyTop = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
-                val bodyBottom = maxOf(bodyTop + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
-                if (candleStyle.showWick) drawRect(wick, Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
+                // Replay only: a candle revealed by the latest commit grows from
+                // its open row outward and fades in. At revealP == 1 every value
+                // below is exactly the pre-reveal number.
+                val openY = yOf(candle.open)
+                val tail = pendingRevealBars.intValue > 0 && absolute >= total - pendingRevealBars.intValue
+                val revealP = if (tail) reveal.floatValue else 1f
+                val scaleFrom = { y: Float -> openY + (y - openY) * revealP }
+                val wickTopFull = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
+                val wickBottomFull = maxOf(wickTopFull + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
+                val bodyTopFull = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
+                val bodyBottomFull = maxOf(bodyTopFull + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
+                val wickTop = scaleFrom(wickTopFull)
+                val wickBottom = maxOf(wickTop + 1f, scaleFrom(wickBottomFull))
+                val bodyTop = scaleFrom(bodyTopFull)
+                val bodyBottom = maxOf(bodyTop + 1f, scaleFrom(bodyBottomFull))
+                if (candleStyle.showWick) drawRect(wick.copy(alpha = wick.alpha * revealP), Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
                 val left = cx - bodyPx / 2f
                 val height = bodyBottom - bodyTop
-                if (candleStyle.showBody) drawRect(body, Offset(left, bodyTop), Size(bodyPx.toFloat(), height))
+                if (candleStyle.showBody) drawRect(body.copy(alpha = body.alpha * revealP), Offset(left, bodyTop), Size(bodyPx.toFloat(), height))
                 if (candleStyle.showBorder && (!candleStyle.showBody || border != body)) {
                     val edge = minOf(1f, height)
-                    drawRect(border, Offset(left, bodyTop), Size(bodyPx.toFloat(), edge))
-                    drawRect(border, Offset(left, bodyBottom - edge), Size(bodyPx.toFloat(), edge))
-                    drawRect(border, Offset(left, bodyTop), Size(1f, height))
-                    drawRect(border, Offset(left + bodyPx - 1f, bodyTop), Size(1f, height))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyTop), Size(bodyPx.toFloat(), edge))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyBottom - edge), Size(bodyPx.toFloat(), edge))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyTop), Size(1f, height))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left + bodyPx - 1f, bodyTop), Size(1f, height))
                 }
             }
 

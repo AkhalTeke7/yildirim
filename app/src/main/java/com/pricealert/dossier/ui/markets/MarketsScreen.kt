@@ -1213,6 +1213,9 @@ private fun MarketCard(
                 intervalMs = if (replaying) 0L else intervalMillis(railInterval),
                 skinId = settings.chartSkin,
                 backgroundColor = settings.chartBackground,
+                // A replay reveals bars without the live feed's close transition;
+                // ease each new tail in instead of letting it flash.
+                barReveal = replaying,
                 // While the alert line is armed the chart places it on its own
                 // price scale; nothing is drawn in a separate overlay layer, so
                 // the line and the alert value always agree.
@@ -1316,6 +1319,7 @@ private fun MarketCard(
     if (fullscreen) {
         FullscreenChartDialog(
             market = market,
+            barReveal = replaying,
             chart = if (replaying && replay != null) chart.copy(
                 symbol = "HISTDATA:" + replay.symbol,
                 interval = railInterval,
@@ -2238,6 +2242,8 @@ private fun FullscreenChartDialog(
     onSendToJournal: () -> Unit = {},
     journalBusy: Boolean = false,
     onOpenReplay: () -> Unit = {},
+    /** True while the dialog shows the replay's tape: new bars ease in. */
+    barReveal: Boolean = false,
 ) {
     val palette = Dossier.colors
     val skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)
@@ -2401,6 +2407,7 @@ private fun FullscreenChartDialog(
                             intervalMs = intervalMillis(interval),
                             skinId = settings.chartSkin,
                             backgroundColor = settings.chartBackground,
+                            barReveal = barReveal,
                             alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
                             onPlaceAlert = if (alertArmed) {
                                 { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }

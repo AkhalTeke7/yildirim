@@ -277,15 +277,6 @@ internal fun PriceChart(
         return low + ((band.bottom - clamped) / extent).toDouble() * span
     }
 
-    fun resetView() {
-        pendingOffset = null
-        barsVisible = 70f
-        manualTimeScale = false
-        offsetBars = 0f
-        userSpan = null
-        userMid = null
-    }
-
     /** Re-anchors the time scale, including the right-hand gap and fractional pan. */
     fun applyTimeScale(newCountRaw: Float, anchorBar: Float, pivotFraction: Float) {
         pendingOffset = null
@@ -883,7 +874,9 @@ internal fun PriceChart(
                             val inside = position.x < box.plotRight && position.y < box.plotBottom
                             crosshair = if (crosshair == null && inside) position else null
                         },
-                        onDoubleTap = { resetView() },
+                        // No double-tap reset: it fired on accident and threw the
+                        // chart away from the user's place (the web had the same
+                        // double-click handler, removed for the same reason).
                     )
                 }
             },

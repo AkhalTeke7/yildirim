@@ -971,7 +971,6 @@ function buildDrawing(kind, a, b) {
     if (!pointers.size && gesture) { cancelGesture(); schedule(); }
   });
   canvas.addEventListener('mouseleave', () => { cursor = null; onHover?.(null); schedule(); });
-  canvas.addEventListener('dblclick', () => { resetView(); schedule(); });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     if (!geometry) return;
@@ -2185,6 +2184,11 @@ function buildDrawing(kind, a, b) {
         }, 'image/png');
       });
     },
+    /**
+     * Restore the default viewport (fit the latest bars). The double-click
+     * shortcut is gone at the user's request; this stays for scripted callers.
+     */
+    resetView() { resetView(); schedule(); },
     destroy() {
       observer.disconnect();
       document.removeEventListener('keydown', onWorkspaceKey);

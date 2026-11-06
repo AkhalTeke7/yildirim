@@ -119,17 +119,42 @@ internal class HistDataStore(context: Context) : SQLiteOpenHelper(context.applic
      * most recent [ReplayClock.CONTEXT_MAX_BARS] chart candles are returned, so a
      * 1M replay still has days of context without pushing 130,000 candles at the
      * chart or the browser.
+     *
+     * The bucketing happens inside SQLite: one indexed pass groups the window,
+     * and at most [ReplayClock.CONTEXT_MAX_BARS] rows cross into Kotlin (the
+     * first open and last close of each bucket resolve against the covering
+     * `(symbol, time)` primary key). Reading up to MAX_CONTEXT_M1 M1 rows into
+     * candle objects — the old path — made every timeframe switch take seconds
+     * on months of data. Bucket math matches [aggregateRevealed]: UTC−5 buckets,
+     * partial buckets at the window edges stay partial.
      */
     fun aggregate(symbol: String, from: Long, until: Long, minutes: Int): List<Candle> {
-        val raw = mutableListOf<Candle>()
-        readableDatabase.rawQuery(
-            "SELECT time,o,h,l,c,v FROM bars WHERE symbol=? AND time>=? AND time<? ORDER BY time LIMIT ?",
-            arrayOf(symbol, from.toString(), until.toString(), ReplayClock.MAX_CONTEXT_M1.toString()),
-        ).use { c ->
-            while (c.moveToNext()) raw.add(Candle(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4), c.getDouble(5)))
+        val span = ReplayClock.duration(minutes)
+        val offset = ReplayClock.OFFSET_MS
+        val sql = """
+            SELECT bucket,
+                   (SELECT o FROM bars first_bar WHERE first_bar.symbol = ? AND first_bar.time >= bucket AND first_bar.time >= $from AND first_bar.time < bucket + $span AND first_bar.time < $until ORDER BY first_bar.time LIMIT 1),
+                   mxh, mnl,
+                   (SELECT c FROM bars last_bar WHERE last_bar.symbol = ? AND last_bar.time >= bucket AND last_bar.time >= $from AND last_bar.time < bucket + $span AND last_bar.time < $until ORDER BY last_bar.time DESC LIMIT 1),
+                   sv
+            FROM (
+                SELECT (time - $offset) / $span * $span + $offset AS bucket,
+                       MAX(h) AS mxh, MIN(l) AS mnl, SUM(v) AS sv
+                FROM bars
+                WHERE symbol = ? AND time >= $from AND time < $until
+                GROUP BY bucket
+                ORDER BY bucket DESC
+                LIMIT ${ReplayClock.CONTEXT_MAX_BARS}
+            ) newest
+            ORDER BY bucket
+        """.trimIndent()
+        val candles = mutableListOf<Candle>()
+        readableDatabase.rawQuery(sql, arrayOf(symbol, symbol, symbol)).use { c ->
+            while (c.moveToNext()) {
+                candles.add(Candle(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4), c.getDouble(5)))
+            }
         }
-        val candles = aggregateRevealed(raw, minutes)
-        return if (candles.size > ReplayClock.CONTEXT_MAX_BARS) candles.takeLast(ReplayClock.CONTEXT_MAX_BARS) else candles
+        return candles
     }
 
 }

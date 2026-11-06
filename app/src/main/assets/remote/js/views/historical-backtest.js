@@ -27,6 +27,8 @@ export function openHistoricalBacktest(symbol, host = null) {
   let historySupported = false, available = false, bars = [], context = [], position = null, trades = [];
   let pendingGap = false, uncertain = false, uncertainCount = 0;
   let timeframe = 1, speed = 1;
+  /** Aggregated lookback per timeframe for the current session; the server answers one bucket per candle. */
+  const contextCache = new Map();
   let sessionStart = 0, sessionEnd = 0, startMs = 0, contextStart = 0;
   /** Oldest and newest stored bars (UTC ms), 0 = unknown — they set the offer. */
   let oldestMs = 0, lastMs = 0;
@@ -309,6 +311,8 @@ export function openHistoricalBacktest(symbol, host = null) {
         sessionStart = startMs;
         sessionEnd = Math.min(Number(data.end || bars.at(-1)?.t || 0), lastMs ? reservedDayStart(lastMs) : Number.MAX_SAFE_INTEGER);
         position = null; trades = []; pendingGap = false; uncertain = false; uncertainCount = 0;
+        contextCache.clear();
+        contextCache.set(timeframe, { context, contextStart });
         started = true;
         setMessage(`Replay ready · ${context.length} context candles · one ${labelForMinutes(timeframe)} candle per step. Use the chart's top timeframes.`);
         mountOverlay();
@@ -415,6 +419,16 @@ export function openHistoricalBacktest(symbol, host = null) {
     if (minutes === timeframe) { paint(); return; }
     if (running) { running = false; window.clearTimeout(timer); timer = null; }
     if (!started) { timeframe = minutes; paint(); return; }
+    const cached = contextCache.get(minutes);
+    if (cached) {
+      // Already aggregated for this exact start and lookback — switching back is free.
+      timeframe = minutes;
+      context = cached.context;
+      contextStart = cached.contextStart;
+      sessionStart = startMs;
+      paint();
+      return;
+    }
     // Keep the old timeframe on screen until its replacement context arrives;
     // mixing old M1 context with a new 1H bucket would draw out-of-order bars.
     busy = true;
@@ -429,6 +443,7 @@ export function openHistoricalBacktest(symbol, host = null) {
       timeframe = minutes;
       context = Array.isArray(data.context) ? data.context : [];
       contextStart = Number(data.contextStart || startMs);
+      contextCache.set(minutes, { context, contextStart });
       sessionStart = startMs;
     } catch (e) {
       setMessage(e.message);
@@ -471,6 +486,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     trades = [];
     pendingGap = false;
     sessionStart = 0; sessionEnd = 0; startMs = 0; contextStart = 0;
+    contextCache.clear();
     overlay.hidden = true;
     overlay.remove();
     host?.exit?.();

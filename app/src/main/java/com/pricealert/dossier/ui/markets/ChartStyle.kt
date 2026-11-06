@@ -92,6 +92,10 @@ data class ChartDrawing(
     val groupId: String = "",
     // Position tools use p1=entry, p2=target and stopPrice for the stop.
     val stopPrice: Double? = null,
+    /** Position drawings: fill of the target (reward) zone; null keeps the legacy theme-dependent look. */
+    val targetColor: String? = null,
+    /** Position drawings: fill of the stop (risk) zone; null keeps the legacy theme-dependent look. */
+    val stopColor: String? = null,
     /**
      * Dash pattern in dp (`[5, 3]` dashed, `[2, 2]` dotted); empty is solid. The
      * browser has always stored this, so keeping it here is what makes a style
@@ -155,6 +159,8 @@ object ChartDrawings {
                         groupId = o.optString("groupId").take(100),
                         stopPrice = if (tool == DrawingTool.LONG || tool == DrawingTool.SHORT)
                             o.optDouble("stopPrice").takeIf { it.isFinite() } else null,
+                        targetColor = color(o.optString("targetColor")),
+                        stopColor = color(o.optString("stopColor")),
                         dash = o.optJSONArray("dash")?.let { array ->
                             dash((0 until array.length()).map { array.optDouble(it).toFloat() })
                         } ?: dashOf(o.optString("dash").takeIf { it.isNotBlank() }),
@@ -199,6 +205,8 @@ object ChartDrawings {
                     .put("locked", d.locked)
                     .put("groupId", d.groupId.take(100))
                     .put("stopPrice", d.stopPrice)
+                    .put("targetColor", color(d.targetColor))
+                    .put("stopColor", color(d.stopColor))
                     .put("dash", if (d.dash.isEmpty()) JSONObject.NULL else JSONArray(d.dash))
                     .put("channelWidth", d.channelWidth?.toString()?.toDouble()),
             )

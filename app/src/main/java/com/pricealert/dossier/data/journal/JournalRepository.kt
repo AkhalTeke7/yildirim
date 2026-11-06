@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import com.pricealert.dossier.data.db.JournalFolderDao
+import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.data.db.JournalStrategyDao
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.TradeDao
@@ -56,7 +58,45 @@ class JournalRepository(
     private val context: Context,
     private val dao: TradeDao,
     private val strategyDao: JournalStrategyDao,
+    private val folderDao: JournalFolderDao,
 ) {
+    fun observeFolders(): Flow<List<JournalFolderEntity>> = folderDao.observeAll()
+
+    suspend fun foldersOnce(): List<JournalFolderEntity> = withContext(Dispatchers.IO) { folderDao.allOnce() }
+
+    /**
+     * A new custom journal. The id is opaque; the name is the trader's own.
+     * Built-ins (live / backtest) are seeded elsewhere and cannot be created here.
+     */
+    suspend fun createFolder(name: String): JournalFolderEntity? = withContext(Dispatchers.IO) {
+        val clean = name.trim()
+        if (clean.isBlank()) return@withContext null
+        val folder = JournalFolderEntity(
+            id = "custom-${UUID.randomUUID()}",
+            name = clean,
+            createdAt = System.currentTimeMillis(),
+            builtin = 0,
+        )
+        folderDao.insertIgnore(folder)
+        folderDao.byId(folder.id)
+    }
+
+    /** Custom journals only. Entries inside a deleted journal move to Live — never vanish. */
+    suspend fun deleteFolder(id: String): Boolean = withContext(Dispatchers.IO) {
+        val folder = folderDao.byId(id) ?: return@withContext false
+        if (folder.builtin != 0) return@withContext false
+        dao.rehomeJournal(id, "live")
+        folderDao.deleteCustom(id) > 0
+    }
+
+    /** Custom journals only — a typo should not cost a journal. */
+    suspend fun renameFolder(id: String, name: String): Boolean = withContext(Dispatchers.IO) {
+        val folder = folderDao.byId(id) ?: return@withContext false
+        val clean = name.trim()
+        if (folder.builtin != 0 || clean.isBlank()) return@withContext false
+        folderDao.update(folder.copy(name = clean))
+        true
+    }
 
     fun observeTrades(): Flow<List<TradeEntity>> = dao.observeAll()
 
@@ -77,6 +117,8 @@ class JournalRepository(
      * inside older trades, so the picker always lists what the journal uses.
      */
     suspend fun seedDefaults() = withContext(Dispatchers.IO) {
+        folderDao.insertIgnore(JournalFolderEntity(id = "live", name = "Live", createdAt = 0L, builtin = 1))
+        folderDao.insertIgnore(JournalFolderEntity(id = "backtest", name = "Backtest", createdAt = 0L, builtin = 1))
         var saved = strategyDao.allOnce()
         if (saved.isEmpty()) {
             val start = System.currentTimeMillis()
@@ -236,8 +278,10 @@ class JournalRepository(
         }
     }
 
-    suspend fun exportJson(): String = withContext(Dispatchers.IO) {
-        val rows = dao.allOnce()
+    /** `scope` narrows the export to one journal ("live"/"backtest"/a custom id); "all" (or blank) writes every journal. */
+    suspend fun exportJson(scope: String = "all"): String = withContext(Dispatchers.IO) {
+        val scoped = scope.isBlank() || scope == "all"
+        val rows = dao.allOnce().filter { scoped || it.journal == scope }
         val names = strategyDao.allOnce().map { it.name }
         val tradesArray = JSONArray()
         rows.forEach { trade ->
@@ -252,6 +296,7 @@ class JournalRepository(
             tradesArray.put(
                 JSONObject()
                     .put("id", trade.externalId.ifBlank { "trade-${trade.id}" })
+                    .put("journal", trade.journal)
                     .put("pair", trade.pair)
                     .put("date", journalTradeDate(trade))
                     .put("dir", trade.direction)
@@ -273,10 +318,18 @@ class JournalRepository(
                     .put("createdAt", formatJournalCreatedAt(trade.createdAt))
             )
         }
+        val journalArray = JSONArray()
+        folderDao.allOnce().forEach { folder ->
+            journalArray.put(JSONObject()
+                .put("id", folder.id)
+                .put("name", folder.name)
+                .put("builtin", if (folder.builtin == 1) 1 else 0))
+        }
         val payload = JSONObject()
             .put("version", 2)
             .put("exportedAt", formatJournalCreatedAt(System.currentTimeMillis()))
             .put("strategies", JSONArray(names))
+            .put("journals", journalArray)
             .put("trades", tradesArray)
             .put("note", "images embedded as data:image/png or data:image/jpeg;base64 — local only")
         payload.toString(2)
@@ -328,6 +381,20 @@ class JournalRepository(
             addedStrategies++
         }
         strategyNames.forEach { ensureStrategy(it) }
+        // Recreate any journal the backup references so imported trades land in it,
+        // not invisibly in a folder that does not exist on this device.
+        root?.optJSONArray("journals")?.let { array ->
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                if (item.optInt("builtin", 0) == 1) continue
+                val id = item.optString("id")
+                val name = item.optString("name")
+                if (id.isBlank() || name.isBlank()) continue
+                folderDao.insertIgnore(JournalFolderEntity(id = id, name = name.take(60),
+                    createdAt = System.currentTimeMillis() + i, builtin = 0))
+            }
+        }
+        val knownJournalIds = folderDao.allOnce().map { it.id }.toSet()
         val existingIds = dao.allOnce().map { it.externalId }.toMutableSet()
         var added = 0
         var skipped = 0
@@ -380,6 +447,7 @@ class JournalRepository(
             val imageJson = encodeJournalImages(images)
             dao.upsert(
                 TradeEntity(
+                    journal = obj.optString("journal").let { it.takeIf(knownJournalIds::contains) ?: "live" },
                     pair = pair, direction = direction, strategy = names.distinct().joinToString(", "),
                     entry = obj.optString("entry"), exit = obj.optString("exit"),
                     pnl = obj.optString("pnl"), result = outcome,

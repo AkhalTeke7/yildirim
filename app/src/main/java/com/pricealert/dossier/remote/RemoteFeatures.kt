@@ -61,7 +61,9 @@ data class RemoteFeature(
  *  - Indicators — the Pine Script library, per-chart attachments and the
  *    interpreter that runs them over the loaded candles;
  *  - Settings — theme, chart appearance, messaging bots, providers;
- *  - Remote Access — this server: status, pairing, paired devices.
+ *  - Remote Access — this server: status, pairing, paired devices;
+ *  - Feedback — the bug-report / feature-request line to the team, with an optional
+ *    screenshot, answered by the admin panel's «بازخورد» tab.
  *
  * Nothing is listed that the app cannot do, and no endpoint here is served from
  * mock data.
@@ -119,6 +121,7 @@ object RemoteFeatures {
                     title = "Historical replay",
                     operations = listOf(
                         op("historyStatus", "Local history status", "GET", "/api/markets/history", "read"),
+                        op("historyProgress", "HistData download and import progress", "GET", "/api/markets/history/progress", "read"),
                         op("historyAction", "Download or reveal historical bars", "POST", "/api/markets/history", "action"),
                     ),
                 ),
@@ -208,6 +211,16 @@ object RemoteFeatures {
                             "relay", "An image link the browser cannot read", "GET", "/api/journal/image", "read",
                             "?url= is an http(s) link; the phone fetches it and answers PNG so the share card's canvas is never tainted",
                         ),
+                    ),
+                ),
+                RemoteCapability(
+                    id = "folders",
+                    title = "Journals (folders)",
+                    operations = listOf(
+                        op("list", "All journals", "GET", "/api/journal/folders", "read"),
+                        op("create", "Add a custom journal", "POST", "/api/journal/folders", "write", "{\"name\":…}"),
+                        op("delete", "Delete a custom journal — its trades move to Live",
+                            "DELETE", "/api/journal/folders/{id}", "write"),
                     ),
                 ),
                 RemoteCapability(
@@ -309,6 +322,43 @@ object RemoteFeatures {
                         op(
                             "update", "Tick, reset or retarget", "PUT", "/api/checklist", "write",
                             "Sends the full list of ticked ids; also broadcast over /ws as checklist.changed",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        RemoteFeature(
+            id = "inbox",
+            title = "Inbox",
+            rune = "𐰋",
+            summary = "Announcements from the Yildirim team — text, pictures and links — kept in one list on the phone and here.",
+            screen = "InboxScreen",
+            capabilities = listOf(
+                RemoteCapability(
+                    id = "announcements",
+                    title = "Announcements",
+                    operations = listOf(
+                        op("inbox", "Announcements, newest first", "GET", "/api/inbox", "read"),
+                        op("inboxRead", "Mark announcements as read", "POST", "/api/inbox/read", "action", "ids: [..] or all: true"),
+                        op("inboxClear", "Clear the inbox", "DELETE", "/api/inbox", "action"),
+                    ),
+                ),
+            ),
+        ),
+        RemoteFeature(
+            id = "feedback",
+            title = "Feedback",
+            rune = "𐰰",
+            summary = "Report a bug (with a screenshot) or ask for a new feature — straight to the team.",
+            screen = "FeedbackScreen",
+            capabilities = listOf(
+                RemoteCapability(
+                    id = "feedback",
+                    title = "Send feedback",
+                    operations = listOf(
+                        op(
+                            "send", "File a bug report or a feature request", "POST", "/api/feedback", "action",
+                            "kind: bug | feature · message · optional imageDataUrl, re-encoded by the phone",
                         ),
                     ),
                 ),
@@ -427,10 +477,10 @@ object RemoteFeatures {
         ),
         RemoteFeature(
             id = "remote",
-            title = "Remote Access",
+            title = "Desktop Mode",
             rune = "𐰀",
             summary = "This server: status, connection details, pairing and paired devices.",
-            screen = "Settings → Remote Access",
+            screen = "Settings → Desktop Mode",
             capabilities = listOf(
                 RemoteCapability(
                     id = "server",

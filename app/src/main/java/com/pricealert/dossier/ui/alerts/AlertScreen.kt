@@ -508,7 +508,8 @@ private fun AlertRow(
 ) {
     val palette = Dossier.colors
     val isDown = alert.state.equals("down", ignoreCase = true)
-    val stateColor = if (isDown) palette.red else palette.up
+    val timeAlert = alert.isTimeAlert
+    val stateColor = if (timeAlert) palette.muted else if (isDown) palette.red else palette.up
     Column(
         Modifier.fillMaxWidth()
             .background(palette.bg)
@@ -542,10 +543,15 @@ private fun AlertRow(
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(if (isDown) "↓" else "↑", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = stateColor)
+                    Text(
+                        if (timeAlert) "⏱" else if (isDown) "↓" else "↑",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 10.sp,
+                        color = stateColor,
+                    )
                     Spacer(Modifier.size(5.dp))
                     Text(
-                        alert.state.uppercase(),
+                        if (timeAlert) "TIME" else alert.state.uppercase(),
                         fontFamily = Dossier.fonts.jetbrainsMono,
                         fontSize = 9.sp,
                         letterSpacing = 1.1.sp,
@@ -562,11 +568,17 @@ private fun AlertRow(
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
         Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AlertMeta("Target", alert.targetInputValue.ifBlank { alert.target.toString() }, Modifier.weight(1f))
+            AlertMeta(
+                if (timeAlert) "Fires" else "Target",
+                alert.targetInputValue.ifBlank { alert.target.toString() },
+                Modifier.weight(1f),
+            )
             AlertMeta("Channel", alert.channel, Modifier.weight(1f))
         }
         Text(
-            if (alert.enabled != 1) "Paused" else if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
+            if (alert.enabled != 1) "Paused" else if (timeAlert) {
+                "Rings when the clock reaches ${alert.targetInputValue.ifBlank { "the chosen moment" }}"
+            } else if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
                 if (alert.armedAt > 0) "Zone reached · waiting for 1m MSS" else "Waiting for zone · 1m MSS"
             } else "Waiting for target",
             fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted,
@@ -660,13 +672,17 @@ private fun AlertDetailsDialog(alert: AlertEntity, onDismiss: () -> Unit) {
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 20.sp, color = palette.muted)
             }
             Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AlertDetailLine("TARGET", alert.targetInputValue.ifBlank { alert.target.toString() })
+                AlertDetailLine(if (alert.isTimeAlert) "FIRES AT" else "TARGET", alert.targetInputValue.ifBlank { alert.target.toString() })
                 AlertDetailLine("CHANNEL", alert.channel)
                 AlertDetailLine("CONDITION", if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) "Market structure shift · 1M" else "None")
                 if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
                     AlertDetailLine("CONFIRMATION", if (alert.armedAt > 0) alert.lastStructureEvent.ifBlank { "Waiting for closed 1m MSS" } else "Waiting for zone")
                 }
-                AlertDetailLine("STATE", if (isDown) "↓ ${alert.state.uppercase()}" else "↑ ${alert.state.uppercase()}", isDown)
+                if (alert.isTimeAlert) {
+                    AlertDetailLine("KIND", "⏱ Time alert — the clock fires it, no price is watched")
+                } else {
+                    AlertDetailLine("STATE", if (isDown) "↓ ${alert.state.uppercase()}" else "↑ ${alert.state.uppercase()}", isDown)
+                }
             }
             Text("NOTE", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
                 letterSpacing = 1.3.sp, color = palette.muted)

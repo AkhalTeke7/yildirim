@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>پنل مدیریت Dossier</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="card login-card" autocomplete="on">
+    <h1>Dossier</h1>
+    <p class="muted">ورود به پنل مدیریت</p>
+    <label>رمز عبور
+      <input id="password" type="password" autocomplete="current-password" required autofocus>
+    </label>
+    <p id="loginError" class="error" role="alert"></p>
+    <button class="btn primary" type="submit">ورود</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">Dossier <span class="muted">/ مدیریت</span></div>
+    <nav id="tabs" role="tablist">
+      <button data-tab="overview" class="on">نمای کلی</button>
+      <button data-tab="features">قابلیت‌ها</button>
+      <button data-tab="notify">ارسال نوتیف</button>
+      <button data-tab="feedback">بازخورد<span id="fbBadge" class="badge" hidden></span></button>
+      <button data-tab="devices">دستگاه‌ها</button>
+      <button data-tab="crashes">خرابی‌ها</button>
+      <button data-tab="audit">گزارش</button>
+      <button data-tab="settings">تنظیمات</button>
+    </nav>
+    <button id="logout" class="btn ghost small">خروج</button>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main class="wrap">
+
+    <!-- OVERVIEW -->
+    <section id="tab-overview">
+      <div class="stats">
+        <div class="stat"><span id="stOnline">–</span><label>آنلاین (۲۰ دقیقه اخیر)</label></div>
+        <div class="stat"><span id="stActive">–</span><label>فعال در ۲۴ ساعت</label></div>
+        <div class="stat"><span id="stTotal">–</span><label>کل دستگاه‌ها</label></div>
+        <div class="stat"><span id="stCrash">–</span><label>خرابی در ۲۴ ساعت</label></div>
+        <button id="stFeedbackTile" class="stat stat-link" type="button"><span id="stFeedback">–</span><label>بازخورد جدید</label></button>
+      </div>
+
+      <div class="card">
+        <div class="row between">
+          <div>
+            <h2>حالت تعمیر (Kill Switch)</h2>
+            <p class="muted">با روشن کردن آن، همهٔ کاربران پیام تعمیر را می‌بینند و اپ قفل می‌شود.</p>
+          </div>
+          <label class="switch"><input id="maintToggle" type="checkbox"><i></i></label>
+        </div>
+        <label>پیام نمایش‌داده‌شده
+          <textarea id="maintMsg" rows="2" maxlength="300"></textarea>
+        </label>
+        <button id="maintSave" class="btn">ذخیره پیام</button>
+      </div>
+
+      <div class="card">
+        <h2>نسخه‌های فعال (۷ روز اخیر)</h2>
+        <div id="versions" class="chips"></div>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section id="tab-features" hidden>
+      <p class="muted lead">هر قابلیت را می‌توان بدون انتشار نسخهٔ جدید روشن یا خاموش کرد. اپ‌ها در چند ثانیه تا یک دقیقه تغییر را می‌گیرند.</p>
+      <div id="featureList"></div>
+    </section>
+
+    <!-- NOTIFY -->
+    <section id="tab-notify" hidden>
+      <form id="notifyForm" class="card">
+        <h2>پیام جدید</h2>
+        <label>عنوان
+          <input id="nTitle" maxlength="100" required>
+        </label>
+        <label>متن
+          <textarea id="nBody" rows="4" maxlength="1000" required></textarea>
+        </label>
+        <div class="grid2">
+          <label>اهمیت
+            <select id="nLevel">
+              <option value="info">عادی</option>
+              <option value="warning">هشدار</option>
+              <option value="critical">فوری</option>
+            </select>
+          </label>
+          <label>انقضا (ساعت، ۰ = بدون انقضا)
+            <input id="nExpire" type="number" min="0" max="2160" value="72">
+          </label>
+        </div>
+        <label>لینک (اختیاری، https)
+          <input id="nUrl" type="url" dir="ltr" placeholder="https://">
+        </label>
+        <div class="field">
+          <span class="lbl">عکس (اختیاری)</span>
+          <div class="row">
+            <input id="nImage" type="file" accept="image/jpeg,image/png,image/webp" class="grow">
+            <button type="button" id="nImageClear" class="btn ghost small" hidden>حذف عکس</button>
+          </div>
+          <p class="muted small">عکس قبل از آپلود خودکار کوچک و فشرده می‌شود (حداکثر ۱۲۰۰ پیکسل).</p>
+          <img id="nPreview" class="preview" alt="" hidden>
+        </div>
+        <div class="grid2">
+          <label>زمان ارسال (خالی = همین حالا)
+            <input id="nSchedule" type="datetime-local" dir="ltr">
+          </label>
+          <label class="check"><input id="nPush" type="checkbox" checked> نوتیف هم نمایش داده شود
+            <small class="muted">اگر برداشته شود، فقط در صندوق «اعلان‌ها» اپ و وب می‌نشیند.</small>
+          </label>
+        </div>
+        <div class="grid2">
+          <label>حداقل نسخه (versionCode)
+            <input id="nMin" type="number" min="0" value="0" dir="ltr">
+          </label>
+          <label>حداکثر نسخه (۰ = بدون محدودیت)
+            <input id="nMax" type="number" min="0" value="0" dir="ltr">
+          </label>
+        </div>
+        <label>مخاطب
+          <select id="nAudience">
+            <option value="all">همهٔ دستگاه‌ها</option>
+            <option value="devices">فقط دستگاه‌های مشخص</option>
+          </select>
+        </label>
+        <label id="nTargetsWrap" hidden>شناسهٔ دستگاه‌ها (هر خط یکی — از تب «دستگاه‌ها» کپی کنید)
+          <textarea id="nTargets" rows="3" dir="ltr"></textarea>
+        </label>
+        <p id="notifyError" class="error" role="alert"></p>
+        <button class="btn primary" type="submit">ارسال</button>
+      </form>
+
+      <div class="card">
+        <h2>پیام‌های ارسال‌شده</h2>
+        <p class="muted">حذف یک پیام فقط از دستگاه‌هایی که هنوز نگرفته‌اند جلوگیری می‌کند.</p>
+        <div id="messageList"></div>
+      </div>
+    </section>
+
+    <!-- FEEDBACK -->
+    <section id="tab-feedback" hidden>
+      <div class="card">
+        <div class="row between">
+          <h2>بازخورد کاربران</h2>
+          <div id="fbFilters" class="row" role="group" aria-label="فیلتر نوع بازخورد">
+            <button class="btn ghost small on" data-kind="">همه</button>
+            <button class="btn ghost small" data-kind="bug">باگ‌ها</button>
+            <button class="btn ghost small" data-kind="feature">قابلیت‌های جدید</button>
+          </div>
+        </div>
+        <p class="muted">باگ‌ریپورت یا درخواست قابلیت که کاربر از داخل اپ یا داشبورد وب فرستاده است؛ با عکس اگر پیوست کرده باشد.</p>
+        <div id="feedbackList"></div>
+      </div>
+    </section>
+
+    <!-- DEVICES -->
+    <section id="tab-devices" hidden>
+      <div class="card">
+        <h2>دستگاه‌ها <span class="muted small">(۲۰۰ مورد آخر)</span></h2>
+        <div class="table-wrap"><table id="deviceTable"></table></div>
+      </div>
+    </section>
+
+    <!-- CRASHES -->
+    <section id="tab-crashes" hidden>
+      <div class="card">
+        <div class="row between">
+          <h2>گزارش‌های خرابی اپ</h2>
+          <button id="crashClear" class="btn danger small">پاک‌کردن همه</button>
+        </div>
+        <p class="muted">اپ بعد از هر کرش، stack trace و مشخصات دستگاه را خودکار می‌فرستد.</p>
+        <div id="crashList"></div>
+      </div>
+    </section>
+
+    <!-- AUDIT -->
+    <section id="tab-audit" hidden>
+      <div class="card">
+        <h2>گزارش اقدامات مدیر</h2>
+        <div class="table-wrap"><table id="auditTable"></table></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" hidden>
+      <form id="settingsForm" class="card">
+        <h2>تنظیمات همگام‌سازی</h2>
+        <label>فاصلهٔ بررسی سرور توسط اپ (ثانیه، ۱۵ تا ۳۶۰۰)
+          <input id="sPoll" type="number" min="15" max="3600" dir="ltr">
+        </label>
+        <label>حداقل نسخهٔ پشتیبانی‌شده (versionCode؛ پایین‌تر از آن اجبار به آپدیت)
+          <input id="sMin" type="number" min="0" dir="ltr">
+        </label>
+        <label>لینک دانلود آپدیت (https)
+          <input id="sUpdate" type="url" dir="ltr" placeholder="https://">
+        </label>
+        <p id="settingsError" class="error" role="alert"></p>
+        <button class="btn primary" type="submit">ذخیره</button>
+      </form>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="admin.js"></script>
+</body>
+</html>

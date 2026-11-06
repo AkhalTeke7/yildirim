@@ -352,5 +352,20 @@
   "Stop the server": "توقف سرور",
   "Unpair this browser": "لغو جفت‌سازی این مرورگر",
   "Copy the address": "کپی نشانی",
-  "On the phone:": "روی گوشی:"
+  "On the phone:": "روی گوشی:",
+  "Inbox": "اعلان‌ها",
+  "Announcements": "اعلانیه‌ها",
+  "Announcements from the Yildirim team — text, pictures and links — kept in one list on the phone and here.": "اعلان‌های تیم یلدریم — متن، تصویر و لینک — در یک فهرست، هم روی گوشی و هم اینجا.",
+  "Loading announcements": "در حال بارگیری اعلان‌ها",
+  "Could not load the inbox": "بارگیری اعلان‌ها ممکن نشد",
+  "That did not work": "انجام نشد",
+  "No announcements yet": "هنوز اعلانی نیست",
+  "Messages from the Yildirim team show up here.": "پیام‌های تیم یلدریم اینجا نمایش داده می‌شود.",
+  "All read": "همه خوانده شده",
+  "Mark all read": "علامت‌گذاری همه به‌عنوان خوانده‌شده",
+  "Clear": "پاک‌کردن",
+  "New": "جدید",
+  "Clear all": "پاک‌کردن همه",
+  "No announcements yet.": "هنوز اعلانی نیست.",
+  "mirrors InboxScreen": "هم‌ارز InboxScreen"
 }

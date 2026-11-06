@@ -11,9 +11,10 @@ package com.pricealert.dossier.data.local
  * This file is the single source of truth for both: `MarketsScreen.kt` builds its
  * rail from [all] and `FeatureRoutes.kt` serves [all] to the dashboard.
  *
- * [barMs] is the nominal bar duration used by the countdown clock. `1D` is 0 on
- * purpose: a daily candle's timestamp does not identify the exchange session
- * close, so there is no honest countdown for it.
+ * [barMs] is the nominal bar duration used by the countdown clock on the phone
+ * and sent to the browser with every chart snapshot. Every intraday timeframe
+ * has a duration; `1D` is 0 on purpose because a daily candle's timestamp does
+ * not identify the exchange session close, so there is no honest countdown.
  */
 enum class ChartTimeframe(val value: String, val label: String, val barMs: Long) {
     S1("1S", "1S", 1_000L),
@@ -36,7 +37,7 @@ enum class ChartTimeframe(val value: String, val label: String, val barMs: Long)
     ;
 
     companion object {
-        /** Everything the feed speaks, in the order both surfaces show it. */
+        /** Every chart timeframe, in the order both surfaces show it. */
         val all: List<ChartTimeframe> = entries
 
         /** The wire values as `(resolution, label)` pairs for the JSON routes. */
@@ -51,46 +52,5 @@ enum class ChartTimeframe(val value: String, val label: String, val barMs: Long)
         fun barMillis(value: String): Long = of(value)?.barMs ?: 0L
 
         fun isSupported(value: String): Boolean = of(value) != null
-
-        /**
-         * What TradingView's chart socket is actually sent. The app's own codes keep
-         * the labels people read (`1H`, `10M`), but on the wire `M` means *month*
-         * (`10M` = ten months) and `1H` is not a documented resolution, so those
-         * timeframes could come back empty. Plain minutes (`60`, `240`, `10`) are
-         * understood everywhere; seconds (`1S`) and `1D` already are.
-         */
-        fun wire(value: String): String = when (value.uppercase()) {
-            "10M" -> "10"
-            "45M" -> "45"
-            "1H" -> "60"
-            "2H" -> "120"
-            "3H" -> "180"
-            "4H" -> "240"
-            "5H" -> "60" // built from five 1H bars, see aggregateFactor
-            else -> value
-        }
-
-        /** 1, 5 or 10 for the second timeframes, which TradingView does not serve; 0 for everything else. */
-        fun seconds(value: String): Int = when (value.uppercase()) {
-            "1S" -> 1
-            "5S" -> 5
-            "10S" -> 10
-            else -> 0
-        }
-
-        /** How many fetched bars make one bar of [value]: 5H is five 1H bars, the rest are 1. */
-        fun aggregateFactor(value: String): Int = if (value.equals("5H", ignoreCase = true)) 5 else 1
-
-        /** Timeframes a new split pane is seeded with, lowest to highest. */
-        private val LADDER = listOf("1", "5", "15", "1H", "4H", "1D")
-
-        /** The timeframe [steps] rungs above [value] (clamped), for multi-timeframe panes. */
-        fun above(value: String, steps: Int): String {
-            // 1D has barMs 0 on purpose (no countdown), so give it a real length here.
-            fun length(code: String) = of(code)?.barMs?.takeIf { it > 0 } ?: 86_400_000L
-            val own = length(value)
-            val start = LADDER.indexOfLast { length(it) <= own }.coerceAtLeast(0)
-            return LADDER[(start + steps).coerceAtMost(LADDER.lastIndex)]
-        }
     }
 }

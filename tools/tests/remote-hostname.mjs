@@ -42,7 +42,7 @@ api.put = async (path, body) => {
 api.url = (path) => path;
 const copied = [];
 Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => copied.push(text) }, configurable: true });
-const dispose = await serverView(ctx, root, { title: 'Remote access' });
+const dispose = await serverView(ctx, root, { title: 'Desktop mode' });
 await flush();
 const button = (label) => [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === label);
 const input = () => root.querySelector('input[placeholder="yildirim"]');

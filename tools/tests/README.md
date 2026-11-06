@@ -241,7 +241,7 @@ shows pixels, and the bounded decoder does not invent missing detail.
 
 News presentation now follows native `NewsScreen` day dossiers rather than a
 full-width table: numbered weekday cards, date heading/Today badge, importance
-dot, device-local and UTC-4 times, Released state and Actual/Forecast/Previous
+dot, device-local and UTC-4 times, a soft red Released badge and Actual/Forecast/Previous
 values. The API exposes the existing native weekday midnights and device timezone
 so grouping/weekday labels do not depend on the laptop timezone. Current-week
 cards omit past weekdays like Android; empty visible days remain explicit.
@@ -761,8 +761,10 @@ coverage, cutouts, keyboard and orientation still require an Android device.
 
 ## Market toolbar and Remote Access
 
-`remote-dashboard.mjs` checks that the compact drawing menu contains every tool,
-closes on selection and expands into the left rail in fullscreen.
+`remote-dashboard.mjs` checks the vertical drawing rail beside the plot, including
+normal and fullscreen layouts, plus the icon-only pinned-tool overlay (no text
+labels), favorites-only quick timeframe chips and the full interval list, and Replay.
+It also checks the responsive command bar, split panes and fullscreen layout.
 `remote-hostname.mjs` and `check-remote-hostname.py` check that the direct IP
 fallback remains available while the loopback and verbose connection descriptions
 are removed.
@@ -883,11 +885,22 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Candle-close clock and compact mobile count
 
-`node --experimental-default-type=module tools/tests/candle-countdown.mjs` and `bash tools/tests/run-native-candle-countdown.sh` check the clock calculations, boundary, stale/future bars and intraday intervals. `node tools/tests/chart-countdown-browser.cjs` uses fixture candles in Chromium to check ticking, expiry, position on the price axis and the actual loaded Fraunces KPI font. `bash tools/tests/run-native-candle-render.sh` compiles the extracted price-chip rendering code against JVM stubs; `python3 tools/tests/check-chart-clock-ui.py` is a source guard for the compact count and native clock wiring. They are not a Compose/Android device test. The countdown uses the device clock and the nominal intraday bar duration; it disappears when the newest bar expires or has a future timestamp. Daily bars and historical replay have no clock because exchange-session closes are not supplied, and gaps, interruptions and session boundaries can differ from nominal durations.
+`node --experimental-default-type=module tools/tests/candle-countdown.mjs` and `bash tools/tests/run-native-candle-countdown.sh` check the clock calculations, boundary, stale/future bars and every shared intraday interval. `node tools/tests/chart-countdown-parity.mjs` parses `ChartTimeframes.kt` and asserts that the web duration agrees with `ChartTimeframe.barMs` for all 17 chips, including `2M`, `10M`, `45M`, seconds and multi-hour bars. `node tools/tests/chart-countdown-browser.cjs` uses fixture candles in Chromium to check ticking for `1M` and `2M`, expiry, position on the price axis and the actual loaded Fraunces KPI font. `bash tools/tests/run-native-candle-render.sh` compiles the extracted price-chip rendering code against JVM stubs; `python3 tools/tests/check-chart-clock-ui.py` is a source guard for the compact count, all phone chart call sites and native clock wiring. They are not a Compose/Android device test. The countdown uses the device clock and the nominal intraday bar duration supplied by the phone (`intervalMs` / `barMs`), and it disappears when the newest bar expires or has a future timestamp. Daily bars and historical replay have no clock because exchange-session closes are not supplied, and gaps, interruptions and session boundaries can differ from nominal durations; `1D` is the only deliberate clock-free interval.
+
+
+### Dashboard polish
+
+`python3 tools/tests/check-dashboard-polish.py` guards the compact UI pass: the
+redundant `Watchlist & session details` and chart-settings `Hidden instruments`
+panels are gone from the DOM while their backing state/API remains, chart settings
+section headings are bolder, the `Released` news badge is softly tinted, the AI
+console's outer chrome is smaller so the chat stage is taller, and the starred
+tools are icon-only, compact, glued to the left edge and draggable on Y only.
+These are source guards, not a browser pixel test.
 
 ### Web historical replay
 
-`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the separate replay panel and fullscreen entry with mock APIs. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
+`history-web-simulation.mjs` and `run-histdata-parity.sh` exercise browser simulation and compare it with production Kotlin. `history-web-ui.mjs` and `history-web-browser.cjs [desktop|mobile]` exercise the floating replay panel and fullscreen entry with mock APIs, including months of preloaded context, the main-chart timeframe selector, one-candle steps, speed control and polling live download/import status. `replay-web-behavior.mjs` checks every shared chart interval, fixed UTC−5 buckets and one-candle aggregation; `check-replay-timeframes.py` guards the same rules across phone Kotlin, browser JS and the extracted routes. `run-history-route.sh` compiles extracted authenticated history routes with stubs and checks progress access/cleanup, lookback context, one-candle `next` chunks, gap confirmation and download resume. `run-histdata-retry.sh` tests bounded timeout and transient HTTP retries. These do not constitute an Android build, a real device/Ktor integration or a live HistData network test. See `docs/backtest-history.md`.
 
 ### User-derived Pine v5 Order Blocks
 
@@ -927,3 +940,21 @@ It serves `app/src/main/assets/remote/` and the handful of endpoints the Markets
 page calls, which makes “does the chart mount?” a browser question rather than an
 Android one. The candles, drawings and alerts are generated, so they are a shape to
 look at, not market data.
+
+### Split-view indicators and Fibonacci direction
+
+```sh
+python3 tools/tests/check-split-view.py
+python3 tools/tests/check-native-pane-indicators.py
+node --experimental-default-type=module tools/tests/chart-fibonacci.mjs
+JAVA_HOME=... tools/tests/run-native-drawing.sh
+```
+
+`check-split-view.py` now expects **every** Android pane to receive its own
+indicator layers and quick list instead of gating overlays on the focused pane;
+`check-native-pane-indicators.py` isolates that wiring (one keyed
+`IndicatorsViewModel` per pane, bound to its own feed and unbound on disposal).
+`chart-fibonacci.mjs` runs the real web canvas renderer and checks that a drag
+starts at 100% and ends at 0%, with the standard retracement levels between.
+`run-native-drawing.sh` compiles the same `fibLevelY()` math against a JVM stub;
+neither is an Android build or an on-device test.

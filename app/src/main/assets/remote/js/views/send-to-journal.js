@@ -1,0 +1,259 @@
+import { api } from '../api.js';
+import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
+import { isPosition } from '../drawing/geometry.js';
+import { downscaleImage } from '../image-downscale.js';
+
+/**
+ * Send to journal — the browser half of the phone's journal button.
+ *
+ * What the trader is looking at becomes a journal entry: the canvas as it is
+ * (position tool, stop and target included), the direction and levels read off
+ * that tool, and a session stamp filled in by the phone. Nothing here asks for a
+ * date, a time or a session: those are the fields the button exists to remove.
+ */
+/**
+ * @param {{ chart?: any, snapshot?: any, onSaved?: any }} [options]
+ *   `chart` is the chart module (getDrawings / toImageDataUrl),
+ *   `snapshot` the candles on screen, `onSaved` an optional callback.
+ */
+export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
+  if (!chart || !snapshot?.symbol) { toast('Choose an instrument first'); return null; }
+
+  const drawings = typeof chart.getDrawings === 'function' ? chart.getDrawings() : [];
+  // A saved position tool already carries its own levels: p1 is the entry, p2 the
+  // target and stopPrice the stop. Nothing is recomputed — this is the same shape
+  // the phone reads, so both surfaces quote the identical numbers.
+  const position = drawings.find((drawing) => isPosition(drawing.tool));
+  const noteDrawing = drawings.find((drawing) => String(drawing.note || '').trim());
+  const isShort = position?.tool === 'short';
+  const stop = Number.isFinite(position?.stopPrice) ? position.stopPrice : null;
+  const reward = position ? Math.abs(position.p2 - position.p1) : null;
+  const risk = position && Number.isFinite(stop) ? Math.abs(position.p1 - stop) : null;
+  const ratio = risk && risk > 0 && reward ? reward / risk : null;
+
+  const note = field({
+    label: 'Note', rows: 3, value: noteDrawing?.note || '',
+    placeholder: 'What is this chart saying? left empty still files the snapshot',
+  });
+  // Strategies: the chart normally carries none, so the row is a picker over what
+  // the journal already knows. At least one is needed or Analyze cannot group the
+  // entry; the picked set is what gets posted.
+  const chosen = new Set();
+  const strategyRow = el('div', { class: 'row row--wrap send-journal__strategies' });
+  const paintStrategies = (names) => {
+    strategyRow.replaceChildren();
+    if (!names.length) {
+      strategyRow.append(el('span', { class: 'send-journal__hint' }, 'No strategies saved yet — add one in the journal.'));
+      return;
+    }
+    names.forEach((name) => strategyRow.append(uiChip(name, {
+      active: chosen.has(name),
+      onClick: () => {
+        if (chosen.has(name)) chosen.delete(name); else chosen.add(name);
+        paintStrategies(names);
+      },
+    })));
+  };
+  paintStrategies([]);
+  // Journals: the phone owns the list — built-ins (Live, Backtest) plus any custom
+  // folders the trader created. Default follows what the chart is showing: a live
+  // chart files into Live, a replay files into Backtest (still changeable here).
+  let folders = [];
+  let journalSel = snapshot?.replay === true ? 'backtest' : 'live';
+  let creatingJournal = false;
+  const journalRow = el('div', { class: 'row row--wrap' });
+  const journalCreateRoot = el('div', {});
+  const paintJournals = () => {
+    const list = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
+    if (!list.some((entry) => entry.id === journalSel)) journalSel = 'live';
+    const chips = list.map((entry) => uiChip(entry.name, {
+      active: journalSel === entry.id,
+      onClick: () => { journalSel = entry.id; paintJournals(); },
+    }));
+    chips.push(uiChip(creatingJournal ? 'Cancel' : '+ New', {
+      onClick: () => { creatingJournal = !creatingJournal; paintJournals(); },
+    }));
+    journalRow.replaceChildren(...chips);
+    if (creatingJournal) {
+      const nameField = field({ label: 'New journal', placeholder: 'e.g. Scalp live' });
+      const addButton = button('Add', { variant: 'quiet', onClick: async () => {
+        const name = nameField.input.value.trim();
+        if (!name) return;
+        try {
+          const created = await api.post('/api/journal/folders', { name });
+          folders = [...folders, created];
+          journalSel = created.id;
+          creatingJournal = false;
+          paintJournals();
+        } catch (error) {
+          status.textContent = error.message || 'Could not create the journal';
+        }
+      } });
+      journalCreateRoot.replaceChildren(el('div', { class: 'send-journal__attach-row' }, nameField, addButton));
+    } else {
+      journalCreateRoot.replaceChildren();
+    }
+  };
+  paintJournals();
+  // Extra attachments. The chart snapshot stays slot 0; whatever the trader
+  // pastes in here follows as slot 1.. — the same shape the phone files.
+  const extraImages = [];
+  const status = el('div', { class: 'journal-editor__error', role: 'status' });
+  const attachInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const attachList = el('div', { class: 'send-journal__attachments' });
+  const repaintAttachments = () => {
+    attachList.replaceChildren();
+    extraImages.forEach((src, index) => {
+      const img = el('img', { src, alt: `Attachment ${index + 1}` });
+      const remove = el('button', {
+        type: 'button', class: 'send-journal__attachment-remove',
+        'aria-label': `Remove attachment ${index + 1}`, text: '\u00d7',
+        onClick: () => { extraImages.splice(index, 1); repaintAttachments(); },
+      });
+      attachList.append(el('div', { class: 'send-journal__attachment' }, img, remove));
+    });
+  };
+  attachInput.addEventListener('change', async () => {
+    const picked = Array.from(attachInput.files || []).slice(0, 5 - extraImages.length);
+    attachInput.value = '';
+    for (const file of picked) {
+      try {
+        extraImages.push(await downscaleImage(file));
+      } catch (error) {
+        status.textContent = error.message || 'That image could not be read.';
+        return;
+      }
+    }
+    repaintAttachments();
+  });
+  const attachRow = el('div', { class: 'send-journal__attach-row' },
+    button('Attach', { variant: 'quiet', icon: 'attach', onClick: () => attachInput.click() }),
+    el('span', { class: 'send-journal__hint', text: 'Extra photos · optional · up to 5' }),
+    attachInput);
+  const preview = el('div', { class: 'send-journal__preview' });
+  const image = el('img', { alt: 'Chart snapshot' });
+
+  let captured = typeof chart.toImageDataUrl === 'function' ? chart.toImageDataUrl() : null;
+  if (captured) { image.src = captured; preview.append(image); }
+  else preview.append(el('div', { class: 'send-journal__empty' }, 'The chart is not paintable right now — the note alone will be filed.'));
+
+  const summary = position
+    ? el('div', { class: 'send-journal__levels' },
+        chip(isShort ? 'SHORT' : 'LONG', 'accent'),
+        chip(`entry ${number(position.p1)}`),
+        chip(`target ${number(position.p2)}`),
+        Number.isFinite(stop) ? chip(`stop ${number(stop)}`) : null,
+        ratio ? chip(`R:R 1:${ratio.toFixed(2)}`) : null,
+        el('span', { class: 'send-journal__hint' }, 'Session and time are filled in when you save.'))
+    : el('div', { class: 'send-journal__levels' },
+        el('span', { class: 'send-journal__hint' }, 'No position tool on the chart — the snapshot is filed as analysis.'));
+
+  const body = el('div', { class: 'send-journal' }, preview, summary,
+    el('div', { class: 'field__label', text: 'Journal' }), journalRow, journalCreateRoot,
+    el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
+    el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
+  // Fetch the strategies when the dialog opens, not on save: the trader should see
+  // what they are choosing from before they commit to anything.
+  const loadJournals = api.get('/api/journal/folders')
+    .then((payload) => {
+      folders = Array.isArray(payload?.folders) ? payload.folders : [];
+      paintJournals();
+    })
+    .catch(() => { /* built-ins still render */ });
+  const loadStrategies = api.get('/api/journal/strategies')
+    .then((payload) => {
+      const names = (Array.isArray(payload) ? payload : payload?.strategies || [])
+        .map((entry) => (typeof entry === 'string' ? entry : entry?.name))
+        .filter(Boolean);
+      paintStrategies(names);
+      return names;
+    })
+    .catch(() => []);
+
+  const dialog = modal({
+    title: 'Send to journal', rune: '𐰴', body,
+    actions: [
+      button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+      button('Pin to journal', { icon: 'check', onClick: async (event) => {
+        const target = event.currentTarget;
+        target.disabled = true;
+        status.textContent = 'Filing…';
+        try {
+          // The phone owns the clock: asking it for the live stamp means the entry
+          // and the Sessions panel can never disagree by a timezone.
+          // An entry with no strategy cannot be grouped in Analyze, so the journal's
+          // own saved list stands in when the chart carried no choice.
+          const [sessions, known] = await Promise.all([
+            api.get('/api/sessions').catch(() => null),
+            loadStrategies,
+          ]);
+          const strategies = chosen.size ? [...chosen] : (known || []).slice(0, 1);
+          const stamp = sessions?.now || 'Closed';
+          const now = new Date();
+          const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+          const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+          const typed = note.input.value.trim();
+          const payload = {
+            pair: snapshot.pair || pairFromSymbol(snapshot.symbol),
+            journalDate: date,
+            direction: position ? (isShort ? 'Short' : 'Long') : 'Analysis',
+            result: position ? 'OPEN' : 'ANALYSIS',
+            entry: position ? number(position.p1) : '',
+            exit: position ? number(position.p2) : '',
+            // Same rule as the phone: risk is one percent by convention, so the
+            // plan's R:R *is* the percentage the journal records.
+            pnl: ratio ? `${ratio.toFixed(2)}%` : '',
+            risk: ratio ? `1:${ratio.toFixed(2)}` : '',
+            stop: Number.isFinite(stop) ? number(stop) : '',
+            timeframe: snapshot.intervalLabel || snapshot.interval || '',
+            note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
+            tags: tagsFor(stamp, position ? (isShort ? 'Short' : 'Long') : null),
+            strategies,
+            journal: journalSel,
+            images: [
+              ...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
+              ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
+            ],
+            createdAt: Date.now(),
+          };
+          const saved = await api.post('/api/journal/trades', payload);
+          dialog.close();
+          toast(`Pinned to journal · ${stamp}`, { tone: 'ok' });
+          onSaved?.(saved);
+        } catch (error) {
+          status.textContent = error.message || 'Could not file the entry';
+          target.disabled = false;
+        }
+      } }),
+    ],
+  });
+  return dialog;
+}
+
+function chip(text, tone) {
+  const node = el('span', { class: 'send-journal__chip' }, text);
+  if (tone) node.classList.add(`is-${tone}`);
+  return node;
+}
+
+/** Prices keep the precision the chart reads at, without trailing zeros. */
+function number(value) {
+  if (!Number.isFinite(value)) return '—';
+  return Number(value).toFixed(2);
+}
+
+function tagsFor(stamp, direction) {
+  const parts = String(stamp || '')
+    .split(' + ')
+    .map((floor) => `session:${floor.trim().toUpperCase()}`)
+    .filter((tag) => tag !== 'SESSION:CLOSED');
+  if (direction) parts.push(direction.toLowerCase());
+  return parts.join(', ');
+}
+
+function pairFromSymbol(symbol) {
+  const bare = String(symbol || '').split(':').pop() || '';
+  return bare || symbol || 'Chart';
+}
+
+export default openSendToJournal;

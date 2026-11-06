@@ -13,14 +13,20 @@ window.requestAnimationFrame = (fn) => window.setTimeout(fn, 1);
 window.cancelAnimationFrame = window.clearTimeout;
 const rects = [];
 const canvasText = [];
-const drawing = {
-  measureText: () => ({ width: 30 }),
-  fillRect: (...args) => rects.push({ fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
-  fillText: (text) => canvasText.push(text),
-  setLineDash: () => {},
+const contexts = new WeakMap();
+const makeCanvasContext = (canvas) => {
+  const drawing = {
+    measureText: () => ({ width: 30 }),
+    fillRect: (...args) => rects.push({ canvas, fill: drawing.fillStyle, alpha: drawing.globalAlpha, args }),
+    fillText: (text) => canvasText.push(text),
+    setLineDash: () => {},
+  };
+  return new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
 };
-const context = new Proxy(drawing, { get: (obj, key) => obj[key] ?? (() => {}), set: (obj, key, value) => { obj[key] = value; return true; } });
-dom.window.HTMLCanvasElement.prototype.getContext = () => context;
+dom.window.HTMLCanvasElement.prototype.getContext = function () {
+  if (!contexts.has(this)) contexts.set(this, makeCanvasContext(this));
+  return contexts.get(this);
+};
 dom.window.HTMLCanvasElement.prototype.setPointerCapture = () => {};
 const { api } = await import('../../app/src/main/assets/remote/js/api.js');
 const journal = (await import('../../app/src/main/assets/remote/js/views/journal.js')).default;
@@ -37,14 +43,22 @@ const emit = (name, payload) => listeners.get(name)?.forEach((handler) => handle
 const root = document.createElement('main'); document.body.append(root);
 const trade = { id: 1, pair: 'Gold / USD', direction: 'Long', outcome: 'WIN', result: 'WIN', pnlValue: 25, strategies: ['Breakout'], note: 'test note', createdAt: 123, images: [{ url: '/api/journal/images/chart.jpg', caption: 'Entry chart' }] };
 api.get = async (path) => {
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
   if (path.endsWith('/trades')) return { trades: [trade] };
   if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
-  if (path.endsWith('/stats')) return { trades: 1, wins: 1, losses: 0, breakeven: 0, net: 25, winRate: 100 };
+  if (path.includes('/stats')) return { trades: 1, wins: 1, losses: 0, breakeven: 0, net: 25, winRate: 100 };
   return { pairs: [] };
 };
 let dispose = await journal(ctx, root, {});
 assert(!root.textContent.includes('Loading the journal'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);
+const scopeStrip = root.querySelector('.journal-scope__chips');
+assert(scopeStrip, 'the journal offers its folders as chips');
+assert([...scopeStrip.querySelectorAll('.chip')].some((chip) => chip.textContent === 'Live'), 'Live is on the scope strip');
+assert([...scopeStrip.querySelectorAll('.chip')].some((chip) => chip.textContent === 'Backtest'), 'Backtest is on the scope strip');
 // The numbers moved to their own page: the journal keeps a link, not a mode.
 assert(!root.querySelector('.journal-analysis'));
 assert(!root.querySelector('.analysis-workspace'));
@@ -158,8 +172,12 @@ const journalFixture = async (path) => {
   if (path.endsWith('/trades')) {
     return { trades: [numbered(9, '2026-10-03', 999, 'GBP / USD'), numbered(5, '2026-10-02', 555, 'EUR / USD'), numbered(2, '2026-10-01', 222, 'Gold / USD')] };
   }
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
   if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
-  if (path.endsWith('/stats')) return { trades: 3, wins: 3, losses: 0, breakeven: 0, net: 30, winRate: 100 };
+  if (path.includes('/stats')) return { trades: 3, wins: 3, losses: 0, breakeven: 0, net: 30, winRate: 100 };
   return { pairs: [] };
 };
 api.get = journalFixture;
@@ -175,6 +193,34 @@ assert.deepEqual(
   'and the newest journal date is #01',
 );
 dispose();
+// Scope round-trip: a backtest trade hides behind the Live default, an All chip
+// shows it, and the stats call follows the scope.
+let scopedStatsRequest = '';
+api.get = async (path) => {
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
+  if (path.endsWith('/trades')) return { trades: [
+    { ...numbered(21, '2026-10-05', 21, 'Gold / USD'), journal: 'live' },
+    { ...numbered(22, '2026-10-06', 22, 'GBP / USD'), journal: 'backtest' },
+  ] };
+  if (path.endsWith('/strategies')) return { strategies: [{ name: 'Breakout' }] };
+  if (path.includes('/stats')) { scopedStatsRequest = path; return { trades: 1, wins: 1, losses: 0, breakeven: 0, net: 10, winRate: 100 }; }
+  return { pairs: [] };
+};
+let disposeScope = await journal(ctx, root, {});
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the Live scope hides the backtest dossier');
+[...root.querySelectorAll('.journal-scope__chips .chip')].find((chip) => chip.textContent === 'Backtest').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the Backtest scope shows it');
+assert(root.querySelector('.journal-trade__pair').textContent.includes('GBP'), 'the right dossier is listed');
+assert(scopedStatsRequest.includes('journal=backtest'), 'the stats call follows the scope');
+[...root.querySelectorAll('.journal-scope__chips .chip')].find((chip) => chip.textContent === 'All').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.journal-trade').length, 2, 'All shows every journal');
+assert(scopedStatsRequest.includes('journal=all'), 'All passes journal=all');
+disposeScope();
 api.get = async (path) => {
   if (path.includes('/events')) throw new Error('Calendar fetch failed: Read timed out');
   return { countries: ['US'] };
@@ -187,7 +233,7 @@ const allFilter = root.querySelector('.news-importance-filter select');
 allFilter.value = 'ALL'; allFilter.dispatchEvent(new window.Event('change'));
 assert(root.textContent.includes('The calendar did not answer'), 'filters must not hide a fetch failure');
 assert(!root.textContent.includes('No events match'));
-assert([...root.querySelectorAll('button')].some((b) => b.textContent.includes('Previous')));
+assert([...root.querySelectorAll('button')].some((b) => b.textContent.includes('Try again')), 'the failure state offers a retry');
 dispose();
 let completeNews;
 api.get = (path) => path.includes('/events') ? new Promise((resolve) => { completeNews = resolve; }) : Promise.resolve({ countries: ['US'] });
@@ -202,7 +248,7 @@ assert(!root.textContent.includes('Loading the calendar'));
 dispose();
 api.get = async (path) => {
   if (path.endsWith('/pairs')) return { pairs: [{ pair: 'Gold / USD', symbol: 'XAUUSD' }, { pair: 'EUR / USD', symbol: 'EURUSD' }] };
-  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '1', label: '1M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '1H', label: '1H' }, { value: '4H', label: '4H' }, { value: '1D', label: '1D' }], candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
+  if (path.endsWith('/chart')) return { symbol: 'XAUUSD', interval: '5', intervals: [{ value: '1', label: '1M' }, { value: '3', label: '3M' }, { value: '5', label: '5M' }, { value: '15', label: '15M' }, { value: '30', label: '30M' }, { value: '1H', label: '1H' }, { value: '4H', label: '4H' }, { value: '1D', label: '1D' }], drawings: MARKET_DRAWINGS, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
   if (path.endsWith('/skins')) return { active: 'steel', skins: [{ id: 'steel', background: '#dce1e6ff' }], background: 'default', style: { background: '#dce1e6ff' }, backgrounds: [{ id: 'default', label: 'Skin default', color: '' }, { id: 'navy', label: 'Navy', color: '#10243a' }] };
   return { themes: [] };
 };
@@ -223,11 +269,10 @@ api.post = async (path, body) => {
     table: { position: 'top_right', columns: 1, rows: 1, border: '#eeeeee', cells: [{ column: 0, row: 0, text: 'OB Dashboard', color: '#ffffff' }] } } };
   if (path === '/api/markets/chart/open') return { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: Array.from({ length: 200 }, (_, i) => ({ t: i * 60000, o: 10, c: 11, h: 12, l: 9, v: 10 })) };
   if (path === '/api/markets/panes/layout') {
-    const shapes = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2] };
-    const labels = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes' };
-    const [count, rows, columns] = shapes[body.layout] || [1, 1, 1];
+    const [count, rows, columns] = PANE_SHAPES[body.layout] || [1, 1, 1];
     return {
-      layout: body.layout, label: labels[body.layout] || 'One chart', count, rows, columns,
+      layout: body.layout, label: PANE_LABELS[body.layout] || 'One chart', count, rows, columns,
+      layouts: paneLayoutsPayload(body.layout),
       panes: Array.from({ length: count }, (_, index) => ({ index, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] })),
     };
   }
@@ -240,10 +285,30 @@ api.post = async (path, body) => {
   return {};
 };
 const getMarket = api.get;
+const alertPosts = [];
+const marketPost = api.post;
+api.post = async (path, body) => {
+  if (path === '/api/alerts') { alertPosts.push(body); return { saved: true, id: 'posted' }; }
+  return marketPost(path, body);
+};
+// A box and a vertical level the chart can hit-test. The box covers bars 150-170
+// at 9..11; the vertical level sits on bar 180.
+const MARKET_DRAWINGS = [
+  { id: 'menu-box', tool: 'rect', color: '#f0b90b', width: 1.6, t1: 150 * 60000, t2: 170 * 60000, p1: 11, p2: 9, fillColor: '#f0b90b', fillOpacity: 0.16 },
+  { id: 'menu-vline', tool: 'v', color: '#f0b90b', width: 1.6, t1: 180 * 60000, t2: 180 * 60000, p1: 10, p2: 10 },
+];
+let panesAvailable = true;
+const PANE_SHAPES = { single: [1, 1, 1], 'split-v': [2, 1, 2], 'split-h': [2, 2, 1], grid: [4, 2, 2], six: [6, 2, 3], nine: [9, 3, 3] };
+const PANE_LABELS = { single: 'One chart', 'split-v': 'Two columns', 'split-h': 'Two rows', grid: 'Four panes', six: 'Six panes', nine: 'Nine panes' };
+const paneLayoutsPayload = (active) => Object.keys(PANE_SHAPES).map((id) => ({
+  id, label: PANE_LABELS[id], count: PANE_SHAPES[id][0], rows: PANE_SHAPES[id][1], columns: PANE_SHAPES[id][2], active: id === active,
+}));
 api.get = async (path) => {
   if (path === '/api/markets/panes') {
+    if (!panesAvailable) throw new Error('404 · no preview route');
     return {
       layout: 'single', label: 'One chart', count: 1, rows: 1, columns: 1,
+      layouts: paneLayoutsPayload('single'),
       panes: [{ index: 0, symbol: 'XAUUSD', interval: '5', loading: false, candles: [] }],
     };
   }
@@ -252,31 +317,119 @@ api.get = async (path) => {
   }
   return getMarket(path);
 };
+// jsdom has no layout: give chart roots a real box so hit-testing (and therefore
+// the drawing menus) works on true pixel distances instead of a 1×1 sliver.
+Object.defineProperty(dom.window.Element.prototype, 'clientWidth', {
+  configurable: true,
+  get() { return this.classList?.contains('chart') ? 900 : 0; },
+});
+Object.defineProperty(dom.window.Element.prototype, 'clientHeight', {
+  configurable: true,
+  get() { return this.classList?.contains('chart') ? 500 : 0; },
+});
+// A persisted favorite should render immediately, before the chart instance exists.
+localStorage.setItem('yildirim.chart.pinnedTools', '["trend"]');
 dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
-assert.equal(root.querySelectorAll('.chart-toolbar__tools .button--icon').length, 4);
-assert(root.querySelector('[title="Select multiple drawings"]'));
+assert(root.querySelectorAll('.chart-toolbar__tools > .button--icon').length >= 4, 'compact top-row chart actions remain available');
+assert(!root.querySelector('.chart-toolbar__tools [title="Select multiple drawings"]'), 'drawing selection is kept in the drawing rail');
 assert(!root.querySelector('[title="Candle look"]'), 'duplicate candle look control is removed');
-// The card is compact: ticker + instrument select, no big pair/quote row, no
-// strip label and no Find/feed/drawings drawer — the chart owns the space.
+// Drawing tools live in a compact rail beside the chart, in normal and fullscreen modes.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
-const drawingMenu = root.querySelector('.chart-drawing-menu');
-assert(drawingMenu && !drawingMenu.open, 'drawing controls start in a compact, discoverable menu');
-assert.equal(drawingMenu.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
-assert(drawingMenu.querySelector('[data-tool="long"]') && drawingMenu.querySelector('[data-tool="short"]'), 'position tools are present');
-drawingMenu.querySelector('summary').click();
-assert(drawingMenu.open, 'the drawing menu opens');
-drawingMenu.querySelector('[data-tool="v"]').click();
-assert(!drawingMenu.open, 'choosing a tool closes the menu');
-assert.equal(drawingMenu.querySelector('[data-tool="v"]').getAttribute('aria-pressed'), 'true');
-assert(drawingMenu.querySelector('.chart-drawing-menu__selection').textContent.includes('Vertical'));
+assert(root.querySelector('.chart-commandbar .chart-topbar'));
+assert(root.querySelector('.chart-commandbar .chart-controls'));
+assert.equal(root.querySelector('.history-open').textContent.trim(), 'Replay');
+assert.equal(root.querySelector('.history-open').getAttribute('aria-label'), 'Replay backtest');
+root.querySelector('.history-open').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert(document.querySelector('.modal--history'), 'Replay opens the historical backtest/replay panel');
+document.querySelector('.modal--history [aria-label="Close"]').click();
+const drawingRail = root.querySelector('.chart-body .chart-tool-sidebar .chart-drawing-rail');
+assert(drawingRail, 'drawing rail is beside the plot');
+assert.equal(drawingRail.getAttribute('aria-orientation'), 'vertical');
+assert.equal(drawingRail.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
+assert(drawingRail.querySelector('[data-tool="long"]') && drawingRail.querySelector('[data-tool="short"]'), 'position tools are present');
+assert(root.querySelector('.chart-tool-sidebar [title="Select multiple drawings"]'));
+assert(root.querySelector('.chart-tool-sidebar [aria-label="Drawing colour"]'));
+// Box alerts moved onto the drawings themselves: no toolbar mode, no top-of-chart button.
+assert(!root.querySelector('[title="Create box alert"]'), 'the box-alert toolbar button is gone');
+assert(root.querySelector('.chart-object-menu'), 'the floating object menu is mounted inside the chart');
+assert(root.querySelector('.chart-object-menu').hidden, 'and it starts closed');
+const drawingMenu = root.querySelector('.chart-dmenu');
+assert(drawingMenu, 'the phone-style drawing menu is mounted too');
+assert.equal(drawingMenu.style.display, 'none', 'and it starts closed');
+
+const marketCanvas = root.querySelector('.chart-grid > .chart canvas');
+const tap = (x, y) => {
+  for (const type of ['pointerdown', 'pointerup']) {
+    marketCanvas.dispatchEvent(new window.MouseEvent(type, { button: 0, clientX: x, clientY: y, bubbles: true }));
+  }
+};
+// jsdom has no layout, so the chart is a sliver wide; the drawing's own reported
+// point is the only honest place to tap.
+const boxFill = rects.findLast((entry) => entry.canvas === marketCanvas && entry.fill === '#f0b90b' && entry.args[2] > 0);
+assert(boxFill, 'the fixture box is painted');
+tap(boxFill.args[0] + boxFill.args[2] / 2, boxFill.args[1] + boxFill.args[3] / 2);
+const objectMenu = root.querySelector('.chart-object-menu');
+assert(objectMenu.hidden, 'a tap on a drawing does not open the small object menu');
+assert.equal(drawingMenu.style.display, 'flex', 'the phone-style drawing menu opens instead');
+assert(drawingMenu.textContent.includes('Alert from box'), 'the drawing menu offers the box alert');
+assert(drawingMenu.textContent.includes('Delete'), 'and acts on the drawing it belongs to');
+// An empty tap clears the selection, so the drawing menu closes.
+tap(5, 250);
+assert.equal(drawingMenu.style.display, 'none', 'an empty tap closes the drawing menu');
+
+// A vertical level is a different kind of alert: its menu offers a time alert.
+// The vertical line sits at a fixed x, mid-plot in y.
+let opened = false;
+for (let y = 60; y < 420 && !opened; y += 20) {
+  tap(533, y);
+  if (drawingMenu.style.display === 'flex' && drawingMenu.textContent.includes('New time alert')) { opened = true; break; }
+  if (drawingMenu.style.display === 'flex') document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+}
+assert(opened, 'a vertical level opens the drawing menu too');
+assert(drawingMenu.textContent.includes('New time alert'), 'a vertical level offers a time alert');
+assert(objectMenu.hidden, 'and no second menu stacks on top of it');
+assert(!drawingMenu.textContent.includes('New price alert'), 'never a price alert for a moment');
+
+// The menu opens the time-alert form in place: a moment, a channel and a note —
+// no price field, and the whole draft is posted as a time alert.
+alertPosts.length = 0;
+[...drawingMenu.querySelectorAll('button')].find((b) => b.textContent.includes('New time alert')).click();
+let timeDialog = document.querySelector('.modal-backdrop');
+assert(timeDialog, 'the time alert form opens');
+assert(![...timeDialog.querySelectorAll('.field__label')].some((l) => /Target price/.test(l.textContent)),
+  'a time alert has no target price');
+const whenField = [...timeDialog.querySelectorAll('.field')].find((f) => f.textContent.startsWith('When')).querySelector('input');
+assert.equal(whenField.type, 'datetime-local', 'the moment is chosen on a date-and-time control');
+whenField.value = '2026-12-01T09:30';
+whenField.dispatchEvent(new window.Event('input'));
+[...timeDialog.querySelectorAll('button')].find((b) => b.textContent.includes('Arm time alert')).click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+const posted = alertPosts.find((entry) => entry.kind === 'time');
+assert(posted, 'the alert is posted to the phone');
+assert.equal(posted.kind, 'time', 'and is a time alert, not a price alert');
+assert.equal(posted.triggerTime, new Date('2026-12-01T09:30').getTime(), 'carrying the chosen epoch');
+assert(!('target' in posted), 'with no price attached');
+document.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+const settingsButton = root.querySelector('[title="Chart settings"]');
+settingsButton.click();
+let settingsDialog = document.querySelector('.modal-backdrop');
+assert(settingsDialog?.textContent.includes('Candles'), 'chart settings contain candle options');
+assert(!settingsDialog.querySelector('.chart-drawing-rail'), 'drawing tools are not inside chart settings');
+settingsDialog.querySelector('[aria-label="Close"]').click();
+drawingRail.querySelector('[data-tool="v"]').click();
+assert.equal(drawingRail.querySelector('[data-tool="v"]').getAttribute('aria-pressed'), 'true');
+assert.equal(drawingRail.querySelector('[data-tool="none"]').getAttribute('aria-pressed'), 'false');
 root.querySelector('[aria-label="Full screen chart"]').click();
-assert(root.querySelector('.chart-card--full') && drawingMenu.open, 'fullscreen keeps the full drawing rail visible');
-drawingMenu.querySelector('[data-tool="none"]').click();
-assert(drawingMenu.open, 'fullscreen tool choice keeps the rail open');
+assert(root.querySelector('.chart-card--full .chart-body .chart-drawing-rail'), 'fullscreen keeps the rail');
+settingsButton.click();
+settingsDialog = document.querySelector('.modal-backdrop');
+assert(!settingsDialog.querySelector('.chart-drawing-rail'), 'fullscreen settings do not contain drawing tools');
+settingsDialog.querySelector('[aria-label="Close"]').click();
 root.querySelector('[aria-label="Leave full screen"]').click();
-assert(!drawingMenu.open && !root.querySelector('.chart-card--full'), 'leaving fullscreen restores the compact menu');
+assert(!root.querySelector('.chart-card--full'), 'leaving fullscreen restores the page layout');
 
 const instrument = root.querySelector('[aria-label="Chart instrument"]');
 assert.equal(instrument.closest('label').querySelector('.chart-instrument__label').textContent, 'Instrument');
@@ -298,48 +451,131 @@ assert(!root.querySelector('.chart-strip__label'), 'the PRICE CHART strip is gon
 assert(!root.querySelector('.chart-drawer'), 'the Find/feed/drawings drawer is gone');
 assert(root.querySelector('.chart-topbar [aria-label="Requested candle history"]'));
 
-// Split view: one button cycles one chart -> two columns -> two rows -> four panes.
+// Split view: the layout button opens a list and the user picks the shape.
 const layoutButton = root.querySelector('[aria-label^="Chart layout"]');
-assert(layoutButton, 'the chart header offers a layout button');
+assert(layoutButton, 'the chart header offers a layout menu');
+assert.equal(layoutButton.getAttribute('aria-haspopup'), 'menu');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'one chart until a layout is chosen');
+const pickLayout = async (label) => {
+  layoutButton.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const item = [...document.querySelectorAll('.chart-layout-item')]
+    .find((entry) => entry.querySelector('.chart-layout-item__label').textContent === label);
+  assert(item, `the layout menu lists ${label}`);
+  item.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+};
 layoutButton.click();
 await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(document.querySelectorAll('.chart-layout-item').length, 6, 'every arrangement is listed at once');
+assert.equal(document.querySelector('.chart-layout-item.is-active .chart-layout-item__label').textContent, 'One chart',
+  'the active layout is marked');
+document.querySelector('.chart-layout-item.is-active').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+await pickLayout('Two columns');
 assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-v');
 assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 2, 'two columns means two charts');
 assert(root.querySelector('.chart--pane'), 'the extra pane is its own canvas');
 assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart starts focused');
+const extraPane = root.querySelector('.chart--pane');
+extraPane.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '1', 'the extra chart can be selected');
+assert(extraPane.classList.contains('chart--pane-focused'));
+const paneInstrument = root.querySelector('[aria-label="Chart instrument"]');
+paneInstrument.value = 'EURUSD'; paneInstrument.dispatchEvent(new window.Event('change', { bubbles: true }));
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body, { index: 1, symbol: 'EURUSD', interval: '5', bars: 300 });
+assert.equal(paneInstrument.value, 'EURUSD', 'the selector reflects the focused pane');
+root.querySelector('.chart-interval-select').click();
+[...document.querySelectorAll('.chart-interval-item')].find(item => item.querySelector('.chart-interval-item__label').textContent === '15M').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body.symbol, 'EURUSD', 'changing timeframe keeps the pane instrument');
+assert.equal(runCalls.filter(c => c.path === '/api/markets/panes/open').at(-1).body.interval, '15');
+root.querySelector('.chart-grid > .chart:not(.chart--pane)').dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+assert.equal(root.querySelector('.chart-grid').dataset.focused, '0', 'the shared chart can be selected again');
+assert.equal(paneInstrument.value, 'XAUUSD', 'the selector returns to the primary chart');
+assert.equal(root.querySelector('.chart-interval-select__label').textContent, '5M');
+const paneBackgrounds = () => [...root.querySelectorAll('.chart-grid > .chart canvas')].map((canvas) =>
+  rects.findLast((entry) => entry.canvas === canvas && entry.args[0] === 0 && entry.args[1] === 0)?.fill);
+const assertPaneBackgrounds = (expected) => {
+  const canvases = root.querySelectorAll('.chart-grid > .chart canvas');
+  assert.deepEqual(paneBackgrounds(), Array(canvases.length).fill(expected),
+    `all ${canvases.length} panes paint the shared ${expected} background`);
+};
+await new Promise((resolve) => setTimeout(resolve, 10));
+assertPaneBackgrounds('#dce1e6ff');
 emit('panes.update', { index: 1, symbol: 'EURUSD', interval: '15' });
 assert.equal(root.querySelector('.chart--pane .chart-pane__label').textContent, 'EURUSD \u00b7 15',
   'each pane names its own instrument and timeframe');
-layoutButton.click();
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(root.querySelector('.chart-grid').dataset.layout, 'split-h');
-layoutButton.click();
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the grid holds four charts');
-layoutButton.click();
-await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'and the cycle returns to one chart');
-assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
-assert.equal(root.querySelector('select').options.length, 2);
-assert(!root.textContent.includes('null'));
-root.querySelector('[aria-label="Chart appearance"]').click();
+// Every chart uses the primary pane's skin. Theme changes update mounted panes,
+// and panes created afterwards inherit the currently selected background.
+root.querySelector('[aria-label="Chart settings"]').click();
 const backgroundGroup = document.querySelector('[aria-label="Chart background"]');
 assert(backgroundGroup, 'appearance includes shared background presets');
 [...backgroundGroup.querySelectorAll('button')].find((b) => b.textContent.includes('Navy')).click();
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.deepEqual(backgroundCalls.at(-1), { id: 'navy' });
 assert.equal(document.querySelector('[aria-label="Chart background"] button[aria-pressed="true"]').textContent.trim(), 'Navy');
+assertPaneBackgrounds('#10243a');
 const colorPicker = document.querySelector('[aria-label="Custom chart background colour"]');
 colorPicker.value = '#254b70'; colorPicker.dispatchEvent(new window.Event('change'));
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.deepEqual(backgroundCalls.at(-1), { color: '#254b70' });
 assert(document.querySelector('[aria-label="Custom chart background colour"]').closest('label').classList.contains('chip--active'));
+assertPaneBackgrounds('#254b70');
 document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
+
+await pickLayout('Four panes');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 4, 'the 2x2 wall holds four charts');
+await pickLayout('Nine panes');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 9, 'and the 3x3 wall holds nine');
+await new Promise((resolve) => setTimeout(resolve, 10));
+assertPaneBackgrounds('#254b70');
+await pickLayout('One chart');
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'picking one chart returns to the shared chart');
+assert.equal(root.querySelector('.chart--pane'), null, 'the extra panes are removed with their layout');
+
+// Pinned tools become real SVG icons in a single horizontal floating toolbar.
+// The star and each toolbar unpin control remain synchronized in both directions.
+const trendWrap = drawingRail.querySelector('[data-tool="trend"]').closest('.chart-drawing-tool-wrap');
+const trendPin = trendWrap.querySelector('.chart-drawing-pin');
+assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'a saved favorite restores its star');
+assert(root.querySelector('.chart-pinned-tool__icon svg'), 'saved favorites render before chart initialization');
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(trendPin.getAttribute('aria-pressed'), 'false', 'the star unpins its restored favorite');
+assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0);
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(trendPin.getAttribute('aria-pressed'), 'true', 'the star records the new pin');
+const chips = [...root.querySelectorAll('.chart-pinned-tool')];
+assert.equal(chips.length, 1, 'the pinned tool floats on the chart');
+assert(chips[0].querySelector('.chart-pinned-tool__icon svg'), 'the floating chip draws the real tool icon');
+// The strip is a compact icon-only palette: no text beside the tool icon, but
+// the button still carries the tool name for assistive technology.
+assert(!chips[0].querySelector('.chart-pinned-tool__label'), 'the floating chip is icon-only');
+assert.equal(chips[0].querySelector('.chart-pinned-tool__action').getAttribute('aria-label'), 'Trend line', 'the icon keeps its accessible name');
+const pinnedToolbar = root.querySelector('.chart-pinned-tools');
+assert.equal(pinnedToolbar.getAttribute('aria-orientation'), 'horizontal');
+assert(root.querySelector('.chart').contains(chips[0]), 'the palette lives inside the chart, not the page');
+chips[0].querySelector('.chart-pinned-tool__action').click();
+assert.equal(drawingRail.querySelector('[data-tool="trend"]').getAttribute('aria-pressed'), 'true', 'the floating icon selects the drawing tool');
+root.querySelector('.chart-pinned-tool__remove').click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0, 'the chip unpins itself');
+assert.equal(trendPin.getAttribute('aria-pressed'), 'false', 'and the star follows it');
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+trendPin.click();
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(root.querySelectorAll('.chart-pinned-tool').length, 0, 'a second press of the star unpins as well');
+assert.deepEqual([...root.querySelector('[aria-label="Requested candle history"]').options].map((o) => o.value), ['300', '1000', '2000', '5000']);
+assert.equal(root.querySelector('select').options.length, 2);
+assert(!root.textContent.includes('null'));
 const canvas = root.querySelector('canvas');
 canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100, cancelable: true }));
 await new Promise((resolve) => setTimeout(resolve, 10));
-assert.equal(context.fillStyle !== undefined, true);
+assert.equal(canvas.getContext('2d').fillStyle !== undefined, true);
 // Attached studies are run on the phone and painted here: an order block has to
 // reach the canvas, otherwise the web chart silently drops what the app draws.
 await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -352,8 +588,8 @@ const box = rects.find((entry) => entry.fill === '#26A69A' && Math.abs((entry.al
 assert(box, 'the order block is filled with its own colour and alpha');
 assert(rects.some((entry) => entry.fill === '#123456' && entry.alpha === 0.4), 'indicator backgrounds reach the canvas');
 assert(canvasText.includes('OB Dashboard'), 'the returned indicator table reaches the canvas');
-// Timeframes sit behind one select button: it names the active timeframe and
-// opens the phone's full list (with the star rail) only when a human asks.
+// Quick timeframe chips use the shared phone list; the adjacent select still
+// opens the full list when the user wants its star-management controls.
 const intervalSelect = root.querySelector('.chart-intervals .chart-interval-select');
 assert(intervalSelect, 'the timeframe rail is a single select button');
 const activeTimeframe = () => intervalSelect.querySelector('.chart-interval-select__label').textContent.trim();
@@ -368,6 +604,8 @@ const openTimeframes = () => {
 const timeframeList = openTimeframes();
 assert.deepEqual(timeframeList.items.map(timeframeList.label), ['1M', '3M', '5M', '15M', '30M', '1H', '4H', '1D'],
   'every timeframe the phone offers is listed');
+assert.equal(root.querySelectorAll('.chart-interval-quick__item').length, 0,
+  'without favorites, the quick rail is empty and the full list remains available');
 timeframeList.dialog.querySelector('button[aria-label="Close"]').click();
 assert.equal(document.querySelectorAll('.modal-backdrop').length, 0, 'closing the list leaves the chart alone');
 for (const [label, interval] of [['1M', '1'], ['3M', '3'], ['30M', '30']]) {
@@ -391,7 +629,18 @@ assert.equal(localStorage.getItem('yildirim.chart.starredIntervals'), '["15"]', 
 const starredList = openTimeframes();
 assert.equal(starredList.label(starredList.items[0]), '15M', 'starred timeframes float to the top of the list');
 assert.equal(starredList.items[0].querySelector('.chart-interval-item__star').getAttribute('aria-pressed'), 'true', 'the star stays pressed');
+assert.deepEqual([...root.querySelectorAll('.chart-interval-quick__item')].map(item => item.textContent.trim()), ['15M'],
+  'only starred timeframes appear in the quick rail, even when another interval is active');
 starredList.dialog.querySelector('button[aria-label="Close"]').click();
+root.querySelector('[title="Show 15M candles"]').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(activeTimeframe(), '15M', 'a favorite remains directly selectable');
+const unstarList = openTimeframes();
+unstarList.items.find(item => unstarList.label(item) === '15M').querySelector('.chart-interval-item__star').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.chart-interval-quick__item').length, 0, 'removing the star removes even the active interval from the rail');
+assert.equal(activeTimeframe(), '15M', 'the dropdown still shows the current interval');
+document.querySelector('.modal-backdrop button[aria-label="Close"]').click();
 
 
 
@@ -416,6 +665,21 @@ api.post = async () => { throw new Error('network unavailable'); };
 instrument.value = 'EURUSD'; instrument.dispatchEvent(new window.Event('change'));
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(instrument.value, 'XAUUSD', 'failed selection returns to the actual instrument');
+dispose();
+
+// A phone build that predates the split view has no panes route. That must cost the
+// layout button and nothing else: a missing endpoint cannot take the chart down.
+panesAvailable = false;
+api.post = async (path, body) => (path === '/api/markets/chart/open'
+  ? { symbol: body.symbol, interval: body.interval, status: 'Live · 200 bars', loading: false, failed: false, candles: [] }
+  : {});
+dispose = await markets(ctx, root, {});
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(root.querySelectorAll('.chart-grid > .chart').length, 1, 'the shared chart still mounts');
+assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD', 'and still carries its instrument');
+const olderLayoutButton = root.querySelector('[aria-label^="Chart layout"]');
+assert(olderLayoutButton.disabled, 'the layout button explains itself instead of failing');
+assert(olderLayoutButton.title.includes('newer phone build'));
 dispose();
 // Alerts is about what is armed now: the crossing archive is gone from the page
 // and it must not even be requested.
@@ -577,13 +841,17 @@ api.get = async (path) => {
 };
 dispose = await ai(ctx, root, {});
 assert(root.querySelector('.ai-rail'));
-assert.equal(root.querySelectorAll('.ai-rail > button[title]').length, 2);
+assert(root.querySelector('.ai-rail .ai-skill-new[title]'));
+assert(root.querySelector('.ai-rail .ai-newchat[title]'));
+assert.equal(root.querySelectorAll('.ai-composer-dock .ai-cache-btn[title]').length, 3, 'export/clear/wipe live in the composer dock');
+assert.equal(root.querySelectorAll('.ai-dossier-chips .ai-cache-bar').length, 1, 'sitting next to the Daily Brief chip');
+assert(!root.querySelector('.ai-rail .ai-cache-btn'), 'the rail keeps navigation only (New skill / New chat)');
 assert(root.querySelector('.ai-stage'));
 assert(root.querySelector('.ai-composer-dock textarea'));
 assert(root.querySelector('.ai-hero h1'));
 const promptButton = root.querySelector('.ai-suggestions button');
 promptButton.click();
-assert.equal(root.querySelector('.ai-composer-dock textarea').value, promptButton.textContent);
+assert.equal(root.querySelector('.ai-composer-dock textarea').value, promptButton.dataset.prompt);
 emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**Hello' });
 emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**' });
 assert.equal(root.querySelector('.message--streaming strong').textContent, 'Hello');
@@ -605,8 +873,8 @@ settingPanes[3].open = true;
 settingPanes[3].dispatchEvent(new window.Event('toggle'));
 assert.equal(settingPanes.filter((p) => p.open).length, 1);
 assert(root.textContent.includes('None yet'));
-assert(root.textContent.includes('Manage remote access'));
-assert(root.textContent.includes('Watchlist & session details'));
+assert(root.textContent.includes('Manage desktop mode'));
+assert(!root.textContent.includes('Watchlist & session details'), 'the redundant watchlist panel is gone');
 dispose();
 const { markdown } = await import('../../app/src/main/assets/remote/js/markdown.js');
 const md = markdown('# Heading\n\n| Asset | Price |\n| --- | ---: |\n| Gold | **25** |\n\n> [!NOTE]\n> A useful note\n\n```js\nalert(1)\n```\n<script>alert(1)</script>\n[unsafe](javascript:alert(1))');
@@ -672,6 +940,10 @@ const analysisTrades = [
 let statsRequest = '';
 api.get = async (path) => {
   if (path.includes('/api/journal/stats')) { statsRequest = path; return statsPayload; }
+  if (path.includes('/api/journal/folders')) return { folders: [
+    { id: 'live', name: 'Live', builtin: true },
+    { id: 'backtest', name: 'Backtest', builtin: true },
+  ] };
   if (path.endsWith('/trades')) return { trades: analysisTrades };
   return {};
 };
@@ -681,7 +953,7 @@ await new Promise((resolve) => setTimeout(resolve, 20));
 
 assert(root.textContent.includes('Your edge, in numbers'), 'the mock’s headline');
 assert.equal(root.querySelectorAll('.analysis-kpi').length, 6, 'six figures across the top');
-assert(root.querySelector('.analysis-kpi__value').textContent === '+$550', 'formatted like the mock: +$550');
+assert(root.querySelector('.analysis-kpi__value').textContent === '+550%', 'formatted like the mock: +550%');
 assert.equal(root.querySelectorAll('.analysis-column').length >= 5, true, 'a weekday bar per bucket');
 assert.equal(root.querySelectorAll('.analysis-sessions .analysis-session').length, 4, 'Sydney, Tokyo, London, New York');
 assert(root.textContent.includes('Sessions read from the time each record was written'),
@@ -694,12 +966,22 @@ assert(root.querySelectorAll('.analysis-insights__list li').length >= 3, 'the pa
 assert(root.textContent.includes('BOS retest leads your strategies'), 'and names the leader');
 assert(root.querySelector('.analysis-curve__line'), 'the equity curve is drawn, not a table of numbers');
 assert(statsRequest.includes('days=30'), 'the default range is 30 days');
+assert(statsRequest.includes('journal=live'), 'the default scope is the Live journal');
 
 // A range chip is a request, not a repaint: the phone recomputes the whole page.
-[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === '90D').click();
+const findRangeChip = (label) => [...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === label);
+findRangeChip('90D').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert(statsRequest.includes('days=90'));
-assert(root.querySelector('[aria-pressed="true"].analysis-range__chip').textContent === '90D');
+assert(findRangeChip('90D').getAttribute('aria-pressed') === 'true', 'the 90D chip stays pressed');
+
+// The Analyze scope defaults to Live; switching to Backtest refetches through the phone.
+[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === 'Backtest').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(statsRequest.includes('journal=backtest'), 'the Backtest scope refetches with journal=backtest');
+[...root.querySelectorAll('.analysis-range__chip')].find((chip) => chip.textContent === 'Live').click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert(statsRequest.includes('journal=live'), 'switching back lands on Live');
 
 // A day in the calendar fills the day card and links back to the journal.
 root.querySelector('.analysis-calendar__cell.is-up').click();
@@ -716,4 +998,4 @@ for (const time of ['broken', '25:61', null]) assert.equal(fmt.dateTime(time), '
 assert.equal(fmt.dateTime('1735689600000'), fmt.dateTime(1735689600000));
 assert(!fmt.dateTime('2026-10-31T13:42:00Z').includes('Invalid'));
 
-console.log('OK — PDF settings accordion, AI prompt/stream Markdown, the analysis page (figures, curve, sessions, calendar, strategies, insights), journal cleanup, news states, symbol search, history choices, alert-line gesture, chart zoom, order-block painting, market sessions and the pre-trade sheet');
+console.log('OK — PDF settings, AI and analysis flows, journal/news, split layouts with shared chart styling, timeframe and alert controls, drawings, indicators, market sessions and the pre-trade sheet');

@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>یادداشت روی نمودار · نمونه</title>
+  <link rel="stylesheet" href="chart-note.css">
+  <style>
+    /* ------------------------------------------------------------------
+       Only for the demo page. The component itself lives in chart-note.css
+       and inherits the app's tokens; these are the same night/day values
+       copied out of dossier.css so the preview also works outside the app.
+       ------------------------------------------------------------------ */
+
+    :root,
+    [data-theme='night'] {
+      --bg: #0a0a0a;
+      --panel: #101010;
+      --panel-2: #141414;
+      --bone: #e9e4d6;
+      --muted: #8b877b;
+      --dim: #5b584f;
+      --red: #d13b2f;
+      --up: #3bc47a;
+      --line: rgba(233, 228, 214, 0.14);
+      --line-strong: rgba(233, 228, 214, 0.3);
+      --line-faint: rgba(233, 228, 214, 0.08);
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+      --accent: var(--red);
+      --on-accent: #ffffff;
+      color-scheme: dark;
+    }
+
+    [data-theme='day'] {
+      --bg: #f5f1e8;
+      --panel: #ffffff;
+      --panel-2: #fbfaf6;
+      --bone: #141413;
+      --muted: #7a756a;
+      --dim: #a8a49a;
+      --red: #c0392b;
+      --up: #1a9e5e;
+      --line: rgba(20, 20, 19, 0.1);
+      --line-strong: rgba(20, 20, 19, 0.22);
+      --line-faint: rgba(20, 20, 19, 0.07);
+      --shadow: 0 18px 44px rgba(60, 52, 38, 0.16);
+      --accent: var(--red);
+      --on-accent: #ffffff;
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--bone);
+      font-family: 'JetBrains Mono', 'Vazirmatn', ui-monospace, Consolas, monospace;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .demo {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+    }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .bar__id {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .bar__mark {
+      width: 6px;
+      height: 6px;
+      background: var(--red);
+      flex: 0 0 6px;
+    }
+
+    .bar h1 {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+    }
+
+    .bar p {
+      margin: 2px 0 0;
+      font-size: 10px;
+      letter-spacing: 0.02em;
+      color: var(--dim);
+    }
+
+    .bar__tools {
+      display: flex;
+      gap: 6px;
+    }
+
+    .pill {
+      height: 30px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .pill:hover {
+      color: var(--bone);
+      border-color: var(--line-strong);
+    }
+
+    .pill.is-on {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+
+    .stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+    }
+
+    #chart {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .stage__hint {
+      position: absolute;
+      inset-block-end: 34px;
+      inset-inline-start: 14px;
+      margin: 0;
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 10px;
+      letter-spacing: 0.02em;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .stage__hint.is-off {
+      opacity: 0;
+    }
+
+    @media (max-width: 720px) {
+      .bar { padding: 10px 14px; }
+      .bar p { display: none; }
+      .stage__hint { inset-block-end: 18px; inset-inline-start: 10px; font-size: 9px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="demo">
+    <header class="bar">
+      <div class="bar__id">
+        <span class="bar__mark"></span>
+        <div>
+          <h1 id="page-title">یادداشت روی نمودار</h1>
+          <p id="page-sub">جایگزین پنجره‌ی پیش‌فرض مرورگر — دسکتاپ و موبایل</p>
+        </div>
+      </div>
+      <div class="bar__tools">
+        <button id="tool" class="pill is-on" type="button">یادداشت</button>
+        <button id="lang" class="pill" type="button">EN</button>
+        <button id="theme" class="pill" type="button">روز</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <canvas id="chart"></canvas>
+      <p id="hint" class="stage__hint">روی نمودار بزن تا یادداشت بگذاری</p>
+    </main>
+  </div>
+
+  <script type="module">
+    import { askTextNote } from './chart-note.js';
+
+    /* ---------------------------------------------------------------- copy -- */
+
+    const COPY = {
+      fa: {
+        tool: 'یادداشت',
+        title: 'یادداشت روی نمودار',
+        sub: 'جایگزین پنجره‌ی پیش‌فرض مرورگر — دسکتاپ و موبایل',
+        hint: 'روی نمودار بزن تا یادداشت بگذاری',
+        prompt: {
+          title: 'یادداشت روی نمودار',
+          label: 'متن',
+          previewLabel: 'روی نمودار',
+          recentLabel: 'اخیر',
+          placeholder: 'این‌جا چه می‌بینی؟',
+          emptyLabel: 'هنوز چیزی ننوشته‌ای',
+          confirmLabel: 'افزودن',
+          cancelLabel: 'انصراف',
+        },
+      },
+      en: {
+        tool: 'Note',
+        title: 'Chart note',
+        sub: 'What the browser prompt should have looked like — phone and web',
+        hint: 'Tap the chart to place a note',
+        prompt: {
+          title: 'Chart note',
+          label: 'Text',
+          previewLabel: 'On chart',
+          recentLabel: 'Recent',
+          placeholder: 'What is happening here?',
+          emptyLabel: 'Nothing yet — it shows on the chart',
+          confirmLabel: 'Add note',
+          cancelLabel: 'Cancel',
+        },
+      },
+    };
+
+    const state = { lang: 'fa', theme: 'night', tool: 'text', notes: [] };
+
+    /* --------------------------------------------------------------- chart -- */
+
+    const canvas = document.querySelector('#chart');
+    const ctx = canvas.getContext('2d');
+
+    // A fixed random walk, so the demo looks the same on every reload.
+    const seed = (a) => () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const random = seed(20261105);
+
+    const bars = [];
+    let last = 1.0842;
+    for (let i = 0; i < 74; i += 1) {
+      const open = last;
+      const close = open + (random() - 0.48) * 0.0019;
+      bars.push({
+        open,
+        close,
+        high: Math.max(open, close) + random() * 0.0008,
+        low: Math.min(open, close) - random() * 0.0008,
+      });
+      last = close;
+    }
+
+    const token = (name, fallback) =>
+      (getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
+
+    function draw() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (!width || !height) return;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const axis = 72;
+      const foot = 26;
+      const top = 14;
+      const left = 10;
+      const plotW = width - axis - left;
+      const plotH = height - foot - top;
+
+      const bone = token('--bone', '#e9e4d6');
+      const dim = token('--dim', '#5b584f');
+      const line = token('--line', 'rgba(233,228,214,.14)');
+      const up = token('--up', '#3bc47a');
+      const down = token('--red', '#d13b2f');
+
+      const low = Math.min(...bars.map((b) => b.low));
+      const high = Math.max(...bars.map((b) => b.high));
+      const pad = (high - low) * 0.14;
+      const min = low - pad;
+      const max = high + pad;
+      const yOf = (price) => top + ((max - price) / (max - min)) * plotH;
+
+      // grid + price axis
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = line;
+      ctx.fillStyle = dim;
+      ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i <= 4; i += 1) {
+        const y = Math.round(top + (plotH * i) / 4) + 0.5;
+        const price = max - ((max - min) * i) / 4;
+        ctx.beginPath();
+        ctx.moveTo(left, y);
+        ctx.lineTo(width - axis, y);
+        ctx.stroke();
+        ctx.fillText(price.toFixed(5), width - axis + 8, y);
+      }
+
+      // candles
+      const step = plotW / bars.length;
+      const body = Math.max(2, step * 0.6);
+      bars.forEach((bar, index) => {
+        const x = left + step * (index + 0.5);
+        const colour = bar.close >= bar.open ? up : down;
+        ctx.strokeStyle = colour;
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(x) + 0.5, yOf(bar.high));
+        ctx.lineTo(Math.round(x) + 0.5, yOf(bar.low));
+        ctx.stroke();
+        const y1 = yOf(Math.max(bar.open, bar.close));
+        const y2 = yOf(Math.min(bar.open, bar.close));
+        ctx.fillRect(x - body / 2, y1, body, Math.max(1, y2 - y1));
+      });
+
+      // the notes this demo placed — 12px JetBrains Mono, exactly like chart.js
+      ctx.font = '12px "JetBrains Mono", "Vazirmatn", ui-monospace, monospace';
+      ctx.fillStyle = bone;
+      ctx.textBaseline = 'alphabetic';
+      for (const note of state.notes) ctx.fillText(note.text, note.x, note.y);
+    }
+
+    new ResizeObserver(draw).observe(canvas);
+
+    /* --------------------------------------------------------------- notes -- */
+
+    async function placeNote(x, y) {
+      const text = await askTextNote({
+        context: `EURUSD · ${last.toFixed(4)}`,
+        ...COPY[state.lang].prompt,
+      });
+      if (text) {
+        state.notes.push(x == null ? { x: canvas.clientWidth * 0.42, y: canvas.clientHeight * 0.4, text } : { x, y, text });
+        document.querySelector('#hint').classList.add('is-off');
+        draw();
+      }
+    }
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (state.tool !== 'text' || event.button !== 0) return;
+      const box = canvas.getBoundingClientRect();
+      const x = event.clientX - box.left;
+      const y = event.clientY - box.top;
+      state.tool = 'none';
+      syncTools();
+      placeNote(x, y);
+    });
+
+    /* -------------------------------------------------------------- chrome -- */
+
+    const toolButton = document.querySelector('#tool');
+    const langButton = document.querySelector('#lang');
+    const themeButton = document.querySelector('#theme');
+    const hint = document.querySelector('#hint');
+
+    function syncTools() {
+      toolButton.classList.toggle('is-on', state.tool === 'text');
+    }
+
+    function syncCopy() {
+      const copy = COPY[state.lang];
+      document.documentElement.lang = state.lang;
+      document.documentElement.dir = state.lang === 'fa' ? 'rtl' : 'ltr';
+      document.querySelector('#page-title').textContent = copy.title;
+      document.querySelector('#page-sub').textContent = copy.sub;
+      toolButton.textContent = copy.tool;
+      langButton.textContent = state.lang === 'fa' ? 'EN' : 'فا';
+      hint.textContent = copy.hint;
+    }
+
+    toolButton.addEventListener('click', () => {
+      state.tool = state.tool === 'text' ? 'none' : 'text';
+      syncTools();
+    });
+
+    langButton.addEventListener('click', () => {
+      state.lang = state.lang === 'fa' ? 'en' : 'fa';
+      syncCopy();
+    });
+
+    themeButton.addEventListener('click', () => {
+      state.theme = state.theme === 'night' ? 'day' : 'night';
+      document.documentElement.dataset.theme = state.theme;
+      themeButton.textContent = state.theme === 'night' ? 'روز' : 'شب';
+      draw();
+    });
+
+    // ?open=1 opens the sheet on load — handy for screenshots on a real phone.
+    const params = new URLSearchParams(location.search);
+    if (params.get('lang') === 'en' || params.get('lang') === 'fa') state.lang = params.get('lang');
+    if (params.has('open')) {
+      window.setTimeout(() => placeNote(null, null), 250);
+    }
+
+    syncCopy();
+    draw();
+    document.fonts?.ready.then(draw);
+  </script>
+</body>
+</html>

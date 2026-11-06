@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.ui.CrashScreen
 import com.pricealert.dossier.ui.nav.AppScaffold
 import com.pricealert.dossier.ui.nav.AppViewModel
@@ -17,9 +18,18 @@ import com.pricealert.dossier.ui.theme.PriceAlertTheme
 import com.pricealert.dossier.ui.theme.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // A tapped announcement notification asks for a screen (the inbox).
+        AdminNav.handle(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A cold start caused by tapping an announcement notification routes to the inbox.
+        AdminNav.handle(intent)
 
         // A crash during the previous launch is kept on disk; render it instead of
         // letting the app die again into a black window.

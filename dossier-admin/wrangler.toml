@@ -1,0 +1,21 @@
+name = "dossier-admin"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# The admin panel (public/) is served by the same Worker as the API.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dossier-admin"
+# Run `npx wrangler d1 create dossier-admin` and paste the printed id here.
+database_id = "e3e49597-aee5-4467-82bb-62e1603715f0"
+
+# Secrets (never put these in this file):
+#   npx wrangler secret put ADMIN_PASSWORD    -> the panel's login password
+#   npx wrangler secret put SESSION_SECRET    -> any long random string
+#   npx wrangler secret put APP_KEY           -> shared key the Android app sends
+# For local dev, copy .dev.vars.example to .dev.vars

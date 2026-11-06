@@ -55,6 +55,8 @@ data class ServerStatus(
     val autoStart: Boolean = false,
     val requestsServed: Long = 0L,
 ) {
+    /** Loopback address for the browser on this very phone. Loopback never enters a VPN tunnel, so unlike the LAN address it works with a VPN switched on. */
+    val loopbackUrl: String? get() = if (running) "http://127.0.0.1:${boundPort.takeIf { it > 0 } ?: configuredPort}" else null
     val running: Boolean get() = state == ServerState.RUNNING
     val uptimeMs: Long get() = if (startedAt <= 0L) 0L else System.currentTimeMillis() - startedAt
 }
@@ -108,6 +110,9 @@ class ServerManager(private val app: PriceAlertApp) {
      * main thread.
      */
     suspend fun startEngine(portOverride: Int? = null): StartOutcome = withContext(Dispatchers.IO) {
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("remote_access")) {
+            return@withContext StartOutcome.Failed(com.pricealert.dossier.data.admin.FeatureGate.message("remote_access"))
+        }
         if (_status.value.state == ServerState.RUNNING) {
             val current = _status.value
             return@withContext StartOutcome.Started(current.boundPort, current.url)
@@ -219,7 +224,7 @@ class ServerManager(private val app: PriceAlertApp) {
             context.startService(ServerService.intent(context, ServerService.ACTION_STOP))
         }.onFailure {
             // The service was not running; make sure the engine is down anyway.
-            shutdown("Stopped from the Remote Access pane")
+            shutdown("Stopped from the Desktop Mode pane")
         }
     }
 
@@ -468,7 +473,7 @@ class ServerManager(private val app: PriceAlertApp) {
         val chain = generateSequence(error) { it.cause }.map { it.message ?: it::class.java.simpleName }
         return when {
             chain.any { it.contains("Address already in use", true) || it.contains("EADDRINUSE", true) } ->
-                "Port is already in use on this device — pick another port in Remote Access"
+                "Port is already in use on this device — pick another port in Desktop Mode"
             chain.any { it.contains("Permission denied", true) || it.contains("EACCES", true) } ->
                 "Android refused to open this port — choose a port above 1024"
             chain.any { it.contains("Cannot assign requested address", true) } ->

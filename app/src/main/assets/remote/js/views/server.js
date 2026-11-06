@@ -1,5 +1,5 @@
 /**
- * Remote Access — the server itself: state, addresses, pairing and devices.
+ * Desktop Mode — the server itself: state, addresses, pairing and devices.
  *
  * This is the browser's view of the same thing the phone's Settings → Remote
  * Access pane shows, driven by the same endpoints (`/api/status`,
@@ -159,7 +159,7 @@ export default async function serverView(ctx, container, feature) {
             }
           },
         })
-        : mono('start it from the phone: Settings → Remote access'),
+        : mono('start it from the phone: Settings → Desktop mode'),
       button('Unpair this browser', {
         variant: 'quiet',
         icon: 'close',
@@ -191,7 +191,9 @@ export default async function serverView(ctx, container, feature) {
     }
     render(addressRoot,
       status?.url ? addressRow('Dashboard address', status.url) : el('div', { class: 'hint', text: 'Connect the phone to Wi-Fi to get an address.' }),
-      status?.ipUrl && status.ipUrl !== status.url ? addressRow('Direct IP address', status.ipUrl) : null);
+      status?.ipUrl && status.ipUrl !== status.url ? addressRow('Direct IP address', status.ipUrl) : null,
+      // The backend already exposes loopbackUrl; browsers on the phone itself need it when a VPN captures LAN traffic.
+      status?.loopbackUrl && status.loopbackUrl !== status.url && status.loopbackUrl !== status.ipUrl ? addressRow('This phone (VPN-safe)', status.loopbackUrl) : null);
   }
 
   function renderHostname() {
@@ -412,7 +414,7 @@ export default async function serverView(ctx, container, feature) {
 
 function header(feature) {
   return el('div', { class: 'row row--wrap' },
-    sectionLabel(feature.rune || '𐱅', feature.title || 'Remote access'),
+    sectionLabel(feature.rune || '𐱅', feature.title || 'Desktop mode'),
     el('span', { class: 'grow' }),
     session.paired ? pill('paired') : pill('not paired'));
 }

@@ -10,11 +10,12 @@ import { t } from '../i18n.js';
  */
 
 import { api, query } from '../api.js';
+import { openSendToJournal } from './send-to-journal.js';
 import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
 import {
   button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
-import { createChart, DRAWING_TOOLS } from '../chart.js';
+import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
 
 export default async function marketsView(ctx, container, feature) {
@@ -25,16 +26,45 @@ export default async function marketsView(ctx, container, feature) {
   const chartRoot = el('div', { class: 'chart' });
   // Split view: pane 0 keeps this chart; extra panes get their own root, canvas
   // and feed on the phone, so nothing about the shared chart has to change.
-  const PANE_ORDER = ['single', 'split-v', 'split-h', 'grid'];
   const paneGrid = el('div', { class: 'chart-grid', 'data-layout': 'single' }, chartRoot);
   const paneCharts = new Map();
-  // Symbol/interval of every extra pane, so the rail and the instrument menu can show the focused one.
-  const paneInfo = new Map();
-  let lastChartStyle = null;
+  const indicatorList = el('div', { class: 'chart-active-indicators' });
+  // Hidden overlays are a per-chart decision, keyed by `symbol|interval`, and the
+  // phone stores them. One global set made hiding an overlay on EURUSD also hide
+  // it on XAUUSD, and switching tabs brought everything back.
+  const hiddenByScope = new Map();
+  const scopeKey = (pane) => `${pane?.symbol || ''}|${pane?.interval || ''}`;
+  const hiddenFor = (pane) => hiddenByScope.get(scopeKey(pane)) || new Set();
+  const setHiddenFor = (pane, id, hidden) => {
+    const key = scopeKey(pane);
+    const next = new Set(hiddenByScope.get(key) || []);
+    if (hidden) next.add(id); else next.delete(id);
+    if (next.size) hiddenByScope.set(key, next); else hiddenByScope.delete(key);
+    return next;
+  };
+  const expandedDashboards = new Set();
+  const dashboardInputs = new Map();
+  let activeIndicators = [];
+  let primaryIndicatorResults = [];
+  // Collapsed on first paint: the list is a tool, not the content. It remembers
+  // the user's own choice for the session after they open it.
+  let indicatorListOpen = false;
+  // The menu itself comes from the phone (GET /api/markets/panes → layouts); this
+  // copy is only the fallback until the first payload lands.
+  let paneLayouts = [
+    { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 },
+    { id: 'split-v', label: 'Two columns', count: 2, rows: 1, columns: 2 },
+    { id: 'split-h', label: 'Two rows', count: 2, rows: 2, columns: 1 },
+    { id: 'grid', label: 'Four panes', count: 4, rows: 2, columns: 2 },
+    { id: 'six', label: 'Six panes', count: 6, rows: 2, columns: 3 },
+    { id: 'nine', label: 'Nine panes', count: 9, rows: 3, columns: 3 },
+  ];
+  let layoutDropdown = null;
   let paneLayout = { id: 'single', label: 'One chart', count: 1, rows: 1, columns: 1 };
   let focusedPane = 0;
-  // What the interval rail and the instrument menu describe: the focused pane, not always the shared chart.
-  const activeInfo = () => (focusedPane > 0 ? (paneInfo.get(focusedPane) || {}) : snapshot);
+  // A phone build that predates the split view has no panes route. The chart must
+  // still load; only the layout button is unavailable.
+  let panesSupported = true;
   const chartLegend = el('div', { class: 'chart__legend' });
   const chartCrosshair = el('div', { class: 'chart__crosshair' });
   const chartBusy = el('div', { class: 'chart__busy', style: { display: 'none' } },
@@ -42,7 +72,13 @@ export default async function marketsView(ctx, container, feature) {
   const indicatorIssueText = el('span');
   const indicatorIssue = el('div', { class: 'chart-indicator-issue', role: 'status', hidden: true }, indicatorIssueText,
     el('button', { type: 'button', class: 'chart-indicator-issue__open', text: 'Indicators', onClick: () => indicatorButton.click() }));
-  const selectionBar = el('div', { class: 'chart-selection', style: { display: 'none' }, role: 'toolbar', 'aria-label': 'Selected drawing' });
+  // One floating menu for whatever was tapped on the plot: a box, a horizontal
+  // level or a vertical level. It replaces the old toolbar button that put the
+  // chart into a "click a box" mode, so the alert lives where the box is.
+  const objectMenu = el('div', {
+    class: 'chart-object-menu', role: 'menu', hidden: true, 'aria-label': 'Drawing actions',
+  });
+  let objectMenuTarget = null;
   let selectedDrawing = null;
   const editDrawingNote = () => {
     if (!selectedDrawing) return;
@@ -74,76 +110,208 @@ export default async function marketsView(ctx, container, feature) {
           dialog.close();
         } })] });
   };
-  const selectionGrip = el('div', { class: 'chart-selection__grip', title: 'Drag toolbar', 'aria-label': 'Drag toolbar' }, '⠿');
-  const selectedColor = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Drawing color', 'aria-label': 'Selected drawing color',
+  // Floating menu opened by tapping a placed drawing — the phone's
+  // FloatingDrawingToolbar. The list rows are rebuilt on every selection
+  // change (the phone rebuilds its card too); the drag handle on the header
+  // mirrors the phone's header-drag, rows below stay tappable.
+  const drawingMenu = el('div', { class: 'chart-dmenu', style: { display: 'none' }, role: 'menu', 'aria-label': 'Drawing actions' });
+  const dmenuHead = el('div', { class: 'chart-dmenu__head', title: 'Drag to move' });
+  const dmenuTitle = el('div', { class: 'chart-dmenu__title' });
+  const dmenuSubtitle = el('div', { class: 'chart-dmenu__subtitle' });
+  const dmenuList = el('div', { class: 'chart-dmenu__list' });
+  dmenuHead.append(el('div', { class: 'chart-dmenu__heading' }, dmenuTitle, dmenuSubtitle),
+    el('span', { class: 'chart-dmenu__grip', 'aria-hidden': 'true', text: '⠿' }));
+  drawingMenu.append(dmenuHead, el('div', { class: 'chart-dmenu__sep' }), dmenuList);
+  const selectedColor = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Line color',
     onInput: event => chart.setSelectedStyle({ color: event.target.value }) });
-  const selectedFill = el('input', { class: 'chart-selection__color', type: 'color', value: '#f0b90b', title: 'Fill color', 'aria-label': 'Selected drawing fill color',
+  const selectedFill = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Fill color',
     onInput: event => chart.setSelectedStyle({ fillColor: event.target.value }) });
-  const selectedOpacity = el('input', { class: 'chart-selection__opacity', type: 'range', min: '0', max: '100', step: '1', value: '15', title: 'Fill opacity', 'aria-label': 'Selected drawing fill opacity',
-    onInput: event => chart.setSelectedStyle({ fillOpacity: Number(event.target.value) / 100 }) });
-  const selectedWidth = el('select', { class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Selected drawing width',
-    onChange: event => chart.setSelectedStyle({ width: Number(event.target.value) }) },
-    [1, 1.6, 2, 2.4, 3.2, 4, 6].map(w => el('option', { value: String(w), text: `${w}px` })));
-  const opacityText = el('span', { text: '16%' });
-  const opacityControl = el('label', { class: 'chart-selection__swatch chart-selection__opacity-control' }, el('span', { class: 'chart-selection__opacity-label' }, el('span', { text: 'Opacity' }), opacityText), selectedOpacity);
-  const lineStyle = el('select', { class: 'chart-drawing-linestyle', title: 'Line style', 'aria-label': 'Selected drawing line style',
-    onChange: event => chart.setSelectedStyle({ dash: event.target.value === 'solid' ? null : event.target.value === 'dashed' ? 'dashed' : 'dotted' }) },
-    [['solid', 'پیوسته'], ['dashed', 'Lines'], ['dotted', 'نقطه‌دار']].map(([v, l]) => el('option', { value: v, text: l })));
-  const lineStyleLabel = el('span', { text: 'سبک خط' });
-  const lineStyleControl = el('label', { class: 'chart-selection__swatch chart-selection__linestyle' }, lineStyleLabel, lineStyle);
-  const channelWidth = el('input', { class: 'chart-channel-width', type: 'range', min: '1', max: '200', step: '1', value: '50', title: 'Channel width', 'aria-label': 'Channel width',
-    onInput: event => chart.setSelectedStyle({ channelWidth: Number(event.target.value) }) });
-  const channelWidthText = el('span', { text: '50' });
-  channelWidth.oninput = (event) => { channelWidthText.textContent = event.target.value; chart.setSelectedStyle({ channelWidth: Number(event.target.value) }); };
-  const channelWidthLabel = el('span', { text: 'عرض چنل' });
-  const channelWidthControl = el('label', { class: 'chart-selection__swatch chart-selection__channelwidth' }, channelWidthLabel, channelWidth, channelWidthText);
-  const lineLabel = el('span', { text: 'Line' }), fillLabel = el('span', { text: 'Fill' }), widthLabel = el('span', { text: 'Width' });
-  const lineSwatch = el('label', { class: 'chart-selection__swatch' }, lineLabel, selectedColor);
-  const fillSwatch = el('label', { class: 'chart-selection__swatch' }, fillLabel, selectedFill);
-  const widthControl = el('label', { class: 'chart-selection__swatch chart-selection__width' }, widthLabel, selectedWidth);
-  const selectionCount = el('span', { class: 'chart-selection__count', hidden: true });
-  const selectionActions = el('div', { class: 'chart-selection__actions' });
-  const duplicateDrawing = iconButton('copy', { title: 'Duplicate selected drawing', onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } });
-  const lockDrawing = iconButton('lock', { title: 'Lock drawing position', onClick: () => chart.toggleSelectedLock() });
-  const deleteDrawing = iconButton('trash', { title: 'Delete selected drawing', onClick: () => chart.deleteSelected() });
-  const positionButton = iconButton('sliders', { title: 'Edit position levels', onClick: editPosition });
-  const editTextButton = iconButton('text', { title: 'Edit drawing text', onClick: editDrawingNote });
-  const groupButton = iconButton('group', { title: 'Group selected drawings', onClick: () => {
-    if (!chart.groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' });
-  } });
-  const ungroupButton = iconButton('ungroup', { title: 'Ungroup selected drawings', onClick: () => chart.ungroupSelected() });
-  selectionActions.append(positionButton, editTextButton, duplicateDrawing, lockDrawing, groupButton, ungroupButton, deleteDrawing);
-  selectionBar.append(selectionGrip, selectionCount, lineSwatch, lineStyleControl, fillSwatch, opacityControl, widthControl, channelWidthControl, selectionActions);
-  let toolbarDrag = null;
-  selectionGrip.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    const bar = selectionBar.getBoundingClientRect(), root = chartRoot.getBoundingClientRect();
-    toolbarDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: bar.left - root.left, top: bar.top - root.top };
-    selectionGrip.setPointerCapture?.(event.pointerId);
-    event.preventDefault();
-  });
-  selectionGrip.addEventListener('pointermove', event => {
-    if (!toolbarDrag || toolbarDrag.id !== event.pointerId) return;
-    const maxX = Math.max(0, chartRoot.clientWidth - selectionBar.offsetWidth);
-    const maxY = Math.max(0, chartRoot.clientHeight - selectionBar.offsetHeight);
-    selectionBar.style.left = `${Math.max(0, Math.min(maxX, toolbarDrag.left + event.clientX - toolbarDrag.x))}px`;
-    selectionBar.style.top = `${Math.max(0, Math.min(maxY, toolbarDrag.top + event.clientY - toolbarDrag.y))}px`;
-    selectionBar.style.right = 'auto';
-    event.preventDefault();
-  });
-  const endToolbarDrag = event => { if (toolbarDrag?.id === event.pointerId) toolbarDrag = null; };
-  selectionGrip.addEventListener('pointerup', endToolbarDrag);
-  selectionGrip.addEventListener('pointercancel', endToolbarDrag);
-  const clampToolbar = () => {
-    if (!selectionBar.style.left || selectionBar.style.display === 'none') return;
-    const x = parseFloat(selectionBar.style.left), y = parseFloat(selectionBar.style.top);
-    selectionBar.style.left = `${Math.max(0, Math.min(chartRoot.clientWidth - selectionBar.offsetWidth, x))}px`;
-    selectionBar.style.top = `${Math.max(0, Math.min(chartRoot.clientHeight - selectionBar.offsetHeight, y))}px`;
+  drawingMenu.append(selectedColor, selectedFill);
+  const targetColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#22a86d', 'aria-label': 'Target zone color',
+    onInput: event => chart.setSelectedStyle({ targetColor: event.target.value }) });
+  const stopColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#e34f57', 'aria-label': 'Stop zone color',
+    onInput: event => chart.setSelectedStyle({ stopColor: event.target.value }) });
+  drawingMenu.append(targetColorProbe, stopColorProbe);
+
+  const FILL_TOOLS = new Set(['rect', 'ellipse', 'channel']);
+  const SHARED_TOOLS = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
+  const WIDTH_STEPS = [1, 1.6, 2, 2.4, 3.2, 4, 6];
+  const OPACITY_STEPS = [0, 0.15, 0.3, 0.5, 0.75, 1];
+  const CHANNEL_RATIOS = [0.25, 0.5, 1, 1.5];
+  const cssColor = (value) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : null);
+  const cssColorOrDefault = (value, fallback = '#f0b90b') => cssColor(value) || fallback;
+  const fillDefault = (drawing) => (drawing?.tool === 'rect' ? 0.16 : drawing?.tool === 'channel' ? 0.12 : 0);
+  const fillOpacityOf = (drawing) => (Number.isFinite(drawing?.fillOpacity) ? drawing.fillOpacity : fillDefault(drawing));
+  const dashKey = (dash) => {
+    if (dash == null) return 'solid';
+    if (Array.isArray(dash)) return Number(dash[0]) >= 4 ? 'dashed' : 'dotted';
+    const text = String(dash).toLowerCase();
+    return (text === 'dashed' || text === 'dash') ? 'dashed' : (text === 'dotted' || text === 'dot') ? 'dotted' : 'solid';
   };
-  const toolbarObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampToolbar);
-  toolbarObserver?.observe(chartRoot);
-  off.push(() => toolbarObserver?.disconnect());
-  chartRoot.append(chartLegend, chartCrosshair, chartBusy, selectionBar, indicatorIssue);
+  const dashLabel = (dash) => ({ solid: 'SOLID', dashed: 'DASH', dotted: 'DOT' }[dashKey(dash)]);
+  const nextDashKey = (key) => (key === 'solid' ? 'dashed' : key === 'dashed' ? 'dotted' : 'solid');
+  const dashArg = (key) => (key === 'solid' ? null : key);
+
+  // Filled star (★) when pinned, outline star (☆) when not — SVG icons instead
+  // of text characters, so they match the rest of the icon set.
+  function starIcon(filled, size = 12) {
+    const star = icon('star', size);
+    if (!filled) {
+      star.setAttribute('fill', 'none');
+      star.setAttribute('stroke', 'currentColor');
+    }
+    return star;
+  }
+  const precision = () => pairs.find(entry => entry.symbol === snapshot.symbol)?.fixed ?? 5;
+  const fmtPrice = (value) => Number(value).toFixed(precision());
+  const mixed = (items, pick) => new Set(items.map(pick)).size > 1;
+
+  function titleFor(drawing, selection) {
+    return selection.length > 1 ? `${selection.length} SELECTED` : String(drawing?.tool || '').toUpperCase();
+  }
+
+  function subtitleFor(drawing, selection) {
+    if (selection.length > 1) {
+      const values = selection.flatMap(d => [d.p1, d.p2]).filter(Number.isFinite);
+      return values.length ? `${fmtPrice(Math.max(...values))} - ${fmtPrice(Math.min(...values))}` : '';
+    }
+    if (!drawing) return '';
+    if (drawing.tool === 'v') {
+      return new Date(drawing.t1).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+    if (drawing.tool === 'h') return fmtPrice(drawing.p1);
+    return `${fmtPrice(Math.max(drawing.p1, drawing.p2))} - ${fmtPrice(Math.min(drawing.p1, drawing.p2))}`;
+  }
+
+  function dmenuRow({ icon: iconName, dot = null, label, trailing = '', danger = false, disabled = false, onClick }) {
+    const item = el('button', { class: `chart-dmenu__item${danger ? ' chart-dmenu__item--danger' : ''}`, type: 'button', role: 'menuitem',
+      disabled, title: label,
+      onClick: (event) => { event.stopPropagation(); if (disabled) return; onClick?.(); } });
+    if (dot) item.append(el('span', { class: 'chart-dmenu__dot', style: { background: dot } }));
+    else item.append(el('span', { class: 'chart-dmenu__icon' }, icon(iconName)));
+    item.append(el('span', { class: 'chart-dmenu__label', text: label }));
+    if (trailing) item.append(el('span', { class: 'chart-dmenu__trailing', text: trailing }));
+    return item;
+  }
+
+  function buildDrawingMenu(drawing, selection) {
+    dmenuTitle.textContent = titleFor(drawing, selection);
+    dmenuSubtitle.textContent = subtitleFor(drawing, selection);
+    const multi = selection.length > 1;
+    const single = !multi && drawing;
+    const fills = selection.filter(d => FILL_TOOLS.has(d.tool));
+    const colorMixed = mixed(selection, d => String(d.color || '').toLowerCase());
+    const widthMixed = mixed(selection, d => Number(d.width ?? 1.6));
+    const fillMixed = fills.length > 1 && mixed(fills, d => String(d.fillColor || d.color || '').toLowerCase());
+    const opacityMixed = fills.length > 1 && mixed(fills, d => fillOpacityOf(d).toFixed(2));
+    const widthNow = Number(drawing?.width ?? selection[0]?.width ?? 1.6);
+    const opacityNow = fillOpacityOf(fills.at(-1) || drawing);
+    const firstDashSource = selection[0];
+    const rows = [];
+    // One-tap alert, same as the phone: box boundary for rectangles, price level for hlines.
+    if (single && drawing.tool === 'rect') {
+      rows.push(dmenuRow({ icon: 'alert', label: 'Alert from box',
+        onClick: () => reviewBoxAlert({ kind: 'box', source: 'drawing', id: drawing.id,
+          top: Math.max(drawing.p1, drawing.p2), bottom: Math.min(drawing.p1, drawing.p2) }, 0) }));
+    }
+    if (single && drawing.tool === 'h') {
+      rows.push(dmenuRow({ icon: 'alert', label: 'New price alert', onClick: () => reviewAlert(drawing.p1, snapshot.symbol) }));
+    }
+    if (single && drawing.tool === 'v') {
+      rows.push(dmenuRow({ icon: 'clock', label: 'New time alert', onClick: () => reviewTimeAlert(drawing.t1) }));
+    }
+    // Line colour — a filled dot standing in for the phone's tinted circle icon.
+    rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => selectedColor.click() }));
+    // Fill colour + opacity, fillable tools only.
+    if (fills.length) {
+      rows.push(dmenuRow({ dot: cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => selectedFill.click() }));
+      rows.push(dmenuRow({ icon: 'droplet', label: 'Fill opacity', trailing: opacityMixed ? 'Mixed' : `${Math.round(opacityNow * 100)}%`,
+        onClick: () => { const next = OPACITY_STEPS.find(step => step > fillOpacityOf(fills.at(-1) || drawing) + 0.001) ?? 0; chart.setSelectedStyle({ fillOpacity: next }); } }));
+    }
+    // Width — tap cycles the phone's preset steps.
+    rows.push(dmenuRow({ icon: 'lineWeight', label: 'Width', trailing: widthMixed ? 'Mixed' : `${widthNow}px`,
+      onClick: () => { const i = WIDTH_STEPS.indexOf(widthNow); chart.setSelectedStyle({ width: WIDTH_STEPS[(Math.max(0, i) + 1) % WIDTH_STEPS.length] }); } }));
+    // Dash style — tap cycles SOLID → DASH → DOT.
+    rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
+      onClick: () => chart.setSelectedStyle({ dash: dashArg(nextDashKey(dashKey(firstDashSource?.dash))) }) }));
+    // Channel width — ratio of the channel span, like the phone.
+    if (selection.some(d => d.tool === 'channel')) {
+      const channel = selection.find(d => d.tool === 'channel');
+      const span = Math.abs((channel?.p2 ?? 0) - (channel?.p1 ?? 0)) || Math.abs(channel?.p1 ?? 1) * 0.002 || 1;
+      const ratio = Number.isFinite(channel?.channelWidth) ? channel.channelWidth / span : null;
+      rows.push(dmenuRow({ icon: 'channelWidth', label: 'Channel width', trailing: ratio == null ? 'CH 50%' : `CH ${Math.round(ratio * 100)}%`,
+        onClick: () => {
+          const step = ratio == null ? CHANNEL_RATIOS[0] : ratio < 0.4 ? CHANNEL_RATIOS[1] : ratio < 0.75 ? CHANNEL_RATIOS[2] : ratio < 1.25 ? CHANNEL_RATIOS[3] : CHANNEL_RATIOS[0];
+          chart.setSelectedStyle({ channelWidth: Math.min(400, Math.max(4, Math.round(span * step))) });
+        } }));
+    }
+    // Target / stop zone colors — single long/short only, like the phone toolbar.
+    if (single && ['long', 'short'].includes(drawing.tool)) {
+      rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.targetColor, '#22a86d'), label: 'Target color',
+        onClick: () => { targetColorProbe.value = cssColorOrDefault(drawing?.targetColor, '#22a86d'); targetColorProbe.click(); } }));
+      rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.stopColor, '#e34f57'), label: 'Stop color',
+        onClick: () => { stopColorProbe.value = cssColorOrDefault(drawing?.stopColor, '#e34f57'); stopColorProbe.click(); } }));
+    }
+    // Edit position levels — single long/short, unlocked only.
+    if (single && ['long', 'short'].includes(drawing.tool) && !drawing.locked) {
+      rows.push(dmenuRow({ icon: 'sliders', label: 'Edit position levels', onClick: editPosition }));
+    }
+    // Note (single only, like the phone).
+    if (single) rows.push(dmenuRow({ icon: 'text', label: 'Edit note', onClick: editDrawingNote }));
+    // Duplicate.
+    rows.push(dmenuRow({ icon: 'copy', label: multi ? 'Duplicate all' : 'Duplicate',
+      onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } }));
+    // Ungroup — only when something in the selection is grouped.
+    if (selection.some(d => d.groupId)) rows.push(dmenuRow({ icon: 'ungroup', label: 'Ungroup', onClick: () => chart.ungroupSelected() }));
+    // Group — multi only, and only when every selected drawing lives in the same storage bucket.
+    if (multi) {
+      const buckets = new Set(selection.map(d => (SHARED_TOOLS.has(d.tool) ? 'shared' : 'local')));
+      if (buckets.size <= 1) {
+        rows.push(dmenuRow({ icon: 'group', label: 'Group',
+          onClick: () => { if (!chart.groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' }); } }));
+      } else {
+        rows.push(el('div', { class: 'chart-dmenu__hint', text: 'Group works on shared or local tools separately.' }));
+      }
+    }
+    // Lock — single selection only, like the phone.
+    if (single) {
+      rows.push(dmenuRow({ icon: drawing.locked ? 'unlock' : 'lock', label: drawing.locked ? 'Unlock position' : 'Lock position', onClick: () => chart.toggleSelectedLock() }));
+    }
+    // Delete — disabled while any locked drawing is selected (existing behaviour).
+    rows.push(dmenuRow({ icon: 'trash', label: 'Delete', danger: true, disabled: selection.some(d => d.locked), onClick: () => chart.deleteSelected() }));
+    dmenuList.replaceChildren(...rows);
+  }
+
+  let dmenuDrag = null;
+  dmenuHead.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    const menu = drawingMenu.getBoundingClientRect(), root = chartRoot.getBoundingClientRect();
+    dmenuDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: menu.left - root.left, top: menu.top - root.top };
+    dmenuHead.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+  });
+  dmenuHead.addEventListener('pointermove', event => {
+    if (!dmenuDrag || dmenuDrag.id !== event.pointerId) return;
+    const maxX = Math.max(0, chartRoot.clientWidth - drawingMenu.offsetWidth);
+    const maxY = Math.max(0, chartRoot.clientHeight - drawingMenu.offsetHeight);
+    drawingMenu.style.left = `${Math.max(0, Math.min(maxX, dmenuDrag.left + event.clientX - dmenuDrag.x))}px`;
+    drawingMenu.style.top = `${Math.max(0, Math.min(maxY, dmenuDrag.top + event.clientY - dmenuDrag.y))}px`;
+    drawingMenu.style.right = 'auto';
+    event.preventDefault();
+  });
+  const endDmenuDrag = event => { if (dmenuDrag?.id === event.pointerId) dmenuDrag = null; };
+  dmenuHead.addEventListener('pointerup', endDmenuDrag);
+  dmenuHead.addEventListener('pointercancel', endDmenuDrag);
+  const clampDmenu = () => {
+    if (!drawingMenu.style.left || drawingMenu.style.display === 'none') return;
+    const x = parseFloat(drawingMenu.style.left), y = parseFloat(drawingMenu.style.top);
+    drawingMenu.style.left = `${Math.max(0, Math.min(Math.max(0, chartRoot.clientWidth - drawingMenu.offsetWidth), x))}px`;
+    drawingMenu.style.top = `${Math.max(0, Math.min(Math.max(0, chartRoot.clientHeight - drawingMenu.offsetHeight), y))}px`;
+  };
+  const dmenuObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(clampDmenu);
+  dmenuObserver?.observe(chartRoot);
+  off.push(() => dmenuObserver?.disconnect());
+  chartRoot.append(chartLegend, chartCrosshair, chartBusy, drawingMenu, indicatorIssue, indicatorList);
 
   const STARRED_INTERVALS_KEY = 'yildirim.chart.starredIntervals';
   let starredIntervals = new Set();
@@ -160,15 +328,21 @@ export default async function marketsView(ctx, container, feature) {
     if (Array.isArray(stored)) pinnedTools = new Set(stored);
   } catch { /* private mode */ }
 
+  const quickIntervals = el('div', { class: 'chart-interval-quick', role: 'group', 'aria-label': 'Quick candle intervals' });
   const intervalButton = el('button', {
     class: 'chart-interval-select',
     type: 'button',
     'aria-label': 'Select candle interval',
     onClick: () => openIntervalList(),
   });
-  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, intervalButton);
+  const intervalRow = el('div', { class: 'chart-intervals', role: 'group', 'aria-label': 'Candle interval' }, quickIntervals, intervalButton);
   const chartActions = el('div', { class: 'row row--wrap' });
-  const appearanceRoot = el('div', { class: 'stack' });
+  const appearanceRoot = el('div', { class: 'stack chart-settings' });
+  let appearanceDialog = null;
+  const openAppearance = () => {
+    if (appearanceDialog?.node?.isConnected) return;
+    appearanceDialog = modal({ title: 'Chart settings', body: appearanceRoot, onClose: () => { appearanceDialog = null; } });
+  };
   const indicatorRoot = el('div');
   let indicatorDispose = null;
   let indicatorDialog = null;
@@ -188,20 +362,76 @@ export default async function marketsView(ctx, container, feature) {
   const chartFeedDot = el('span', { class: 'chart-head__dot', 'aria-hidden': 'true' });
   const chartFeedLabel = el('span', { text: 'Waiting' });
   const chartFeedStatus = el('span', { class: 'chart-head__feed', role: 'status' }, chartFeedDot, chartFeedLabel);
-  const settingsButton = iconButton('sliders', { title: 'Chart appearance', onClick: () => modal({ title: 'Appearance', body: appearanceRoot }) });
+  const settingsButton = iconButton('sliders', { title: 'Chart settings', onClick: openAppearance });
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
-  const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => cycleLayout() });
+  expandButton.classList.add('chart-expand-button');
+  const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
+  layoutButton.setAttribute('aria-haspopup', 'menu');
   let historyDialog = null;
-  const historyButton = button('Historical backtest', { variant: 'ghost', icon: 'clock', title: 'Historical backtest', onClick: () => {
+  let chart = null;
+  // A replay borrows this chart instead of opening a second one. The overlay is
+  // the floating control strip drawn over the candles; the module fills it.
+  const replayOverlay = el('div', { class: 'chart-replay-host' });
+  let replaying = false;
+  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay · Historical backtest', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
     historyDialog?.close();
-    historyDialog = openHistoricalBacktest(snapshot.symbol);
+    historyDialog = openHistoricalBacktest(snapshot.symbol, {
+      overlay: replayOverlay,
+      /** The same send-to-journal the top rail offers — reachable from the replay. */
+      onSendToJournal: () => {
+        openSendToJournal({
+          chart,
+          snapshot: {
+            ...snapshot,
+            pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
+            intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
+            replay: true,
+          },
+        });
+      },
+      /** Draw revealed history where the live feed normally goes. */
+      paint: (payload) => {
+        replaying = true;
+        snapshot = { ...snapshot, ...payload };
+        chart.update(snapshot);
+        renderIntervals();
+        renderHead();
+      },
+      /** The start prompt handed the chart over; keep the top rail in sync. */
+      enter: () => { replaying = true; renderIntervals(); },
+      /** Hand the chart back to the live feed when the replay closes. */
+      exit: () => {
+        replaying = false;
+        historyDialog = null;
+        replayOverlay.replaceChildren();
+        chart.update(snapshot);
+        // Ask the phone for the live chart again: applyChart resets the symbol,
+        // interval, candles and drawings to what the feed actually holds.
+        api.get('/api/markets/chart').then((fresh) => applyChart(fresh)).catch(() => {});
+      },
+    });
   } });
   historyButton.classList.add('history-open');
-  historyButton.setAttribute('aria-label', 'Historical backtest');
+  historyButton.setAttribute('aria-label', 'Replay backtest');
+  // Send to journal: the same action the phone puts on the chart rail. The chart
+  // argument is resolved lazily because the canvas is created further down.
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'book', title: 'Send to journal · fills session and time for you', onClick: () => {
+    openSendToJournal({
+      chart,
+      snapshot: {
+        ...snapshot,
+        pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
+        intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
+        replay: replaying === true,
+      },
+    });
+  } });
+  journalButton.classList.add('chart-journal-button');
+  journalButton.setAttribute('aria-label', 'Send to journal');
 
   let pairs = [];
   let quotes = new Map();
@@ -228,19 +458,21 @@ export default async function marketsView(ctx, container, feature) {
   let insightLoading = false;
   let insightPending = false;
   let disposed = false;
-  const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart({ symbol: snapshot.symbol }, snapshot.interval, { primary: true }) },
+  const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart() },
     [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
   const historyWrap = el('span', { class: 'chart-select' }, historySelect);
   const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', onClick: () => {
+    closeObjectMenu();
     alertPicking = !alertPicking;
     chart.setAlertMode(alertPicking);
     alertButton.setAttribute('aria-pressed', String(alertPicking));
     toast(alertPicking ? 'Drag a horizontal level on the chart, then release to review the alert.' : 'Alert drawing cancelled');
   } });
 
-  // Web drawing rail: the phone chart is untouched; these tools live in the browser.
+
+  // A dedicated rail keeps drawing tools close to the chart in normal and fullscreen views.
   const drawingButtons = new Map();
-  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools' });
+  const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools', 'aria-orientation': 'vertical' });
   // Group the existing working tools; no placeholder controls for later phases.
   const drawingGroups = [
     ['Pointer', ['none', 'erase']],
@@ -249,34 +481,146 @@ export default async function marketsView(ctx, container, feature) {
     ['Positions', ['long', 'short']],
     ['Annotate', ['brush', 'text', 'measure']],
   ];
-  const pinnedToolsContainer = el('div', { class: 'chart-pinned-tools', style: { display: 'none' } });
+  const pinnedToolsContainer = el('div', {
+    class: 'chart-pinned-tools', role: 'toolbar', 'aria-label': 'Starred drawing tools',
+    'aria-orientation': 'horizontal', style: { display: 'none' },
+  });
+  // Starred tools float over the chart and can be dragged anywhere on it.
+  const PINNED_POS_KEY = 'yildirim.chart.pinnedToolsPosition';
+  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag the starred tools', 'aria-label': 'Drag starred tools' }, '\u2807');
+  pinnedToolsContainer.append(pinnedGrip);
+  let pinnedDrag = null;
+  const clampPinned = () => {
+    const root = chartRoot.getBoundingClientRect();
+    const style = pinnedToolsContainer.style;
+    const maxX = Math.max(0, root.width - pinnedToolsContainer.offsetWidth);
+    const maxY = Math.max(0, root.height - pinnedToolsContainer.offsetHeight);
+    const x = parseFloat(style.left) || 10;
+    const y = parseFloat(style.top) || 10;
+    style.left = `${Math.max(0, Math.min(maxX, x))}px`;
+    style.top = `${Math.max(0, Math.min(maxY, y))}px`;
+    style.insetInlineStart = 'auto';
+  };
+  const savePinnedPosition = () => {
+    try {
+      localStorage.setItem(PINNED_POS_KEY, JSON.stringify({
+        top: pinnedToolsContainer.style.top,
+        left: pinnedToolsContainer.style.left,
+      }));
+    } catch { /* private mode */ }
+  };
+  const restorePinnedPosition = () => {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
+    if (saved && typeof saved.top === 'string' && /^-?\d+px$/.test(saved.top)) {
+      pinnedToolsContainer.style.top = saved.top;
+    }
+    if (saved && typeof saved.left === 'string' && /^-?\d+px$/.test(saved.left)) {
+      pinnedToolsContainer.style.left = saved.left;
+    }
+    clampPinned();
+  };
+  pinnedGrip.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const box = pinnedToolsContainer.getBoundingClientRect();
+    pinnedDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top };
+    pinnedGrip.setPointerCapture?.(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  pinnedGrip.addEventListener('pointermove', (event) => {
+    if (!pinnedDrag || pinnedDrag.id !== event.pointerId) return;
+    const root = chartRoot.getBoundingClientRect();
+    const maxX = Math.max(0, root.width - pinnedToolsContainer.offsetWidth);
+    const maxY = Math.max(0, root.height - pinnedToolsContainer.offsetHeight);
+    pinnedToolsContainer.style.left = `${Math.max(0, Math.min(maxX, pinnedDrag.left - root.left + event.clientX - pinnedDrag.x))}px`;
+    pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, pinnedDrag.top - root.top + event.clientY - pinnedDrag.y))}px`;
+    pinnedToolsContainer.style.insetInlineStart = 'auto';
+    event.preventDefault();
+  });
+  const endPinnedDrag = (event) => {
+    if (pinnedDrag?.id !== event.pointerId) return;
+    pinnedDrag = null;
+    savePinnedPosition();
+  };
+  pinnedGrip.addEventListener('pointerup', endPinnedDrag);
+  pinnedGrip.addEventListener('pointercancel', endPinnedDrag);
   chartRoot.appendChild(pinnedToolsContainer);
+  // The stars in the rail and the chips on the chart are two views of one set.
+  const pinButtons = new Map();
 
+  function persistPinned() {
+    try {
+      localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify([...pinnedTools]));
+    } catch { /* private mode */ }
+  }
+
+  /** Puts the rail's star back in step with the set, wherever the change came from. */
+  function syncPinButton(id) {
+    const pin = pinButtons.get(id);
+    if (!pin) return;
+    const pinned = pinnedTools.has(id);
+    pin.replaceChildren(starIcon(pinned, 14));
+    pin.setAttribute('aria-pressed', String(pinned));
+    pin.title = pinned ? 'Unpin tool' : 'Pin tool';
+    pin.setAttribute('aria-label', `${pinned ? 'Unpin' : 'Pin'} ${DRAWING_TOOLS.find((item) => item.id === id)?.label || 'tool'}`);
+  }
+
+  function unpinTool(id) {
+    if (!pinnedTools.delete(id)) return;
+    persistPinned();
+    syncPinButton(id);
+    updatePinnedTools();
+  }
+
+  function togglePin(id) {
+    if (pinnedTools.has(id)) pinnedTools.delete(id);
+    else pinnedTools.add(id);
+    persistPinned();
+    syncPinButton(id);
+    updatePinnedTools();
+  }
+
+  /** Draw the starred tools as a horizontal icon palette over the chart. */
   function updatePinnedTools() {
-    pinnedToolsContainer.innerHTML = '';
+    // Only the chips are rebuilt; the drag grip lives in the container and would
+    // be wiped by innerHTML = '' along with its drag position.
+    for (const chip of [...pinnedToolsContainer.querySelectorAll('.chart-pinned-tool')]) chip.remove();
+    pinnedToolsContainer.querySelector('.chart-pinned-tools__empty')?.remove();
     if (pinnedTools.size === 0) {
       pinnedToolsContainer.style.display = 'none';
       return;
     }
     pinnedToolsContainer.style.display = 'flex';
+    restorePinnedPosition();
     [...pinnedTools].forEach((id) => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
-      const active = chart.getTool ? chart.getTool() === id : false;
-      const btn = el('button', {
-        class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}`,
-        type: 'button',
-        title: entry.label,
-        'aria-pressed': String(active),
-        onClick: (event) => {
-          event.stopPropagation();
-          selectDrawingTool(id);
-        },
-      },
-      el('span', { class: 'chart-pinned-tool__icon', text: entry.icon }),
-      el('span', { class: 'chart-pinned-tool__label', text: entry.label }),
+      const active = chart?.getTool ? chart.getTool() === id : false;
+      const chip = el('div', { class: `chart-pinned-tool${active ? ' chart-pinned-tool--active' : ''}` },
+        el('button', {
+          class: 'chart-pinned-tool__action',
+          type: 'button',
+          title: entry.label,
+          'aria-label': entry.label,
+          'aria-pressed': String(active),
+          onClick: (event) => {
+            event.stopPropagation();
+            selectDrawingTool(id);
+          },
+        }, el('span', { class: 'chart-pinned-tool__icon' }, icon(entry.icon, 18))),
+        el('button', {
+          class: 'chart-pinned-tool__remove',
+          type: 'button',
+          title: `Unpin ${entry.label}`,
+          'aria-label': `Unpin ${entry.label}`,
+          onClick: (event) => {
+            event.stopPropagation();
+            unpinTool(id);
+          },
+        }, '×'),
       );
-      pinnedToolsContainer.appendChild(btn);
+      pinnedToolsContainer.appendChild(chip);
     });
   }
 
@@ -285,28 +629,24 @@ export default async function marketsView(ctx, container, feature) {
     ids.forEach(id => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
-      const pinned = pinnedTools.has(id);
       const node = iconButton(entry.icon, { title: entry.label, onClick: () => selectDrawingTool(entry.id) });
       node.dataset.tool = entry.id;
       node.setAttribute('aria-pressed', String(entry.id === 'none'));
       drawingButtons.set(entry.id, node);
+      // The handler reads the set, never a value captured at build time: that stale
+      // copy made a second press repeat the first, so nothing could be unpinned.
       const pinBtn = el('button', {
         class: 'chart-drawing-pin',
         type: 'button',
-        title: pinned ? 'Unpin tool' : 'Pin tool',
-        'aria-pressed': String(pinned),
+        title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool',
+        'aria-pressed': String(pinnedTools.has(id)),
         onClick: (event) => {
           event.stopPropagation();
-          if (pinned) pinnedTools.delete(id);
-          else pinnedTools.add(id);
-          try { localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify([...pinnedTools])); } catch { /* private mode */ }
-          pinBtn.textContent = pinned ? '☆' : '★';
-          pinBtn.setAttribute('aria-pressed', String(!pinned));
-          pinBtn.title = pinned ? 'Pin tool' : 'Unpin tool';
-          updatePinnedTools();
+          togglePin(id);
         },
-        text: pinned ? '★' : '☆',
-      });
+      }, starIcon(pinnedTools.has(id), 14));
+      pinBtn.setAttribute('aria-label', `${pinnedTools.has(id) ? 'Unpin' : 'Pin'} ${entry.label}`);
+      pinButtons.set(entry.id, pinBtn);
       buttons.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
     });
     drawingRail.appendChild(el('section', { class: 'chart-drawing-group', 'aria-label': label },
@@ -322,11 +662,17 @@ export default async function marketsView(ctx, container, feature) {
     class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Drawing width',
     onChange: (event) => chart.setDrawingStyle({ width: Number(event.target.value) }),
   }, [1, 1.6, 2.4, 3.2].map((w) => el('option', { value: String(w), selected: w === 1.6, text: `${w}px` })));
+  // The rail also carries the two trade-log actions the top toolbar has: rewind
+  // for the historical backtest and the book for send to journal — the same pair
+  // the phone's chart rail shows. They delegate to the toolbar buttons so the
+  // behaviour, title and disabled state stay in one place.
+  const replayRailButton = iconButton('rewind', { title: 'Replay · Historical backtest', onClick: () => historyButton.click() });
+  replayRailButton.setAttribute('aria-label', 'Replay backtest');
+  const journalRailButton = iconButton('book', { title: 'Send to journal · fills session and time for you', onClick: () => journalButton.click() });
+  journalRailButton.setAttribute('aria-label', 'Send to journal');
   const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
   const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
-  const drawingStyle = el('div', { class: 'chart-drawing-style' }, drawingColor, drawingWidth, undoButton, redoButton, clearDrawingsButton);
-  const drawingName = el('span', { class: 'chart-drawing-menu__selection', text: 'Tools' });
   let multiSelecting = false;
   const multiSelectButton = iconButton('multiselect', { title: 'Select multiple drawings', onClick: () => {
     multiSelecting = !multiSelecting;
@@ -339,14 +685,16 @@ export default async function marketsView(ctx, container, feature) {
     multiSelectButton.setAttribute('aria-pressed', String(multiSelecting));
     chart.setMultiSelectMode(multiSelecting);
     toast(multiSelecting ? 'Tap drawings to add or remove them from the selection.' : 'Multiple selection mode off');
+    appearanceDialog?.close();
   } });
   multiSelectButton.setAttribute('aria-pressed', 'false');
-  const drawingMenu = el('details', { class: 'chart-drawing-menu' },
-    el('summary', { class: 'chart-drawing-menu__toggle' }, icon('brush', 16),
-      el('span', { text: 'Draw' }), drawingName, icon('chevron', 13)),
-    el('div', { class: 'chart-drawing-menu__panel' },
-      el('div', { class: 'chart-drawing-menu__heading', text: 'Drawing tools' }),
-      drawingRail, drawingStyle));
+  const drawingSidebar = el('aside', { class: 'chart-tool-sidebar', 'aria-label': 'Drawing tools' },
+    el('div', { class: 'chart-tool-sidebar__scroll' },
+      drawingRail,
+      el('div', { class: 'chart-tool-sidebar__actions', role: 'group', 'aria-label': 'Drawing actions' },
+        multiSelectButton, undoButton, redoButton, replayRailButton, journalRailButton, clearDrawingsButton,
+        el('div', { class: 'chart-tool-sidebar__style', role: 'group', 'aria-label': 'Drawing style' }, drawingColor, drawingWidth))));
+  const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
   function selectDrawingTool(id) {
     if (id !== 'none' && multiSelecting) {
       multiSelecting = false;
@@ -355,13 +703,13 @@ export default async function marketsView(ctx, container, feature) {
     }
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
-    drawingName.textContent = id === 'none' ? 'Tools' : (DRAWING_TOOLS.find((entry) => entry.id === id)?.label || 'Tools');
-    if (!chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
     if (id !== 'none') {
+      closeObjectMenu();
       alertPicking = false;
       chart.setAlertMode(false);
       alertButton.setAttribute('aria-pressed', 'false');
     }
+    appearanceDialog?.close();
   }
   function drawingStorageKey() {
     return `yildirim.webDrawings.${snapshot.symbol || ''}|*`;
@@ -474,14 +822,66 @@ export default async function marketsView(ctx, container, feature) {
       const payload = await api.get('/api/alerts');
       alertLevels = payload.alerts || [];
       alertChannels = payload.channels?.length ? payload.channels : ['Phone'];
-      chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+      paintAlerts();
       renderHead();
     } catch (error) { toast(error.message, { tone: 'error', title: 'Alert levels could not load' }); }
   }
-  function reviewAlert(price) {
+
+  /**
+   * Price alerts are horizontal levels, time alerts are vertical rules: the
+   * chart draws each kind in its own place, and a pane only shows its own symbol.
+   */
+  function paintAlerts() {
+    const mine = alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol);
+    chart.setAlerts(mine.filter((a) => a.kind !== 'time' && !a.isTimeAlert));
+    chart.setTimeAlerts(mine.filter((a) => a.kind === 'time' || a.isTimeAlert)
+      .map((a) => ({
+        id: a.id,
+        triggerTime: Number(a.triggerTime),
+        // The note is the label when there is one; otherwise the moment itself.
+        label: (a.note || '').trim() || timeAlertLabel(Number(a.triggerTime), snapshot.interval),
+      })));
+    for (const [, entry] of paneCharts) {
+      if (typeof entry.chart.setTimeAlerts !== 'function') continue;
+      const own = alertLevels.filter((a) => a.enabled && a.symbol === entry.snapshot?.symbol
+        && (a.kind === 'time' || a.isTimeAlert));
+      entry.chart.setTimeAlerts(own.map((a) => ({
+        id: a.id,
+        triggerTime: Number(a.triggerTime),
+        label: (a.note || '').trim() || timeAlertLabel(Number(a.triggerTime), entry.snapshot?.interval),
+      })));
+    }
+  }
+  function reviewBoxAlert(box, paneIndex) {
+    if (!box) { toast('No box at that point. Select a box or cancel box alert mode.'); return; }
+    const pane = paneIndex === 0 ? snapshot : paneCharts.get(paneIndex)?.snapshot;
+    const symbol = pane?.symbol;
+    const pair = pairs.find(entry => entry.symbol === symbol);
+    if (!pair || !Number.isFinite(box.top) || !Number.isFinite(box.bottom) || box.bottom <= 0 || box.top < box.bottom) {
+      toast('This box does not have valid alert levels.', { tone: 'error' }); return;
+    }
+    const quoted = Number(quotes.get(symbol)?.price);
+    const lastClose = Number(pane.candles?.at(-1)?.c);
+    const price = Number.isFinite(quoted) && quoted > 0 ? quoted : lastClose;
+    let edge = Number.isFinite(price) && price > box.top ? 'top' : Number.isFinite(price) && price < box.bottom ? 'bottom' : '';
+    const precision = pair.fixed ?? 5;
+    const choose = field({ label: 'Box boundary', value: edge,
+      options: [['', 'Select a boundary'], ['top', `Upper · ${box.top.toFixed(precision)}`], ['bottom', `Lower · ${box.bottom.toFixed(precision)}`]],
+      onChange: value => { edge = value; } });
+    const dialog = modal({ title: 'Box alert', body: [mono(pair.pair),
+      el('p', { text: Number.isFinite(price) && price > 0 ? `Last price: ${price.toFixed(precision)}` : 'Live price unavailable; select a boundary.' }),
+      choose, el('p', { class: 'hint hint--dim', text: 'The alert uses this price level; later changes to the box do not move it.' })],
+      actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }),
+        button('Continue', { onClick: () => {
+          if (!edge) { toast('Select the upper or lower boundary.', { tone: 'error' }); return; }
+          dialog.close();
+          reviewAlert(edge === 'top' ? box.top : box.bottom, symbol);
+        } })] });
+  }
+
+  function reviewAlert(price, sourceSymbol = snapshot.symbol) {
     alertPicking = false;
     alertButton.setAttribute('aria-pressed', 'false');
-    const sourceSymbol = snapshot.symbol;
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
     if (!pair) { chart.setAlertMode(false); return; }
     const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '', confirmationMode: 'none' };
@@ -502,63 +902,237 @@ export default async function marketsView(ctx, container, feature) {
     alertDialog = dialog;
   }
 
-  const chart = createChart(chartRoot, {
+  // ------------------------------------------------------- floating object menu
+  // Tapping a box or a level opens its own menu next to it. This replaces the
+  // old "Create box alert" chart-toolbar button, which armed a click mode and
+  // then sent the user to a dialog far away from the drawing they had picked.
+
+  /**
+   * Where in the chart the menu should open. Pane 0 is `chartRoot`; an extra pane
+   * has its own root, so the anchor is measured on the chart that was tapped.
+   */
+  function menuAnchor(target) {
+    const host = target?.pane ? paneCharts.get(target.pane) : null;
+    const bounds = chartRoot.getBoundingClientRect();
+    const own = host?.root.getBoundingClientRect();
+    const width = host ? own.width : bounds.width;
+    const point = host?.chart.drawingPoint?.(target.id) || chart.drawingPoint?.(target.id);
+    if (!point) return { x: width / 2, y: 60 };
+    // A pane's menu still lives in the main chart root, so offset it by the
+    // pane's own box; drawingPoint is relative to that pane's plot.
+    return host
+      ? { x: point.x + (own.left - bounds.left), y: point.y + (own.top - bounds.top) }
+      : { x: point.x, y: point.y };
+  }
+
+  function closeObjectMenu() {
+    if (objectMenu.hidden) return;
+    objectMenu.hidden = true;
+    objectMenu.innerHTML = '';
+    objectMenuTarget = null;
+  }
+
+  /** One entry in the menu: an icon, a label and an optional accent tone. */
+  function menuItem(iconName, label, onClick, { tone = '', title = null, disabled = false } = {}) {
+    const item = el('button', {
+      class: `chart-object-menu__item${tone ? ` chart-object-menu__item--${tone}` : ''}`,
+      type: 'button',
+      role: 'menuitem',
+      title: title || label,
+      disabled,
+      onClick: (event) => {
+        event.stopPropagation();
+        if (disabled) return;
+        closeObjectMenu();
+        onClick?.();
+      },
+    }, el('span', { class: 'chart-object-menu__icon' }, icon(iconName)),
+      el('span', { class: 'chart-object-menu__label', text: label }));
+    return item;
+  }
+
+  function menuHeader(title, subtitle = '') {
+    return el('div', { class: 'chart-object-menu__head' },
+      el('span', { class: 'chart-object-menu__title', text: title }),
+      subtitle ? el('span', { class: 'chart-object-menu__sub', text: subtitle }) : null);
+  }
+
+  /**
+   * Place the open menu next to its drawing, kept inside the chart. It is
+   * measured after it is shown because its height depends on how many actions
+   * the target allows.
+   */
+  function placeObjectMenu(anchor) {
+    objectMenu.hidden = false;
+    const bounds = chartRoot.getBoundingClientRect();
+    const width = objectMenu.offsetWidth || 220;
+    const height = objectMenu.offsetHeight || 160;
+    const gap = 10;
+    let left = anchor.x + gap;
+    if (left + width > bounds.width - 6) left = anchor.x - width - gap;
+    left = Math.max(6, Math.min(bounds.width - width - 6, left));
+    let top = anchor.y - height / 2;
+    top = Math.max(6, Math.min(bounds.height - height - 6, top));
+    objectMenu.style.left = `${Math.round(left)}px`;
+    objectMenu.style.top = `${Math.round(top)}px`;
+  }
+
+  const openObjectMenu = (target) => {
+    if (!target) return;
+    // One menu per tap. A drawing on the shared chart already reopened the
+    // phone-style drawing menu when it was selected at pointerdown, so this
+    // smaller menu would only stack on top of it — route the tap back through
+    // the selection instead. It stays for indicator boxes (no drawing behind
+    // them) and for panes, which have no selection menu of their own.
+    if (target.pane == null && target.id) {
+      if (chart?.setSelectionById?.(target.id)) return;
+    }
+    objectMenuTarget = target;
+    objectMenu.innerHTML = '';
+    objectMenu.dataset.kind = target.kind || 'box';
+    // A pane shows its own instrument, so the menu must speak about that pair.
+    const pane = target.pane ? paneCharts.get(target.pane)?.snapshot : null;
+    const symbol = pane?.symbol || snapshot.symbol;
+    const interval = pane?.interval || snapshot.interval;
+    const pair = pairs.find((entry) => entry.symbol === symbol);
+    const precision = pair?.fixed ?? 5;
+    const head = target.kind === 'vertical'
+      ? menuHeader('Vertical level · time', timeAlertLabel(target.time, interval))
+      : target.kind === 'horizontal'
+        ? menuHeader('Horizontal level · price', Number(target.price).toFixed(precision))
+        : menuHeader(target.source === 'indicator' ? 'Indicator box' : 'Box',
+          `${Number(target.top).toFixed(precision)} – ${Number(target.bottom).toFixed(precision)}`);
+
+    const items = [];
+    if (target.kind === 'vertical') {
+      // A vertical level is a moment, so its alert is a time alert — a distinct
+      // kind from a price alert, armed from the clock rather than the quote.
+      items.push(menuItem('clock', 'New time alert', () => reviewTimeAlert(target.time, symbol, interval),
+        { title: 'Ring when this moment arrives' }));
+    } else if (target.kind === 'horizontal') {
+      items.push(menuItem('alert', 'New price alert', () => reviewAlert(target.price, symbol),
+        { title: 'Ring when price reaches this level' }));
+    } else {
+      items.push(menuItem('alert', 'Alert from box', () => reviewBoxAlert(target, target.pane || 0),
+        { title: 'Pick an edge of the box as the alert level' }));
+    }
+
+    const owner = target.pane ? paneCharts.get(target.pane)?.chart : chart;
+    const known = target.id ? owner?.findDrawing?.(target.id) : null;
+    if (known) {
+      items.push(menuItem('pencil', 'Edit note', () => {
+        owner.setSelectionById?.(known.id);
+        editDrawingNoteFor(known.id, owner);
+      }));
+      items.push(menuItem(known.locked ? 'lock' : 'lock',
+        known.locked ? 'Unlock position' : 'Lock position',
+        () => owner.toggleLockById(known.id),
+        { tone: known.locked ? 'warn' : '' }));
+      items.push(menuItem('trash', 'Delete', () => owner.deleteDrawingById(known.id), { tone: 'danger' }));
+    }
+
+    const node = el('div', { class: 'chart-object-menu__panel', role: 'none' }, head,
+      el('div', { class: 'chart-object-menu__items', role: 'none' }, items));
+    objectMenu.append(node);
+    placeObjectMenu(menuAnchor(target));
+    objectMenu.querySelector('button:not([disabled])')?.focus?.({ preventScroll: true });
+  };
+
+  /** Edit the note of a specific drawing without relying on the shared selection. */
+  function editDrawingNoteFor(id, owner = chart) {
+    const drawing = owner.findDrawing?.(id);
+    if (!drawing) return;
+    let note = drawing.note || '';
+    const dialog = modal({ title: 'Drawing note', body: field({ label: 'Note on drawing', value: note,
+      placeholder: 'Add a note', onInput: (value) => { note = value.slice(0, 160); } }),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save note', { onClick: () => {
+          owner.setNoteById?.(id, note);
+          dialog.close();
+        } })] });
+  }
+
+  /**
+   * A time alert: the moment, a channel and a note. No price, no box edge and
+   * no market-structure condition — the clock is the whole trigger.
+   */
+  function reviewTimeAlert(when, sourceSymbol = snapshot.symbol, interval = snapshot.interval) {
+    const time = Number(when);
+    const pair = pairs.find((entry) => entry.symbol === sourceSymbol) || { pair: sourceSymbol, symbol: sourceSymbol };
+    if (!Number.isFinite(time)) { toast('That vertical level has no valid time.', { tone: 'error' }); return; }
+    const localInput = (value) => {
+      const date = new Date(value);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+    const draft = {
+      pair: pair.pair, triggerTime: localInput(time), channel: alertChannels[0], note: '',
+    };
+    const preview = el('p', { class: 'hint hint--dim' });
+    const paintPreview = () => {
+      const value = new Date(draft.triggerTime).getTime();
+      preview.textContent = Number.isFinite(value)
+        ? `Rings ${new Date(value).toLocaleString('en-GB', { hour12: false })} — ${timeAlertLabel(value, interval)} on the chart.`
+        : 'Pick a date and a time.';
+    };
+    paintPreview();
+    const dialog = modal({ title: 'Create time alert', body: [mono(pair.pair),
+      el('p', { class: 'hint hint--dim', text: 'A time alert is a moment, not a price: it rings when the clock reaches it, whatever the market is doing.' }),
+      field({ label: 'When', type: 'datetime-local', value: draft.triggerTime,
+        onInput: (value) => { draft.triggerTime = value; paintPreview(); } }),
+      field({ label: 'Channel', value: draft.channel, options: alertChannels.map((c) => [c, c]), onChange: (value) => { draft.channel = value; } }),
+      field({ label: 'Note', value: draft.note, onInput: (value) => { draft.note = value; } }),
+      preview],
+      actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }),
+        button('Arm time alert', { icon: 'clock', onClick: async (event) => {
+          const value = new Date(draft.triggerTime).getTime();
+          if (!Number.isFinite(value)) { toast('Pick the moment the alert should fire.', { tone: 'error' }); return; }
+          if (value <= Date.now()) { toast('That moment has already passed.', { tone: 'error' }); return; }
+          event.currentTarget.disabled = true;
+          try {
+            await api.post('/api/alerts', { ...draft, kind: 'time', triggerTime: value });
+            dialog.close();
+            await loadAlerts();
+            toast('Time alert armed on the phone', { tone: 'ok' });
+          } catch (error) {
+            event.currentTarget.disabled = false;
+            toast(error.message, { tone: 'error', title: 'Rejected' });
+          }
+        } })] });
+    alertDialog = dialog;
+  }
+
+  // A click anywhere that is not the menu closes it, and so does Escape.
+  const onMenuDismiss = (event) => {
+    if (objectMenu.hidden) return;
+    if (objectMenu.contains(event.target)) return;
+    closeObjectMenu();
+  };
+  document.addEventListener('pointerdown', onMenuDismiss, true);
+  off.push(() => document.removeEventListener('pointerdown', onMenuDismiss, true));
+  // Tapping inside the menu must not dismiss it. `objectMenu` is a child of
+  // `chartRoot`, so this listener also saw the pointerdown of the very button the
+  // user was aiming at: it emptied the menu before the browser could dispatch
+  // `click`, which is why "New time alert" only closed the dropdown.
+  chartRoot.addEventListener('pointerdown', (event) => {
+    if (objectMenu.hidden || objectMenu.contains(event.target)) return;
+    closeObjectMenu();
+  });
+  chartRoot.append(objectMenu);
+
+  chartRoot.append(replayOverlay);
+  chart = createChart(chartRoot, {
     onAlert: reviewAlert,
+    onBoxAlert: (box) => openObjectMenu(box ? { ...box, kind: 'box' } : null),
+    onLevel: (level) => openObjectMenu(level),
     onDrawingsChange: persistDrawings,
     onToolChange: selectDrawingTool,
     onSelectionChange: (drawing, selection = []) => {
       selectedDrawing = drawing;
-      const multi = selection.length > 1;
-      selectionCount.hidden = !multi;
-      selectionCount.textContent = `${selection.length} selected`;
-      const supportsDash = drawing && ['trend', 'ray', 'line', 'measure', 'fib', 'h', 'v', 'channel', 'long', 'short'].includes(drawing.tool);
-      lineSwatch.hidden = false; widthControl.hidden = false;
-      lineStyleControl.hidden = !supportsDash || multi;
-      channelWidthControl.hidden = !drawing || drawing.tool !== 'channel' || multi;
-      editTextButton.hidden = multi;
-      positionButton.hidden = multi || !drawing || !['long', 'short'].includes(drawing.tool) || !!drawing.locked;
-      duplicateDrawing.hidden = false; lockDrawing.hidden = multi;
-      duplicateDrawing.title = multi ? 'Duplicate selected drawings' : 'Duplicate selected drawing';
-      duplicateDrawing.setAttribute('aria-label', duplicateDrawing.title);
-      groupButton.hidden = selection.length < 2;
-      ungroupButton.hidden = !selection.some(d => d.groupId);
-      if (drawing) {
-        lockDrawing.title = drawing.locked ? 'Unlock drawing position' : 'Lock drawing position';
-        lockDrawing.setAttribute('aria-label', lockDrawing.title);
-        lockDrawing.setAttribute('aria-pressed', String(!!drawing.locked));
-        deleteDrawing.disabled = selection.some(d => d.locked);
-        selectedColor.value = /^#[0-9a-f]{6}$/i.test(drawing.color || '') ? drawing.color : '#f0b90b';
-        const hasFill = selection.some(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
-        fillSwatch.hidden = !hasFill; opacityControl.hidden = !hasFill;
-        const fills = selection.filter(d => ['rect', 'ellipse', 'channel'].includes(d.tool));
-        const fillDrawing = fills.at(-1) || drawing;
-        const fillOpacity = d => Number.isFinite(d.fillOpacity) ? d.fillOpacity : d.tool === 'rect' ? 0.16 : d.tool === 'channel' ? 0.12 : 0;
-        const mixed = (items, value) => new Set(items.map(value)).size > 1;
-        lineLabel.textContent = mixed(selection, d => d.color || '') ? 'Line (mixed)' : 'Line';
-        fillLabel.textContent = mixed(fills, d => d.fillColor || d.color || '') ? 'Fill (mixed)' : 'Fill';
-        widthLabel.textContent = mixed(selection, d => Number(d.width || 1.6)) ? 'Width (mixed)' : 'Width';
-        selectedFill.value = /^#[0-9a-f]{6}$/i.test(fillDrawing.fillColor || '') ? fillDrawing.fillColor : (/^#[0-9a-f]{6}$/i.test(fillDrawing.color || '') ? fillDrawing.color : '#f0b90b');
-        selectedOpacity.value = String(Math.round(100 * fillOpacity(fillDrawing)));
-        opacityText.textContent = mixed(fills, fillOpacity) ? 'Mixed' : `${selectedOpacity.value}%`;
-        const width = Number(drawing.width || 1.6);
-        selectedWidth.querySelector('[data-custom-width]')?.remove();
-        if (![...selectedWidth.options].some(o => Number(o.value) === width)) {
-          const option = el('option', { value: String(width), text: `${width}px` });
-          option.dataset.customWidth = 'true'; selectedWidth.appendChild(option);
-        }
-        selectedWidth.value = String(width);
-        if (supportsDash) {
-          const dashMap = { null: 'solid', '[5,3]': 'dashed', '[2,2]': 'dotted', '5,3': 'dashed', '2,2': 'dotted' };
-          const dashKey = drawing.dash == null ? null : Array.isArray(drawing.dash) ? drawing.dash.join(',') : drawing.dash;
-          lineStyle.value = dashMap[dashKey] ?? 'solid';
-        }
-        if (drawing.tool === 'channel' && Number.isFinite(drawing.channelWidth)) {
-          channelWidth.value = String(Math.round(drawing.channelWidth));
-          channelWidthText.textContent = channelWidth.value;
-        }
-      }
-      selectionBar.style.display = drawing ? 'flex' : 'none';
-      if (drawing) clampToolbar();
+      if (!drawing) { drawingMenu.style.display = 'none'; return; }
+      buildDrawingMenu(drawing, selection);
+      drawingMenu.style.display = 'flex';
+      clampDmenu();
     },
     onHover: (hover) => {
       if (!hover) {
@@ -579,6 +1153,7 @@ export default async function marketsView(ctx, container, feature) {
     _originalSetTool(id);
     updatePinnedTools();
   };
+  updatePinnedTools();
 
   const initialDrawingStyle = chart.getDrawingStyle();
   drawingColor.value = initialDrawingStyle.color;
@@ -593,14 +1168,13 @@ export default async function marketsView(ctx, container, feature) {
         el('label', { class: 'chart-instrument' },
           el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
           el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
-        el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus)),
-      el('div', { class: 'chart-head__actions' }, layoutButton, expandButton)),
-    el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
-    el('div', { class: 'chart-controls' },
-      historyButton,
-      drawingMenu,
-      el('div', { class: 'chart-toolbar__tools' }, multiSelectButton, chartActions, settingsButton, indicatorButton, alertButton)),
-    paneGrid);
+        el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus))),
+    el('div', { class: 'chart-commandbar' },
+      el('div', { class: 'chart-topbar' }, intervalRow, historyWrap),
+      el('div', { class: 'chart-controls' },
+        el('div', { class: 'chart-toolbar__tools', role: 'toolbar', 'aria-label': 'Chart actions' },
+          chartActions, settingsButton, indicatorButton, alertButton, historyButton, journalButton, layoutButton, expandButton))),
+    chartBody);
   render(container, chartCard);
 
   // ------------------------------------------------------------------ loading
@@ -613,7 +1187,10 @@ export default async function marketsView(ctx, container, feature) {
         api.get('/api/markets/chart'),
         api.get('/api/markets/skins'),
         api.get('/api/markets/candle-themes'),
-        api.get('/api/markets/panes'),
+        api.get('/api/markets/panes').catch(() => {
+          panesSupported = false;
+          return null;
+        }),
       ]);
       pairs = pairsPayload.pairs || [];
       hidden = pairs.filter((pair) => pair.hidden).map((pair) => pair.pair);
@@ -625,6 +1202,11 @@ export default async function marketsView(ctx, container, feature) {
       intervals = chartPayload.intervals || [];
       applyChart(chartPayload);
       applyPanes(panesPayload);
+      if (!panesSupported) {
+        layoutButton.disabled = true;
+        layoutButton.title = 'Chart layout · needs a newer phone build';
+        layoutButton.setAttribute('aria-label', 'Chart layout · needs a newer phone build');
+      }
       skins = skinsPayload.skins || [];
       activeSkin = skinsPayload.active || 'steel';
       backgrounds = skinsPayload.backgrounds || [];
@@ -675,30 +1257,51 @@ export default async function marketsView(ctx, container, feature) {
 
   // ------------------------------------------------------------------- tables
 
+  function focusedSnapshot() {
+    return focusedPane > 0 ? (paneCharts.get(focusedPane)?.snapshot || {}) : snapshot;
+  }
+
   function renderPairs() {
+    const current = focusedSnapshot();
     const matching = pairs;
-    render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === activeInfo().symbol, text: pair.pair })));
+    render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })));
     instrumentSelect.disabled = !matching.length;
   }
 
   function renderIntervals() {
-    const activeInterval = activeInfo().interval || snapshot.interval;
-    const key = JSON.stringify([focusedPane, activeInterval, intervals, [...starredIntervals].sort()]);
+    const current = focusedSnapshot();
+    const key = JSON.stringify([current.interval, intervals, [...starredIntervals].sort()]);
     if (key !== renderedIntervalKey) {
       renderedIntervalKey = key;
-      const activeEntry = intervals.find((entry) => entry.value === activeInterval);
-      const activeLabel = (focusedPane > 0 ? `P${focusedPane + 1} \u00b7 ` : '') + (activeEntry ? activeEntry.label : activeInterval);
+      const activeEntry = intervals.find((entry) => entry.value === current.interval);
+      const activeLabel = activeEntry ? activeEntry.label : current.interval;
       intervalButton.innerHTML = '';
       intervalButton.append(
         el('span', { class: 'chart-interval-select__label', text: activeLabel }),
         el('span', { class: 'chart-interval-select__arrow', text: '▼' }),
       );
+      // The current interval is always shown in the dropdown. Only favorites
+      // belong in the quick rail, including when a non-favorite is selected.
+      const quick = intervals.filter((entry) => starredIntervals.has(entry.value));
+      clear(quickIntervals);
+      quick.forEach((entry) => {
+        const active = entry.value === current.interval;
+        quickIntervals.appendChild(el('button', {
+          class: `chart-interval-quick__item${active ? ' is-active' : ''}`,
+          type: 'button',
+          'aria-pressed': String(active),
+          title: `Show ${entry.label} candles`,
+          onClick: () => openChart(null, entry.value),
+          text: entry.label,
+        }));
+      });
     }
     // Do not rebuild or auto-scroll the rail on every incoming price tick.
     renderStatus();
   }
 
   function openIntervalList() {
+    const current = focusedSnapshot();
     if (intervalDropdown) return;
     const items = [...intervals].sort((a, b) => {
       const aStar = starredIntervals.has(a.value) ? 0 : 1;
@@ -707,13 +1310,13 @@ export default async function marketsView(ctx, container, feature) {
     });
     const rows = items.map((entry) => {
       const starred = starredIntervals.has(entry.value);
-      const active = entry.value === (activeInfo().interval || snapshot.interval);
+      const active = entry.value === current.interval;
       return el('button', {
         class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
         type: 'button',
         onClick: (event) => {
           event.stopPropagation();
-          openChart({ symbol: snapshot.symbol, pair: null }, entry.value);
+          openChart(null, entry.value);
           intervalDropdown.close();
           intervalDropdown = null;
         },
@@ -722,7 +1325,7 @@ export default async function marketsView(ctx, container, feature) {
         class: 'chart-interval-item__star',
         type: 'button',
         'aria-pressed': String(starred),
-        title: starred ? 'حذف از فوریته' : 'افزودن به فوریته',
+        title: starred ? 'Remove favorite' : 'Add favorite',
         onClick: (event) => {
           event.stopPropagation();
           if (starred) starredIntervals.delete(entry.value);
@@ -733,14 +1336,13 @@ export default async function marketsView(ctx, container, feature) {
           intervalDropdown = null;
           openIntervalList();
         },
-        text: starred ? '★' : '☆',
-      }),
+      }, starIcon(starred, 12)),
       el('span', { class: 'chart-interval-item__label', text: entry.label }),
       active ? el('span', { class: 'chart-interval-item__active', text: '●' }) : null,
       );
     });
     intervalDropdown = modal({
-      title: 'تایم‌فریم',
+      title: 'Timeframe',
       body: el('div', { class: 'chart-interval-list', style: { padding: '10px 0', minWidth: '200px', maxHeight: '400px', overflowY: 'auto' } }, ...rows),
       onClose: () => { intervalDropdown = null; },
     });
@@ -748,41 +1350,42 @@ export default async function marketsView(ctx, container, feature) {
 
   /** Explain the feed state beside the selected instrument, not in the middle of the header. */
   function renderStatus(message = '') {
-    const status = snapshot.status || '';
-    const live = /^live\b/i.test(status) && !snapshot.loading && !snapshot.failed;
-    const state = message || snapshot.failed ? 'warn' : live ? 'live' : snapshot.loading ? 'loading' : snapshot.candles?.length ? 'cached' : 'idle';
+    const current = focusedSnapshot();
+    const status = current.status || '';
+    const live = /^live\b/i.test(status) && !current.loading && !current.failed;
+    const state = message || current.failed ? 'warn' : live ? 'live' : current.loading ? 'loading' : current.candles?.length ? 'cached' : 'idle';
     chartFeedDot.dataset.state = state;
     chartFeedLabel.textContent = message ? 'Issue' : { warn: 'Feed issue', live: 'Live', loading: 'Updating', cached: 'Cached', idle: 'Waiting' }[state];
     chartFeedStatus.title = message || status || 'Waiting for chart data';
   }
 
   function renderChartActions() {
+    const current = focusedSnapshot();
     clear(chartActions);
     chartActions.append(
       iconButton('refresh', {
-        title: snapshot.candles?.length ? `Reload ${snapshot.candles.length} candles` : 'Reload candles',
-        onClick: () => openChart({ symbol: snapshot.symbol }, snapshot.interval, { primary: true }),
+        title: current.candles?.length ? `Reload ${current.candles.length} candles` : 'Reload candles',
+        onClick: () => openChart(),
       }));
-    chartActions.lastChild.disabled = !snapshot.symbol;
+    chartActions.lastChild.disabled = !current.symbol;
   }
 
   // ------------------------------------------------------------------- header
 
   function renderHead() {
-    chartTicker.textContent = t(snapshot.symbol || 'no instrument');
+    chartTicker.textContent = t(focusedSnapshot().symbol || 'no instrument');
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
     settingsBadge.hidden = armed === 0;
     settingsBadge.textContent = t(String(armed));
     settingsButton.title = armed
-      ? `Chart appearance · ${armed} armed alert${armed === 1 ? '' : 's'}`
-      : 'Chart appearance';
+      ? `Chart settings · ${armed} armed alert${armed === 1 ? '' : 's'}`
+      : 'Chart settings';
     settingsButton.setAttribute('aria-label', settingsButton.title);
   }
 
   function toggleFullChart(force) {
     const active = typeof force === 'boolean' ? force : !chartCard.classList.contains('chart-card--full');
     chartCard.classList.toggle('chart-card--full', active);
-    drawingMenu.open = active;
     document.body.classList.toggle('is-chart-full', active);
     document.documentElement.classList.toggle('is-chart-full', active);
     expandButton.setAttribute('aria-pressed', String(active));
@@ -898,19 +1501,9 @@ export default async function marketsView(ctx, container, feature) {
         el('span', { style: { width: '9px', height: '9px', borderRadius: '2px', background: theme.bear } }),
         el('span', { text: theme.label }));
       })),
-      sectionLabel('', 'Hidden instruments'),
-      el('div', { class: 'row row--wrap' }, pairs.map((pair) => chip(pair.pair, { active: pair.hidden, onClick: () => toggleHidden(pair) }))),
-      el('div', { class: 'row' },
-        mono(`${hidden.length} hidden`),
-        button(hidden.length ? 'Show all' : 'Nothing hidden', {
-          variant: 'quiet',
-          onClick: () => setHidden([]),
-          disabled: hidden.length === 0,
-        })),
       el('div', { class: 'hint hint--dim' },
         'A skin also sets its own candle pair, exactly like picking it on the phone. ',
-        'The background is separate: grid, scale text and labels follow its brightness. ',
-        'Hidden instruments stay in the tracked list — they are only folded away.'));
+        'The background is separate: grid, scale text and labels follow its brightness.'));
   }
 
   // ------------------------------------------------------------------- actions
@@ -935,51 +1528,162 @@ export default async function marketsView(ctx, container, feature) {
     indicatorIssueText.textContent = issues.slice(0, 2).join(' · ') + (issues.length > 2 ? ` · +${issues.length - 2} more` : '');
   }
 
+  function paintIndicatorResults(target, results, pane = snapshot) {
+    const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
+    const hidden = hiddenFor(pane);
+    for (const { item, result } of results) {
+      if (!result || result.overlay === false || hidden.has(item.id)) continue;
+      for (const key of Object.keys(merged).filter(key => key !== 'tables')) merged[key].push(...(result[key] || []));
+      if (result.table) {
+        // The large Order Blocks dashboard starts hidden; its chart drawings remain visible.
+        const isOrderBlock = (result.table.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || ''));
+        if (!isOrderBlock || expandedDashboards.has(item.id)) merged.tables.push(result.table);
+      }
+    }
+    target.setInsights(merged);
+  }
+
+  function repaintIndicatorResults() {
+    paintIndicatorResults(chart, primaryIndicatorResults, snapshot);
+    for (const entry of paneCharts.values()) {
+      paintIndicatorResults(entry.chart, entry.indicatorResults || [], entry.snapshot);
+    }
+  }
+
+  /**
+   * The overlay list, one per chart.
+   *
+   * Each pane draws its own instrument, so each pane carries its own list: the
+   * eye hides an overlay on *that* chart only, and the choice is written to the
+   * phone so it survives a tab switch.
+   */
+  function renderIndicatorList() {
+    const targets = [
+      { list: indicatorList, pane: snapshot, results: primaryIndicatorResults },
+      ...[...paneCharts.values()].map(entry => ({
+        list: entry.indicatorList, pane: entry.snapshot, results: entry.indicatorResults || [],
+      })),
+    ];
+    for (const target of targets) {
+      const { list, pane, results } = target;
+      const hidden = hiddenFor(pane);
+      const items = activeIndicators;
+      if (!items.length) { render(list); list.hidden = true; continue; }
+      list.hidden = false;
+      list.classList.toggle('is-collapsed', !indicatorListOpen);
+      const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
+        'aria-expanded': String(indicatorListOpen), 'aria-label': indicatorListOpen ? 'Collapse indicators' : 'Expand indicators',
+        onClick: () => { indicatorListOpen = !indicatorListOpen; renderIndicatorList(); } },
+        icon('indicators', 14), el('span', { text: 'Indicators' }),
+        el('span', { class: 'chart-active-indicators__count', text: String(items.length) }),
+        el('span', { class: `chart-active-indicators__chevron${indicatorListOpen ? ' is-open' : ''}` }, icon('chevron', 13)));
+      const rows = indicatorListOpen ? items.map(item => {
+        const visible = !hidden.has(item.id);
+        const hasDashboard = results.some(row => row.item.id === item.id
+          && (row.result?.table?.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || '')));
+        return el('div', { class: `chart-active-indicators__row${visible ? '' : ' is-hidden'}` },
+          el('span', { class: 'chart-active-indicators__name', title: item.title || 'Indicator', text: item.title || 'Indicator' }),
+          el('button', { type: 'button', 'aria-label': `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
+            class: 'chart-active-indicators__action', title: `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
+            'aria-pressed': String(visible), onClick: () => toggleIndicator(pane, item, visible) },
+            icon(visible ? 'eye' : 'eyeOff', 15)),
+          hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
+            'aria-expanded': String(expandedDashboards.has(item.id)),
+            'aria-label': `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
+            title: `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table`, onClick: () => {
+              if (expandedDashboards.has(item.id)) expandedDashboards.delete(item.id); else expandedDashboards.add(item.id);
+              // Expansion must also request the script's detailed rows; merely
+              // showing the already-collapsed table leaves the OB section empty.
+              insightGeneration += 1;
+              repaintIndicatorResults(); renderIndicatorList(); scheduleInsights(0);
+            } }, icon('grid', 15)) : null);
+      }) : [];
+      render(list, toggle, rows.length ? el('div', { class: 'chart-active-indicators__rows' }, ...rows) : null);
+    }
+  }
+
+  /**
+   * Hide or show one overlay on one chart, then tell the phone. Painting happens
+   * straight away so the eye feels immediate; the write is what makes the choice
+   * survive leaving the tab, and it is the same store the phone's own list uses.
+   */
+  async function toggleIndicator(pane, item, hidden) {
+    setHiddenFor(pane, item.id, hidden);
+    repaintIndicatorResults();
+    renderIndicatorList();
+    if (!pane?.symbol || !pane?.interval) return;
+    try {
+      await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}/hidden`, {
+        symbol: pane.symbol, interval: pane.interval, hidden,
+      });
+    } catch (error) {
+      // Put the eye back: an unsaved hide would silently return on the next load.
+      setHiddenFor(pane, item.id, !hidden);
+      repaintIndicatorResults();
+      renderIndicatorList();
+      toast(error.message, { tone: 'error', title: 'Indicators' });
+    }
+  }
+
   async function loadInsights() {
     const symbol = snapshot.symbol;
     const interval = snapshot.interval;
     if (!symbol || !interval || !(snapshot.candles || []).length) {
-      chart.setInsights(null);
-      showIndicatorIssues([]);
-      return;
+      chart.setInsights(null); showIndicatorIssues([]); return;
     }
     const version = ++insightGeneration;
     insightLoading = true;
     try {
       const payload = await api.get(`/api/indicators/chart${query({ symbol, interval })}`);
-      if (version !== insightGeneration) return;
-      const attached = (payload.attached || []).filter((item) => item.visible !== false);
-      const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
-      const issues = [];
-      for (const item of attached) {
-        // The list payload omits code on purpose; the server resolves the stored
-        // attachment snapshot by id, so "Run" never sends an empty code field.
-        const body = { attachmentId: item.id, symbol, interval, settings: item.settings || {} };
-        let answer;
-        try { answer = await api.post('/api/indicators/run', body); }
-        catch (error) {
-          if (version !== insightGeneration) return;
-          issues.push(`${item.title || 'Indicator'}: ${String(error.message || 'Run failed').slice(0, 200)}`);
-          continue;
-        }
-        if (version !== insightGeneration) return;
-        if (answer?.error) {
-          const error = answer.error;
-          const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
-          issues.push(`${item.title || 'Indicator'}${location}: ${String(error.message || 'Run failed').slice(0, 200)}`);
-          continue;
-        }
-        const result = answer?.result;
-        if (!result) { issues.push(`${item.title || 'Indicator'}: No result returned`); continue; }
-        if (result.overlay === false) continue;
-        for (const warning of result.warnings || []) {
-          if (warning.startsWith('Order Blocks:')) issues.push(warning);
-        }
-        Object.keys(merged).filter((key) => key !== 'tables').forEach((key) => { merged[key].push(...(result[key] || [])); });
-        if (result.table) merged.tables.push(result.table);
+      if (disposed || version !== insightGeneration) return;
+      activeIndicators = (payload.attached || []).filter(item => item.visible !== false);
+      // The phone owns the hidden set; adopt it so a tab switch (or a second
+      // browser) shows the same thing. Only this chart was asked about (the
+      // attachments are shared), so its own key is the one that gets replaced.
+      if (Array.isArray(payload.hidden)) {
+        const key = scopeKey({ symbol, interval });
+        if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));
+        else hiddenByScope.delete(key);
       }
-      chart.setInsights(merged);
+      renderIndicatorList();
+      const targets = [{ index: 0, chart, snapshot }, ...[...paneCharts.entries()].map(([index, entry]) => ({ index, chart: entry.chart, snapshot: entry.snapshot, entry }))];
+      const issues = [];
+      for (const target of targets) {
+        const pane = target.snapshot;
+        if (!pane?.symbol || !pane?.interval || !(pane.candles || []).length) continue;
+        const results = [];
+        for (const item of activeIndicators) {
+          const settings = { ...(item.settings || {}) };
+          const dashboardInput = dashboardInputs.get(item.id);
+          if (dashboardInput && expandedDashboards.has(item.id)) settings[dashboardInput] = 'true';
+          const body = { attachmentId: item.id, symbol: pane.symbol, interval: pane.interval, settings };
+          if (target.index) body.paneIndex = target.index;
+          try {
+            const answer = await api.post('/api/indicators/run', body);
+            if (disposed || version !== insightGeneration) return;
+            const dashboardInput = (answer?.inputs || []).find(input => input.title === 'Show Order Blocks Table' && input.kind === 'BOOL');
+            if (dashboardInput?.id) dashboardInputs.set(item.id, dashboardInput.id);
+            if (answer?.error) {
+              const error = answer.error;
+              const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
+              issues.push(`${item.title || 'Indicator'}${location}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+            } else if (!answer?.result) issues.push(`${item.title || 'Indicator'}: No result returned`);
+            else {
+              results.push({ item, result: answer.result });
+              for (const warning of answer.result.warnings || []) if (warning.startsWith('Order Blocks:')) issues.push(warning);
+            }
+          } catch (error) {
+            if (disposed || version !== insightGeneration) return;
+            issues.push(`${item.title || 'Indicator'}: ${String(error.message || 'Run failed').slice(0, 200)}`);
+          }
+        }
+        if (target.entry) target.entry.indicatorResults = results; else primaryIndicatorResults = results;
+        // Each pane draws its own instrument, so it answers to its own hidden set.
+        if (target.entry) paintIndicatorResults(target.chart, results, pane);
+        else paintIndicatorResults(target.chart, results, snapshot);
+      }
       showIndicatorIssues(issues);
+      renderIndicatorList();
     } catch (error) {
       if (!disposed && version === insightGeneration) {
         chart.setInsights(null);
@@ -994,22 +1698,57 @@ export default async function marketsView(ctx, container, feature) {
   // -------------------------------------------------------------- split view
 
   function paneLabelText(pane, index) {
-    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1}`;
+    return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
   }
 
   function ensurePane(index) {
     let entry = paneCharts.get(index);
     if (entry) return entry;
     const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
-    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label);
+    // A pane appears the moment the layout changes, but its indicators are only
+    // listed after the next insights round trip. Start it in the panel's current
+    // state — and hidden — so a new pane cannot flash an open list first.
+    const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
+    paneIndicatorList.hidden = true;
+    paneIndicatorList.classList.toggle('is-collapsed', !indicatorListOpen);
+    const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label, paneIndicatorList);
     paneGrid.appendChild(root);
-    entry = { root, label, chart: createChart(root, {}) };
-    if (lastChartStyle) { entry.chart.setStyle(lastChartStyle); entry.chart.redraw(); }
+    const paneChart = createChart(root, { onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null) });
+    // A pane created after the initial load (for example when switching from one
+    // chart to a 3×3 grid) must start with the same skin and candle palette as pane 0.
+    paneChart.setStyle(currentChartStyle());
+    paneChart.redraw();
+    entry = { root, label, chart: paneChart, indicatorList: paneIndicatorList };
     // Tapping a pane makes the instrument menu and the timeframe rail act on it
     // instead of the shared chart.
     root.addEventListener('pointerdown', () => focusPane(index), true);
+    root.addEventListener('focusin', () => focusPane(index));
     paneCharts.set(index, entry);
     return entry;
+  }
+
+  /**
+   * Extra panes need their hidden set too.
+   *
+   * `loadInsights` only asks the phone about the shared chart, so a pane that
+   * opens later (or is switched to another instrument) would paint every overlay
+   * even though its chart remembers some of them as off.
+   */
+  async function hydratePaneHidden(index, pane) {
+    if (!pane?.symbol || !pane?.interval) return;
+    const key = scopeKey(pane);
+    try {
+      const payload = await api.get(`/api/indicators/chart${query({ symbol: pane.symbol, interval: pane.interval })}`);
+      if (disposed || !paneCharts.has(index)) return;
+      if (!Array.isArray(payload.hidden)) return;
+      if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));
+      else hiddenByScope.delete(key);
+      repaintIndicatorResults();
+      renderIndicatorList();
+    } catch (error) {
+      // The overlay still works without the stored eyes; a later reload will
+      // bring the answer back. Silence beats an error toast over the candles.
+    }
   }
 
   function dropPane(index) {
@@ -1020,12 +1759,10 @@ export default async function marketsView(ctx, container, feature) {
     } catch (error) {
       // A pane that never finished building has nothing to release.
     }
+    insightGeneration += 1;
     entry.root.remove();
     paneCharts.delete(index);
-    paneInfo.delete(index);
   }
-
-  chartRoot.addEventListener('pointerdown', () => focusPane(0), true);
 
   function paintPaneFocus() {
     chartRoot.classList.toggle('chart--pane-focused', paneLayout.count > 1 && focusedPane === 0);
@@ -1038,14 +1775,23 @@ export default async function marketsView(ctx, container, feature) {
 
   function focusPane(index) {
     if (index === focusedPane || index >= paneLayout.count) return;
+    closeObjectMenu();
     focusedPane = index;
     paintPaneFocus();
-    renderIntervals();
+    const current = focusedSnapshot();
+    historySelect.value = String(current.requestedBars || 300);
     renderPairs();
+    renderIntervals();
+    renderChartActions();
+    renderHead();
   }
+
+  chartRoot.addEventListener('pointerdown', () => focusPane(0), true);
+  chartRoot.addEventListener('focusin', () => focusPane(0));
 
   function applyPanes(payload) {
     if (!payload || !Array.isArray(payload.panes)) return;
+    if (Array.isArray(payload.layouts) && payload.layouts.length) paneLayouts = payload.layouts;
     paneLayout = {
       id: payload.layout || 'single',
       label: payload.label || 'One chart',
@@ -1062,48 +1808,111 @@ export default async function marketsView(ctx, container, feature) {
       const entry = ensurePane(index);
       const pane = payload.panes.find((item) => item.index === index);
       entry.label.textContent = paneLabelText(pane, index);
-      if (pane) {
-        paneInfo.set(index, { symbol: pane.symbol, interval: pane.interval });
-        entry.chart.update(pane);
-      }
+      if (pane) { entry.snapshot = pane; entry.chart.update(pane); hydratePaneHidden(index, pane); }
     }
     for (const index of [...paneCharts.keys()]) {
       if (index >= paneLayout.count) dropPane(index);
     }
     paintPaneFocus();
-    renderIntervals();
+    if (focusedSnapshot().requestedBars) historySelect.value = String(focusedSnapshot().requestedBars);
     renderPairs();
+    renderIntervals();
+    renderChartActions();
+    renderHead();
+    scheduleInsights(150);
   }
 
-  async function cycleLayout() {
-    const next = PANE_ORDER[(PANE_ORDER.indexOf(paneLayout.id) + 1) % PANE_ORDER.length];
+  /** One cell per pane, drawn at the layout's own shape, so the menu is readable. */
+  function layoutMiniature(option) {
+    const cells = [];
+    for (let index = 0; index < option.count; index += 1) cells.push(el('span', { class: 'chart-layout-cell' }));
+    return el('span', {
+      class: 'chart-layout-mini',
+      style: {
+        gridTemplateColumns: `repeat(${option.columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${option.rows}, minmax(0, 1fr))`,
+      },
+    }, ...cells);
+  }
+
+  /** A list, not a cycle: pick the arrangement instead of pressing until it appears. */
+  function openLayoutMenu() {
+    if (!panesSupported) {
+      toast('This phone build cannot split the chart yet — update the app', { tone: 'error', title: 'Chart layout' });
+      return;
+    }
+    layoutDropdown?.close();
+    const rows = paneLayouts.map((option) => {
+      const active = option.id === paneLayout.id;
+      return el('button', {
+        class: `chart-layout-item${active ? ' is-active' : ''}`,
+        type: 'button',
+        role: 'menuitemradio',
+        'aria-checked': String(active),
+        onClick: () => {
+          layoutDropdown?.close();
+          layoutDropdown = null;
+          if (!active) chooseLayout(option.id);
+        },
+      },
+        layoutMiniature(option),
+        el('span', { class: 'chart-layout-item__label', text: option.label }),
+        el('span', { class: 'chart-layout-item__count', text: String(option.count) }),
+      );
+    });
+    layoutDropdown = modal({
+      title: 'Chart layout',
+      body: el('div', { class: 'chart-layout-list' }, ...rows),
+      onClose: () => { layoutDropdown = null; },
+    });
+  }
+
+  async function chooseLayout(id) {
     try {
-      applyPanes(await api.post('/api/markets/panes/layout', { layout: next }));
+      applyPanes(await api.post('/api/markets/panes/layout', { layout: id }));
     } catch (error) {
       toast(error.message, { tone: 'error', title: 'Chart layout' });
     }
   }
 
-  async function openChart(row, interval, { primary = false } = {}) {
-    const symbol = row?.symbol || snapshot.symbol;
-    const chosen = interval || snapshot.interval || '15';
+  async function openChart(row, interval) {
+    const current = focusedSnapshot();
+    const symbol = row?.symbol || current.symbol;
+    const chosen = interval || current.interval || '15';
     if (!symbol) {
       toast('Pick an instrument first', { tone: 'error' });
       return;
     }
+    // While a replay owns the main chart, its top rail selects the replay's
+    // timeframe. There is no second timeframe panel and no live-feed request.
+    if (replaying && focusedPane === 0) {
+      historyDialog?.setTimeframe?.(chosen);
+      snapshot = { ...snapshot, interval: historyDialog?.getTimeframe?.() || chosen };
+      renderIntervals();
+      return;
+    }
     // A focused extra pane takes the change; the shared chart keeps its route.
-    if (focusedPane > 0 && !primary) {
+    if (focusedPane > 0) {
+      const paneIndex = focusedPane;
       chartBusy.style.display = 'flex';
       try {
-        const result = await api.post('/api/markets/panes/open', { index: focusedPane, symbol, interval: chosen });
-        const entry = ensurePane(focusedPane);
-        entry.label.textContent = paneLabelText(result.chart || { symbol, interval: chosen }, focusedPane);
-        paneInfo.set(focusedPane, { symbol, interval: chosen });
-        renderIntervals();
-        renderPairs();
-        if (result.chart) entry.chart.update(result.chart);
-        toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${focusedPane + 1}`, { tone: 'ok' });
+        const result = await api.post('/api/markets/panes/open', { index: paneIndex, symbol, interval: chosen, bars: Number(historySelect.value || 300) });
+        const entry = paneCharts.get(paneIndex);
+        if (!entry) return;
+        entry.label.textContent = paneLabelText(result.chart || { symbol, interval: chosen }, paneIndex);
+        if (result.chart) {
+          insightGeneration += 1;
+          entry.indicatorResults = [];
+          entry.chart.setInsights(null);
+          entry.snapshot = result.chart;
+          entry.chart.update(result.chart);
+          hydratePaneHidden(paneIndex, result.chart);
+          scheduleInsights(150);
+        }
+        if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); }
+        toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${paneIndex + 1}`, { tone: 'ok' });
       } catch (error) {
+        if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); }
         toast(error.message, { tone: 'error', title: 'Chart' });
       } finally {
         chartBusy.style.display = 'none';
@@ -1204,9 +2013,9 @@ export default async function marketsView(ctx, container, feature) {
 
   function applyCandles(theme) { return updateCandles({ theme: theme.id }); }
 
-  function paintChartStyle() {
+  function currentChartStyle() {
     const skin = activeStyle || skins.find((entry) => entry.id === activeSkin) || skins[0] || {};
-    lastChartStyle = {
+    return {
       background: skin.background || '#101010',
       grid: skin.grid || 'rgba(233,228,214,0.08)',
       axisText: skin.axisText || '#8b877b',
@@ -1220,24 +2029,35 @@ export default async function marketsView(ctx, container, feature) {
       bear: candleColors.bear || skin.bear || '#0f0f0f',
       ...candleAppearance,
     };
-    chart.setStyle(lastChartStyle);
-    chart.redraw();
-    for (const entry of paneCharts.values()) {
-      entry.chart.setStyle(lastChartStyle);
-      entry.chart.redraw();
+  }
+
+  function paintChartStyle() {
+    const style = currentChartStyle();
+    for (const target of [chart, ...[...paneCharts.values()].map((entry) => entry.chart)]) {
+      target.setStyle(style);
+      target.redraw();
     }
   }
 
   function applyChart(payload) {
+    // While a replay is on screen the chart belongs to revealed history; a live
+    // tick must not repaint it. The replay's own paint() bypasses this.
+    if (replaying && !payload.replay) return;
     const symbolChanged = Boolean(payload.symbol && payload.symbol !== snapshot.symbol);
     if ((payload.symbol && payload.symbol !== snapshot.symbol) || (payload.interval && payload.interval !== snapshot.interval)) {
       insightGeneration += 1;
+      primaryIndicatorResults = [];
       chart.setInsights(null);
+      if (symbolChanged) {
+        activeIndicators = [];
+        for (const entry of paneCharts.values()) { entry.indicatorResults = []; entry.chart.setInsights(null); }
+        renderIndicatorList();
+      }
       showIndicatorIssues([]);
     }
     snapshot = { ...snapshot, ...payload };
-    if (payload.requestedBars) historySelect.value = String(payload.requestedBars);
-    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+    if (focusedPane === 0 && payload.requestedBars) historySelect.value = String(payload.requestedBars);
+    paintAlerts();
     chart.update(snapshot);
     if (Array.isArray(payload.drawings)) renderDrawings(payload.drawings);
     else if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
@@ -1260,28 +2080,42 @@ export default async function marketsView(ctx, container, feature) {
     if (!data || !Number.isInteger(data.index) || data.index === 0) return;
     const entry = paneCharts.get(data.index);
     if (!entry) return;
-    entry.chart.update(data);
-    entry.label.textContent = paneLabelText(data, data.index);
-    const known = paneInfo.get(data.index);
-    if (data.symbol && (!known || known.symbol !== data.symbol || known.interval !== data.interval)) {
-      paneInfo.set(data.index, { symbol: data.symbol, interval: data.interval });
-      if (data.index === focusedPane) { renderIntervals(); renderPairs(); }
+    if ((data.symbol && data.symbol !== entry.snapshot?.symbol) || (data.interval && data.interval !== entry.snapshot?.interval)) {
+      insightGeneration += 1; entry.indicatorResults = []; entry.chart.setInsights(null);
     }
+    entry.snapshot = { ...entry.snapshot, ...data };
+    entry.chart.update(entry.snapshot);
+    entry.label.textContent = paneLabelText(entry.snapshot, data.index);
+    if (focusedPane === data.index) {
+      if (entry.snapshot.requestedBars) historySelect.value = String(entry.snapshot.requestedBars);
+      renderPairs(); renderIntervals(); renderChartActions(); renderHead();
+    }
+    scheduleInsights();
   }));
 
   off.push(bus.on('chart.update', (data) => {
     if (!data) return;
+    // While a replay owns the chart every live tick would yank the candles back
+    // to today — that is the page flickering between the HistData archive and the
+    // live feed. Only the replay's own paint may write to the chart then.
+    if (replaying) return;
     const symbolChanged = Boolean(data.symbol && data.symbol !== snapshot.symbol);
     if ((data.symbol && data.symbol !== snapshot.symbol) || (data.interval && data.interval !== snapshot.interval)) {
       insightGeneration += 1;
+      primaryIndicatorResults = [];
       chart.setInsights(null);
+      if (symbolChanged) {
+        activeIndicators = [];
+        for (const entry of paneCharts.values()) { entry.indicatorResults = []; entry.chart.setInsights(null); }
+        renderIndicatorList();
+      }
       showIndicatorIssues([]);
     }
     snapshot = { ...snapshot, ...data };
-    if (data.requestedBars) historySelect.value = String(data.requestedBars);
+    if (focusedPane === 0 && data.requestedBars) historySelect.value = String(data.requestedBars);
     chart.update(snapshot);
     if (symbolChanged) { chart.setDrawings([]); refreshDrawings(); }
-    chart.setAlerts(alertLevels.filter((a) => a.enabled && a.symbol === snapshot.symbol));
+    paintAlerts();
     renderIntervals();
     renderChartActions();
     renderStatus();
@@ -1290,7 +2124,11 @@ export default async function marketsView(ctx, container, feature) {
     scheduleInsights();
   }));
 
-  off.push(bus.on('indicators.changed', () => scheduleInsights(150)));
+  off.push(bus.on('indicators.changed', () => {
+    // An in-flight run may contain an attachment that was just hidden or removed.
+    insightGeneration += 1;
+    scheduleInsights(150);
+  }));
 
   off.push(bus.on('settings.changed', (data) => {
     if (!data) return;
@@ -1312,19 +2150,14 @@ export default async function marketsView(ctx, container, feature) {
   // Escape leaves the full-screen chart, and the browser's own fullscreen exit
   // has to put the card back too.
   const onKey = (event) => {
-    if (event.defaultPrevented || event.key !== 'Escape') return;
-    if (drawingMenu.open && !chartCard.classList.contains('chart-card--full')) drawingMenu.open = false;
-    else if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
-  };
-  const onOutsideDrawingMenu = (event) => {
-    if (!chartCard.classList.contains('chart-card--full') && drawingMenu.open && !drawingMenu.contains(event.target)) drawingMenu.open = false;
+    if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+    if (!objectMenu.hidden) { closeObjectMenu(); return; }
+    if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
   };
   const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };
   window.addEventListener('keydown', onKey);
-  document.addEventListener('pointerdown', onOutsideDrawingMenu);
   document.addEventListener('fullscreenchange', onFullscreen);
   off.push(() => window.removeEventListener('keydown', onKey));
-  off.push(() => document.removeEventListener('pointerdown', onOutsideDrawingMenu));
   off.push(() => document.removeEventListener('fullscreenchange', onFullscreen));
 
   await loadAll();
@@ -1341,6 +2174,10 @@ export default async function marketsView(ctx, container, feature) {
     alertDialog?.close();
     indicatorDialog?.close();
     historyDialog?.close();
+    layoutDropdown?.close();
+    // The pinned palette is a chart overlay: it must not outlive the page.
+    pinnedToolsContainer.remove();
+    for (const index of [...paneCharts.keys()]) dropPane(index);
     chart.destroy();
   };
 }

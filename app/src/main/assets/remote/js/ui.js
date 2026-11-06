@@ -16,27 +16,29 @@ import { t } from './i18n.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const ICONS = {
+  inbox: ['M3 13l3-8h12l3 8', 'M3 13v6h18v-6', 'M3 13h5l1 3h6l1-3h5'],
   sun: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8', 'M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'],
   activity: ['M2 12h5l3-8 4 16 3-8h5'],
   key: ['M14 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8', 'M11 13l-8 8M5 19l-2-2M8 16l-2-2'],
   sparkles: ['M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'],
+  bug: ['M12 9.5a3.5 4 0 0 1 3.5 4v3a3.5 4 0 0 1-7 0v-3a3.5 4 0 0 1 3.5-4z', 'M12 9.5V7', 'M9.6 6.2L8 3.8', 'M14.4 6.2L16 3.8', 'M8.5 12.5H5', 'M19 12.5h-3.5', 'M9 16.5l-2.4 2.4', 'M15 16.5l2.4 2.4'],
   brush: ['M14 4l6 6-8 8-6-6z', 'M6 12c-6 0 0 10-5 9 6 2 10-2 7-5'],
   indicators: ['M3 17l5-8 5 5 8-11', 'M3 21h18'],
   function: ['M4 19c2 0 3-1 3-4V9c0-3 1-4 3-4', 'M5 11h6', 'M14 9l6 6', 'M20 9l-6 6'],
   attach: ['M12 3v10', 'M8 9l4 4 4-4', 'M5 15v4h14v-4'],
   cursor: ['M5 3l14 8-6 2-2 6z'],
-  trend: ['M4 18L20 6', 'M4 18h4', 'M4 18v-4'],
-  ray: ['M4 18L20 6', 'M16 6h4v4'],
-  extended: ['M2 20L22 4', 'M6 16l2 2', 'M16 6l2 2'],
+  trend: ['M6 17L18 7', 'M4 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0', 'M16 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0'],
+  ray: ['M6 18L20 5', 'M16 5h4v4', 'M3 19a2 2 0 1 0 4 0 2 2 0 0 0-4 0'],
+  extended: ['M3 20L21 4', 'M3 16v4h4', 'M17 4h4v4'],
   hline: ['M3 12h18', 'M7 9v6', 'M17 9v6'],
   vline: ['M12 3v18', 'M9 7h6', 'M9 17h6'],
   rect: ['M4 6h16v12H4z'],
   ellipse: ['M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z'],
-  fib: ['M4 5h16', 'M4 9h16', 'M4 12h16', 'M4 15h16', 'M4 19h16', 'M7 5v14'],
-  channel: ['M4 16L20 8', 'M4 20L20 12', 'M4 16v4', 'M20 8v4'],
+  fib: ['M5 4h14', 'M5 8h10', 'M5 11h14', 'M5 14h10', 'M5 17h14', 'M5 20h10'],
+  channel: ['M4 14L19 5', 'M5 20l15-9', 'M4 14l1 6', 'M19 5l1 6'],
   text: ['M5 6h14', 'M12 6v13', 'M9 19h6'],
-  longPosition: ['M4 5h16v7H4z', 'M4 12h16v7H4z', 'M12 10V6M10 8l2-2 2 2'],
-  shortPosition: ['M4 5h16v7H4z', 'M4 12h16v7H4z', 'M12 14v4M10 16l2 2 2-2'],
+  longPosition: ['M4 4h16v16H4z', 'M4 13h16', 'M12 11V6', 'M9.5 8.5L12 6l2.5 2.5'],
+  shortPosition: ['M4 4h16v16H4z', 'M4 11h16', 'M12 13v5', 'M9.5 15.5L12 18l2.5-2.5'],
   measure: ['M4 18L18 4', 'M4 18h5', 'M4 18v-5', 'M18 4h-5', 'M18 4v5'],
   eraser: ['M7 17l8-8 4 4-6 6H9z', 'M5 19h14'],
   undo: ['M8 5L3 10l5 5', 'M3 10h11a6 6 0 0 1 0 12h-3'],
@@ -49,6 +51,7 @@ const ICONS = {
   unlock: ['M5 10h14v11H5z', 'M8 10V7a4 4 0 0 1 7-2'],
   trash: ['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'],
   play: ['M7 4l13 8-13 8z'],
+  rewind: ['M11 5 3 12l8 7z', 'M21 5l-8 7 8 7z'],
   stop: ['M6 6h12v12H6z'],
   refresh: ['M20 12a8 8 0 1 1-2.6-5.9', 'M20 4v5h-5'],
   plus: ['M12 5v14', 'M5 12h14'],
@@ -61,11 +64,16 @@ const ICONS = {
   menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
   share: ['M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6', 'M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6', 'M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6', 'M8.6 10.5l6.8-4M8.6 13.5l6.8 4'],
   send: ['M4 12l16-8-6 16-2.5-7.5z'],
+  arrowUp: ['M12 19V5', 'M5 12l7-7 7 7'],
+  paperclip: ['M21 11.5l-8.2 8.2a5.5 5.5 0 0 1-7.8-7.8l8.2-8.2a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.9 1.9 0 0 1-2.6-2.6l7.6-7.6'],
+  globe: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18', 'M3 12h18', 'M12 3a15 15 0 0 1 0 18', 'M12 3a15 15 0 0 0 0 18'],
   alert: ['M12 4l9 16H3z', 'M12 10v4', 'M12 17.5v.5'],
   chart: ['M4 20V8', 'M10 20V4', 'M16 20v-8', 'M22 20H2'],
   link: ['M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 1 0-5.7-5.7L11 7.3', 'M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 1 0 5.7 5.7l1.2-1.2'],
   device: ['M4 5h11v11H4z', 'M18 8h2v9h-6v-2', 'M7 19h5'],
   eye: ['M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z', 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'],
+  eyeOff: ['M3 3l18 18', 'M10.6 6.1A11.8 11.8 0 0 1 12 6c6.4 0 10 6 10 6a16 16 0 0 1-3.1 3.4', 'M6.2 7.7A16.6 16.6 0 0 0 2 12s3.6 6 10 6c1.6 0 3-.4 4.2-1', 'M10 10a2.8 2.8 0 0 0 4 4'],
+  grid: ['M4 5h16v14H4z', 'M4 10h16', 'M10 10v9'],
   book: ['M4 5h7v15H4z', 'M13 5h7v15h-7z'],
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
   bolt: ['M13 3L5 14h6l-1 7 8-11h-6z'],
@@ -79,9 +87,14 @@ const ICONS = {
   monitor: ['M3 5h18v11H3z', 'M9 20h6', 'M12 16v4'],
   code: ['M9 7l-5 5 5 5', 'M15 7l5 5-5 5'],
   checklist: ['M4 6.5l2 2 3-3.5', 'M4 13l2 2 3-3.5', 'M13 7h7', 'M13 15h7', 'M4 19.5h16'],
+  droplet: ['M12 3s6.2 6.6 6.2 10.9a6.2 6.2 0 1 1-12.4 0C5.8 9.6 12 3 12 3z'],
+  lineWeight: ['M5 9h14', 'M5 15h14', 'M3 5v4', 'M21 5v4', 'M3 13v4', 'M21 13v4'],
+  lineStyle: ['M3 12h5', 'M10 12h4', 'M16 12h5'],
+  channelWidth: ['M4 19L16 7', 'M8 22L20 10', 'M14 5l2.5-2.5', 'M17 13l2.5-2.5'],
+  star: ['M12 2l2.7 6.5 6.7 2.2-4.9 4.7L12 14l-3.9 4.7-4.9-4.7 6.7-2.2z', 'M12 8a4 4 0 1 0 0-8 4 4 0 0 0 0 8'],
 };
 
-const FILLED = new Set(['play', 'stop', 'bolt']);
+const FILLED = new Set(['play', 'rewind', 'stop', 'bolt', 'star']);
 
 export function icon(name, size = 15) {
   const paths = ICONS[name] || ICONS.link;
@@ -415,6 +428,39 @@ export function modal({ title, rune = null, body, actions = null, onClose = null
   document.addEventListener('keydown', onKey);
   panel.querySelector('button[aria-label="Close"]')?.focus();
   return { node: backdrop, close };
+}
+
+/**
+ * Ask before something irreversible, in the app's own card rather than the
+ * browser's confirm() dialog. Resolves true only when the action was confirmed;
+ * Escape, the backdrop and Cancel all resolve false.
+ */
+export function confirmAction({ title, message, confirmLabel = 'Delete', cancelLabel = 'Cancel', tone = 'danger' }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const settle = (value) => {
+      if (answered) return;
+      answered = true;
+      resolve(value);
+      dialog.close();
+    };
+    const dialog = modal({
+      title,
+      rune: '𐰔',
+      body: el('p', { class: 'hint', text: message }),
+      actions: [
+        button(cancelLabel, { variant: 'quiet', onClick: () => settle(false) }),
+        button(confirmLabel, { variant: tone === 'danger' ? 'red' : 'bone', icon: tone === 'danger' ? 'trash' : 'check', onClick: () => settle(true) }),
+      ],
+      // The close button and Escape come through here; the action must then be
+      // treated as refused, never as accepted.
+      onClose: () => settle(false),
+    });
+    dialog.node.querySelector('.modal').classList.add('modal--confirm');
+    // Keyboard users land on Cancel, not on the destructive button: a stray
+    // Enter must not delete a dossier.
+    dialog.node.querySelector('.modal .row .button')?.focus();
+  });
 }
 
 // ------------------------------------------------------------------- formatting

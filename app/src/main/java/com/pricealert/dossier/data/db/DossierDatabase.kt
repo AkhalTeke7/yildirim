@@ -43,6 +43,28 @@ data class TradeEntity(
     @ColumnInfo(defaultValue = "'[]'") val strategiesJson: String = "[]",
     @ColumnInfo(defaultValue = "''") val tags: String = "",
     @ColumnInfo(defaultValue = "'[]'") val imagesJson: String = "[]",
+    /**
+     * The stop the position tool carried when the chart was sent to the journal.
+     * Entry and exit already had columns; without this one the stop was drawn on
+     * the picture and then lost, so the risk was only ever readable in `note`.
+     */
+    @ColumnInfo(defaultValue = "''") val stop: String = "",
+    /**
+     * The journal this entry is filed under — `live` (the chart rail), `backtest`
+     * (a replay capture), or the id of a custom journal the trader created.
+     * Room keeps the SQL default even after this lands so an upgrade never loses rows.
+     */
+    @ColumnInfo(defaultValue = "'live'") val journal: String = "live",
+)
+
+/** A journal folder: built-ins (`live`, `backtest`) plus any the trader creates. */
+@Entity(tableName = "journal_folders")
+data class JournalFolderEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long = 0L,
+    /** 1 for Backtest/Live — built-ins cannot be renamed or deleted. */
+    @ColumnInfo(defaultValue = "0") val builtin: Int = 0,
 )
 
 @Dao
@@ -73,6 +95,30 @@ interface TradeDao {
 
     @Query("UPDATE trades SET strategy = :newName WHERE strategy = :oldName")
     suspend fun renameStrategy(oldName: String, newName: String)
+
+    @Query("UPDATE trades SET journal = :to WHERE journal = :from")
+    suspend fun rehomeJournal(from: String, to: String): Int
+}
+
+@Dao
+interface JournalFolderDao {
+    @Query("SELECT * FROM journal_folders ORDER BY builtin DESC, CASE id WHEN 'live' THEN 0 WHEN 'backtest' THEN 1 ELSE 2 END, createdAt ASC, name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<JournalFolderEntity>>
+
+    @Query("SELECT * FROM journal_folders ORDER BY builtin DESC, CASE id WHEN 'live' THEN 0 WHEN 'backtest' THEN 1 ELSE 2 END, createdAt ASC, name COLLATE NOCASE ASC")
+    suspend fun allOnce(): List<JournalFolderEntity>
+
+    @Query("SELECT * FROM journal_folders WHERE id = :id LIMIT 1")
+    suspend fun byId(id: String): JournalFolderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(folder: JournalFolderEntity)
+
+    @Update
+    suspend fun update(folder: JournalFolderEntity)
+
+    @Query("DELETE FROM journal_folders WHERE id = :id AND builtin = 0")
+    suspend fun deleteCustom(id: String): Int
 }
 
 /** Strategies managed by the trader; each trade stores the selected strategy name. */
@@ -112,6 +158,8 @@ data class AlertEntity(
     val note: String,
     val channel: String,
     val symbol: String,
+    /** "price" (a level crossing) or "time" (a vertical level: the clock fires it). */
+    @ColumnInfo(defaultValue = "'price'") val kind: String = KIND_PRICE,
     val state: String,           // "up" (price must rise to target) or "down"
     val currentPrice: Double?,
     val enabled: Int = 1,
@@ -128,7 +176,19 @@ data class AlertEntity(
     @ColumnInfo(defaultValue = "''") val structureState: String = "",
     /** Human-readable last pattern outcome, e.g. "Sweep rejected" / "Invalid break". */
     @ColumnInfo(defaultValue = "''") val lastStructureEvent: String = "",
-)
+    /**
+     * Epoch ms a time alert fires at. A time alert has no price: `target` keeps
+     * the epoch for the shared rows, and this column is the clock the engine
+     * compares against, so the two kinds never drift apart.
+     */
+    @ColumnInfo(defaultValue = "0") val triggerTime: Long = 0L,
+) {
+    val isTimeAlert: Boolean get() = kind == KIND_TIME
+    companion object {
+        const val KIND_PRICE = "price"
+        const val KIND_TIME = "time"
+    }
+}
 
 @Dao
 interface AlertDao {
@@ -140,6 +200,14 @@ interface AlertDao {
 
     @Query("SELECT * FROM alerts WHERE enabled = 1")
     suspend fun enabledOnce(): List<AlertEntity>
+
+    /** Time alerts due at [now] or earlier; the room stays the single source. */
+    @Query("SELECT * FROM alerts WHERE enabled = 1 AND kind = 'time' AND triggerTime > 0 AND triggerTime <= :now")
+    suspend fun dueTimeAlerts(now: Long): List<AlertEntity>
+
+    /** The nearest armed time alert, so the alarm can be scheduled ahead. */
+    @Query("SELECT * FROM alerts WHERE enabled = 1 AND kind = 'time' AND triggerTime > :now ORDER BY triggerTime ASC LIMIT 1")
+    suspend fun nextTimeAlert(now: Long): AlertEntity?
 
     @Query("SELECT * FROM alerts WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): AlertEntity?
@@ -188,6 +256,13 @@ interface AlertDao {
         id: String, target: Double, direction: String, precision: Int,
         targetInput: String, note: String, channel: String, symbol: String,
     ): Int
+
+    /** Claim a time alert only if its clock is still exactly the one that fired. */
+    @Query(
+        "DELETE FROM alerts WHERE id = :id AND enabled = 1 AND kind = 'time' " +
+            "AND triggerTime = :triggerTime AND channel = :channel"
+    )
+    suspend fun deleteIfTimeAlert(id: String, triggerTime: Long, channel: String): Int
 
     @Query("DELETE FROM alerts WHERE id = :id")
     suspend fun delete(id: String)
@@ -275,6 +350,12 @@ interface AiMessageDao {
 
     @Query("DELETE FROM ai_messages WHERE skillId = :skillId")
     suspend fun clearThread(skillId: String)
+
+    @Query("SELECT * FROM ai_messages ORDER BY skillId ASC, id ASC")
+    suspend fun allOnce(): List<AiMessageEntity>
+
+    @Query("DELETE FROM ai_messages")
+    suspend fun clearAll(): Int
 }
 
 @Database(
@@ -287,12 +368,14 @@ interface AiMessageDao {
         JournalStrategyEntity::class,
     IndicatorScriptEntity::class,
     ChartIndicatorEntity::class,
+    JournalFolderEntity::class,
     ],
-    version = 9,
+    version = 12,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
     abstract fun tradeDao(): TradeDao
+    abstract fun journalFolderDao(): JournalFolderDao
     abstract fun alertDao(): AlertDao
     abstract fun triggeredDao(): TriggeredDao
     abstract fun skillDao(): SkillDao
@@ -420,6 +503,43 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the time-alert kind. Existing rows stay ordinary price alerts
+         * (`kind = 'price'`, `triggerTime = 0`), so nothing already armed changes
+         * meaning or starts firing on the clock.
+         */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alerts ADD COLUMN kind TEXT NOT NULL DEFAULT 'price'")
+                db.execSQL("ALTER TABLE alerts ADD COLUMN triggerTime INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN stop TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Built-in journals: the ones the replay and the chart rail file into.
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS journal_folders (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        name TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        builtin INTEGER NOT NULL DEFAULT 0
+                    )
+                """.trimIndent())
+                db.execSQL("INSERT OR IGNORE INTO journal_folders (id, name, createdAt, builtin) VALUES ('live', 'Live', 0, 1)")
+                db.execSQL("INSERT OR IGNORE INTO journal_folders (id, name, createdAt, builtin) VALUES ('backtest', 'Backtest', 0, 1)")
+                // Existing entries were filed from the live chart rail — the replay
+                // path keeps its own label only from this build on.
+                db.execSQL("ALTER TABLE trades ADD COLUMN journal TEXT NOT NULL DEFAULT 'live'")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -436,6 +556,9 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    MIGRATION_9_10,
+                    MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

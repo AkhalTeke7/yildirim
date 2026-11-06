@@ -9,6 +9,8 @@ import com.pricealert.dossier.backtest.HistDataDownload
 import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.HistDataStore
+import com.pricealert.dossier.backtest.ReplayClock
+import com.pricealert.dossier.backtest.isRefreshTarget
 import com.pricealert.dossier.alert.AlertFactory
 import com.pricealert.dossier.alert.StructureCodec
 import com.pricealert.dossier.alert.TradingViewStreamService
@@ -27,12 +29,15 @@ import com.pricealert.dossier.data.ai.maskKey
 import com.pricealert.dossier.data.ai.mergeSkills
 import com.pricealert.dossier.data.ai.providerById
 import com.pricealert.dossier.data.ai.validateKey
+import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.ChartPaneLayout
+import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.local.ChartSnapshot
 import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
@@ -95,8 +100,10 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Every feature endpoint the Remote Access API exposes, grouped the way the app
@@ -114,6 +121,57 @@ import java.net.SocketTimeoutException
  * The paths below are exactly the ones [RemoteFeatures] declares; the build's
  * endpoint inventory check compares the two lists.
  */
+
+// ====================================================================== feedback
+
+/**
+ * File a bug report or a feature request with the admin Worker — the same place the phone
+ * reads announcements from. The dashboard posts `{ kind, message, imageDataUrl? }`; the
+ * image is decoded, bounded and re-encoded on the phone so it always fits the Worker's
+ * 600 KB cap, then relayed. The user never sees the Worker's address or its APP_KEY.
+ */
+private fun Route.feedbackRoutes(deps: ServerDeps) {
+    route("/api/feedback") {
+        post {
+            call.require(deps) ?: return@post
+            val gate = com.pricealert.dossier.data.admin.FeatureGate
+            if (!gate.isEnabled("feedback")) {
+                call.fail(HttpStatusCode.Forbidden, gate.message("feedback"))
+                return@post
+            }
+            val body = call.bodyObject()
+            val kind = when (body.text("kind", 16).lowercase(Locale.ROOT)) {
+                "bug" -> "bug"
+                "feature" -> "feature"
+                else -> {
+                    call.fail(HttpStatusCode.BadRequest, "kind must be 'bug' or 'feature'")
+                    return@post
+                }
+            }
+            val message = body.text("message", Limits.TEXT)
+            if (message.length < 3) {
+                call.fail(HttpStatusCode.BadRequest, "Write a little more so the team can act on it")
+                return@post
+            }
+            val imageDataUrl = body.rawText("imageDataUrl", Limits.IMAGE + 100)
+            val image = if (imageDataUrl.isNotBlank()) {
+                com.pricealert.dossier.data.admin.FeedbackRelay.encodeFeedbackImageDataUrl(imageDataUrl)
+                    ?: run {
+                        call.fail(HttpStatusCode.BadRequest, "The attached image could not be decoded")
+                        return@post
+                    }
+            } else null
+            val id = runCatching {
+                com.pricealert.dossier.data.admin.FeedbackRelay.send(deps.app, kind, message, image, platform = "web")
+            }.getOrElse { error ->
+                call.fail(HttpStatusCode.BadGateway, error.message?.take(200) ?: "The report could not reach the team")
+                return@post
+            }
+            call.json(JSONObject().put("ok", true).put("id", id ?: JSONObject.NULL))
+        }
+    }
+}
+
 internal fun Route.featureRoutes(deps: ServerDeps) {
     marketsRoutes(deps)
     alertsRoutes(deps)
@@ -124,7 +182,13 @@ internal fun Route.featureRoutes(deps: ServerDeps) {
     aiRoutes(deps)
     indicatorRoutes(deps)
     settingsRoutes(deps)
+    inboxRoutes(deps)
+    feedbackRoutes(deps)
 }
+
+private const val MAX_REPLAY_BURST = 240
+/** Enough M1 bars to serve even a full day-candle burst without letting one response balloon. */
+private const val MAX_REPLAY_BURST_BARS = 2000
 
 private const val TAG = "Yildirim.Remote"
 
@@ -138,21 +202,44 @@ private val REMOTE_CHART_INTERVALS: List<Pair<String, String>> = ChartTimeframe.
 // ======================================================================= markets
 
 private val historyDownloadMutex = Mutex()
+private val historyDownloadProgress = ConcurrentHashMap<String, String>()
 
 private fun Route.marketsRoutes(deps: ServerDeps) {
     route("/api/markets") {
 
         /** Historical data remains in the phone's app-private database, separate from live feeds. */
+        fun contextJson(store: HistDataStore, symbol: String, before: Long, months: Int, minutes: Int): JSONObject {
+            val from = ReplayClock.lookbackStart(before, months)
+            val until = ReplayClock.bucketStart(before, minutes)
+            val context = store.aggregate(symbol, from, until, minutes)
+            return JSONObject()
+                .put("context", jsonArray(context, RemoteJson::candle))
+                .put("contextStart", context.firstOrNull()?.time ?: before)
+                .put("contextCount", context.size)
+        }
+
         get("history") {
             call.require(deps) ?: return@get
             val requested = call.query("symbol").orEmpty()
             val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
             val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
             if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
-            val first = withContext(Dispatchers.IO) { HistDataStore.instance(deps.app).first(symbol) }
+            val (first, last) = withContext(Dispatchers.IO) {
+                HistDataStore.instance(deps.app).first(symbol) to HistDataStore.instance(deps.app).last(symbol)
+            }
             call.json(JSONObject().put("symbol", symbol).put("available", first != null)
                 .put("first", first?.time ?: JSONObject.NULL)
+                .put("last", last?.time ?: JSONObject.NULL)
                 .put("differentFeed", symbol == "NSXUSD" || symbol == "SPXUSD"))
+        }
+        get("history/progress") {
+            call.require(deps) ?: return@get
+            val requested = call.query("symbol").orEmpty()
+            val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
+            val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
+            if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
+            val message = historyDownloadProgress[symbol]
+            call.json(JSONObject().put("active", message != null).put("message", message ?: JSONObject.NULL))
         }
         post("history") {
             call.require(deps) ?: return@post
@@ -165,42 +252,140 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             val store = HistDataStore.instance(deps.app)
             try {
                 val result = when (action) {
-                    "periods" -> withContext(Dispatchers.IO) {
-                        val job = currentCoroutineContext()
-                        val periods = HistDataDownload().availablePeriods(symbol) { job.ensureActive() }
-                        JSONObject().put("periods", JSONArray(periods.filterNot { store.downloaded(symbol, it) }))
+                    "periods" -> {
+                        historyDownloadProgress[symbol] = "Contacting HistData catalog…"
+                        val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val job = currentCoroutineContext()
+                                val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
+                                val periods = HistDataDownload().availablePeriods(symbol, progress = report) { job.ensureActive() }
+                                // The trailing (still-growing) months are offered again even
+                                // when saved — re-fetching extends the store to today.
+                                JSONObject().put("periods", JSONArray(periods.filterNot { !isRefreshTarget(it, today) && store.downloaded(symbol, it) }))
+                            }
+                        } finally { historyDownloadProgress.remove(symbol) }
                     }
                     "download" -> {
                         val period = body.text("period", 6)
                         require(period.matches(Regex("\\d{4}(?:\\d{2})?"))) { "Invalid history period" }
-                        historyDownloadMutex.withLock {
-                            withContext(Dispatchers.IO) {
-                                val job = currentCoroutineContext()
-                                val client = HistDataDownload()
-                                val imported = importHistDataPeriod(symbol, period, deps.app.cacheDir,
-                                    alreadyDownloaded = { store.downloaded(symbol, it) },
-                                    download = { label, file -> client.download(symbol, label, file) { job.ensureActive() } },
-                                    importArchive = { label, file -> store.importArchive(symbol, label, file) { job.ensureActive() } },
-                                    checkCancelled = { job.ensureActive() })
-                                JSONObject().put("ok", true).put("period", period)
-                                    .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
+                        val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
+                        historyDownloadProgress[symbol] = "Waiting to download $period from HistData…"
+                        try {
+                            historyDownloadMutex.withLock {
+                                withContext(Dispatchers.IO) {
+                                    val job = currentCoroutineContext()
+                                    val client = HistDataDownload()
+                                    val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
+                                    val imported = importHistDataPeriod(symbol, period, deps.app.cacheDir,
+                                        alreadyDownloaded = { label ->
+                                            store.downloaded(symbol, label) && !isRefreshTarget(label, today)
+                                        },
+                                        download = { label, file -> client.download(symbol, label, file, progress = report) { job.ensureActive() } },
+                                        importArchive = { label, file ->
+                                            store.importArchive(symbol, label, file,
+                                                progress = { count -> report("Importing $label · ${count} candles…") }) { job.ensureActive() }
+                                        },
+                                        checkCancelled = { job.ensureActive() },
+                                        progress = report)
+                                    JSONObject().put("ok", true).put("period", period)
+                                        .put("imported", imported.imported).put("missing", JSONArray(imported.missing))
+                                }
+                            }
+                        } finally { historyDownloadProgress.remove(symbol) }
+                    }
+                    "open", "context", "next" -> withContext(Dispatchers.IO) {
+                        val minutes = ReplayClock.normalize(body.optInt("timeframeMinutes", 1))
+                        val months = body.optInt("lookbackMonths", ReplayClock.LOOKBACK_MONTHS)
+                            .coerceIn(1, ReplayClock.MAX_LOOKBACK_MONTHS)
+                        when (action) {
+                            "open" -> {
+                                val day = LocalDate.parse(body.text("date", 10))
+                                val clock = runCatching { LocalTime.parse(body.text("time", 5)) }.getOrElse { LocalTime.MIDNIGHT }
+                                val start = day.atTime(clock).toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
+                                val first = store.atOrAfter(symbol, start)
+                                if (first == null) {
+                                    JSONObject().put("found", false).put("gap", false)
+                                        .put("end", JSONObject.NULL).put("start", JSONObject.NULL)
+                                        .put("context", JSONArray()).put("contextStart", JSONObject.NULL)
+                                        .put("candles", JSONArray())
+                                } else {
+                                    val end = store.last(symbol)?.time ?: first.time
+                                    val seed = store.range(symbol, first.time - 1, Long.MAX_VALUE, ReplayClock.SEED_BARS)
+                                    contextJson(store, symbol, first.time, months, minutes)
+                                        .put("found", true).put("gap", false)
+                                        .put("end", end).put("start", first.time)
+                                        .put("candles", jsonArray(seed, RemoteJson::candle))
+                                }
+                            }
+                            "context" -> {
+                                val before = body.optLong("before", 0L)
+                                require(before > 0) { "Invalid replay timestamp" }
+                                contextJson(store, symbol, before, months, minutes)
+                            }
+                            else -> {
+                                require(body.has("after")) { "Missing replay timestamp" }
+                                val after = body.optLong("after", Long.MIN_VALUE)
+                                require(after > 0) { "Invalid replay timestamp" }
+                                val steps = body.optInt("steps", 1).coerceIn(1, MAX_REPLAY_BURST)
+                                if (steps <= 1) {
+                                    val next = store.next(symbol, after)
+                                    if (next == null) {
+                                        JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
+                                    } else {
+                                        // One *displayed* candle: all M1 bars in the next bar's
+                                        // UTC−5 bucket, never a whole minute at higher timeframes.
+                                        val until = ReplayClock.bucketEnd(next.time, minutes)
+                                        val chunk = store.range(symbol, after, until, minutes)
+                                        val gap = (chunk.firstOrNull()?.time?.minus(after) ?: 0L) > ReplayClock.MINUTE_MS ||
+                                            chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+                                        val withhold = gap && body.optBoolean("positionOpen", false) &&
+                                            !body.optBoolean("allowGap", false)
+                                        val revealed: List<Candle> = if (withhold) emptyList() else chunk
+                                        JSONObject().put("found", true).put("gap", withhold)
+                                            .put("candles", jsonArray(revealed, RemoteJson::candle))
+                                    }
+                                } else {
+                                    // Burst mode (the replay's Play button): several displayed
+                                    // candles per call so the configured speed is honoured,
+                                    // not limited by one HTTP round trip per candle. Same laws:
+                                    // no invented bars, only the gap candle is withheld, the
+                                    // reserved day is never served.
+                                    val ceiling = store.last(symbol)?.let { ReplayClock.reservedDayStart(it.time) }
+                                    var cursor = after
+                                    var revealedBars = 0
+                                    var gapStop = false
+                                    var servedAny = false
+                                    val revealed = mutableListOf<Candle>()
+                                    for (i in 0 until steps) {
+                                        if (revealedBars >= MAX_REPLAY_BURST_BARS) break
+                                        val next = store.next(symbol, cursor) ?: break
+                                        val until = ReplayClock.bucketEnd(next.time, minutes)
+                                        val bucket = store.range(symbol, cursor, until, minutes)
+                                        if (bucket.isEmpty()) break
+                                        val beforeCeiling = if (ceiling != null) bucket.filter { it.time < ceiling } else bucket
+                                        if (beforeCeiling.isEmpty()) break // reserved day reached: nothing more to offer
+                                        val gap = (beforeCeiling.firstOrNull()?.time?.minus(cursor) ?: 0L) > ReplayClock.MINUTE_MS ||
+                                            beforeCeiling.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+                                        if (gap && body.optBoolean("positionOpen", false) && !body.optBoolean("allowGap", false)) {
+                                            gapStop = true // everything up to the gap has been revealed; stop here
+                                            break
+                                        }
+                                        revealed.addAll(beforeCeiling)
+                                        revealedBars += beforeCeiling.size
+                                        cursor = beforeCeiling.last().time
+                                        servedAny = true
+                                        if (beforeCeiling.size < bucket.size) break // the ceiling cut this bucket: done
+                                    }
+                                    if (!servedAny && !gapStop) {
+                                        JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
+                                    } else {
+                                        JSONObject().put("found", true).put("gap", gapStop)
+                                            .put("candles", jsonArray(revealed, RemoteJson::candle))
+                                    }
+                                }
                             }
                         }
-                    }
-                    "open", "next" -> withContext(Dispatchers.IO) {
-                        val first = if (action == "open") {
-                            val start = LocalDate.parse(body.text("date", 10)).atStartOfDay().toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
-                            store.atOrAfter(symbol, start)
-                        } else {
-                            require(body.has("after")) { "Missing replay timestamp" }
-                            val after = body.optLong("after", Long.MIN_VALUE)
-                            require(after > 0) { "Invalid replay timestamp" }
-                            store.next(symbol, after)
-                        }
-                        val gap = action == "next" && first != null && body.optBoolean("positionOpen", false) &&
-                            !body.optBoolean("allowGap", false) && first.time - body.optLong("after") > 60_000L
-                        JSONObject().put("found", first != null).put("gap", gap).put("candles", jsonArray(
-                            if (first == null || gap) emptyList() else if (action == "open") store.window(symbol, first.time, 5000) else listOf(first), RemoteJson::candle))
                     }
                     else -> throw IllegalArgumentException("Unknown historical action")
                 }
@@ -587,6 +772,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         ChartDrawings.dash((0 until array.length()).map { array.optDouble(it).toFloat() })
                     } ?: ChartDrawings.dashOf(item.optString("dash").takeIf { it.isNotBlank() }),
                     channelWidth = ChartDrawings.channelWidth(item.optDouble("channelWidth")),
+                    targetColor = ChartDrawings.color(item.optString("targetColor")),
+                    stopColor = ChartDrawings.color(item.optString("stopColor")),
                 )
             }
             val key = ChartDrawings.key(symbol, interval)
@@ -621,7 +808,11 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             deps.app.chartPanes.setLayout(layout)
             call.ok("Layout: ${layout.label}") {
                 put("layout", layout.id)
+                put("label", layout.label)
                 put("count", layout.count)
+                put("rows", layout.rows)
+                put("columns", layout.columns)
+                put("layouts", panesJson(deps.app.chartPanes).getJSONArray("layouts"))
                 put("panes", panesJson(deps.app.chartPanes).getJSONArray("panes"))
             }
         }
@@ -645,7 +836,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 )
                 return@post
             }
-            if (!deps.app.chartPanes.open(index, meta.symbol, interval)) {
+            val bars = if (body.has("bars")) body.optInt("bars", 300).coerceIn(300, 5000) else null
+            if (!deps.app.chartPanes.open(index, meta.symbol, interval, bars)) {
                 call.fail(HttpStatusCode.BadRequest, "Pane $index is not on screen — choose a layout first")
                 return@post
             }
@@ -666,12 +858,27 @@ private fun panesJson(panes: ChartPanes): JSONObject {
     panes.feeds.take(layout.count).forEachIndexed { index, feed ->
         array.put(RemoteJson.chart(feed.state.value).put("index", index))
     }
+    // The menu the dashboard draws comes from here, so a new arrangement never
+    // has to be taught to the browser twice.
+    val layouts = JSONArray()
+    ChartPaneLayout.all.forEach { option ->
+        layouts.put(
+            JSONObject()
+                .put("id", option.id)
+                .put("label", option.label)
+                .put("count", option.count)
+                .put("rows", option.rows)
+                .put("columns", option.columns)
+                .put("active", option == layout),
+        )
+    }
     return JSONObject()
         .put("layout", layout.id)
         .put("label", layout.label)
         .put("count", layout.count)
         .put("rows", layout.rows)
         .put("columns", layout.columns)
+        .put("layouts", layouts)
         .put("panes", array)
 }
 
@@ -682,7 +889,9 @@ private fun intervalsJson(active: String): JSONArray {
             JSONObject()
                 .put("value", entry.first)
                 .put("label", entry.second)
-                .put("active", entry.first == active),
+                .put("active", entry.first == active)
+                // The browser's countdown uses the same nominal bar length as the phone.
+                .put("barMs", ChartTimeframe.barMillis(entry.first)),
         )
     }
     return array
@@ -752,6 +961,8 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .put("stopPrice", drawing.stopPrice)
             .put("dash", if (drawing.dash.isEmpty()) JSONObject.NULL else JSONArray(drawing.dash))
             .put("channelWidth", drawing.channelWidth?.toString()?.toDouble())
+            .put("targetColor", drawing.targetColor)
+            .put("stopColor", drawing.stopColor)
     }
 
 // ======================================================================== alerts
@@ -783,6 +994,37 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
             val pair = body.text("pair", Limits.NAME)
+            // A time alert carries a moment, not a price: it is the same list and
+            // the same delivery, but the engine fires it from the clock.
+            if (body.text("kind", 16) == AlertEntity.KIND_TIME) {
+                val pairMeta = TRACKED_PAIRS.firstOrNull { it.pair == pair }
+                if (pairMeta == null) {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown pair: $pair")
+                    return@post
+                }
+                val triggerTime = when (val raw = body.opt("triggerTime")) {
+                    is Number -> raw.toLong()
+                    is String -> raw.trim().toLongOrNull() ?: 0L
+                    else -> 0L
+                }
+                AlertFactory.createTime(
+                    deps.app,
+                    pair,
+                    triggerTime,
+                    body.text("note", Limits.NOTE),
+                    body.text("channel", Limits.NAME),
+                    body.text("id", 64).ifBlank { null },
+                ).fold(
+                    onSuccess = { alert ->
+                        syncMonitor(deps.app)
+                        call.json(RemoteJson.alert(alert).put("saved", true))
+                    },
+                    onFailure = { error ->
+                        call.fail(HttpStatusCode.BadRequest, error.message?.take(300) ?: "Alert rejected")
+                    },
+                )
+                return@post
+            }
             val target = body.text("target", 40).ifBlank { body.text("targetInput", 40) }
             if (pair.isBlank() || target.isBlank()) {
                 call.fail(HttpStatusCode.BadRequest, "Both 'pair' and 'target' are required")
@@ -944,6 +1186,8 @@ private fun Route.alertsRoutes(deps: ServerDeps) {
                     .put("feed", deps.app.tradingViewFeed.status.value)
                     .put("quotes", deps.app.tradingViewFeed.quotes.value.size)
                     .put("triggeredCount", deps.app.db.triggeredDao().count())
+                    .put("timeAlerts", alerts.count { it.isTimeAlert && it.enabled == 1 })
+                    .put("nextTimeAlert", runCatching { deps.app.db.alertDao().nextTimeAlert(System.currentTimeMillis())?.triggerTime }.getOrNull())
                     .put("channels", JSONArray(AlertFactory.CHANNELS)),
             )
         }
@@ -1010,7 +1254,11 @@ private fun Route.journalRoutes(deps: ServerDeps) {
             call.require(deps) ?: return@get
             val trades = deps.app.journal.tradesOnce()
             val pair = call.query("pair")
-            val result = if (pair.isNullOrBlank()) trades else trades.filter { it.pair == pair }
+            val journal = call.query("journal")?.trim()
+            val result = trades.filter { trade ->
+                (pair.isNullOrBlank() || trade.pair == pair) &&
+                    (journal.isNullOrBlank() || journal == "all" || trade.journal == journal)
+            }
             call.json(
                 JSONObject()
                     .put("count", result.size)
@@ -1082,6 +1330,52 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                     .put("pairs", JSONArray(JOURNAL_PAIRS))
                     .put("strategies", JSONArray(deps.app.journal.strategiesOnce().map { it.name })),
             )
+        }
+
+        /** Every journal — built-ins first — the picker source for the form. */
+        get("folders") {
+            call.require(deps) ?: return@get
+            val folders = deps.app.journal.foldersOnce()
+            call.json(
+                JSONObject()
+                    .put("count", folders.size)
+                    .put("folders", jsonArray(folders, RemoteJson::journalFolder)),
+            )
+        }
+
+        /** A bare `{"name":…}` adds a custom journal. */
+        post("folders") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val name = body.text("name", Limits.NAME)
+            if (name.isBlank()) {
+                call.fail(HttpStatusCode.BadRequest, "'name' is required")
+                return@post
+            }
+            val created = deps.app.journal.createFolder(name)
+            if (created == null) {
+                call.fail(HttpStatusCode.Conflict, "Could not create that journal")
+                return@post
+            }
+            call.json(RemoteJson.journalFolder(created).put("saved", true))
+        }
+
+        /** Built-ins stay put; a custom journal is removed and its trades move to Live. */
+        delete("folders/{id}") {
+            call.require(deps) ?: return@delete
+            val id = call.parameters["id"].orEmpty()
+            val target = deps.app.journal.foldersOnce().firstOrNull { it.id == id }
+            if (target == null) {
+                call.fail(HttpStatusCode.NotFound, "No journal with id '$id'")
+                return@delete
+            }
+            if (target.builtin == 1) {
+                call.fail(HttpStatusCode.BadRequest, "Built-in journals cannot be deleted")
+                return@delete
+            }
+            val moved = deps.app.journal.tradesOnce().count { it.journal == id }
+            deps.app.journal.deleteFolder(id)
+            call.ok("Journal '${target.name}' deleted — $moved trade(s) moved to Live")
         }
 
         /**
@@ -1208,6 +1502,21 @@ private fun Route.journalRoutes(deps: ServerDeps) {
          */
         get("stats") {
             call.require(deps) ?: return@get
+            // Default scope matches the phone's Analyze page: Live. `all` (or an
+            // empty value) covers every journal; an id the phone does not know is
+            // a 400, not an empty report.
+            val rawJournal = call.query("journal")?.trim()
+            val effectiveJournal: String? = when {
+                rawJournal == null -> "live"
+                rawJournal.isBlank() || rawJournal.equals("all", ignoreCase = true) -> null
+                else -> rawJournal
+            }
+            if (effectiveJournal != null &&
+                deps.app.journal.foldersOnce().none { it.id == effectiveJournal }
+            ) {
+                call.fail(HttpStatusCode.BadRequest, "Unknown journal '$effectiveJournal' (use live, backtest, all or a journal id)")
+                return@get
+            }
             val pair = call.query("pair").orEmpty()
             val outcome = call.query("outcome").orEmpty()
             val strategy = call.query("strategy").orEmpty()
@@ -1221,7 +1530,8 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                 java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(calendar.time)
             }
             val trades = deps.app.journal.tradesOnce().filter { trade ->
-                (pair.isBlank() || trade.pair == pair) &&
+                (effectiveJournal == null || trade.journal == effectiveJournal) &&
+                    (pair.isBlank() || trade.pair == pair) &&
                     (outcome.isBlank() || journalOutcome(trade) == outcome) &&
                     (strategy.isBlank() || strategy in journalStrategies(trade)) &&
                     (since == null || journalTradeDate(trade) >= since) &&
@@ -1232,12 +1542,25 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                 RemoteJson.stats(analyzeJournal(trades))
                     .put("totalTrades", trades.size)
                     .put("days", days ?: JSONObject.NULL)
+                    .put("journal", effectiveJournal ?: "all")
             )
         }
 
         get("export") {
             call.require(deps) ?: return@get
-            val backup = runCatching { deps.app.journal.exportJson() }
+            // Export scope: one journal, or every folder ("all", the default). Same
+            // shape as the stats scope; unknown ids are refused, not silently
+            // turned into an empty backup.
+            val rawJournal = call.query("journal")?.trim()
+            val scope = when {
+                rawJournal == null || rawJournal.isBlank() || rawJournal.equals("all", ignoreCase = true) -> "all"
+                deps.app.journal.foldersOnce().any { it.id == rawJournal } -> rawJournal
+                else -> {
+                    call.fail(HttpStatusCode.BadRequest, "Unknown journal '$rawJournal' (use live, backtest, all or a journal id)")
+                    return@get
+                }
+            }
+            val backup = runCatching { deps.app.journal.exportJson(scope) }
                 .getOrElse { error ->
                     call.fail(
                         HttpStatusCode.InternalServerError,
@@ -1250,8 +1573,9 @@ private fun Route.journalRoutes(deps: ServerDeps) {
 
         /**
          * Accepts the exact shape `export` produced — a `{"trades":[…],
-         * "strategies":[…]}` object, a bare array, or `{"backup":"…"}` wrapping
-         * either. Images ride along as data URLs and are written by the repository.
+         * "strategies":[…], "journals":[…]}` object (journals are recreated when
+         * missing), a bare array, or `{"backup":"…"}` wrapping either. Images ride
+         * along as data URLs and are written by the repository.
          */
         post("import") {
             call.require(deps) ?: return@post
@@ -1372,6 +1696,16 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         if (images.none { it?.src == stored }) images.add(0, JournalImageRef(stored, "", 0))
     }
 
+    // Journals are fixed ids (built-ins plus whatever the device holds) — the
+    // web UI always picks from GET /api/journal/folders, so an id the phone does
+    // not know is a stale client, an old backup or a hand-rolled call: reject it
+    // instead of filing the trade somewhere invisible.
+    val tradeJournal = field("journal", initial?.journal ?: "live", Limits.NAME).ifBlank { "live" }
+    if (tradeJournal != "live" && tradeJournal != "backtest" &&
+        app.journal.foldersOnce().none { it.id == tradeJournal }
+    ) {
+        throw IllegalArgumentException("Unknown journal '$tradeJournal'")
+    }
     val journalDate = field("journalDate", initial?.journalDate ?: todayStamp(), 10)
     val createdAt = when (val raw = if (body.has("createdAt")) body.opt("createdAt") else null) {
         is Number -> raw.toLong()
@@ -1384,6 +1718,7 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
 
     return (initial ?: tradeShell(pair)).copy(
         id = initial?.id ?: 0L,
+        journal = tradeJournal,
         pair = pair,
         direction = direction,
         strategy = strategies.joinToString(", "),
@@ -1401,6 +1736,7 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         tags = field("tags", initial?.tags ?: "", Limits.NOTE),
         imagesJson = encodeJournalImages(images),
         timeframe = field("timeframe", initial?.timeframe ?: "", Limits.NAME),
+        stop = field("stop", initial?.stop ?: "", 40),
         risk = field("risk", initial?.risk ?: "", Limits.NAME),
         entryReason = field("entryReason", initial?.entryReason ?: "", Limits.TEXT),
         exitReason = field("exitReason", initial?.exitReason ?: "", Limits.TEXT),
@@ -1587,6 +1923,40 @@ private fun Route.aiRoutes(deps: ServerDeps) {
             val count = deps.app.db.aiMessageDao().threadOnce(skillId).size
             deps.app.db.aiMessageDao().clearThread(skillId)
             call.ok("$count message(s) cleared") { put("skillId", skillId) }
+        }
+
+        /**
+         * The whole AI conversation store as one JSON document — what the paired
+         * browser's console downloads as `ai-history-<date>.json`. Per-skill threads
+         * (built-in and custom), oldest first; keys never leave the phone.
+         */
+        get("export") {
+            call.require(deps) ?: return@get
+            val messages = deps.app.db.aiMessageDao().allOnce()
+            val threads = JSONObject()
+            messages.groupBy { it.skillId }.forEach { (skillId, rows) ->
+                threads.put(
+                    skillId,
+                    jsonArray(rows) { row ->
+                        JSONObject()
+                            .put("role", row.role)
+                            .put("content", row.content)
+                            .put("time", row.time)
+                    },
+                )
+            }
+            call.json(
+                JSONObject()
+                    .put("exportedAt", java.util.Date().toInstant().toString())
+                    .put("threads", threads),
+            )
+        }
+
+        /** Every AI thread at once — what the console's Wipe button calls. */
+        delete("messages") {
+            call.require(deps) ?: return@delete
+            val cleared = deps.app.db.aiMessageDao().clearAll()
+            call.ok("$cleared message(s) cleared") { put("cleared", cleared) }
         }
 
         /**
@@ -1925,15 +2295,59 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 deps.app.indicators.prepareScope(symbol, interval)
             }.onFailure { Log.w(TAG, "indicator defaults for $symbol failed", it) }
             val items = deps.app.indicators.chartOnce(symbol, interval)
+            // Hiding is a per-chart decision stored in settings, so the dashboard
+            // and the phone agree: an overlay switched off on either surface comes
+            // back off, even after leaving the tab.
+            val hidden = HiddenIndicators.idsFor(
+                deps.app.settings.settings.first().hiddenIndicators, symbol, interval,
+            )
             call.json(
                 JSONObject()
                     .put("symbol", symbol)
                     .put("interval", interval)
                     .put("count", items.size)
                     .put("attached", jsonArray(items) { item -> RemoteJson.attachment(item, false) })
+                    .put("hidden", JSONArray(hidden.toList()))
                     .put("library", jsonArray(deps.app.indicators.libraryOnce()) { script ->
                         RemoteJson.script(script, false)
                     }),
+            )
+        }
+
+        /**
+         * Eyes on the chart: hides or shows one attached indicator for a chart
+         * without touching the attachment itself. This is what the dashboard's
+         * eye button calls, and it is stored in settings so the choice survives
+         * leaving the tab (and matches the phone's quick list).
+         */
+        put("chart/{id}/hidden") {
+            call.require(deps) ?: return@put
+            val id = call.parameters["id"].orEmpty()
+            val item = deps.app.db.chartIndicatorDao().byId(id)
+            if (item == null) {
+                call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$id'")
+                return@put
+            }
+            val body = call.bodyObject()
+            if (!body.has("hidden")) {
+                call.fail(HttpStatusCode.BadRequest, "'hidden' is required (true hides, false shows)")
+                return@put
+            }
+            val symbol = body.text("symbol", Limits.NAME).ifBlank { item.symbol }
+            val interval = body.text("interval", 8).ifBlank { item.interval }
+            val hidden = body.bool("hidden", false)
+            // One atomic edit, not read-then-write: the phone's own quick list can
+            // be changing the same map, and a lost update would show up as an eye
+            // that quietly flips back on the next load.
+            deps.app.settings.setIndicatorHidden(symbol, interval, id, hidden)
+            val after = deps.app.settings.settings.first().hiddenIndicators
+            call.json(
+                JSONObject()
+                    .put("id", id)
+                    .put("symbol", symbol)
+                    .put("interval", interval)
+                    .put("hidden", hidden)
+                    .put("hiddenIds", JSONArray(HiddenIndicators.idsFor(after, symbol, interval).toList())),
             )
         }
 
@@ -2048,12 +2462,17 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
         post("run") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
-            val snapshot = deps.app.chartFeed.state.value
+            // Run against the requested pane's own feed, never pane 0's candles.
+            // Omission keeps the existing single-chart API behaviour.
+            val paneIndex = body.optInt("paneIndex", 0)
+            val feed = deps.app.chartPanes.feed(paneIndex)
+            if (paneIndex !in 0 until deps.app.chartPanes.layout.value.count || feed == null) {
+                call.fail(HttpStatusCode.BadRequest, "Chart pane is not available")
+                return@post
+            }
+            val snapshot = feed.state.value
             if (snapshot.candles.isEmpty()) {
-                call.fail(
-                    HttpStatusCode.Conflict,
-                    "No candles loaded — POST /api/markets/chart/open first",
-                )
+                call.fail(HttpStatusCode.Conflict, "No candles loaded for chart pane $paneIndex")
                 return@post
             }
             val attachmentId = body.text("attachmentId", 64)
@@ -2166,7 +2585,10 @@ private fun Route.sessionsRoutes(deps: ServerDeps) {
     route("/api/sessions") {
         get {
             call.require(deps) ?: return@get
-            call.json(sessionsJson(MarketSessions.view()))
+            // The request instant is also the journal's session stamp, and it is
+            // computed on this side so the browser never re-derives market hours.
+            val now = java.time.Instant.now()
+            call.json(sessionsJson(MarketSessions.view(now)).put("now", MarketSessions.labelAt(now)))
         }
     }
 }
@@ -2585,4 +3007,53 @@ private fun themesJson(active: String): JSONArray {
         )
     }
     return array
+}
+
+// ====================================================================== inbox
+
+/**
+ * The announcements the admin panel sent this phone. The browser reads the very list the
+ * Inbox screen draws; reading one here marks it read on the phone too. Pictures are
+ * plain https links to the admin Worker, which the browser fetches itself.
+ */
+private fun Route.inboxRoutes(deps: ServerDeps) {
+    route("/api/inbox") {
+        get {
+            call.require(deps) ?: return@get
+            com.pricealert.dossier.data.admin.InboxStore.load(deps.app)
+            call.json(inboxJson())
+        }
+        post("/read") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val store = com.pricealert.dossier.data.admin.InboxStore
+            if (body.optBoolean("all", false)) {
+                store.markAllRead(deps.app)
+            } else {
+                val ids = body.optJSONArray("ids")
+                if (ids != null) store.markRead(deps.app, (0 until ids.length()).map { ids.optLong(it) })
+            }
+            call.json(inboxJson())
+        }
+        delete {
+            call.require(deps) ?: return@delete
+            com.pricealert.dossier.data.admin.InboxStore.clear(deps.app)
+            call.json(inboxJson())
+        }
+    }
+}
+
+private fun inboxJson(): JSONObject {
+    val items = com.pricealert.dossier.data.admin.InboxStore.items.value
+    val gate = com.pricealert.dossier.data.admin.FeatureGate
+    return JSONObject()
+        .put("enabled", gate.isEnabled("inbox"))
+        .put("message", if (gate.isEnabled("inbox")) "" else gate.message("inbox"))
+        .put("unread", items.count { !it.read })
+        .put("items", jsonArray(items) { item ->
+            JSONObject()
+                .put("id", item.id).put("title", item.title).put("body", item.body)
+                .put("level", item.level).put("url", item.url).put("imageUrl", item.imageUrl)
+                .put("publishedAt", item.publishedAt).put("read", item.read)
+        })
 }

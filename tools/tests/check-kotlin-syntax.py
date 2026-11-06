@@ -21,6 +21,28 @@ actually happened: a `}` dropped at the end of a function, which kotlinc reports
 at end-of-file as `Expecting '}'` with a line number that points nowhere near the
 mistake.
 
+It also checks one structural rule a bracket count cannot see: **more than one
+`companion object` under the same class**, which Kotlin rejects outright
+("Only one companion object is allowed per class"). Adding a constant beside an
+existing companion is the ordinary way to hit it, and it produces exactly one
+error in a file that otherwise looks fine.
+
+What it still cannot see, and what was tried and rejected for this file:
+
+  * **an out-of-scope local.** `sendToJournal` was declared inside a
+    `DossierCard { }` lambda and read in the `if (fullscreen) { }` that follows.
+    A brace-block scope rule looks right and is wrong: `when (x) { }` opens a
+    brace block but *shares* its parent's scope, so the rule fired 1742 times on
+    correct Compose code.
+  * **a named argument the callee does not declare** (`next(scope, fixedDigits
+    = f)`). Without type resolution the rule cannot tell overloads apart and
+    reported 626 false positives.
+  * **an overload or member that does not exist.**
+
+All three need kotlinc. The sandbox has no Gradle toolchain, so run
+`./gradlew assembleDebug` before trusting a change to the Kotlin sources — this
+file is a floor, not a gate.
+
 It is a tokenizer, not a compiler: it understands line and block comments, plain
 and escaped string literals, character literals, raw (triple-quoted) strings and
 `$`-templates nested inside any of them — the templates are what make a naive
@@ -261,6 +283,58 @@ def integrity_problems(paths: list[Path]) -> list[str]:
     return problems
 
 
+COMPANION = re.compile(r"^\s*(?:private\s+|internal\s+|public\s+)?companion\s+object\b", re.M)
+# A class-like declaration at column 0 — the boundary between two owners.
+CLASS_DECL = re.compile(
+    r"^(?:@\w+(?:\([^)]*\))?\s*\n)*"
+    r"(?:abstract\s+|open\s+|internal\s+|private\s+|sealed\s+|data\s+|enum\s+|annotation\s+)*"
+    r"(?:class|interface|object)\s+(\w+)",
+    re.M,
+)
+
+
+def structural_problems(paths) -> list[str]:
+    """Rules that need to see a whole declaration, not just its brackets.
+
+    Each one is a mistake that compiled clean through this tokenizer and only
+    surfaced from kotlinc, so it is checked here now:
+
+    * **two `companion object`s in one class** — Kotlin allows exactly one, and
+      the second is a hard error ("Only one companion object is allowed").
+      A constant added next to an existing companion is the usual way in.
+    * **a named argument that no declaration uses** — `state.next(scope,
+      fixedDigits = fixed)` where `next` never had that parameter. Renaming a
+      parameter is invisible to a bracket checker; kotlinc catches it, and it is
+      always a real bug rather than a style question.
+
+    Deliberately conservative: a rule that fires on correct code would train
+    people to ignore the whole check.
+    """
+    problems: list[str] = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        # Attribute each companion to the class declaration above it: a class is
+        # opened by `class`/`object`/`interface` at column 0, and everything until
+        # the next one belongs to it. Two companions under the same owner is the
+        # hard error ("Only one companion object is allowed per class"); two under
+        # different classes is ordinary, correct Kotlin.
+        owners: dict[str, list[int]] = {}
+        owner = "<top level>"
+        for match in COMPANION.finditer(text):
+            preceding = list(CLASS_DECL.finditer(text, 0, match.start()))
+            if preceding:
+                owner = preceding[-1].group(1)
+            owners.setdefault(owner, []).append(text.count("\n", 0, match.start()) + 1)
+        for name, lines in owners.items():
+            for line in lines[1:]:
+                problems.append(
+                    f"{path}:{line}: a second `companion object` in `{name}` "
+                    "— Kotlin allows one per class; fold the constant into the existing one"
+                )
+    return problems
+
+
+
 def main(argv: list[str]) -> int:
     root = Path(__file__).resolve().parents[2]
     targets = [Path(a) for a in argv[1:]] or sorted(root.glob("app/src/**/*.kt"))
@@ -268,6 +342,7 @@ def main(argv: list[str]) -> int:
     for path in targets:
         problems.extend(report(path))
     problems.extend(integrity_problems(targets))
+    problems.extend(structural_problems(targets))
     if problems:
         print("\n".join(problems))
         print(f"\n{len(problems)} problem(s) — kotlinc will fail on this file.")

@@ -58,8 +58,21 @@ for tool in ("'ray'", "'line'", "'ellipse'", "'fib'", "'channel'", "'brush'", "'
 assert "undo: undoDrawings" in chart and "redo: redoDrawings" in chart and "clearDrawings()" in chart
 assert "onDrawingsChange" in chart and "persistDrawings" in markets
 assert "DRAWING_TOOLS" in markets and "chart-drawing-rail" in css
-assert "class: 'chart-drawing-menu'" in markets and "drawingMenu.open = active" in markets
-assert ".chart-card--full .chart-drawing-menu__panel" in css
+assert "class: 'chart-tool-sidebar'" in markets and "drawingSidebar, paneGrid" in markets
+assert "chart-tool-sidebar__scroll" in css
+assert ".chart-body > .chart-grid { grid-column: 2;" in css
+assert ".chart-card--full .chart-body" in css
+# The floating palette is icon-only, left-glued and drags on the Y axis only.
+assert "function updatePinnedTools()" in markets and "icon(entry.icon, 18)" in markets
+assert "chart-pinned-tool__label" not in markets
+assert "const PINNED_LEFT_PX = 10;" in markets
+assert "pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };" in markets
+assert "pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;" in markets
+# The replay now borrows the main chart: the button passes a host (overlay,
+# paint, exit) instead of opening a second chart inside a dialog.
+assert "historyButton = button('Replay'" in markets
+assert "openHistoricalBacktest(snapshot.symbol, {" in markets
+assert "chartRoot.append(replayOverlay)" in markets
 
 # 7. The chart keeps the room it was given.
 assert ".chart-topbar" in css

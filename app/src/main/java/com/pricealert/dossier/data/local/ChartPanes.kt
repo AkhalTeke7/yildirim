@@ -8,20 +8,34 @@ import okhttp3.OkHttpClient
 /**
  * How many charts share the screen, and in what arrangement.
  *
- * [count] is what the feed layer allocates; the two spellings of a split exist
- * because a phone in portrait wants two rows and a desktop wants two columns.
+ * A layout is a grid of [rows] × [columns]; [count] is what the feed layer
+ * allocates. It is a list the user picks from, not a button that cycles: with six
+ * arrangements, guessing which press lands on which one is a chore.
+ *
+ * The ceiling is nine panes. Every extra pane is another chart session on the same
+ * TradingView login, so the grid grows in a straight line (1, 2, 4, 6, 9) rather
+ * than by arbitrary numbers: a wall of forty-five tiny charts would mean
+ * forty-four rejected sessions.
  */
-enum class ChartPaneLayout(val id: String, val label: String, val count: Int, val rows: Int, val columns: Int) {
-    SINGLE("single", "One chart", 1, 1, 1),
-    SPLIT_V("split-v", "Two columns", 2, 1, 2),
-    SPLIT_H("split-h", "Two rows", 2, 2, 1),
-    GRID("grid", "Four panes", 4, 2, 2),
+enum class ChartPaneLayout(val id: String, val label: String, val rows: Int, val columns: Int) {
+    SINGLE("single", "One chart", 1, 1),
+    SPLIT_V("split-v", "Two columns", 1, 2),
+    SPLIT_H("split-h", "Two rows", 2, 1),
+    GRID("grid", "Four panes", 2, 2),
+    SIX("six", "Six panes", 2, 3),
+    NINE("nine", "Nine panes", 3, 3),
     ;
 
-    /** The next layout, in the order the toolbar button cycles them. */
+    /** Charts this layout shows, pane 0 included. */
+    val count: Int get() = rows * columns
+
+    /** Kept for the routes' "next layout" shortcut; the UI picks from [all]. */
     fun next(): ChartPaneLayout = entries[(ordinal + 1) % entries.size]
 
     companion object {
+        /** Everything the layout menu offers, in the order it lists them. */
+        val all: List<ChartPaneLayout> = entries
+
         fun of(id: String?): ChartPaneLayout = entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SINGLE
     }
 }
@@ -33,15 +47,11 @@ enum class ChartPaneLayout(val id: String, val label: String, val count: Int, va
  * the dashboard's `chart.update` topic already use — so turning on a split view
  * can never change the meaning of "the shared chart": the phone, the browser and
  * the alerts keep following the same instrument. Panes 1..n are extra
- * [TradingViewChartFeed] instances, each with its own socket, retry and cache,
- * allocated only for the layout actually on screen (4 at most, because that is
- * the largest grid).
+ * [TradingViewChartFeed] instances, each with its own socket, retry and cache.
+ * They are created when the layout needs them and closed when it does not, so a
+ * nine-pane wall costs nine sockets only while it is on screen.
  */
-class ChartPanes(
-    private val http: OkHttpClient,
-    val primary: TradingViewChartFeed,
-    private val ticks: TickCandleStore? = null,
-) {
+class ChartPanes(private val http: OkHttpClient, val primary: TradingViewChartFeed) {
 
     private val _layout = MutableStateFlow(ChartPaneLayout.SINGLE)
     val layout: StateFlow<ChartPaneLayout> = _layout.asStateFlow()
@@ -60,15 +70,12 @@ class ChartPanes(
         val current = _extra.value
         when {
             wanted > current.size -> {
-                // A new pane used to open empty ("WAITING FOR CANDLES…") until someone
-                // picked an instrument. Seed it with the shared chart's instrument on
-                // a higher timeframe each, which is what a split view is for.
-                val base = primary.state.value
-                val added = List(wanted - current.size) { TradingViewChartFeed(http, ticks = ticks) }
-                if (base.symbol.isNotBlank()) {
-                    added.forEachIndexed { offset, feed ->
-                        feed.open(base.symbol, ChartTimeframe.above(base.interval, current.size + offset + 1))
-                    }
+                val added = List(wanted - current.size) { TradingViewChartFeed(http, secondCandleStore = primary.secondCandleStore) }
+                // A pane that opens blank reads as a broken layout, so a new pane
+                // starts on the same instrument as the shared chart.
+                val source = primary.state.value
+                if (source.symbol.isNotBlank()) {
+                    added.forEach { it.open(source.symbol, source.interval, source.requestedBars) }
                 }
                 _extra.value = current + added
             }

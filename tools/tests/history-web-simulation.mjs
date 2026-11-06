@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {aggregateHistory,openHistoryTrade,advanceHistoryTrade,closeHistoryTrade} from '../../app/src/main/assets/remote/js/historical-simulation.js';
+import {aggregateHistory,mergeAggregated,appendAggregated,openHistoryTrade,advanceHistoryTrade,closeHistoryTrade} from '../../app/src/main/assets/remote/js/historical-simulation.js';
+import {bucketStart,minutesForInterval,intervalForMinutes,labelForMinutes,clampLookbackMonths,REPLAY_SPEEDS} from '../../app/src/main/assets/remote/js/replay-timeframes.js';
 const bar={t:1000,o:100,h:102,l:99,c:101,v:0};
 const long=openHistoryTrade('LONG',bar,10,95,110,1,2);
 assert.equal(long.entry,102);assert.equal(long.lastProcessedTime,1000);
@@ -16,4 +17,19 @@ exit=closeHistoryTrade(open,{t:2000,c:104});assert.equal(exit.net,16);
 assert.throws(()=>closeHistoryTrade(open,{t:3000,c:104}));
 const agg=aggregateHistory([{...bar,t:18000000},{...bar,t:18060000,o:101,h:106,l:98,c:105}],3);
 assert.deepEqual(agg,[{t:18000000,o:100,h:106,l:98,c:105,v:0}]);
-console.log('OK — web historical simulation, spread/fees, gap fills, stop priority, no lookahead and aggregation');
+// Every main-chart interval maps to a fixed UTC−5 M1 bucket.
+assert.equal(minutesForInterval('1D'),1440);
+assert.equal(intervalForMinutes(1440),'1D');
+assert.equal(labelForMinutes(60),'1H');
+assert.equal(minutesForInterval('1S'),1,'seconds resolve to M1');
+assert.equal(bucketStart(18000000+61*60000,60),18000000+60*60000);
+assert.equal(clampLookbackMonths(99),12);
+assert.deepEqual(REPLAY_SPEEDS,[1,5,20,60]);
+assert.throws(()=>aggregateHistory([bar],7));
+assert.equal(aggregateHistory([bar],2).length,1,'2M is supported');
+const shared=mergeAggregated([{t:18000000,o:100,h:104,l:99,c:103,v:0}],agg);
+assert.equal(shared.length,1,'a shared bucket is merged, not duplicated');
+assert.equal(shared[0].h,106);
+assert.equal(shared[0].c,105);
+assert.equal(appendAggregated([],agg,3).length,1);
+console.log('OK — web historical simulation, spread/fees, gap fills, stop priority, no lookahead, all timeframes and merged buckets');

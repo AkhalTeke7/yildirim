@@ -12,6 +12,7 @@ import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.AiMessageEntity
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.data.db.IndicatorScriptEntity
+import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.data.db.TradeEntity
@@ -19,6 +20,7 @@ import com.pricealert.dossier.data.db.TriggeredEntity
 import com.pricealert.dossier.data.indicators.IndicatorSettings
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.local.ChartSnapshot
+import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.pine.PineBox
 import com.pricealert.dossier.pine.PineError
 import com.pricealert.dossier.pine.PineInputSpec
@@ -107,6 +109,9 @@ object RemoteJson {
     fun chart(snapshot: ChartSnapshot): JSONObject = JSONObject()
         .put("symbol", snapshot.symbol)
         .put("interval", snapshot.interval)
+        // Nominal bar length for the browser's live countdown. 1D is 0 on the
+        // phone too: a daily timestamp does not identify the session close.
+        .put("intervalMs", ChartTimeframe.barMillis(snapshot.interval))
         .put("status", snapshot.status)
         .put("loading", snapshot.loading)
         .put("failed", snapshot.failed)
@@ -131,6 +136,10 @@ object RemoteJson {
         .put("createdAt", alert.createdAt)
         .put("phase", if (alert.enabled != 1) "paused" else if (alert.armedAt > 0L) "confirmation" else "zone")
         .put("confirmationMode", alert.confirmationMode)
+        .put("kind", alert.kind)
+        .put("triggerTime", alert.triggerTime)
+        // A time alert is "armed until its clock", never "waiting for a target".
+        .put("isTimeAlert", alert.isTimeAlert)
         .put("armedAt", alert.armedAt)
         .put("lastClosedBarTime", alert.lastClosedBarTime)
         .put("structureStatus", alert.lastStructureEvent)
@@ -151,6 +160,7 @@ object RemoteJson {
     fun trade(trade: TradeEntity): JSONObject = JSONObject()
         .put("id", trade.id)
         .put("externalId", trade.externalId)
+        .put("journal", trade.journal)
         .put("pair", trade.pair)
         .put("direction", trade.direction)
         .put("strategy", trade.strategy)
@@ -164,6 +174,7 @@ object RemoteJson {
         .put("note", trade.note)
         .put("tags", trade.tags)
         .put("timeframe", trade.timeframe)
+        .put("stop", trade.stop)
         .put("risk", trade.risk)
         .put("entryReason", trade.entryReason)
         .put("exitReason", trade.exitReason)
@@ -182,6 +193,12 @@ object RemoteJson {
                     .put("url", if (image.src.startsWith("/")) "/api/journal/images/${File(image.src).name}" else image.src)
             },
         )
+
+    fun journalFolder(folder: JournalFolderEntity): JSONObject = JSONObject()
+        .put("id", folder.id)
+        .put("name", folder.name)
+        .put("createdAt", folder.createdAt)
+        .put("builtin", folder.builtin == 1)
 
     fun strategy(strategy: JournalStrategyEntity): JSONObject = JSONObject()
         .put("id", strategy.id)

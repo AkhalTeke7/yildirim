@@ -11,7 +11,7 @@ import { DrawingHistory, sameDrawings } from './drawing/history.js';
 import { editDrawing, isPosition, positionLevels, positionRatio } from './drawing/geometry.js';
 import { positionTrace } from './drawing/position-trace.js';
 import { tableLayout } from './pine-table-layout.js';
-import { candleCountdown, candleIntervalMs } from './candle-countdown.js';
+import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 
 const TOP_MARGIN = 0.06;
@@ -51,6 +51,27 @@ const TIME_STEPS = [
   DAY, 2 * DAY, 7 * DAY, 30 * DAY, 90 * DAY, 365 * DAY,
 ];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Time alerts are a separate kind: a vertical level has no price, so its alert
+// fires on the clock, not on a quoted value.
+const TIME_ALERT_COLOR = '#e0a63a';
+/**
+ * A moment in time, written the way the axis would write it: a short clock for
+ * an intraday alert and a date once the alert is a day or more away.
+ */
+export function timeAlertLabel(time, interval = '') {
+  const value = Number(time);
+  if (!Number.isFinite(value)) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const seconds = String(interval || '').toUpperCase().endsWith('S');
+  const stamp = seconds ? `${clock}:${pad(date.getSeconds())}` : clock;
+  const midnight = date.getHours() === 0 && date.getMinutes() === 0 && (!seconds || date.getSeconds() === 0);
+  const sameDay = date.toDateString() === new Date().toDateString();
+  if (sameDay && !midnight) return stamp;
+  return `${MONTHS[date.getMonth()]} ${date.getDate()} · ${stamp}`;
+}
 const RIGHT_GAP_BARS = 9;
 const MIN_BARS = 4;
 const MAX_TIME_SLOTS = 10000;
@@ -74,13 +95,21 @@ export const DRAWING_TOOLS = [
   { id: 'erase', label: 'Eraser', icon: 'eraser' },
 ];
 const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
-const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+// Retracement fractions measured from the *second* anchor (0%) back to the
+// first (100%). Drawing therefore starts at 100% and ends at 0%, with the
+// standard 78.6 / 61.8 / 50 / 38.2 / 23.6 levels in between.
+export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+
+/** Screen y for a retracement level: level 1 is the first anchor, 0 the second. */
+export function fibLevelY(y1, y2, level) {
+  return y1 + (y2 - y1) * (1 - level);
+}
 const DRAWING_STYLE_KEY = 'yildirim.chart.drawingStyles.v1';
 const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !== 'none' && id !== 'erase'));
 function cleanDrawingStyle(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out = {};
-  for (const key of ['color', 'fillColor']) {
+  for (const key of ['color', 'fillColor', 'targetColor', 'stopColor']) {
     if (typeof value[key] === 'string' && /^#[0-9a-f]{6}$/i.test(value[key])) out[key] = value[key].toLowerCase();
   }
   if (Number.isFinite(value.width)) out.width = Math.min(6, Math.max(1, value.width));
@@ -90,6 +119,33 @@ function cleanDrawingStyle(value) {
   else if (value.dash === 'dotted') out.dash = [2, 2];
   else if (Array.isArray(value.dash)) out.dash = value.dash;
   return out;
+}
+/**
+ * Canvas-safe dash: `setLineDash` only accepts an array of numbers, and a stray
+ * string throws and kills the rest of the frame. Every paint goes through here.
+ */
+function dashOf(value, fallback = []) {
+  return Array.isArray(value) && value.length ? value : fallback;
+}
+
+/**
+ * Zone fill for a position drawing: honors a per-drawing target/stop color when
+ * it is a valid #RRGGBB string, otherwise the theme-dependent default.
+ */
+function zoneFillOf(value, fallback) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+/**
+ * A style name from the toolbar to the dash the canvas wants. Mirrors the phone's
+ * `ChartStyle.dashOf`: 'solid' means no dash at all, and an unknown name falls
+ * back to solid instead of to a string that would throw mid-frame.
+ */
+function dashFromStyle(value) {
+  if (Array.isArray(value)) return value.length ? value : null;
+  const key = typeof value === 'string' ? value.toLowerCase() : '';
+  if (key === 'dashed' || key === 'dash') return [5, 3];
+  if (key === 'dotted' || key === 'dot') return [2, 2];
+  return null;
 }
 function loadDrawingStyles() {
   try {
@@ -123,10 +179,12 @@ export class LiveCandleTransition {
   running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
 }
 
-export function createChart(root, { onHover = null, onAlert = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onLevel = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
+  // Relative offsets align the canvas origin without changing its layout slot.
+  canvas.style.position = 'relative';
   canvas.style.touchAction = 'none';
   canvas.style.cursor = 'grab';
   canvas.setAttribute('aria-label', 'Candle chart');
@@ -136,7 +194,25 @@ export function createChart(root, { onHover = null, onAlert = null, onDrawingsCh
 
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   const liveTransition = new LiveCandleTransition();
+  // Replay only: the freshly revealed tail eases in (~210 ms, ease-out cubic)
+  // instead of popping onto the plot. The live feed is untouched.
+  const reveal = { count: 0, started: 0, duration: 210 };
+  const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+  function revealProgress() {
+    if (!snapshot.replay || reveal.count <= 0) return 1;
+    const elapsed = window.performance.now() - reveal.started;
+    if (reduceMotion() || elapsed >= reveal.duration) { reveal.count = 0; return 1; }
+    const t = Math.max(0, Math.min(1, elapsed / reveal.duration));
+    const u = 1 - t;
+    return 1 - u * u * u;
+  }
+  function revealRunning() {
+    return snapshot.replay && reveal.count > 0 && !reduceMotion() &&
+      window.performance.now() - reveal.started < reveal.duration;
+  }
   let style = defaultStyle();
+  /** Right edge of the painted legend, in px, mirrored to CSS as a custom property. */
+  let legendRight = -1;
   let drawings = [];
   let draft = null;
   let awaitingSecondPoint = false;
@@ -171,6 +247,9 @@ function saveDrawingStyles() {
   let alertMode = false;
   let draftPrice = null;
   let alerts = [];
+  // Time alerts stand on a vertical level instead of a price, so they cannot
+  // live in `alerts` (which is a list of price levels drawn across the plot).
+  let timeAlerts = [];
   let insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
   const pointers = new Map();
   let gesture = null;
@@ -267,8 +346,7 @@ function saveDrawingStyles() {
     return { low: mid - span / 2, span, fitted };
   }
   function resetView() {
-    // Keep the requested default even if the first feed is empty or partial;
-    // visibleCount() limits it to the candles available without losing it.
+    // Keep the requested default even if the first feed is empty or partial.
     barsVisible = 70;
     manualTimeScale = false;
     offsetBars = 0;
@@ -420,7 +498,7 @@ function saveDrawingStyles() {
   }
 function buildDrawing(kind, a, b) {
   const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, dash: drawDash, ...drawingStyles.tools[kind], t1: a.t, p1: a.p, t2: b.t, p2: b.p };
-    if (isPosition(kind)) return { ...base, ...positionLevels(kind, a.p, b.p, geometry.span * 0.05) };
+    if (isPosition(kind)) return { ...base, ...positionLevels(kind, a.p, b.p, geometry.span * 0.12) };
     if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
     if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
     return base;
@@ -453,7 +531,6 @@ function buildDrawing(kind, a, b) {
       { part: 'position-target', x: (x1 + x2) / 2, y: y2 },
       { part: 'position-stop', x: (x1 + x2) / 2, y: yAt(d.stopPrice) },
       { part: 'position-start', x: x1, y: y1 }, { part: 'position-end', x: x2, y: y1 },
-      { part: 'position-text', x: clamp((x1 + x2) / 2 + 8, plot.left + 6, plot.right - 6), y: clamp(y1 - 14, plot.top + 10, plot.bottom - 10) },
     ];
     if (d.tool === 'text') return [{ part: 'move', x: x1, y: y1 }];
     if (d.tool === 'brush') {
@@ -483,6 +560,73 @@ function buildDrawing(kind, a, b) {
     if (corners) result.push({ part: 'ab', x: x1, y: y2 }, { part: 'ba', x: x2, y: y1 });
     return result;
   }
+
+  /**
+   * The full Target/Stop edge of a position under the pointer — a drag target in any
+   * state, not just the midpoint handle of a selected drawing. Returns the nearest
+   * edge within a finger-sized band, top edge (target) or bottom edge (stop).
+   */
+  function positionLineAt(x, y) {
+    if (!geometry) return null;
+    const tolerance = 11;
+    let best = null;
+    let bestDistance = tolerance;
+    for (const d of drawings.slice().reverse()) {
+      if (!isPosition(d.tool) || d.locked || !Number.isFinite(d.stopPrice)) continue;
+      const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
+      const left = Math.min(x1, x2) - 2, right = Math.max(x1, x2) + 2;
+      if (x < left || x > right) continue;
+      for (const [part, price] of [['position-target', d.p2], ['position-stop', d.stopPrice]]) {
+        const distance = Math.abs(y - geometry.yAt(price));
+        if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The cursor shown while hovering a draggable handle. The handles themselves
+   * are invisible on the web — the cursor is the only affordance — so every
+   * hit-tested part maps to a direction-aware resize cursor.
+   */
+  function resizeCursor(part, d) {
+    if (part.startsWith('edge-') || part === 'position-start' || part === 'position-end' || part === 'v' ||
+        part === 'group-left' || part === 'group-right') return 'ew-resize';
+    if (part === 'h' || part.startsWith('position-') || part === 'channel-up' || part === 'channel-down' ||
+        part === 'group-top' || part === 'group-bottom') return 'ns-resize';
+    if (part === 'brush-nw' || part === 'brush-se') return 'nwse-resize';
+    if (part === 'group-top-left' || part === 'group-bottom-right') return 'nwse-resize';
+    if (part === 'group-top-right' || part === 'group-bottom-left') return 'nesw-resize';
+    if (part === 'a' || part === 'b' || part === 'ab' || part === 'ba') {
+      if (!geometry || !d) return 'nwse-resize';
+      const { xOfTime, yAt } = geometry;
+      const sameDiagonal = (xOfTime(d.t2) - xOfTime(d.t1)) * (yAt(d.p2) - yAt(d.p1)) >= 0;
+      const aIsFirst = part === 'a' || part === 'b';
+      return (sameDiagonal === aIsFirst) ? 'nwse-resize' : 'nesw-resize';
+    }
+    return 'move';
+  }
+
+  /** The resize cursor for the handle under p, or null when none is hovered. Mirrors the pointerdown hit-test. */
+  function handleCursorAt(p, shiftKey) {
+    if (tool !== 'none' || multiSelectMode || shiftKey) return null;
+    const chosen = selectedDrawings();
+    if (chosen.some(d => d.locked)) return null;
+    if (chosen.length > 1) {
+      const frame = groupFrame(chosen);
+      const groupHandle = frame?.anchors.map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+      if (groupHandle) return resizeCursor(groupHandle.part, null);
+      return null;
+    }
+    if (chosen.length === 1) {
+      const selected = chosen[0];
+      const handle = handles(selected).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
+        .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
+      if (handle) return resizeCursor(handle.part, selected);
+    }
+    return positionLineAt(p.x, p.y) ? 'ns-resize' : null;
+  }
   // The frame is calculated in time/price, then projected with the candle viewport.
   function groupFrame(items) {
     if (!geometry || items.length < 2) return null;
@@ -508,6 +652,85 @@ function buildDrawing(kind, a, b) {
     drawings = drawings.filter(d => !selectedIds.has(d.id));
     selectDrawing(null);
     emitDrawings();
+  }
+
+  /**
+   * The box under the pointer, with everything a floating alert menu needs.
+   *
+   * `id`/`tool`/`locked` identify a drawn rectangle so the menu can act on it
+   * (alert, lock, delete) without guessing from price levels; indicator boxes
+   * have no drawing behind them and only expose their levels.
+   */
+  function boxAtPoint(x, y) {
+    if (!geometry || regionOf(x, y) !== 'plot') return null;
+    const { xOfTime, yAt, plot } = geometry;
+    const contains = (left, right, top, bottom) =>
+      x >= Math.min(left, right) && x <= Math.max(left, right) && y >= Math.min(top, bottom) && y <= Math.max(top, bottom);
+    for (const d of [...drawings].reverse()) {
+      if (d.tool === 'rect' && contains(xOfTime(d.t1), xOfTime(d.t2), yAt(d.p1), yAt(d.p2)))
+        return { top: Math.max(d.p1, d.p2), bottom: Math.min(d.p1, d.p2), source: 'drawing',
+          id: d.id, tool: d.tool, locked: !!d.locked };
+    }
+    for (const box of [...(insights.boxes || [])].reverse()) {
+      const right = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8 ? plot.right : xOfTime(box.rightTime);
+      if (Number.isFinite(box.top) && Number.isFinite(box.bottom) && contains(xOfTime(box.leftTime), right, yAt(box.top), yAt(box.bottom)))
+        return { top: Math.max(box.top, box.bottom), bottom: Math.min(box.top, box.bottom), source: 'indicator',
+          id: null, tool: 'rect', locked: true };
+    }
+    return null;
+  }
+
+  /**
+   * The level under the pointer: a horizontal level is a price, a vertical level
+   * is a moment in time. Neither is a box, so both come back through `onLevel`;
+   * the menu that opens decides which kind of alert the level can carry.
+   */
+  function levelAtPoint(x, y) {
+    if (!geometry || regionOf(x, y) !== 'plot') return null;
+    const { xOfTime, yAt } = geometry;
+    const near = 10;
+    for (const d of [...drawings].reverse()) {
+      if (d.tool === 'h') {
+        const ly = yAt(d.p1);
+        if (Math.abs(y - ly) <= near)
+          return { kind: 'horizontal', price: d.p1, id: d.id, tool: 'h', locked: !!d.locked };
+      } else if (d.tool === 'v') {
+        const lx = xOfTime(d.t1);
+        if (Math.abs(x - lx) <= near)
+          return { kind: 'vertical', time: d.t1, id: d.id, tool: 'v', locked: !!d.locked };
+      }
+    }
+    return null;
+  }
+
+  /** Draw the armed time alerts as vertical rules in the plot. */
+  function drawTimeAlerts() {
+    if (!geometry) return;
+    const { plot, xOfTime } = geometry;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(plot.left, plot.top, plot.width, plot.height); ctx.clip();
+    ctx.font = font(10.5, 600);
+    timeAlerts.forEach((entry) => {
+      const time = Number(entry.triggerTime);
+      if (!Number.isFinite(time)) return;
+      const x = xOfTime(time);
+      if (!Number.isFinite(x) || x < plot.left - 1 || x > plot.right + 1) return;
+      const color = entry.color || style.timeAlert || TIME_ALERT_COLOR;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(x, plot.top); ctx.lineTo(x, plot.bottom); ctx.stroke();
+      ctx.setLineDash([]);
+      const label = `⏱ ${entry.label || timeAlertLabel(time, snapshot.interval)}`;
+      const width = ctx.measureText(label).width + 10;
+      const left = clamp(x + 3, plot.left, Math.max(plot.left, plot.right - width));
+      ctx.globalAlpha = 0.14;
+      ctx.fillRect(left, plot.top + 4, width, 15);
+      ctx.globalAlpha = 1;
+      ctx.fillText(label, left + 5, plot.top + 15);
+    });
+    ctx.restore();
   }
 
   canvas.addEventListener('pointerdown', (event) => {
@@ -561,7 +784,7 @@ function buildDrawing(kind, a, b) {
       const secondClick = awaitingSecondPoint && draft?.tool === tool;
       if (secondClick) {
         draft.t2 = anchor.t; draft.p2 = anchor.p;
-        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
       } else {
         draft = buildDrawing(tool, anchor, anchor);
         if (tool === 'brush') draft.points = [{ t: anchor.t, p: anchor.p }];
@@ -583,6 +806,17 @@ function buildDrawing(kind, a, b) {
         schedule();
         return;
       }
+      // The whole Target/Stop edge is a drag target in any state — not only the
+      // midpoint handles, and not only when the drawing happens to be selected.
+      const lineHit = !event.shiftKey && !multiSelectMode ? positionLineAt(p.x, p.y) : null;
+      if (lineHit) {
+        if (!selectedIds.has(lineHit.drawing.id)) setSelection([lineHit.drawing.id], lineHit.drawing.id);
+        const start = pointOf(p.x, p.y);
+        canvas.focus({ preventScroll: true });
+        gesture = { mode: 'edit', originals: [lineHit.drawing], part: lineHit.part, start, x: p.x, y: p.y, moved: false };
+        schedule();
+        return;
+      }
       const handle = (selectedIds.size === 1 && !event.shiftKey && !multiSelectMode ? handles(selected) : []).map(h => ({ ...h, distance: Math.hypot(p.x - h.x, p.y - h.y) }))
         .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
       const hit = handle ? selected : hitTest(p.x, p.y);
@@ -598,6 +832,15 @@ function buildDrawing(kind, a, b) {
         return;
       }
       selectDrawing(null);
+      // A tap that lands on nothing gives the drawing behind it a menu: the box
+      // menu for a rectangle, the level menu for a horizontal or vertical level.
+      const box = boxAtPoint(p.x, p.y);
+      const level = box ? null : levelAtPoint(p.x, p.y);
+      if (box || level) {
+        gesture = { mode: 'pick', x: p.x, y: p.y, moved: false, box, level };
+        canvas.style.cursor = 'pointer';
+        return;
+      }
     }
     gesture = { mode: region, x: p.x, y: p.y };
     canvas.style.cursor = region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grabbing';
@@ -624,12 +867,21 @@ function buildDrawing(kind, a, b) {
       if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
         const anchor = pointOf(p.x, p.y);
         draft.t2 = anchor.t; draft.p2 = anchor.p;
-        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
         schedule();
       }
       const region = regionOf(p.x, p.y);
-      canvas.style.cursor = tool !== 'none' ? 'crosshair' : region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab';
+      const handleCursor = handleCursorAt(p, event.shiftKey);
+      canvas.style.cursor = tool !== 'none' ? 'crosshair' : handleCursor ?? (region === 'price' ? 'ns-resize' : region === 'time' ? 'ew-resize' : 'grab');
       schedule();
+      return;
+    }
+    if (gesture.mode === 'pick') {
+      // Dragging away from the drawing turns the tap into a normal chart pan.
+      if (Math.hypot(p.x - gesture.x, p.y - gesture.y) > 5) {
+        gesture = { mode: regionOf(gesture.x, gesture.y), x: gesture.x, y: gesture.y };
+        canvas.style.cursor = 'grabbing';
+      }
       return;
     }
     if (gesture.mode === 'edit') {
@@ -654,7 +906,7 @@ function buildDrawing(kind, a, b) {
         if (draft.tool === 'brush') draft.points.push({ t: anchor.t, p: anchor.p });
         else {
           draft.t2 = anchor.t; draft.p2 = anchor.p;
-          if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+          if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
           if (draft.tool === 'h') { draft.p1 = anchor.p; draft.t2 = draft.t1; }
           if (draft.tool === 'v') { draft.t1 = anchor.t; draft.t2 = anchor.t; }
         }
@@ -694,9 +946,33 @@ function buildDrawing(kind, a, b) {
       notifySelection();
       emitDrawings();
     }
+    // A tap that selected a box or a level (but never moved it) opens that
+    // object's menu: dragging still moves the drawing, a click asks what to do
+    // with it. This is the whole replacement for the old "box alert" mode.
+    if (gesture?.mode === 'edit' && !gesture.moved && gesture.start) {
+      const at = localPoint(event);
+      const box = boxAtPoint(at.x, at.y);
+      const level = box ? null : levelAtPoint(at.x, at.y);
+      if (level || box) {
+        gesture = null;
+        canvas.style.cursor = 'grab';
+        if (level) onLevel?.(level);
+        else onBoxAlert?.(box);
+        schedule();
+        return;
+      }
+    }
     if (gesture?.mode === 'alert') {
       if (draftPrice != null) onAlert?.(draftPrice);
       draftPrice = null;
+    }
+    if (gesture?.mode === 'pick') {
+      if (gesture.level) onLevel?.(gesture.level);
+      else if (gesture.box) onBoxAlert?.(gesture.box);
+      gesture = null;
+      canvas.style.cursor = 'grab';
+      schedule();
+      return;
     }
     if (gesture?.mode === 'draw' && draft) {
       const singlePoint = draft.tool === 'v' || draft.tool === 'h' || isPosition(draft.tool);
@@ -705,9 +981,9 @@ function buildDrawing(kind, a, b) {
       const complete = singlePoint || (moved && (gesture.moved || gesture.secondClick));
       if (complete) {
         if (isPosition(draft.tool) && !gesture.moved) {
-          Object.assign(draft, positionLevels(draft.tool, draft.p1, draft.p1, geometry.span * 0.05));
-          draft.t2 = draft.t1 + positionIntervalMs() * 10;
-        } else if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + positionIntervalMs() * 10;
+          Object.assign(draft, positionLevels(draft.tool, draft.p1, draft.p1, geometry.span * 0.12));
+          draft.t2 = draft.t1 + positionIntervalMs() * 14;
+        } else if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + positionIntervalMs() * 14;
         pushHistory();
         drawings.push(draft);
         const placedPosition = isPosition(draft.tool);
@@ -790,7 +1066,6 @@ function buildDrawing(kind, a, b) {
     if (!pointers.size && gesture) { cancelGesture(); schedule(); }
   });
   canvas.addEventListener('mouseleave', () => { cursor = null; onHover?.(null); schedule(); });
-  canvas.addEventListener('dblclick', () => { resetView(); schedule(); });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     if (!geometry) return;
@@ -851,7 +1126,10 @@ function buildDrawing(kind, a, b) {
         const rx = Math.max(1, Math.abs(x2 - x1) / 2); const ry = Math.max(1, Math.abs(y2 - y1) / 2);
         distance = Math.abs(Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
       } else if (d.tool === 'fib') {
-        distance = Math.min(...FIB_LEVELS.map((level) => distanceToSegment(x, y, x1, y1 + (y2 - y1) * level, x2, y1 + (y2 - y1) * level)));
+        distance = Math.min(...FIB_LEVELS.map((level) => {
+          const lineY = fibLevelY(y1, y2, level);
+          return distanceToSegment(x, y, x1, lineY, x2, lineY);
+        }));
       } else if (d.tool === 'brush') {
         const pts = d.points || [];
         for (let i = 1; i < pts.length; i += 1) {
@@ -908,12 +1186,20 @@ function buildDrawing(kind, a, b) {
     else resolutionQuery?.addListener?.(onResolutionChange);
   }
   watchResolution();
+  const onViewportResize = () => { devicePixels = null; schedule(); };
+  window.addEventListener('resize', onViewportResize, { passive: true });
+  window.visualViewport?.addEventListener('resize', onViewportResize, { passive: true });
+  // Scrolling an ancestor can move the canvas to a different fractional device
+  // pixel even when its dimensions have not changed.
+  const onScroll = () => schedule();
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  window.visualViewport?.addEventListener('scroll', onScroll, { passive: true });
   function schedule() {
     if (frame) return;
     frame = window.requestAnimationFrame(() => {
       frame = 0;
       draw();
-      if (liveTransition.running(window.performance.now())) schedule();
+      if (liveTransition.running(window.performance.now()) || revealRunning()) schedule();
     });
   }
   let countdownTimer = null;
@@ -922,7 +1208,7 @@ function buildDrawing(kind, a, b) {
     countdownTimer = null;
     const last = snapshot.candles?.at(-1);
     if (document.hidden || snapshot.loading || snapshot.failed || snapshot.replay ||
-        !candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now())) return;
+        !candleCountdown(last?.t, snapshotIntervalMs(snapshot), Date.now())) return;
     countdownTimer = window.setTimeout(() => {
       countdownTimer = null;
       schedule();
@@ -931,15 +1217,36 @@ function buildDrawing(kind, a, b) {
   }
   const onVisibilityChange = () => { refreshCountdownTimer(); schedule(); };
   document.addEventListener('visibilitychange', onVisibilityChange);
+  let rootInsets = null;
+  function rootContentSize() {
+    const rect = root.getBoundingClientRect();
+    if (rootInsets == null) {
+      const computed = window.getComputedStyle?.(root);
+      const px = (name) => {
+        const value = Number.parseFloat(computed?.[name] || '0');
+        return Number.isFinite(value) ? value : 0;
+      };
+      rootInsets = {
+        width: px('borderLeftWidth') + px('borderRightWidth') + px('paddingLeft') + px('paddingRight'),
+        height: px('borderTopWidth') + px('borderBottomWidth') + px('paddingTop') + px('paddingBottom'),
+        left: px('borderLeftWidth') + px('paddingLeft'),
+        top: px('borderTopWidth') + px('paddingTop'),
+      };
+    }
+    const canvasRect = canvas.getBoundingClientRect();
+    const width = rect.width ? rect.width - rootInsets.width : root.clientWidth || canvasRect.width;
+    const height = rect.height ? rect.height - rootInsets.height : root.clientHeight || canvasRect.height;
+    return { width: Math.max(1, width || 1), height: Math.max(1, height || 1),
+      left: rect.left + rootInsets.left, top: rect.top + rootInsets.top };
+  }
   function resize() {
     const reportedRatio = window.devicePixelRatio;
     const deviceRatio = Number.isFinite(reportedRatio) && reportedRatio > 0 ? reportedRatio : 1;
-    ratio = forcedRatio || Math.min(MAX_RESOLUTION, deviceRatio);
-    // Use the canvas's fractional CSS size when possible, so drawing coordinates
-    // and pointer hit testing stay in the same space at non-integral zoom levels.
-    const rect = canvas.getBoundingClientRect();
-    const width = Math.max(1, rect.width || root.clientWidth);
-    const height = Math.max(1, rect.height || root.clientHeight);
+    const displayRatio = Math.min(MAX_RESOLUTION, deviceRatio);
+    ratio = forcedRatio || displayRatio;
+    // Measure the responsive parent, not the canvas: its CSS dimensions are
+    // snapped below, so reading its rect after a pane resize would freeze width.
+    const { width, height, left, top } = rootContentSize();
     // For ratios above the cap, scale the reported size too: never allocate an
     // uncapped bitmap or make the chart geometry larger than its CSS box.
     // Some browsers (and some device emulators) report CSS pixels instead of
@@ -947,20 +1254,37 @@ function buildDrawing(kind, a, b) {
     const validDevicePixels = devicePixels
       && Math.abs(devicePixels.width - width * deviceRatio) <= 2
       && Math.abs(devicePixels.height - height * deviceRatio) <= 2;
-    const pixelsW = forcedRatio || !validDevicePixels ? Math.round(width * ratio)
-      : Math.round(devicePixels.width * ratio / deviceRatio);
-    const pixelsH = forcedRatio || !validDevicePixels ? Math.round(height * ratio)
-      : Math.round(devicePixels.height * ratio / deviceRatio);
+    const displayPixelsW = validDevicePixels
+      ? Math.round(devicePixels.width * displayRatio / deviceRatio) : Math.round(width * displayRatio);
+    const displayPixelsH = validDevicePixels
+      ? Math.round(devicePixels.height * displayRatio / deviceRatio) : Math.round(height * displayRatio);
+    const logicalWidth = displayPixelsW / displayRatio;
+    const logicalHeight = displayPixelsH / displayRatio;
+    const pixelsW = forcedRatio ? Math.round(logicalWidth * forcedRatio) : displayPixelsW;
+    const pixelsH = forcedRatio ? Math.round(logicalHeight * forcedRatio) : displayPixelsH;
     if (canvas.width !== pixelsW || canvas.height !== pixelsH) {
       canvas.width = pixelsW;
       canvas.height = pixelsH;
+    }
+    // Align both size AND origin to the physical pixel grid. An integer-sized
+    // bitmap can still be resampled if its parent puts it between screen pixels.
+    // Hit testing uses the canvas rect, so it follows this subpixel adjustment.
+    if (!forcedRatio) {
+      const cssWidth = `${logicalWidth.toFixed(4)}px`;
+      const cssHeight = `${logicalHeight.toFixed(4)}px`;
+      const cssLeft = `${(Math.round(left * deviceRatio) / deviceRatio - left).toFixed(4)}px`;
+      const cssTop = `${(Math.round(top * deviceRatio) / deviceRatio - top).toFixed(4)}px`;
+      if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+      if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
+      if (canvas.style.left !== cssLeft) canvas.style.left = cssLeft;
+      if (canvas.style.top !== cssTop) canvas.style.top = cssTop;
     }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.lineJoin = 'miter';
     ctx.textRendering = 'optimizeLegibility';
-    return { width, height };
+    return { width: logicalWidth, height: logicalHeight };
   }
 
   /** Snap a CSS coordinate so a [w]-wide line lands exactly on device pixels. */
@@ -1058,21 +1382,42 @@ function buildDrawing(kind, a, b) {
     }
     clampOffset();
     geometry = makeGeometry(width, height);
-    const { plot, band, start, end, slot, low, span, xAt, yAt } = geometry;
+    const { plot, start, end, slot, low, span, xAt, yAt } = geometry;
     const candles = snapshot.candles.slice(start, end);
-    drawInsightBackgrounds();
-    const liveClose = liveTransition.value(window.performance.now());
-    drawCandles(candles, slot, xAt, yAt, liveClose);
-    drawInsights();
-    drawDrawings(liveClose);
-    drawAlerts();
-    drawAxis(width, low, span, yAt, liveClose);
-    drawTimeAxis(candles, xAt, plot, height, slot);
-    drawLegend(width);
-    drawCrosshair(width);
+    // One bad drawing must not end the frame half-painted. The layer helpers
+    // apply clips with save()/restore(); a throw between them left the clip (and
+    // the dash) applied, which is the stray outline the user saw around the
+    // chart after changing a line style. Always restore, and keep painting.
+    ctx.save();
+    try {
+      drawInsightBackgrounds();
+      const liveClose = liveTransition.value(window.performance.now());
+      drawCandles(candles, slot, xAt, yAt, liveClose);
+      drawInsights();
+      try { drawDrawings(liveClose); } catch (error) { reportDrawError(error); }
+      drawAlerts();
+      drawTimeAlerts();
+      drawAxis(width, low, span, yAt, liveClose);
+      drawTimeAxis(candles, xAt, plot, height, slot);
+      drawLegend(width);
+      drawCrosshair(width);
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  // A drawing that cannot be painted should degrade to "not drawn", not to a
+  // half-painted frame. Reported once per shape so the console stays readable.
+  const reportedDrawErrors = new Set();
+  function reportDrawError(error) {
+    const key = String(error?.message || error);
+    if (reportedDrawErrors.has(key)) return;
+    reportedDrawErrors.add(key);
+    console.warn('A drawing could not be painted:', error);
   }
 
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
+    const tailFrom = reveal.count > 0 ? total() - reveal.count : Infinity;
     const bodyWidth = Math.max(1 / ratio, slot * 0.74);
     ctx.save();
     ctx.beginPath();
@@ -1083,6 +1428,11 @@ function buildDrawing(kind, a, b) {
     const wickDev = Math.max(1, Math.round(ratio));
     candles.forEach((candle, index) => {
       const absolute = index + geometry.start;
+      const tail = absolute >= tailFrom;
+      const grow = tail ? revealProgress() : 1;
+      const openDev = yAt(candle.o) * ratio;
+      const scaleD = (v) => openDev + (v - openDev) * grow;
+      if (tail) ctx.globalAlpha = grow;
       const shownClose = absolute === total() - 1 && liveClose != null ? liveClose : candle.c;
       const previous = snapshot.candles?.[absolute - 1];
       const reference = style.previousClose && previous && Number.isFinite(previous.c) ? previous.c : candle.o;
@@ -1094,10 +1444,10 @@ function buildDrawing(kind, a, b) {
       if ((bodyDev - wickDev) % 2) bodyDev += 1;
       const half = (wickDev % 2) / 2;
       const centre = Math.round(xAt(absolute) * ratio - half) + half;
-      const wickTop = Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio);
-      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio));
-      const bodyTop = Math.round(yAt(Math.max(candle.o, shownClose)) * ratio);
-      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, shownClose)) * ratio));
+      const wickTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio)));
+      const wickBottom = Math.max(wickTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio))));
+      const bodyTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.o, shownClose)) * ratio)));
+      const bodyBottom = Math.max(bodyTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.o, shownClose)) * ratio))));
       if (style.showWick !== false) {
         ctx.fillStyle = wick;
         ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
@@ -1112,6 +1462,7 @@ function buildDrawing(kind, a, b) {
         ctx.fillRect(left, top, Math.min(edge, width), height);
         ctx.fillRect(left + Math.max(0, width - edge), top, Math.min(edge, width), height);
       }
+      if (tail) ctx.globalAlpha = 1;
     });
     ctx.restore();
   }
@@ -1307,12 +1658,17 @@ function buildDrawing(kind, a, b) {
       ctx.globalAlpha = 0.95;
       ctx.beginPath();
       switch (d.tool) {
+        // A level is styled like any other drawing: no stored dash means solid.
+        // The `[5, 4]` fallback these two cases used to carry made a level dashed
+        // whatever the toolbar said — the panel already reads `null` as "Solid",
+        // and the phone has always drawn an unstyled level solid, so the canvas was
+        // the one surface disagreeing with both.
         case 'h':
-          ctx.setLineDash(d.dash || [5, 4]);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(plot.left, y1); ctx.lineTo(plot.right, y1);
           break;
         case 'v':
-          ctx.setLineDash(d.dash || [5, 4]);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, plot.top); ctx.lineTo(x1, plot.bottom);
           break;
         case 'rect':
@@ -1333,9 +1689,9 @@ function buildDrawing(kind, a, b) {
           break;
         case 'fib': {
           const left = Math.min(x1, x2); const right = Math.max(x1, x2);
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           FIB_LEVELS.forEach((level) => {
-            const y = y1 + (y2 - y1) * level;
+            const y = fibLevelY(y1, y2, level);
             ctx.globalAlpha = level === 0.5 ? 0.95 : 0.6;
             ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
             ctx.font = '10px "JetBrains Mono", monospace';
@@ -1350,7 +1706,7 @@ function buildDrawing(kind, a, b) {
           const offset = Number.isFinite(d.channelWidth)
             ? Math.abs(yAt(centerP - d.channelWidth) - yAt(centerP))
             : (y2 - y1) * 0.5 || 24;
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           ctx.moveTo(x1, y1 + offset); ctx.lineTo(x2, y2 + offset);
           ctx.globalAlpha = Number.isFinite(d.fillOpacity) ? clamp(d.fillOpacity, 0, 1) : 0.12;
@@ -1378,9 +1734,9 @@ function buildDrawing(kind, a, b) {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
           const active = selectedIds.has(d.id) || hoveredId === d.id;
-          ctx.globalAlpha = 0.20; ctx.fillStyle = active ? '#22a86d' : '#676a6e';
+          ctx.globalAlpha = 0.20; ctx.fillStyle = zoneFillOf(d.targetColor, '#22a86d');
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = active ? '#e34f57' : '#676a6e';
+          ctx.fillStyle = zoneFillOf(d.stopColor, '#e34f57');
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
           const cacheKey = `${d.t1}|${d.p1}|${d.p2}|${d.stopPrice}`;
           if (positionTraceCache.size > 512) positionTraceCache.clear();
@@ -1401,40 +1757,37 @@ function buildDrawing(kind, a, b) {
           }
           ctx.globalAlpha = 0.95; ctx.strokeStyle = d.color || style.accent; ctx.fillStyle = d.color || style.axisText;
           // The entry line remains visible; no outer border or stop/target borders.
-          ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1);
+          // It carries the line style the panel offers for a position.
+          ctx.setLineDash(dashOf(d.dash));
+          ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1); ctx.stroke();
+          // Handles are painted once by the shared selection code below. Labels
+          // use an opaque backing so they stay readable on light and dark charts.
           if (active) {
             const prec = axisPrecision(geometry.span), ratio = positionRatio(d);
+            ctx.save();
             ctx.font = '11px "JetBrains Mono", monospace';
-            const cx = (left + right) / 2;
-            const pad = 7;
-            // Keep labels inside the plot so they never get cut off by the canvas edges.
-            const fitY = (y) => clamp(y, plot.top + 11, plot.bottom - 2);
-            const fitX = (text) => clamp(cx + 8, plot.left, plot.right - ctx.measureText(text).width - pad);
-            const place = (text, y) => ctx.fillText(text, fitX(text), fitY(y));
-            // Clear rings at entry / target / stop levels — the position model points.
-            const ring = (y, color) => {
-              ctx.beginPath();
-              ctx.strokeStyle = color;
-              ctx.lineWidth = 1.4;
-              ctx.arc(cx, y, 5, 0, Math.PI * 2);
-              ctx.stroke();
-              ctx.fillStyle = style.background;
-              ctx.fill();
-            };
-            ring(y1, d.color || style.accent);
-            ring(y2, '#22a86d');
-            ring(ys, '#e34f57');
-            // Text anchor: draggable handle shifts all three labels together.
-            const tx = Number.isFinite(d.textAnchorT) ? xOfTime(d.textAnchorT) : cx + 8;
-            const ty = Number.isFinite(d.textAnchorP) ? yAt(d.textAnchorP) : y1 - 14;
-            place(`Target ${d.p2.toFixed(prec)}`, ty - 16);
-            place(`Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`, ty);
-            place(`Stop ${d.stopPrice.toFixed(prec)}`, ty + 16);
+            ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
+            const labels = [`Target ${d.p2.toFixed(prec)}`,
+              `Entry ${d.p1.toFixed(prec)} · R:R ${ratio == null ? '—' : ratio.toFixed(2)}`,
+              `Stop ${d.stopPrice.toFixed(prec)}`];
+            const step = 16;
+            const centerY = clamp(y1, plot.top + 27, Math.max(plot.top + 27, plot.bottom - 18));
+            labels.forEach((text, index) => {
+              const w = Math.min(plot.width, ctx.measureText(text).width + 8);
+              const x = clamp(right + 8, plot.left, Math.max(plot.left, plot.right - w));
+              const y = centerY + (index - 1) * step;
+              ctx.fillStyle = '#20242a'; ctx.fillRect(x, y - 11, w, 14);
+              ctx.fillStyle = '#ffffff'; ctx.fillText(text, x + 4, y, Math.max(0, w - 8));
+            });
+            ctx.restore();
           }
+          ctx.beginPath(); // Do not stroke a label path as if it were the entry line.
           break;
         }
         case 'measure': {
-          ctx.setLineDash(d.dash || [4, 3]);
+          // The panel offers a line style for a measurement too, so a stored
+          // `null` dash has to mean solid here as well.
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
           const bars = Math.round((d.t2 - d.t1) / intervalMs());
           const pct = d.p1 ? ((d.p2 - d.p1) / d.p1) * 100 : 0;
@@ -1446,19 +1799,19 @@ function buildDrawing(kind, a, b) {
         case 'ray': {
           const dx = x2 - x1; const dy = y2 - y1;
           const scale = dx === 0 && dy === 0 ? 1 : Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x1 + dx * Math.max(1, scale), y1 + dy * Math.max(1, scale));
           break;
         }
         case 'line': {
           const dx = x2 - x1; const dy = y2 - y1;
           const scale = Math.max(plot.width, plot.height) / Math.max(1, Math.hypot(dx, dy));
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1 - dx * scale, y1 - dy * scale); ctx.lineTo(x2 + dx * scale, y2 + dy * scale);
           break;
         }
         default:
-          ctx.setLineDash(d.dash || []);
+          ctx.setLineDash(dashOf(d.dash));
           ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
       }
       ctx.stroke();
@@ -1469,12 +1822,6 @@ function buildDrawing(kind, a, b) {
         const noteY = d.tool === 'v' ? clamp(y1, plot.top + 20, plot.bottom) : y1;
         ctx.fillText(d.note, noteX + 6, noteY - 8);
       }
-      if (selectedIds.has(d.id) && tool === 'none' && selectedIds.size === 1) {
-        handles(d).forEach(h => {
-          ctx.fillStyle = style.background; ctx.strokeStyle = d.locked ? style.axisText : (d.color || style.accent);
-          ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        });
-      }
     });
     const chosen = all.filter(d => selectedIds.has(d.id));
     const frame = tool === 'none' ? groupFrame(chosen) : null;
@@ -1483,10 +1830,6 @@ function buildDrawing(kind, a, b) {
       ctx.strokeStyle = style.accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
       ctx.beginPath(); ctx.rect(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top); ctx.stroke();
       ctx.setLineDash([]);
-      if (!chosen.some(d => d.locked)) frame.anchors.forEach(h => {
-        ctx.fillStyle = style.background; ctx.strokeStyle = style.accent; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      });
     }
     ctx.restore();
   }
@@ -1523,7 +1866,7 @@ function buildDrawing(kind, a, b) {
     const last = snapshot.candles?.at(-1);
     const close = Number(last?.c);
     const clock = !snapshot.loading && !snapshot.failed && !snapshot.replay
-      ? candleCountdown(last?.t, candleIntervalMs(snapshot.interval), Date.now()) : null;
+      ? candleCountdown(last?.t, snapshotIntervalMs(snapshot), Date.now()) : null;
     let chip = null;
     if (Number.isFinite(close) && close >= low && close <= high) {
       const shownClose = liveClose == null ? close : liveClose;
@@ -1578,10 +1921,22 @@ function buildDrawing(kind, a, b) {
     ctx.textBaseline = 'top';
     ctx.fillStyle = style.legendTitle;
     ctx.font = font(13, 700);
-    ctx.fillText(snapshot.symbol || '\u2014', 14, 11);
+    const title = snapshot.symbol || '\u2014';
+    ctx.fillText(title, 14, 11);
+    const titleWidth = ctx.measureText(title).width;
     ctx.fillStyle = style.legendLabel;
     ctx.font = font(11.5);
-    ctx.fillText(`${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`, 14, 29);
+    const subtitle = `${snapshot.interval || ''} \u00b7 ${snapshot.candles?.length || 0} bars`;
+    ctx.fillText(subtitle, 14, 29);
+    const subWidth = ctx.measureText(subtitle).width;
+    // The legend is painted here, but the indicators pill is a DOM element and
+    // cannot measure canvas text. Publish where the legend ends so the pill can
+    // sit on this row, right after the name, instead of guessing a width.
+    const right = Math.round(14 + Math.max(titleWidth, subWidth));
+    if (legendRight !== right) {
+      legendRight = right;
+      root.style.setProperty('--chart-legend-right', `${right}px`);
+    }
     void width;
     ctx.restore();
   }
@@ -1662,6 +2017,7 @@ function buildDrawing(kind, a, b) {
   schedule();
   return {
     update(next) {
+      const prevCount = snapshot.candles?.length || 0;
       const symbolChanged = next && next.symbol !== snapshot.symbol;
       const changed = next && (symbolChanged || next.interval !== snapshot.interval);
       if (changed) {
@@ -1673,6 +2029,11 @@ function buildDrawing(kind, a, b) {
         onHover?.(null);
       }
       snapshot = next || snapshot;
+      const added = (snapshot.candles?.length || 0) - prevCount;
+      if (snapshot.replay && added > 0 && !symbolChanged && !changed) {
+        reveal.count = added;
+        reveal.started = window.performance.now();
+      } else if (!snapshot.replay || changed) reveal.count = 0;
       refreshCountdownTimer();
       positionTraceCache.clear();
       const latest = snapshot.candles?.[snapshot.candles.length - 1];
@@ -1700,6 +2061,64 @@ function buildDrawing(kind, a, b) {
       schedule();
     },
     setAlerts(next) { alerts = Array.isArray(next) ? next : []; schedule(); },
+    /**
+     * Armed time alerts for the instrument on screen. Each entry is
+     * `{ id, triggerTime, label? }`; they are drawn as vertical rules so a time
+     * alert is visibly a different kind from a price line.
+     */
+    setTimeAlerts(next) { timeAlerts = Array.isArray(next) ? next : []; schedule(); },
+    /** The drawing behind an id, for a menu that must act on what was tapped. */
+    findDrawing(id) { return drawings.find(d => d.id === id) || null; },
+    /** Select one drawing by id (the menu needs a selection to edit its note). */
+    setSelectionById(id) {
+      const target = drawings.find(d => d.id === id);
+      if (!target) return false;
+      selectDrawing(target);
+      return true;
+    },
+    /** Replace the note on one drawing by id. */
+    setNoteById(id, note) {
+      const target = drawings.find(d => d.id === id);
+      if (!target) return false;
+      pushHistory();
+      drawings = drawings.map(d => (d.id === id ? { ...d, note: String(note || '').slice(0, 160) } : d));
+      notifySelection(); emitDrawings();
+      return true;
+    },
+    /**
+     * Where a drawing sits on screen, relative to the plot, so a menu can open
+     * beside it. A box anchors at its centre, a level at its visible middle.
+     */
+    drawingPoint(id) {
+      const d = drawings.find(entry => entry.id === id);
+      if (!geometry || !d) return null;
+      const { plot, xOfTime, yAt } = geometry;
+      let x; let y;
+      if (d.tool === 'h') { x = (plot.left + plot.right) / 2; y = yAt(d.p1); }
+      else if (d.tool === 'v') { x = xOfTime(d.t1); y = (plot.top + plot.bottom) / 2; }
+      else { x = (xOfTime(d.t1) + xOfTime(d.t2)) / 2; y = (yAt(d.p1) + yAt(d.p2)) / 2; }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      return { x, y };
+    },
+    /** Delete one drawing by id, used by the box menu without changing selection. */
+    deleteDrawingById(id) {
+      if (!drawings.some(d => d.id === id)) return false;
+      pushHistory();
+      drawings = drawings.filter(d => d.id !== id);
+      setSelection([...selectedIds].filter(key => selectedIds.has(key) && key !== id), selectedId === id ? null : selectedId);
+      emitDrawings();
+      return true;
+    },
+    /** Lock or unlock one drawing by id; locked shapes resist every edit. */
+    toggleLockById(id) {
+      const target = drawings.find(d => d.id === id);
+      if (!target) return false;
+      pushHistory();
+      drawings = drawings.map(d => (d.id === id ? { ...d, locked: !d.locked } : d));
+      setSelection([...selectedIds], selectedId);
+      emitDrawings();
+      return true;
+    },
     setInsights(next) { insights = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [], ...(next || {}) }; schedule(); },
     setDrawings(next) {
       // Never replace the underlying object halfway through a drag.
@@ -1768,15 +2187,22 @@ function buildDrawing(kind, a, b) {
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       notifySelection(); emitDrawings();
     },
-    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth } = {}) {
+    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth, targetColor, stopColor } = {}) {
       const selected = selectedDrawings();
       if (!selected.length) return;
+      // `dash` arrives as a style name ('solid' | 'dashed' | 'dotted') from the
+      // toolbar. Storing that string made every later frame call
+      // `ctx.setLineDash('dashed')`, which throws (setLineDash wants an array of
+      // lengths) and aborted the rest of the frame — that is the stray outline
+      // and the frozen canvas the user saw after changing a line style.
+      const hasDash = dash !== undefined;
+      const dashValue = hasDash ? dashFromStyle(dash) : null;
       const changed = new Map();
       for (const d of selected) {
         const next = { ...d };
         if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) next.color = color.toLowerCase();
         if (Number.isFinite(width)) next.width = clamp(width, 1, 6);
-        if (dash != null) next.dash = dash;
+        if (hasDash) next.dash = dashValue;
         const supportsFill = ['rect', 'ellipse', 'channel'].includes(d.tool);
         if (supportsFill && typeof fillColor === 'string' && /^#[0-9a-f]{6}$/i.test(fillColor)) {
           next.fillColor = fillColor.toLowerCase();
@@ -1784,7 +2210,10 @@ function buildDrawing(kind, a, b) {
         }
         if (supportsFill && Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
         if (d.tool === 'channel' && Number.isFinite(channelWidth)) next.channelWidth = clamp(channelWidth, 4, 400);
-        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth'];
+        const isPositionTool = d.tool === 'long' || d.tool === 'short';
+        if (isPositionTool && typeof targetColor === 'string' && /^#[0-9a-f]{6}$/i.test(targetColor)) next.targetColor = targetColor.toLowerCase();
+        if (isPositionTool && typeof stopColor === 'string' && /^#[0-9a-f]{6}$/i.test(stopColor)) next.stopColor = stopColor.toLowerCase();
+        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];
         const patch = {};
         for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
         if (!Object.keys(patch).length) continue;
@@ -1802,7 +2231,8 @@ function buildDrawing(kind, a, b) {
       const changes = cleanDrawingStyle({ color, width, dash });
       if (changes.color) drawColor = changes.color;
       if (changes.width != null) drawWidth = changes.width;
-      if (changes.dash != null) drawDash = changes.dash;
+      // Same rule as a selected drawing: a style name must never be stored raw.
+      if (dash !== undefined) { drawDash = dashFromStyle(dash); changes.dash = drawDash; }
       Object.assign(drawingStyles.defaults, changes);
       // The main toolbar explicitly sets the global default for future shapes.
       // Drop the corresponding per-tool overrides so that choice is visible.
@@ -1812,6 +2242,18 @@ function buildDrawing(kind, a, b) {
     },
     undo: undoDrawings,
     redo: redoDrawings,
+    /**
+     * The drawings as they are right now, for features that file the chart
+     * somewhere (Send to journal). Copies, so a caller cannot mutate the chart.
+     */
+    getDrawings() { return drawings.map((d) => ({ ...d })); },
+    /**
+     * A PNG data URL of exactly what the canvas shows. Encoding happens here
+     * because the canvas lives here; the caller only decides where it goes.
+     */
+    toImageDataUrl(type = 'image/png') {
+      try { return canvas.toDataURL(type); } catch { return null; }
+    },
     clearDrawings() {
       cancelGesture();
       if (tool === 'v') { tool = 'none'; canvas.style.cursor = 'grab'; onToolChange?.('none'); }
@@ -1840,6 +2282,21 @@ function buildDrawing(kind, a, b) {
         }, 'image/png');
       });
     },
+    /**
+     * Restore the default viewport (fit the latest bars). The double-click
+     * shortcut is gone at the user's request; this stays for scripted callers.
+     */
+    resetView() { resetView(); schedule(); },
+    /** Internal: screen positions of the single-selection draw handles. Tests drag by these; nothing is painted. */
+    handlePoints() {
+      if (tool !== 'none') return [];
+      if (selectedIds.size > 1) {
+        const frame = groupFrame(selectedDrawings());
+        return frame ? frame.anchors.map(({ part, x, y }) => ({ part, x, y })) : [];
+      }
+      const selected = selectedDrawing();
+      return selected ? handles(selected).map(({ part, x, y }) => ({ part, x, y })) : [];
+    },
     destroy() {
       observer.disconnect();
       document.removeEventListener('keydown', onWorkspaceKey);
@@ -1847,6 +2304,10 @@ function buildDrawing(kind, a, b) {
       if (countdownTimer != null) window.clearTimeout(countdownTimer);
       resolutionQuery?.removeEventListener?.('change', onResolutionChange);
       resolutionQuery?.removeListener?.(onResolutionChange);
+      window.removeEventListener('resize', onViewportResize);
+      window.visualViewport?.removeEventListener('resize', onViewportResize);
+      window.removeEventListener('scroll', onScroll, true);
+      window.visualViewport?.removeEventListener('scroll', onScroll);
       if (frame) window.cancelAnimationFrame(frame);
       canvas.remove();
     },
@@ -1864,6 +2325,7 @@ function defaultStyle() {
     legendTitle: '#e9e4d6',
     legendLabel: '#8b877b',
     accent: '#3bc47a',
+    timeAlert: '#e0a63a',
     bull: '#0ab312',
     bear: '#0f0f0f',
   };

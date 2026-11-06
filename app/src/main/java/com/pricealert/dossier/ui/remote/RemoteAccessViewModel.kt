@@ -75,7 +75,7 @@ class RemoteAccessViewModel(app: Application) : AndroidViewModel(app) {
     /** Re-reads the network, the pairing code and the QR it encodes. */
     fun refresh() = viewModelScope.launch {
         runCatching { manager.refreshConfiguration() }
-            .onFailure { note("Could not read Remote Access settings") }
+            .onFailure { note("Could not read Desktop Mode settings") }
         manager.refreshNetwork()
         val url = runCatching { manager.pairingUrl() }.getOrNull()
         _pairingUrl.value = url

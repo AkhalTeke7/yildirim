@@ -1,0 +1,35 @@
+﻿<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="../chart-note/chart-note.css">
+  <style>* { box-sizing: border-box } html, body { margin: 0; background: #0a0a0a }</style>
+<title>ready</title></head>
+<body data-debug="{&quot;root&quot;:{&quot;x&quot;:0,&quot;w&quot;:512,&quot;h&quot;:746,&quot;cssWidth&quot;:&quot;512px&quot;,&quot;minWidth&quot;:&quot;0px&quot;,&quot;flex&quot;:&quot;0 1 auto&quot;,&quot;padding&quot;:&quot;0px&quot;,&quot;scrollW&quot;:512,&quot;clientW&quot;:512,&quot;box&quot;:&quot;border-box&quot;},&quot;panel&quot;:{&quot;x&quot;:0,&quot;w&quot;:512,&quot;h&quot;:266,&quot;cssWidth&quot;:&quot;512px&quot;,&quot;minWidth&quot;:&quot;auto&quot;,&quot;flex&quot;:&quot;0 1 auto&quot;,&quot;padding&quot;:&quot;8px 16px 14px&quot;,&quot;scrollW&quot;:510,&quot;clientW&quot;:510,&quot;box&quot;:&quot;border-box&quot;},&quot;head&quot;:{&quot;x&quot;:17,&quot;w&quot;:478,&quot;h&quot;:15,&quot;cssWidth&quot;:&quot;478px&quot;,&quot;minWidth&quot;:&quot;0px&quot;,&quot;flex&quot;:&quot;0 1 auto&quot;,&quot;padding&quot;:&quot;0px&quot;,&quot;scrollW&quot;:478,&quot;clientW&quot;:478,&quot;box&quot;:&quot;border-box&quot;},&quot;input&quot;:{&quot;x&quot;:17,&quot;w&quot;:478,&quot;h&quot;:50,&quot;cssWidth&quot;:&quot;478px&quot;,&quot;minWidth&quot;:&quot;0px&quot;,&quot;flex&quot;:&quot;0 1 auto&quot;,&quot;padding&quot;:&quot;0px 38px 0px 12px&quot;,&quot;scrollW&quot;:476,&quot;clientW&quot;:476,&quot;box&quot;:&quot;border-box&quot;},&quot;viewport&quot;:{&quot;inner&quot;:512,&quot;docClient&quot;:512,&quot;bodyScroll&quot;:512,&quot;vv&quot;:512}}" style="overflow: hidden;">
+  <script type="module">
+    import { askTextNote } from '../chart-note/chart-note.js';
+    askTextNote({ title: 'یادداشت روی نمودار', label: 'متن', context: 'EURUSD · 1.0794', placeholder: 'این‌جا چه می‌بینی؟' });
+    window.setTimeout(() => {
+      const root = document.querySelector('.cnx');
+      const panel = document.querySelector('.cnx__panel');
+      const head = document.querySelector('.cnx__head');
+      const input = document.querySelector('.cnx__input');
+      const out = {};
+      for (const [name, el] of Object.entries({ root, panel, head, input })) {
+        if (!el) { out[name] = null; continue; }
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        out[name] = {
+          x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height),
+          cssWidth: cs.width, minWidth: cs.minWidth, flex: cs.flex, padding: cs.padding,
+          scrollW: el.scrollWidth, clientW: el.clientWidth, box: cs.boxSizing,
+        };
+      }
+      out.viewport = { inner: innerWidth, docClient: document.documentElement.clientWidth, bodyScroll: document.body.scrollWidth, vv: window.visualViewport && Math.round(window.visualViewport.width) };
+      document.body.setAttribute('data-debug', JSON.stringify(out));
+      document.title = 'ready';
+    }, 700);
+  </script>
+
+
+<div class="cnx is-rtl is-open" data-chart-note="" style="height: 746px; top: 0px;"><form class="cnx__panel" role="dialog" aria-modal="true" aria-labelledby="cnx-title-1" novalidate=""><span class="cnx__grab" aria-hidden="true"></span><header class="cnx__head"><p class="cnx__eyebrow" id="cnx-title-1">یادداشت روی نمودار</p><p class="cnx__context" dir="auto">EURUSD · 1.0794</p></header><div class="cnx__body"><div class="cnx__row"><label class="cnx__label" id="cnx-label-1" for="cnx-input-1">متن</label><span class="cnx__count">0/160</span></div><div class="cnx__field"><input id="cnx-input-1" class="cnx__input" type="text" dir="auto" value="" placeholder="این‌جا چه می‌بینی؟" maxlength="160" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" aria-labelledby="cnx-title-1 cnx-label-1"><button class="cnx__clear" type="button" tabindex="-1" aria-label="Clear text" hidden=""><svg viewBox="0 0 16 16" class="cnx__icon" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg></button></div><div class="cnx__preview is-empty" aria-hidden="true"><span class="cnx__preview-cap">On chart</span><div class="cnx__preview-line"><span class="cnx__caret"></span><span class="cnx__preview-text" dir="auto">Nothing yet — it shows on the chart</span></div></div><div class="cnx__recent" hidden=""></div></div><footer class="cnx__foot"><button class="cnx__btn cnx__btn--ghost" type="button">Cancel</button><button class="cnx__btn cnx__btn--primary" type="submit" disabled="">Add note</button></footer></form></div></body></html>

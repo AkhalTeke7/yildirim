@@ -1,0 +1,553 @@
+/* ==========================================================================
+   chart-note.css — the sheet that stands in for window.prompt('Text note').
+
+   It is written in the dashboard's own language: the same tokens
+   (--panel / --bone / --line / --accent …) so night, day, dawn and navy all
+   work without a second palette, the same JetBrains Mono + Vazirmatn stack,
+   the same hairline borders, one accent.
+
+   Desktop: a small centred card. Phone: a bottom sheet that rides above the
+   on-screen keyboard (chart-note.js keeps it pinned to visualViewport).
+
+   Every fallback value is the night palette, so the file also renders on its
+   own — see demo.html.
+   ========================================================================== */
+
+.cnx {
+  --cn-bg: var(--bg, #0a0a0a);
+  --cn-panel: var(--panel, #101010);
+  --cn-sunken: var(--panel-2, #141414);
+  --cn-bone: var(--bone, #e9e4d6);
+  --cn-muted: var(--muted, #8b877b);
+  --cn-dim: var(--dim, #5b584f);
+  --cn-line: var(--line, rgba(233, 228, 214, 0.14));
+  --cn-line-strong: var(--line-strong, rgba(233, 228, 214, 0.3));
+  --cn-line-faint: var(--line-faint, rgba(233, 228, 214, 0.08));
+  --cn-accent: var(--accent, var(--red, #d13b2f));
+  --cn-on-accent: var(--on-accent, #ffffff);
+  --cn-shadow: var(--shadow, 0 18px 50px rgba(0, 0, 0, 0.55));
+  --cn-font: 'JetBrains Mono', 'Vazirmatn', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: 100dvh;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  font-family: var(--cn-font);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--cn-bone);
+  background: rgba(5, 5, 5, 0.62);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  transition: opacity 0.16s linear;
+  overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cnx.is-open {
+  opacity: 1;
+}
+
+/* Closing: the panel animates out, but it must not eat the next tap. */
+.cnx:not(.is-open) {
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- panel -- */
+
+.cnx__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(436px, 100%);
+  min-width: 0;
+  max-height: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 18px;
+  background: var(--cn-panel);
+  border: 1px solid var(--cn-line-strong);
+  border-radius: 16px;
+  box-shadow: var(--cn-shadow);
+  opacity: 0;
+  transform: translateY(6px) scale(0.985);
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.cnx.is-open .cnx__panel {
+  opacity: 1;
+  transform: none;
+}
+
+/* The accent hairline: one 2px stroke, drawn left to right as the sheet opens.
+   It is the only decoration — the note itself is the content. */
+.cnx__panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--cn-accent), color-mix(in srgb, var(--cn-accent) 22%, transparent));
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s;
+}
+
+.cnx.is-open .cnx__panel::before {
+  transform: scaleX(1);
+}
+
+/* Mirrored: the stroke is drawn from the inline start, so RTL draws right to left. */
+.cnx.is-rtl .cnx__panel::before {
+  background: linear-gradient(270deg, var(--cn-accent), color-mix(in srgb, var(--cn-accent) 22%, transparent));
+  transform-origin: 100% 50%;
+}
+
+.cnx__grab {
+  display: none;
+}
+
+/* ----------------------------------------------------------------- head -- */
+
+.cnx__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 14px;
+}
+
+.cnx__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--cn-muted);
+  white-space: nowrap;
+}
+
+.cnx__eyebrow::before {
+  content: '';
+  flex: 0 0 5px;
+  width: 5px;
+  height: 5px;
+  background: var(--cn-accent);
+}
+
+.cnx__context {
+  min-width: 0;
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--cn-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ----------------------------------------------------------------- body -- */
+
+.cnx__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--cn-line) transparent;
+}
+
+.cnx__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.cnx__label {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cn-dim);
+}
+
+.cnx__count {
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: var(--cn-dim);
+  /* "0/160" is a Latin numeral pair: in an RTL sheet bidi would print it
+     as "160/0". Isolate it so the slash keeps its order. */
+  direction: ltr;
+  unicode-bidi: isolate;
+  transition: color 0.15s ease;
+}
+
+.cnx__count.is-hot {
+  color: var(--cn-accent);
+}
+
+.cnx__field {
+  position: relative;
+}
+
+.cnx__input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  padding-block: 0;
+  padding-inline: 12px 38px;
+  background: var(--cn-sunken);
+  border: 1px solid var(--cn-line);
+  border-radius: 10px;
+  color: var(--cn-bone);
+  caret-color: var(--cn-accent);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cnx__input::placeholder {
+  color: var(--cn-dim);
+}
+
+.cnx__input:focus {
+  border-color: var(--cn-line-strong);
+  box-shadow: 0 0 0 3px var(--cn-line-faint);
+}
+
+.cnx__clear {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cn-dim);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.cnx__clear[hidden] {
+  display: none;
+}
+
+.cnx__clear:hover {
+  color: var(--cn-bone);
+  background: var(--cn-line-faint);
+}
+
+.cnx__icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* -------------------------------------------------------------- preview -- */
+
+/* The note on the chart is 12px JetBrains Mono (chart.js draws it with
+   fillText). This is that exact string, on the chart's ground, so what you
+   type is what lands. */
+.cnx__preview {
+  position: relative;
+  margin-top: 12px;
+  padding: 8px 11px 9px;
+  border: 1px solid var(--cn-line);
+  border-radius: 10px;
+  background-color: var(--cn-bg);
+  background-image:
+    linear-gradient(var(--cn-line-faint) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cn-line-faint) 1px, transparent 1px);
+  background-size: 16px 16px;
+  overflow: hidden;
+}
+
+.cnx__preview-cap {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cn-dim);
+}
+
+.cnx__preview-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cnx__caret {
+  flex: 0 0 2px;
+  width: 2px;
+  height: 13px;
+  border-radius: 1px;
+  background: var(--cn-accent);
+  transition: opacity 0.15s ease;
+}
+
+.cnx__preview-text {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--cn-bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cnx__preview.is-empty .cnx__caret {
+  opacity: 0.35;
+}
+
+.cnx__preview.is-empty .cnx__preview-text {
+  color: var(--cn-dim);
+}
+
+/* --------------------------------------------------------------- recent -- */
+
+.cnx__recent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.cnx__recent[hidden] {
+  display: none;
+}
+
+.cnx__recent-cap {
+  margin-inline-end: 1px;
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cn-dim);
+}
+
+.cnx__chip {
+  max-width: 100%;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--cn-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cn-muted);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cnx__chip:hover {
+  color: var(--cn-bone);
+  border-color: var(--cn-line-strong);
+  background: var(--cn-line-faint);
+}
+
+/* ----------------------------------------------------------------- foot -- */
+
+.cnx__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.cnx__btn {
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.cnx__btn--ghost {
+  background: transparent;
+  border-color: var(--cn-line);
+  color: var(--cn-muted);
+}
+
+.cnx__btn--ghost:hover {
+  color: var(--cn-bone);
+  border-color: var(--cn-line-strong);
+}
+
+.cnx__btn--primary {
+  background: var(--cn-accent);
+  border-color: var(--cn-accent);
+  color: var(--cn-on-accent);
+}
+
+.cnx__btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* Unavailable, not broken: a filled neutral pill keeps the hierarchy against
+   the ghost Cancel, where 35% opacity just looked like a second ghost button. */
+.cnx__btn--primary:disabled {
+  background: var(--cn-line);
+  border-color: transparent;
+  color: var(--cn-muted);
+  cursor: not-allowed;
+}
+
+.cnx__btn:focus-visible {
+  outline: 2px solid var(--cn-accent);
+  outline-offset: 2px;
+}
+
+/* Persian / Arabic: uppercase and tracking are Latin habits and break the
+   cursive run. chart-note.js sets .is-rtl from the computed direction. */
+.cnx.is-rtl .cnx__btn,
+.cnx.is-rtl .cnx__eyebrow,
+.cnx.is-rtl .cnx__label,
+.cnx.is-rtl .cnx__count,
+.cnx.is-rtl .cnx__preview-cap,
+.cnx.is-rtl .cnx__recent-cap {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.cnx.is-rtl .cnx__btn {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cnx.is-rtl .cnx__label,
+.cnx.is-rtl .cnx__preview-cap,
+.cnx.is-rtl .cnx__recent-cap {
+  font-size: 10px;
+}
+
+/* ==========================================================================
+   Phone: bottom sheet
+   Two triggers — a narrow viewport, or a short one (landscape phone).
+   ========================================================================== */
+
+@media (max-width: 720px), (max-height: 480px) {
+  .cnx {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .cnx__panel {
+    width: 100%;
+    max-width: none;
+    padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    border-radius: 22px 22px 0 0;
+    border-bottom: 0;
+    transform: translateY(100%);
+    transition: opacity 0.18s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .cnx.is-open .cnx__panel {
+    transform: none;
+  }
+
+  .cnx__panel::before {
+    display: none;
+  }
+
+  .cnx__grab {
+    display: block;
+    width: 34px;
+    height: 4px;
+    margin: 0 auto 12px;
+    border-radius: 999px;
+    background: var(--cn-line-strong);
+  }
+
+  .cnx__head {
+    margin-bottom: 12px;
+  }
+
+  /* 16px is the smallest field iOS Safari will not zoom on focus. */
+  .cnx__input {
+    height: 50px;
+    font-size: 16px;
+  }
+
+  .cnx__foot {
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .cnx__btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 46px;
+    padding: 0 12px;
+    font-size: 10.5px;
+    text-align: center;
+  }
+
+  .cnx.is-rtl .cnx__btn {
+    font-size: 13px;
+  }
+}
+
+/* Keyboard open on a short phone: keep the field and the two buttons, drop
+   the extras rather than squeezing them. chart-note.js measures the visual
+   viewport, not the window. */
+.cnx.is-tight .cnx__preview,
+.cnx.is-tight .cnx__recent {
+  display: none;
+}
+
+.cnx.is-tight .cnx__head {
+  margin-bottom: 8px;
+}
+
+.cnx.is-tight .cnx__foot {
+  margin-top: 10px;
+}
+
+.cnx.is-tight .cnx__grab {
+  margin-bottom: 6px;
+}
+
+/* ------------------------------------------------------------------ a11y -- */
+
+@media (prefers-reduced-motion: reduce) {
+  .cnx,
+  .cnx__panel,
+  .cnx__panel::before {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}

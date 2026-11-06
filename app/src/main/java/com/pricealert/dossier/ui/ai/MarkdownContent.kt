@@ -5,10 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,7 +26,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.ui.theme.Dossier
@@ -73,7 +75,11 @@ internal fun MarkdownContent(markdown: String) {
                     MarkdownCallout(listOf(line.trim()))
                     index++
                 }
-                Regex("^\\s{0,3}#{1,6}\\s+").containsMatchIn(line) -> {
+                isRuleLine(line) -> {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
+                    index++
+                }
+                HEADING_LINE.containsMatchIn(line) -> {
                     val level = line.takeWhile { it == '#' }.length.coerceIn(1, 6)
                     val title = line.trim().removePrefix("#".repeat(level)).trim()
                     Text(inlineMarkdown(title), fontFamily = Dossier.fonts.spaceGrotesk,
@@ -82,11 +88,25 @@ internal fun MarkdownContent(markdown: String) {
                     index++
                 }
                 isListLine(line) -> {
-                    val item = line.trim().replace(Regex("^(?:[-*+]\\s+|\\d+[.)]\\s+)"), "")
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text("•", color = palette.red, fontSize = 15.sp, lineHeight = 20.sp)
+                    val match = LIST_LINE.find(line)
+                    val marker = match?.groupValues?.get(1) ?: "-"
+                    val body = match?.groupValues?.get(2) ?: line.trim()
+                    val task = TASK_LINE.find(body)
+                    val bullet = when {
+                        task != null -> if (task.groupValues[1].isBlank()) "☐" else "☑"
+                        marker.first().isDigit() -> marker
+                        else -> "•"
+                    }
+                    val text = task?.groupValues?.get(2) ?: body
+                    val depth = (line.takeWhile { it == ' ' }.length / 2).coerceAtMost(3)
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.padding(start = (depth * 10).dp),
+                    ) {
+                        Text(bullet, color = palette.red, fontSize = 13.sp, lineHeight = 19.sp,
+                            fontWeight = if (marker.first().isDigit()) FontWeight.Medium else FontWeight.Normal)
                         Spacer(Modifier.width(8.dp))
-                        Text(inlineMarkdown(item), fontFamily = Dossier.fonts.inter, fontSize = 13.sp,
+                        Text(inlineMarkdown(text), fontFamily = Dossier.fonts.inter, fontSize = 13.sp,
                             lineHeight = 19.sp, color = palette.bone, modifier = Modifier.weight(1f))
                     }
                     index++
@@ -110,27 +130,30 @@ private fun MarkdownTable(rows: List<List<String>>) {
     val palette = Dossier.colors
     if (rows.isEmpty()) return
     val columns = rows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
-    val width = if (columns <= 2) 136.dp else 112.dp
-    Column(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(6.dp)).border(1.dp, palette.line, RoundedCornerShape(6.dp)),
-    ) {
-        rows.forEachIndexed { rowIndex, row ->
-            Row {
-                repeat(columns) { columnIndex ->
-                    val value = row.getOrElse(columnIndex) { "" }.trim()
-                    Box(
-                        Modifier.width(width).background(if (rowIndex == 0) palette.panel2 else palette.panel)
-                            .border(.5.dp, palette.line, RoundedCornerShape(0.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            inlineMarkdown(value),
-                            fontFamily = if (rowIndex == 0) Dossier.fonts.spaceGrotesk else Dossier.fonts.inter,
-                            fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = 11.5.sp, lineHeight = 16.sp,
-                            color = if (rowIndex == 0) palette.bone else palette.muted,
-                            maxLines = 4, overflow = TextOverflow.Ellipsis,
-                        )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Narrow tables fill the bubble; wide ones keep a readable minimum and
+        // scroll sideways rather than squeezing every cell into a sliver.
+        val cellWidth = maxOf(104.dp, maxWidth / columns.toFloat())
+        Column(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .clip(RoundedCornerShape(6.dp)).border(1.dp, palette.line, RoundedCornerShape(6.dp)),
+        ) {
+            rows.forEachIndexed { rowIndex, row ->
+                Row {
+                    repeat(columns) { columnIndex ->
+                        val value = row.getOrElse(columnIndex) { "" }.trim()
+                        Box(
+                            Modifier.width(cellWidth).background(if (rowIndex == 0) palette.panel2 else palette.panel)
+                                .border(.5.dp, palette.line, RoundedCornerShape(0.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                inlineMarkdown(value),
+                                fontFamily = if (rowIndex == 0) Dossier.fonts.spaceGrotesk else Dossier.fonts.inter,
+                                fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 11.5.sp, lineHeight = 16.sp,
+                                color = if (rowIndex == 0) palette.bone else palette.muted,
+                            )
+                        }
                     }
                 }
             }
@@ -144,18 +167,18 @@ private fun MarkdownCallout(lines: List<String>) {
     val first = lines.firstOrNull().orEmpty()
     val label = when {
         first.contains("tip", true) || first.contains("نکته", true) || first.contains("پیشنهاد", true) -> "TIP"
-        first.contains("warn", true) || first.contains("هشدار", true) -> "WARNING"
+        first.contains("important", true) -> "IMPORTANT"
+        first.contains("warn", true) || first.contains("caution", true) || first.contains("هشدار", true) -> "WARNING"
         first.contains("risk", true) || first.contains("ریسک", true) -> "RISK"
         else -> "NOTE"
     }
-    val accent = when (label) {
-        "WARNING", "RISK" -> palette.red
-        "TIP" -> palette.up
-        else -> palette.red
-    }
+    val accent = if (label == "TIP") palette.up else palette.red
+    // Strip the [!TIP] / TIP: / emoji prefix but keep the block structure, so a
+    // tip with bullets or a second paragraph no longer becomes one run-on line.
     val content = lines.mapIndexed { index, line ->
-        if (index == 0) line.replace(Regex("^(?:tip|note|warning|risk|نکته|توجه|هشدار|ریسک)\\s*[:：-]?\\s*", RegexOption.IGNORE_CASE), "") else line
-    }.filter(String::isNotBlank).joinToString(" ").ifBlank { lines.joinToString(" ") }
+        val cleaned = if (index == 0) CALLOUT_PREFIX.replace(line, "") else line
+        cleaned.trim().trimStart('💡', '⚠', '️', '✅', '🔴', '📌', '🚨', ' ')
+    }.filter(String::isNotBlank)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = .09f))
             .border(1.dp, accent.copy(alpha = .4f), RoundedCornerShape(6.dp)).padding(10.dp),
@@ -166,25 +189,39 @@ private fun MarkdownCallout(lines: List<String>) {
         Column {
             Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
                 fontSize = 9.sp, letterSpacing = 1.sp, color = accent)
-            Text(inlineMarkdown(content), fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp,
-                lineHeight = 18.sp, color = palette.bone)
+            if (content.isNotEmpty()) {
+                Spacer(Modifier.height(3.dp))
+                MarkdownContent(content.joinToString("\n"))
+            }
         }
     }
 }
 
 private fun isCalloutLine(line: String): Boolean {
-    val value = line.trim().removePrefix("> ").trim()
+    val value = line.trim().removePrefix(">").trim()
     return value.startsWith("💡") || value.startsWith("⚠") || value.startsWith("✅") ||
-        Regex("^(?:\\*\\*)?(?:tip|note|warning|risk|نکته|توجه|هشدار|ریسک)(?:\\*\\*)?\\s*[:：-]", RegexOption.IGNORE_CASE).containsMatchIn(value)
+        CALLOUT_PREFIX.containsMatchIn(value)
 }
 
-private fun isListLine(line: String): Boolean =
-    Regex("^\\s{0,3}(?:[-*+]\\s+|\\d+[.)]\\s+)").containsMatchIn(line)
+private val CALLOUT_PREFIX = Regex(
+    "^\\s*\\**\\s*(?:\\[!\\s*(?:note|tip|important|warning|caution|risk)\\]\\s*[:：-]?|" +
+        "(?:tip|note|important|warning|caution|risk|نکته|توجه|هشدار|ریسک)\\s*[:：-])\\s*\\**\\s*",
+    RegexOption.IGNORE_CASE,
+)
+
+private val HEADING_LINE = Regex("^\\s{0,3}#{1,6}\\s+")
+private val LIST_LINE = Regex("^\\s*([-*+]|\\d+[.)])\\s+(.*)$")
+private val TASK_LINE = Regex("^\\[([ xX])]\\s+(.*)$")
+private val RULE_LINE = Regex("^\\s{0,3}([-*_])(?:\\s*\\1){2,}\\s*$")
+
+private fun isListLine(line: String): Boolean = LIST_LINE.containsMatchIn(line)
+
+private fun isRuleLine(line: String): Boolean = RULE_LINE.containsMatchIn(line)
 
 private fun startsBlock(lines: List<String>, index: Int): Boolean {
     val line = lines[index]
     return line.trimStart().startsWith("```") || line.trimStart().startsWith(">") ||
-        Regex("^\\s{0,3}#{1,6}\\s+").containsMatchIn(line) || isListLine(line) || isCalloutLine(line) ||
+        HEADING_LINE.containsMatchIn(line) || isListLine(line) || isCalloutLine(line) || isRuleLine(line) ||
         (index + 1 < lines.size && line.contains('|') && isTableSeparator(lines[index + 1]))
 }
 
@@ -200,7 +237,7 @@ private fun inlineMarkdown(source: String): AnnotatedString {
     val palette = Dossier.colors
     val fonts = Dossier.fonts
     return buildAnnotatedString {
-    val pattern = Regex("(\\*\\*.+?\\*\\*|__.+?__|~~.+?~~|`[^`]+`|(?<!\\*)\\*[^*]+\\*(?!\\*))")
+    val pattern = Regex("(\\*\\*.+?\\*\\*|__.+?__|~~.+?~~|`[^`]+`|\\[[^\\]]+\\]\\([^)]+\\)|(?<!\\*)\\*[^*]+\\*(?!\\*))")
     var cursor = 0
     pattern.findAll(source).forEach { match ->
         append(source.substring(cursor, match.range.first))
@@ -214,6 +251,11 @@ private fun inlineMarkdown(source: String): AnnotatedString {
             }
             token.startsWith('`') -> pushStyle(SpanStyle(fontFamily = fonts.jetbrainsMono, color = palette.red, background = palette.panel2)).also {
                 append(token.substring(1, token.length - 1)); pop()
+            }
+            token.startsWith('[') -> pushStyle(
+                SpanStyle(color = palette.red, textDecoration = TextDecoration.Underline),
+            ).also {
+                append(token.substringAfter('[').substringBefore(']')); pop()
             }
             else -> pushStyle(SpanStyle(fontWeight = FontWeight.Medium, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)).also {
                 append(token.substring(1, token.length - 1)); pop()

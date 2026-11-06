@@ -10,7 +10,7 @@ import { t } from '../i18n.js';
 
 import { api, query } from '../api.js';
 import {
-  button, el, field, icon, mono, pill, render, state, toast,
+  button, el, field, mono, pill, render, state,
 } from '../ui.js';
 
 /** The app's own importance buckets (`ImpFilter`), with the same boundaries. */
@@ -30,7 +30,6 @@ export default async function newsView(ctx, container, feature, params) {
   let dayStarts = [];
   let serverNow = 0;
   const filterRow = el('div', { class: 'news-head__filters' });
-  const navRow = el('div', { class: 'news-nav', role: 'group', 'aria-label': 'Week navigation' });
   const weekKicker = el('span', { class: 'news-kicker', text: 'WEEK' });
   const weekTitle = el('h1', { class: 'news-title', text: 'This week' });
   const weekMeta = el('p', { class: 'news-meta', text: 'Requesting the calendar…' });
@@ -50,12 +49,10 @@ export default async function newsView(ctx, container, feature, params) {
   let savedCopy = false;
 
   // The week is the page's own header, like the app's News screen: kicker, title,
-  // meta line, the Previous/Today/Next switch and then the two filters.
+  // meta line and then the two filters.
   const workspace = el('div', { class: 'news-workspace stack' },
     el('header', { class: 'news-head' },
-      el('div', { class: 'news-head__top' },
-        el('div', { class: 'news-head__titles' }, weekKicker, weekTitle, weekMeta),
-        navRow),
+      el('div', { class: 'news-head__titles' }, weekKicker, weekTitle, weekMeta),
       el('div', { class: 'news-head__rule' }),
       filterRow),
     listRoot);
@@ -111,21 +108,6 @@ export default async function newsView(ctx, container, feature, params) {
   }
 
   function renderWeek(payload) {
-    const currentWeek = week == null || week === 0;
-    render(navRow,
-      el('button', {
-        class: 'news-nav__btn news-nav__btn--prev', type: 'button', 'aria-label': 'Previous week',
-        onClick: () => move(-1),
-      }, icon('chevron'), el('span', { text: 'Previous' })),
-      el('button', {
-        class: `news-nav__btn news-nav__btn--today${currentWeek ? ' news-nav__btn--on' : ''}`,
-        type: 'button', 'aria-pressed': String(currentWeek),
-        onClick: () => { week = null; load(); },
-      }, el('span', { text: 'Today' })),
-      el('button', {
-        class: 'news-nav__btn', type: 'button', 'aria-label': 'Next week',
-        onClick: () => move(1),
-      }, el('span', { text: 'Next' }), icon('chevron')));
     if (payload.from == null) {
       weekKicker.textContent = t('WEEK');
       weekTitle.textContent = t('This week');
@@ -156,16 +138,6 @@ export default async function newsView(ctx, container, feature, params) {
     return Math.ceil(((target - yearStart) / 86400000 + 1) / 7);
   }
 
-  function move(step) {
-    const next = (week ?? 0) + step;
-    if (next < -8 || next > 8) {
-      toast('The calendar endpoint serves eight weeks either side', { tone: 'error' });
-      return;
-    }
-    week = next;
-    load();
-  }
-
   function renderFilters() {
     const importanceSelect = field({
       label: 'Importance', value: importance,
@@ -173,7 +145,17 @@ export default async function newsView(ctx, container, feature, params) {
       onChange: (value) => { importance = value; renderList(); },
     });
     importanceSelect.classList.add('news-importance-filter', 'field--select');
-    render(filterRow, importanceSelect, countrySelect());
+    // The week comes from a five-minute on-phone cache; this button always asks the
+    // phone to go upstream, so a stale page is never a dead end.
+    const refresh = button(phase === 'loading' ? 'Refreshing…' : 'Refresh', {
+      variant: 'ghost',
+      icon: 'refresh',
+      disabled: phase === 'loading',
+      title: 'Request the latest calendar, ignoring the saved copy',
+      onClick: () => load(true),
+    });
+    refresh.classList.add('news-refresh');
+    render(filterRow, importanceSelect, countrySelect(), refresh);
   }
 
   function countrySelect() {
@@ -206,7 +188,7 @@ export default async function newsView(ctx, container, feature, params) {
     if (!rows.length && !dayStarts.length) {
       render(listRoot, state({
         title: events.length ? 'No events match this filter' : 'The feed returned no events for this week',
-        text: events.length ? 'Try another importance or country filter.' : 'Try the previous week or refresh. No events were supplied by the phone for this date range.',
+        text: events.length ? 'Try another importance or country filter.' : 'Refresh to ask the phone for the calendar again. No events were supplied by the phone for this date range.',
         action: button('Refresh calendar', { icon: 'refresh', onClick: () => load(true) }),
       }));
       if (failure) listRoot.prepend(failure);
@@ -255,10 +237,11 @@ export default async function newsView(ctx, container, feature, params) {
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     const stats = ['actual', 'forecast', 'previous'];
     return el('article', { class: `news-event${released ? ' news-event--released' : ''}` },
-      el('div', { class: 'news-event__meta' }, importanceDot(event.importance),
-        el('div', { class: 'news-event__clock' }, mono(dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }), 'bone'), mono(`${utc4} UTC-4`)),
-        el('span', { class: 'grow' }), countryTag(event.country)),
-      el('div', { class: 'news-event__title' }, released ? pill('Released') : null,
+      el('div', { class: 'news-event__clock' }, mono(dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }), 'bone'), mono(`${utc4} UTC-4`)),
+      importanceDot(event.importance),
+      countryTag(event.country),
+      released ? pill('Released', 'pill--released') : null,
+      el('div', { class: 'news-event__title' },
         el('span', { text: event.title }), event.period ? el('em', { text: event.period }) : null),
       stats.some((key) => String(event[key] ?? '').trim()) ? el('div', { class: 'news-event__values' }, stats.map((key) =>
         el('div', {}, mono(key), el('span', { class: 'news-event__value', text: eventValue(event[key], event.unit) })))) : null);
@@ -321,7 +304,7 @@ export default async function newsView(ctx, container, feature, params) {
   function importanceDot(level) {
     const label = level >= 1 ? 'High importance' : level === 0 ? 'Medium importance' : 'Low importance';
     return el('span', { class: 'news-importance', role: 'img', 'aria-label': label, title: label,
-      style: { background: level >= 1 ? 'var(--red)' : level === 0 ? 'var(--muted)' : 'var(--line-strong)' },
+      style: { background: level >= 1 ? 'var(--red)' : level === 0 ? 'var(--filled)' : 'var(--line-strong)' },
     });
   }
 

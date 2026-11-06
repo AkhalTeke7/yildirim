@@ -1,5 +1,5 @@
 /**
- * Settings — theme, watchlist, messaging bots and the active AI provider.
+ * Settings — theme, messaging bots and the active AI provider.
  *
  * Every write goes through the phone's `SettingsStore`, so the app's own screens
  * re-render from the same DataStore change that this page triggered. Secrets are
@@ -37,7 +37,7 @@ export default async function settingsView(ctx, container, feature) {
     button('Test phone sound', { icon: 'alert', variant: 'ghost', onClick: () => testChannel('Phone') }));
   const remoteRoot = el('div', { class: 'stack' },
     mono(ctx.status?.url || location.origin),
-    button('Manage remote access', { variant: 'ghost', icon: 'device', onClick: () => { location.hash = '#/remote'; } }));
+    button('Manage desktop mode', { variant: 'ghost', icon: 'device', onClick: () => { location.hash = '#/remote'; } }));
   function pane(id, title, glyph, content) {
     const summary = el('span', { class: 'settings-pane__subtitle', text: 'Loading…' });
     paneSummaries[id] = summary;
@@ -54,14 +54,13 @@ export default async function settingsView(ctx, container, feature) {
     el('header', { class: 'settings-heading' }, sectionLabel('—', 'Preferences & keys'),
       el('h1', { text: 'Settings' }), el('p', { text: 'Tap a section to open it. Only one stays open at a time.' })),
     mono('PREFERENCES'),
-    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [themeRoot,
-      el('details', {}, el('summary', { text: 'Watchlist & session details' }), watchlistRoot, summaryRoot)])),
+    el('div', { class: 'settings-group' }, pane('appearance', 'Appearance', 'sun', [themeRoot])),
     mono('ALERTS & MESSAGING'),
     el('div', { class: 'settings-group' }, pane('engine', 'Live alert engine', 'activity', engineRoot), pane('bots', 'Telegram & Bale bots', 'send', messagingRoot)),
     mono('AI'),
     el('div', { class: 'settings-group' }, pane('providers', 'AI provider keys', 'key', providerRoot), pane('skills', 'Custom skills', 'sparkles', skillsRoot)),
     mono('CONNECTION'),
-    el('div', { class: 'settings-group' }, pane('remote', 'Remote access', 'device', remoteRoot))));
+    el('div', { class: 'settings-group' }, pane('remote', 'Desktop mode', 'device', remoteRoot))));
 
   async function loadSkills() {
     try {

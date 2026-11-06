@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="../chart-note/chart-note.css">
+  <style>* { box-sizing: border-box } html, body { margin: 0; background: #0a0a0a }</style>
+</head>
+<body>
+  <script type="module">
+    import { askTextNote } from '../chart-note/chart-note.js';
+    askTextNote({ title: 'یادداشت روی نمودار', label: 'متن', context: 'EURUSD · 1.0794', placeholder: 'این‌جا چه می‌بینی؟' });
+    window.setTimeout(() => {
+      const root = document.querySelector('.cnx');
+      const panel = document.querySelector('.cnx__panel');
+      const head = document.querySelector('.cnx__head');
+      const input = document.querySelector('.cnx__input');
+      const out = {};
+      for (const [name, el] of Object.entries({ root, panel, head, input })) {
+        if (!el) { out[name] = null; continue; }
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        out[name] = {
+          x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height),
+          cssWidth: cs.width, minWidth: cs.minWidth, flex: cs.flex, padding: cs.padding,
+          scrollW: el.scrollWidth, clientW: el.clientWidth, box: cs.boxSizing,
+        };
+      }
+      out.viewport = { inner: innerWidth, docClient: document.documentElement.clientWidth, bodyScroll: document.body.scrollWidth, vv: window.visualViewport && Math.round(window.visualViewport.width) };
+      document.body.setAttribute('data-debug', JSON.stringify(out));
+      document.title = 'ready';
+    }, 700);
+  </script>
+</body>
+</html>

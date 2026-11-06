@@ -1,0 +1,42 @@
+/** Active studies run against each pane and can be shown, hidden and collapsed. */
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+const dom = new JSDOM('<!doctype html><body></body>', {url:'http://phone.test'});
+for (const k of ['window','document','navigator','localStorage','location']) Object.defineProperty(globalThis,k,{value:dom.window[k],configurable:true});
+globalThis.ResizeObserver=class{observe(){}disconnect(){}};
+window.requestAnimationFrame=fn=>window.setTimeout(fn,1);window.cancelAnimationFrame=window.clearTimeout;
+const text=[];
+dom.window.HTMLCanvasElement.prototype.getContext=function(){const canvas=this; const ctx={measureText:()=>({width:30}),fillText:(s)=>text.push({canvas,s}),getImageData:()=>({data:[0,0,0,255]})};return new Proxy(ctx,{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)});};
+const {api}=await import('../../app/src/main/assets/remote/js/api.js');
+const markets=(await import('../../app/src/main/assets/remote/js/views/markets.js')).default;
+const bars=Array.from({length:100},(_,i)=>({t:1700000000000+i*60000,o:100,c:101,h:110,l:90,v:1}));
+const panes=[{index:0,symbol:'XAUUSD',interval:'1',candles:bars},{index:1,symbol:'EURUSD',interval:'5',candles:bars}];
+const handlers=new Map(), calls=[]; const ctx={features:[],bus:{on:(n,f)=>{handlers.set(n,f);return()=>handlers.delete(n)}}};
+api.get=async p=>p==='/api/markets/panes'?{layout:'split-v',label:'Two columns',count:2,rows:1,columns:2,panes}:p.startsWith('/api/indicators/chart')?{attached:[{id:'ob',title:'Order Block',visible:true},{id:'off',title:'Disabled',visible:false}]}:p.endsWith('/pairs')?{pairs:[{pair:'Gold',symbol:'XAUUSD'}]}:p.endsWith('/chart')?{...panes[0],status:'Live',intervals:[{value:'1',label:'1M'}]}:p.endsWith('/skins')?{skins:[]}:p.endsWith('/alerts')?{alerts:[]}:{themes:[]};
+api.put=async()=>({});api.post=async(p,b)=>{if(p==='/api/indicators/run'){calls.push(b);return {inputs:[{id:'bool:show_order_blocks_table:22_19',title:'Show Order Blocks Table',kind:'BOOL'}],result:{overlay:true,boxes:[],plots:[],lines:[],labels:[],hlines:[],bgcolors:[],table:{columns:1,rows:2,position:'top_right',cells:[{column:0,row:0,text:'LEGS'},...(b.settings['bool:show_order_blocks_table:22_19']==='true'?[{column:0,row:1,text:'Bull A 78'}]:[])]}}};}return {};};
+const root=document.createElement('main');document.body.append(root);const dispose=await markets(ctx,root,{});
+await new Promise(r=>setTimeout(r,1400));
+assert(calls.some(c=>c.symbol==='XAUUSD'&&c.interval==='1'&&!c.paneIndex));
+assert(calls.some(c=>c.symbol==='EURUSD'&&c.interval==='5'&&c.paneIndex===1),'extra pane uses its own feed');
+assert(!calls.some(c=>c.attachmentId==='off'),'inactive indicators are not run');
+assert(!text.some(t=>t.s==='LEGS'),'order block table defaults to collapsed');
+// The list starts collapsed: it shows the name and the count, and opening it is
+// what reveals the rows. Asserting names before expanding was stale.
+const lists=root.querySelectorAll('.chart-active-indicators');assert.equal(lists.length,2);
+assert([...lists].every(list=>list.querySelector('.chart-active-indicators__count').textContent==='1'),'every pane counts its active indicators');
+assert([...lists].every(list=>list.querySelector('[aria-label="Expand indicators"]')),'every pane starts collapsed');
+lists[0].querySelector('[aria-label="Expand indicators"]').click();
+assert([...lists].every(list=>list.textContent.includes('Order Block')),'expanding lists every pane\'s active indicators');
+const list=lists[0];
+list.querySelector('[aria-label="Collapse indicators"]').click();assert(!list.textContent.includes('Order Block'));
+list.querySelector('[aria-label="Expand indicators"]').click();
+list.querySelector('[aria-label="Show table for Order Block"]').click();await new Promise(r=>setTimeout(r,250));
+assert(calls.some(c=>c.settings['bool:show_order_blocks_table:22_19']==='true'),'expanding requests detailed order block rows');
+assert(text.some(t=>t.s==='Bull A 78'),'order block details are rendered after expansion');
+assert.equal(new Set(text.filter(t=>t.s==='LEGS').map(t=>t.canvas)).size,2,'expanded table appears on both panes');
+list.querySelector('[aria-label="Hide Order Block"]').click();assert(list.querySelector('[aria-label="Show Order Block"]'));
+list.querySelector('[aria-label="Show Order Block"]').click();assert(list.querySelector('[aria-label="Hide Order Block"]'));
+assert(list.querySelector('[aria-label="Collapse table for Order Block"]'));
+assert.equal(list.querySelector('.chart-active-indicators__count').textContent, '1');
+assert(list.querySelector('.chart-active-indicators__name').title === 'Order Block');
+dispose();console.log('OK — active indicators run on each feed, with visibility, list and dashboard controls');

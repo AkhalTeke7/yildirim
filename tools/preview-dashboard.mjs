@@ -22,6 +22,40 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('../app/src/main/assets/remote/', import.meta.url)));
+/** The phone serves /fonts/*.ttf from res/font; mirror it so the faces render. */
+const fontRoot = resolve(root, '../../res/font');
+const FONTS = {
+  'inter.ttf': 'inter_variable.ttf',
+  'space-grotesk.ttf': 'space_grotesk_variable.ttf',
+  'jetbrains-mono.ttf': 'jetbrains_mono_variable.ttf',
+  'orkhon.ttf': 'noto_sans_old_turkic.ttf',
+  'fraunces.ttf': 'fraunces_variable.ttf',
+  'vazirmatn.ttf': 'vazirmatn_variable.ttf',
+};
+
+/** Per-chart hidden overlay ids, so the preview behaves like the phone. */
+const HIDDEN_INDICATORS = new Map();
+
+/** Dossiers filed in this preview session, so delete can be exercised. */
+const JOURNAL_TRADES = [
+  { id: 'preview-trade-1', externalId: 'preview-seed-1', pair: 'Gold / USD', direction: 'Long',
+    outcome: 'WIN', result: 'WIN', pnlValue: 12.5, pnl: '+12.5%', strategy: 'Breakout',
+    strategies: ['Breakout'], note: 'London breakout held — logged from a chart snapshot.',
+    journalDate: '2026-10-30', createdAt: 1761955200000, images: [], journal: 'live', timeframe: '15M' },
+  { id: 'preview-trade-2', externalId: 'preview-seed-2', pair: 'GBP / USD', direction: 'Short',
+    outcome: 'LOSS', result: 'LOSS', pnlValue: -4, pnl: '-4%', strategy: 'Range',
+    strategies: ['Range'], note: 'Stopped at the range top; the plan invalidated and the stop did its job.',
+    journalDate: '2026-11-02', createdAt: 1762190400000, images: [], journal: 'backtest', timeframe: '1H' },
+  { id: 'preview-trade-3', externalId: 'preview-seed-3', pair: 'EUR / USD', direction: 'Long',
+    outcome: 'WIN', result: 'WIN', pnlValue: 8, pnl: '+8%', strategy: 'BOS retest 15m',
+    strategies: ['BOS retest 15m'], note: 'Retest entry from the replay, filed into Scalp.',
+    journalDate: '2026-11-04', createdAt: 1762262400000, images: [], journal: 'scalp', timeframe: '5M' },
+];
+const JOURNAL_FOLDERS = [
+  { id: 'live', name: 'Live', createdAt: 0, builtin: true },
+  { id: 'backtest', name: 'Backtest', createdAt: 1, builtin: true },
+  { id: 'scalp', name: 'Scalp', createdAt: 2, builtin: false },
+];
 const port = Number(process.env.PORT || 8080);
 const verifyOnly = process.argv.includes('--verify');
 
@@ -59,7 +93,7 @@ const INTERVALS = [
   { value: '4H', label: '4H', ms: 14400e3 },
   { value: '5H', label: '5H', ms: 18000e3 },
   { value: '1D', label: '1D', ms: 86400e3 },
-];
+].map((entry) => ({ ...entry, barMs: entry.value === '1D' ? 0 : entry.ms }));
 
 // Split view has to answer too, otherwise the chart card's Promise.all fails and
 // the preview looks broken rather than sparse.
@@ -68,8 +102,72 @@ const PANE_SHAPES = {
   'split-v': { label: 'Two columns', count: 2, rows: 1, columns: 2 },
   'split-h': { label: 'Two rows', count: 2, rows: 2, columns: 1 },
   grid: { label: 'Four panes', count: 4, rows: 2, columns: 2 },
+  six: { label: 'Six panes', count: 6, rows: 2, columns: 3 },
+  nine: { label: 'Nine panes', count: 9, rows: 3, columns: 3 },
 };
 let paneLayout = 'single';
+
+// Three months of M1-ish context plus a few hours after the chosen start, so
+// the replay has real history behind it in this preview. Each bar is one minute;
+// the store on a phone holds years. Fixed UTC−5 like the archive.
+const HISTORY = (() => {
+  const bars = [];
+  let price = 4140;
+  const contextStart = Date.UTC(2023, 8, 1, 5, 0);  // 00:00 UTC−5, months of context before
+  const start = Date.UTC(2024, 0, 2, 5, 0);         // 00:00 UTC−5
+  const count = Math.round((start + 600 * 60_000 - contextStart) / 60_000) + 1;
+  for (let i = 0; i < count; i += 1) {
+    const drift = Math.sin(i / 17) * 0.6 + Math.cos(i / 5) * 0.25;
+    const open = price;
+    price = Math.max(1, price + drift);
+    const close = price;
+    bars.push({
+      t: contextStart + i * 60_000,
+      o: Number(open.toFixed(2)), h: Number((Math.max(open, close) + 0.35).toFixed(2)),
+      l: Number((Math.min(open, close) - 0.35).toFixed(2)), c: Number(close.toFixed(2)), v: 0,
+    });
+  }
+  return { bars, cursor: 0, start };
+})();
+
+// The same fixed UTC−5 buckets and main-chart minute choices as the real app.
+const REPLAY_MINUTE_MS = 60_000;
+const REPLAY_OFFSET_MS = 5 * 3600_000;
+const REPLAY_MAX_MINUTES = 24 * 60;
+const REPLAY_SEED_BARS = 6;
+const REPLAY_CONTEXT_MAX_BARS = 5_000;
+const REPLAY_SUPPORTED_MINUTES = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, REPLAY_MAX_MINUTES];
+const replayMinutes = (value) => {
+  const n = Number(value);
+  return REPLAY_SUPPORTED_MINUTES.includes(n) ? n : 1;
+};
+const replayBucketStart = (t, minutes) => {
+  const span = replayMinutes(minutes) * REPLAY_MINUTE_MS;
+  return Math.floor((t - REPLAY_OFFSET_MS) / span) * span + REPLAY_OFFSET_MS;
+};
+const replayBucketEnd = (t, minutes) => replayBucketStart(t, minutes) + replayMinutes(minutes) * REPLAY_MINUTE_MS;
+const replayLookbackStart = (start, months) => {
+  const count = Math.min(12, Math.max(1, Math.round(Number(months) || 3)));
+  return start - count * 30 * 24 * 3600_000;
+};
+function aggregateReplayContext(from, until, minutes) {
+  const span = replayMinutes(minutes) * REPLAY_MINUTE_MS;
+  const out = [];
+  for (const bar of HISTORY.bars) {
+    if (bar.t < from || bar.t >= until) continue;
+    const t = replayBucketStart(bar.t, minutes);
+    const prev = out.at(-1);
+    if (!prev || prev.t !== t) out.push({ t, o: bar.o, h: bar.h, l: bar.l, c: bar.c, v: bar.v });
+    else {
+      prev.h = Math.max(prev.h, bar.h);
+      prev.l = Math.min(prev.l, bar.l);
+      prev.c = bar.c;
+      prev.v += bar.v;
+    }
+  }
+  return out.slice(-REPLAY_CONTEXT_MAX_BARS);
+}
+
 const paneSymbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'BTCUSD'];
 const paneIntervals = ['5', '15', '1H', '4H'];
 
@@ -105,6 +203,13 @@ const DRAWINGS = [
   { id: 'preview-position', tool: 'long', color: '#4aa3ff', width: 1.6, dash: null,
     t1: Date.UTC(2026, 10, 4, 7, 20), p1: 4128, p2: 4160, stopPrice: 4112,
     t2: Date.UTC(2026, 10, 4, 8, 50) },
+  // A box and a vertical level, because their tap menus are the alert entry points.
+  { id: 'preview-box', tool: 'rect', color: '#f0b90b', width: 1.6,
+    t1: Date.UTC(2026, 10, 4, 7, 0), t2: Date.UTC(2026, 10, 4, 8, 30), p1: 4172, p2: 4144,
+    fillColor: '#f0b90b', fillOpacity: 0.16 },
+  { id: 'preview-vline', tool: 'v', color: '#e0a63a', width: 1.6,
+    t1: Date.UTC(2026, 10, 4, 9, 0), t2: Date.UTC(2026, 10, 4, 9, 0), p1: 4152, p2: 4152,
+    note: 'London open' },
 ];
 
 const ALERTS = [{
@@ -128,13 +233,19 @@ const FEATURES = [
     capabilities: [{ title: 'Alerts', operations: [
       { id: 'alerts', title: 'List alerts', method: 'GET', path: '/api/alerts', kind: 'read' },
     ] }] },
+  { id: 'feedback', title: 'Feedback', rune: '𐰰', screen: 'FeedbackScreen',
+    summary: 'Report a bug (with a screenshot) or ask for a new feature — straight to the team.',
+    capabilities: [{ title: 'Feedback', operations: [
+      { id: 'send', title: 'File a bug report or a feature request', method: 'POST', path: '/api/feedback', kind: 'action', note: 'In this preview the report is accepted and dropped.' },
+    ] }] },
 ];
 
 const MARKET = {
   pairs: { pairs: PAIRS },
   chart: (interval = '5') => ({
     symbol: 'XAUUSD', interval, status: 'Preview · sample bars', loading: false, failed: false,
-    requestedBars: 300, intervals: INTERVALS.map(({ value, label }) => ({ value, label })),
+    requestedBars: 300, intervalMs: INTERVALS.find((entry) => entry.value === interval)?.barMs || 0,
+    intervals: INTERVALS.map(({ value, label, barMs }) => ({ value, label, barMs })),
     candles: candles(300, interval, 4152), drawings: DRAWINGS,
     candleColors: { bull: '#0ab312', bear: '#e34f57' },
   }),
@@ -161,6 +272,9 @@ function panesPayload() {
     count: shape.count,
     rows: shape.rows,
     columns: shape.columns,
+    layouts: Object.entries(PANE_SHAPES).map(([id, item]) => ({
+      id, label: item.label, count: item.count, rows: item.rows, columns: item.columns, active: id === paneLayout,
+    })),
     panes: Array.from({ length: shape.count }, (_, index) => {
       const interval = paneIntervals[index % paneIntervals.length];
       const quote = PAIRS[index % PAIRS.length];
@@ -179,7 +293,27 @@ function panesPayload() {
 
 // ---------------------------------------------------------------------- routes
 
-function api(pathname, method, body) {
+/** The six built-in skills, mirroring the phone's AiCore, for the AI console. */
+const AI_SKILLS = [
+  { id: 'daily-brief', name: 'Daily Brief', tagline: "Today's calendar — AI brief", rune: '𐱅', builtin: true },
+  { id: 'global-macro', name: 'Global Macro', tagline: 'World news — pair impact', rune: '𐰇', builtin: true },
+  { id: 'market-analyst', name: 'Market Analyst', tagline: 'Structure, momentum & setups', rune: '𐰴', builtin: true },
+  { id: 'alert-architect', name: 'Alert Architect', tagline: 'Design precise alert levels', rune: '𐰇', builtin: true },
+  { id: 'journal-coach', name: 'Journal Coach', tagline: 'Discipline & performance review', rune: '𐱅', builtin: true },
+  { id: 'order-blocks', name: 'Order Blocks', tagline: 'Smart Money · structure analyst', rune: '𐰚', builtin: true },
+];
+const AI_THREADS = {};
+
+const SESSIONS = [
+  { id: 'syd', city: 'Sydney', tone: 'muted', open: false, start: 480, end: 1020, hint: 'Opens in 6h', minutes: 360, segments: [] },
+  { id: 'tyo', city: 'Tokyo', tone: 'red', open: false, start: 540, end: 1080, hint: 'Opens in 7h', minutes: 420, segments: [] },
+  { id: 'ldn', city: 'London', tone: 'up', open: true, start: 480, end: 1020, hint: 'Closes in 3h', minutes: 180, segments: [] },
+  { id: 'nyc', city: 'New York', tone: 'bone', open: true, start: 480, end: 1020, hint: 'Closes in 3h', minutes: 180, segments: [] },
+];
+
+const STRATEGIES = ['BOS retest 15m', 'Breakout', 'Range', 'Liquidity sweep'];
+
+function api(pathname, method, body, url) {
   if (pathname === '/api/status') {
     return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
   }
@@ -187,11 +321,108 @@ function api(pathname, method, body) {
   if (pathname === '/api/settings') {
     return { themeMode: 'NIGHT', themes: [], skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
   }
+  // Send to journal reads both of these: the session stamp it fills in, and the
+  // strategy list its picker offers.
+  if (pathname === '/api/sessions') {
+    return {
+      zone: 'UTC', utcOffset: 'UTC+0', clock: '14:00', date: 'Monday, 15 January',
+      note: 'Hours move by 1h when daylight saving changes in each city.',
+      now: 'London + New York', overlap: { label: 'London / New York', active: true, times: '13:00 – 17:00', segments: [] },
+      sessions: SESSIONS,
+    };
+  }
+  // Saving and deleting a dossier, so the journal's confirm flow can be driven
+  // in this preview exactly as it runs against the phone.
+  if (pathname === '/api/feedback' && method === 'POST') {
+    return { ok: true, id: 1, received: { kind: body?.kind, hasImage: typeof body?.imageDataUrl === 'string' && body.imageDataUrl.length > 0 } };
+  }
+  if (pathname === '/api/journal/export') {
+    const raw = url?.searchParams?.get('journal');
+    const effective = raw == null || raw === 'all' || raw === '' ? null : raw;
+    const rows = JOURNAL_TRADES.filter((trade) => effective == null || (trade.journal || 'live') === effective);
+    return {
+      version: 2, exportedAt: new Date().toISOString(),
+      strategies: STRATEGIES,
+      journals: effective == null ? JOURNAL_FOLDERS : JOURNAL_FOLDERS.filter((folder) => folder.id === effective),
+      trades: rows,
+    };
+  }
+  if (pathname === '/api/journal/folders' && method === 'GET') {
+    return { count: JOURNAL_FOLDERS.length, folders: JOURNAL_FOLDERS };
+  }
+  if (pathname === '/api/journal/folders' && method === 'POST') {
+    const name = String(body?.name || '').trim().slice(0, 60);
+    if (!name) return { error: "'name' is required" };
+    const created = { id: `custom-${JOURNAL_FOLDERS.length}-${Date.now()}`, name, createdAt: Date.now(), builtin: false };
+    JOURNAL_FOLDERS.push(created);
+    return { ...created, saved: true };
+  }
+  if (pathname.startsWith('/api/journal/folders/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/journal/folders/'.length));
+    const index = JOURNAL_FOLDERS.findIndex((folder) => folder.id === id);
+    if (index < 0) return { error: `No journal with id '${id}'` };
+    if (JOURNAL_FOLDERS[index].builtin) return { error: 'Built-in journals cannot be deleted' };
+    let moved = 0;
+    for (const trade of JOURNAL_TRADES) { if ((trade.journal || 'live') === id) { trade.journal = 'live'; moved += 1; } }
+    JOURNAL_FOLDERS.splice(index, 1);
+    return { deleted: true, id, moved };
+  }
+  if (pathname === '/api/journal/trades' && method === 'POST') {
+    const saved = { id: `preview-trade-${JOURNAL_TRADES.length + 1}`, ...body };
+    if (!saved.journal) saved.journal = 'live';
+    JOURNAL_TRADES.unshift(saved);
+    return { saved: true, trade: saved };
+  }
+  if (pathname.startsWith('/api/journal/trades/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/journal/trades/'.length));
+    const index = JOURNAL_TRADES.findIndex((trade) => trade.id === id);
+    if (index >= 0) JOURNAL_TRADES.splice(index, 1);
+    return { deleted: index >= 0, id };
+  }
+  if (pathname === '/api/journal/trades') {
+    const journal = url?.searchParams?.get('journal') ?? null;
+    const pair = url?.searchParams?.get('pair') ?? null;
+    const rows = JOURNAL_TRADES.filter((trade) =>
+      (journal == null || journal === 'all' || (trade.journal || 'live') === journal) &&
+      (pair == null || trade.pair === pair));
+    return { count: rows.length, trades: rows };
+  }
+  if (pathname === '/api/journal/pairs') return { pairs: PAIRS.map((pair) => pair.pair) };
+  if (pathname === '/api/journal/stats') {
+    // The analysis page wants the full stats shape; the journal header wants
+    // count/wins/net. Honors journal=live (default), journal=backtest and
+    // journal=all — the same filter the phone applies before analyzeJournal().
+    const rawJournal = url?.searchParams?.get('journal');
+    const effective = rawJournal == null ? 'live' : (rawJournal === 'all' || rawJournal === '' ? null : rawJournal);
+    const rows = JOURNAL_TRADES.filter((trade) => effective == null || (trade.journal || 'live') === effective);
+    const pnlOf = (trade) => Number.parseFloat(String(trade.pnlValue ?? trade.pnl)) || 0;
+    const wins = rows.filter((trade) => pnlOf(trade) > 0).length;
+    const losses = rows.length - wins;
+    const grossProfit = rows.filter((t) => pnlOf(t) > 0).reduce((sum, t) => sum + pnlOf(t), 0);
+    const grossLoss = Math.abs(rows.filter((t) => pnlOf(t) < 0).reduce((sum, t) => sum + pnlOf(t), 0));
+    return {
+      journal: effective ?? 'all', totalTrades: rows.length, days: null,
+      trades: rows.length, wins, losses, breakeven: 0,
+      net: rows.reduce((sum, trade) => sum + pnlOf(trade), 0),
+      winRate: rows.length ? (wins / rows.length) * 100 : null,
+      profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+      grossProfit, grossLoss,
+      avgR: null, expectancy: null, averageWin: wins ? grossProfit / wins : null, averageLoss: losses ? -grossLoss / losses : null,
+      maxDrawdown: 0, bestWinStreak: 0, worstLossStreak: 0, currentStreak: '—',
+      equity: [], daily: [],
+      weekdayBuckets: [], sessionBuckets: [], strategyBuckets: [], pairBuckets: [],
+      histogram: [], outcomeStreaks: [], best: null, worst: null,
+      byStrategy: [], bySession: [],
+    };
+  }
+  if (pathname === '/api/journal/strategies') {
+    return { count: STRATEGIES.length, strategies: STRATEGIES.map((name, index) => ({ id: `preview-${index}`, name, description: '', entryRules: '', exitRules: '' })) };
+  }
   if (pathname === '/api/markets/pairs') return MARKET.pairs;
   if (pathname === '/api/markets/skins') return MARKET.skins;
   if (pathname === '/api/markets/candle-themes') return MARKET['candle-themes'];
   if (pathname === '/api/markets/quotes') return MARKET.quotes;
-  if (pathname === '/api/markets/drawings') return MARKET.drawings;
+  if (pathname === '/api/markets/drawings' && method === 'GET') return MARKET.drawings;
   if (pathname === '/api/markets/panes') return panesPayload();
   if (pathname === '/api/markets/panes/layout') {
     const requested = typeof body?.layout === 'string' ? body.layout : '';
@@ -207,17 +438,176 @@ function api(pathname, method, body) {
     const pane = panesPayload().panes[index];
     return { index, symbol: pane.symbol, interval: pane.interval, chart: pane };
   }
+  // ---- historical replay, so the over-chart panel can be exercised here.
+  if (pathname === '/api/markets/history' && method === 'GET') {
+    return { symbol: 'XAUUSD', available: true, differentFeed: false, first: HISTORY.bars[0].t, last: HISTORY.bars.at(-1).t };
+  }
+  if (pathname === '/api/markets/history/progress') {
+    return { active: false, message: null };
+  }
+  if (pathname === '/api/markets/history' && method === 'POST') {
+    const action = body?.action;
+    if (action === 'periods') return { periods: [] };
+    if (action === 'download') return { ok: true, period: body.period, imported: 0, missing: [] };
+    const minutes = replayMinutes(body?.timeframeMinutes);
+    const months = body?.lookbackMonths || 3;
+    if (action === 'open') {
+      const wanted = Date.parse(`${body?.date || '2024-01-02'}T${body?.time || '00:00'}:00-05:00`);
+      const from = Math.max(0, HISTORY.bars.findIndex((bar) => bar.t >= wanted));
+      const startMs = HISTORY.bars[from]?.t || HISTORY.start;
+      const until = replayBucketStart(startMs, minutes);
+      const context = aggregateReplayContext(replayLookbackStart(startMs, months), until, minutes);
+      const candles = HISTORY.bars.slice(from, from + REPLAY_SEED_BARS);
+      HISTORY.cursor = from + candles.length - 1;
+      return {
+        found: true, gap: false, symbol: 'XAUUSD',
+        end: HISTORY.bars.at(-1).t, start: startMs,
+        context, contextStart: context[0]?.t || startMs,
+        candles,
+      };
+    }
+    if (action === 'context') {
+      const before = Number(body?.before) || HISTORY.start;
+      const until = replayBucketStart(before, minutes);
+      const context = aggregateReplayContext(replayLookbackStart(before, months), until, minutes);
+      return { context, contextStart: context[0]?.t || before };
+    }
+    if (action === 'next') {
+      const after = Number(body?.after);
+      const first = HISTORY.bars.findIndex((bar) => bar.t > after);
+      if (first < 0) return { found: false, gap: false, candles: [] };
+      const until = replayBucketEnd(HISTORY.bars[first].t, minutes);
+      const chunk = [];
+      for (let i = first; i < HISTORY.bars.length && chunk.length < minutes; i += 1) {
+        if (HISTORY.bars[i].t >= until) break;
+        chunk.push(HISTORY.bars[i]);
+      }
+      const gap = chunk[0].t - after > REPLAY_MINUTE_MS ||
+        chunk.some((bar, i) => i > 0 && bar.t - chunk[i - 1].t > REPLAY_MINUTE_MS);
+      const withhold = gap && body?.positionOpen && !body?.allowGap;
+      HISTORY.cursor = first + chunk.length - 1;
+      return {
+        found: true, gap: Boolean(withhold), symbol: 'XAUUSD',
+        end: HISTORY.bars.at(-1).t, candles: withhold ? [] : chunk,
+      };
+    }
+  }
   if (pathname === '/api/markets/chart/open') return MARKET.chart(body?.interval || '5');
   if (pathname === '/api/markets/chart') return MARKET.chart(typeof body?.interval === 'string' ? body.interval : '5');
   if (pathname === '/api/markets/refresh') return { message: 'Preview snapshot', count: PAIRS.length, quotes: MARKET.quotes.quotes };
+  if (pathname === '/api/markets/drawings' && method === 'PUT') {
+    // The preview stands in for the phone: keep writes, so the dashboard's
+    // persist → refetch round trip sees what a real phone would return.
+    const next = Array.isArray(body?.drawings)
+      ? body.drawings.filter((d) => d && typeof d.id === 'string' && typeof d.tool === 'string').slice(0, 400)
+      : [];
+    DRAWINGS.splice(0, DRAWINGS.length, ...next);
+    return { saved: true, count: next.length };
+  }
   if (pathname === '/api/markets/skin' || pathname === '/api/markets/background' || pathname === '/api/markets/candles'
     || pathname === '/api/markets/hidden' || pathname === '/api/markets/drawings') {
     return { saved: true, ...MARKET.skins };
   }
+  if (pathname === '/api/alerts' && method === 'POST') {
+    ALERTS.push({
+      id: `preview-alert-${ALERTS.length}`, pair: body?.pair || 'Gold / USD', symbol: 'XAUUSD',
+      kind: body?.kind === 'time' ? 'time' : 'price',
+      triggerTime: Number(body?.triggerTime) || 0,
+      targetInput: body?.targetInput || body?.target || '4180',
+      target: Number(body?.target) || 4180, direction: 'above', state: 'up',
+      note: body?.note || '', channel: body?.channel || 'Phone', enabled: true,
+      currentPrice: 4152.4, phase: 'zone', createdAt: Date.now(),
+    });
+    return { saved: true };
+  }
   if (pathname === '/api/alerts') return { alerts: ALERTS, channels: ['Phone'], pairs: PAIRS.map((pair) => pair.pair) };
   if (pathname === '/api/alerts/engine') return { total: 1, enabled: 1, feed: 'preview', quotes: PAIRS.length };
-  if (pathname === '/api/indicators/chart') return { attached: [] };
+  // Two attached studies, so the collapsed-by-default indicator list is visible.
+  if (pathname === '/api/indicators/chart' && method === 'GET') {
+    // Hidden overlays are per chart, exactly like the phone stores them.
+    const scope = `${url.searchParams.get('symbol') || 'XAUUSD'}|${url.searchParams.get('interval') || '5'}`;
+    return {
+      symbol: url.searchParams.get('symbol') || 'XAUUSD',
+      interval: url.searchParams.get('interval') || '5',
+      attached: [
+        { id: 'preview-ema', name: 'EMA 21 / 55', title: 'EMA 21 / 55', visible: true, settings: {} },
+        { id: 'preview-rsi', name: 'RSI 14', title: 'RSI 14', visible: true, settings: {} },
+      ],
+      hidden: HIDDEN_INDICATORS.get(scope) || [],
+    };
+  }
+  if (pathname.startsWith('/api/indicators/chart/') && pathname.endsWith('/hidden')) {
+    const id = decodeURIComponent(pathname.slice('/api/indicators/chart/'.length, -'/hidden'.length));
+    const scope = `${body?.symbol || 'XAUUSD'}|${body?.interval || '5'}`;
+    const current = new Set(HIDDEN_INDICATORS.get(scope) || []);
+    if (body?.hidden) current.add(id); else current.delete(id);
+    HIDDEN_INDICATORS.set(scope, [...current]);
+    return { id, hidden: Boolean(body?.hidden), hiddenIds: [...current] };
+  }
   if (pathname === '/api/indicators/run') return { result: { overlay: true, boxes: [], plots: [], hlines: [], lines: [], labels: [], bgcolors: [] } };
+  // The AI console — the same shapes the phone routes send, backed by one
+  // in-memory store so the preview exercises the full console, not just the hero.
+  if (pathname === '/api/ai/skills' && method === 'GET') {
+    return { builtIn: AI_SKILLS.filter((skill) => skill.builtin).length, skills: AI_SKILLS };
+  }
+  if (pathname === '/api/ai/skills' && method === 'POST') {
+    const id = `custom-${AI_SKILLS.length + 1}`;
+    AI_SKILLS.push({ id, name: body?.name || 'Custom skill', tagline: body?.tagline || '', rune: body?.rune || '𐰀', builtin: false });
+    return { ok: true, id };
+  }
+  if (pathname.startsWith('/api/ai/skills/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/ai/skills/'.length));
+    const index = AI_SKILLS.findIndex((skill) => skill.id === id && !skill.builtin);
+    if (index >= 0) AI_SKILLS.splice(index, 1);
+    AI_THREADS[id] = [];
+    return { ok: true };
+  }
+  if (pathname === '/api/ai/providers' && method === 'GET') {
+    return { active: 'demo', providers: [{ id: 'demo', name: 'Demo channel', keyless: true }] };
+  }
+  if (pathname.startsWith('/api/ai/providers/')) {
+    return { ok: true };
+  }
+  if (pathname.startsWith('/api/ai/threads/') && method === 'GET') {
+    const id = decodeURIComponent(pathname.slice('/api/ai/threads/'.length));
+    return { messages: AI_THREADS[id] || [] };
+  }
+  if (pathname.startsWith('/api/ai/threads/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/ai/threads/'.length));
+    AI_THREADS[id] = [];
+    return { ok: true, cleared: 0 };
+  }
+  if (pathname === '/api/ai/messages' && method === 'DELETE') {
+    for (const key of Object.keys(AI_THREADS)) AI_THREADS[key] = [];
+    return { ok: true, cleared: 0 };
+  }
+  if (pathname === '/api/ai/export' && method === 'GET') {
+    return { exportedAt: new Date().toISOString(), threads: AI_THREADS };
+  }
+  // The inbox view renders an honest empty state; the phone fills it in.
+  if (pathname === '/api/inbox' && method === 'GET') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname === '/api/inbox/read' && method === 'POST') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname === '/api/inbox' && method === 'DELETE') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname.startsWith('/api/inbox/') && method === 'POST') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname === '/api/ai/chat' && method === 'POST') {
+    const skillId = body?.skillId || 'market-analyst';
+    const userMessage = { role: 'user', content: body?.message || '', time: Date.now() };
+    const assistantMessage = {
+      role: 'assistant',
+      content: `**Preview console** — sample output, not the phone.\n\nYou asked: _${userMessage.content}_\n\n| Level | Note |\n| --- | --- |\n| 2,412.00 | Invalid below |\n| 2,448.50 | First objective |\n\n> Risk note: preview answers are generated locally; the phone streams the real model.`,
+      time: Date.now(),
+    };
+    AI_THREADS[skillId] = [...(AI_THREADS[skillId] || []), userMessage, assistantMessage];
+    return { messages: AI_THREADS[skillId], proposals: [] };
+  }
   return null;
 }
 
@@ -251,13 +641,24 @@ const server = createServer(async (request, response) => {
   const pathname = url.pathname;
   if (pathname.startsWith('/api/')) {
     const body = request.method === 'GET' || request.method === 'HEAD' ? {} : await readBody(request);
-    const payload = api(pathname, request.method, body);
+    const payload = api(pathname, request.method, body, url);
     if (payload === null) {
       console.log(`${request.method} ${pathname} → 404 (no preview route)`);
       return send(response, 404, { error: `No preview route for ${pathname}` });
     }
     console.log(`${request.method} ${pathname} → 200`);
     return send(response, 200, payload);
+  }
+
+  if (pathname.startsWith('/fonts/')) {
+    const name = pathname.slice('/fonts/'.length);
+    const fontFile = FONTS[name] && resolve(fontRoot, FONTS[name]);
+    if (fontFile && existsSync(fontFile)) {
+      response.writeHead(200, { 'content-type': 'font/ttf', 'cache-control': 'public, max-age=86400' });
+      return createReadStream(fontFile).pipe(response);
+    }
+    console.log(`GET ${pathname} → 404`);
+    return send(response, 404, { error: 'No such font' });
   }
 
   const relative = normalize(pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));

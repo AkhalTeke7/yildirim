@@ -22,6 +22,17 @@ class FakeAlerts {
         if (a.enabled != 1 || a.armedAt != armedAt || a.confirmationMode != "mss1m") return 0
         rows.remove(id); return 1
     }
+    suspend fun dueTimeAlerts(now: Long) = rows.values.filter {
+        it.enabled == 1 && it.kind == "time" && it.triggerTime > 0 && it.triggerTime <= now
+    }.toList()
+    suspend fun nextTimeAlert(now: Long) = rows.values
+        .filter { it.enabled == 1 && it.kind == "time" && it.triggerTime > now }
+        .minByOrNull { it.triggerTime }
+    suspend fun deleteIfTimeAlert(id: String, triggerTime: Long, channel: String): Int {
+        val a = rows[id] ?: return 0
+        if (a.enabled != 1 || a.kind != "time" || a.triggerTime != triggerTime || a.channel != channel) return 0
+        rows.remove(id); return 1
+    }
     suspend fun deleteIfPriceAlert(id: String, target: Double, direction: String, precision: Int,
         targetInput: String, note: String, channel: String, symbol: String): Int {
         val a = rows[id] ?: return 0

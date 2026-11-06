@@ -28,8 +28,8 @@ const dom=new JSDOM('<!doctype html><body></body>',{url:'http://phone.test'});
 for(const k of ['window','document','navigator'])Object.defineProperty(globalThis,k,{value:dom.window[k],configurable:true});
 globalThis.ResizeObserver=class{observe(){} disconnect(){}};
 window.requestAnimationFrame=fn=>window.setTimeout(fn,1);window.cancelAnimationFrame=window.clearTimeout;
-let texts=[],arcs=[],fills=[];
-const raw={measureText:()=>({width:40}),getImageData:()=>({data:[0,0,0,255]}),fillText:s=>texts.push(s),arc:(x,y)=>arcs.push({x,y}),fillRect:(x,y,w,h)=>fills.push({x,y,w,h,color:raw.fillStyle})};
+let texts=[],arcs=[],fills=[],textPaint=[];
+const raw={measureText:()=>({width:40}),getImageData:()=>({data:[0,0,0,255]}),fillText:s=>{texts.push(s);textPaint.push({text:s,color:raw.fillStyle});},arc:(x,y)=>arcs.push({x,y}),fillRect:(x,y,w,h)=>fills.push({x,y,w,h,color:raw.fillStyle})};
 const ctx=new Proxy(raw,{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>{o[k]=v;return true}});
 dom.window.HTMLCanvasElement.prototype.getContext=()=>ctx;dom.window.HTMLCanvasElement.prototype.setPointerCapture=()=>{};
 const {createChart}=await import('../../app/src/main/assets/remote/js/chart.js');
@@ -47,11 +47,15 @@ assert(fills.some(f=>f.color==='#676a6e'),'unselected position uses neutral fill
 chart.setTool('none');p('pointerdown',320,220);p('pointerup',320,220);await wait();assert.equal(selected.id,saved.id);
 assert(texts.some(x=>x.startsWith('Entry '))&&texts.some(x=>x.startsWith('Target '))&&texts.some(x=>x.startsWith('Stop '))&&texts.some(x=>x.includes('R:R')));
 assert(fills.some(f=>f.color==='#22a86d')&&fills.some(f=>f.color==='#e34f57'));
-// The selected position paints its entry/target/stop rings and handles in one
-// centre column, plus the text anchor and the group frame. Pick the target by
-// geometry (the highest level of a long) instead of by paint order.
-arcs.length=0;chart.redraw();await wait();
-const columnX=arcs[0].x,column=arcs.filter(a=>a.x===columnX);
+// A single position has exactly five functional handles, like the phone:
+// three levels and two horizontal endpoints. No duplicate rings or text handle.
+for (const background of ['#f0f0f0','#101010']) {
+  arcs.length=0;fills.length=0;textPaint.length=0;chart.setStyle({background});await wait();
+  assert.equal(arcs.length,0,'no handle rings are painted');assert.equal(chart.handlePoints().length,5,'five functional handles remain hit-testable');
+  for(const prefix of ['Target ','Entry ','Stop ']) assert(textPaint.some(x=>x.text.startsWith(prefix)&&x.color==='#ffffff'),'position labels have readable white text');
+  assert(fills.filter(f=>f.color==='#20242a').length>=3,'labels have opaque high-contrast backgrounds');
+}
+const handlePoints=chart.handlePoints();const columnX=handlePoints[0].x,column=handlePoints.filter(a=>Math.abs(a.x-columnX)<0.5);
 let targetHandle={x:columnX,y:Math.min(...column.map(a=>a.y))};
 assert(targetHandle.y<Math.max(...column.map(a=>a.y)),'the level handles are painted in one column');
 p('pointerdown',targetHandle.x,targetHandle.y);p('pointermove',targetHandle.x,targetHandle.y-25);p('pointerup',targetHandle.x,targetHandle.y-25);await wait();

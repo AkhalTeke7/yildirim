@@ -46,8 +46,10 @@ fun runNetworkTest(sample: String) {
         catalogMode = 1
         val periods = client.availablePeriods("EURUSD")
         check(periods.first() == "2000" && periods.last() == "%04d%02d".format(LocalDate.now(java.time.ZoneOffset.UTC).year, LocalDate.now(java.time.ZoneOffset.UTC).monthValue))
-        client.download("EURUSD", "2000", f) {}
+        val transferProgress = mutableListOf<String>()
+        client.download("EURUSD", "2000", f, progress = { transferProgress.add(it) }) {}
         check(posts == 3 && seenDesktop && f.length() == File(sample).length())
+        check(transferProgress.any { it.startsWith("Receiving 2000") } && transferProgress.last().startsWith("Validating the 2000 archive"))
         check(f.inputStream().use { HistDataProtocol.readArchive(it, "EURUSD", "2000") {} } == 143167)
         check(runCatching { client.download("EURUSD", "2000", f) { error("cancelled") } }.isFailure)
         catalogMode = 3

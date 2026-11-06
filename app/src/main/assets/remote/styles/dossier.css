@@ -304,12 +304,13 @@ textarea {
    first 20px of the window — exactly as the phone's does. */
 .nav {
   position: fixed;
+  /* Proportional drawer: the 300px stays as the cap, not the only size. */
+  width: clamp(240px, 22vw, 300px);
   /* Measured, not guessed: the header wraps on a narrow phone and a fixed 57px put the
      panel over the menu button that opens it. */
   top: var(--topbar-h, 57px);
   bottom: 0;
   inset-inline-start: 0;
-  width: 300px;
   z-index: 60;
   border-inline-end: 1px solid var(--line-strong);
   background: var(--panel);
@@ -474,7 +475,9 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  width: 100%;
   max-width: 1400px;
+  margin-inline: auto;
 }
 
 .grid {
@@ -1034,7 +1037,8 @@ td.mono-cell {
 .chart {
   position: relative;
   width: 100%;
-  height: 420px;
+  /* Follows the window, bounded at both ends: no fixed 420px slab. */
+  height: clamp(240px, 52vh, 520px);
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -1256,8 +1260,10 @@ td.mono-cell {
 
 .qr {
   display: block;
-  width: 176px;
-  height: 176px;
+  /* Shrinks to fit a narrow phone, never grows past its 176px box. */
+  width: clamp(132px, 42vw, 176px);
+  height: auto;
+  aspect-ratio: 1 / 1;
   margin: 0 auto;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -1284,8 +1290,12 @@ td.mono-cell {
     padding: 16px;
   }
 
+  .remote-ai {
+    margin: -16px;
+  }
+
   .chart {
-    height: 320px;
+    height: clamp(220px, 46vh, 320px);
   }
 }
 
@@ -1298,36 +1308,71 @@ td.mono-cell {
 }
 
 /* Remote chart workspace and the app's trade-dossier layout. */
-/* Split view: one grid holds 1, 2 or 4 charts; each one owns its canvas. */
+/* Split view: one grid holds 1 or 2 charts; each one owns its canvas. */
 .chart-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .chart-grid > .chart { min-width: 0; }
 .chart-grid[data-layout='split-v'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, 340px); }
+/* Pane rows breathe with the window instead of pinning one pixel count. */
+.chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, clamp(190px, 30vh, 340px)); }
 .chart-grid[data-layout='grid'] {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: repeat(2, 300px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, clamp(170px, 26vh, 300px));
 }
+.chart-grid[data-layout='six'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, clamp(150px, 24vh, 280px));
+}
+.chart-grid[data-layout='nine'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, clamp(130px, 18vh, 230px));
+}
+/* On a phone three panes across leaves slivers; fold to two and keep rows real. */
+@media (max-width: 700px) {
+  .chart-grid[data-layout='six'],
+  .chart-grid[data-layout='nine'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, clamp(150px, 24vh, 280px));
+    grid-auto-rows: clamp(150px, 24vh, 280px);
+  }
+}
+/* A slim, independently scrollable drawing rail sits beside all chart panes. */
+.chart-body { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: stretch; min-width: 0; min-height: 0; direction: ltr; }
+.chart-body > .chart-grid { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; }
+/* A pane lives inside its row, not at the single chart's 74vh. */
+.chart-grid:not([data-layout='single']) > .chart { height: 100%; }
+.chart-card:not(.chart-card--full) > .chart-body { grid-column: 1 / -1; }
+.chart-card--full > .chart-body { grid-column: 1; grid-row: 3; min-height: 0; }
+.chart-card--full > .chart-body > .chart-grid { height: 100%; min-height: 0; }
+.chart-card--full .chart-grid[data-layout='split-h'],
+.chart-card--full .chart-grid[data-layout='grid'],
+.chart-card--full .chart-grid[data-layout='six'],
+.chart-card--full .chart-grid[data-layout='nine'] { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.chart-card--full .chart-grid[data-layout='nine'] { grid-template-rows: repeat(3, minmax(0, 1fr)); }
 .chart--pane { position: relative; height: 100%; }
-/* The shared chart is 420px tall on its own; inside a split it must fit its grid row like the other panes. */
-.chart-grid:not([data-layout='single']) > .chart { height: 100%; min-height: 0; }
 .chart--pane-focused { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .chart-pane__label {
-  position: absolute; top: 6px; right: 78px; z-index: 3; pointer-events: none;
+  position: absolute; top: 6px; right: 8px; z-index: 3; pointer-events: none;
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 9px;
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
-.chart-grid > .chart--pane-focused, .chart-grid > .chart.chart--pane-focused { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
-/* Phones: two columns of 170px charts are unreadable (price axis alone is 70px), so stack them. */
-@media (max-width: 640px) {
-  .chart-grid[data-layout='split-v'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, 260px); }
-  .chart-grid[data-layout='split-h'] { grid-template-rows: repeat(2, 260px); }
-  .chart-grid[data-layout='grid'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(4, 240px); }
-}
 .chart-head__actions { display: flex; align-items: center; gap: 6px; }
+/* The layout menu: the shape is drawn, so the list is read at a glance. */
+.chart-layout-list { display: grid; gap: 4px; padding: 4px 0; min-width: min(250px, 100%); }
+.chart-layout-item {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; width: 100%;
+  border: 1px solid transparent; border-radius: 10px; background: transparent;
+  color: var(--bone); font: 500 13px 'Inter', sans-serif; text-align: start; cursor: pointer;
+}
+.chart-layout-item:hover { background: var(--panel-2); border-color: var(--line); }
+.chart-layout-item.is-active { border-color: var(--red); color: var(--red); }
+.chart-layout-mini { display: grid; gap: 2px; width: 26px; height: 20px; flex: 0 0 26px; }
+.chart-layout-cell { border: 1px solid currentColor; border-radius: 2px; opacity: .6; }
+.chart-layout-item__label { flex: 1 1 auto; }
+.chart-layout-item__count { font: 600 10px 'JetBrains Mono', monospace; color: var(--muted); }
 .chart-card--split .chart-toolbar { margin-bottom: 10px; }
 
 .chart-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
-.chart-toolbar select { min-width: 200px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
+.chart-toolbar select { min-width: min(200px, 100%); padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
 .chart-toolbar .field { flex: 1; }
 .journal-heading h1 { margin: 8px 0; font: 36px 'Fraunces', serif; }
 /* One dossier is one line of the journal, not a card in a grid: the header row carries
@@ -1367,19 +1412,64 @@ td.mono-cell {
 .journal-chart__caption { font-family: 'Vazirmatn', 'Inter', sans-serif; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .journal-note { background: var(--panel-2); padding: 15px; border-radius: 10px; }
 .journal-note p { white-space: pre-wrap; margin-bottom: 0; }
-.remote-ai { height: calc(100dvh - 200px); min-height: 580px; border: 1px solid var(--line); border-radius: 12px; --font-mono: 'JetBrains Mono', monospace; --font-display: 'Fraunces', serif; --font-orkhon: 'Orkhon', serif; }
-.remote-ai .ai-stage { min-height: 260px; }
-.remote-ai .ai-rail { background: var(--panel); }
-.remote-ai .ai-composer-dock { padding: 16px 24px; background: var(--panel); border-top: 1px solid var(--line); }
-.remote-ai .ai-composer-dock textarea { min-height: 65px; }
-.remote-ai .ai-composer-chips { padding: 10px 24px; }
-.remote-ai .msg { display: block; margin: 16px auto; max-width: 900px; padding: 15px; }
-.remote-ai .msg-user { background: var(--panel-2); border-radius: 14px; }
-.remote-ai .msg-text { white-space: pre-wrap; }
-.remote-ai .ai-hero { position: relative; min-height: 100%; }
-[data-theme='day'] .remote-ai .ai-vignette { background: radial-gradient(ellipse, transparent, var(--bg)); }
-@media (max-width: 800px) { .remote-ai { height: auto; flex-direction: column; } .remote-ai .ai-rail { width: 100%; max-height: 240px; } .remote-ai .ai-stage { min-height: 400px; } }
-@media (prefers-reduced-motion: reduce) { .remote-ai *, .remote-ai *::before, .remote-ai *::after { animation: none !important; scroll-behavior: auto !important; } }
+/* ==========================================================================
+   The AI console: a full-bleed sheet with a faint square grid, a left skill
+   rail of full-width cards, a centered serif hero with three corner-ticked
+   prompt cards, and a red-ringed composer. Follows the app theme.
+   ========================================================================== */
+.remote-ai {
+  /* Follows the app theme like every other surface — only the font tokens are local. */
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: 'Fraunces', serif;
+  --font-orkhon: 'Orkhon', serif;
+  margin: -22px;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--line-faint) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-faint) 1px, transparent 1px);
+  background-size: 34px 34px;
+  color: var(--bone);
+  border: 0;
+  border-radius: 0;
+}
+.remote-ai .ai-sheet-head { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 10px clamp(14px, 2vw, 24px); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); }
+.remote-ai .ai-sheet-head__label { display: inline-flex; align-items: center; gap: 10px; font: 10px var(--font-mono); letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
+.remote-ai .ai-sheet-head__rune { font-family: var(--font-orkhon); font-size: 16px; color: var(--red); }
+.remote-ai .ai-sheet-head .button { height: 32px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--line); background: transparent; color: var(--bone); font: 9.5px var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.remote-ai .ai-sheet-head .button:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.remote-ai .ai-rail { width: clamp(232px, 23vw, 292px); flex: 0 0 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 14px 12px 10px; border-inline-end: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 45%, transparent); animation: none; }
+.remote-ai .ai-rail-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 12px; }
+.remote-ai .ai-rail-head .tag { display: inline-flex; align-items: center; gap: 9px; font: 11px var(--font-mono); letter-spacing: 0.26em; text-transform: uppercase; color: var(--muted); }
+.remote-ai .ai-sheet-rune { font-family: var(--font-orkhon); font-size: 17px; color: var(--red); }
+.remote-ai .ai-rail-count { font: 10px var(--font-mono); letter-spacing: 0.12em; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 2px 8px; }
+.remote-ai .ai-skill-list { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; overflow-y: auto; overflow-x: hidden; padding: 2px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.remote-ai .ai-skill { position: relative; display: flex; align-items: flex-start; gap: 11px; width: 100%; margin: 0; padding: 12px 13px; text-align: start; cursor: pointer; background-color: var(--panel); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 7px 7px; border: 1px solid var(--line); border-radius: 3px; color: var(--bone); opacity: 1; animation: none; transition: border-color .2s ease, background-color .2s ease, transform .2s ease; }
+.remote-ai .ai-skill:hover { border-color: var(--line-strong); background-color: var(--panel-2); transform: none; }
+.remote-ai .ai-skill.active { border-color: color-mix(in srgb, var(--red) 55%, transparent); background-color: var(--panel-2); }
+.remote-ai .ai-skill.active::after { content: ""; position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; background: var(--red); }
+.remote-ai .ai-skill-glyph { width: 37px; height: 37px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 3px; background: var(--panel-2); font-family: var(--font-orkhon); font-size: 17px; color: var(--muted); }
+.remote-ai .ai-skill.active .ai-skill-glyph { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); transform: none; }
+.remote-ai .ai-skill-copy { min-width: 0; flex: 1; display: grid; gap: 4px; padding-top: 1px; overflow: hidden; }
+.remote-ai .ai-skill-name { display: block; font: 600 13.5px/1.2 var(--font-display); letter-spacing: 0.01em; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.remote-ai .ai-skill-tag { display: block; font: 7.5px/1.65 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); overflow-wrap: anywhere; }
+.remote-ai .ai-skill-builtin { position: absolute; top: 8px; right: 9px; font: 7.5px var(--font-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); }
+.remote-ai .ai-skill.active .ai-skill-builtin { color: var(--red); }
+.remote-ai .ai-skill-custom { position: absolute; top: 5px; right: 6px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.remote-ai .ai-skill-custom .ai-skill-builtin { position: static; }
+.remote-ai .ai-skill-new { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 10px; margin: 2px 2px 0; padding: 12px; background: transparent; border: 1px dashed var(--line-strong); border-radius: 4px; color: var(--muted); font: 9px var(--font-mono); letter-spacing: 0.22em; text-transform: uppercase; cursor: pointer; transition: color .2s ease, border-color .2s ease; }
+.remote-ai .ai-skill-new:hover { color: var(--bone); border-color: var(--bone); }
+.remote-ai .ai-skill-new svg { width: 12px; height: 12px; }
+.remote-ai .ai-rail-foot { flex: 0 0 auto; margin-top: auto; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding: 12px 2px 2px; }
+.remote-ai .ai-newchat { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; padding: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; color: var(--bone); font: 9.5px var(--font-mono); letter-spacing: 0.24em; text-transform: uppercase; cursor: pointer; transition: background .2s ease; }
+.remote-ai .ai-newchat:hover { background: var(--panel); border-color: var(--line-strong); }
+.remote-ai .ai-newchat svg { width: 13px; height: 13px; }
+.remote-ai .ai-cache-bar { display: flex; gap: 8px; }
+.remote-ai .ai-cache-btn { position: relative; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 4px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; color: var(--muted); font: 7.5px var(--font-mono); letter-spacing: 0.13em; text-transform: uppercase; cursor: pointer; transition: color .15s ease, border-color .15s ease; }
+.remote-ai .ai-cache-btn:hover { color: var(--bone); border-color: var(--line-strong); }
+.remote-ai .ai-cache-btn.ghost { background: transparent; }
+.remote-ai .ai-cache-btn svg { width: 12px; height: 12px; }
+.remote-ai .ai-cache-btn.danger:hover { color: var(--red); border-color: color-mix(in srgb, var(--red) 50%, transparent); }
+.remote-ai .ai-wipe-dot { position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); border: 1px solid var(--bg); }
 
 .red { color: var(--red); }
 
@@ -1388,35 +1478,6 @@ td.mono-cell {
 .journal-summary__net { font: 48px 'Fraunces', serif; color: var(--up); }
 .journal-summary .stat__value { font-size: 23px; }
 
-/* Roomy dossier-style console: skills become a compact top strip. */
-.remote-ai { height: calc(100dvh - 170px); min-height: 700px; width: 100%; flex-direction: column; border-radius: 18px; background: var(--panel); }
-.remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 12px; padding: 8px 16px; border-inline-end: 0; border-bottom: 1px solid var(--line); max-height: none; }
-.remote-ai .ai-rail-head { padding: 0; flex-shrink: 0; }
-.remote-ai .ai-skill-list { display: flex; flex: 1; min-width: 0; gap: 8px; overflow-x: auto; padding: 4px; }
-.remote-ai .ai-skill { flex: 0 0 auto; width: auto; padding: 8px 12px; border-radius: 24px; gap: 8px; margin: 0; }
-.remote-ai .ai-skill .hint, .remote-ai .ai-skill-list > .hint, .remote-ai .ai-skill .mono { display: none; }
-.remote-ai .ai-skill-name { font: 14px 'Space Grotesk', sans-serif; }
-.remote-ai .ai-skill-glyph { width: 26px; height: 26px; font-size: 15px; }
-.remote-ai .ai-rail > .btn { flex-shrink: 0; }
-.remote-ai .ai-right { width: 100%; }
-.remote-ai .ai-bg { display: none; }
-.remote-ai .ai-stage { background: var(--panel); }
-.remote-ai .ai-thread { padding: 28px clamp(16px, 4vw, 64px); }
-.remote-ai .msg-text { white-space: normal; font: 16px/1.8 'Inter', sans-serif; }
-.remote-ai .msg-user { border: 1px solid var(--line); }
-.remote-ai .ai-hero h1 { font-family: 'Fraunces', serif; color: var(--bone); }
-.markdown { overflow-wrap: anywhere; min-width: 0; }
-.markdown h1, .markdown h2, .markdown h3 { font-family: 'Fraunces', serif; margin: 20px 0 12px; }
-.markdown p { margin: 8px 0; }
-.markdown blockquote { border-inline-start: 3px solid var(--red); margin: 16px 0; padding: 10px 18px; border-radius: 8px; background: var(--panel-2); }
-.markdown pre { padding: 16px; border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; background: var(--panel-2); white-space: pre; }
-.markdown code { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: .85em; }
-.markdown-table { width: 100%; overflow-x: auto; margin: 16px 0; }
-.markdown table { width: 100%; border-collapse: collapse; }
-.markdown th, .markdown td { padding: 12px 16px; border: 1px solid var(--line); text-align: start; white-space: normal; }
-.markdown th { background: var(--panel-2); font-family: 'Space Grotesk', sans-serif; }
-.markdown a { color: var(--red); text-decoration: underline; }
-@media (max-width: 800px) { .remote-ai { height: calc(100dvh - 220px); min-height: 620px; } .remote-ai .ai-rail { flex-wrap: wrap; max-height: 160px; } .remote-ai .ai-skill-list { order: 3; flex-basis: 100%; } .remote-ai .ai-stage { min-height: 240px; } }
 
 .view--ai { max-width: none; }
 
@@ -1441,38 +1502,61 @@ td.mono-cell {
 .settings-pane__body > .stack { gap: 14px; }
 .settings-pane__body > .stack > .row:first-child { padding: 4px; border-radius: 14px; background: var(--panel-2); }
 .settings-pane__body .chip--active { background: var(--panel); color: var(--bone); box-shadow: 0 1px 4px var(--line); }
-.remote-ai { background-color: var(--bg); border: 0; border-radius: 0; }
-.remote-ai .ai-rail { background: transparent; border: 0; padding: 4px 0 12px; }
-.remote-ai .ai-rail > .btn { font-size: 0; width: 42px; height: 42px; padding: 10px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); }
-.remote-ai .ai-skill { border-radius: 999px; padding: 12px 18px; background: var(--panel); border: 1px solid var(--line); }
-.remote-ai .ai-skill-glyph { display: none; }
-.remote-ai .ai-skill-name { font: 12px 'JetBrains Mono', monospace; }
-.remote-ai .ai-skill.active { background: var(--bone); color: var(--bg); }
-.remote-ai .ai-skill.active .ai-skill-name { color: var(--bg); }
-.remote-ai .ai-skill.active::after { display: none; }
-.remote-ai .ai-stage { background-color: var(--bg); background-image: linear-gradient(var(--line-faint) 1px, transparent 1px), linear-gradient(90deg, var(--line-faint) 1px, transparent 1px), radial-gradient(ellipse at top right, color-mix(in srgb, var(--red) 10%, transparent), transparent 55%); background-size: 34px 34px, 34px 34px, 100% 100%; }
-.remote-ai .ai-thread { padding: 20px clamp(20px, 4vw, 64px); }
-.remote-ai .ai-hero { align-items: flex-start; gap: 18px; max-width: 900px; margin: auto; padding: 30px 0; }
-.remote-ai .ai-hero-eyebrow { text-align: start; width: 100%; }
-.remote-ai .ai-hero h1 { text-align: start; margin: 0; font: 700 clamp(40px, 4vw, 64px)/1.05 'Fraunces', serif; letter-spacing: -.025em; }
-.remote-ai .ai-hero h1 span, .remote-ai .ai-hero h1 em { display: block; }
-.remote-ai .ai-hero h1 em { color: var(--red); }
-.remote-ai .ai-hero-sub { text-align: start; margin: 0; max-width: 540px; font: 12px/1.9 'JetBrains Mono', monospace; color: var(--muted); }
-.ai-suggestions { display: grid; gap: 8px; width: min(100%, 620px); margin-top: 6px; }
-.ai-suggestions .btn { white-space: normal; justify-content: space-between; text-align: start; border-radius: 16px; background: var(--panel); letter-spacing: 0; text-transform: none; line-height: 1.7; }
-.ai-suggestions .btn::after { content: '↗'; margin-inline-start: 16px; color: var(--muted); }
-.remote-ai .ai-composer-dock { padding: 14px 20px; }
-.ai-dossier-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.ai-dossier-chips .btn { border-radius: 999px; padding: 6px 12px; font-size: 10px; background: var(--panel-2); }
-.ai-compose-row { display: flex; gap: 10px; align-items: end; }
-.ai-compose-row .field { flex: 1; min-width: 0; }
+/* --- stage, hero, messages ------------------------------------------------ */
+.remote-ai .ai-stage { background-color: transparent; background-image: none; min-height: 260px; }
+.remote-ai .ai-bg { display: none; }
+.remote-ai .ai-thread { padding: 14px clamp(14px, 3vw, 48px); }
+.remote-ai .ai-hero { position: absolute; inset: 0; min-height: 0; max-width: none; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 28px 24px; overflow-y: auto; }
+.remote-ai .ai-hero-kicker { display: inline-flex; align-items: center; gap: 12px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 3px; background: color-mix(in srgb, var(--panel) 60%, transparent); font: 8.5px var(--font-mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
+.remote-ai .ai-hero-kicker__tick { width: 5px; height: 5px; background: var(--red); }
+.remote-ai .ai-hero h1 { margin: 0; text-align: center; font: 500 clamp(40px, 5.4vw, 76px)/1.04 var(--font-display); letter-spacing: -0.02em; color: var(--bone); }
+.remote-ai .ai-hero h1 em { display: inline; color: var(--red); }
+.remote-ai .ai-hero-sub { margin: 0 auto; text-align: center; max-width: 720px; font: 8.5px/2 var(--font-mono); letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted); }
+.ai-suggestions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: min(1060px, 100%); margin-top: 4px; }
+.ai-prompt { position: relative; display: flex; flex-direction: column; gap: 12px; align-items: start; text-align: start; padding: 15px 17px 14px; background: color-mix(in srgb, var(--panel) 78%, transparent); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; color: var(--bone); transition: border-color .2s ease, transform .2s ease, background-color .2s ease; }
+.ai-prompt:hover { border-color: var(--line-strong); background: var(--panel-2); transform: translateY(-2px); }
+.ai-prompt::before, .ai-prompt::after { content: ""; position: absolute; width: 12px; height: 12px; }
+.ai-prompt::before { top: -1px; left: -1px; border-top: 1.5px solid color-mix(in srgb, var(--bone) 55%, transparent); border-left: 1.5px solid color-mix(in srgb, var(--bone) 55%, transparent); }
+.ai-prompt::after { bottom: -1px; right: -1px; border-bottom: 1.5px solid color-mix(in srgb, var(--bone) 55%, transparent); border-right: 1.5px solid color-mix(in srgb, var(--bone) 55%, transparent); }
+.ai-prompt__kicker { font: 9px var(--font-mono); letter-spacing: 0.2em; color: var(--red); }
+.ai-prompt__title { font: 600 13.5px/1.45 'Inter', sans-serif; color: var(--bone); }
+.ai-prompt__tag { margin-top: auto; padding-top: 6px; font: 7.5px var(--font-mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+.remote-ai .msg { display: block; margin: 10px auto; max-width: 900px; padding: 12px 14px; border-radius: 6px; }
+.remote-ai .msg-user { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.remote-ai .msg-text { white-space: normal; font: 14.5px/1.65 'Inter', sans-serif; color: var(--bone); }
+.remote-ai .msg-meta .mono { color: var(--muted); }
+.remote-ai .proposal { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.remote-ai .ai-composer-dock { flex: 0 0 auto; padding: 10px clamp(14px, 2.4vw, 36px) 12px; background: transparent; border-top: 1px solid var(--line); }
+.ai-composer-wrap { max-width: 1060px; margin-inline: auto; }
+.ai-dossier-chips { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.ai-dossier-chips .ai-cache-bar { flex: 0 0 auto; gap: 6px; margin: 0 0 0 2px; margin-inline-end: auto; padding: 0; border: 0; }
+.ai-dossier-chips .ai-cache-btn { flex: 0 0 auto; height: 28px; padding: 6px 10px; font-size: 7px; }
+.ai-chip { display: inline-flex; align-items: center; gap: 9px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 4px; background: color-mix(in srgb, var(--panel) 60%, transparent); font: 8.5px var(--font-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--bone); }
+.ai-chip__rune { font-family: var(--font-orkhon); font-size: 14px; color: var(--red); }
+.ai-chip--provider { cursor: pointer; }
+.ai-chip--provider:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.ai-chip--provider svg { width: 12px; height: 12px; }
+.ai-compose-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--panel); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 7px 7px; border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); border-radius: 8px; box-shadow: var(--shadow); }
+.ai-compose-row:focus-within { border-color: var(--red); box-shadow: 0 0 0 1px color-mix(in srgb, var(--red) 40%, transparent), var(--shadow); }
+.ai-attach { width: 42px; height: 42px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--muted); cursor: pointer; }
+.ai-attach:hover { color: var(--bone); border-color: var(--line-strong); }
+.ai-attach svg { width: 17px; height: 17px; }
+.ai-compose-row .field { flex: 1; min-width: 0; display: flex; background: transparent; border: 0; padding: 0; }
 .ai-compose-row .field > .field__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.remote-ai .ai-compose-row textarea { min-height: 56px; max-height: 160px; border-radius: 18px; background: var(--panel-2); font: 13px/1.5 'JetBrains Mono', monospace; }
-.ai-compose-row > .btn { border-radius: 18px; background: var(--red); border-color: var(--red); color: white; min-height: 56px; width: 56px; padding: 16px; font-size: 0; }
-.ai-compose-row > .btn svg { width: 22px; height: 22px; }
-.ai-tools { font: 10px 'JetBrains Mono', monospace; color: var(--muted); margin-top: 8px; }
-.ai-tools summary { cursor: pointer; }
-@media (max-width: 800px) { .settings-heading h1 { font-size: 36px; } .settings-pane__copy strong { font-size: 19px; } .remote-ai .ai-rail { flex-wrap: nowrap; max-height: none; gap: 6px; } .remote-ai .ai-skill-list { order: 0; flex-basis: auto; } .remote-ai .ai-hero h1 { font-size: 42px; } .remote-ai .ai-thread { padding: 12px 20px; } }
+.remote-ai .ai-compose-row textarea { width: 100%; min-height: 44px; max-height: 140px; padding: 12px 4px; resize: none; background: transparent; border: 0; border-radius: 0; font: 13px/1.55 'Inter', sans-serif; color: var(--bone); }
+.remote-ai .ai-compose-row textarea::placeholder { color: var(--dim); }
+.remote-ai .ai-compose-row textarea:focus { outline: none; border: 0; }
+.remote-ai .ai-compose-row > .button { flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 0; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--bone); }
+.remote-ai .ai-compose-row > .button:hover:not(:disabled) { border-color: var(--bone); }
+.remote-ai .ai-compose-row > .button:disabled { opacity: .4; }
+.remote-ai .ai-compose-row > .button svg { width: 18px; height: 18px; }
+.ai-composer-foot { display: flex; justify-content: center; margin-top: 10px; }
+.ai-composer-foot .hints { display: inline-flex; align-items: center; gap: 8px; font: 8px var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.ai-composer-foot kbd { padding: 2px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel-2); font: 8px var(--font-mono); color: var(--muted); }
+.ai-hint-sep { color: var(--line-strong); }
+@media (max-width: 1060px) { .ai-suggestions { grid-template-columns: 1fr; width: min(560px, 100%); } }
+@media (max-width: 900px) { .remote-ai .ai-rail { width: 236px; } }
+@media (max-width: 800px) { .settings-heading h1 { font-size: 36px; } .settings-pane__copy strong { font-size: 19px; } .remote-ai { height: auto; min-height: 640px; grid-template-columns: 1fr; grid-template-rows: auto auto auto; } .remote-ai .ai-rail { width: 100%; flex-direction: row; align-items: center; gap: 10px; padding: 10px 12px; border-inline-end: 0; border-bottom: 1px solid var(--line); } .remote-ai .ai-rail-head, .remote-ai .ai-skill-new, .remote-ai .ai-rail-foot { display: none; } .remote-ai .ai-skill-list { flex-direction: row; align-items: center; overflow: visible; gap: 8px; padding: 0; } .remote-ai .ai-skill { min-width: 170px; } .remote-ai .ai-skill-tag, .remote-ai .ai-skill-builtin { display: none; } .remote-ai .ai-stage { min-height: 480px; } .remote-ai .ai-hero { position: relative; inset: auto; min-height: 100%; } .ai-composer-foot .hints { display: none; } }
 
 /* ======================================================= performance analysis
 
@@ -1501,14 +1585,14 @@ td.mono-cell {
 
 .analysis-strategy .field { margin: 0; }
 .analysis-strategy .field__label { display: none; }
-.analysis-strategy select { height: 44px; min-width: 170px; padding: 0 34px 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--bone); font-size: 13px; }
+.analysis-strategy select { height: 44px; min-width: min(170px, 100%); padding: 0 34px 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--bone); font-size: 13px; }
 
 .analysis-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .analysis-filters__label { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--dim); margin-inline-end: 2px; }
 .analysis-filters .field { margin: 0; }
 .analysis-filters .field__label { display: none; }
 .analysis-filters select, .analysis-filters input { height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--bone); font-size: 12px; }
-.analysis-filters input { min-width: 200px; }
+.analysis-filters input { min-width: min(200px, 100%); }
 
 /* ------------------------------------------------------------------ figures */
 
@@ -1684,30 +1768,25 @@ td.mono-cell {
   .analysis-controls { width: 100%; }
   .analysis-range { flex: 1 1 100%; justify-content: space-between; }
   .analysis-range__chip { padding: 0 10px; }
-  .analysis-strategy { flex: 1 1 130px; min-width: 130px; }
-  .analysis-strategy select { width: 100%; min-width: 130px; }
+  .analysis-strategy { flex: 1 1 130px; min-width: min(130px, 100%); }
+  .analysis-strategy select { width: 100%; min-width: min(130px, 100%); }
   .analysis-curve { height: 190px; }
   .analysis-table__head, .analysis-table__row { grid-template-columns: minmax(0, 1.4fr) 44px 56px 64px; }
   .analysis-table__head span:nth-child(4), .analysis-table__row > span:nth-child(4) { display: none; }
   .analysis-table__head span:nth-child(6), .analysis-table__row > span:nth-child(6) { display: none; }
   .analysis-session { grid-template-columns: minmax(66px, 84px) minmax(0, 1fr) 56px; }
-  .analysis-filters input { min-width: 130px; flex: 1; }
+  .analysis-filters input { min-width: min(130px, 100%); flex: 1; }
 }
 
 /* Brand and interactive emphasis follow the accent, not the loss colour. */
 .brand__rune, .section-label__rune { color: var(--accent); }
-.remote-ai .ai-hero h1 em, .markdown a { color: var(--accent); }
+.markdown a { color: var(--accent); }
 .markdown blockquote { border-inline-start-color: var(--accent); }
-.remote-ai .ai-stage { background-image: linear-gradient(var(--line-faint) 1px, transparent 1px), linear-gradient(90deg, var(--line-faint) 1px, transparent 1px), radial-gradient(ellipse at top right, color-mix(in srgb, var(--accent) 10%, transparent), transparent 55%); }
-.ai-compose-row > .button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .analysis-tabs button.active { border-bottom-color: var(--accent); }
-.ai-compose-row > .button { border-radius: 18px; min-height: 56px; width: 56px; padding: 16px; font-size: 0; }
-.ai-compose-row > .button svg { width: 22px; height: 22px; }
 
 /* Dedicated themed surface/foreground pairs: never invert body text for a card. */
 .button:not(.button--ghost):not(.button--quiet):not(.button--red) { background: var(--filled); border-color: var(--filled); color: var(--on-filled); }
-.chip--active, .remote-ai .ai-skill.active { background: var(--filled); border-color: var(--filled); color: var(--on-filled); }
-.remote-ai .ai-skill.active .ai-skill-name { color: var(--on-filled); }
+.chip--active { background: var(--filled); border-color: var(--filled); color: var(--on-filled); }
 .settings-pane[open] > summary .settings-pane__icon { background: var(--filled); color: var(--on-filled); }
 .journal-summary, .analysis-hero { background: var(--feature); color: var(--on-feature); }
 .journal-summary .stat__value { color: var(--on-feature); }
@@ -1715,7 +1794,6 @@ td.mono-cell {
 .journal-summary__net, .analysis-hero > .analysis-value { color: var(--feature-up); }
 .journal-summary__net.down, .analysis-hero > .analysis-value.down { color: var(--feature-down); }
 .analysis-hero svg { color: var(--feature-up); }
-.ai-compose-row > .button:not(.button--ghost):not(.button--quiet):not(.button--red) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 :root { --on-danger: #ffffff; }
 [data-theme='dawn'] { --on-danger: #121614; }
@@ -1727,15 +1805,18 @@ td.mono-cell {
 /* Brand artwork stays white-backed and untinted in every theme. */
 .brand__logo { display: block; width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px; background: #fff; object-fit: contain; }
 
-/* Layout corrections: neutral alignments and bounded, horizontal console rail. */
-.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 190px); min-height: 520px; overflow: hidden; }
-.remote-ai .ai-rail { display: flex; flex-direction: row; align-items: center; flex: 0 0 auto; min-height: 56px; max-height: none; gap: 8px; }
-.remote-ai .ai-skill-list { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; overflow-x: auto; overflow-y: hidden; flex: 1 1 0; min-width: 0; max-height: 66px; padding: 4px; }
-.remote-ai .ai-skill { width: auto; flex: 0 0 auto; margin: 0; }
-.remote-ai .ai-rail > .button { flex: 0 0 40px; width: 40px; height: 40px; padding: 10px; border-radius: 50%; font-size: 0; background: var(--panel); color: var(--bone); border: 1px solid var(--line); }
-.remote-ai .ai-rail > .button svg { width: 18px; height: 18px; flex-shrink: 0; }
+/* Layout corrections: the console is a two-dimensional sheet — header across the
+   top, skill rail on the left, stage + composer on the right. The previous
+   flex-column stacked header, rail and stage vertically inside a clipped,
+   fixed-height box, which collapsed the skill list, squeezed the thread and
+   hid the messages below the composer. */
+.remote-ai { display: grid; grid-template-columns: clamp(232px, 23vw, 292px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }
+.remote-ai .ai-sheet-head { grid-column: 1 / -1; }
+.remote-ai .ai-rail { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 auto; min-height: 0; max-height: none; gap: 0; }
+.remote-ai .ai-skill-list { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; overflow-x: hidden; overflow-y: auto; flex: 1 1 0; min-width: 0; max-height: none; padding: 2px; }
+.remote-ai .ai-skill { width: 100%; flex: 0 0 auto; margin: 0; }
 .remote-ai .ai-right { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
-.remote-ai .ai-stage { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.remote-ai .ai-stage { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; }
 .remote-ai .ai-thread { position: absolute; inset: 0; overflow-y: auto; min-width: 0; }
 .remote-ai .ai-composer-dock { flex: 0 0 auto; }
 .remote-ai .message, .remote-ai .msg { min-width: 0; overflow-wrap: anywhere; }
@@ -1782,7 +1863,11 @@ td.mono-cell {
 .chart-toolbar .field__label { font: 10px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
 .chart-toolbar .field input { height: 46px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); font-size: 13px; }
 .chart-toolbar .field input::placeholder { color: var(--muted); }
-.chart-controls { display: flex; align-items: center; gap: 8px; margin: 0; }
+.chart-controls { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; }
+.chart-commandbar { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
+.chart-commandbar .chart-topbar { flex: 1 1 auto; min-width: 0; }
+.chart-commandbar .chart-controls { flex: 0 0 auto; max-width: 100%; overflow: visible; }
+.chart-commandbar .chart-toolbar__tools { flex: 0 0 auto; flex-wrap: nowrap; margin: 0; gap: 3px; }
 .chart-intervals { display: flex; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-2); }
 .chart-interval-select { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: transparent; color: var(--bone); font-size: 12px; font-weight: 600; cursor: pointer; min-width: 90px; justify-content: space-between; }
 .chart-interval-select:hover { border-color: var(--bone); background: var(--panel); }
@@ -1808,8 +1893,9 @@ td.mono-cell {
 .button__badge { position: absolute; top: -6px; inset-inline-end: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--filled); color: var(--on-filled); font: 10px/18px 'JetBrains Mono', monospace; text-align: center; }
 .button__badge[hidden] { display: none; }
 /* The chart is the page: it takes most of the viewport, and the price axis on its
-   right is a real scale you can scroll. */
-.chart-card .chart { height: clamp(460px, 74vh, 980px); border-radius: 16px; }
+   right is a real scale you can scroll. Keep a 500px floor so candle detail does
+   not collapse at normal browser zoom compared with the larger 90% view. */
+.chart-card .chart { height: clamp(500px, 74vh, 980px); border-radius: 16px; }
 .chart-draw .button, .chart-controls > .button--ghost { height: 44px; border-radius: 14px; padding: 0 18px; border-color: var(--line-strong); }
 .chart-draw .button { width: 100%; justify-content: center; background: var(--filled); color: var(--on-filled); border-color: var(--filled); font: 12px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; }
 .chart-draw .button:hover:not(:disabled) { filter: none; background: var(--bone); border-color: var(--bone); color: var(--bg); }
@@ -1817,95 +1903,152 @@ td.mono-cell {
 .chart-drawer__summary { cursor: pointer; font: 10.5px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .chart-drawer__summary:hover { color: var(--bone); }
 .chart-drawer__body { display: grid; gap: 14px; padding-top: 14px; }
+/* Chart settings groups are easier to scan with a heavier heading line. */
+.chart-settings .section-label { padding-bottom: 8px; }
+.chart-settings .section-label__text {
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--bone);
+}
+.chart-settings .section-label__rule { background: var(--line-strong); }
 .chart-status { display: flex; align-items: center; gap: 10px; }
 .chart-status__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; }
 .chart-status__dot--live { background: var(--up); }
 .chart-status__dot--warn { background: var(--red); }
 .chart-status .mono { color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
-/* Full screen: the card becomes the viewport, the chart takes the remaining height. */
+/* Full screen: one compact command row above the plot. */
 body.is-chart-full { overflow: hidden; }
 html.is-chart-full { overflow: hidden; }
-.chart-card--full { position: fixed; inset: 0; z-index: 90; border-radius: 0; border: 0; padding: 8px; gap: 6px; overflow: hidden; background: var(--bg); display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); align-content: stretch; }
-.chart-card--full .chart-controls { overflow: hidden; }
-.chart-card--full .chart-card__head { grid-column: 1 / -1; grid-row: 1; }
-.chart-card--full .chart-topbar { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 8px; min-width: 0; }
-.chart-card--full .chart-intervals { flex: 1 1 auto; min-width: 0; }
+.chart-card--full { position: fixed; inset: 0; z-index: 90; border-radius: 0; border: 0; padding: 8px; gap: 6px; overflow: hidden; background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); align-content: stretch; }
+.chart-card--full .chart-card__head { grid-column: 1; grid-row: 1; }
+.chart-card--full .chart-commandbar { grid-column: 1; grid-row: 2; min-width: 0; }
+.chart-card--full .chart-topbar { flex: 1 1 auto; min-width: 0; }
+.chart-card--full .chart-intervals { flex: 0 1 auto; min-width: 0; }
 .chart-card--full .chart-select { flex: 0 0 120px; }
 .chart-card--full .chart-select select { height: 34px; font-size: 11px; padding: 0 8px; }
-.chart-card--full .chart-controls { grid-column: 1; grid-row: 2 / 4; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 0; border-inline-end: 1px solid var(--line); }
-.chart-card--full .chart-toolbar__tools { flex-direction: column; margin: 0; }
-.chart-card--full .chart { grid-column: 2; grid-row: 3; height: auto; min-height: 0; }
+.chart-card--full .chart-controls { flex: 0 1 auto; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; overflow: visible; padding: 0; border: 0; }
+.chart-card--full .chart-toolbar__tools { flex-direction: row; flex-wrap: wrap; margin: 0; }
+.chart-card--full .chart-body { grid-column: 1; grid-row: 3; height: 100%; min-height: 0; overflow: hidden; }
+.chart-card--full .chart-body .chart-grid { height: 100%; min-height: 0; }
+.chart-card--full .chart-body .chart-grid > .chart { grid-column: auto; grid-row: auto; height: 100%; min-height: 0; }
 .chart-topbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .chart-topbar .chart-intervals { flex: 1 1 auto; min-width: 0; }
 .chart-topbar .chart-select { flex: 0 0 150px; }
 .chart-card .chart-toolbar__tools > .button.button--icon:hover { color: var(--bone); border-color: var(--line-strong); }
-/* Pinned (starred) drawing tools — floating buttons on the chart */
+/* Starred tools float in a card over the chart, drawn with the same surface as
+   the vertical-level object menu: one panel, one border, one radius, and the
+   same icon+label row rhythm. It used to be a hard-coded dark strip that looked
+   nothing like the menu sitting right next to it. */
 .chart-pinned-tools {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  inset-inline-end: 14px;
+  top: 10px;
+  left: 10px;
+  right: auto;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 20px);
+  padding: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--bone);
+  font: 12px/1.35 'Inter', sans-serif;
+  box-shadow: 0 12px 30px #0006;
   z-index: 100;
-  pointer-events: none;
+  pointer-events: auto;
+  scrollbar-width: none;
 }
+.chart-pinned-tools::-webkit-scrollbar { display: none; }
+/* The grip only slides the palette up and down; it stays glued to the left. */
+.chart-pinned-tools__grip {
+  flex: 0 0 auto; display: grid; place-items: center;
+  padding: 0 4px 0 1px; margin-inline-end: 1px;
+  color: var(--muted); cursor: grab; touch-action: none; user-select: none;
+  font-size: 14px; line-height: 1;
+}
+.chart-pinned-tools__grip:active { cursor: grabbing; color: var(--bone); }
 .chart-pinned-tool {
   pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--panel-2);
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--bone);
-  font-size: 10px;
-  font-weight: 600;
-  cursor: pointer;
-  min-width: 56px;
-  min-height: 56px;
-  flex-shrink: 0;
-  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+  transition: background 120ms ease, box-shadow 120ms ease, color 120ms ease;
 }
-.chart-pinned-tool:hover { border-color: var(--bone); background: var(--panel); color: var(--up); transform: scale(1.08); }
-.chart-pinned-tool--active { border-color: var(--up); background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); box-shadow: 0 0 0 2px color-mix(in srgb, var(--up) 35%, transparent); }
-.chart-pinned-tool__icon { font-size: 18px; line-height: 1; }
-.chart-pinned-tool__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; line-height: 1.2; }
+.chart-pinned-tool:hover,
+.chart-pinned-tool:focus-within { background: var(--panel-2); }
+.chart-pinned-tool--active { background: var(--panel-2); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.chart-pinned-tool__action {
+  display: grid; place-items: center; gap: 0;
+  width: 32px; height: 32px; padding: 5px; border: 0; border-radius: inherit;
+  background: transparent; color: inherit; cursor: pointer;
+  font: 0/0 'Inter', sans-serif; text-align: center; white-space: nowrap;
+}
+.chart-pinned-tool__icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; line-height: 1; }
+.chart-pinned-tool__icon svg { display: block; width: 18px; height: 18px; }
+@media (max-width: 480px) {
+  .chart-pinned-tools { padding: 4px; gap: 0; }
+  .chart-pinned-tool__action { width: 30px; height: 30px; padding: 4px; }
+}
+/* Each chip can unpin itself; the cross only shows while the chip is used. */
+.chart-pinned-tool__remove {
+  position: absolute; top: -6px; inset-inline-start: -6px;
+  width: 15px; height: 15px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--panel); color: var(--muted); font-size: 10px; line-height: 1;
+  cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+}
+.chart-pinned-tool:hover .chart-pinned-tool__remove,
+.chart-pinned-tool:focus-within .chart-pinned-tool__remove { opacity: 1; pointer-events: auto; }
+.chart-pinned-tool__remove:hover { color: var(--red); border-color: var(--red); }
 
-/* Pin star on drawing toolbar buttons */
-.chart-drawing-tool-wrap { display: inline-flex; align-items: center; gap: 2px; position: relative; }
+/* Pin star on drawing rail buttons: an overlay in the corner, never a second
+   column. Laid out inline it pushed the 36px grid cell to 58px and each button
+   overlapped the next one. */
+.chart-drawing-tool-wrap { position: relative; display: inline-flex; width: 36px; height: 36px; }
+.chart-drawing-tool-wrap .button.button--icon { width: 100%; height: 100%; }
 .chart-drawing-pin {
-  width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--panel-2); color: var(--muted); cursor: pointer; font-size: 11px;
-  display: flex; align-items: center; justify-content: center; line-height: 1;
+  position: absolute; top: -5px; inset-inline-end: -5px;
+  width: 15px; height: 15px; padding: 0; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted);
+  cursor: pointer; font-size: 9px; line-height: 1; display: grid; place-items: center;
+  opacity: 0; pointer-events: none; transition: opacity 120ms ease;
 }
+.chart-drawing-tool-wrap:hover .chart-drawing-pin,
+.chart-drawing-tool-wrap:focus-within .chart-drawing-pin,
+.chart-drawing-pin[aria-pressed='true'] { opacity: 1; pointer-events: auto; }
 .chart-drawing-pin:hover { border-color: var(--bone); color: var(--bone); }
-.chart-drawing-pin[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 15%, transparent); }
-/* Drawing selection bar style controls */
-.chart-selection__linestyle, .chart-selection__channelwidth { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
-.chart-selection__linestyle span, .chart-selection__channelwidth span { color: var(--dim); font-size: 10px; }
-.chart-drawing-linestyle { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--bone); font-size: 11px; cursor: pointer; min-width: 70px; }
-.chart-channel-width { width: 80px; height: 6px; accent-color: var(--accent); cursor: pointer; }
+.chart-drawing-pin[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 18%, var(--panel)); }
 /* Emoji flags: keep the system emoji face first so the letters never show as boxes. */
 .news-flag { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .news-flagimg { display: inline-block; width: 20px; height: 15px; object-fit: cover; border-radius: 2px; vertical-align: -2px; box-shadow: 0 0 0 1px var(--line-faint); }
-.news-country-tag { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.news-country-tag { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--bone); font-size: 10.5px; letter-spacing: 0.14em; }
 .chart-controls > .button--ghost { height: 52px; border-radius: 16px; padding: 0 20px; border-color: var(--line-strong); }
 .chart-status { display: flex; align-items: center; gap: 10px; }
 .chart-status__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; }
 .chart-status__dot--live { background: var(--up); }
 .chart-status__dot--warn { background: var(--red); }
 .chart-status .mono { color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
-@media(max-width:700px) { .brand { flex-wrap: wrap; gap: 8px; } .brand__sub { max-width: 180px; } .chart-toolbar { grid-template-columns: minmax(0,1fr); } .chart-toolbar__tools { margin-inline-start: 0; } .remote-ai { min-height: 480px; height: calc(100dvh - 230px); } .remote-ai .ai-rail { flex-wrap: nowrap; } .remote-ai .ai-skill-list { order: 0; flex-basis: 0; } .remote-ai .ai-stage { min-height: 0; } }
+@media(max-width:700px) { .brand { flex-wrap: wrap; gap: 8px; } .brand__sub { max-width: 180px; } .chart-toolbar { grid-template-columns: minmax(0,1fr); } .chart-toolbar__tools { margin-inline-start: 0; } }
 
 /* Dialog actions stay at the outer edge, independent of title length. */
 .modal__head { justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--panel); padding-block: 4px; }
 .modal__head > .section-label { flex: 1; min-width: 0; padding-bottom: 0; }
 .modal__head .section-label__text { overflow-wrap: anywhere; }
 .modal__head > .button--icon { flex: 0 0 36px; width: 36px; height: 36px; }
+/* A confirmation is one sentence and two buttons: keep it the size of its job
+   instead of the full editor card, while staying on the same surface tokens. */
+.modal--confirm { width: min(420px, 100%); border-radius: 14px; padding: 20px; }
+.modal--confirm .stack { gap: 4px; }
+.modal--confirm .row { justify-content: flex-end; margin-top: 14px; }
+.modal--confirm .hint { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
 .modal--image { width: min(1400px, 100%); }
 .journal-image-viewer { width: 100%; height: 70vh; height: 70dvh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .journal-image-viewer img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -1937,77 +2080,124 @@ html.is-chart-full { overflow: hidden; }
 .journal-drop[data-state="filled"] .journal-drop__icon { border-color: var(--up); color: var(--up); }
 .journal-drop[data-state="filled"] .journal-drop__action { border-color: var(--bone); background: var(--bone); color: var(--bg); }
 .journal-editor__error { color: var(--red); overflow-wrap: anywhere; }
+.chart-journal-button { flex: 0 0 auto; }
+/* Send to journal — the browser's version of the phone's chart rail button. */
+.send-journal { display: flex; flex-direction: column; gap: 12px; }
+.send-journal__preview {
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  background: var(--panel-2, #101010); min-height: 120px;
+  display: flex; align-items: center; justify-content: center;
+}
+.send-journal__preview img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; }
+.send-journal__empty { color: var(--muted); font-size: 12px; padding: 22px 16px; text-align: center; }
+.send-journal__levels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.send-journal__chip {
+  font: 600 11px/1 ui-monospace, monospace; letter-spacing: .02em;
+  padding: 5px 8px; border-radius: 5px;
+  border: 1px solid var(--line); color: var(--bone); background: rgba(233, 228, 214, .04);
+}
+.send-journal__chip.is-accent { color: var(--green, #3bc47a); border-color: rgba(59, 196, 122, .45); }
+.send-journal__hint { color: var(--muted); font-size: 11px; }
 .journal-editor > .row > .field { flex: 1; min-width: 0; }
 
 
-/* NewsScreen counterpart: square dossier day cards, not a wide data table. */
-.news-workspace { width: min(100%, 960px); margin-inline: auto; gap: 14px; }
-/* Week header: kicker, serif title, meta line, switch, hairline, filters. */
-.news-head { display: grid; gap: 20px; padding: 4px 0 2px; }
-.news-head__top { display: flex; align-items: end; justify-content: space-between; gap: 22px; flex-wrap: wrap; }
-.news-head__titles { display: grid; gap: 12px; min-width: 0; }
-.news-kicker { font: 11px 'JetBrains Mono', monospace; letter-spacing: 0.22em; text-transform: uppercase; color: var(--red); }
-.news-title { margin: 0; font: 700 42px/1.05 'Fraunces', Georgia, serif; letter-spacing: -0.015em; color: var(--bone); }
-.news-meta { margin: 0; font: 11px 'JetBrains Mono', monospace; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
+/* NewsScreen: a full-bleed sheet with hairlines, serif days, single-line
+   rows and right-aligned stats. Follows the app theme. */
+.news-workspace {
+  /* Follows the app theme like every other surface. */
+  /* The sheet bleeds to the edges of .main, the way the mock fills the page. */
+  width: auto; max-width: none; margin: -22px; gap: 0;
+  padding: clamp(20px, 3vw, 36px) clamp(18px, 4vw, 52px) 56px;
+  background: var(--bg);
+  color: var(--bone);
+}
+/* Week header: kicker, serif title, meta line, hairline, filters. */
+.news-head { display: grid; gap: 16px; padding: 0; }
+.news-head__titles { display: grid; gap: 10px; min-width: 0; }
+.news-kicker { font: 10.5px 'JetBrains Mono', monospace; letter-spacing: 0.24em; text-transform: uppercase; color: var(--muted); }
+.news-title { margin: 0; font: 640 40px/1.06 'Fraunces', Georgia, serif; letter-spacing: -0.02em; color: var(--bone); }
+.news-meta { margin: 0; font: 10.5px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
 .news-head__rule { height: 1px; background: var(--line); }
 
-/* Previous / Today / Next, exactly like the week switch in the header mock. */
-.news-nav { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; }
-.news-nav__btn { display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 18px; border: 0; border-radius: 12px; background: transparent; color: var(--bone); cursor: pointer; font: 11px 'JetBrains Mono', monospace; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; transition: background 0.15s ease, color 0.15s ease; }
-.news-nav__btn svg { width: 12px; height: 12px; flex: none; }
-.news-nav__btn--prev svg { transform: rotate(180deg); }
-.news-nav__btn:hover { background: var(--panel-2); }
-.news-nav__btn--on, .news-nav__btn--on:hover { background: var(--filled); color: var(--on-filled); }
-
-.news-head__filters { display: flex; flex-wrap: wrap; gap: 18px; }
-.news-head__filters .field { gap: 9px; min-width: 0; }
-.news-head__filters .field__label { font: 10px 'JetBrains Mono', monospace; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+.news-head__filters { display: flex; flex-wrap: wrap; gap: 16px; }
+.news-head__filters .field { gap: 8px; min-width: 0; }
+.news-head__filters .field__label { font: 9px 'JetBrains Mono', monospace; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
 .news-workspace .chip { min-height: 34px; display: inline-flex; align-items: center; }
 .news-workspace .row--wrap { gap: 8px; }
-.news-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
+.news-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
 .news-notice > div { display: grid; gap: 4px; font: 11px/1.6 'JetBrains Mono', monospace; }
 .news-notice .button { flex-shrink: 0; font-size: 10px; padding: 8px 10px; }
-.news-day { position: relative; border: 1px solid var(--line); background: var(--panel); padding: 16px; }
+.news-day { position: static; border: 0; background: transparent; padding: 0; }
 
-.news-day__tag { display: flex; justify-content: space-between; align-items: start; margin-bottom: 12px; }
-.news-day__tag > span:last-child { font: 26px 'Orkhon', serif; color: var(--dim); }
-.news-day__heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
-.news-day__heading h2 { font: 23px/1.2 'Fraunces', serif; }
-.news-event { padding: 12px 0; }
+.news-day__tag { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.news-day__tag .mono { font-size: 10px; letter-spacing: 0.26em; color: var(--muted); }
+.news-day__tag > span:last-child { font: 22px 'Orkhon', serif; color: var(--red); }
+.news-day__heading { display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline; margin: 0 0 10px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+.news-day__heading h2 { margin: 0; font: 570 38px/1.02 'Fraunces', Georgia, serif; letter-spacing: -0.02em; color: var(--bone); }
+.news-day__heading .pill { align-self: center; background: transparent; border: 1px solid var(--red); border-radius: 2px; color: var(--red); font-size: 9.5px; letter-spacing: 0.22em; padding: 4px 11px 3px; }
+
+/* One-line rows: time stack, importance square, flag + ISO, badge, title, right-aligned stats. */
+.news-event { display: flex; align-items: center; gap: 13px; padding: 15px 2px 15px 0; flex-wrap: wrap; }
 .news-event + .news-event { border-top: 1px solid var(--line-faint); }
-.news-event__meta { display: flex; align-items: center; gap: 8px; }
-.news-event__clock { display: grid; gap: 3px; }
-.news-event__clock .mono:last-child { font-size: 8.5px; }
-.news-event__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin-top: 8px; font: 500 13.5px/1.5 'Inter', sans-serif; overflow-wrap: anywhere; }
+.news-event__clock { display: grid; gap: 3px; min-width: 46px; }
+.news-event__clock .mono:first-child { font-size: 12px; color: var(--bone); letter-spacing: 0.04em; }
+.news-event__clock .mono:last-child { font-size: 7.5px; color: var(--dim); letter-spacing: 0.08em; }
+.news-event__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin: 0; flex: 1 1 240px; min-width: 0; font: 500 13px/1.45 'Inter', sans-serif; color: var(--bone); overflow-wrap: anywhere; }
 .news-event--released .news-event__title { color: var(--muted); }
-.news-event__title em { font-family: 'Fraunces', serif; color: var(--muted); }
-.news-event__values { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 10px; }
-.news-event__values > div { display: grid; gap: 5px; min-width: 70px; }
-.news-event__values .mono { font-size: 9px; }
-.news-event__value { font: 12px 'JetBrains Mono', monospace; }
-@media(max-width:700px) { .news-nav { width: 100%; justify-content: space-between; } .news-nav__btn { flex: 1; justify-content: center; padding: 0 10px; } }
-@media(max-width:550px) { .news-notice { align-items: start; flex-direction: column; } .news-title { font-size: 30px; } .news-head__filters { gap: 12px; } }
-
-.news-days { gap: 14px; }
-.news-importance { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-.news-event__values > div:nth-child(2) .news-event__value { color: var(--muted); }
-.news-event__values > div:nth-child(3) .news-event__value { color: var(--dim); }
-
-/* Roomier controls for the two calendar filters (the header mock's shapes). */
-.field--select { position: relative; }
-.field--select::after {
-  content: '';
-  position: absolute;
-  inset-inline-end: 20px;
-  bottom: 20px;
-  width: 8px;
-  height: 8px;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  transform: rotate(45deg);
-  pointer-events: none;
+.news-event--released .pill--released {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--red) 34%, transparent);
+  border-radius: 999px;
+  color: var(--red);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  padding: 3px 9px 2px;
 }
-.news-head__filters .field select,
+.news-event__title em { font-family: 'Fraunces', Georgia, serif; font-style: italic; font-weight: 450; font-size: 11.5px; color: var(--muted); }
+.news-event__values { display: flex; align-items: center; gap: clamp(18px, 2.8vw, 44px); margin-inline-start: auto; }
+.news-event__values > div { display: grid; gap: 4px; min-width: 74px; text-align: right; justify-items: end; }
+.news-event__values .mono { font-size: 8px; color: var(--dim); letter-spacing: 0.18em; }
+.news-event__value { font: 500 12px 'JetBrains Mono', monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
+.news-event__values > div:first-child .news-event__value { color: var(--bone); font-weight: 650; }
+@media(max-width:700px) {
+  .news-title { font-size: 30px; }
+  .news-head__filters { gap: 12px; }
+  .news-days { gap: 28px; }
+  .news-day__heading h2 { font-size: 27px; }
+  .news-event { gap: 10px; padding-block: 12px; }
+  .news-event__clock { min-width: 40px; }
+  .news-event__values { width: 100%; justify-content: space-between; gap: 12px; margin-inline-start: 0; }
+  .news-event__values > div { min-width: 0; }
+}
+
+.news-days { display: flex; flex-direction: column; gap: 36px; }
+.news-importance { display: inline-block; width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+
+/* The two calendar filters, set in the page's editorial language: hairline
+   mono selects on the sheet, not floating rounded form boxes. The chevron rides
+   inside the select itself (background image), so it stays centred at any height. */
+.field--select { position: relative; }
+.field--select select:focus { border-color: var(--bone); }
+.news-head__filters .field { align-self: end; }
+.news-head__filters .field select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 34px;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1.2l4 3.6 4-3.6' stroke='%236f6a63' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 12px center / 10px;
+  color: var(--bone);
+  font: 10.5px 'JetBrains Mono', monospace;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.news-head__filters .field select:hover { border-color: var(--bone); }
+.news-head__filters .field select:focus { outline: none; border-color: var(--bone); }
+.news-head__filters .field--select::after { display: none; }
+.news-head__filters .news-importance-filter select,
+.news-head__filters .news-country select { width: auto; min-width: min(210px, 100%); max-width: 100%; }
+.news-head__filters .news-country { margin-inline-start: 0; }
 .chart-card .field select,
 .chart-card .chart-select select {
   appearance: none;
@@ -2021,10 +2211,8 @@ html.is-chart-full { overflow: hidden; }
   font-size: 14px;
   cursor: pointer;
 }
-.field--select select:focus { border-color: var(--bone); }
-.news-head__filters .news-importance-filter select,
-.news-head__filters .news-country select { width: auto; min-width: 210px; max-width: 100%; }
-.news-head__filters .news-country { margin-inline-start: 0; }
+/* Always visible re-request: the week is served from a five-minute on-phone cache. */
+.news-refresh { align-self: end; min-height: 38px; }
 
 .modal--share { width: min(640px, 100%); }
 /* The whole card, never half of it. At 100% of a 840px dialog the 1200×934 card is
@@ -2379,83 +2567,93 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 
 .bot-provider-title { margin: 0 0 10px; font: 700 20px/1.3 'Vazirmatn', 'Fraunces', Georgia, serif; letter-spacing: 0; text-transform: none; color: var(--bone); }
 
-/* Full-screen chart: the left rail is icon-only, like the phone. */
+/* Full-screen chart actions stay compact so the plot keeps the viewport. */
 .chart-card--full .chart-toolbar__tools > .button:not(.button--icon) { width: 40px; height: 40px; padding: 10px; border-radius: 12px; font-size: 0; gap: 0; }
 .chart-card--full .chart-toolbar__tools > .button:not(.button--icon) svg { width: 18px; height: 18px; }
-.chart-card--full .chart-card__head { padding: 2px 4px; }
-.chart-card--full .chart-head__ticker { font-size: 11px; }
+/* A lean-back chart keeps only the working chrome. The market picker row is the
+   page's furniture, not a fullscreen session's; hiding it collapses grid row 1
+   and the candles take it. */
+.chart-card--full > .chart-card__head { display: none; }
 
-/* Web drawing rail: browser-side tools, the phone chart is unchanged. */
-.chart-drawing-rail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.chart-drawing-rail .button.button--icon { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
+/* Drawing tools are grouped inside Chart settings, never beside the plot. */
+.chart-card--full { z-index: 950; height: 100dvh; width: 100vw; }
+.chart-card--full .chart-controls { overflow: visible; }
+.chart-drawing-settings { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); overflow: hidden; }
+.chart-drawing-settings__summary { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 8px 12px; color: var(--bone); cursor: pointer; list-style: none; font: 600 12px 'Inter', sans-serif; }
+.chart-drawing-settings__summary::-webkit-details-marker { display: none; }
+.chart-drawing-settings__summary > svg:first-child { color: var(--muted); }
+.chart-drawing-settings__summary > svg:last-child { margin-inline-start: auto; color: var(--muted); transition: transform 140ms ease; }
+.chart-drawing-settings[open] .chart-drawing-settings__summary > svg:last-child { transform: rotate(90deg); }
+.chart-drawing-settings__summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-drawing-settings__active { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11px 'JetBrains Mono', monospace; }
+.chart-drawing-settings__body { display: grid; gap: 12px; padding: 0 12px 12px; }
+.chart-drawing-settings__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chart-drawing-settings__actions > .button.button--icon { width: 34px; height: 34px; border-radius: 9px; }
+.chart-drawing-settings__actions .button[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
+.chart-drawing-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 8px; }
+.chart-drawing-rail .button.button--icon { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); }
 .chart-drawing-rail .button.button--icon[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); border-color: var(--filled); }
 .chart-drawing-style { display: flex; align-items: center; gap: 6px; }
-.chart-drawing-color { width: 34px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); cursor: pointer; }
-.chart-drawing-width { height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: var(--bone); font: 11px 'JetBrains Mono', monospace; padding: 0 6px; }
-.chart-card--full { z-index: 950; height: 100dvh; width: 100vw; }
-.chart-card--full .chart-controls { overflow-y: auto; }
-.chart-card--full .chart-drawing-rail { flex-direction: column; flex-wrap: nowrap; }
-.chart-card--full .chart-drawing-style { flex-direction: column; }
-.chart-card--full .chart-drawing-width { width: 40px; }
+.chart-drawing-color { width: 34px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); cursor: pointer; }
+.chart-drawing-width { height: 34px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--bone); font: 11px 'JetBrains Mono', monospace; padding: 0 6px; }
 
-/* Market workspace: the same quiet panels and small controls as the journal. */
+/* Market workspace: compact chrome gives the chart more of the viewport. */
 .chart-card.chart-card:not(.chart-card--full) {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px 16px;
-  padding: 20px 22px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 14px 16px 12px;
   border-radius: 18px;
   background: var(--panel);
 }
-.chart-card:not(.chart-card--full) .chart-card__head { grid-column: 1 / -1; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-.chart-card:not(.chart-card--full) .chart-topbar { grid-column: 1; }
-.chart-card:not(.chart-card--full) .chart-controls { grid-column: 2; justify-content: flex-end; }
-.chart-card:not(.chart-card--full) > .chart { grid-column: 1 / -1; }
-.chart-card .chart-intervals { flex: 0 1 auto; min-width: 0; overflow-x: auto; grid-auto-columns: minmax(48px, 1fr); border-radius: 11px; background: var(--panel-2); }
-.chart-card .chart-intervals .chip { height: 30px; border-radius: 8px; letter-spacing: .04em; }
-.chart-card .chart-topbar .chart-select { flex: 0 0 142px; }
-.chart-card .chart-topbar .chart-select select { height: 40px; border-radius: 10px; font-size: 12px; padding-left: 12px; }
-.chart-card .chart-toolbar__tools { margin: 0; gap: 5px; }
+.chart-card:not(.chart-card--full) .chart-card__head { grid-column: 1; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
+.chart-card:not(.chart-card--full) .chart-commandbar { grid-column: 1; }
+.chart-card:not(.chart-card--full) .chart-topbar { grid-column: auto; }
+.chart-card:not(.chart-card--full) .chart-controls { grid-column: auto; justify-content: flex-end; }
+.chart-card:not(.chart-card--full) > .chart-body { grid-column: 1; }
+.chart-card .chart-intervals { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel-2); }
+.chart-interval-quick { display: flex; align-items: center; flex: 0 1 auto; gap: 1px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.chart-card .chart-interval-select { flex: 0 0 auto; min-width: 0; height: 28px; gap: 5px; padding: 0 8px; border-radius: 7px; font-size: 11px; }
+.chart-card .chart-interval-select__arrow { font-size: 9px; }
+.chart-interval-quick::-webkit-scrollbar { display: none; }
+.chart-interval-quick__item { flex: 0 0 auto; min-width: 31px; height: 28px; padding: 0 5px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 600 10px 'JetBrains Mono', monospace; cursor: pointer; }
+.chart-interval-quick__item:hover { background: var(--panel); color: var(--bone); }
+.chart-interval-quick__item.is-active { background: var(--filled); color: var(--on-filled); }
+.chart-card .chart-intervals .chip { height: 28px; border-radius: 8px; letter-spacing: .04em; }
+.chart-card .chart-topbar .chart-select { flex: 0 0 128px; }
+.chart-card .chart-topbar .chart-select select { height: 36px; border-radius: 9px; font-size: 11px; padding-left: 10px; }
+.chart-card .chart-toolbar__tools { margin: 0; gap: 3px; }
 .chart-card .chart-toolbar__tools .button.button--icon:not(:hover),
-.chart-card .chart-drawing-rail .button.button--icon:not([aria-pressed='true']):not(:hover),
-.chart-card .chart-drawing-style .button.button--icon:not(:hover) {
+.chart-drawing-settings__actions .button.button--icon:not(:hover) {
   background: var(--panel-2); color: var(--bone); border: 1px solid var(--line);
 }
-.chart-card .chart-toolbar__tools .button.button--icon { width: 38px; height: 38px; border-radius: 10px; }
-.chart-card .chart-toolbar__tools > .button:not(.button--icon) { height: 38px; padding: 0 12px; border-radius: 10px; font-size: 10px; letter-spacing: .08em; }
-.chart-drawing-menu { position: relative; flex: none; }
-.chart-drawing-menu__toggle { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-2); color: var(--bone); font: 600 12px 'Inter', sans-serif; cursor: pointer; list-style: none; }
-.chart-drawing-menu__toggle::-webkit-details-marker { display: none; }
-.chart-drawing-menu__toggle:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
-.chart-drawing-menu__toggle > svg:last-child { transform: rotate(90deg); color: var(--muted); }
-.chart-drawing-menu__selection { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 10px 'JetBrains Mono', monospace; }
-.chart-drawing-menu__panel { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; width: 320px; max-width: calc(100vw - 48px); display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
-.chart-drawing-menu__heading { color: var(--muted); font: 10px 'JetBrains Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
-.chart-drawing-rail { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
-.chart-drawing-rail .button.button--icon { width: 100%; height: 36px; }
-.chart-drawing-style { padding-top: 10px; border-top: 1px solid var(--line); }
-.chart-drawing-style .button.button--icon { width: 34px; height: 34px; border-radius: 10px; }
-.chart-card--full .chart-drawing-menu__toggle, .chart-card--full .chart-drawing-menu__heading { display: none; }
-.chart-card--full .chart-drawing-menu__panel { position: static; display: flex; flex-direction: column; align-items: center; gap: 8px; width: auto; max-width: none; padding: 0; border: 0; background: transparent; box-shadow: none; }
-.chart-card--full .chart-drawing-rail { display: flex; flex-direction: column; }
-.chart-card--full .chart-drawing-rail .button.button--icon { width: 34px; }
-.chart-card--full .chart-drawing-style { flex-direction: column; border: 0; padding-top: 0; }
-.chart-card--full .chart-topbar .chart-intervals { flex: 1 1 auto; }
+.chart-card .chart-toolbar__tools .button.button--icon { width: 34px; height: 34px; border-radius: 9px; }
+.chart-card .chart-toolbar__tools > .button.chart-expand-button { width: 32px; height: 32px; padding: 7px; border-radius: 8px; }
+.chart-card .chart-toolbar__tools > .button.chart-expand-button svg { width: 16px; height: 16px; }
+.chart-card .chart-toolbar__tools > .button:not(.button--icon) { height: 34px; padding: 0 9px; border-radius: 9px; font-size: 10px; letter-spacing: .06em; }
+.chart-card:not(.chart-card--full) .chart-instrument__label { display: none; }
+.chart-card:not(.chart-card--full) .chart-instrument select { height: 36px; border-radius: 10px; }
+.chart-drawing-settings__summary { border-bottom: 1px solid transparent; }
+.chart-drawing-settings[open] .chart-drawing-settings__summary { border-bottom-color: var(--line); }
+.chart-drawing-style .button.button--icon { width: 34px; height: 34px; border-radius: 9px; }
+.chart-card--full .chart-topbar .chart-intervals { flex: 0 1 auto; }
 .chart-card--full .chart-topbar .chart-select { flex: 0 0 120px; }
 .chart-card--full .chart-toolbar__tools > .button:not(.button--icon) { width: 38px; padding: 10px; font-size: 0; }
 .remote-address { display: grid; gap: 4px; }
 @media (max-width: 1000px) {
   .chart-card.chart-card:not(.chart-card--full) { grid-template-columns: minmax(0, 1fr); }
-  .chart-card:not(.chart-card--full) .chart-topbar,
-  .chart-card:not(.chart-card--full) .chart-controls { grid-column: 1; }
-  .chart-card:not(.chart-card--full) .chart-controls { justify-content: flex-start; flex-wrap: wrap; }
-  .chart-drawing-menu__panel { right: auto; left: 0; }
+  .chart-card:not(.chart-card--full) .chart-commandbar { flex-wrap: wrap; }
+  .chart-card:not(.chart-card--full) .chart-topbar { grid-column: 1; flex: 1 1 100%; }
+  .chart-card:not(.chart-card--full) .chart-controls { grid-column: 1; flex: 1 1 100%; justify-content: flex-start; }
 }
 @media (max-width: 480px) {
-  .chart-card.chart-card:not(.chart-card--full) { padding: 16px; }
-  .chart-card .chart-topbar .chart-select { flex-basis: 112px; }
-  .chart-card .chart-intervals { flex: 1 1 0; min-width: 0; grid-auto-columns: minmax(38px, 1fr); }
+  .chart-card.chart-card:not(.chart-card--full) { padding: 12px; }
+  .chart-card .chart-topbar .chart-select { flex-basis: 104px; }
+  .chart-card .chart-intervals { flex: 0 1 auto; min-width: 0; }
   .chart-card .chart-intervals .chip { font-size: 10px; }
-  .chart-drawing-menu__selection { max-width: 60px; }
+  .chart-card .chart-controls { overflow-x: auto; }
+  .chart-card .chart-commandbar .chart-toolbar__tools { flex-wrap: nowrap; }
+  .chart-drawing-settings__active { max-width: 100px; }
+  .chart-drawing-rail { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
   .chart-card .chart-topbar .chart-select select { padding-right: 30px; }
@@ -2471,26 +2669,31 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .candle-settings__swatch input { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
 
 
-/* Floating drawing inspector. Controls stay readable and usable on touch screens. */
-.chart-selection { position: absolute; z-index: 4; top: 48px; right: 12px; max-width: calc(100% - 16px); display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 9px 10px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); color: var(--bone); box-shadow: 0 8px 26px #0004; }
-.chart-selection [hidden] { display: none; }
-.chart-selection__grip { align-self: center; color: var(--muted); cursor: grab; touch-action: none; user-select: none; padding: 6px 3px; font-size: 19px; line-height: 1; }
-.chart-selection__grip:active { cursor: grabbing; }
-.chart-selection__swatch { display: flex; flex-direction: column; align-items: stretch; gap: 5px; color: var(--muted); font: 600 10px/1.1 'Inter', sans-serif; white-space: nowrap; }
-.chart-selection__width { min-width: 46px; }
-.chart-selection__color { width: 42px; height: 32px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel-2); cursor: pointer; }
-.chart-selection__opacity-control { width: 92px; }
-.chart-selection__opacity-label { display: flex; justify-content: space-between; gap: 6px; }
-.chart-selection__opacity { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.chart-selection .chart-drawing-width, .chart-card--full .chart-selection .chart-drawing-width { width: 74px; height: 32px; padding: 0 6px; border-radius: 7px; font: 11px 'Inter', sans-serif; }
-.chart-selection__actions { display: flex; gap: 4px; padding-left: 7px; border-left: 1px solid var(--line); }
-.chart-selection__actions .button.button--icon { width: 34px; height: 34px; min-width: 34px; border-radius: 8px; }
-.chart-selection :is(input, select, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 480px) {
-  .chart-selection { top: 8px; right: 8px; width: min(260px, calc(100% - 16px)); gap: 6px; padding: 8px; }
-  .chart-selection__opacity-control { width: 72px; }
-  .chart-selection .chart-drawing-width, .chart-card--full .chart-selection .chart-drawing-width { width: 66px; }
-}
+/* Floating drawing inspector — the phone's FloatingDrawingToolbar: a compact
+   card with a drag-only header (tool title + price range) and one tappable row
+   per action. Metrics mirror the phone's DrawingMenuCard. */
+.chart-dmenu { position: absolute; z-index: 6; top: 8px; left: 8px; width: 232px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); color: var(--bone); box-shadow: 0 14px 34px #0007; font: 12px/1.4 'Inter', sans-serif; }
+.chart-dmenu__head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 11px 6px 10px 14px; cursor: grab; touch-action: none; user-select: none; }
+.chart-dmenu__head:active { cursor: grabbing; }
+.chart-dmenu__heading { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.chart-dmenu__title { font: 600 10px/1.2 'Inter', sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-dmenu__subtitle { font: 500 12px/1.3 'JetBrains Mono', monospace; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-dmenu__grip { flex: 0 0 30px; height: 30px; display: grid; place-items: center; color: var(--dim); font-size: 18px; line-height: 1; }
+.chart-dmenu__sep { flex: 0 0 auto; height: 1px; background: var(--line); }
+.chart-dmenu__list { flex: 1 1 auto; min-height: 140px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 2px; align-content: start; padding: 6px; }
+.chart-dmenu__item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: transparent; color: var(--bone); font: 500 12.5px/1.2 'Inter', sans-serif; text-align: left; cursor: pointer; }
+.chart-dmenu__item:hover { background: var(--panel-2); }
+.chart-dmenu__item:focus-visible { outline: none; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.chart-dmenu__item--danger { color: var(--red); }
+.chart-dmenu__item--danger:hover { background: color-mix(in srgb, var(--red) 10%, transparent); }
+.chart-dmenu__item:disabled { opacity: .4; cursor: not-allowed; }
+.chart-dmenu__icon { flex: 0 0 18px; width: 18px; height: 18px; display: grid; place-items: center; color: currentColor; }
+.chart-dmenu__dot { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong); }
+.chart-dmenu__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-dmenu__trailing { flex: 0 0 auto; font: 500 10.5px/1 'JetBrains Mono', monospace; color: var(--muted); }
+.chart-dmenu__hint { padding: 7px 10px; font: 10px/1.5 'Inter', sans-serif; color: var(--muted); }
+.chart-dmenu__colorprobe { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+@media (max-width: 480px) { .chart-dmenu { width: min(208px, calc(100% - 12px)); } .chart-dmenu__item { padding: 10px; } }
 
 /* Keep failed indicator runs visible without hiding other successful overlays. */
 .chart-indicator-issue { position: absolute; z-index: 5; left: 10px; bottom: 32px; max-width: min(480px, calc(100% - 20px)); display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); color: var(--bone); font: 11px/1.35 sans-serif; box-shadow: 0 3px 12px #0004; }
@@ -2498,44 +2701,202 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-indicator-issue span { overflow-wrap: anywhere; }
 .chart-indicator-issue__open { flex: none; border: 0; background: none; color: var(--red); cursor: pointer; font: inherit; text-decoration: underline; }
 
-/* Drawing workspace: compact grouped controls on the card and a slim rail in full screen. */
-.chart-drawing-menu__panel { width: 292px; gap: 14px; padding: 16px; border-radius: 16px; }
-.chart-drawing-menu__heading { font-weight: 700; letter-spacing: .14em; }
-.chart-drawing-rail { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
-.chart-drawing-group { display: grid; gap: 5px; }
-.chart-drawing-group__label { color: var(--muted); font: 600 10px/1.2 'Inter', sans-serif; letter-spacing: .04em; }
-.chart-drawing-group__tools { display: grid; grid-template-columns: repeat(6, 36px); gap: 5px; }
+/* Drawing palette: grouped, compact tools inside the settings disclosure. */
+.chart-drawing-group { display: grid; align-content: start; gap: 7px; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.chart-drawing-group__label { color: var(--muted); font: 600 10px/1.2 'Inter', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.chart-drawing-group__tools { display: grid; grid-template-columns: repeat(auto-fit, 36px); gap: 5px; }
 .chart-drawing-group__tools .button.button--icon { width: 36px; height: 36px; }
 .chart-drawing-group__tools .button.button--icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.chart-card--full .chart-drawing-rail { align-items: center; gap: 5px; }
-.chart-card--full .chart-drawing-group { gap: 3px; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
-.chart-card--full .chart-drawing-group__label { display: none; }
-.chart-card--full .chart-drawing-group__tools { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.chart-card--full .chart-drawing-group__tools .button.button--icon { width: 34px; }
 
-.chart-selection__actions .button[aria-pressed="true"] { background: var(--filled); color: var(--on-filled); }
-.chart-selection__actions .button:disabled { opacity: .4; cursor: not-allowed; }
-
-.chart-selection__count { align-self: center; color: var(--bone); font: 600 11px/1.2 'Inter', sans-serif; white-space: nowrap; }
+/* Floating menu for a tapped box or level: the actions live on the drawing. */
+.chart-object-menu {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  min-width: min(214px, 100%);
+  max-width: min(280px, calc(100% - 12px));
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--bone);
+  box-shadow: 0 12px 30px #0006;
+  font: 12px/1.35 'Inter', sans-serif;
+}
+.chart-object-menu[hidden] { display: none; }
+.chart-object-menu__head { display: grid; gap: 2px; padding: 4px 6px 8px; border-bottom: 1px solid var(--line); }
+.chart-object-menu__title { font: 600 10px/1.2 'Inter', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.chart-object-menu__sub { font: 500 12px/1.3 'JetBrains Mono', monospace; color: var(--bone); }
+.chart-object-menu__panel { display: grid; }
+.chart-object-menu__items { display: grid; gap: 2px; padding-top: 6px; }
+.chart-object-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--bone);
+  font: 500 12px/1.2 'Inter', sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.chart-object-menu__item:hover, .chart-object-menu__item:focus-visible { background: var(--panel-2); outline: none; }
+.chart-object-menu__item:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.chart-object-menu__item--danger { color: var(--red); }
+.chart-object-menu__item--warn { color: var(--accent); }
+.chart-object-menu__item[disabled] { opacity: .4; cursor: not-allowed; }
+.chart-object-menu__icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; }
+.chart-object-menu__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-object-menu [data-kind='vertical'] { border-color: var(--line-strong); }
+@media (max-width: 480px) { .chart-object-menu { min-width: min(190px, 100%); padding: 6px; } .chart-object-menu__item { padding: 9px 8px; } }
 .chart-toolbar__tools .button[aria-pressed="true"] { background: var(--filled); color: var(--on-filled); }
 
-/* Historical replay is a separate, session-only chart, never the live feed. */
+/* Historical replay borrows the main chart; only its floating controls are session-only. */
 .modal--history { width: min(1040px, 100%); border-radius: 18px; }
 .history-panel, .history-replay { display: grid; gap: 12px; min-width: 0; }
 .history-note, .history-status, .history-warning { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
 .history-status { color: var(--bone); }
 .history-warning { color: var(--red); }
 .history-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.history-timeframes { overflow-x: auto; flex-wrap: nowrap; }
-.history-timeframes button { flex: none; }
-.history-timeframes button[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
-.history-chart { height: 340px; width: 100%; min-width: 0; background: #101010; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.history-chart { height: 340px; width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .history-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 8px; }
 .history-grid .field { margin: 0; }
-.history-summary, .history-trades { font: 11px/1.6 'JetBrains Mono', monospace; color: var(--muted); overflow-wrap: anywhere; }
-.history-summary { color: var(--bone); }
-.history-trades { display: grid; gap: 4px; }
 .history-panel [hidden] { display: none !important; }
 .chart-card--full .chart-controls > .history-open { flex: none; width: 38px; height: 38px; padding: 9px; border-radius: 10px; }
 .chart-card--full .history-open span { display: none; }
 .chart-card--full .history-open svg { width: 18px; height: 18px; }
+
+/*
+ * The floating replay panel, drawn *over* the chart it drives. It is a child of
+ * the chart root, so it never takes layout space from the candles and stays put
+ * while the page scrolls or the chart goes full screen.
+ */
+.chart-replay-host { position: absolute; top: 8px; right: 8px; z-index: 6; max-width: min(520px, calc(100% - 16px)); pointer-events: none; }
+.chart-replay-host:empty { display: none; }
+.chart-replay {
+  pointer-events: auto;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--red) 55%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+  backdrop-filter: blur(6px);
+}
+.chart-replay[hidden], .chart-replay__gap[hidden], .chart-replay .button[hidden] { display: none !important; }
+.chart-replay__head { display: flex; align-items: center; gap: 8px; font: 10px/1.2 'JetBrains Mono', monospace; }
+.chart-replay__title { color: var(--red); letter-spacing: 0.08em; flex: 1 1 auto; }
+.chart-replay__stamp { color: var(--muted); }
+.chart-replay__percent { color: var(--muted); }
+.chart-replay__progress { height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 22%, transparent); overflow: hidden; }
+.chart-replay__fill { display: block; height: 100%; background: var(--red); transition: width 120ms linear; }
+.chart-replay__gap { margin: 0; font-size: 9px; line-height: 1.4; color: var(--red); }
+.chart-replay .history-row { gap: 6px; }
+.chart-replay .history-row .button { padding: 4px 8px; font-size: 10px; border-radius: 7px; }
+.chart-replay .history-row .button--ghost { border: 1px solid var(--line); }
+.chart-replay .history-row .button:disabled { opacity: 0.45; }
+.chart-replay .history-row .button[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
+.chart-replay .history-status { font-size: 9px; color: var(--muted); }
+
+/* Compact active studies, over the chart rather than another toolbar row. */
+/* A compact, single surface avoids a stack of oversized controls over the plot. */
+/* The list — pill and open panel alike — hangs off the measured end of the canvas
+   legend (`--chart-legend-right`); the open panel unfolds in place, right where
+   the pill was, instead of jumping to a lower, stale offset. */
+.chart-active-indicators { position: absolute; z-index: 7; left: min(calc(var(--chart-legend-right, 120px) + 12px), 52%); top: 9px; width: min(280px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); box-shadow: 0 3px 12px #0002; overflow: hidden; font: 12px/1.3 sans-serif; }
+.chart-active-indicators[hidden] { display: none; }
+/* Nothing to show yet: an empty list must not paint a bare panel for the frame or
+   two between a pane appearing and its indicators being listed. */
+.chart-active-indicators:empty { display: none; }
+/* Collapsed, the pill is just the same anchor, hugging the toggle row. */
+.chart-active-indicators.is-collapsed {
+  width: fit-content;
+  max-width: calc(100% - 24px);
+}
+.chart-active-indicators button { color: inherit; font: inherit; cursor: pointer; }
+.chart-active-indicators button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-active-indicators__toggle { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; background: transparent; text-align: left; font-weight: 600 !important; }
+.chart-active-indicators__count { padding: 1px 5px; border-radius: 9px; background: var(--panel-2); font-size: 10px; }
+.chart-active-indicators__chevron { display: flex; margin-left: auto; transform: rotate(90deg); }
+.chart-active-indicators__chevron.is-open { transform: rotate(-90deg); }
+.chart-active-indicators__rows { max-height: min(200px, 35vh); overflow-y: auto; border-top: 1px solid var(--line); }
+.chart-active-indicators__row { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 2px 4px 2px 9px; }
+.chart-active-indicators__row + .chart-active-indicators__row { border-top: 1px solid var(--line); }
+.chart-active-indicators__row.is-hidden .chart-active-indicators__name { opacity: .55; }
+.chart-active-indicators__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-active-indicators__action { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; }
+.chart-active-indicators__action:hover, .chart-active-indicators__action[aria-expanded="true"] { background: var(--panel-2); }
+.chart-active-indicators__action[aria-pressed="false"] { opacity: .6; }
+/* A pane's legend is the same canvas legend, one size down. */
+.chart--pane .chart-active-indicators { top: 7px; left: min(calc(var(--chart-legend-right, 90px) + 8px), 46%); }
+.chart--pane .chart-active-indicators.is-collapsed { max-width: calc(100% - 24px); }
+
+/* Drawing rail shares the chart body in normal, split and fullscreen layouts. */
+.chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.chart-tool-sidebar__scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; padding: 6px 5px; }
+.chart-tool-sidebar .chart-drawing-rail { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.chart-tool-sidebar .chart-drawing-group { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; padding: 4px 0; border: 0; border-radius: 0; background: transparent; }
+.chart-tool-sidebar .chart-drawing-group + .chart-drawing-group { border-top: 1px solid var(--line); }
+.chart-tool-sidebar .chart-drawing-group__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.chart-tool-sidebar .chart-drawing-group__tools { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.chart-tool-sidebar .chart-drawing-tool-wrap { width: 36px; height: 36px; flex: none; }
+.chart-tool-sidebar .chart-drawing-rail .button.button--icon, .chart-tool-sidebar__actions .button.button--icon { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); }
+.chart-tool-sidebar .button.button--icon svg { width: 19px; height: 19px; }
+.chart-tool-sidebar .button.button--icon:hover { background: var(--panel-2); color: var(--bone); }
+.chart-tool-sidebar .button.button--icon[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); border-color: var(--filled); }
+.chart-tool-sidebar .button:focus-visible, .chart-tool-sidebar select:focus-visible, .chart-tool-sidebar input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-tool-sidebar__actions { display: flex; flex-direction: column; align-items: center; gap: 3px; padding-top: 6px; border-top: 1px solid var(--line); }
+.chart-tool-sidebar__style { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 5px; border-top: 1px solid var(--line); }
+.chart-tool-sidebar .chart-drawing-color { width: 32px; height: 30px; border-radius: 7px; }
+.chart-tool-sidebar .chart-drawing-width { width: 36px; height: 30px; padding: 0 1px; font-size: 10px; border-radius: 7px; }
+@media (hover: none) { .chart-tool-sidebar .chart-drawing-pin { opacity: 1; pointer-events: auto; } }
+
+/* ---- Inbox: announcements from the admin panel ------------------------------------ */
+.inbox-page { display: grid; gap: 14px; margin-top: 14px; }
+.inbox-list { display: grid; gap: 14px; }
+.inbox-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.inbox-card.is-new { border-color: var(--line-strong); }
+.inbox-card--warning.is-new { border-color: var(--bone); }
+.inbox-card--critical.is-new { border-color: var(--red); }
+.inbox-card__image { display: block; width: 100%; max-height: 320px; object-fit: cover; background: var(--line-faint); }
+.inbox-card__body { display: grid; gap: 8px; padding: 14px 16px; }
+.inbox-card__title { margin: 0; font-size: 16px; font-weight: 600; }
+.inbox-card__text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+
+/* Feedback — bug reports and feature requests, mirrored by the in-app screen */
+.feedback-page { display: grid; gap: 14px; margin-top: 14px; }
+.feedback-card { display: grid; gap: 12px; padding: 18px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; max-width: 720px; }
+.feedback-kinds { display: flex; gap: 8px; flex-wrap: wrap; }
+.feedback-kind { display: inline-flex; gap: 8px; align-items: center; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
+.feedback-kind.is-on { border-color: var(--bone); color: var(--bone); background: var(--panel); }
+.feedback-kind:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.feedback-message { width: 100%; min-height: 132px; resize: vertical; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); color: inherit; font: inherit; }
+.feedback-message:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.feedback-preview { max-width: 280px; max-height: 210px; border-radius: 10px; border: 1px solid var(--line); }
+.feedback-error { color: var(--red); min-height: 1.2em; margin: 0; }
+
+/* Send-to-journal attachments — the extra photos the trader pins to the entry. */
+.send-journal__attach-row { display: flex; align-items: center; gap: 10px; }
+.send-journal__attachments { display: flex; flex-wrap: wrap; gap: 8px; }
+.send-journal__attachments:empty { display: none; }
+.send-journal__attachment {
+  position: relative; width: 96px; height: 72px; border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--line);
+}
+.send-journal__attachment img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.send-journal__attachment-remove {
+  position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 999px;
+  border: 0; background: rgba(10, 10, 10, .72); color: var(--bone);
+  font: 600 13px/1 ui-monospace, monospace; cursor: pointer; padding: 0;
+}
+.send-journal__attachment-remove:hover { background: rgba(10, 10, 10, .9); }

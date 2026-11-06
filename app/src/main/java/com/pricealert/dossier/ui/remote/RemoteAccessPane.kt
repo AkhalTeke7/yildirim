@@ -96,7 +96,7 @@ fun RemoteAccessPane(
 
     fun copy(label: String, value: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Remote Access", value))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Yildirim Desktop Mode", value))
         viewModel.note("Copied $label")
     }
 
@@ -136,6 +136,15 @@ fun RemoteAccessPane(
         // Keep a direct-IP fallback when the dashboard uses a .local name.
         status.ipUrl?.takeIf { it != status.url }?.let { ipUrl ->
             CopyRow(label = "Direct IP address", value = ipUrl, hint = null, onCopy = { copy("the IP address", ipUrl) })
+        }
+        // Browsers on this phone only: a VPN captures LAN traffic, loopback it does not.
+        status.loopbackUrl?.takeIf { it != status.url && it != status.ipUrl }?.let { loop ->
+            CopyRow(
+                label = "Browser on this phone",
+                value = loop,
+                hint = "Works even with a VPN on — loopback never enters the tunnel.",
+                onCopy = { copy("the phone-browser address", loop) },
+            )
         }
         if (status.running && status.url == null) {
             Text("Connect to Wi-Fi to get an address.", fontSize = 11.sp, color = palette.muted)

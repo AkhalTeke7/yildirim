@@ -561,7 +561,7 @@ private enum class SettingsPane(val tag: String, val title: String, val rune: St
     BOTS("03", "Telegram & Bale bots", "𐰉"),
     PROVIDERS("04", "AI provider keys", "𐰇"),
     SKILLS("05", "Custom skills", "𐰉"),
-    REMOTE("06", "Remote access", "𐱅"),
+    REMOTE("06", "Desktop mode", "𐱅"),
 }
 
 /**

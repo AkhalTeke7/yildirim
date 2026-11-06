@@ -6,6 +6,8 @@ import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.alert.AlertEngine
 import com.pricealert.dossier.alert.StructureMonitor
 import com.pricealert.dossier.data.SettingsStore
+import com.pricealert.dossier.data.admin.AdminSync
+import com.pricealert.dossier.data.admin.FeatureGate
 import com.pricealert.dossier.data.ai.AiChatRunner
 import com.pricealert.dossier.data.ai.AiEngine
 import com.pricealert.dossier.data.ai.AiTools
@@ -16,7 +18,7 @@ import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.ChartPanes
 import com.pricealert.dossier.data.local.EventsApi
 import com.pricealert.dossier.data.local.PriceApi
-import com.pricealert.dossier.data.local.TickCandleStore
+import com.pricealert.dossier.data.local.SecondCandleStore
 import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.local.TradingViewQuoteFeed
 import com.pricealert.dossier.remote.ServerManager
@@ -25,6 +27,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import android.util.Log
 import okhttp3.OkHttpClient
@@ -38,7 +42,6 @@ class PriceAlertApp : Application() {
     lateinit var priceApi: PriceApi
         private set
     lateinit var tradingViewFeed: TradingViewQuoteFeed
-    lateinit var tickCandles: TickCandleStore
         private set
     lateinit var chartFeed: TradingViewChartFeed
         private set
@@ -49,6 +52,9 @@ class PriceAlertApp : Application() {
     lateinit var eventsApi: EventsApi
         private set
     lateinit var botDelivery: BotDeliveryApi
+        private set
+    /** Feature switches and announcements from the Cloudflare admin panel. */
+    lateinit var adminSync: AdminSync
         private set
     lateinit var aiEngine: AiEngine
         private set
@@ -113,20 +119,29 @@ class PriceAlertApp : Application() {
             .pingInterval(20, TimeUnit.SECONDS)
             .build()
         settings = SettingsStore(this)
+        FeatureGate.load(this)
+        com.pricealert.dossier.data.admin.InboxStore.load(this)
+        adminSync = AdminSync(this, http)
         botDelivery = BotDeliveryApi(http, settings)
         priceApi = PriceApi(http)
         // The feed polls the REST snapshot whenever the socket goes quiet, so the
         // app never ends up with "no quote" and armed alerts keep being evaluated.
         tradingViewFeed = TradingViewQuoteFeed(http) { priceApi.fetchPrices() }
-        // 1S/5S/10S are not served by TradingView; they are built from the quote ticks.
-        tickCandles = TickCandleStore(tradingViewFeed)
-        chartFeed = TradingViewChartFeed(http, ticks = tickCandles)
-        chartPanes = ChartPanes(http, chartFeed, tickCandles)
+        val secondCandles = SecondCandleStore(this)
+        appScope.launch {
+            while (isActive) {
+                runCatching { secondCandles.prune() }
+                    .onFailure { Log.w("Yildirim", "could not prune second candles", it) }
+                delay(60_000L)
+            }
+        }
+        chartFeed = TradingViewChartFeed(http, secondCandleStore = secondCandles)
+        chartPanes = ChartPanes(http, chartFeed)
         eventsApi = EventsApi(http)
         aiEngine = AiEngine(http)
         db = DossierDatabase.get(this)
         indicators = IndicatorStore(this, db.indicatorScriptDao(), db.chartIndicatorDao())
-        journal = JournalRepository(this, db.tradeDao(), db.journalStrategyDao())
+        journal = JournalRepository(this, db.tradeDao(), db.journalStrategyDao(), db.journalFolderDao())
         aiTools = AiTools(this)
         aiChat = AiChatRunner(this)
         alertEngine = AlertEngine(this)
@@ -145,6 +160,17 @@ class PriceAlertApp : Application() {
         appScope.launch {
             tradingViewFeed.ticks.collect { quote ->
                 runCatching { alertEngine.processQuote(quote) }
+            }
+        }
+        // Admin panel: poll for feature switches and announcements for as long as the
+        // process lives (the alert foreground service keeps it alive).
+        appScope.launch { adminSync.run(this) }
+        // Switching Remote Access off in the panel also shuts a running server down.
+        appScope.launch {
+            FeatureGate.state.collect { gate ->
+                if (!gate.enabled("remote_access")) {
+                    runCatching { server.shutdown("Turned off by the administrator") }
+                }
             }
         }
         // Brings the Remote Access server back only if the user left it on. It

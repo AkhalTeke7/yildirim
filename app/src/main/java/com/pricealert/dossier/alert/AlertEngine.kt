@@ -29,13 +29,36 @@ class AlertEngine(private val app: PriceAlertApp) {
     suspend fun processQuote(quote: PriceQuote): Int = evaluate(mapOf(quote.symbol to quote))
     suspend fun hasEnabledAlerts(): Boolean = app.db.alertDao().enabledOnce().isNotEmpty()
 
+    /**
+     * Fires every armed time alert whose clock has passed.
+     *
+     * A time alert is not a price: it needs no quote, so it must not wait for a
+     * tick. The foreground service calls this on a one-second beat while such an
+     * alert exists, which keeps a locked phone honest up to the second.
+     */
+    suspend fun processTimeAlerts(now: Long = System.currentTimeMillis()): Int = evaluationLock.withLock {
+        val dao = app.db.alertDao()
+        var fired = 0
+        for (alert in dao.dueTimeAlerts(now)) {
+            if (fireTime(alert)) fired++
+        }
+        fired
+    }
+
+    /** The next time alert the service should wake for, or null. */
+    suspend fun nextTimeAlertAt(now: Long = System.currentTimeMillis()): Long? =
+        app.db.alertDao().nextTimeAlert(now)?.triggerTime?.takeIf { it > 0L }
+
     suspend fun evaluateSnapshot(): Int {
-        if (!hasEnabledAlerts()) return 0
+        // A time alert needs no quote, so the snapshot check must not skip it.
+        val timeFired = processTimeAlerts()
+        if (!hasEnabledAlerts()) return timeFired
         val prices = runCatching { app.priceApi.fetchPrices() }.getOrNull().orEmpty()
-        return if (prices.isNotEmpty()) evaluate(prices) else 0
+        return if (prices.isNotEmpty()) evaluate(prices) + timeFired else timeFired
     }
 
     private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("alerts")) return@withLock 0
         val dao = app.db.alertDao()
         var fired = 0
         for (alert in dao.enabledOnce()) {
@@ -66,6 +89,7 @@ class AlertEngine(private val app: PriceAlertApp) {
     /** Called only by an independent 1m feed with closed candles in time order. */
     suspend fun processClosedCandles(symbol: String, candles: List<Candle>): Int = evaluationLock.withLock {
         if (candles.isEmpty()) return@withLock 0
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("alerts")) return@withLock 0
         val bars = candles.distinctBy { it.time }.sortedBy { it.time }
         val dao = app.db.alertDao()
         var fired = 0
@@ -134,6 +158,35 @@ class AlertEngine(private val app: PriceAlertApp) {
             val deleted = if (conditional) dao.deleteIfArmed(alert.id, alert.armedAt)
                 else dao.deleteIfPriceAlert(alert.id, alert.target, alert.state, alert.targetPrecision,
                     alert.targetInputValue, alert.note, alert.channel, alert.symbol)
+            if (deleted == 1) {
+                app.db.triggeredDao().insert(event)
+                true
+            } else false
+        }
+        if (!claimed) return false
+        if (alert.channel == "Phone") AlarmPlayer.start(app, event)
+        else if (alert.channel == "Telegram" || alert.channel == "Bale") deliveryScope.launch {
+            if (app.botDelivery.sendTriggered(alert.channel, event).isFailure) AlarmPlayer.start(app, event)
+        }
+        if (!hasEnabledAlerts()) TradingViewStreamService.sync(app)
+        return true
+    }
+
+    /**
+     * Delivers a due time alert. The image drawn at the crossing is a price
+     * chart, which says nothing about the clock, so time alerts are recorded
+     * without one.
+     */
+    private suspend fun fireTime(alert: AlertEntity): Boolean {
+        val eventId = UUID.randomUUID().toString()
+        val event = TriggeredEntity(
+            id = eventId, pair = alert.pair, target = alert.targetInputValue.ifBlank { alert.note },
+            note = alert.note, channel = alert.channel,
+            source = "time",
+            triggeredAt = isoNow(), chartImagePath = null,
+        )
+        val claimed = app.db.withTransaction {
+            val deleted = app.db.alertDao().deleteIfTimeAlert(alert.id, alert.triggerTime, alert.channel)
             if (deleted == 1) {
                 app.db.triggeredDao().insert(event)
                 true

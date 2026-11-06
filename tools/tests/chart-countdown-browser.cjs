@@ -30,8 +30,18 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>window.drawn.some(x=>x.text==='00:49'));
   await page.evaluate(()=>{window.drawn=[];window.fakeNow=window.start+60000;window.chart.redraw()});await page.waitForTimeout(100);
   assert(!(await page.evaluate(()=>window.drawn.some(x=>/^\d\d:\d\d$/.test(x.text)&&x.x>830))),'expired candle has no timer');
-  await page.evaluate(()=>{window.drawn=[];window.fakeNow=window.start+10000;window.chart.update({symbol:'XAUUSD',interval:'1D',candles:window.bars})});await page.waitForTimeout(100);
+  // 2M is a synthetic phone timeframe; it must now get the same clock as 1M.
+  await page.evaluate(()=>{
+    window.start2=Math.floor((window.start+10000)/120000)*120000;
+    window.fakeNow=window.start2+10000;
+    window.twoMinuteBars=Array.from({length:30},(_,i)=>({t:window.start2-(29-i)*120000,o:100,c:101,h:105,l:95}));
+    window.drawn=[];
+    window.chart.update({symbol:'XAUUSD',interval:'2',intervalMs:120000,candles:window.twoMinuteBars,loading:false,failed:false,replay:false});
+  });
+  await page.waitForFunction(()=>window.drawn.some(x=>x.text==='01:50'));
+  assert((await page.evaluate(()=>window.drawn.find(x=>x.text==='01:50'))).x>830,'2M clock drawn on price axis');
+  await page.evaluate(()=>{window.drawn=[];window.fakeNow=window.start+10000;window.chart.update({symbol:'XAUUSD',interval:'1D',intervalMs:0,candles:window.bars,loading:false,failed:false,replay:false})});await page.waitForTimeout(100);
   assert(!(await page.evaluate(()=>window.drawn.some(x=>/^\d\d:\d\d$/.test(x.text)&&x.x>830))),'daily timer is not guessed');
   await page.evaluate(()=>window.chart.destroy());assert.deepEqual(errors,[]);
-  console.log('OK — Chromium live price-chip countdown, expiry and phone KPI font');
+  console.log('OK — Chromium live price-chip countdown for 1M/2M, expiry, daily exception and phone KPI font');
 }finally{await browser.close();server.close()}})().catch(e=>{console.error(e);server.close();process.exitCode=1});

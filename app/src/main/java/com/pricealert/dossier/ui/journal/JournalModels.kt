@@ -20,6 +20,8 @@ data class JournalFilters(
     val outcome: String = "",
     val strategy: String = "",
     val search: String = "",
+    // Journal folder scope: "live" by default; "" means every journal.
+    val journal: String = "live",
 )
 
 enum class JournalAnalyzePage(val label: String) {
@@ -38,7 +40,7 @@ data class JournalBucket(
     /** Sum of the losing trades, already made positive so it can be divided. */
     val grossLoss: Double = 0.0,
 ) {
-    /** The bucket's own profit factor: dollars won per dollar lost. */
+    /** The bucket's own profit factor: percent won per percent lost. */
     val profitFactor: Double? get() = when {
         grossLoss > 0.0 -> grossProfit / grossLoss
         grossProfit > 0.0 -> null
@@ -93,11 +95,37 @@ data class JournalStats(
     val sessionBuckets: List<JournalBucket>,
 )
 
+/**
+ * A journal P&L, as a number the analyze pages can add up.
+ *
+ * The journal is percentage-denominated: a bare `+2.5`, an explicit `2.5%` or the
+ * Persian `2.5٪` are all the same thing — a percent of equity. The risk figure
+ * `1:2` is not a P&L at all and must never be read as one.
+ *
+ * The old parser filtered the string down to `[0-9.-]` first, which turned `1:2`
+ * into **12**. That is worse than returning null, so the ratio shape is rejected
+ * outright. [journalPnlIsPercent] only reports whether the unit was spelled out;
+ * a bare number is a percent either way.
+ */
 fun journalPnl(raw: String): Double? {
-    val cleaned = normalizeNumber(raw).filter { it in "0123456789.-" }
-    val prefix = Regex("^-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)").find(cleaned)?.value ?: return null
-    val value = prefix.toDoubleOrNull() ?: return null
-    return value.takeIf { it.isFinite() }
+    val text = normalizeNumber(raw).trim()
+    if (text.isBlank()) return null
+    // `1:2`, `1 : 2`, `1/2` — the risk column's shape, never a P&L.
+    if (Regex("^\\s*-?\\d+(?:\\.\\d+)?\\s*[:/]\\s*-?\\d+(?:\\.\\d+)?\\s*$").matches(text)) return null
+    // A leading sign, digits, and an optional percent sign on either end.
+    val match = Regex("^([+-]?)(\\d+(?:[.,]\\d*)?|[.,]\\d+)\\s*(%|٪)?$").find(text) ?: return null
+    if (match.groupValues[3].isNotBlank()) {
+        // The sign lives in its own capture group, so it has to be put back.
+        val magnitude = match.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+        return if (match.groupValues[1] == "-") -magnitude else magnitude
+    }
+    return text.filter { it in "0123456789.-" }.toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+/** True when the stored P&L spells out its unit with a percent sign. Bare numbers are percents too. */
+fun journalPnlIsPercent(raw: String): Boolean {
+    val text = normalizeNumber(raw).trim()
+    return text.endsWith("%") || text.endsWith("٪")
 }
 
 fun journalHasPnl(raw: String): Boolean = journalPnl(raw) != null

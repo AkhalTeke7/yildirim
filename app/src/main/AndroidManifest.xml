@@ -41,7 +41,7 @@
             android:foregroundServiceType="dataSync" />
 
         <!--
-            Embedded web server for Remote Access. `exported="false"` keeps it
+            Embedded web server for Desktop Mode. `exported="false"` keeps it
             unreachable from other apps; the HTTP listener itself is bound by the
             service and only accepts clients on the local network (see
             remote/AuthManager.kt). dataSync is the same type the live quote

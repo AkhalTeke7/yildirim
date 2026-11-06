@@ -64,7 +64,8 @@ chart.update({ symbol: 'EURUSD', interval: '30', candles: candles(30), loading: 
 const fresh = await sample(300);
 assert(fresh.bars > before.bars, 'new instrument restores default zoom even if first snapshot was empty');
 wheel(400, 200, -100); await wait();
+const zoomed = await sample(300);
 cv.dispatchEvent(new window.MouseEvent('dblclick', { clientX: 400, clientY: 200 })); await wait();
-assert.deepEqual(await sample(300), fresh, 'double-click still resets the viewport');
+assert.deepEqual(await sample(300), zoomed, 'double-click no longer jumps or resets the viewport');
 chart.destroy();
-console.log('OK — zoom, relative pan and price scale survive timeframe changes; instrument and double-click reset');
+console.log('OK — zoom, relative pan and price scale survive timeframe changes; instrument changes restore the zoom; double-click is a no-op');

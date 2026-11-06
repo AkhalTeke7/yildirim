@@ -14,7 +14,7 @@ import { api } from '../api.js';
 import { createProviderPanel } from '../providers.js';
 import { markdown } from '../markdown.js';
 import {
-  button, card, chip, el, field, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, stickToBottom, toast,
+  button, card, chip, download, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, stickToBottom, toast,
 } from '../ui.js';
 
 export default async function aiView(ctx, container, feature, params = {}) {
@@ -27,6 +27,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
   }
   container.classList.add('view--ai');
 
+  let wipeDot = null;
   let skills = [];
   let providers = [];
   let activeProvider = 'demo';
@@ -43,24 +44,57 @@ export default async function aiView(ctx, container, feature, params = {}) {
   }
 
   const skillRoot = el('div', { class: 'ai-skill-list' });
+  const railCount = el('span', { class: 'ai-rail-count', text: '00' });
   const threadRoot = el('div', { class: 'ai-thread' });
   const composerRoot = el('div', { class: 'ai-composer-dock' });
   const proposalRoot = el('div', { class: 'stack' });
   const providerRoot = el('div', { class: 'stack' });
-  const statusLine = el('div', { class: 'row', style: { gap: '8px' } });
   const providerPanel = createProviderPanel(providerRoot, (payload) => {
     providers = payload.providers || [];
     activeProvider = payload.active || 'demo';
-    renderStatus();
+    renderComposer();
   });
 
+  // The wipe button carries a red dot only while this skill has a stored thread.
+  const newChatButton = el('button', {
+    class: 'ai-newchat', type: 'button', title: 'New chat',
+    onClick: () => {
+      if (messages.length && !window.confirm('Clear this skill’s thread and start a new chat?')) return;
+      clearThread();
+    },
+  }, icon('pencil'), el('span', { text: 'NEW CHAT' }));
+  const exportButton = el('button', {
+    class: 'ai-cache-btn', type: 'button', title: 'Download every AI thread as JSON', onClick: () => exportHistory(),
+  }, icon('download'), el('span', { text: 'Export' }));
+  const clearCacheButton = el('button', {
+    class: 'ai-cache-btn ghost', type: 'button', title: 'Clear the view cache, keep the history', onClick: () => clearViewCache(),
+  }, icon('eraser'), el('span', { text: 'Clear cache' }));
+  wipeDot = el('span', { class: 'ai-wipe-dot', 'aria-hidden': 'true', style: { display: messages.length ? '' : 'none' } });
+  const wipeButton = el('button', {
+    class: 'ai-cache-btn ghost danger', type: 'button', title: 'Delete every AI thread on the phone', onClick: () => wipeHistory(),
+  }, icon('trash'), el('span', { text: 'Wipe' }), wipeDot);
+  // Moved to the composer dock next to the Daily Brief chip: export/cache/wipe are page actions, not rail navigation.
+  const cacheBar = el('div', { class: 'ai-cache-bar' }, exportButton, clearCacheButton, wipeButton);
+
+  // Full-bleed light sheet, like the reference console: a thin header strip, the
+  // skill rail (header, cards, dashed New skill), and the stage + composer on the right.
   render(container,
-    el('div', { class: 'row row--wrap' }, sectionLabel('𐰇', 'AI Console · Dossier Mode'), el('span', { class: 'grow' }), button('Settings', { variant: 'ghost', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) })),
     el('div', { class: 'ai-main remote-ai' },
-      el('section', { class: 'ai-rail' }, skillRoot, button('New chat', { title: 'New chat', icon: 'copy', variant: 'quiet', onClick: () => { if (messages.length && !window.confirm('Clear this skill’s thread and start a new chat?')) return; clearThread(); } }), newSkillButton()),
+      el('header', { class: 'ai-sheet-head' },
+        el('span', { class: 'ai-sheet-head__label' }, el('span', { class: 'ai-sheet-head__rune', text: '𐰇' }), el('span', { text: 'AI Console · Dossier Mode' })),
+        el('span', { class: 'grow' }),
+        button('Settings', { variant: 'ghost', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) })),
+      el('section', { class: 'ai-rail' },
+        el('div', { class: 'ai-rail-head' },
+          el('span', { class: 'tag' }, el('span', { class: 'ai-sheet-rune', text: '𐰇' }), el('span', { text: 'Skills' })),
+          railCount),
+        skillRoot,
+        newSkillButton(),
+        el('div', { class: 'ai-rail-foot' },
+          newChatButton)),
       el('div', { class: 'ai-right' },
         el('section', { class: 'ai-stage' },
-          el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-orb ai-orb-a' }), el('div', { class: 'ai-orb ai-orb-b' }), el('div', { class: 'ai-grid' }), el('div', { class: 'ai-vignette' })), threadRoot),
+          el('div', { class: 'ai-bg', 'aria-hidden': 'true' }, el('div', { class: 'ai-grid' })), threadRoot),
         proposalRoot, composerRoot)));
 
   async function loadSkills() {
@@ -93,9 +127,10 @@ export default async function aiView(ctx, container, feature, params = {}) {
   // ------------------------------------------------------------------ skills
 
   function renderSkills() {
+    railCount.textContent = String(skills.length).padStart(2, '0');
     render(skillRoot,
       skills.map((skill) => el('button', {
-        class: ['ai-skill', skill.id === activeSkill ? 'active' : ''].join(' '),
+        class: ['ai-skill', skill.id === activeSkill ? 'active' : ''].join(' ').trim(),
         type: 'button',
         'aria-current': skill.id === activeSkill ? 'page' : null,
         onClick: () => {
@@ -105,21 +140,19 @@ export default async function aiView(ctx, container, feature, params = {}) {
         },
       },
       el('span', { class: 'ai-skill-glyph', text: skill.rune || '𐰀' }),
-      el('span', { class: 'grow' },
-        el('div', { class: 'ai-skill-name', text: skill.name }),
-        el('div', { class: 'hint hint--dim', text: skill.tagline || '' })),
-      skill.builtin ? mono('built-in') : el('span', { class: 'row', style: { gap: '4px' } },
-        mono('custom'),
-        iconButton('trash', { title: `Delete ${skill.name}`, danger: true, onClick: (event) => { event.stopPropagation(); deleteSkill(skill); } })))),
-      el('div', { class: 'hint hint--dim' },
-        'Built-in skills are part of the app; custom ones are stored in Room on the phone and appear in the AI screen as well.'));
+      el('span', { class: 'ai-skill-copy' },
+        el('span', { class: 'ai-skill-name', text: skill.name }),
+        el('span', { class: 'ai-skill-tag', text: (skill.tagline || 'AI console').toUpperCase() })),
+      skill.builtin
+        ? el('span', { class: 'ai-skill-builtin', text: 'CORE' })
+        : el('span', { class: 'ai-skill-custom' },
+          el('span', { class: 'ai-skill-builtin', text: 'CUSTOM' }),
+          iconButton('trash', { title: `Delete ${skill.name}`, danger: true, onClick: (event) => { event.stopPropagation(); deleteSkill(skill); } })))));
   }
 
   function newSkillButton() {
-    return button('New skill', {
-      title: 'New skill',
-      variant: 'ghost',
-      icon: 'plus',
+    return el('button', {
+      class: 'ai-skill-new', type: 'button', title: 'New skill',
       onClick: () => {
         const draft = { name: '', tagline: '', rune: '𐰀', systemPrompt: '' };
         const dialog = openDialog({
@@ -159,7 +192,7 @@ export default async function aiView(ctx, container, feature, params = {}) {
           ],
         });
       },
-    });
+    }, icon('plus'), el('span', { text: 'New skill' }));
   }
 
   async function deleteSkill(skill) {
@@ -183,22 +216,31 @@ export default async function aiView(ctx, container, feature, params = {}) {
     }
     if (!messages.length && !streaming) {
       const skill = skills.find((entry) => entry.id === activeSkill);
-      const suggested = activeSkill === 'global-macro'
-        ? ["How could today's news move Gold / USD?", "Summarize this week's biggest macro risks"]
-        : activeSkill === 'daily-brief'
-          ? ["Summarize today's economic calendar", 'Which events matter most for my pairs?']
-          : [`Analyze Gold / USD with ${skill?.name || 'this skill'}`, 'What should I watch before my next trade?'];
+      // The three opening prompts, straight from the reference console.
+      const prompts = [
+        { title: 'Gold / USD — read the current structure', tag: 'BIAS · LEVELS · INVALIDATION' },
+        { title: 'Where is momentum shifting on NASDAQ / US?', tag: 'DIVERGENCE · SESSION FLOW' },
+        { title: 'Map the key levels on BTC / USD for the week', tag: 'WEEKLY ROADMAP' },
+      ];
       render(threadRoot, el('div', { class: 'ai-hero' },
-        el('div', { class: 'ai-hero-eyebrow' }, sectionLabel('—', `${skill?.name || 'Dossier'} · ${skill?.tagline || 'AI console'}`)),
-        el('h1', {}, el('span', { text: 'Ask' }), el('em', { text: skill?.name || 'the console' }), el('span', { text: 'anything.' })),
-        el('p', { class: 'ai-hero-sub', text: activeSkill === 'global-macro' ? 'Follow world news and see how it could move the pairs in your journal.' : skill?.tagline || 'Choose a skill and ask the console.' }),
-        el('div', { class: 'ai-suggestions' }, mono('TRY ASKING'), suggested.map((prompt) => button(prompt, { variant: 'ghost', onClick: () => fillPrompt(prompt) })))));
+        el('div', { class: 'ai-hero-kicker' }, el('span', { class: 'ai-hero-kicker__tick' }), el('span', { text: `${skill?.name || 'Dossier'} · ${skill?.tagline || 'AI console'}`.toUpperCase() })),
+        el('h1', {}, el('span', { text: 'Where is the ' }), el('em', { text: 'market' }), el('span', { text: ' leaning?' })),
+        el('p', { class: 'ai-hero-sub', text: 'FULL-SCREEN AI CONSOLE — PICK A SKILL, ASK, WATCH THE ANSWER STREAM IN. KEYS STAY SERVER-SIDE, NEVER IN THE BROWSER.' }),
+        el('div', { class: 'ai-suggestions' }, prompts.map((prompt, index) =>
+          el('button', {
+            class: 'ai-prompt', type: 'button', 'data-prompt': prompt.title,
+            onClick: () => fillPrompt(prompt.title),
+          },
+          el('span', { class: 'ai-prompt__kicker', text: `${String(index + 1).padStart(2, '0')} //` }),
+          el('span', { class: 'ai-prompt__title', text: prompt.title }),
+          el('span', { class: 'ai-prompt__tag', text: prompt.tag }))))));
 
       return;
     }
     render(threadRoot, messages.map(messageRow));
     if (streaming) threadRoot.appendChild(streamRow());
     threadRoot.scrollTop = threadRoot.scrollHeight;
+    if (wipeDot) wipeDot.style.display = messages.length ? '' : 'none';
   }
 
   function messageRow(message) {
@@ -262,13 +304,42 @@ export default async function aiView(ctx, container, feature, params = {}) {
     try { await api.del(`/api/ai/threads/${encodeURIComponent(activeSkill)}`); messages = []; renderThread(); }
     catch (error) { toast(error.message, { tone: 'error' }); }
   }
+  function providerLabel() {
+    if (activeProvider === 'demo') return 'DEMO CHANNEL';
+    const entry = providers.find((provider) => provider.id === activeProvider);
+    const name = entry?.requiresBaseUrl && entry?.customBaseUrl ? 'CUSTOM ENDPOINT' : (entry?.name || activeProvider);
+    const model = (entry?.model || entry?.defaultModel || '').trim();
+    return `${name}${model ? ` · ${model}` : ''}`.toUpperCase();
+  }
+
   function renderComposer() {
-    const input = field({ label: 'Message', rows: 1, value: draft, placeholder: 'Ask the console…', onInput: (value) => { draft = value; } });
+    const skill = skills.find((entry) => entry.id === activeSkill);
+    const input = field({ label: 'Message', rows: 1, value: draft, placeholder: 'Ask the console…  (Enter to send · Shift+Enter for a new line)', onInput: (value) => { draft = value; } });
     composerInput = input;
+    const providerButton = button(providerLabel(), { variant: 'quiet', icon: 'globe', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) });
+    providerButton.classList.add('ai-chip', 'ai-chip--provider');
     render(composerRoot,
-      el('div', { class: 'ai-dossier-chips' }, pill('ϟ Dossier skill'), button(activeProvider === 'demo' ? 'Demo channel' : activeProvider, { variant: 'quiet', icon: 'key', onClick: () => openDialog({ title: 'Provider keys', body: providerRoot }) })),
-      el('div', { class: 'ai-compose-row' }, input, button('Send', { icon: 'send', disabled: sending || !activeSkill, onClick: () => send(draft, input) })),
-      el('details', { class: 'ai-tools' }, el('summary', { text: 'Conversation tools' }), statusLine, button('Clear thread', { variant: 'quiet', icon: 'trash', disabled: sending || !messages.length, onClick: clearThread })));
+      el('div', { class: 'ai-composer-wrap' },
+        el('div', { class: 'ai-dossier-chips' },
+          el('span', { class: 'ai-chip ai-chip--skill' },
+            el('span', { class: 'ai-chip__rune', text: skill?.rune || '𐰴' }),
+            el('span', { text: (skill?.name || 'Console').toUpperCase() })),
+          cacheBar,
+          providerButton),
+        el('div', { class: 'ai-compose-row' },
+          el('button', {
+            class: 'ai-attach', type: 'button', title: 'Attachments are not supported yet',
+            onClick: () => toast('Attachments are not wired up on this phone yet', { tone: 'error' }),
+          }, icon('paperclip')),
+          input,
+          button('Send', { icon: 'arrowUp', disabled: sending || !activeSkill, onClick: () => send(draft, input) })),
+        el('div', { class: 'ai-composer-foot' },
+          el('span', { class: 'hints' },
+            el('kbd', { text: 'ENTER' }), el('span', { text: ' SEND' }),
+            el('span', { class: 'ai-hint-sep', text: '·' }),
+            el('kbd', { text: 'SHIFT + ENTER' }), el('span', { text: ' NEWLINE' }),
+            el('span', { class: 'ai-hint-sep', text: '·' }),
+            el('kbd', { text: 'CTRL + K' }), el('span', { text: ' FOCUS' })))));
     input.input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(draft, input); }
     });
@@ -283,7 +354,6 @@ export default async function aiView(ctx, container, feature, params = {}) {
     messages = [...messages, { role: 'user', content: message, time: Date.now() }];
     renderThread();
     renderComposer();
-    renderStatus();
     try {
       const result = await api.post('/api/ai/chat', { skillId: activeSkill, message });
       streaming = null;
@@ -299,21 +369,56 @@ export default async function aiView(ctx, container, feature, params = {}) {
     } finally {
       sending = false;
       renderComposer();
-      renderStatus();
       if (input?.input) input.input.value = '';
     }
   }
 
-  function renderStatus() {
-    render(statusLine,
-      mono(sending ? 'running a turn…' : 'idle', sending ? 'up' : ''),
-      pill(`provider ${activeProvider}`),
-      activeProviderConfigured() ? mono('key stored') : mono('no key stored', 'red'));
+  /** Export → download every AI thread from the phone as one JSON document. */
+  async function exportHistory() {
+    try {
+      const payload = await api.get('/api/ai/export');
+      download(`ai-history-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(payload, null, 2));
+      toast('Chat history downloaded as JSON', { tone: 'ok' });
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Export failed' });
+    }
   }
 
-  function activeProviderConfigured() {
-    const entry = providers.find((provider) => provider.id === activeProvider);
-    return Boolean(entry && (entry.keyless || entry.hasKey));
+  /** Clear cache → reset this view's ephemeral state, keep the phone's history. */
+  function clearViewCache() {
+    draft = '';
+    streaming = null;
+    proposals = [];
+    if (composerInput) {
+      composerInput.input.value = '';
+      composerInput.input.dispatchEvent(new window.Event('input'));
+    }
+    Promise.all([loadSkills(), loadProviders()]).then(() => loadThread());
+    renderComposer();
+    toast('Cache cleared — history kept', { tone: 'ok' });
+  }
+
+  /** Wipe → delete every AI thread stored on the phone (with a confirm). */
+  async function wipeHistory() {
+    if (sending) { toast('A turn is still running', { tone: 'error' }); return; }
+    if (!window.confirm('Delete every AI thread on the phone? This cannot be undone.')) return;
+    try {
+      await api.del('/api/ai/messages');
+      messages = [];
+      proposals = [];
+      draft = '';
+      streaming = null;
+      if (composerInput) composerInput.input.value = '';
+      renderThread();
+      renderComposer();
+      toast('History + cache cleared', { tone: 'warn' });
+    } catch (error) {
+      toast(error.message, { tone: 'error', title: 'Wipe failed' });
+    }
+  }
+
+  function syncWipeDot() {
+    if (wipeDot) wipeDot.style.display = messages.length ? '' : 'none';
   }
 
   // --------------------------------------------------------------- providers
@@ -364,13 +469,13 @@ export default async function aiView(ctx, container, feature, params = {}) {
   off.push(ctx.bus.on('settings.changed', (data) => {
     if (!data?.activeProvider) return;
     activeProvider = data.activeProvider;
-    renderStatus();
+    renderComposer();
   }));
 
   await Promise.all([loadSkills(), loadProviders()]);
   renderComposer();
-  renderStatus();
   await loadThread();
+  syncWipeDot();
   if (params.panel === 'providers') openDialog({ title: 'Provider keys', body: providerRoot });
   if (params.panel === 'skills') newSkillButton().click();
 

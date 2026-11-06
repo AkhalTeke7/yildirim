@@ -1,9 +1,9 @@
 # Split view: several charts on one screen
 
 **Status: implemented** on both surfaces — the phone's chart card and the
-dashboard's chart card now hold one, two or four charts at once, each with its own
-instrument and timeframe. Written down first because the change is not a UI tweak:
-it touches the feed, the wire format and both surfaces.
+dashboard's chart card now support one, two, four, six or nine panes, each with
+its own instrument and timeframe. Written down first because the change is not a
+UI tweak: it touches the feed, the wire format and both surfaces.
 
 The Compose half has never been compiled in this checkout (no JDK, no Android SDK);
 the Kotlin is guarded by `tools/tests/check-split-view.py` and the browser half by
@@ -32,7 +32,8 @@ view.
 ```kotlin
 // data/local/ChartPanes.kt
 enum class ChartPaneLayout(val id: String, val count: Int) {
-    SINGLE("single", 1), SPLIT_V("split-v", 2), SPLIT_H("split-h", 2), GRID("grid", 4);
+    SINGLE("single", 1, 1), SPLIT_V("split-v", 1, 2), SPLIT_H("split-h", 2, 1),
+    GRID("grid", 2, 2), SIX("six", 2, 3), NINE("nine", 3, 3);  // count = rows * columns
 
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: SINGLE }
 }
@@ -53,13 +54,15 @@ Rules that keep the existing behaviour intact:
   renderer, the alert line and today's dashboard routes use, so nothing that
   exists today changes meaning;
 * extra panes are `TradingViewChartFeed` instances with their own socket,
-  backoff and cache. Each costs one socket; the cap is [GRID] = 4 because that
+  backoff and cache. Each costs one socket, and the ceiling is nine panes because
   is what the layout can show;
-* panes 1..n are **read-only** on the phone in the first pass: candles, axes,
-  crosshair, countdown. Drawing tools, indicators, the alert line and the
-  floating toolbars stay with pane 0. That keeps the toolbar plumbing untouched
-  and makes the first release a layout feature rather than a state-machine
-  rewrite.
+* panes 1..n stay **read-only** for drawings and alerts on the phone: candles,
+  axes, crosshair, countdown. Drawing tools, the alert line and the floating
+  toolbars stay with pane 0. Indicators are different: every pane owns one
+  `IndicatorsViewModel` per pane, bound to that pane's `symbol|interval` and
+  candle feed, so its attachments, overlays, hidden eyes, Order Blocks table
+  controls and collapsible quick list belong to that chart alone. The panel edits
+  the focused pane's view model.
 
 ## Wire format
 
@@ -78,13 +81,15 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
 
 ## Phone UI
 
-* a layout button in the chart header cycling `single → split-v → split-h → grid`,
-  hidden in portrait widths under ~400 dp for `grid`;
+* a layout button in the chart header that opens a **menu** of arrangements
+  (one chart, two columns, two rows, four, six, nine panes) with the active one
+  marked — a cycle would need several presses to land on the shape you want;
 * the chart card becomes a `Column`/`Row` of `PriceChart` composables. Only pane 0
-  receives drawings, indicators, `alertLine`, `onPlaceAlert` and the drawing
-  toolbars; the others get `candles`, `precision`, `skinId`, `backgroundColor`,
-  `timeframeLabel` and `intervalMs` — the same defaults `PriceChart` already
-  declares, so no new parameters are needed there;
+  receives drawings, `alertLine`, `onPlaceAlert` and the drawing toolbars. Every
+  pane receives its own `PaneIndicatorUi` with `layers` plus a collapsible
+  `QuickIndicatorList`; the others otherwise get `candles`, `precision`, `skinId`,
+  `backgroundColor`, `timeframeLabel` and `intervalMs` — the same defaults
+  `PriceChart` already declares, so no new parameters are needed there;
 * each pane header carries its own instrument + timeframe selector, reusing the
   existing `InstrumentPicker`/interval rail composables;
 * the landscape full-screen dialog shows the same layout instead of one chart.
@@ -95,8 +100,12 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
   chart card as a CSS grid (`grid-template-columns/rows`), one `chart.js`
   instance per pane — `createChart` is already per-element, so this is a second
   `createChart(chartRootN, …)` plus its own `update(snapshot)`;
-* pane 0 keeps the drawing rail, the interval dropdown with stars, the alert
-  button and the appearance sheet; extra panes show a compact header only;
+* pane 0 keeps the interval dropdown, alert button and Chart settings; drawing
+  tools are inside the settings disclosure rather than a permanent rail beside
+  the plot. Extra panes show a compact header only;
+* every chart shares pane 0's current skin, background, candle colours and
+  appearance settings; the dashboard applies those settings both to mounted panes
+  and to panes created later;
 * `bus.on('panes.update')` feeds the extra charts, `chart.update` keeps feeding
   pane 0.
 
@@ -104,7 +113,7 @@ POST /api/markets/panes/open     { index: 1, symbol: "EURUSD", interval: "15" }
 
 Kotlin:
 
-* `data/local/ChartPanes.kt` — `ChartPaneLayout` (`single`/`split-v`/`split-h`/`grid`
+* `data/local/ChartPanes.kt` — `ChartPaneLayout` (`single`/`split-v`/`split-h`/`grid`/`six`/`nine`
   with `count`, `rows`, `columns`, `next()`, `of(id)`) and `ChartPanes`, which owns
   the extra `TradingViewChartFeed`s around the primary one. `setLayout` allocates
   the panes the new layout needs and closes the ones it drops; pane 0 is always
@@ -116,11 +125,13 @@ Kotlin:
 * `RemoteSync.kt` — `collectPanes()` broadcasts each extra feed as `panes.update`
   with its `index`; `collectLatest` cancels a pane's collector when the layout
   shrinks.
-* `MarketsScreen.kt` — a `GridView` button in the chart header cycles the layouts;
+* `MarketsScreen.kt` — a `GridView` button in the chart header opens the layout menu;
   `SplitChartGrid` arranges `RowScope.PaneChart` / `RowScope.FeedPane` cells;
   tapping a pane focuses it and the instrument menu plus the timeframe rail then
-  act on that pane (`selectPane`). Pane 0 keeps drawings, indicators and the alert
-  line; extra panes are read-only (candles, axes, crosshair, countdown).
+  act on that pane (`selectPane`). Pane 0 keeps the drawings and the alert line;
+  `rememberPaneIndicators(index, snapshot)` gives each cell its own view model,
+  overlays and quick list, and `DisposableEffect` unbinds a view model when its
+  pane leaves the layout. The cells stay read-only for drawings and alerts.
 
 Browser:
 
@@ -128,20 +139,61 @@ Browser:
   `createChart` per extra pane, `applyPanes()` for the layout payload,
   `panes.update` per pane, and `openChart` routing to `/api/markets/panes/open`
   while an extra pane is focused;
-* `dossier.css` — grid columns/rows per layout, a focus ring, a pane label.
+* `dossier.css` — grid columns/rows per layout, a focus ring, a pane label — and
+  the wrapper claims the card cell the bare chart used to span (`grid-column: 1 / -1`),
+  or the chart collapses into the card's left column.
 
 ## Tests
 
 * `tools/tests/check-split-view.py` — source guard for all of the above (both
-  surfaces, the routes, the capability declaration, the broadcast, and that extra
-  panes carry no drawings, indicator layers or alert line);
-* `tools/tests/remote-dashboard.mjs` — jsdom: the layout button cycles
-  `single → split-v → split-h → grid → single`, each layout mounts the right number
-  of `.chart-grid > .chart` canvases, and `panes.update` labels its own pane.
+  surfaces, the routes, the capability declaration, the broadcast, that extra
+  panes carry no drawings or alert line, and that each pane receives its own
+  indicator layers and quick list);
+* `tools/tests/check-native-pane-indicators.py` — the Android wiring on its own:
+  one keyed view model per pane, bound to that pane's feed, unbound on disposal,
+  and passed through `SplitChartGrid` to `PaneChart`;
+* `tools/tests/remote-dashboard.mjs` — jsdom: the layout button opens a menu of
+  six arrangements, picking one mounts the right number of `.chart-grid > .chart`
+  canvases (1, 2, 4, 9), `panes.update` labels its own pane, and each canvas keeps
+  the shared appearance when the theme changes or new panes are added.
 
 ## Still open
 
 * the layout is per session (in memory), not persisted in `SettingsStore`;
-* drawings, indicators and the alert line stay on pane 0; an extra pane cannot yet
-  be drawn on;
+* drawings and the alert line stay on pane 0; an extra pane cannot yet be drawn
+  on. Every pane already shows its own indicator overlays and quick list;
 * the full-screen chart dialog still shows the single shared chart.
+
+### Dashboard indicators in split view
+
+The dashboard takes the visible attachments from the primary chart and runs each
+one separately against every loaded pane's feed. The indicator run route accepts
+an optional `paneIndex` (default 0) and verifies the requested symbol and interval
+against that feed; it does not switch the shared live chart or alerts. Each pane
+shows a collapsible active-indicator list. Show/Hide is per chart (`symbol|interval`)
+on both surfaces and is written to the phone (`PUT /api/indicators/chart/{id}/hidden`,
+stored in `SettingsStore.hiddenIndicators` via `HiddenIndicators`), so a switch-off
+survives a tab switch or an app restart; dashboard expansion stays a browser-session
+display control and does not modify the saved attachment settings. Recognized
+Order Blocks tables start hidden, while the indicator's drawings stay visible; use
+Show table to expand them. Non-overlay studies are not drawn on the price chart.
+
+Click or focus a chart pane to target it with the instrument, timeframe and bar
+count controls. The selected pane is outlined; its values are reflected in the
+controls. Selecting pane 0 restores the shared chart controls and route. Changes to
+other panes use `panes/open`, including the optional requested bar count, without
+changing the primary feed.
+
+### Android indicators in split view
+
+The phone now uses one `IndicatorsViewModel` per pane, keyed by pane index in
+`rememberPaneIndicators`. Each instance binds to its own pane's `symbol|interval`
+(the attachments and hidden eyes are already scoped that way in Room and
+`SettingsStore`) and receives that pane's candles from `paneSnapshot`. Its
+`runtimes` become that chart's `IndicatorLayer`s; its `hidden` set drives the
+eye buttons; its expanded-table set is local to the pane; and its quick list is
+painted inside `PaneChart`, not once over the whole grid. The `IndicatorsPanel`
+edits the focused pane's view model, and a `DisposableEffect` calls `unbind()`
+when a layout change removes a pane so a hidden pane cannot keep a Room
+collector alive. The dashboard keeps its existing per-pane lists and hidden
+state while running the primary chart's attachments against each pane's feed.

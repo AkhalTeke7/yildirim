@@ -19,12 +19,12 @@ heading = styles.split('.chart-settings .section-label__text {', 1)[1].split('}'
 assert 'font-weight: 700;' in heading
 assert 'color: var(--bone);' in heading
 
-# Released news: only the small badge takes a light warm gray outline (the reference sheet).
+# Released news: the badge matches the phone — soft red tint, full-round radius (app parity).
 assert "pill('Released', 'pill--released')" in news
 released = styles.split('.news-event--released .pill--released {', 1)[1].split('}', 1)[0]
-assert 'background: transparent;' in released
-assert 'rgba(23, 23, 22, 0.26)' in released
-assert '#7a766b;' in released
+assert 'color-mix(in srgb, var(--red) 14%, transparent)' in released
+assert 'border-radius: 999px' in released
+assert 'color: var(--red);' in released
 
 # AI console: the reference's light editorial sheet — vertical skill rail, serif hero, dock.
 assert '.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }' in styles
@@ -51,4 +51,4 @@ assert 'pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };' i
 assert 'pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;' in markets
 assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in markets
 
-print('OK — redundant panels removed, bold chart settings headings, gray released badge, the light editorial AI console and icon-only Y-drag starred tools')
+print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console and icon-only Y-drag starred tools')

@@ -55,6 +55,8 @@ data class ServerStatus(
     val autoStart: Boolean = false,
     val requestsServed: Long = 0L,
 ) {
+    /** Loopback address for the browser on this very phone. Loopback never enters a VPN tunnel, so unlike the LAN address it works with a VPN switched on. */
+    val loopbackUrl: String? get() = if (running) "http://127.0.0.1:${boundPort.takeIf { it > 0 } ?: configuredPort}" else null
     val running: Boolean get() = state == ServerState.RUNNING
     val uptimeMs: Long get() = if (startedAt <= 0L) 0L else System.currentTimeMillis() - startedAt
 }

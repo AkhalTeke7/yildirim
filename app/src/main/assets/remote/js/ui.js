@@ -86,6 +86,10 @@ const ICONS = {
   monitor: ['M3 5h18v11H3z', 'M9 20h6', 'M12 16v4'],
   code: ['M9 7l-5 5 5 5', 'M15 7l5 5-5 5'],
   checklist: ['M4 6.5l2 2 3-3.5', 'M4 13l2 2 3-3.5', 'M13 7h7', 'M13 15h7', 'M4 19.5h16'],
+  droplet: ['M12 3s6.2 6.6 6.2 10.9a6.2 6.2 0 1 1-12.4 0C5.8 9.6 12 3 12 3z'],
+  lineWeight: ['M5 9h14', 'M5 15h14', 'M3 5v4', 'M21 5v4', 'M3 13v4', 'M21 13v4'],
+  lineStyle: ['M3 12h5', 'M10 12h4', 'M16 12h5'],
+  channelWidth: ['M4 19L16 7', 'M8 22L20 10', 'M14 5l2.5-2.5', 'M17 13l2.5-2.5'],
 };
 
 const FILLED = new Set(['play', 'rewind', 'stop', 'bolt']);

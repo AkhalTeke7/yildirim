@@ -30,8 +30,6 @@ assert(/^WEEK \d{2}$/.test(root.querySelector('.news-kicker').textContent), 'The
 assert.equal(root.querySelector('.news-title').textContent, 'Nov 2 – Nov 6, 2026', 'Serif range ends on the last returned day');
 assert(root.querySelector('.news-meta').textContent.includes('ASIA/TEHRAN'), 'Time zone sits in the meta line');
 assert(root.querySelector('.news-meta').textContent.includes('SAVED COPY'));
-assert.equal(root.querySelectorAll('.news-nav__btn').length, 3, 'Previous / Today / Next switch');
-assert(root.querySelector('.news-nav__btn--today').classList.contains('news-nav__btn--on') === false, 'Today is not filled for another week');
 const flag = root.querySelector('.news-event .news-flagimg');
 assert.equal(flag.getAttribute('src'), '/images/flags/us.svg', 'Bundled flag, like the phone');
 assert.equal(flag.getAttribute('alt'), '');
@@ -72,20 +70,16 @@ button('Refresh calendar').click(); await tick();
 assert(calls.some((p) => p.includes('week=1') && p.includes('refresh=1')));
 assert(root.textContent.includes('Showing the last successful calendar'));
 assert(root.textContent.includes('US fixture event'));
-button('Next').click(); await tick();
-assert(calls.some((p) => p.includes('week=2')));
-assert(root.textContent.includes('The calendar did not answer'));
-assert(!root.textContent.includes('US fixture event'), 'Never show another week as fallback');
-button('Today').click(); await tick();
-assert.equal(calls.at(-1), '/api/news/events', 'Today restores the phone default, including weekends');
+// The week pager is gone: the phone always chooses the served week, and a failed
+// refresh falls back to the saved copy — never to another week.
 fail = false;
 payload.weekOffset = 0; payload.defaultWeekOffset = 0;
 payload.serverTime = Date.parse('2026-11-04T10:00:00Z');
-button('Try again').click(); await tick();
+button('Refresh calendar').click(); await tick();
+assert(calls.at(-1).includes('refresh=1'), 'Refresh asks the phone to go upstream');
 assert.equal(root.querySelectorAll('.news-day').length, 3, 'Current week starts at today, like native NewsScreen');
 assert(root.querySelector('.news-day h2').textContent.includes('Wednesday'));
 assert.equal(root.querySelectorAll('.news-event').length, 0, 'Past weekdays are not rendered as upcoming events');
 assert(root.querySelector('.news-meta').textContent.toLowerCase().includes('0 events'));
-assert(root.querySelector('.news-nav__btn--today').classList.contains('news-nav__btn--on'), 'Today is filled on the current week');
 dispose();
-console.log('OK — week header (kicker/title/meta/switch), flag labels, country dropdown/filter persistence, phone-selected default week, explicit stale cache warning, force refresh and week-safe fallback');
+console.log('OK — week header (kicker/title/meta), flag labels, country dropdown/filter persistence, phone-selected default week, explicit stale cache warning, force refresh and week-safe fallback');

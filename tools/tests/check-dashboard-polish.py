@@ -51,4 +51,9 @@ assert 'pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };' i
 assert 'pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;' in markets
 assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in markets
 
+# Full screen chart: the market picker row (instrument + symbol + live dot) is
+# hidden so the candles get its grid row.
+head = styles.split('.chart-card--full > .chart-card__head {', 1)
+assert len(head) == 2 and 'display: none' in head[1].split('}', 1)[0], 'full screen hides the market picker row'
+
 print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console and icon-only Y-drag starred tools')

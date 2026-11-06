@@ -2589,8 +2589,10 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 /* Full-screen chart actions stay compact so the plot keeps the viewport. */
 .chart-card--full .chart-toolbar__tools > .button:not(.button--icon) { width: 40px; height: 40px; padding: 10px; border-radius: 12px; font-size: 0; gap: 0; }
 .chart-card--full .chart-toolbar__tools > .button:not(.button--icon) svg { width: 18px; height: 18px; }
-.chart-card--full .chart-card__head { padding: 2px 4px; }
-.chart-card--full .chart-head__ticker { font-size: 11px; }
+/* A lean-back chart keeps only the working chrome. The market picker row is the
+   page's furniture, not a fullscreen session's; hiding it collapses grid row 1
+   and the candles take it. */
+.chart-card--full > .chart-card__head { display: none; }
 
 /* Drawing tools are grouped inside Chart settings, never beside the plot. */
 .chart-card--full { z-index: 950; height: 100dvh; width: 100vw; }

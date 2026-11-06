@@ -74,6 +74,7 @@ const canvasEl = root.querySelector('.chart canvas');
 // console.log('canvas present:', !!canvasEl, '| head text:', JSON.stringify(root.querySelector('.chart-card__head')?.textContent?.slice(0,80) || ''));
 
 const chartRoot = root.querySelector('.chart');
+const drawingMenu = chartRoot.querySelector('.chart-dmenu');
 const menu = chartRoot.querySelector('.chart-object-menu');
 const canvas = chartRoot.querySelector('canvas');
 
@@ -90,14 +91,21 @@ fire('pointerdown', 420, 240);
 fire('pointerup', 420, 240);
 await wait(250);
 
-const items = [...menu.querySelectorAll('.chart-object-menu__item')].map((b) => b.textContent.trim());
-assert.deepEqual(items, ['New time alert', 'Edit note', 'Lock position', 'Delete'], 'a vertical level offers its own four actions');
-if (menu.hidden) { console.log('RESULT: could not reach the menu in jsdom'); process.exit(0); }
+// One menu, not two: the tap that placed (or taps) a vertical level opens the
+// phone-style drawing menu; the small object menu stays closed for drawings.
+assert.equal(drawingMenu.style.display, 'flex', 'a tap on the level opens the drawing menu');
+assert(menu.hidden, 'and not a second menu stacked on top of it');
+const items = [...drawingMenu.querySelectorAll('.chart-dmenu__item')].map((b) => b.textContent.trim());
+assert(items.some((t) => t.includes('New time alert')), 'a vertical level offers its time alert');
+assert(items.some((t) => t.includes('Edit note')), 'alongside the drawing actions');
+assert(items.some((t) => t.includes('Delete')), 'alongside the drawing actions');
+assert(!items.some((t) => t.includes('New price alert')), 'never a price alert for a moment');
+if (drawingMenu.style.display !== 'flex') { console.log('RESULT: could not reach the menu in jsdom'); process.exit(0); }
 
 // THE BUG: a press on the item must not empty the menu.
-const timeItem = [...menu.querySelectorAll('.chart-object-menu__item')].find((b) => b.textContent.includes('New time alert'));
+const timeItem = [...drawingMenu.querySelectorAll('.chart-dmenu__item')].find((b) => b.textContent.includes('New time alert'));
 timeItem.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 430, clientY: 250, button: 0 }));
-assert(menu.contains(timeItem), 'the press on an item must not empty the menu before the click');
+assert(drawingMenu.contains(timeItem), 'the press on an item must not empty the menu before the click');
 
 timeItem.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: 430, clientY: 250, button: 0 }));
 await wait(120);
@@ -127,4 +135,4 @@ assert(body, 'arming sends the alert to the phone');
 assert.equal(body.kind, 'time', 'as a time alert, not a price alert');
 assert(Number.isFinite(body.triggerTime), 'with the moment it should ring');
 assert(body.pair, 'and the instrument the menu was talking about');
-console.log('OK — the vertical level menu opens, "New time alert" reaches its dialog and arms it');
+console.log('OK — the tap opens the single drawing menu, "New time alert" reaches its dialog and arms it');

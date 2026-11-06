@@ -173,7 +173,17 @@ export default async function newsView(ctx, container, feature, params) {
       onChange: (value) => { importance = value; renderList(); },
     });
     importanceSelect.classList.add('news-importance-filter', 'field--select');
-    render(filterRow, importanceSelect, countrySelect());
+    // The week comes from a five-minute on-phone cache; this button always asks the
+    // phone to go upstream, so a stale page is never a dead end.
+    const refresh = button(phase === 'loading' ? 'Refreshing…' : 'Refresh', {
+      variant: 'ghost',
+      icon: 'refresh',
+      disabled: phase === 'loading',
+      title: 'Request the latest calendar, ignoring the saved copy',
+      onClick: () => load(true),
+    });
+    refresh.classList.add('news-refresh');
+    render(filterRow, importanceSelect, countrySelect(), refresh);
   }
 
   function countrySelect() {
@@ -255,10 +265,11 @@ export default async function newsView(ctx, container, feature, params) {
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     const stats = ['actual', 'forecast', 'previous'];
     return el('article', { class: `news-event${released ? ' news-event--released' : ''}` },
-      el('div', { class: 'news-event__meta' }, importanceDot(event.importance),
-        el('div', { class: 'news-event__clock' }, mono(dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }), 'bone'), mono(`${utc4} UTC-4`)),
-        el('span', { class: 'grow' }), countryTag(event.country)),
-      el('div', { class: 'news-event__title' }, released ? pill('Released', 'pill--released') : null,
+      el('div', { class: 'news-event__clock' }, mono(dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }), 'bone'), mono(`${utc4} UTC-4`)),
+      importanceDot(event.importance),
+      countryTag(event.country),
+      released ? pill('Released', 'pill--released') : null,
+      el('div', { class: 'news-event__title' },
         el('span', { text: event.title }), event.period ? el('em', { text: event.period }) : null),
       stats.some((key) => String(event[key] ?? '').trim()) ? el('div', { class: 'news-event__values' }, stats.map((key) =>
         el('div', {}, mono(key), el('span', { class: 'news-event__value', text: eventValue(event[key], event.unit) })))) : null);
@@ -321,7 +332,7 @@ export default async function newsView(ctx, container, feature, params) {
   function importanceDot(level) {
     const label = level >= 1 ? 'High importance' : level === 0 ? 'Medium importance' : 'Low importance';
     return el('span', { class: 'news-importance', role: 'img', 'aria-label': label, title: label,
-      style: { background: level >= 1 ? 'var(--red)' : level === 0 ? 'var(--muted)' : 'var(--line-strong)' },
+      style: { background: level >= 1 ? 'var(--red)' : level === 0 ? 'var(--filled)' : 'var(--line-strong)' },
     });
   }
 

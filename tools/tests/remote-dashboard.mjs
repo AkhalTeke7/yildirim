@@ -796,13 +796,15 @@ api.get = async (path) => {
 };
 dispose = await ai(ctx, root, {});
 assert(root.querySelector('.ai-rail'));
-assert.equal(root.querySelectorAll('.ai-rail > button[title]').length, 2);
+assert(root.querySelector('.ai-rail .ai-skill-new[title]'));
+assert(root.querySelector('.ai-rail .ai-newchat[title]'));
+assert.equal(root.querySelectorAll('.ai-rail .ai-cache-btn[title]').length, 3);
 assert(root.querySelector('.ai-stage'));
 assert(root.querySelector('.ai-composer-dock textarea'));
 assert(root.querySelector('.ai-hero h1'));
 const promptButton = root.querySelector('.ai-suggestions button');
 promptButton.click();
-assert.equal(root.querySelector('.ai-composer-dock textarea').value, promptButton.textContent);
+assert.equal(root.querySelector('.ai-composer-dock textarea').value, promptButton.dataset.prompt);
 emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**Hello' });
 emit('ai.delta', { skillId: 'analyst', runId: 'test', text: '**' });
 assert.equal(root.querySelector('.message--streaming strong').textContent, 'Hello');

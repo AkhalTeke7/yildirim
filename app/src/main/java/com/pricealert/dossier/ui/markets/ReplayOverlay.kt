@@ -91,7 +91,9 @@ internal fun ReplayOverlay(
             OverlayButton(
                 label = if (state.running) "Pause" else "Play",
                 accent = true,
-                enabled = !state.busy,
+                // Pause must stay tappable throughout playback — that is when it is
+                // needed. Only the idle-to-play tap waits for the tape to settle.
+                enabled = state.running || !state.busy,
                 onClick = { state.togglePlay(scope, fixed) },
             )
             OverlayButton("+1 candle", enabled = !state.running && !state.busy) { state.next(scope) }
@@ -233,6 +235,14 @@ internal fun ReplayStartDialog(
                 color = palette.red, fontSize = 11.sp,
             )
             Text(state.message, color = palette.muted, fontSize = 11.sp)
+            if (state.lastBarMs > 0L) {
+                val reserved = java.time.Instant.ofEpochMilli(state.lastBarMs)
+                    .atOffset(java.time.ZoneOffset.ofHours(-5)).toLocalDate()
+                Text(
+                    "Data through $reserved (UTC−5) — the backtest can start up to ${reserved.minusDays(1)}; the final day stays on the chart.",
+                    color = palette.muted, fontSize = 10.sp,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton(
                     text = if (state.downloading) "Stop download" else "Download history",

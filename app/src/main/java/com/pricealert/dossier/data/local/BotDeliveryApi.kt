@@ -1,6 +1,7 @@
 package com.pricealert.dossier.data.local
 
 import com.pricealert.dossier.data.SettingsStore
+import com.pricealert.dossier.data.admin.FeatureGate
 import com.pricealert.dossier.data.db.TriggeredEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -21,6 +22,7 @@ class BotDeliveryApi(
     private val settings: SettingsStore,
 ) {
     suspend fun sendConfigured(channel: String, text: String): Result<Unit> {
+        if (!FeatureGate.isEnabled("bots")) return Result.failure(IllegalStateException(FeatureGate.message("bots")))
         val prefs = settings.settings.first()
         val isTelegram = channel.equals("Telegram", ignoreCase = true)
         val token = if (isTelegram) prefs.telegramBotToken else prefs.baleBotToken
@@ -35,6 +37,7 @@ class BotDeliveryApi(
         sendConfigured(channel, "Yildirim test message — bot connection is working.")
 
     suspend fun sendTriggered(channel: String, event: TriggeredEntity): Result<Unit> {
+        if (!FeatureGate.isEnabled("bots")) return Result.failure(IllegalStateException(FeatureGate.message("bots")))
         val body = buildString {
             append("Yildirim alert triggered\n")
             append("Market: ").append(event.pair).append('\n')

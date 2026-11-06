@@ -1089,12 +1089,14 @@ private fun ReleasedPill() {
     Text(
         "RELEASED",
         Modifier
-            .border(1.dp, palette.lineStrong)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.red.copy(alpha = 0.14f))
+            .border(1.dp, palette.red.copy(alpha = 0.32f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         fontFamily = Dossier.fonts.jetbrainsMono,
         fontSize = 8.sp,
         letterSpacing = 1.1.sp,
-        color = palette.muted,
+        color = palette.red,
     )
 }
 

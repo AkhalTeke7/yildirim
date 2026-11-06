@@ -310,6 +310,12 @@ interface AiMessageDao {
 
     @Query("DELETE FROM ai_messages WHERE skillId = :skillId")
     suspend fun clearThread(skillId: String)
+
+    @Query("SELECT * FROM ai_messages ORDER BY skillId ASC, id ASC")
+    suspend fun allOnce(): List<AiMessageEntity>
+
+    @Query("DELETE FROM ai_messages")
+    suspend fun clearAll(): Int
 }
 
 @Database(

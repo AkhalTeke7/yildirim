@@ -130,6 +130,7 @@ internal fun Route.featureRoutes(deps: ServerDeps) {
     aiRoutes(deps)
     indicatorRoutes(deps)
     settingsRoutes(deps)
+    inboxRoutes(deps)
 }
 
 private const val TAG = "Yildirim.Remote"
@@ -166,9 +167,12 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
             val meta = TRACKED_PAIRS.firstOrNull { it.symbol == requested }
             val symbol = meta?.let { HistDataProtocol.providerSymbol(it.symbol) }
             if (symbol == null) { call.fail(HttpStatusCode.BadRequest, "Historical data is not available for this instrument"); return@get }
-            val first = withContext(Dispatchers.IO) { HistDataStore.instance(deps.app).first(symbol) }
+            val (first, last) = withContext(Dispatchers.IO) {
+                HistDataStore.instance(deps.app).first(symbol) to HistDataStore.instance(deps.app).last(symbol)
+            }
             call.json(JSONObject().put("symbol", symbol).put("available", first != null)
                 .put("first", first?.time ?: JSONObject.NULL)
+                .put("last", last?.time ?: JSONObject.NULL)
                 .put("differentFeed", symbol == "NSXUSD" || symbol == "SPXUSD"))
         }
         get("history/progress") {
@@ -193,18 +197,22 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                 val result = when (action) {
                     "periods" -> {
                         historyDownloadProgress[symbol] = "Contacting HistData catalog…"
+                        val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
                         try {
                             withContext(Dispatchers.IO) {
                                 val job = currentCoroutineContext()
                                 val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
                                 val periods = HistDataDownload().availablePeriods(symbol, progress = report) { job.ensureActive() }
-                                JSONObject().put("periods", JSONArray(periods.filterNot { store.downloaded(symbol, it) }))
+                                // The trailing (still-growing) months are offered again even
+                                // when saved — re-fetching extends the store to today.
+                                JSONObject().put("periods", JSONArray(periods.filterNot { !isRefreshTarget(it, today) && store.downloaded(symbol, it) }))
                             }
                         } finally { historyDownloadProgress.remove(symbol) }
                     }
                     "download" -> {
                         val period = body.text("period", 6)
                         require(period.matches(Regex("\\d{4}(?:\\d{2})?"))) { "Invalid history period" }
+                        val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
                         historyDownloadProgress[symbol] = "Waiting to download $period from HistData…"
                         try {
                             historyDownloadMutex.withLock {
@@ -213,7 +221,9 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     val client = HistDataDownload()
                                     val report: (String) -> Unit = { text -> historyDownloadProgress[symbol] = text }
                                     val imported = importHistDataPeriod(symbol, period, deps.app.cacheDir,
-                                        alreadyDownloaded = { store.downloaded(symbol, it) },
+                                        alreadyDownloaded = { label ->
+                                            store.downloaded(symbol, label) && !isRefreshTarget(label, today)
+                                        },
                                         download = { label, file -> client.download(symbol, label, file, progress = report) { job.ensureActive() } },
                                         importArchive = { label, file ->
                                             store.importArchive(symbol, label, file,
@@ -1723,6 +1733,40 @@ private fun Route.aiRoutes(deps: ServerDeps) {
         }
 
         /**
+         * The whole AI conversation store as one JSON document — what the paired
+         * browser's console downloads as `ai-history-<date>.json`. Per-skill threads
+         * (built-in and custom), oldest first; keys never leave the phone.
+         */
+        get("export") {
+            call.require(deps) ?: return@get
+            val messages = deps.app.db.aiMessageDao().allOnce()
+            val threads = JSONObject()
+            messages.groupBy { it.skillId }.forEach { (skillId, rows) ->
+                threads.put(
+                    skillId,
+                    jsonArray(rows) { row ->
+                        JSONObject()
+                            .put("role", row.role)
+                            .put("content", row.content)
+                            .put("time", row.time)
+                    },
+                )
+            }
+            call.json(
+                JSONObject()
+                    .put("exportedAt", java.util.Date().toInstant().toString())
+                    .put("threads", threads),
+            )
+        }
+
+        /** Every AI thread at once — what the console's Wipe button calls. */
+        delete("messages") {
+            call.require(deps) ?: return@delete
+            val cleared = deps.app.db.aiMessageDao().clearAll()
+            call.ok("$cleared message(s) cleared") { put("cleared", cleared) }
+        }
+
+        /**
          * One full chat turn — the same [com.pricealert.dossier.data.ai.AiChatRunner]
          * the AI screen runs, so the provider selection, the three-round tool budget
          * and the `draft_alert` rule ("the model proposes, a human saves") are
@@ -2770,4 +2814,53 @@ private fun themesJson(active: String): JSONArray {
         )
     }
     return array
+}
+
+// ====================================================================== inbox
+
+/**
+ * The announcements the admin panel sent this phone. The browser reads the very list the
+ * Inbox screen draws; reading one here marks it read on the phone too. Pictures are
+ * plain https links to the admin Worker, which the browser fetches itself.
+ */
+private fun Route.inboxRoutes(deps: ServerDeps) {
+    route("/api/inbox") {
+        get {
+            call.require(deps) ?: return@get
+            com.pricealert.dossier.data.admin.InboxStore.load(deps.app)
+            call.json(inboxJson())
+        }
+        post("/read") {
+            call.require(deps) ?: return@post
+            val body = call.bodyObject()
+            val store = com.pricealert.dossier.data.admin.InboxStore
+            if (body.optBoolean("all", false)) {
+                store.markAllRead(deps.app)
+            } else {
+                val ids = body.optJSONArray("ids")
+                if (ids != null) store.markRead(deps.app, (0 until ids.length()).map { ids.optLong(it) })
+            }
+            call.json(inboxJson())
+        }
+        delete {
+            call.require(deps) ?: return@delete
+            com.pricealert.dossier.data.admin.InboxStore.clear(deps.app)
+            call.json(inboxJson())
+        }
+    }
+}
+
+private fun inboxJson(): JSONObject {
+    val items = com.pricealert.dossier.data.admin.InboxStore.items.value
+    val gate = com.pricealert.dossier.data.admin.FeatureGate
+    return JSONObject()
+        .put("enabled", gate.isEnabled("inbox"))
+        .put("message", if (gate.isEnabled("inbox")) "" else gate.message("inbox"))
+        .put("unread", items.count { !it.read })
+        .put("items", jsonArray(items) { item ->
+            JSONObject()
+                .put("id", item.id).put("title", item.title).put("body", item.body)
+                .put("level", item.level).put("url", item.url).put("imageUrl", item.imageUrl)
+                .put("publishedAt", item.publishedAt).put("read", item.read)
+        })
 }

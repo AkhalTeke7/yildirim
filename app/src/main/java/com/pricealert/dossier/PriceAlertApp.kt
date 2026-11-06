@@ -6,6 +6,8 @@ import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.alert.AlertEngine
 import com.pricealert.dossier.alert.StructureMonitor
 import com.pricealert.dossier.data.SettingsStore
+import com.pricealert.dossier.data.admin.AdminSync
+import com.pricealert.dossier.data.admin.FeatureGate
 import com.pricealert.dossier.data.ai.AiChatRunner
 import com.pricealert.dossier.data.ai.AiEngine
 import com.pricealert.dossier.data.ai.AiTools
@@ -50,6 +52,9 @@ class PriceAlertApp : Application() {
     lateinit var eventsApi: EventsApi
         private set
     lateinit var botDelivery: BotDeliveryApi
+        private set
+    /** Feature switches and announcements from the Cloudflare admin panel. */
+    lateinit var adminSync: AdminSync
         private set
     lateinit var aiEngine: AiEngine
         private set
@@ -114,6 +119,9 @@ class PriceAlertApp : Application() {
             .pingInterval(20, TimeUnit.SECONDS)
             .build()
         settings = SettingsStore(this)
+        FeatureGate.load(this)
+        com.pricealert.dossier.data.admin.InboxStore.load(this)
+        adminSync = AdminSync(this, http)
         botDelivery = BotDeliveryApi(http, settings)
         priceApi = PriceApi(http)
         // The feed polls the REST snapshot whenever the socket goes quiet, so the
@@ -152,6 +160,17 @@ class PriceAlertApp : Application() {
         appScope.launch {
             tradingViewFeed.ticks.collect { quote ->
                 runCatching { alertEngine.processQuote(quote) }
+            }
+        }
+        // Admin panel: poll for feature switches and announcements for as long as the
+        // process lives (the alert foreground service keeps it alive).
+        appScope.launch { adminSync.run(this) }
+        // Switching Remote Access off in the panel also shuts a running server down.
+        appScope.launch {
+            FeatureGate.state.collect { gate ->
+                if (!gate.enabled("remote_access")) {
+                    runCatching { server.shutdown("Turned off by the administrator") }
+                }
             }
         }
         // Brings the Remote Access server back only if the user left it on. It

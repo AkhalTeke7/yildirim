@@ -675,6 +675,8 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         ChartDrawings.dash((0 until array.length()).map { array.optDouble(it).toFloat() })
                     } ?: ChartDrawings.dashOf(item.optString("dash").takeIf { it.isNotBlank() }),
                     channelWidth = ChartDrawings.channelWidth(item.optDouble("channelWidth")),
+                    targetColor = ChartDrawings.color(item.optString("targetColor")),
+                    stopColor = ChartDrawings.color(item.optString("stopColor")),
                 )
             }
             val key = ChartDrawings.key(symbol, interval)
@@ -862,6 +864,8 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .put("stopPrice", drawing.stopPrice)
             .put("dash", if (drawing.dash.isEmpty()) JSONObject.NULL else JSONArray(drawing.dash))
             .put("channelWidth", drawing.channelWidth?.toString()?.toDouble())
+            .put("targetColor", drawing.targetColor)
+            .put("stopColor", drawing.stopColor)
     }
 
 // ======================================================================== alerts

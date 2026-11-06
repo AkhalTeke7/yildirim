@@ -127,6 +127,11 @@ export default async function marketsView(ctx, container, feature) {
   const selectedFill = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Fill color',
     onInput: event => chart.setSelectedStyle({ fillColor: event.target.value }) });
   drawingMenu.append(selectedColor, selectedFill);
+  const targetColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#22a86d', 'aria-label': 'Target zone color',
+    onInput: event => chart.setSelectedStyle({ targetColor: event.target.value }) });
+  const stopColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#e34f57', 'aria-label': 'Stop zone color',
+    onInput: event => chart.setSelectedStyle({ stopColor: event.target.value }) });
+  drawingMenu.append(targetColorProbe, stopColorProbe);
 
   const FILL_TOOLS = new Set(['rect', 'ellipse', 'channel']);
   const SHARED_TOOLS = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
@@ -134,7 +139,7 @@ export default async function marketsView(ctx, container, feature) {
   const OPACITY_STEPS = [0, 0.15, 0.3, 0.5, 0.75, 1];
   const CHANNEL_RATIOS = [0.25, 0.5, 1, 1.5];
   const cssColor = (value) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : null);
-  const cssColorOrDefault = (value) => cssColor(value) || '#f0b90b';
+  const cssColorOrDefault = (value, fallback = '#f0b90b') => cssColor(value) || fallback;
   const fillDefault = (drawing) => (drawing?.tool === 'rect' ? 0.16 : drawing?.tool === 'channel' ? 0.12 : 0);
   const fillOpacityOf = (drawing) => (Number.isFinite(drawing?.fillOpacity) ? drawing.fillOpacity : fillDefault(drawing));
   const dashKey = (dash) => {
@@ -228,6 +233,13 @@ export default async function marketsView(ctx, container, feature) {
           const step = ratio == null ? CHANNEL_RATIOS[0] : ratio < 0.4 ? CHANNEL_RATIOS[1] : ratio < 0.75 ? CHANNEL_RATIOS[2] : ratio < 1.25 ? CHANNEL_RATIOS[3] : CHANNEL_RATIOS[0];
           chart.setSelectedStyle({ channelWidth: Math.min(400, Math.max(4, Math.round(span * step))) });
         } }));
+    }
+    // Target / stop zone colors — single long/short only, like the phone toolbar.
+    if (single && ['long', 'short'].includes(drawing.tool)) {
+      rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.targetColor, '#22a86d'), label: 'Target color',
+        onClick: () => { targetColorProbe.value = cssColorOrDefault(drawing?.targetColor, '#22a86d'); targetColorProbe.click(); } }));
+      rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.stopColor, '#e34f57'), label: 'Stop color',
+        onClick: () => { stopColorProbe.value = cssColorOrDefault(drawing?.stopColor, '#e34f57'); stopColorProbe.click(); } }));
     }
     // Edit position levels — single long/short, unlocked only.
     if (single && ['long', 'short'].includes(drawing.tool) && !drawing.locked) {

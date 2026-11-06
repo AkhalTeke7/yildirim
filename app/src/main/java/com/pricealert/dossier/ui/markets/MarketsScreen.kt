@@ -807,6 +807,8 @@ private fun MarketCard(
     var alertDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var drawingColorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var drawingFillId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    var drawingTargetId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    var drawingStopId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var groupLineIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
     var groupFillIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
     val selectedDrawing = drawings.firstOrNull { it.id == selectedDrawingId }
@@ -1226,6 +1228,8 @@ private fun MarketCard(
                     onChannelWidth = { updateChannelWidth(selectedDrawing) },
                     onEditText = { noteEditorId = selectedDrawing.id },
                     onEditPosition = { positionEditorId = selectedDrawing.id },
+                    onTargetColor = { drawingTargetId = selectedDrawing.id },
+                    onStopColor = { drawingStopId = selectedDrawing.id },
                     onLock = { toggleDrawingLock(selectedDrawing) },
                     onUngroup = ungroupSelected,
                     onDuplicate = { duplicateDrawing(selectedDrawing) },
@@ -1334,6 +1338,8 @@ private fun MarketCard(
             onEditPosition = { positionEditorId = it.id },
             onEditColor = { drawingColorId = it.id },
             onEditFill = { drawingFillId = it.id },
+            onEditTargetColor = { drawingTargetId = it.id },
+            onEditStopColor = { drawingStopId = it.id },
             onOpacity = updateOpacity,
             onWidth = updateWidth,
             onClearDrawings = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
@@ -1416,6 +1422,24 @@ private fun MarketCard(
             onDrawings(drawingKey) { current -> current.map { if (it.id == fillDrawing.id) it.copy(fillColor = hex,
                 fillOpacity = it.fillOpacity ?: if (it.tool == DrawingTool.RECT) null else 0.15f) else it } }
             drawingFillId = null
+        })
+    }
+    val targetDrawing = drawings.firstOrNull { it.id == drawingTargetId && isPosition(it.tool) }
+    if (targetDrawing != null) {
+        val currentColor = targetDrawing.targetColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: 0xFF22A86DL
+        CandleColorDialog(value = currentColor, title = "Target zone color", onDismiss = { drawingTargetId = null }, onPick = { color ->
+            val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
+            onDrawings(drawingKey) { current -> current.map { if (it.id == targetDrawing.id) it.copy(targetColor = hex) else it } }
+            drawingTargetId = null
+        })
+    }
+    val stopDrawing = drawings.firstOrNull { it.id == drawingStopId && isPosition(it.tool) }
+    if (stopDrawing != null) {
+        val currentColor = stopDrawing.stopColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: 0xFFE34F57L
+        CandleColorDialog(value = currentColor, title = "Stop zone color", onDismiss = { drawingStopId = null }, onPick = { color ->
+            val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
+            onDrawings(drawingKey) { current -> current.map { if (it.id == stopDrawing.id) it.copy(stopColor = hex) else it } }
+            drawingStopId = null
         })
     }
     val positionDrawing = drawings.firstOrNull { it.id == positionEditorId && isPosition(it.tool) }
@@ -1645,6 +1669,8 @@ private fun FloatingDrawingToolbar(
     onChannelWidth: () -> Unit,
     onEditText: () -> Unit,
     onEditPosition: () -> Unit,
+    onTargetColor: () -> Unit,
+    onStopColor: () -> Unit,
     onLock: () -> Unit,
     onUngroup: () -> Unit,
     onDuplicate: () -> Unit,
@@ -1655,6 +1681,8 @@ private fun FloatingDrawingToolbar(
     val lineColor = swatch?.let { Color(it) } ?: fallbackColor
     val fillSwatch = drawing.fillColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
     val fillColor = fillSwatch?.let { Color(it) } ?: swatch?.let { Color(it) } ?: fallbackColor
+    val targetZone = drawing.targetColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)?.let { Color(it) } ?: Color(0xFF22A86DL)
+    val stopZone = drawing.stopColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)?.let { Color(it) } ?: Color(0xFFE34F57L)
     val fillable = drawing.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
     val opacity = drawing.fillOpacity ?: if (drawing.tool == DrawingTool.RECT) 0.1f else 0f
     val widthValue = drawing.width ?: 2f
@@ -1681,6 +1709,10 @@ private fun FloatingDrawingToolbar(
         DrawingMenuItem(Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawing.dash), onClick = onDash)
         if (drawing.tool == DrawingTool.CHANNEL) {
             DrawingMenuItem(Icons.Filled.SwapHoriz, "Channel width", trailing = channelLabel(drawing), onClick = onChannelWidth)
+        }
+        if (isPosition(drawing.tool)) {
+            DrawingMenuItem(Icons.Filled.Circle, "Target color", iconTint = targetZone, onClick = onTargetColor)
+            DrawingMenuItem(Icons.Filled.Circle, "Stop color", iconTint = stopZone, onClick = onStopColor)
         }
         if (isPosition(drawing.tool) && !drawing.locked) {
             DrawingMenuItem(Icons.Filled.Tune, "Edit position levels", onClick = onEditPosition)
@@ -2176,6 +2208,8 @@ private fun FullscreenChartDialog(
     onEditPosition: (ChartDrawing) -> Unit,
     onEditColor: (ChartDrawing) -> Unit,
     onEditFill: (ChartDrawing) -> Unit,
+    onEditTargetColor: (ChartDrawing) -> Unit,
+    onEditStopColor: (ChartDrawing) -> Unit,
     onOpacity: (ChartDrawing) -> Unit,
     onWidth: (ChartDrawing) -> Unit,
     onClearDrawings: () -> Unit,
@@ -2373,6 +2407,7 @@ private fun FullscreenChartDialog(
                             if (localTool == DrawingTool.NONE && !alertArmed) {
                                 FloatingDrawingToolbar(selected, chartSize, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
                                     onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected) }, onWidth = { onWidth(selected) },
+                                    onTargetColor = { onEditTargetColor(selected) }, onStopColor = { onEditStopColor(selected) },
                                     onDash = { onDash(selected) }, onChannelWidth = { onChannelWidth(selected) }, onEditText = { onEditText(selected) },
                                     onEditPosition = { onEditPosition(selected) },
                                     onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },

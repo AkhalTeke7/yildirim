@@ -56,4 +56,21 @@ assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in markets
 head = styles.split('.chart-card--full > .chart-card__head {', 1)
 assert len(head) == 2 and 'display: none' in head[1].split('}', 1)[0], 'full screen hides the market picker row'
 
-print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console and icon-only Y-drag starred tools')
+print('OK — redundant panels removed, bold chart settings headings, phone-parity red released badge, the light editorial AI console, icon-only Y-drag starred tools, and floating Target/Stop zone color rows on position drawings')
+
+# Position tools: the floating menu offers Target/Stop zone colors, mirroring the phone toolbar.
+chart = (root / 'app/src/main/assets/remote/js/chart.js').read_text()
+assert "label: 'Target color'" in markets and "label: 'Stop color'" in markets
+assert "'aria-label': 'Target zone color'" in markets and "'aria-label': 'Stop zone color'" in markets
+assert 'zoneFillOf(' in chart
+assert "const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];" in chart
+screen = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
+assert '"Target color"' in screen and '"Stop color"' in screen
+assert 'onTargetColor' in screen and 'onStopColor' in screen
+assert 'drawingTargetId' in screen and 'drawingStopId' in screen
+stylekt = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartStyle.kt').read_text()
+assert 'val targetColor: String? = null' in stylekt and 'val stopColor: String? = null' in stylekt
+routes = (root / 'app/src/main/java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
+assert 'targetColor' in routes and 'stopColor' in routes
+paint = (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
+assert 'drawing.targetColor' in paint and 'drawing.stopColor' in paint

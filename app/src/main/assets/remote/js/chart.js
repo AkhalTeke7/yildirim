@@ -109,7 +109,7 @@ const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !=
 function cleanDrawingStyle(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out = {};
-  for (const key of ['color', 'fillColor']) {
+  for (const key of ['color', 'fillColor', 'targetColor', 'stopColor']) {
     if (typeof value[key] === 'string' && /^#[0-9a-f]{6}$/i.test(value[key])) out[key] = value[key].toLowerCase();
   }
   if (Number.isFinite(value.width)) out.width = Math.min(6, Math.max(1, value.width));
@@ -126,6 +126,14 @@ function cleanDrawingStyle(value) {
  */
 function dashOf(value, fallback = []) {
   return Array.isArray(value) && value.length ? value : fallback;
+}
+
+/**
+ * Zone fill for a position drawing: honors a per-drawing target/stop color when
+ * it is a valid #RRGGBB string, otherwise the theme-dependent default.
+ */
+function zoneFillOf(value, fallback) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
 /**
  * A style name from the toolbar to the dash the canvas wants. Mirrors the phone's
@@ -1625,9 +1633,9 @@ function buildDrawing(kind, a, b) {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
           const active = selectedIds.has(d.id) || hoveredId === d.id;
-          ctx.globalAlpha = 0.20; ctx.fillStyle = active ? '#22a86d' : '#676a6e';
+          ctx.globalAlpha = 0.20; ctx.fillStyle = zoneFillOf(d.targetColor, active ? '#22a86d' : '#676a6e');
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = active ? '#e34f57' : '#676a6e';
+          ctx.fillStyle = zoneFillOf(d.stopColor, active ? '#e34f57' : '#676a6e');
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
           const cacheKey = `${d.t1}|${d.p1}|${d.p2}|${d.stopPrice}`;
           if (positionTraceCache.size > 512) positionTraceCache.clear();
@@ -2082,7 +2090,7 @@ function buildDrawing(kind, a, b) {
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       notifySelection(); emitDrawings();
     },
-    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth } = {}) {
+    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth, targetColor, stopColor } = {}) {
       const selected = selectedDrawings();
       if (!selected.length) return;
       // `dash` arrives as a style name ('solid' | 'dashed' | 'dotted') from the
@@ -2105,7 +2113,10 @@ function buildDrawing(kind, a, b) {
         }
         if (supportsFill && Number.isFinite(fillOpacity)) next.fillOpacity = clamp(fillOpacity, 0, 1);
         if (d.tool === 'channel' && Number.isFinite(channelWidth)) next.channelWidth = clamp(channelWidth, 4, 400);
-        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth'];
+        const isPositionTool = d.tool === 'long' || d.tool === 'short';
+        if (isPositionTool && typeof targetColor === 'string' && /^#[0-9a-f]{6}$/i.test(targetColor)) next.targetColor = targetColor.toLowerCase();
+        if (isPositionTool && typeof stopColor === 'string' && /^#[0-9a-f]{6}$/i.test(stopColor)) next.stopColor = stopColor.toLowerCase();
+        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];
         const patch = {};
         for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
         if (!Object.keys(patch).length) continue;

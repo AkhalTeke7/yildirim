@@ -142,13 +142,26 @@ fun journalOutcome(trade: TradeEntity): String = when (trade.result.trim().upper
     }
 }
 
+/**
+ * Every one-line field that lands in the journal card or the share card goes through
+ * this: control characters (\n, \r, U+2028…) can survive a paste or a JSON payload and
+ * make a "single line" Text wrap into extra — sometimes invisible — measured lines,
+ * which is how an entry ends up rendered with metres of dead space above its buttons.
+ */
+internal fun String.singleLineDisplay(): String =
+    replace(Regex("[\\n\\r\\u000B\\u000C\\u0085\\u2028\\u2029]+"), " ")
+        .replace(Regex("[ ]{2,}"), " ")
+        .trim()
+
 fun journalStrategies(trade: TradeEntity): List<String> {
     val fromJson = runCatching {
         val array = JSONArray(trade.strategiesJson)
-        (0 until array.length()).mapNotNull { array.optString(it).trim().takeIf(String::isNotBlank) }
+        (0 until array.length()).mapNotNull {
+            array.optString(it).singleLineDisplay().takeIf(String::isNotBlank)
+        }
     }.getOrDefault(emptyList())
     if (fromJson.isNotEmpty()) return fromJson.distinct()
-    return trade.strategy.split(',').map(String::trim).filter(String::isNotBlank).distinct()
+    return trade.strategy.split(',').map(String::singleLineDisplay).filter(String::isNotBlank).distinct()
 }
 
 /**
@@ -252,10 +265,10 @@ fun encodeJournalImages(images: List<JournalImageRef?>): String {
 }
 
 fun encodeJournalStrategies(strategies: List<String>): String =
-    JSONArray(strategies.map(String::trim).filter(String::isNotBlank).distinct()).toString()
+    JSONArray(strategies.map(String::singleLineDisplay).filter(String::isNotBlank).distinct()).toString()
 
 fun journalTradeDate(trade: TradeEntity): String {
-    val stored = trade.journalDate.trim()
+    val stored = trade.journalDate.singleLineDisplay()
     if (stored.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return stored
     return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(trade.createdAt))
 }

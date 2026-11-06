@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.admin.FeedbackRelay
+import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.MonoLabel
@@ -75,6 +76,18 @@ fun FeedbackScreen() {
 
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) { imageUri = uri; error = "" }
+    }
+
+    // Screenshots on the clipboard paste in through the same imageUri slot — the
+    // helper copies the bytes to our cache first, so nothing depends on the clip.
+    fun pasteScreenshot() {
+        val pasted = clipboardImageUri(context)
+        if (pasted == null) {
+            error = "No readable image on the clipboard — save the screenshot first."
+            return
+        }
+        imageUri = pasted
+        error = ""
     }
 
     Column(
@@ -121,20 +134,37 @@ fun FeedbackScreen() {
 
         // The screenshot — the whole point of a bug report with a picture attached.
         if (imageUri == null) {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, p.lineStrong, RoundedCornerShape(8.dp))
-                    .clickable { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                LineIcon("image", size = 17.dp, tint = p.muted)
-                Spacer(Modifier.width(10.dp))
-                BasicText(
-                    "Attach a screenshot",
-                    style = TextStyle(color = p.muted, fontSize = 13.sp),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, p.lineStrong, RoundedCornerShape(8.dp))
+                        .clickable { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    LineIcon("image", size = 17.dp, tint = p.muted)
+                    Spacer(Modifier.width(10.dp))
+                    BasicText(
+                        "Attach a screenshot",
+                        style = TextStyle(color = p.muted, fontSize = 13.sp),
+                    )
+                }
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, p.lineStrong, RoundedCornerShape(8.dp))
+                        .clickable { pasteScreenshot() }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    LineIcon("plus", size = 17.dp, tint = p.muted)
+                    Spacer(Modifier.width(10.dp))
+                    BasicText(
+                        "Paste screenshot",
+                        style = TextStyle(color = p.muted, fontSize = 13.sp),
+                    )
+                }
             }
         } else {
             Column(

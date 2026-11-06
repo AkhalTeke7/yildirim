@@ -420,6 +420,80 @@ internal fun PriceChart(
         return best
     }
 
+    /**
+     * The whole top/bottom/left/right edge of a rectangle under the finger — a
+     * drag target in any state, exactly like the position bands. Returns the
+     * nearest edge within a fingertip-sized slop.
+     */
+    fun rectEdgeAt(position: Offset, box: ChartBox): Pair<ChartDrawing, String>? {
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return null
+        val slot = slotOf(box, count)
+        val shift = panShift(count, start)
+        val (low, span) = activeRange()
+        val band = priceBand(box, hasPanes)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
+        val slop = with(density) { 16.dp.toPx() }
+        var best: Pair<ChartDrawing, String>? = null
+        var bestDistance = slop
+        drawingsState.asReversed().forEach { drawing ->
+            if (drawing.tool != DrawingTool.RECT || drawing.locked) return@forEach
+            val left = minOf(xOf(drawing.t1), xOf(drawing.t2)) - 2f
+            val right = maxOf(xOf(drawing.t1), xOf(drawing.t2)) + 2f
+            val top = minOf(yOf(drawing.p1), yOf(drawing.p2))
+            val bottom = maxOf(yOf(drawing.p1), yOf(drawing.p2))
+            val inX = position.x >= left - slop && position.x <= right + slop
+            val inY = position.y >= top - slop && position.y <= bottom + slop
+            if (inX) {
+                for ((part, distance) in listOf("edge-top" to abs(position.y - top), "edge-bottom" to abs(position.y - bottom))) {
+                    if (distance <= bestDistance) { bestDistance = distance; best = drawing to part }
+                }
+            }
+            if (inY) {
+                for ((part, distance) in listOf("edge-left" to abs(position.x - left), "edge-right" to abs(position.x - right))) {
+                    if (distance <= bestDistance) { bestDistance = distance; best = drawing to part }
+                }
+            }
+        }
+        return best
+    }
+
+    /**
+     * The whole left/right time edge of a LONG/SHORT position under the finger —
+     * the same drag target in any state as the rectangle's vertical edges. Returns
+     * the nearest edge within slop (position-start = t1, position-end = t2).
+     */
+    fun positionXEdgeAt(position: Offset, box: ChartBox): Pair<ChartDrawing, String>? {
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return null
+        val slot = slotOf(box, count)
+        val shift = panShift(count, start)
+        val (low, span) = activeRange()
+        val band = priceBand(box, hasPanes)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
+        val slop = with(density) { 16.dp.toPx() }
+        var best: Pair<ChartDrawing, String>? = null
+        var bestDistance = slop
+        drawingsState.asReversed().forEach { drawing ->
+            if (drawing.tool != DrawingTool.LONG && drawing.tool != DrawingTool.SHORT) return@forEach
+            if (drawing.locked) return@forEach
+            val stop = drawing.stopPrice ?: return@forEach
+            val yOne = yOf(drawing.p1); val yTwo = yOf(drawing.p2); val yStop = yOf(stop)
+            val top = minOf(yOne, yTwo, yStop) - slop
+            val bottom = maxOf(yOne, yTwo, yStop) + slop
+            if (position.y < top || position.y > bottom) return@forEach
+            for ((part, candidate) in listOf("position-start" to xOf(drawing.t1), "position-end" to xOf(drawing.t2))) {
+                val distance = abs(position.x - candidate)
+                if (distance <= bestDistance) { bestDistance = distance; best = drawing to part }
+            }
+        }
+        return best
+    }
+
     /** Screen point → (bar time, price). Null when there is nothing to map onto. */
     fun pointOf(position: Offset, box: ChartBox): Pair<Long, Double>? {
         if (total < 2) return null
@@ -769,7 +843,7 @@ internal fun PriceChart(
                             .minByOrNull { (_, p) -> (p - down.position).getDistance() } }
         // The whole Target/Stop edge is a drag target in any state — not only the
         // midpoint handle, and not only when the drawing is selected.
-        val lineHit = if (!multiSelectState) positionLineAt(down.position, box) else null
+        val lineHit = if (!multiSelectState) positionLineAt(down.position, box) ?: rectEdgeAt(down.position, box) ?: positionXEdgeAt(down.position, box) else null
                         // In add/remove mode a tap toggles an entire group as one unit.
                         if (multiSelectState) {
                             val multiHit = hitTest(down.position, box)
@@ -1618,6 +1692,16 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 Size((x2 - x1).coerceAtLeast(1f), (y2 - y1).coerceAtLeast(1f)),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, pathEffect = dash),
             )
+            // Optional equilibrium line through the middle of the box.
+            drawing.midLine?.let { style ->
+                val effect = when (style) {
+                    "dot" -> PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
+                    "dash" -> PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+                    else -> null
+                }
+                val midY = (y1 + y2) / 2f
+                drawLine(color.copy(alpha = 0.85f), Offset(x1, midY), Offset(x2, midY), strokeWidth = stroke, pathEffect = effect)
+            }
         }
         else -> Unit
     }

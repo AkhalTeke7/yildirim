@@ -218,7 +218,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     }
                     composable("settings") {
                         TabReveal {
-                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode)
+                            SettingsScreen(onTheme = appViewModel::setTheme, themeMode = settings.themeMode, onCustomTheme = appViewModel::setCustomTheme)
                         }
                     }
                 }

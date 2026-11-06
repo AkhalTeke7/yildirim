@@ -52,15 +52,18 @@ export default async function journalView(ctx, container, feature) {
   const strategyRoot = el('div', { class: 'stack' });
   const filterRoot = el('div', { class: 'journal-filters' });
   const backupRoot = el('div', { class: 'row row--wrap' });
-  const scopeRoot = el('div', { class: 'stack journal-scope' });
+  // The journal switch lives at the very top of the page — a single track,
+  // like the phone — not inside a card below the heading.
+  const scopeRoot = el('div', { class: 'journal-scope-bar' });
 
   // Strategies belong beside the analysis, not under the last trade: the buckets the
   // numbers use are the same names the dossiers carry, so they are read together.
   render(container,
+    scopeRoot,
     el('div', { class: 'journal-heading' }, sectionLabel('—', 'Journal'), el('h1', { class: 'display', text: 'Trade dossiers' })),
     card({ title: 'Net result · All time', rune: '𐰴' }, statsRoot),
     card({ title: 'Strategies', rune: '𐰴', actions: addStrategyButton() }, strategyRoot),
-    card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, scopeRoot, filterRoot, searchField),
+    card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, filterRoot, searchField),
     card({ title: 'Trades', rune: '𐰴', actions: el('div', { class: 'row' }, backupRoot, addButton()) }, listRoot));
 
   async function load() {
@@ -108,20 +111,20 @@ export default async function journalView(ctx, container, feature) {
 
   function renderScope() {
     const list = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
-    const chips = list.map((entry) => chip(entry.name, {
+    const segment = (entry) => chip(entry.name, {
       active: journal === entry.id,
       onClick: () => { if (journal !== entry.id) applyJournal(entry.id); },
-    }));
+    });
+    const track = el('div', { class: 'journal-scope__track', role: 'tablist', 'aria-label': 'Journal' },
+      ...list.map(segment),
+      chip('All', { active: journal === 'all', onClick: () => { if (journal !== 'all') applyJournal('all'); } }));
     const selected = list.find((entry) => entry.id === journal);
-    const buttons = [
-      ...chips,
-      chip('All', { active: journal === 'all', onClick: () => { if (journal !== 'all') applyJournal('all'); } }),
-      chip(creating ? 'Cancel' : '+ New journal', { onClick: () => { creating = !creating; renderScope(); } }),
-    ];
+    const actions = [chip(creating ? 'Cancel' : '+ New journal', { onClick: () => { creating = !creating; renderScope(); } })];
     if (selected && Number(selected.builtin) !== 1) {
-      buttons.push(chip('Delete journal', { tone: 'red', onClick: deleteJournal }));
+      actions.push(chip('Delete journal', { tone: 'red', onClick: deleteJournal }));
     }
-    const rows = [el('div', { class: 'row row--wrap journal-scope__chips' }, ...buttons)];
+    const children = [el('div', { class: 'journal-scope-bar__row' }, track,
+      el('div', { class: 'journal-scope-bar__actions' }, ...actions))];
     if (creating) {
       const nameField = field({ label: 'New journal', placeholder: 'e.g. Scalp live' });
       const addJournal = button('Add', { variant: 'ghost', icon: 'plus', onClick: async () => {
@@ -134,9 +137,9 @@ export default async function journalView(ctx, container, feature) {
           applyJournal(created.id);
         } catch (error) { toast(error.message || 'Could not create the journal', { tone: 'error' }); }
       } });
-      rows.push(el('div', { class: 'row row--wrap journal-scope__create' }, nameField, addJournal));
+      children.push(el('div', { class: 'row row--wrap journal-scope__create' }, nameField, addJournal));
     }
-    scopeRoot.replaceChildren(...rows);
+    scopeRoot.replaceChildren(...children);
   }
 
   async function applyJournal(id) {
@@ -595,6 +598,7 @@ function toneOfValue(value) {
       } catch (err) { fail(err.message); }
       finally { addStrategy.disabled = false; }
     } });
+    const attachers = [];
     const imageCards = slots.map((_, index) => {
       const preview = el('div', { class: 'journal-editor__preview' });
       const caption = field({ label: 'Caption · 0/120', value: slots[index]?.caption || '', onInput: (value) => {
@@ -618,14 +622,11 @@ function toneOfValue(value) {
           paintPreview();
         },
       });
-      // A styled drop target replaces the browser's bare "Choose file" control:
-      // the native input stays behind it so the keyboard and screen readers work.
-      const dropTitle = el('span', { class: 'journal-drop__title', text: 'Choose chart image' });
-      const dropHint = el('span', { class: 'journal-drop__hint', text: 'PNG or JPG · up to 3 MB · drop it here' });
+      // Icon + action only: the box is self-explanatory; extra prose used to
+      // wrap into a clipped tower of text inside a tiny button.
       const dropAction = el('span', { class: 'journal-drop__action', text: 'Browse' });
-      const drop = el('label', { class: 'journal-drop' },
+      const drop = el('label', { class: 'journal-drop', 'aria-label': 'Choose chart image' },
         el('span', { class: 'journal-drop__icon' }, icon('upload', 16)),
-        el('span', { class: 'journal-drop__body' }, dropTitle, dropHint),
         dropAction);
       const file = el('input', {
         type: 'file',
@@ -653,8 +654,6 @@ function toneOfValue(value) {
       const paintDrop = (name = '') => {
         const filled = Boolean(slots[index]?.src);
         drop.dataset.state = filled ? 'filled' : 'empty';
-        dropTitle.textContent = t(filled && name ? name : filled ? 'Chart image attached' : 'Choose chart image');
-        dropHint.textContent = t(filled ? 'Click to replace · or drop another file' : 'PNG or JPG · up to 3 MB · drop it here');
         dropAction.textContent = t(filled ? 'Replace' : 'Browse');
       };
       ['dragenter', 'dragover'].forEach((type) => drop.addEventListener(type, (event) => {
@@ -666,6 +665,7 @@ function toneOfValue(value) {
         drop.classList.remove('journal-drop--over');
       }));
       drop.addEventListener('drop', (event) => readImage(event.dataTransfer?.files?.[0]));
+      attachers[index] = readImage;
       paintPreview();
       paintDrop();
       return el('section', { class: 'journal-editor__image' },
@@ -685,7 +685,7 @@ function toneOfValue(value) {
       sectionLabel('', 'Outcome'), choiceRow(OUTCOMES, 'result'),
       sectionLabel('', 'Strategies · pick one or more'), strategyRow,
       mono('Tap to select multiple — at least one required.'),
-      el('div', { class: 'row' }, quickStrategy, addStrategy),
+      el('div', { class: 'row row--end' }, quickStrategy, addStrategy),
       el('div', { class: 'row' },
         field({ label: 'Entry', value: draft.entry, placeholder: '4140.25', onInput: (value) => { draft.entry = value; } }),
         field({ label: 'Stop', value: draft.stop, placeholder: '4130.00', onInput: (value) => { draft.stop = value; } })),
@@ -697,6 +697,19 @@ function toneOfValue(value) {
       field({ label: 'Notes', value: draft.note, rows: 3, placeholder: 'Plan, execution, mistake, lesson… text-only trades need notes', onInput: (value) => { draft.note = value; } }),
       el('div', { class: 'journal-editor__images' }, imageCards),
       mono('Images are local. Backups embed image data so the JSON stays self-contained.'), error);
+    // Clipboard images paste into the first free chart slot — the same path as
+    // the file picker. Text pastes fall through to the focused field as usual.
+    body.addEventListener('paste', (event) => {
+      const items = Array.from(event.clipboardData?.items || [])
+        .filter((item) => item.type && item.type.startsWith('image/'));
+      if (!items.length) return;
+      const picked = items.map((item) => item.getAsFile?.()).find(Boolean);
+      if (!picked) return;
+      event.preventDefault();
+      const free = slots.findIndex((slot) => !slot);
+      const target = free === -1 ? 0 : free;
+      attachers[target]?.(picked);
+    });
     const dialog = modal({
       title: trade ? 'Edit trade dossier' : 'New trade dossier', rune: '𐰴', body,
       actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
@@ -768,6 +781,12 @@ function toneOfValue(value) {
   // ------------------------------------------------------------------ backup
 
   const scopeExportOptions = () => [['', 'All journals'], ...folders.map((folder) => [folder.id, folder.name])];
+  // A bare toolbar select, not a labelled field — the label made the control
+  // sit taller than the Export/Import buttons next to it and broke the row.
+  const exportScopeSelect = el('select', { class: 'journal-export-scope', 'aria-label': 'Export scope' },
+    ...scopeExportOptions().map(([value, label]) => el('option', { value, text: label })));
+  exportScopeSelect.addEventListener('change', () => { exportScope = exportScopeSelect.value; });
+  const syncExportScope = () => { exportScopeSelect.value = exportScope; };
   const exportButton = button('Export', {
     variant: 'quiet',
     icon: 'download',
@@ -814,12 +833,13 @@ function toneOfValue(value) {
         input.remove();
       },
     });
-  const renderBackup = () => render(backupRoot,
-    field({ label: 'Export scope', options: scopeExportOptions(), value: exportScope,
-      onChange: (value) => { exportScope = value; } }),
-    exportButton,
-    importButton,
-  );
+  const renderBackup = () => {
+    // The toolbar select is rebuilt only to follow the journal list; the
+    // selection itself lives in `exportScope`.
+    exportScopeSelect.replaceChildren(...scopeExportOptions().map(([value, label]) => el('option', { value, text: label })));
+    syncExportScope();
+    render(backupRoot, exportScopeSelect, exportButton, importButton);
+  };
 
   off.push(ctx.bus.on('journal.changed', async (data) => {
     if (!data) return;

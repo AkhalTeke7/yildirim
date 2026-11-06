@@ -50,13 +50,11 @@ export default async function feedbackView(ctx, container, feature) {
 
   /* ------------------------------------------------------- image attaching */
 
-  const dropTitle = el('span', { class: 'journal-drop__title', text: 'Attach a screenshot' });
-  const dropHint = el('span', { class: 'journal-drop__hint', text: 'PNG or JPG — re-encoded on the phone before it is sent' });
   const preview = el('img', { class: 'feedback-preview', alt: 'Screenshot to attach', hidden: true });
-  const drop = el('label', { class: 'journal-drop', 'data-state': 'empty' },
+  const dropAction = el('span', { class: 'journal-drop__action', text: 'Browse' });
+  const drop = el('label', { class: 'journal-drop', 'data-state': 'empty', 'aria-label': 'Attach a screenshot' },
     el('span', { class: 'journal-drop__icon' }, icon('upload', 16)),
-    el('span', { class: 'journal-drop__body' }, dropTitle, dropHint),
-    el('span', { class: 'journal-drop__action', text: 'Browse' }));
+    dropAction);
   const file = el('input', {
     type: 'file', class: 'journal-drop__input', accept: 'image/*', 'aria-label': 'Attach a screenshot',
     onChange: (event) => attach(event.target.files?.[0]),
@@ -71,20 +69,30 @@ export default async function feedbackView(ctx, container, feature) {
       preview.src = dataUrl;
       preview.hidden = false;
       drop.dataset.state = 'filled';
-      dropTitle.textContent = 'Screenshot attached';
-      dropHint.textContent = 'Click to choose another one';
+      dropAction.textContent = 'Replace';
       clearImage.hidden = false;
     } else {
       preview.removeAttribute('src');
       preview.hidden = true;
       drop.dataset.state = 'empty';
-      dropTitle.textContent = 'Attach a screenshot';
-      dropHint.textContent = 'PNG or JPG — re-encoded on the phone before it is sent';
+      dropAction.textContent = 'Browse';
       clearImage.hidden = true;
       file.value = '';
     }
   }
   clearImage.hidden = true;
+
+  // Screenshots on the clipboard paste straight in — the same path the file
+  // picker takes. Text pastes (and files of other types) fall through.
+  page.addEventListener('paste', (event) => {
+    const items = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.type && item.type.startsWith('image/'));
+    if (!items.length) return;
+    const picked = items.map((item) => item.getAsFile?.()).find(Boolean);
+    if (!picked) return;
+    event.preventDefault();
+    attach(picked);
+  });
 
   async function attach(picked) {
     if (!picked) return;

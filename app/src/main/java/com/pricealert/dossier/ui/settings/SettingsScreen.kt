@@ -65,6 +65,8 @@ import com.pricealert.dossier.data.ai.validateKey
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.remote.ServerStatus
 import com.pricealert.dossier.ui.components.ButtonVariant
+import com.pricealert.dossier.ui.components.ColorPickerDialog
+import com.pricealert.dossier.ui.components.ColorSwatch
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
 import com.pricealert.dossier.ui.components.DossierTextField
@@ -82,6 +84,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.UUID
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
@@ -238,6 +241,7 @@ private fun systemProxyDescription(): String = runCatching {
 fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
     themeMode: ThemeMode,
+    onCustomTheme: (String, String) -> Unit = { _, _ -> },
     viewModel: SettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
 ) {
     val palette = Dossier.colors
@@ -250,6 +254,10 @@ fun SettingsScreen(
     var baleToken by remember(settings.baleBotToken) { mutableStateOf(settings.baleBotToken) }
     var baleChat by remember(settings.baleChatId) { mutableStateOf(settings.baleChatId) }
     val proxyDescription = remember { systemProxyDescription() }
+    // Custom theme: drafts seeded from the stored pair (Night defaults until picked).
+    var draftBg by remember(settings.themeBackground) { mutableStateOf(settings.themeBackground.ifBlank { "#0A0A0A" }) }
+    var draftFilled by remember(settings.themeFilled) { mutableStateOf(settings.themeFilled.ifBlank { "#FFFFFF" }) }
+    var pickColor by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(flash) {
         if (flash != null) {
@@ -290,7 +298,11 @@ fun SettingsScreen(
             SettingsPaneCard(
                 pane = SettingsPane.APPEARANCE,
                 open = openPane == SettingsPane.APPEARANCE,
-                summary = tr(themeMode.name.lowercase().replaceFirstChar { it.uppercase() }),
+                summary = if (themeMode == ThemeMode.CUSTOM) {
+                    "Custom · ${settings.themeBackground} / ${settings.themeFilled}"
+                } else {
+                    tr(themeMode.name.lowercase().replaceFirstChar { it.uppercase() })
+                },
                 onToggle = { openPane = if (openPane == SettingsPane.APPEARANCE) null else SettingsPane.APPEARANCE },
             ) {
                 MonoLabel("THEME", palette.muted)
@@ -320,6 +332,50 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+                Spacer(Modifier.height(18.dp))
+                MonoLabel("CUSTOM THEME", palette.muted)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Two colours run the whole page. Text, panels, lines and states derive themselves — the button label always stays readable on its button.",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 11.sp,
+                    color = palette.dim,
+                )
+                Spacer(Modifier.height(10.dp))
+                CustomThemeColorRow(label = "Page", hex = draftBg) { pickColor = "background" }
+                Spacer(Modifier.height(8.dp))
+                CustomThemeColorRow(label = "Button", hex = draftFilled) { pickColor = "filled" }
+                Spacer(Modifier.height(10.dp))
+                DossierButton(
+                    "Apply custom theme",
+                    { onCustomTheme(draftBg, draftFilled) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (themeMode == ThemeMode.CUSTOM) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Custom is active. Tap any preset above to switch back.",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 10.5.sp,
+                        color = palette.dim,
+                    )
+                }
+                pickColor?.let { which ->
+                    val isBackground = which == "background"
+                    val target = if (isBackground) draftBg else draftFilled
+                    val fallback = if (isBackground) 0xFF0A0A0AL else 0xFFFFFFFFL
+                    val current = target.removePrefix("#").toLongOrNull(16)?.or(0xFF000000L) ?: fallback
+                    ColorPickerDialog(
+                        value = current,
+                        title = if (isBackground) "Page colour" else "Button colour",
+                        onDismiss = { pickColor = null },
+                        onPick = { argb ->
+                            val hex = String.format(Locale.US, "#%06X", argb and 0xFFFFFF)
+                            if (isBackground) draftBg = hex else draftFilled = hex
+                            pickColor = null
+                        },
+                    )
                 }
             }
         }
@@ -830,5 +886,40 @@ private fun SkillCreator(onCreate: (String, String, String, String) -> Unit, bus
                 }
             }, enabled = !busy, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+/** One row of the custom-theme picker: swatch + mono hex + tap-to-pick. */
+@Composable
+private fun CustomThemeColorRow(label: String, hex: String, onPick: () -> Unit) {
+    val palette = Dossier.colors
+    val rgb = hex.removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.toLongOrNull(16)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.panel2)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ColorSwatch(rgb?.or(0xFF000000L) ?: 0xFF000000L, label, onPick)
+        Column(Modifier.weight(1f)) {
+            MonoLabel(label.uppercase(), palette.dim)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                hex.uppercase(),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 13.sp,
+                color = palette.bone,
+            )
+        }
+        Text(
+            "PICK",
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 10.5.sp,
+            color = palette.muted,
+            modifier = Modifier.clickable(onClick = onPick).padding(8.dp),
+        )
     }
 }

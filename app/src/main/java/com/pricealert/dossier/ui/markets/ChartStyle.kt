@@ -104,6 +104,8 @@ data class ChartDrawing(
     val dash: List<Float> = emptyList(),
     /** Parallel-channel offset in price units; null keeps the legacy half-drag. */
     val channelWidth: Float? = null,
+    /** Rectangle equilibrium line: `solid` / `dash` / `dot`, or null for none. */
+    val midLine: String? = null,
 )
 
 /**
@@ -129,6 +131,10 @@ object ChartDrawings {
 
     fun channelWidth(value: Double): Float? =
         value.takeIf { it.isFinite() && it > 0.0 && it < 1.0e9 }?.toFloat()
+
+    /** Only the three supported styles survive a round trip; anything else means off. */
+    fun midLine(value: String?): String? =
+        value?.trim()?.lowercase().takeIf { it == "solid" || it == "dash" || it == "dot" }
 
     /** One sheet per instrument, independent of timeframe. */
     fun key(symbol: String, @Suppress("UNUSED_PARAMETER") interval: String): String = "$symbol|*"
@@ -165,6 +171,7 @@ object ChartDrawings {
                             dash((0 until array.length()).map { array.optDouble(it).toFloat() })
                         } ?: dashOf(o.optString("dash").takeIf { it.isNotBlank() }),
                         channelWidth = channelWidth(o.optDouble("channelWidth")),
+                        midLine = midLine(o.optString("midLine")),
                     )
                     if (tool in setOf(DrawingTool.LONG, DrawingTool.SHORT) &&
                         (item.stopPrice == null || !item.p1.isFinite() || !item.p2.isFinite() ||
@@ -208,7 +215,8 @@ object ChartDrawings {
                     .put("targetColor", color(d.targetColor))
                     .put("stopColor", color(d.stopColor))
                     .put("dash", if (d.dash.isEmpty()) JSONObject.NULL else JSONArray(d.dash))
-                    .put("channelWidth", d.channelWidth?.toString()?.toDouble()),
+                    .put("channelWidth", d.channelWidth?.toString()?.toDouble())
+                    .put("midLine", midLine(d.midLine)),
             )
         }
         root.put(key, array)

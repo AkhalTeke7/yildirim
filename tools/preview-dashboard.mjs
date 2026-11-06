@@ -181,7 +181,10 @@ const PAIRS = [
 // A deterministic walk, so the same shape greets every reload.
 function candles(count, intervalValue, base) {
   const interval = INTERVALS.find((entry) => entry.value === intervalValue) || INTERVALS[2];
-  const now = Date.UTC(2026, 10, 4, 9, 0, 0);
+  // Anchor the newest bar to the open of the current one. A frozen history dates
+  // every bar in the past — and a chart whose newest bar is expired draws no live
+  // countdown anywhere in the preview. The walk itself stays deterministic.
+  const now = Date.now() - (Date.now() % interval.ms);
   let seed = 7, price = base;
   const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   const out = [];
@@ -319,7 +322,7 @@ function api(pathname, method, body, url) {
   }
   if (pathname === '/api/features') return { features: FEATURES };
   if (pathname === '/api/settings') {
-    return { themeMode: 'NIGHT', themes: [], skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
+    return { themeMode: 'NIGHT', themeBackground: '#0A0A0A', themeFilled: '#FFFFFF', themes: ['NIGHT', 'DAY', 'DAWN', 'NAVY', 'CUSTOM'].map((name) => ({ id: name, label: name.charAt(0) + name.slice(1).toLowerCase() })), skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
   }
   // Send to journal reads both of these: the session stamp it fills in, and the
   // strategy list its picker offers.

@@ -503,6 +503,10 @@ object RemoteJson {
         }
         return JSONObject()
             .put("themeMode", settings.themeMode.name)
+            // The custom pair (ThemeMode.CUSTOM): derivation math on both
+            // clients turns these two hexes into the full palette.
+            .put("themeBackground", settings.themeBackground)
+            .put("themeFilled", settings.themeFilled)
             .put("language", "en")
             .put("hiddenPairs", JSONArray(settings.hiddenPairs))
             .put("activeProvider", settings.activeProvider)

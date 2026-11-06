@@ -21,6 +21,8 @@ val LocalDossier = staticCompositionLocalOf { NightPalette }
 fun PriceAlertTheme(
     mode: ThemeMode,
     language: AppLanguage = AppLanguage.EN,
+    customBackground: String = "",
+    customFilled: String = "",
     content: @Composable () -> Unit,
 ) {
     val palette = when (mode) {
@@ -28,6 +30,7 @@ fun PriceAlertTheme(
         ThemeMode.DAY -> DayPalette
         ThemeMode.DAWN -> DawnPalette
         ThemeMode.NAVY -> NavyPalette
+        ThemeMode.CUSTOM -> customPalette(customBackground, customFilled) ?: NightPalette
     }
     val scheme = if (palette.dark) {
         darkColorScheme(

@@ -126,6 +126,29 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     }
     repaintAttachments();
   });
+  // Clipboard images paste straight into the extras — the same path as the
+  // file picker. Without this, a screenshot could only be pasted as a link.
+  const onAttachPaste = async (event) => {
+    const items = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.type && item.type.startsWith('image/'));
+    if (!items.length) return;
+    event.preventDefault();
+    const room = Math.max(0, 5 - extraImages.length);
+    const picked = items.map((item) => item.getAsFile?.()).filter(Boolean).slice(0, room);
+    for (const file of picked) {
+      try {
+        extraImages.push(await downscaleImage(file));
+      } catch (error) {
+        status.textContent = error.message || 'That image could not be read.';
+        repaintAttachments();
+        return;
+      }
+    }
+    if (items.length > room) status.textContent = 'Only 5 extra photos can be attached — the rest were skipped.';
+    if (picked.length) repaintAttachments();
+  };
+  // Paste anywhere in the sheet body — the event bubbles from the focused
+  // field, and the listener dies with the sheet's DOM.
   const attachRow = el('div', { class: 'send-journal__attach-row' },
     button('Attach', { variant: 'quiet', icon: 'attach', onClick: () => attachInput.click() }),
     el('span', { class: 'send-journal__hint', text: 'Extra photos · optional · up to 5' }),
@@ -152,6 +175,7 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     el('div', { class: 'field__label', text: 'Journal' }), journalRow, journalCreateRoot,
     el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
     el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
+  body.addEventListener('paste', onAttachPaste);
   // Fetch the strategies when the dialog opens, not on save: the trader should see
   // what they are choosing from before they commit to anything.
   const loadJournals = api.get('/api/journal/folders')

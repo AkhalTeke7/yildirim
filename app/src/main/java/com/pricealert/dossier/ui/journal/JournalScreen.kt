@@ -122,6 +122,7 @@ import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
 import com.pricealert.dossier.ui.components.DossierTextField
+import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.SectionLabel
@@ -1563,6 +1564,7 @@ private fun JournalTradeForm(
     onSave: (TradeEntity) -> Unit,
 ) {
     val palette = Dossier.colors
+    val context = LocalContext.current
     val initialImages = remember(initial?.id) { journalImageSlots(initial ?: emptyTrade()) }
     val overflowImages = remember(initial?.id) { initialImages.drop(3) }
     var pair by remember(initial?.id) { mutableStateOf(initial?.pair ?: JOURNAL_PAIRS.first()) }
@@ -1674,6 +1676,33 @@ private fun JournalTradeForm(
         Spacer(Modifier.height(10.dp))
         DossierTextField(notes, { notes = it }, "Notes", singleLine = false, minLines = 3, placeholder = "Plan, execution, mistake, lesson… text-only trades need notes")
         Spacer(Modifier.height(12.dp))
+        // Screenshots on the clipboard paste into the first free chart slot —
+        // the same store path pickMedia uses, without the trip through the picker.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Screenshots paste straight into the first empty slot.", Modifier.weight(1f),
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
+            DossierButton("Paste image", {
+                val slot = images.indexOfFirst { it?.src.isNullOrBlank() }
+                if (slot == -1) {
+                    quickStrategyError = "All three chart slots are filled — clear one first."
+                    return@DossierButton
+                }
+                scope.launch {
+                    val pasted = clipboardImageUri(context)
+                    if (pasted == null) {
+                        quickStrategyError = "No readable image on the clipboard — save the screenshot first, or tap Browse."
+                        return@launch
+                    }
+                    onStoreImage(pasted)?.let { path ->
+                        activeImageSlot = slot
+                        images[slot] = JournalImageRef(path, captions[slot], slot)
+                        imageUrls[slot] = ""
+                        quickStrategyError = ""
+                    } ?: run { quickStrategyError = "That image could not be stored." }
+                }
+            }, variant = ButtonVariant.GHOST)
+        }
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(3) { index ->
                 DossierCard(Modifier.width(250.dp)) {
@@ -1689,7 +1718,6 @@ private fun JournalTradeForm(
                     // goes in here, what it may weigh and what state it is in.
                     ImageDropTarget(
                         filled = ref?.src?.isNotBlank() == true,
-                        linked = ref?.src?.startsWith("http") == true,
                         onPick = {
                             activeImageSlot = index
                             pickMedia.launch(androidx.activity.result.PickVisualMediaRequest(
@@ -1956,7 +1984,8 @@ private fun JournalTradeCard(
             DirectionTag(trade.direction)
             Spacer(Modifier.weight(1f))
             Text(journalRankLabel(rank), fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.5.sp, letterSpacing = 1.sp, color = palette.dim)
+                fontSize = 9.5.sp, letterSpacing = 1.sp, color = palette.dim,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             if (showActions) {
                 IconButton(onClick = onDuplicate, modifier = Modifier.size(26.dp)) {
                     Icon(Icons.Filled.ContentCopy, "Duplicate dossier", tint = palette.dim,
@@ -1966,24 +1995,27 @@ private fun JournalTradeCard(
         }
         Spacer(Modifier.height(11.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(trade.pair, Modifier.weight(1f), fontFamily = Dossier.fonts.fraunces,
-                fontWeight = FontWeight.Bold, fontSize = 25.sp, color = palette.bone, maxLines = 1)
+            Text(trade.pair.singleLineDisplay(), Modifier.weight(1f), fontFamily = Dossier.fonts.fraunces,
+                fontWeight = FontWeight.Bold, fontSize = 25.sp, color = palette.bone,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             Text(pnl?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—",
                 fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 25.sp,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 color = when { pnl == null -> palette.dim; pnl > 0 -> palette.up; pnl < 0 -> palette.red; else -> palette.muted })
         }
         Spacer(Modifier.height(7.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(strategies.joinToString(" · ").ifBlank { "—" },
                 fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.red,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             Text("  ·  ${journalTradeDate(trade)}", fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.sp, color = palette.dim)
+                fontSize = 10.sp, color = palette.dim,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         if (trade.tags.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text("TAGS · ${trade.tags}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-                color = palette.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("TAGS · ${trade.tags.singleLineDisplay()}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                color = palette.dim, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(13.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
@@ -2270,12 +2302,12 @@ private fun EmptyHint(text: String) {
 }
 
 /**
- * The chart-slot file chooser: one bordered row that says what to attach, how big
- * it may be, and — once filled — that tapping replaces it. The native picker still
- * does the work; this is only its surface.
+ * The chart-slot file chooser — the browser dropzone's twin: an icon and one
+ * action word, nothing else. The native picker does the work; this is only its
+ * surface.
  */
 @Composable
-private fun ImageDropTarget(filled: Boolean, linked: Boolean, onPick: () -> Unit) {
+private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
     val palette = Dossier.colors
     Row(
         Modifier
@@ -2286,6 +2318,7 @@ private fun ImageDropTarget(filled: Boolean, linked: Boolean, onPick: () -> Unit
             .clickable(onClick = onPick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Box(
             Modifier
@@ -2297,31 +2330,9 @@ private fun ImageDropTarget(filled: Boolean, linked: Boolean, onPick: () -> Unit
         ) {
             Icon(
                 if (filled) Icons.Filled.Check else Icons.Filled.FileUpload,
-                contentDescription = null,
+                contentDescription = if (filled) "Chart image attached" else "Choose chart image",
                 tint = if (filled) palette.up else palette.bone,
                 modifier = Modifier.size(15.dp),
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                when {
-                    filled && linked -> "Link attached"
-                    filled -> "Chart image attached"
-                    else -> "Choose chart image"
-                },
-                fontFamily = Dossier.fonts.inter,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp,
-                color = palette.bone,
-                maxLines = 1,
-            )
-            Text(
-                if (filled) "TAP TO REPLACE" else "PNG OR JPG · UP TO 3 MB",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 8.5.sp,
-                color = palette.muted,
-                maxLines = 1,
             )
         }
         Text(

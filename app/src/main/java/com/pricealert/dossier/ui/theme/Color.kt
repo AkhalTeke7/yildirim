@@ -126,4 +126,4 @@ val NavyPalette = DossierColors(
     onDanger = Color(0xFF071725),
 )
 
-enum class ThemeMode { NIGHT, DAY, DAWN, NAVY }
+enum class ThemeMode { NIGHT, DAY, DAWN, NAVY, CUSTOM }

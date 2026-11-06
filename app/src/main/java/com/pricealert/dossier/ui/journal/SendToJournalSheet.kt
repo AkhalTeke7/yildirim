@@ -50,7 +50,6 @@ import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
 import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.db.JournalFolderEntity
-import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.journal.JournalChartRenderer
 import com.pricealert.dossier.journal.positionSummary
 import com.pricealert.dossier.ui.markets.ChartDrawing
@@ -59,11 +58,10 @@ import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.ButtonVariant
+import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
 import java.util.Locale
 
 /**
@@ -94,6 +92,7 @@ internal fun SendToJournalSheet(
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
+    var attachNotice by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var folders by remember { mutableStateOf(emptyList<JournalFolderEntity>()) }
     var journalSel by remember { mutableStateOf(defaultJournal) }
@@ -114,16 +113,12 @@ internal fun SendToJournalSheet(
     val previewPathState = remember { mutableStateOf<String?>(null) }
     val previewBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, candles, drawings) {
         val bitmap = withContext(Dispatchers.IO) {
-            val session = MarketSessions.labelAt(Instant.now(), ZoneId.systemDefault())
             JournalChartRenderer.render(
                 context = context,
                 candles = candles,
                 drawings = drawings,
                 symbol = symbol,
                 timeframeLabel = timeframeLabel,
-                session = session,
-                note = "",
-                directions = listOfNotNull(position?.direction),
             )?.let { path ->
                 previewPathState.value = path
                 BitmapFactory.decodeFile(path)?.asImageBitmap()
@@ -149,7 +144,25 @@ internal fun SendToJournalSheet(
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && extras.size < 5) {
             extras += uri to extras.size
+            attachNotice = ""
         }
+    }
+
+    // Screenshots ride the clipboard in the same way they ride the file picker.
+    // The helper copies the bytes into our cache, so the URI it hands back is a
+    // plain file the rest of the pipeline already understands.
+    fun pasteIntoExtras() {
+        if (extras.size >= 5) {
+            attachNotice = "Up to 5 extra photos."
+            return
+        }
+        val pasted = clipboardImageUri(context)
+        if (pasted == null) {
+            attachNotice = "No readable image on the clipboard — save the screenshot first, or press Add photo."
+            return
+        }
+        extras += pasted to extras.size
+        attachNotice = ""
     }
 
     Dialog(onDismissRequest = { if (!sending) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -363,6 +376,20 @@ internal fun SendToJournalSheet(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(palette.panel)
                                     .border(1.dp, palette.lineStrong, RoundedCornerShape(8.dp))
+                                    .clickable { pasteIntoExtras() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LineIcon("image", size = 22.dp, tint = palette.muted)
+                                    Text("Paste", color = palette.muted, fontSize = 9.sp, fontFamily = Dossier.fonts.jetbrainsMono)
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .size(120.dp, 96.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.panel)
+                                    .border(1.dp, palette.lineStrong, RoundedCornerShape(8.dp))
                                     .clickable {
                                         pickMedia.launch(
                                             androidx.activity.result.PickVisualMediaRequest(
@@ -378,6 +405,10 @@ internal fun SendToJournalSheet(
                                 }
                             }
                         }
+                    }
+                    if (attachNotice.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(attachNotice, color = palette.dim, fontSize = 8.5.sp, fontFamily = Dossier.fonts.jetbrainsMono)
                     }
                 }
 

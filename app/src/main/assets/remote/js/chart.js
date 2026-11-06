@@ -118,6 +118,7 @@ function cleanDrawingStyle(value) {
   else if (value.dash === 'dashed') out.dash = [5, 3];
   else if (value.dash === 'dotted') out.dash = [2, 2];
   else if (Array.isArray(value.dash)) out.dash = value.dash;
+  out.midLine = isMidLine(value.midLine);
   return out;
 }
 /**
@@ -126,6 +127,16 @@ function cleanDrawingStyle(value) {
  */
 function dashOf(value, fallback = []) {
   return Array.isArray(value) && value.length ? value : fallback;
+}
+
+/** Equilibrium-line dash preset for the rectangle tool (`midLine`). */
+function midLineDash(value) {
+  return value === 'dot' ? [2, 3] : value === 'dash' ? [6, 4] : [];
+}
+
+/** Only the three supported values survive a round trip; anything else is "off". */
+function isMidLine(value) {
+  return value === 'solid' || value === 'dash' || value === 'dot' ? value : null;
 }
 
 /**
@@ -585,14 +596,72 @@ function buildDrawing(kind, a, b) {
   }
 
   /**
+   * The whole top/bottom/left/right edge of a rectangle under the pointer — the
+   * same finger-sized drag target the position bands get, in any state and not
+   * only when the drawing is selected. Returns the nearest edge part.
+   */
+  function rectEdgeAt(x, y) {
+    if (!geometry) return null;
+    const tolerance = 10;
+    let best = null;
+    let bestDistance = tolerance;
+    for (const d of drawings.slice().reverse()) {
+      if (d.locked || d.tool !== 'rect') continue;
+      const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
+      const left = Math.min(x1, x2), right = Math.max(x1, x2);
+      const y1 = geometry.yAt(d.p1), y2 = geometry.yAt(d.p2);
+      const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
+      const inX = x >= left - tolerance && x <= right + tolerance;
+      const inY = y >= top - tolerance && y <= bottom + tolerance;
+      if (inX) {
+        for (const [part, distance] of [['edge-top', Math.abs(y - top)], ['edge-bottom', Math.abs(y - bottom)]]) {
+          if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
+        }
+      }
+      if (inY) {
+        for (const [part, distance] of [['edge-left', Math.abs(x - left)], ['edge-right', Math.abs(x - right)]]) {
+          if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
+        }
+      }
+    }
+    return best;
+  }
+
+
+  /**
+   * The whole left/right time edge of a LONG/SHORT position under the pointer —
+   * the same finger-sized drag target the rectangle's vertical edges get, in any
+   * state and not only when the drawing is selected. Drags start the existing
+   * 'position-start' (t1) / 'position-end' (t2) edit gesture.
+   */
+  function positionXEdgeAt(x, y) {
+    if (!geometry) return null;
+    const tolerance = 10;
+    let best = null;
+    let bestDistance = tolerance;
+    for (const d of drawings.slice().reverse()) {
+      if (!isPosition(d.tool) || d.locked || !Number.isFinite(d.stopPrice)) continue;
+      const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
+      const ys = [geometry.yAt(d.p1), geometry.yAt(d.p2), geometry.yAt(d.stopPrice)];
+      const top = Math.min(...ys) - tolerance, bottom = Math.max(...ys) + tolerance;
+      if (y < top || y > bottom) continue;
+      for (const [part, candidate] of [['position-start', x1], ['position-end', x2]]) {
+        const distance = Math.abs(x - candidate);
+        if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
+      }
+    }
+    return best;
+  }
+
+  /**
    * The cursor shown while hovering a draggable handle. The handles themselves
    * are invisible on the web — the cursor is the only affordance — so every
    * hit-tested part maps to a direction-aware resize cursor.
    */
   function resizeCursor(part, d) {
-    if (part.startsWith('edge-') || part === 'position-start' || part === 'position-end' || part === 'v' ||
+    if (part === 'edge-left' || part === 'edge-right' || part === 'position-start' || part === 'position-end' || part === 'v' ||
         part === 'group-left' || part === 'group-right') return 'ew-resize';
-    if (part === 'h' || part.startsWith('position-') || part === 'channel-up' || part === 'channel-down' ||
+    if (part === 'edge-top' || part === 'edge-bottom' || part === 'h' || part.startsWith('position-') || part === 'channel-up' || part === 'channel-down' ||
         part === 'group-top' || part === 'group-bottom') return 'ns-resize';
     if (part === 'brush-nw' || part === 'brush-se') return 'nwse-resize';
     if (part === 'group-top-left' || part === 'group-bottom-right') return 'nwse-resize';
@@ -625,6 +694,10 @@ function buildDrawing(kind, a, b) {
         .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
       if (handle) return resizeCursor(handle.part, selected);
     }
+    const rectEdge = rectEdgeAt(p.x, p.y);
+    if (rectEdge) return resizeCursor(rectEdge.part, rectEdge.drawing);
+    const positionXEdge = positionXEdgeAt(p.x, p.y);
+    if (positionXEdge) return resizeCursor(positionXEdge.part, positionXEdge.drawing);
     return positionLineAt(p.x, p.y) ? 'ns-resize' : null;
   }
   // The frame is calculated in time/price, then projected with the candle viewport.
@@ -814,6 +887,26 @@ function buildDrawing(kind, a, b) {
         const start = pointOf(p.x, p.y);
         canvas.focus({ preventScroll: true });
         gesture = { mode: 'edit', originals: [lineHit.drawing], part: lineHit.part, start, x: p.x, y: p.y, moved: false };
+        schedule();
+        return;
+      }
+      // And so is the whole edge of a rectangle — same drag target, same any-state rule.
+      const rectHit = !event.shiftKey && !multiSelectMode ? rectEdgeAt(p.x, p.y) : null;
+      if (rectHit) {
+        if (!selectedIds.has(rectHit.drawing.id)) setSelection([rectHit.drawing.id], rectHit.drawing.id);
+        const start = pointOf(p.x, p.y);
+        canvas.focus({ preventScroll: true });
+        gesture = { mode: 'edit', originals: [rectHit.drawing], part: rectHit.part, start, x: p.x, y: p.y, moved: false };
+        schedule();
+        return;
+      }
+      // And so are the two time edges of a position — the X-axis drag the canvas used to demand a first click to reach.
+      const positionXEdge = !event.shiftKey && !multiSelectMode ? positionXEdgeAt(p.x, p.y) : null;
+      if (positionXEdge) {
+        if (!selectedIds.has(positionXEdge.drawing.id)) setSelection([positionXEdge.drawing.id], positionXEdge.drawing.id);
+        const start = pointOf(p.x, p.y);
+        canvas.focus({ preventScroll: true });
+        gesture = { mode: 'edit', originals: [positionXEdge.drawing], part: positionXEdge.part, start, x: p.x, y: p.y, moved: false };
         schedule();
         return;
       }
@@ -1678,6 +1771,19 @@ function buildDrawing(kind, a, b) {
           ctx.fillStyle = d.color || style.accent;
           ctx.globalAlpha = 0.95;
           ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          // Optional equilibrium line through the middle of the box, in three
+          // dash styles — the bit an FVG or a range actually wants marked.
+          if (d.midLine) {
+            const midY = (y1 + y2) / 2;
+            ctx.save();
+            ctx.globalAlpha = 0.85;
+            ctx.setLineDash(midLineDash(d.midLine));
+            ctx.beginPath();
+            ctx.moveTo(Math.min(x1, x2), midY);
+            ctx.lineTo(Math.max(x1, x2), midY);
+            ctx.stroke();
+            ctx.restore();
+          }
           break;
         case 'ellipse':
           ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(1, Math.abs(x2 - x1) / 2), Math.max(1, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
@@ -2187,7 +2293,7 @@ function buildDrawing(kind, a, b) {
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       notifySelection(); emitDrawings();
     },
-    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth, targetColor, stopColor } = {}) {
+    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth, targetColor, stopColor, midLine } = {}) {
       const selected = selectedDrawings();
       if (!selected.length) return;
       // `dash` arrives as a style name ('solid' | 'dashed' | 'dotted') from the
@@ -2213,7 +2319,8 @@ function buildDrawing(kind, a, b) {
         const isPositionTool = d.tool === 'long' || d.tool === 'short';
         if (isPositionTool && typeof targetColor === 'string' && /^#[0-9a-f]{6}$/i.test(targetColor)) next.targetColor = targetColor.toLowerCase();
         if (isPositionTool && typeof stopColor === 'string' && /^#[0-9a-f]{6}$/i.test(stopColor)) next.stopColor = stopColor.toLowerCase();
-        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor'];
+        if (d.tool === 'rect' && midLine !== undefined) next.midLine = isMidLine(midLine);
+        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor', 'midLine'];
         const patch = {};
         for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
         if (!Object.keys(patch).length) continue;

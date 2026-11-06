@@ -1,18 +1,27 @@
 package com.pricealert.dossier.data.ai
 
 import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.backtest.HistDataStore
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.EconEvent
+import com.pricealert.dossier.data.local.Candle
+import com.pricealert.dossier.data.local.ChartTimeframe
+import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
+import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.ui.news.COUNTRIES
 import com.pricealert.dossier.ui.news.currentWeekRange
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 /** One model-issued tool call, parsed from a fenced ```tool JSON block. */
 data class ToolCall(val name: String, val args: JSONObject)
@@ -27,6 +36,9 @@ object LocalTools {
     val READ_TOOLS = setOf(
         "read_functions",
         "get_prices",
+        "get_candles",
+        "web_search",
+        "fetch_page",
         "list_alerts",
         "list_triggered",
         "journal_summary",
@@ -45,6 +57,16 @@ object LocalTools {
         ```
         Available tools (all run locally on the phone, no server):
         - get_prices {} — latest prices of the tracked markets (47 symbols).
+        - get_candles {"pair":"Gold / USD","interval":"15","limit":100} — OHLCV candles of a
+          tracked pair. interval is a chart timeframe code: 1, 5, 15, 30, 45M, 1H, 2H, 3H, 4H,
+          5H, 1D (default 15). limit caps at 300 bars (default 100). The last bar may still be
+          forming. Use this whenever a question needs real price action, order blocks, S/R, FVGs,
+          or volatility — never guess candles.
+        - web_search {"query":"Yahoo Finance gold CPI preview"} — keyless web search, returns up
+          to 6 results (title, url, snippet). Use it for anything about current news, events,
+          central banks, or analyst expectations you do not know or cannot verify.
+        - fetch_page {"url":"https://…"} — read a web page as text (first ~6000 chars). Follows
+          the top search hit when the snippet is not enough. Only http(s).
         - list_alerts {} — pending price alerts with pair, target, direction, channel.
         - list_triggered {} — recently triggered alert events.
         - journal_summary {} — trade count, win rate, net P/L and the latest trades.
@@ -56,6 +78,9 @@ object LocalTools {
         Rules: at most 2 tool calls per reply; never invent tool names; after the Tool
         result arrives, answer in normal Markdown without another tool call unless strictly
         necessary. pair must be exactly one of: ${TRACKED_PAIRS.joinToString(", ") { it.pair }}.
+        For news/analysis workflows the intended order is web_search (find sources), then
+        fetch_page (read the best one), then answer in Markdown; and get_candles before any
+        structural call.
     """.trimIndent()
 
     /** Mirrors parseToolCall() in the website's aiCore.js. */
@@ -102,6 +127,9 @@ class AiTools(private val app: PriceAlertApp) {
             when (call.name) {
                 "read_functions" -> readFunctions()
                 "get_prices" -> getPrices()
+                "get_candles" -> getCandles(args)
+                "web_search" -> webSearch(args)
+                "fetch_page" -> fetchPage(args)
                 "list_alerts" -> listAlerts()
                 "list_triggered" -> listTriggered()
                 "journal_summary" -> journalSummary()
@@ -297,5 +325,225 @@ class AiTools(private val app: PriceAlertApp) {
         if (usedCache) result.put("cached", true)
         if (stale) result.put("note", "The live calendar feed did not answer, so these are the saved events for the week.")
         return result
+    }
+
+    // ------------------------------------------------------------------ candles
+
+    /** One reused feed per symbol|interval, StructureMonitor-style; never touches the UI's chartFeed. */
+    private val candleFeeds = HashMap<String, TradingViewChartFeed>()
+
+    private val minuteUtc = SimpleDateFormat("yyyy-MM-dd HH:mm'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+
+    private fun toolError(message: String): JSONObject = JSONObject().put("error", message)
+
+    private suspend fun getCandles(args: JSONObject): JSONObject {
+        val rawPair = args.optString("pair").trim()
+        if (rawPair.isBlank()) return toolError("args.pair is required — one of: " + TRACKED_PAIRS.joinToString(", ") { it.pair })
+        val squashed = rawPair.replace(" / ", "/")
+        val tracked = TRACKED_PAIRS.firstOrNull { it.pair.equals(rawPair, ignoreCase = true) }
+            ?: TRACKED_PAIRS.firstOrNull { it.pair.replace(" / ", "/").equals(squashed, ignoreCase = true) }
+            ?: TRACKED_PAIRS.firstOrNull { it.symbol.equals(rawPair, ignoreCase = true) }
+            ?: return toolError("Unknown pair '$rawPair'. Use exactly one of: " + TRACKED_PAIRS.joinToString(", ") { it.pair })
+
+        val cleaned = args.optString("interval").trim().uppercase(Locale.US).ifBlank { DEFAULT_CHART_INTERVAL }
+        val normalized = when {
+            ChartTimeframe.isSupported(cleaned) -> cleaned
+            cleaned.endsWith("M") && ChartTimeframe.isSupported(cleaned.dropLast(1)) -> cleaned.dropLast(1) // 15M -> 15
+            cleaned == "D" -> "1D"
+            else -> cleaned
+        }
+        val timeframe = ChartTimeframe.of(normalized)
+            ?: return toolError("Unsupported interval '${args.optString("interval")}'. Use a chart timeframe code: 1, 5, 15, 30, 45M, 1H, 2H, 3H, 4H, 5H, 1D.")
+
+        val limit = args.optInt("limit", 100).coerceIn(20, 300)
+
+        // Prefer a short-lived live feed; HistDataStore's imported minutes are the offline floor.
+        val key = "${tracked.symbol}|${timeframe.value}"
+        val feed = synchronized(candleFeeds) {
+            candleFeeds.getOrPut(key) {
+                TradingViewChartFeed(
+                    OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build(),
+                    requireSeriesCompletion = true,
+                )
+            }
+        }
+        runCatching {
+            synchronized(feed) { feed.open(tracked.symbol, timeframe.value, limit.coerceAtLeast(300).coerceAtMost(5_000)) }
+        }
+
+        val deadline = System.currentTimeMillis() + 9_000L
+        var snapshot = feed.state.value
+        while (snapshot.candles.isEmpty() && System.currentTimeMillis() < deadline) {
+            delay(250)
+            snapshot = feed.state.value
+        }
+        var bars: List<Candle> = snapshot.candles
+        var source = "tradingview"
+        if (bars.isEmpty()) {
+            val store = HistDataStore.instance(app)
+            val minutes = (timeframe.barMs / 60_000L).toInt().coerceAtLeast(1)
+            if (runCatching { store.last(tracked.symbol) }.getOrNull() != null) {
+                val now = System.currentTimeMillis()
+                bars = runCatching { store.aggregate(tracked.symbol, now - minutes * 60_000L * (limit + 25L), now, minutes) }
+                    .getOrDefault(emptyList())
+                source = "histdata-import"
+            }
+        }
+        if (bars.isEmpty()) {
+            return toolError("Candles for ${tracked.pair} / ${timeframe.label} did not arrive. TradingView may be unreachable and no HistData import exists for it — try again in a few seconds.")
+        }
+
+        val trimmed = bars.takeLast(limit)
+        val out = JSONArray()
+        trimmed.forEachIndexed { index, bar ->
+            out.put(
+                JSONObject()
+                    .put("t", minuteUtc.format(Date(bar.time)))
+                    .put("o", round4(bar.open))
+                    .put("h", round4(bar.high))
+                    .put("l", round4(bar.low))
+                    .put("c", round4(bar.close))
+                    .put("v", round2(bar.volume))
+                    .apply { if (index == trimmed.lastIndex) put("forming", true) },
+            )
+        }
+        return JSONObject()
+            .put("pair", tracked.pair)
+            .put("interval", timeframe.label)
+            .put("count", trimmed.size)
+            .put("source", source)
+            .put("note", "The last candle is still forming; any analysis that needs closed bars should ignore it.")
+            .put("candles", out)
+    }
+
+    private fun round2(value: Double): Double = Math.round(value * 100.0) / 100.0
+    private fun round4(value: Double): Double = Math.round(value * 10_000.0) / 10_000.0
+
+    // ------------------------------------------------------------------ web search
+
+    private val searchHttp = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private val htmlEntityMap = mapOf(
+        "&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"", "&#39;" to "'",
+        "&apos;" to "'", "&nbsp;" to " ", "&#x27;" to "'", "&#8217;" to "'", "&#8216;" to "'",
+        "&#8220;" to "\"", "&#8221;" to "\"", "&#8211;" to "-", "&#8212;" to "-",
+    )
+
+    private fun decodeEntities(text: String): String {
+        var out = text
+        htmlEntityMap.forEach { (from, to) -> out = out.replace(from, to) }
+        out = Regex("&#(\\d+);").replace(out) { m -> runCatching { String(Character.toChars(m.groupValues[1].toInt())) }.getOrDefault(m.value) }
+        out = Regex("&#x([0-9a-fA-F]+);").replace(out) { m -> runCatching { String(Character.toChars(m.groupValues[1].toInt(16))) }.getOrDefault(m.value) }
+        return out
+    }
+
+    private fun stripTags(html: String): String =
+        decodeEntities(
+            html.replace(Regex("(?s)<(script|style|noscript)[^>]*>.*?</\\1>", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("<[^>]+>"), " "),
+        ).replace(Regex("\\s+"), " ").trim()
+
+    private suspend fun webSearch(args: JSONObject): JSONObject {
+        val query = args.optString("query").trim()
+        if (query.isBlank()) return toolError("args.query is required")
+        val capped = query.take(200)
+        val target = "https://lite.duckduckgo.com/lite/?q=" + java.net.URLEncoder.encode(capped, "UTF-8")
+        val body = httpGet(target) ?: return ddgInstantAnswer(capped)
+        // Lite markup: <a class="result-link" href="URL">Title</a> … <td class="result-snippet">…</td>
+        val links = Regex("""<a[^>]*class=["'][^"']*result-link[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", RegexOption.IGNORE_CASE)
+            .findAll(body).toList()
+        val snippets = Regex("""<td[^>]*class=["'][^"']*result-snippet[^"']*["'][^>]*>(.*?)</td>""", RegexOption.IGNORE_CASE)
+            .findAll(body).toList().map { stripTags(it.groupValues[1]) }
+        val results = JSONArray()
+        links.take(6).forEachIndexed { index, match ->
+            val url = decodeEntities(match.groupValues[1])
+            if (!url.startsWith("http")) return@forEachIndexed
+            results.put(
+                JSONObject()
+                    .put("title", stripTags(match.groupValues[2]))
+                    .put("url", url)
+                    .put("snippet", snippets.getOrNull(index) ?: ""),
+            )
+        }
+        if (results.length() == 0) return ddgInstantAnswer(capped)
+        return JSONObject().put("query", capped).put("results", results)
+    }
+
+    /** Keyless JSON fallback used when the Lite HTML page cannot be parsed or reached. */
+    private suspend fun ddgInstantAnswer(query: String): JSONObject {
+        val body = httpGet("https://api.duckduckgo.com/?q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&format=json&no_html=1&skip_disambig=1")
+            ?: return toolError("web_search failed — check the connection")
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return toolError("web_search returned an unreadable answer")
+        val results = JSONArray()
+        val abstract = json.optString("AbstractText").trim()
+        val abstractUrl = json.optString("AbstractURL").trim()
+        if (abstract.isNotBlank()) {
+            results.put(JSONObject().put("title", json.optString("Heading").ifBlank { query }).put("url", abstractUrl).put("snippet", abstract.take(500)))
+        }
+        val related = json.optJSONArray("RelatedTopics") ?: JSONArray()
+        for (i in 0 until related.length()) {
+            if (results.length() >= 6) break
+            val item = related.optJSONObject(i) ?: continue
+            val text = item.optString("Text").trim()
+            val firstUrl = item.optString("FirstURL").trim()
+            if (text.isNotBlank() && firstUrl.startsWith("http")) {
+                results.put(JSONObject().put("title", text.take(120)).put("url", firstUrl).put("snippet", text.take(400)))
+            }
+        }
+        if (results.length() == 0) return toolError("No results for '$query' — try a different query")
+        return JSONObject().put("query", query).put("results", results)
+    }
+
+    private suspend fun fetchPage(args: JSONObject): JSONObject {
+        val url = args.optString("url").trim()
+        if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(url)) {
+            return toolError("args.url must be an absolute http(s) URL")
+        }
+        val body = httpGet(url) ?: return toolError("fetch_page could not reach $url")
+        val titleMatch = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(body)
+        val title = titleMatch?.let { stripTags(it.groupValues[1]).take(160) }.orEmpty()
+        val text = stripTags(body).take(6_000)
+        if (text.isBlank()) return toolError("fetch_page found no readable text at $url")
+        return JSONObject()
+            .put("url", url)
+            .put("title", title)
+            .put("text", text)
+    }
+
+    private suspend fun httpGet(url: String): String? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Yildirim/Android Chrome/124.0 Mobile Safari/537.36")
+            .header("Accept", "text/html,application/json;q=0.9,*/*;q=0.5")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .build()
+        try {
+            searchHttp.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val reader = response.body?.byteStream()?.bufferedReader(Charsets.UTF_8) ?: return@use null
+                // Cap the body at 512 KB — a runaway page must not eat the phone.
+                val buffer = CharArray(6_144)
+                val out = StringBuilder()
+                var total = 0
+                while (total < 524_288) {
+                    val read = reader.read(buffer)
+                    if (read <= 0) break
+                    out.appendRange(buffer, 0, read)
+                    total += read
+                }
+                out.toString()
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            null
+        }
     }
 }

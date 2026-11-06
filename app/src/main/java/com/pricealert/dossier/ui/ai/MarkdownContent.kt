@@ -1,7 +1,12 @@
 package com.pricealert.dossier.ui.ai
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,23 +21,43 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import com.pricealert.dossier.ui.theme.Dossier
 
+private const val TAG_URL = "md-url"
+private const val TAG_SPOILER = "md-spoiler"
+
+/**
+ * Markdown for the AI console — the phone's half of the same grammar the web
+ * dashboard renders (app/src/main/assets/remote/js/markdown.js).
+ *
+ * Subset, on purpose and in the spirit of jlevy/markform: plain text in, a strict
+ * documented grammar, no raw HTML. HTML comments are invisible, spoilers are
+ * masked until tapped, and every link must be absolute http(s).
+ */
 @Composable
 internal fun MarkdownContent(markdown: String) {
     val palette = Dossier.colors
-    val lines = markdown.replace("\r\n", "\n").lines()
+    val cleaned = markdown.replace("\r\n", "\n").replace(Regex("(?s)<!--.*?-->"), "")
+    val lines = cleaned.lines()
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         var index = 0
         while (index < lines.size) {
@@ -40,26 +65,22 @@ internal fun MarkdownContent(markdown: String) {
             when {
                 line.isBlank() -> index++
                 line.trimStart().startsWith("```") -> {
+                    val language = line.trim().removePrefix("```").trim()
                     index++
                     val code = buildList {
                         while (index < lines.size && !lines[index].trimStart().startsWith("```")) add(lines[index++])
                         if (index < lines.size) index++
                     }.joinToString("\n")
-                    Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.bg)
-                            .border(1.dp, palette.line, RoundedCornerShape(6.dp)).padding(10.dp),
-                    ) {
-                        Text(code, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp,
-                            lineHeight = 16.sp, color = palette.muted)
-                    }
+                    MarkdownCodeBlock(language, code)
                 }
                 index + 1 < lines.size && isTableSeparator(lines[index + 1]) && line.contains('|') -> {
+                    val alignment = splitCells(lines[index + 1]).map(::columnAlign)
                     val rows = mutableListOf(splitCells(line))
                     index += 2
                     while (index < lines.size && lines[index].contains('|') && lines[index].isNotBlank()) {
                         rows += splitCells(lines[index++])
                     }
-                    MarkdownTable(rows)
+                    MarkdownTable(rows, alignment)
                 }
                 line.trimStart().startsWith(">") -> {
                     val quote = buildList {
@@ -81,24 +102,47 @@ internal fun MarkdownContent(markdown: String) {
                         lineHeight = 22.sp, color = palette.bone)
                     index++
                 }
-                isListLine(line) -> {
-                    val item = line.trim().replace(Regex("^(?:[-*+]\\s+|\\d+[.)]\\s+)"), "")
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text("•", color = palette.red, fontSize = 15.sp, lineHeight = 20.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(inlineMarkdown(item), fontFamily = Dossier.fonts.inter, fontSize = 13.sp,
-                            lineHeight = 19.sp, color = palette.bone, modifier = Modifier.weight(1f))
+                Regex("^\\s{0,3}([-*_])(?:\\s*\\1){2,}\\s*$").containsMatchIn(line) -> {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Box(Modifier.fillMaxWidth().size(1.dp).background(palette.line))
                     }
                     index++
+                }
+                isTaskLine(line) -> {
+                    var cursor = index
+                    val items = mutableListOf<Pair<Boolean, String>>()
+                    while (cursor < lines.size && isTaskLine(lines[cursor])) {
+                        val match = Regex("^\\s{0,3}[-*+]\\s+\\[( |x|X)]\\s+(.*)$").matchEntire(lines[cursor])!!
+                        items += (match.groupValues[1].trim().lowercase() == "x") to match.groupValues[2]
+                        cursor++
+                    }
+                    items.forEach { (checked, item) -> TaskRow(checked, item) }
+                    index = cursor
+                }
+                isListLine(line) -> {
+                    val ordered = Regex("^\\s{0,3}\\d+[.)]\\s+").containsMatchIn(line)
+                    if (ordered) {
+                        val start = Regex("^\\s{0,3}(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+                        var number = start
+                        while (index < lines.size && Regex("^\\s{0,3}\\d+[.)]\\s+").containsMatchIn(lines[index])) {
+                            val item = lines[index].trim().replaceFirst(Regex("^\\d+[.)]\\s+"), "")
+                            NumberedRow(number, item)
+                            number++
+                            index++
+                        }
+                    } else {
+                        while (index < lines.size && Regex("^\\s{0,3}[-*+]\\s+").containsMatchIn(lines[index]) && !isTaskLine(lines[index])) {
+                            val item = lines[index].trim().replace(Regex("^[-*+]\\s+"), "")
+                            BulletRow(item)
+                            index++
+                        }
+                    }
                 }
                 else -> {
                     val paragraph = buildList {
                         while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines, index)) add(lines[index++].trim())
                     }.joinToString(" ")
-                    if (paragraph.isNotBlank()) Text(
-                        inlineMarkdown(paragraph), fontFamily = Dossier.fonts.inter, fontSize = 13.5.sp,
-                        lineHeight = 20.sp, color = palette.bone,
-                    ) else index++
+                    if (paragraph.isNotBlank()) InteractiveParagraph(paragraph, 13.5.sp, 20.sp) else index++
                 }
             }
         }
@@ -106,7 +150,128 @@ internal fun MarkdownContent(markdown: String) {
 }
 
 @Composable
-private fun MarkdownTable(rows: List<List<String>>) {
+private fun MarkdownCodeBlock(language: String, code: String) {
+    val palette = Dossier.colors
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(palette.bg)
+            .border(1.dp, palette.line, RoundedCornerShape(8.dp)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(palette.panel2).padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(language.ifBlank { "code" }.uppercase(),
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                letterSpacing = 1.sp, color = palette.dim)
+            Spacer(Modifier.weight(1f))
+            Text(
+                "COPY",
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                letterSpacing = 1.sp, color = palette.muted,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
+                    Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
+                }.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        Text(
+            code,
+            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp,
+            lineHeight = 16.sp, color = palette.muted,
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
+        )
+    }
+}
+
+@Composable
+private fun BulletRow(item: String) {
+    val palette = Dossier.colors
+    Row(verticalAlignment = Alignment.Top) {
+        Text("•", color = palette.red, fontSize = 15.sp, lineHeight = 20.sp)
+        Spacer(Modifier.width(8.dp))
+        InteractiveParagraph(item, 13.sp, 19.sp, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun NumberedRow(number: Int, item: String) {
+    val palette = Dossier.colors
+    Row(verticalAlignment = Alignment.Top) {
+        Text("$number.", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp,
+            lineHeight = 19.sp, color = palette.red)
+        Spacer(Modifier.width(8.dp))
+        InteractiveParagraph(item, 13.sp, 19.sp, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun TaskRow(checked: Boolean, item: String) {
+    val palette = Dossier.colors
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier.size(17.dp).clip(RoundedCornerShape(4.dp))
+                .background(if (checked) palette.filled else palette.panel2)
+                .border(1.dp, if (checked) palette.filled else palette.lineStrong, RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) Text("✓", color = palette.onFilled, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(8.dp))
+        InteractiveParagraph(
+            item, 13.sp, 19.sp, Modifier.weight(1f),
+            styleOverride = if (checked) SpanStyle(color = palette.muted, textDecoration = TextDecoration.LineThrough) else null,
+        )
+    }
+}
+
+/** A paragraph whose links and spoilers are tappable. */
+@Composable
+private fun InteractiveParagraph(
+    source: String,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    modifier: Modifier = Modifier,
+    styleOverride: SpanStyle? = null,
+) {
+    val palette = Dossier.colors
+    val context = LocalContext.current
+    val revealed = remember { mutableStateListOf<Int>() }
+    val built = remember(source, revealed.toList(), styleOverride) {
+        buildInline(source, palette = palette, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride)
+    }
+    androidx.compose.foundation.text.ClickableText(
+        text = built,
+        modifier = modifier.fillMaxWidth(),
+        style = androidx.compose.ui.text.TextStyle(
+            fontFamily = Dossier.fonts.inter,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            color = palette.bone,
+        ),
+        onClick = { offset ->
+            built.getStringAnnotations(TAG_URL, offset, offset).firstOrNull()?.let { annotation ->
+                val uri = annotation.item
+                if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+                    } catch (notFound: ActivityNotFoundException) {
+                        Toast.makeText(context, "No browser application found", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return@ClickableText
+            }
+            built.getStringAnnotations(TAG_SPOILER, offset, offset).firstOrNull()?.let { annotation ->
+                val spoilerOrdinal = annotation.item.toIntOrNull() ?: return@let
+                if (spoilerOrdinal in revealed) revealed.remove(spoilerOrdinal) else revealed.add(spoilerOrdinal)
+            }
+        },
+    )
+}
+
+@Composable
+private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpec>) {
     val palette = Dossier.colors
     if (rows.isEmpty()) return
     val columns = rows.maxOfOrNull { it.size }?.coerceAtLeast(1) ?: 1
@@ -119,22 +284,40 @@ private fun MarkdownTable(rows: List<List<String>>) {
             Row {
                 repeat(columns) { columnIndex ->
                     val value = row.getOrElse(columnIndex) { "" }.trim()
+                    val align = alignment.getOrNull(columnIndex) ?: TextAlignSpec.Start
                     Box(
                         Modifier.width(width).background(if (rowIndex == 0) palette.panel2 else palette.panel)
                             .border(.5.dp, palette.line, RoundedCornerShape(0.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
                     ) {
                         Text(
-                            inlineMarkdown(value),
+                            inlineMarkdown(value, interactive = false),
                             fontFamily = if (rowIndex == 0) Dossier.fonts.spaceGrotesk else Dossier.fonts.inter,
                             fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
                             fontSize = 11.5.sp, lineHeight = 16.sp,
                             color = if (rowIndex == 0) palette.bone else palette.muted,
-                            maxLines = 4, overflow = TextOverflow.Ellipsis,
+                            textAlign = align.compose,
                         )
                     }
                 }
             }
         }
+    }
+}
+
+private enum class TextAlignSpec(val compose: androidx.compose.ui.text.style.TextAlign) {
+    Start(androidx.compose.ui.text.style.TextAlign.Start),
+    Center(androidx.compose.ui.text.style.TextAlign.Center),
+    End(androidx.compose.ui.text.style.TextAlign.End),
+}
+
+private fun columnAlign(cell: String): TextAlignSpec {
+    val trimmed = cell.trim()
+    val left = trimmed.startsWith(":")
+    val right = trimmed.endsWith(":")
+    return when {
+        left && right -> TextAlignSpec.Center
+        right -> TextAlignSpec.End
+        else -> TextAlignSpec.Start
     }
 }
 
@@ -145,16 +328,19 @@ private fun MarkdownCallout(lines: List<String>) {
     val label = when {
         first.contains("tip", true) || first.contains("نکته", true) || first.contains("پیشنهاد", true) -> "TIP"
         first.contains("warn", true) || first.contains("هشدار", true) -> "WARNING"
+        first.contains("caution", true) -> "CAUTION"
+        first.contains("important", true) -> "IMPORTANT"
         first.contains("risk", true) || first.contains("ریسک", true) -> "RISK"
         else -> "NOTE"
     }
     val accent = when (label) {
-        "WARNING", "RISK" -> palette.red
+        "WARNING", "RISK", "CAUTION" -> palette.red
         "TIP" -> palette.up
+        "IMPORTANT" -> palette.filled
         else -> palette.red
     }
-    val content = lines.mapIndexed { index, line ->
-        if (index == 0) line.replace(Regex("^(?:tip|note|warning|risk|نکته|توجه|هشدار|ریسک)\\s*[:：-]?\\s*", RegexOption.IGNORE_CASE), "") else line
+    val content = lines.mapIndexed { idx, line ->
+        if (idx == 0) line.replace(Regex("^(?:tip|note|warning|caution|important|risk|نکته|توجه|هشدار|ریسک)\\s*[:：-]?\\s*", RegexOption.IGNORE_CASE), "") else line
     }.filter(String::isNotBlank).joinToString(" ").ifBlank { lines.joinToString(" ") }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = .09f))
@@ -166,7 +352,7 @@ private fun MarkdownCallout(lines: List<String>) {
         Column {
             Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
                 fontSize = 9.sp, letterSpacing = 1.sp, color = accent)
-            Text(inlineMarkdown(content), fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp,
+            Text(inlineMarkdown(content, interactive = false), fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp,
                 lineHeight = 18.sp, color = palette.bone)
         }
     }
@@ -175,16 +361,20 @@ private fun MarkdownCallout(lines: List<String>) {
 private fun isCalloutLine(line: String): Boolean {
     val value = line.trim().removePrefix("> ").trim()
     return value.startsWith("💡") || value.startsWith("⚠") || value.startsWith("✅") ||
-        Regex("^(?:\\*\\*)?(?:tip|note|warning|risk|نکته|توجه|هشدار|ریسک)(?:\\*\\*)?\\s*[:：-]", RegexOption.IGNORE_CASE).containsMatchIn(value)
+        Regex("^(?:\\*\\*)?(?:tip|note|warning|risk|caution|important|نکته|توجه|هشدار|ریسک)(?:\\*\\*)?\\s*[:：-]", RegexOption.IGNORE_CASE).containsMatchIn(value)
 }
 
 private fun isListLine(line: String): Boolean =
     Regex("^\\s{0,3}(?:[-*+]\\s+|\\d+[.)]\\s+)").containsMatchIn(line)
 
+private fun isTaskLine(line: String): Boolean =
+    Regex("^\\s{0,3}[-*+]\\s+\\[[ xX]]\\s+").containsMatchIn(line)
+
 private fun startsBlock(lines: List<String>, index: Int): Boolean {
     val line = lines[index]
     return line.trimStart().startsWith("```") || line.trimStart().startsWith(">") ||
         Regex("^\\s{0,3}#{1,6}\\s+").containsMatchIn(line) || isListLine(line) || isCalloutLine(line) ||
+        Regex("^\\s{0,3}([-*_])(?:\\s*\\1){2,}\\s*$").containsMatchIn(line) ||
         (index + 1 < lines.size && line.contains('|') && isTableSeparator(lines[index + 1]))
 }
 
@@ -196,31 +386,100 @@ private fun isTableSeparator(line: String): Boolean {
 private fun splitCells(line: String): List<String> = line.trim().trim('|').split('|').map(String::trim)
 
 @Composable
-private fun inlineMarkdown(source: String): AnnotatedString {
+private fun inlineMarkdown(source: String, interactive: Boolean = true): AnnotatedString {
     val palette = Dossier.colors
-    val fonts = Dossier.fonts
-    return buildAnnotatedString {
-    val pattern = Regex("(\\*\\*.+?\\*\\*|__.+?__|~~.+?~~|`[^`]+`|(?<!\\*)\\*[^*]+\\*(?!\\*))")
-    var cursor = 0
-    pattern.findAll(source).forEach { match ->
-        append(source.substring(cursor, match.range.first))
-        val token = match.value
-        when {
-            token.startsWith("**") || token.startsWith("__") -> pushStyle(SpanStyle(fontWeight = FontWeight.Bold)).also {
-                append(token.substring(2, token.length - 2)); pop()
-            }
-            token.startsWith("~~") -> pushStyle(SpanStyle(color = palette.dim)).also {
-                append(token.substring(2, token.length - 2)); pop()
-            }
-            token.startsWith('`') -> pushStyle(SpanStyle(fontFamily = fonts.jetbrainsMono, color = palette.red, background = palette.panel2)).also {
-                append(token.substring(1, token.length - 1)); pop()
-            }
-            else -> pushStyle(SpanStyle(fontWeight = FontWeight.Medium, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)).also {
-                append(token.substring(1, token.length - 1)); pop()
-            }
-        }
-        cursor = match.range.last + 1
-    }
-    if (cursor < source.length) append(source.substring(cursor))
+    return buildInline(source, palette = palette, interactive = interactive, revealedSpoilers = emptyList(), baseStyle = null)
 }
+
+/**
+ * The one inline grammar, shared by every block renderer.
+ *
+ * Order (first match wins): code → spoiler → bold → italic → strikethrough →
+ * markdown link → bare URL. Spoilers are masked in non-interactive contexts.
+ */
+private fun buildInline(
+    source: String,
+    palette: com.pricealert.dossier.ui.theme.DossierColors,
+    interactive: Boolean,
+    revealedSpoilers: List<Int>,
+    baseStyle: SpanStyle?,
+): AnnotatedString {
+    val fonts = Dossier.fonts
+    val pattern = Regex(
+        """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
+    )
+    var spoilerOrdinal = 0
+    return buildAnnotatedString {
+        if (baseStyle != null) pushStyle(baseStyle)
+        var cursor = 0
+        pattern.findAll(source).forEach { match ->
+            append(source.substring(cursor, match.range.first))
+            val token = match.value
+            when {
+                token.startsWith('`') -> {
+                    pushStyle(SpanStyle(fontFamily = fonts.jetbrainsMono, fontSize = 11.5.sp, color = palette.red, background = palette.panel2))
+                    append(token.substring(1, token.length - 1))
+                    pop()
+                }
+                token.startsWith("||") -> {
+                    val ordinal = spoilerOrdinal++
+                    val inner = token.substring(2, token.length - 2)
+                    val shown = !interactive || ordinal in revealedSpoilers
+                    pushStringAnnotation(TAG_SPOILER, ordinal.toString())
+                    if (shown) {
+                        pushStyle(SpanStyle(color = palette.bone))
+                        append(inner)
+                        pop()
+                    } else {
+                        pushStyle(SpanStyle(color = palette.dim, background = palette.panel2))
+                        append(inner)
+                        pop()
+                    }
+                    if (interactive) pop() else pop()
+                    // one pop for the annotation either way; styled segments popped above
+                }
+                token.startsWith("**") -> {
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                    append(token.substring(2, token.length - 2))
+                    pop()
+                }
+                token.startsWith('*') -> {
+                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    append(token.substring(1, token.length - 1))
+                    pop()
+                }
+                token.startsWith("~~") -> {
+                    pushStyle(SpanStyle(color = palette.dim, textDecoration = TextDecoration.LineThrough))
+                    append(token.substring(2, token.length - 2))
+                    pop()
+                }
+                token.startsWith('[') -> {
+                    val matcher = Regex("^\\[([^]]+)]\\(([^)\\s]+)\\)$").matchEntire(token)
+                    val target = matcher?.groupValues?.get(2).orEmpty()
+                    if (target.startsWith("http://") || target.startsWith("https://")) {
+                        pushStringAnnotation(TAG_URL, target)
+                        pushStyle(SpanStyle(color = palette.red, textDecoration = TextDecoration.Underline))
+                        append(matcher?.groupValues?.get(1).orEmpty())
+                        pop() // style
+                        pop() // annotation
+                    } else {
+                        append(matcher?.groupValues?.get(1).orEmpty())
+                    }
+                }
+                else -> { // bare URL
+                    val trimmed = token.trimEnd('.', ',', ':', ';', '!', '?', ')')
+                    val trailing = token.substring(trimmed.length)
+                    pushStringAnnotation(TAG_URL, trimmed)
+                    pushStyle(SpanStyle(color = palette.red, textDecoration = TextDecoration.Underline))
+                    append(trimmed)
+                    pop() // style
+                    pop() // annotation
+                    if (trailing.isNotEmpty()) append(trailing)
+                }
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < source.length) append(source.substring(cursor))
+        if (baseStyle != null) pop()
     }
+}

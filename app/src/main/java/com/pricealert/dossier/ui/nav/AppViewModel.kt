@@ -18,7 +18,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
 
     fun setTheme(mode: ThemeMode) = viewModelScope.launch {
+        if (mode == ThemeMode.CUSTOM) {
+            // A bare "Custom" tap before anything was picked would render the
+            // Night palette under a Custom label — seed the night pair instead.
+            val current = settings.value
+            val hexRegex = Regex("#?[0-9a-fA-F]{6}")
+            if (current.themeBackground.matches(hexRegex) && current.themeFilled.matches(hexRegex)) {
+                container.settings.setTheme(mode)
+                return@launch
+            }
+            container.settings.setCustomTheme(
+                current.themeBackground.ifBlank { "#0A0A0A" },
+                current.themeFilled.ifBlank { "#FFFFFF" },
+            )
+            return@launch
+        }
         container.settings.setTheme(mode)
+    }
+
+    fun setCustomTheme(backgroundHex: String, filledHex: String) = viewModelScope.launch {
+        container.settings.setCustomTheme(backgroundHex, filledHex)
     }
 
     fun setHiddenPairs(pairs: List<String>) = viewModelScope.launch {

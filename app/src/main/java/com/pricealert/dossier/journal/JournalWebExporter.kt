@@ -132,9 +132,6 @@ internal object JournalWebExporter {
     suspend fun captureOrFallback(context: Context, native: suspend () -> String?): String? =
         capture(context) ?: native()
 
-    /** Deletes a captured picture; same contract as [JournalChartRenderer.discard]. */
-    fun discard(path: String?) = JournalChartRenderer.discard(path)
-
     // ------------------------------------------------------------------ data url
 
     private fun writePng(context: Context, dataUrl: String): String? {

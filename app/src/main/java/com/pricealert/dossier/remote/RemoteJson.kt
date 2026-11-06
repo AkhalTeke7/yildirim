@@ -12,6 +12,7 @@ import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.AiMessageEntity
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.data.db.IndicatorScriptEntity
+import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.data.db.JournalStrategyEntity
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.data.db.TradeEntity
@@ -159,6 +160,7 @@ object RemoteJson {
     fun trade(trade: TradeEntity): JSONObject = JSONObject()
         .put("id", trade.id)
         .put("externalId", trade.externalId)
+        .put("journal", trade.journal)
         .put("pair", trade.pair)
         .put("direction", trade.direction)
         .put("strategy", trade.strategy)
@@ -191,6 +193,12 @@ object RemoteJson {
                     .put("url", if (image.src.startsWith("/")) "/api/journal/images/${File(image.src).name}" else image.src)
             },
         )
+
+    fun journalFolder(folder: JournalFolderEntity): JSONObject = JSONObject()
+        .put("id", folder.id)
+        .put("name", folder.name)
+        .put("createdAt", folder.createdAt)
+        .put("builtin", folder.builtin == 1)
 
     fun strategy(strategy: JournalStrategyEntity): JSONObject = JSONObject()
         .put("id", strategy.id)

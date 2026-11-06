@@ -214,6 +214,16 @@ object RemoteFeatures {
                     ),
                 ),
                 RemoteCapability(
+                    id = "folders",
+                    title = "Journals (folders)",
+                    operations = listOf(
+                        op("list", "All journals", "GET", "/api/journal/folders", "read"),
+                        op("create", "Add a custom journal", "POST", "/api/journal/folders", "write", "{\"name\":…}"),
+                        op("delete", "Delete a custom journal — its trades move to Live",
+                            "DELETE", "/api/journal/folders/{id}", "write"),
+                    ),
+                ),
+                RemoteCapability(
                     id = "strategies",
                     title = "Strategies",
                     operations = listOf(

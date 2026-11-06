@@ -9,7 +9,7 @@ import { t } from '../i18n.js';
  */
 
 import { openShareCard } from '../share-card.js';
-import { api } from '../api.js';
+import { api, query } from '../api.js';
 import {
   button, card, chip, confirmAction, download, el, field, fmt, icon, iconButton, meter, modal, mono,
   pill, render, sectionLabel, state, toast,
@@ -33,6 +33,12 @@ export default async function journalView(ctx, container, feature) {
   let filterTo = '';
   let sortOrder = 'newest';
   let searchText = '';
+  // Scope: the live journal by default; 'all' means every journal. Matches
+  // the phone list's folder tabs and the Analyze default.
+  let journal = 'live';
+  let folders = [];
+  let creating = false;
+  let exportScope = '';
   const tradeRows = el('div', { class: 'journal-trades' });
   const countLabel = mono('');
   const searchField = field({
@@ -46,6 +52,7 @@ export default async function journalView(ctx, container, feature) {
   const strategyRoot = el('div', { class: 'stack' });
   const filterRoot = el('div', { class: 'journal-filters' });
   const backupRoot = el('div', { class: 'row row--wrap' });
+  const scopeRoot = el('div', { class: 'stack journal-scope' });
 
   // Strategies belong beside the analysis, not under the last trade: the buckets the
   // numbers use are the same names the dossiers carry, so they are read together.
@@ -53,22 +60,24 @@ export default async function journalView(ctx, container, feature) {
     el('div', { class: 'journal-heading' }, sectionLabel('—', 'Journal'), el('h1', { class: 'display', text: 'Trade dossiers' })),
     card({ title: 'Net result · All time', rune: '𐰴' }, statsRoot),
     card({ title: 'Strategies', rune: '𐰴', actions: addStrategyButton() }, strategyRoot),
-    card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, filterRoot, searchField),
+    card({ title: 'Find a dossier', rune: '𐰴', actions: countLabel }, scopeRoot, filterRoot, searchField),
     card({ title: 'Trades', rune: '𐰴', actions: el('div', { class: 'row' }, backupRoot, addButton()) }, listRoot));
 
   async function load() {
     render(listRoot, state({ title: 'Loading the journal', spin: true }));
     try {
-      const [tradePayload, strategyPayload, pairPayload, statsPayload] = await Promise.all([
+      const [tradePayload, strategyPayload, pairPayload, statsPayload, foldersPayload] = await Promise.all([
         api.get('/api/journal/trades'),
         api.get('/api/journal/strategies'),
         api.get('/api/journal/pairs'),
-        api.get('/api/journal/stats'),
+        api.get('/api/journal/stats' + query({ journal })),
+        api.get('/api/journal/folders').catch(() => ({ folders: [] })),
       ]);
       trades = tradePayload.trades || [];
       strategies = (strategyPayload.strategies || []).map((strategy) => strategy.name);
       pairOptions = pairPayload.pairs || [];
       stats = statsPayload;
+      folders = Array.isArray(foldersPayload) ? foldersPayload : (foldersPayload?.folders || []);
       paint();
     } catch (error) {
       render(listRoot, state({ title: 'Could not load the journal', text: error.message, tone: 'error' }));
@@ -77,10 +86,90 @@ export default async function journalView(ctx, container, feature) {
 
   function paint() {
     render(listRoot, tradeRows);
+    renderScope();
     renderStats();
     renderFilters();
     renderTrades();
     renderStrategies();
+    renderBackup();
+  }
+
+  // ------------------------------------------------------------------ scope
+
+  /** Rows of the journal currently in view — the scope chip narrows them. */
+  function scopedTrades() {
+    return journal === 'all' ? trades : trades.filter((trade) => (trade.journal || 'live') === journal);
+  }
+
+  function journalLabelOf(id) {
+    if (id === 'all') return 'All journals';
+    return folders.find((entry) => entry.id === id)?.name || id || 'Live';
+  }
+
+  function renderScope() {
+    const list = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
+    const chips = list.map((entry) => chip(entry.name, {
+      active: journal === entry.id,
+      onClick: () => { if (journal !== entry.id) applyJournal(entry.id); },
+    }));
+    const selected = list.find((entry) => entry.id === journal);
+    const buttons = [
+      ...chips,
+      chip('All', { active: journal === 'all', onClick: () => { if (journal !== 'all') applyJournal('all'); } }),
+      chip(creating ? 'Cancel' : '+ New journal', { onClick: () => { creating = !creating; renderScope(); } }),
+    ];
+    if (selected && Number(selected.builtin) !== 1) {
+      buttons.push(chip('Delete journal', { tone: 'red', onClick: deleteJournal }));
+    }
+    const rows = [el('div', { class: 'row row--wrap journal-scope__chips' }, ...buttons)];
+    if (creating) {
+      const nameField = field({ label: 'New journal', placeholder: 'e.g. Scalp live' });
+      const addJournal = button('Add', { variant: 'ghost', icon: 'plus', onClick: async () => {
+        const name = nameField.input.value.trim();
+        if (!name) return;
+        try {
+          const created = await api.post('/api/journal/folders', { name });
+          if (!folders.some((entry) => entry.id === created.id)) folders = [...folders, created];
+          creating = false;
+          applyJournal(created.id);
+        } catch (error) { toast(error.message || 'Could not create the journal', { tone: 'error' }); }
+      } });
+      rows.push(el('div', { class: 'row row--wrap journal-scope__create' }, nameField, addJournal));
+    }
+    scopeRoot.replaceChildren(...rows);
+  }
+
+  async function applyJournal(id) {
+    journal = id;
+    renderScope();
+    renderTrades();
+    renderBackup();
+    try {
+      stats = await api.get('/api/journal/stats' + query({ journal: id }));
+    } catch (error) {
+      toast(error.message || 'Could not refresh the Analyze numbers', { tone: 'error' });
+    }
+    renderStats();
+  }
+
+  async function deleteJournal() {
+    const target = folders.find((entry) => entry.id === journal);
+    if (!target) return;
+    const confirmed = await confirmAction({
+      title: `Delete “${target.name}”?`,
+      message: `Trades filed in “${target.name}” move to Live — no entries are deleted.`,
+      confirmLabel: 'Delete journal',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    try {
+      await api.del(`/api/journal/folders/${encodeURIComponent(target.id)}`);
+      folders = folders.filter((entry) => entry.id !== target.id);
+      toast(`“${target.name}” deleted — its trades moved to Live`, { tone: 'ok' });
+      applyJournal('live');
+    } catch (error) {
+      toast(error.message || 'Could not delete the journal', { tone: 'error' });
+    }
   }
 
   // ------------------------------------------------------------------ stats
@@ -88,13 +177,14 @@ export default async function journalView(ctx, container, feature) {
   function renderStats() {
     if (!stats) return;
     const decided = (stats.wins || 0) + (stats.losses || 0);
+    const scopedTotal = scopedTrades().length;
     render(statsRoot,
       el('div', { class: 'journal-summary' },
-        mono(`Net result · ${trades.length} trades · All time`),
+        mono(`Net result · ${scopedTotal} trades · ${journalLabelOf(journal)}`),
         // The journal is percentage-denominated — net is a sum of percentages.
         el('div', { class: `journal-summary__net ${toneOfValue(stats.net)}`, text: `${fmt.signed(stats.net)}%` }),
         meter(decided ? stats.wins / decided : 0, 'up'),
-        el('div', { class: 'grid grid--3' }, statCell('Trades', String(trades.length)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
+        el('div', { class: 'grid grid--3' }, statCell('Trades', String(scopedTotal)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
       // The numbers live on their own page, so this is a link, not a mode: one
       // analysis in the dashboard, and the journal stays a table of trades.
       button('Open analysis', { icon: 'chart', onClick: () => { location.hash = '#/analysis'; } }));
@@ -280,6 +370,7 @@ function toneOfValue(value) {
       if (filterOutcome && (trade.outcome || trade.result) !== filterOutcome) return false;
       if (filterDirection && record.dir !== filterDirection) return false;
       if (filterStrategy && !record.strategy.split(' ').includes(filterStrategy)) return false;
+      if (journal !== 'all' && (trade.journal || 'live') !== journal) return false;
       if (filterFrom && record.date < filterFrom) return false;
       if (filterTo && record.date > filterTo) return false;
       return matchesSearch(trade, tokens);
@@ -289,7 +380,8 @@ function toneOfValue(value) {
 
   function renderTrades() {
     const rows = visibleTrades();
-    countLabel.textContent = t(trades.length ? `${rows.length} of ${trades.length}` : '');
+    const scopedTotal = scopedTrades().length;
+    countLabel.textContent = t(scopedTotal ? `${rows.length} of ${scopedTotal}` : '');
     render(tradeRows);
     if (!rows.length) {
       render(tradeRows, state({ title: trades.length ? 'No trade matches that filter' : 'The journal is empty', action: button('New trade', { icon: 'plus', onClick: () => openEditor(null) }) }));
@@ -311,6 +403,7 @@ function toneOfValue(value) {
         el('h2', { class: 'journal-trade__pair', text: trade.pair }),
         pill(trade.outcome || trade.result),
         chip(trade.direction, { tone: trade.direction === 'Short' ? 'red' : 'up' }),
+        journal === 'all' ? pill(journalLabelOf(trade.journal || 'live')) : null,
         el('span', { class: 'journal-trade__strategies', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }),
         mono(trade.journalDate || fmt.date(trade.createdAt)),
         el('span', { class: 'grow' }),
@@ -449,6 +542,7 @@ function toneOfValue(value) {
     const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const draft = {
       pair: trade?.pair || pairOptions[0] || '',
+      journal: trade?.journal || (journal !== 'all' ? journal : 'live'),
       journalDate: trade?.journalDate || localDate,
       direction: trade?.direction || 'Long',
       result: trade?.outcome || trade?.result || 'WIN',
@@ -481,6 +575,13 @@ function toneOfValue(value) {
       },
     })));
     paintStrategies();
+    const journalList = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
+    const journalRow = el('div', { class: 'row row--wrap' });
+    const paintJournals = () => render(journalRow, journalList.map((entry) => chip(entry.name, {
+      active: draft.journal === entry.id,
+      onClick: () => { draft.journal = entry.id; paintJournals(); },
+    })));
+    paintJournals();
     const quickStrategy = field({ label: 'Quick add strategy', placeholder: 'e.g. Supply zone' });
     const addStrategy = button('+ Add', { variant: 'ghost', onClick: async () => {
       const name = quickStrategy.input.value.trim();
@@ -577,6 +678,7 @@ function toneOfValue(value) {
     });
     const body = el('div', { class: 'stack journal-editor' },
       mono('Images optional · saved locally'),
+      sectionLabel('', 'Journal'), journalRow,
       field({ label: 'Pair', value: draft.pair, options: [...new Set([...pairOptions, draft.pair])].map((pair) => [pair, pair]), onChange: (value) => { draft.pair = value; } }),
       field({ label: 'Date', value: draft.journalDate, placeholder: 'YYYY-MM-DD', onInput: (value) => { draft.journalDate = value; } }),
       sectionLabel('', 'Direction'), choiceRow(DIRECTIONS, 'direction'),
@@ -665,23 +767,27 @@ function toneOfValue(value) {
 
   // ------------------------------------------------------------------ backup
 
-  render(backupRoot,
-    button('Export', {
-      variant: 'quiet',
-      icon: 'download',
-      onClick: async (event) => {
-        event.currentTarget.disabled = true;
-        try {
-          const text = await api.text('/api/journal/export');
-          download(`yildirim-journal-${new Date().toISOString().slice(0, 10)}.json`, text);
-          toast('Journal exported', { tone: 'ok' });
-        } catch (error) {
-          toast(error.message, { tone: 'error' });
-        } finally {
-          event.currentTarget.disabled = false;
-        }
-      },
-    }),
+  const scopeExportOptions = () => [['', 'All journals'], ...folders.map((folder) => [folder.id, folder.name])];
+  const exportButton = button('Export', {
+    variant: 'quiet',
+    icon: 'download',
+    onClick: async (event) => {
+      event.currentTarget.disabled = true;
+      const scoped = exportScope.trim();
+      const suffix = scoped ? `?journal=${encodeURIComponent(scoped)}` : '';
+      const tag = scoped ? `-${scoped.replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase()}` : '';
+      try {
+        const text = await api.text('/api/journal/export' + suffix);
+        download(`yildirim-journal${tag}-${new Date().toISOString().slice(0, 10)}.json`, text);
+        toast('Journal exported', { tone: 'ok' });
+      } catch (error) {
+        toast(error.message, { tone: 'error' });
+      } finally {
+        event.currentTarget.disabled = false;
+      }
+    },
+  });
+  const importButton = 
     button('Import', {
       variant: 'quiet',
       icon: 'upload',
@@ -707,7 +813,13 @@ function toneOfValue(value) {
         input.click();
         input.remove();
       },
-    }));
+    });
+  const renderBackup = () => render(backupRoot,
+    field({ label: 'Export scope', options: scopeExportOptions(), value: exportScope,
+      onChange: (value) => { exportScope = value; } }),
+    exportButton,
+    importButton,
+  );
 
   off.push(ctx.bus.on('journal.changed', async (data) => {
     if (!data) return;

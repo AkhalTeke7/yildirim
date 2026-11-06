@@ -39,6 +39,10 @@ export default async function analysisView(ctx, container, feature) {
   const page = el('div', { class: 'analysis-page' });
 
   let days = 30;
+  // Analyze scope: the Live journal by default; pick Backtest, a custom journal,
+  // or All from the journal chips. Matches the phone's Analyze page.
+  let journal = 'live';
+  let folders = [];
   let pair = '';
   let outcome = '';
   let strategy = '';
@@ -58,13 +62,15 @@ export default async function analysisView(ctx, container, feature) {
     const ticket = ++generation;
     if (!quiet) render(page, state({ title: 'Reading the journal', text: 'analyzeJournal() on the phone', spin: true }));
     try {
-      const [statsPayload, tradePayload] = await Promise.all([
-        api.get(`/api/journal/stats${query({ days: days || '', pair, outcome, strategy, search })}`),
+      const [statsPayload, tradePayload, foldersPayload] = await Promise.all([
+        api.get(`/api/journal/stats${query({ days: days || '', journal, pair, outcome, strategy, search })}`),
         api.get('/api/journal/trades'),
+        api.get('/api/journal/folders').catch(() => ({ folders: [] })),
       ]);
       if (disposed || ticket !== generation) return;
       stats = statsPayload;
       trades = tradePayload.trades || [];
+      folders = foldersPayload?.folders || [];
       ensureMonth();
       paint();
     } catch (error) {
@@ -85,6 +91,7 @@ export default async function analysisView(ctx, container, feature) {
   function matchingTrades() {
     const since = days ? dayKey(new Date(Date.now() - (days - 1) * 86400000)) : '';
     return trades.filter((trade) => {
+      if (journal !== 'all' && (trade.journal || 'live') !== journal) return false;
       const date = trade.journalDate || (trade.createdAt ? new Date(trade.createdAt).toISOString().slice(0, 10) : '');
       if (since && date < since) return false;
       if (pair && trade.pair !== pair) return false;
@@ -141,6 +148,14 @@ export default async function analysisView(ctx, container, feature) {
         el('h1', { class: 'analysis-title', text: 'Your edge, in numbers' }),
         el('div', { class: 'analysis-meta' }, metaParts().map((part) => el('span', { class: 'analysis-meta__part', text: part })))),
       el('div', { class: 'analysis-controls' },
+        el('div', { class: 'analysis-range', role: 'group', 'aria-label': 'Journal' },
+          scopeEntries().map(([value, label]) => el('button', {
+            type: 'button',
+            class: cls('analysis-range__chip', value === journal && 'is-on'),
+            'aria-pressed': String(value === journal),
+            text: label,
+            onClick: () => { if (journal === value) return; journal = value; load(); },
+          }))),
         el('div', { class: 'analysis-range', role: 'group', 'aria-label': 'Date range' },
           RANGES.map(([value, label]) => el('button', {
             type: 'button',
@@ -159,8 +174,19 @@ export default async function analysisView(ctx, container, feature) {
         button('Export', { icon: 'download', variant: 'ghost', onClick: exportCsv })));
   }
 
+  // The scope chips: every journal the phone knows, plus an "All" bookend.
+  function scopeEntries() {
+    const list = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
+    return [...list.map((folder) => [folder.id, folder.name]), ['all', 'All']];
+  }
+
+  function journalLabel() {
+    if (journal === 'all') return 'All journals';
+    return folders.find((folder) => folder.id === journal)?.name || journal;
+  }
+
   function metaParts() {
-    const parts = [pair || 'All pairs', days ? `Last ${days} days` : 'All time', `${stats.trades} trades`];
+    const parts = [journalLabel(), pair || 'All pairs', days ? `Last ${days} days` : 'All time', `${stats.trades} trades`];
     if (outcome) parts.push(outcome);
     if (strategy) parts.push(strategy);
     return parts;

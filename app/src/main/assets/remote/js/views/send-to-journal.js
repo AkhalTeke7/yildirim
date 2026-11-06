@@ -55,6 +55,46 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     })));
   };
   paintStrategies([]);
+  // Journals: the phone owns the list — built-ins (Live, Backtest) plus any custom
+  // folders the trader created. Default follows what the chart is showing: a live
+  // chart files into Live, a replay files into Backtest (still changeable here).
+  let folders = [];
+  let journalSel = snapshot?.replay === true ? 'backtest' : 'live';
+  let creatingJournal = false;
+  const journalRow = el('div', { class: 'row row--wrap' });
+  const journalCreateRoot = el('div', {});
+  const paintJournals = () => {
+    const list = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
+    if (!list.some((entry) => entry.id === journalSel)) journalSel = 'live';
+    const chips = list.map((entry) => uiChip(entry.name, {
+      active: journalSel === entry.id,
+      onClick: () => { journalSel = entry.id; paintJournals(); },
+    }));
+    chips.push(uiChip(creatingJournal ? 'Cancel' : '+ New', {
+      onClick: () => { creatingJournal = !creatingJournal; paintJournals(); },
+    }));
+    journalRow.replaceChildren(...chips);
+    if (creatingJournal) {
+      const nameField = field({ label: 'New journal', placeholder: 'e.g. Scalp live' });
+      const addButton = button('Add', { variant: 'quiet', onClick: async () => {
+        const name = nameField.input.value.trim();
+        if (!name) return;
+        try {
+          const created = await api.post('/api/journal/folders', { name });
+          folders = [...folders, created];
+          journalSel = created.id;
+          creatingJournal = false;
+          paintJournals();
+        } catch (error) {
+          status.textContent = error.message || 'Could not create the journal';
+        }
+      } });
+      journalCreateRoot.replaceChildren(el('div', { class: 'send-journal__attach-row' }, nameField, addButton));
+    } else {
+      journalCreateRoot.replaceChildren();
+    }
+  };
+  paintJournals();
   // Extra attachments. The chart snapshot stays slot 0; whatever the trader
   // pastes in here follows as slot 1.. — the same shape the phone files.
   const extraImages = [];
@@ -109,10 +149,17 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
         el('span', { class: 'send-journal__hint' }, 'No position tool on the chart — the snapshot is filed as analysis.'));
 
   const body = el('div', { class: 'send-journal' }, preview, summary,
+    el('div', { class: 'field__label', text: 'Journal' }), journalRow, journalCreateRoot,
     el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
     el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
   // Fetch the strategies when the dialog opens, not on save: the trader should see
   // what they are choosing from before they commit to anything.
+  const loadJournals = api.get('/api/journal/folders')
+    .then((payload) => {
+      folders = Array.isArray(payload?.folders) ? payload.folders : [];
+      paintJournals();
+    })
+    .catch(() => { /* built-ins still render */ });
   const loadStrategies = api.get('/api/journal/strategies')
     .then((payload) => {
       const names = (Array.isArray(payload) ? payload : payload?.strategies || [])
@@ -162,6 +209,7 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
             tags: tagsFor(stamp, position ? (isShort ? 'Short' : 'Long') : null),
             strategies,
+            journal: journalSel,
             images: [
               ...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
               ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),

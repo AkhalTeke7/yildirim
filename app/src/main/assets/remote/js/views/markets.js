@@ -378,6 +378,7 @@ export default async function marketsView(ctx, container, feature) {
             ...snapshot,
             pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
             intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
+            replay: true,
           },
         });
       },
@@ -414,6 +415,7 @@ export default async function marketsView(ctx, container, feature) {
         ...snapshot,
         pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
         intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
+        replay: replaying === true,
       },
     });
   } });

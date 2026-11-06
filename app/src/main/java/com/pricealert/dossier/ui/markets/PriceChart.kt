@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -183,6 +184,8 @@ internal fun PriceChart(
         }
     }
 
+    val total = candles.size
+
     /** Replay: the tail of bars added by the latest commit eases in, ~220 ms cubic-out. */
     val reveal = remember(resetKey) { mutableFloatStateOf(1f) }
     val pendingRevealBars = remember(resetKey) { mutableIntStateOf(0) }
@@ -192,10 +195,10 @@ internal fun PriceChart(
         if (total > lastCommittedBars) {
             pendingRevealBars.intValue = total - lastCommittedBars
             lastCommittedBars = total
-            val started = withFrameNanos { it }
+            val started = androidx.compose.runtime.withFrameNanos { it }
             while (true) {
-                val frame = withFrameNanos { it }
-                val t = ((frame - started) / 220_000_000f).coerceIn(0f, 1f)
+                val frame = androidx.compose.runtime.withFrameNanos { it }
+                val t = ((frame - started).toFloat() / 220_000_000f).coerceIn(0f, 1f)
                 val u = 1f - t
                 reveal.floatValue = 1f - u * u * u // easeOutCubic
                 if (t >= 1f) break
@@ -206,8 +209,6 @@ internal fun PriceChart(
             lastCommittedBars = total
         }
     }
-
-    val total = candles.size
 
     LaunchedEffect(total, resetKey, loading) {
         if (viewportResetKey != resetKey) {

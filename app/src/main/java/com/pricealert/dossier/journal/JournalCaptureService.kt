@@ -42,6 +42,8 @@ data class JournalCapture(
      * device, exactly like the snapshot's.
      */
     val extraImages: List<JournalImageRef> = emptyList(),
+    /** The journal folder this entry is filed under — `live`, `backtest` or a custom one. */
+    val journal: String = "live",
 )
 
 /** The outcome of a send, so the button reports it instead of guessing. */
@@ -148,6 +150,7 @@ object JournalCaptureService {
                     addAll(capture.extraImages)
                 }
             ),
+            journal = capture.journal,
         )
 
         return try {

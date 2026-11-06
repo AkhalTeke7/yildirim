@@ -20,6 +20,8 @@ data class JournalFilters(
     val outcome: String = "",
     val strategy: String = "",
     val search: String = "",
+    // Journal folder scope: "live" by default; "" means every journal.
+    val journal: String = "live",
 )
 
 enum class JournalAnalyzePage(val label: String) {

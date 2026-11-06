@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,11 +43,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Text
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
 import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.local.Candle
+import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.journal.JournalChartRenderer
 import com.pricealert.dossier.journal.positionSummary
@@ -79,13 +85,26 @@ internal fun SendToJournalSheet(
     repository: JournalRepository,
     sending: Boolean,
     onDismiss: () -> Unit,
-    onSend: (note: String, strategies: List<String>, extraUris: List<String>) -> Unit,
+    onSend: (note: String, strategies: List<String>, extraUris: List<String>, journal: String) -> Unit,
+    /** Pre-selected journal: backtest in a replay, live on the main chart. */
+    defaultJournal: String = "live",
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
     var note by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
+    val scope = rememberCoroutineScope()
+    var folders by remember { mutableStateOf(emptyList<JournalFolderEntity>()) }
+    var journalSel by remember { mutableStateOf(defaultJournal) }
+    var creatingJournal by remember { mutableStateOf(false) }
+    var newJournalName by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        folders = runCatching { repository.foldersOnce() }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(folders) {
+        if (folders.isNotEmpty() && folders.none { it.id == journalSel }) journalSel = "live"
+    }
 
     val position = rememberedPosition(drawings)
     val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
@@ -133,7 +152,7 @@ internal fun SendToJournalSheet(
         }
     }
 
-    Dialog(onDismissRequest = { if (!sending) onDismiss() }, usePlatformDefaultWidth = false) {
+    Dialog(onDismissRequest = { if (!sending) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(palette.bg)) {
             Column(Modifier.fillMaxSize()) {
                 // Header
@@ -199,6 +218,66 @@ internal fun SendToJournalSheet(
                             LevelChip("Target ${formatPrice(position.target, precision)}", palette.up)
                             position.stop?.let { LevelChip("Stop ${formatPrice(it, precision)}", palette.red) }
                             position.riskReward?.let { LevelChip(String.format(Locale.US, "R:R 1:%.2f", it), palette.muted) }
+                        }
+                    }
+
+                    // Journals — one folder per book; Backtest/Live are built in.
+                    MonoLabel("JOURNAL", palette.red)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        folders.forEach { folder ->
+                            val chosen = folder.id == journalSel
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (chosen) palette.filled else palette.panel2)
+                                    .border(1.dp, if (chosen) palette.lineStrong else palette.line, RoundedCornerShape(999.dp))
+                                    .clickable { journalSel = folder.id }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    folder.name,
+                                    color = if (chosen) palette.onFilled else palette.bone,
+                                    fontSize = 11.sp,
+                                    fontFamily = Dossier.fonts.jetbrainsMono,
+                                )
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.panel2)
+                                .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                                .clickable { creatingJournal = !creatingJournal }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text("+ New", color = palette.muted, fontSize = 11.sp, fontFamily = Dossier.fonts.jetbrainsMono)
+                        }
+                    }
+                    if (creatingJournal) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DossierTextField(
+                                newJournalName, { newJournalName = it }, "New journal",
+                                modifier = Modifier.weight(1f), placeholder = "e.g. Swing ideas",
+                            )
+                            DossierButton("+ Add", {
+                                scope.launch {
+                                    repository.createFolder(newJournalName)?.let { created ->
+                                        journalSel = created.id
+                                        folders = repository.foldersOnce()
+                                    }
+                                    creatingJournal = false
+                                    newJournalName = ""
+                                }
+                            }, variant = ButtonVariant.GHOST)
                         }
                     }
 
@@ -318,7 +397,7 @@ internal fun SendToJournalSheet(
                         DossierButton(
                             if (sending) "SAVING…" else "SEND TO JOURNAL",
                             {
-                                onSend(note.trim(), selected.toList(), extras.map { (uri, _) -> uri.toString() })
+                                onSend(note.trim(), selected.toList(), extras.map { (uri, _) -> uri.toString() }, journalSel)
                             },
                             enabled = !sending,
                             modifier = Modifier.fillMaxWidth(),

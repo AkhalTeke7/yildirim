@@ -212,12 +212,12 @@ export default async function analysisView(ctx, container, feature) {
     const bestDay = (s.daily || []).reduce((best, day) => (best == null || day.pnl > best.pnl ? day : best), null);
     const factor = s.profitFactor == null ? (s.grossProfit > 0 ? '∞' : '—') : decimal(s.profitFactor);
     return el('section', { class: 'analysis-kpis' },
-      kpi('NET PNL', usd(s.net), bestDay ? `Best day ${usd(bestDay.pnl)}` : 'No closed day yet', toneOf(s.net)),
+      kpi('NET PNL', pct(s.net), bestDay ? `Best day ${pct(bestDay.pnl)}` : 'No closed day yet', toneOf(s.net)),
       kpi('WIN RATE', s.winRate == null ? '—' : `${s.winRate}%`, `${s.wins || 0} W · ${s.losses || 0} L`),
-      kpi('PROFIT FACTOR', factor, `Avg win ${usd(s.averageWin)} · loss ${usd(s.averageLoss)}`),
+      kpi('PROFIT FACTOR', factor, `Avg win ${pct(s.averageWin)} · loss ${pct(s.averageLoss)}`),
       kpi('AVG R', s.avgR == null ? '—' : `${decimal(s.avgR)}R`,
-        s.avgR == null ? 'No trade carried a risk' : `Expectancy ${usd(s.expectancy)} / trade`),
-      kpi('MAX DRAWDOWN', s.maxDrawdown ? usd(-s.maxDrawdown) : '—', 'Peak to trough', s.maxDrawdown ? 'down' : ''),
+        s.avgR == null ? 'No trade carried a risk' : `Expectancy ${pct(s.expectancy)} / trade`),
+      kpi('MAX DRAWDOWN', s.maxDrawdown ? pct(-s.maxDrawdown) : '—', 'Peak to trough', s.maxDrawdown ? 'down' : ''),
       kpi('TRADES', String(s.trades), `Longest win streak ${s.bestWinStreak || 0}`));
   }
 
@@ -228,11 +228,11 @@ export default async function analysisView(ctx, container, feature) {
     return el('section', { class: 'analysis-card analysis-equity' },
       el('div', { class: 'analysis-card__head' },
         el('span', { class: 'analysis-card__label', text: 'EQUITY CURVE' }),
-        el('span', { class: 'analysis-card__aside', text: 'Cumulative PnL, USD' })),
+        el('span', { class: 'analysis-card__aside', text: 'Cumulative PnL, %' })),
       curve(values),
       el('div', { class: 'analysis-equity__foot' },
         mono(`${values.length ? values.length - 1 : 0} trades · closed in order`),
-        mono(`now ${usd(stats.net)}`)));
+        mono(`now ${pct(stats.net)}`)));
   }
 
   /** The curve as an area, with the zero line dashed so below-zero is visible. */
@@ -252,7 +252,7 @@ export default async function analysisView(ctx, container, feature) {
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `Equity curve, ${data.length - 1} trades, ending at ${usd(stats.net)}`);
+    svg.setAttribute('aria-label', `Equity curve, ${data.length - 1} trades, ending at ${pct(stats.net)}`);
 
     const add = (name, attrs, parent = svg) => {
       const node = document.createElementNS(NS, name);
@@ -304,8 +304,8 @@ export default async function analysisView(ctx, container, feature) {
       legendRow('Losses', s.losses, 'red'),
       legendRow('Break-even', s.breakeven, 'muted'),
       el('div', { class: 'analysis-mix__rule' }),
-      legendRow('Avg win', usd(s.averageWin)),
-      legendRow('Avg loss', usd(s.averageLoss)));
+      legendRow('Avg win', pct(s.averageWin)),
+      legendRow('Avg loss', pct(s.averageLoss)));
     const mix = el('div', { class: 'analysis-mix' },
       el('div', { class: 'analysis-donut', style: { background: dial } }),
       legend);
@@ -332,7 +332,7 @@ export default async function analysisView(ctx, container, feature) {
       bars.map((bar) => el('div', { class: 'analysis-direction' },
         el('div', { class: 'analysis-direction__top' },
           el('span', { class: 'analysis-direction__name', text: `${bar.label} · ${bar.count} trades` }),
-          el('span', { class: cls('analysis-direction__pnl', toneOf(bar.pnl) && 'is-' + toneOf(bar.pnl)), text: usd(bar.pnl) })),
+          el('span', { class: cls('analysis-direction__pnl', toneOf(bar.pnl) && 'is-' + toneOf(bar.pnl)), text: pct(bar.pnl) })),
         el('div', { class: 'analysis-track' }, el('span', { style: { width: `${Math.max(2, Math.min(100, bar.win || 0))}%` } })),
         el('span', { class: 'analysis-direction__win', text: bar.win == null ? '—' : `${bar.win}% win rate` }))));
   }
@@ -345,13 +345,13 @@ export default async function analysisView(ctx, container, feature) {
     return el('section', { class: 'analysis-card analysis-weekday' },
       el('div', { class: 'analysis-card__head' },
         el('span', { class: 'analysis-card__label', text: 'PNL BY WEEKDAY' }),
-        el('span', { class: 'analysis-card__aside', text: 'USD' })),
+        el('span', { class: 'analysis-card__aside', text: '%' })),
       el('div', { class: 'analysis-columns' },
         buckets.map((bucket) => el('div', { class: cls('analysis-column', !bucket.pnl && 'is-flat') },
           el('span', {
             class: cls('analysis-column__bar', bucket.pnl < 0 && 'is-down'),
             style: { height: `${Math.max(bucket.pnl ? 6 : 2, Math.abs(bucket.pnl) / max * 100)}%` },
-            title: `${bucket.label}: ${usd(bucket.pnl)} over ${bucket.count} trades`,
+            title: `${bucket.label}: ${pct(bucket.pnl)} over ${bucket.count} trades`,
           }),
           el('span', { class: 'analysis-column__tick', text: bucket.label.slice(0, 1).toUpperCase() })))));
   }
@@ -362,7 +362,7 @@ export default async function analysisView(ctx, container, feature) {
     return el('section', { class: 'analysis-card analysis-sessions' },
       el('div', { class: 'analysis-card__head' },
         el('span', { class: 'analysis-card__label', text: 'PNL BY SESSION' }),
-        el('span', { class: 'analysis-card__aside', text: 'USD' })),
+        el('span', { class: 'analysis-card__aside', text: '%' })),
       el('div', { class: 'analysis-sessions__list' },
         !buckets.length ? el('p', { class: 'analysis-empty', text: 'No trades to place in a session.' })
           : buckets.map((bucket) => el('div', { class: 'analysis-session' },
@@ -374,7 +374,7 @@ export default async function analysisView(ctx, container, feature) {
               class: cls('analysis-session__bar', bucket.pnl < 0 && 'is-down'),
               style: { width: `${Math.max(2, Math.abs(bucket.pnl) / max * 100)}%` },
             })),
-            el('span', { class: cls('analysis-session__pnl', toneOf(bucket.pnl) && 'is-' + toneOf(bucket.pnl)), text: usd(bucket.pnl) })))),
+            el('span', { class: cls('analysis-session__pnl', toneOf(bucket.pnl) && 'is-' + toneOf(bucket.pnl)), text: pct(bucket.pnl) })))),
       el('p', { class: 'analysis-note', text: 'Sessions read from the time each record was written.' }));
   }
 
@@ -399,7 +399,7 @@ export default async function analysisView(ctx, container, feature) {
         class: cls('analysis-calendar__cell', data ? (data.pnl > 0 ? 'is-up' : data.pnl < 0 ? 'is-down' : 'is-flat') : 'is-empty', selectedDay === key && 'is-selected'),
         disabled: !data,
         'aria-pressed': String(selectedDay === key),
-        'aria-label': `${key}: ${data ? `${usd(data.pnl)} over ${data.count} trades` : 'no trades'}`,
+        'aria-label': `${key}: ${data ? `${pct(data.pnl)} over ${data.count} trades` : 'no trades'}`,
         style: data ? calendarTint(data.pnl, level) : null,
         onClick: () => { selectedDay = selectedDay === key ? '' : key; paint(); },
       },
@@ -480,7 +480,7 @@ export default async function analysisView(ctx, container, feature) {
         el('span', { role: 'cell', text: bucket.winRate == null ? '—' : `${bucket.winRate}%` }),
         el('span', { class: 'analysis-table__meter' },
           el('span', { style: { width: `${Math.max(4, Math.min(100, bucket.winRate || 0))}%` } })),
-        el('span', { role: 'cell', class: cls('analysis-table__pnl', tone && 'is-' + tone), text: usd(bucket.pnl) }),
+        el('span', { role: 'cell', class: cls('analysis-table__pnl', tone && 'is-' + tone), text: pct(bucket.pnl) }),
         el('span', { role: 'cell', text: factor }));
     });
 
@@ -511,13 +511,13 @@ export default async function analysisView(ctx, container, feature) {
     if (sessions.length) {
       const best = sessions.slice().sort((left, right) => right.pnl - left.pnl)[0];
       const worst = sessions.slice().sort((left, right) => left.pnl - right.pnl)[0];
-      if (best.pnl > 0) out.push({ tone: 'up', text: `${best.label} is your strongest session: ${usd(best.pnl)} across ${best.count} trades.` });
-      if (worst !== best && worst.pnl < 0) out.push({ tone: 'down', text: `${worst.label} is your weakest session: ${usd(worst.pnl)} across ${worst.count} trades.` });
+      if (best.pnl > 0) out.push({ tone: 'up', text: `${best.label} is your strongest session: ${pct(best.pnl)} across ${best.count} trades.` });
+      if (worst !== best && worst.pnl < 0) out.push({ tone: 'down', text: `${worst.label} is your weakest session: ${pct(worst.pnl)} across ${worst.count} trades.` });
     }
     const weekdays = (s.weekdayBuckets || []).filter((bucket) => bucket.count);
     if (weekdays.length) {
       const best = weekdays.slice().sort((left, right) => right.pnl - left.pnl)[0];
-      if (best.pnl > 0) out.push({ tone: 'up', text: `${WEEK_FULL[best.label] || best.label} is your best weekday at ${usd(best.pnl)}.` });
+      if (best.pnl > 0) out.push({ tone: 'up', text: `${WEEK_FULL[best.label] || best.label} is your best weekday at ${pct(best.pnl)}.` });
     }
     const ranked = (s.strategyBuckets || []).filter((bucket) => bucket.profitFactor != null)
       .sort((left, right) => right.profitFactor - left.profitFactor);
@@ -528,7 +528,7 @@ export default async function analysisView(ctx, container, feature) {
       });
     }
     if (s.maxDrawdown > 0) {
-      out.push({ tone: 'down', text: `Your deepest drawdown was ${usd(-s.maxDrawdown)} from peak to trough.` });
+      out.push({ tone: 'down', text: `Your deepest drawdown was ${pct(-s.maxDrawdown)} from peak to trough.` });
     }
     if (s.currentStreak && s.currentStreak !== '—') {
       out.push({ tone: 'muted', text: `Current run: ${s.currentStreak.toLowerCase()}.` });
@@ -544,7 +544,7 @@ export default async function analysisView(ctx, container, feature) {
     return el('section', { class: 'analysis-card analysis-pairs' },
       el('div', { class: 'analysis-card__head' },
         el('span', { class: 'analysis-card__label', text: 'PNL BY PAIR' }),
-        el('span', { class: 'analysis-card__aside', text: 'USD' })),
+        el('span', { class: 'analysis-card__aside', text: '%' })),
       !buckets.length ? el('p', { class: 'analysis-empty', text: 'No pairs in this range.' })
         : buckets.map((bucket) => el('div', { class: 'analysis-session' },
           el('span', { class: 'analysis-session__name' }, el('span', { text: bucket.label })),
@@ -553,7 +553,7 @@ export default async function analysisView(ctx, container, feature) {
               class: cls('analysis-session__bar', bucket.pnl < 0 && 'is-down'),
               style: { width: `${Math.max(2, Math.abs(bucket.pnl) / max * 100)}%` },
             })),
-          el('span', { class: `analysis-session__pnl${toneOf(bucket.pnl) ? ` is-${toneOf(bucket.pnl)}` : ''}`, text: usd(bucket.pnl) }))));
+          el('span', { class: `analysis-session__pnl${toneOf(bucket.pnl) ? ` is-${toneOf(bucket.pnl)}` : ''}`, text: pct(bucket.pnl) }))));
   }
 
   function distributionCard() {
@@ -606,7 +606,7 @@ export default async function analysisView(ctx, container, feature) {
       el('span', { class: 'analysis-kpi__label', text: label }),
       el('strong', {
         class: cls('analysis-kpi__value', trade ? (Number(trade.pnl) >= 0 ? 'is-up' : 'is-down') : ''),
-        text: trade ? usd(trade.pnl) : '—',
+        text: trade ? pct(trade.pnl) : '—',
       }),
       el('span', { class: 'analysis-kpi__foot', text: trade ? `${trade.pair} · ${trade.date}` : 'No trade with a result' }));
     return el('section', { class: 'analysis-card analysis-extremes' },
@@ -635,7 +635,7 @@ export default async function analysisView(ctx, container, feature) {
             el('div', { class: 'analysis-day__side' },
               el('span', {
                 class: cls('analysis-day__pnl', toneOf(trade.pnlValue) && 'is-' + toneOf(trade.pnlValue)),
-                text: usd(trade.pnlValue),
+                text: pct(trade.pnlValue),
               }),
               el('span', { class: 'analysis-day__result', text: trade.outcome || '' })))),
       selectedDay ? button('Open the journal', { icon: 'book', variant: 'quiet', onClick: () => { location.hash = '#/journal'; } }) : null);
@@ -677,12 +677,12 @@ export default async function analysisView(ctx, container, feature) {
 
   // ------------------------------------------------------------------ utils
 
-  function usd(value) {
+  function pct(value) {
     const number = Number(value);
     if (!Number.isFinite(number)) return '—';
     const rounded = Math.round(Math.abs(number)) === Math.abs(number) ? Math.abs(number) : Number(Math.abs(number).toFixed(2));
     const sign = number > 0 ? '+' : number < 0 ? '−' : '';
-    return `${sign}$${rounded}`;
+    return `${sign}${rounded}%`;
   }
 
   function decimal(value) {

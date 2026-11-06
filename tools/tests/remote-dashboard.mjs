@@ -909,7 +909,7 @@ await new Promise((resolve) => setTimeout(resolve, 20));
 
 assert(root.textContent.includes('Your edge, in numbers'), 'the mock’s headline');
 assert.equal(root.querySelectorAll('.analysis-kpi').length, 6, 'six figures across the top');
-assert(root.querySelector('.analysis-kpi__value').textContent === '+$550', 'formatted like the mock: +$550');
+assert(root.querySelector('.analysis-kpi__value').textContent === '+550%', 'formatted like the mock: +550%');
 assert.equal(root.querySelectorAll('.analysis-column').length >= 5, true, 'a weekday bar per bucket');
 assert.equal(root.querySelectorAll('.analysis-sessions .analysis-session').length, 4, 'Sydney, Tokyo, London, New York');
 assert(root.textContent.includes('Sessions read from the time each record was written'),

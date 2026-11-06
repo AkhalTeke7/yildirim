@@ -50,7 +50,7 @@ assert.deepEqual(shareCardModel(trade, { timeframe: '15m' }), {
   result: 'LOSS',
   direction: 'SHORT',
   amount: '-37.50',
-  pnlText: '-37.50 USD',
+  pnlText: '-37.50 %',
   meta: [
     { label: 'STRATEGIES', value: 'BOS retest · Supply zone' },
     { label: 'TAGS', value: 'london, retest' },
@@ -63,7 +63,7 @@ assert.deepEqual(shareCardModel(trade, { timeframe: '15m' }), {
 assert.deepEqual(shareCardModel({ ...trade, tags: '', entry: '3990', exit: '4015' }).meta.map((cell) => cell.label), ['STRATEGIES', 'ENTRY', 'EXIT']);
 assert.deepEqual(shareCardModel({ pair: 'EUR / USD' }).meta, [], 'A bare trade prints no empty cells');
 assert.equal(shareCardModel({ pair: 'EUR / USD' }).pnlText, '—', 'Do not fabricate a missing PnL');
-assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '+12' }).pnlText, '+12.00 USD');
+assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '+12' }).pnlText, '+12.00 %');
 assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '-8' }).result, 'LOSS');
 assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '0' }).result, 'BE');
 assert.equal(shareCardModel({ pair: 'EUR / USD', direction: 'Long' }).direction, 'LONG');
@@ -80,7 +80,7 @@ function draw(options = {}, card = trade) {
 }
 
 const drawn = draw();
-for (const expected of ['YILDIRIM / JOURNAL', '2026-11-01', 'GOLD / USD', 'BOS retest · Supply zone', 'LOSS', 'SHORT', 'REALIZED PNL', '-37.50 USD', 'STRATEGIES', 'london, retest', 'NOTES', 'A real note', 'JOURNAL CHART', 'TRADE DOSSIER']) {
+for (const expected of ['YILDIRIM / JOURNAL', '2026-11-01', 'GOLD / USD', 'BOS retest · Supply zone', 'LOSS', 'SHORT', 'REALIZED PNL', '-37.50 %', 'STRATEGIES', 'london, retest', 'NOTES', 'A real note', 'JOURNAL CHART', 'TRADE DOSSIER']) {
   assert(drawn.includes(expected), `Card should print ${expected}`);
 }
 assert(draw({ name: 'Trader' }).includes('Trader'));

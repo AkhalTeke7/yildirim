@@ -252,9 +252,8 @@ internal fun tradeCardText(
         else -> formatAmount(pnl)
     }
     val result = journalOutcome(trade)
-    // A planned percentage and a booked currency amount are not the same unit; the
-    // card used to print "USD" after both.
-    val pnlUnit = if (journalPnlIsPercent(trade.pnl)) "%" else "USD"
+    // The journal is percentage-denominated, so the card always prints the percent sign.
+    val pnlUnit = "%"
     val direction = compact(trade.direction).uppercase(Locale.ROOT)
     val meta = buildList {
         if (strategies.isNotEmpty()) add("STRATEGIES" to strategies.joinToString(" · "))

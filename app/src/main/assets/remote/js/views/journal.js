@@ -91,10 +91,8 @@ export default async function journalView(ctx, container, feature) {
     render(statsRoot,
       el('div', { class: 'journal-summary' },
         mono(`Net result · ${trades.length} trades · All time`),
-        // Net adds currency amounts and planned percentages into one figure, so it
-        // is labelled with the unit the journal actually uses rather than a currency
-        // it cannot guarantee.
-        el('div', { class: `journal-summary__net ${toneOfValue(stats.net)}`, text: `${fmt.signed(stats.net)} ${trades.some((trade) => pnlUnit(trade.pnl) === '%') ? 'mixed' : 'USD'}` }),
+        // The journal is percentage-denominated — net is a sum of percentages.
+        el('div', { class: `journal-summary__net ${toneOfValue(stats.net)}`, text: `${fmt.signed(stats.net)}%` }),
         meter(decided ? stats.wins / decided : 0, 'up'),
         el('div', { class: 'grid grid--3' }, statCell('Trades', String(trades.length)), statCell('Win rate', stats.winRate == null ? '—' : `${stats.winRate}%`), statCell('W / L / BE', `${stats.wins || 0} / ${stats.losses || 0} / ${stats.breakeven || 0}`))),
       // The numbers live on their own page, so this is a link, not a mode: one
@@ -108,10 +106,11 @@ export default async function journalView(ctx, container, feature) {
       el('span', { class: `stat__value${tone ? ` ${tone}` : ''}`, text: String(value) }));
   }
 
-  /** A planned percentage and a booked currency amount are different units. */
-function pnlUnit(raw) {
+  /** The journal is percentage-denominated; a stored bare number is a percent. */
+function formatPnlRaw(raw) {
   const text = String(raw == null ? '' : raw).trim();
-  return text.endsWith('%') || text.endsWith('٪') ? '%' : 'USD';
+  if (!text) return '—';
+  return /[%٪]\s*$/.test(text) ? text : `${text}%`;
 }
 
 function toneOfValue(value) {
@@ -236,8 +235,10 @@ function toneOfValue(value) {
   /** The order the list is read in. The dossier numbers never follow it. */
   function sortRows(rows) {
     const money = (trade) => {
-      const value = Number(trade.pnl);
-      return Number.isFinite(value) ? value : 0;
+      const parsed = Number(trade.pnlValue);
+      if (Number.isFinite(parsed)) return parsed;
+      const fallback = Number(String(trade.pnl ?? '').replace(/[%٪\s,]/g, ''));
+      return Number.isFinite(fallback) ? fallback : 0;
     };
     switch (sortOrder) {
       case 'oldest': return [...rows].reverse();
@@ -313,7 +314,7 @@ function toneOfValue(value) {
         el('span', { class: 'journal-trade__strategies', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }),
         mono(trade.journalDate || fmt.date(trade.createdAt)),
         el('span', { class: 'grow' }),
-        el('span', { class: `journal-trade__pnl ${toneOfValue(trade.pnlValue)}`, text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)} ${pnlUnit(trade.pnl)}` }),
+        el('span', { class: `journal-trade__pnl ${toneOfValue(trade.pnlValue)}`, text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)}%` }),
         iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
       el('div', { class: `journal-charts${images.length ? '' : ' journal-charts--empty'}` },
         images.length
@@ -391,7 +392,7 @@ function toneOfValue(value) {
           kvCell('Entry', trade.entry || '—'),
           kvCell('Stop', trade.stop || '—'),
           kvCell('Exit', trade.exit || '—'),
-          kvCell('P/L', trade.pnl || '—'),
+          kvCell('P/L', formatPnlRaw(trade.pnl)),
           kvCell('Risk', trade.risk || '—'),
           kvCell('Result', trade.result),
           kvCell('Strategies', (trade.strategies || []).join(', ') || '—'),
@@ -589,7 +590,7 @@ function toneOfValue(value) {
       el('div', { class: 'row' },
         field({ label: 'Exit', value: draft.exit, placeholder: '4162.50', onInput: (value) => { draft.exit = value; } }),
         field({ label: 'Risk', value: draft.risk, placeholder: '1:2', onInput: (value) => { draft.risk = value; } })),
-      field({ label: 'PnL', value: draft.pnl, placeholder: '+42, -18, or 2%', onInput: (value) => { draft.pnl = value; } }),
+      field({ label: 'PnL', value: draft.pnl, placeholder: '+2, -1.5', onInput: (value) => { draft.pnl = value; } }),
       field({ label: 'Tags', value: draft.tags, placeholder: 'breakout, london, retest', onInput: (value) => { draft.tags = value; } }),
       field({ label: 'Notes', value: draft.note, rows: 3, placeholder: 'Plan, execution, mistake, lesson… text-only trades need notes', onInput: (value) => { draft.note = value; } }),
       el('div', { class: 'journal-editor__images' }, imageCards),

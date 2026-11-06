@@ -124,7 +124,7 @@ export function shareCardModel(trade, { timeframe = '', chartLabel = '', name = 
     result,
     direction: direction === 'LONG' || direction === 'SHORT' ? direction : '',
     amount,
-    pnlText: amount ? `${amount} ${String(trade.pnl || '').trim().endsWith('%') || String(trade.pnl || '').trim().endsWith('٪') ? '%' : 'USD'}` : '—',
+    pnlText: amount ? `${amount} %` : '—',
     meta,
     comment: clean(trade.note),
     chartLabel: clean(chartLabel) || timeframeText,

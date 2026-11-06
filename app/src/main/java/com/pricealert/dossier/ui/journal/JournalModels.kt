@@ -38,7 +38,7 @@ data class JournalBucket(
     /** Sum of the losing trades, already made positive so it can be divided. */
     val grossLoss: Double = 0.0,
 ) {
-    /** The bucket's own profit factor: dollars won per dollar lost. */
+    /** The bucket's own profit factor: percent won per percent lost. */
     val profitFactor: Double? get() = when {
         grossLoss > 0.0 -> grossProfit / grossLoss
         grossProfit > 0.0 -> null
@@ -96,14 +96,14 @@ data class JournalStats(
 /**
  * A journal P&L, as a number the analyze pages can add up.
  *
- * Three shapes reach this: a currency amount (`+42`, `-18`), a percentage
- * (`2%`, `2.5٪` — the Persian percent sign is written in Persian too), and the
- * risk figure `1:2`, which is not a P&L at all and must never be read as one.
+ * The journal is percentage-denominated: a bare `+2.5`, an explicit `2.5%` or the
+ * Persian `2.5٪` are all the same thing — a percent of equity. The risk figure
+ * `1:2` is not a P&L at all and must never be read as one.
  *
  * The old parser filtered the string down to `[0-9.-]` first, which turned `1:2`
- * into **12** and `2.5%` into 2.5 dollars. Both are worse than returning null, so
- * the ratio shape is rejected outright and a percent keeps its value while being
- * marked as a percent by [journalPnlIsPercent].
+ * into **12**. That is worse than returning null, so the ratio shape is rejected
+ * outright. [journalPnlIsPercent] only reports whether the unit was spelled out;
+ * a bare number is a percent either way.
  */
 fun journalPnl(raw: String): Double? {
     val text = normalizeNumber(raw).trim()
@@ -120,7 +120,7 @@ fun journalPnl(raw: String): Double? {
     return text.filter { it in "0123456789.-" }.toDoubleOrNull()?.takeIf { it.isFinite() }
 }
 
-/** True when the stored P&L is a percentage rather than a currency amount. */
+/** True when the stored P&L spells out its unit with a percent sign. Bare numbers are percents too. */
 fun journalPnlIsPercent(raw: String): Boolean {
     val text = normalizeNumber(raw).trim()
     return text.endsWith("%") || text.endsWith("٪")

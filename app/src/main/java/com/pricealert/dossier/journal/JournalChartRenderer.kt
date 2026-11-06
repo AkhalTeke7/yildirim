@@ -23,20 +23,20 @@ import kotlin.math.roundToInt
 
 /**
  * The picture a **Send to journal** action attaches: a redrawn snapshot of the
- * dashboard chart in its steel "reference skin" — the light grey canvas, vivid
- * green against ink-black candles, dotted grid, the symbol legend with the bar
- * count, the right price scale and the day-of-month axis — with the position
- * tool's reward/risk bands, dashed anchor line, circle anchors and the stacked
- * `Target / Entry / Stop` chips on top — the same picture the web dashboard's
- * canvas paints by default.
+ * dashboard chart — the light grey canvas, vivid green against ink-black candles, the
+ * symbol legend with the bar count, the right price scale and the position tool —
+ * steel-skin styled after the web dashboard's reference skin.
  *
- * Why a renderer instead of a screenshot of the Compose canvas: the chart draw
- * lives inside a composable, so grabbing its pixels means re-architecting it.
- * Re-deriving the same geometry here gives the same look at a resolution chosen
- * for print (`2x`), and works even when the chart is scrolled out of view or the
- * sheet opened from another screen. Unlike the old print card, there is no dark
- * background, header strip or footer watermark — the surface IS the chart, so
- * the picture reads as "the chart", not as a report page.
+ * Why a renderer here at all: the journal image is web-true when possible —
+ * [JournalWebExporter] captures the dashboard's own canvas at send time. This native
+ * renderer is the **fallback** for when the phone's loopback server is not running
+ * or the capture fails, so the send never silently loses its picture. Re-deriving the
+ * same geometry here gives the same picture at a print-ready resolution (`2x`).
+ *
+ * It mirrors the web layout (steel background, ink/green candles, grid, right price
+ * scale, axis bars and the position tool) so the fallback picture is still the chart,
+ * not a report page; it works even when the chart is scrolled out of view or the
+ * sheet is opened from another screen.
  *
  * The note, session and direction words are deliberately not printed: the
  * journal entry carries the note itself, and the web view would have stacked

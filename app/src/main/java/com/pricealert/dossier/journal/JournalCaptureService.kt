@@ -57,8 +57,10 @@ sealed interface JournalSendResult {
  *
  * Everything the user would otherwise type is derived here: the direction, entry,
  * target and stop come from the position tool, the session and the clock come from
- * [MarketSessions] and the press instant, and the picture comes from
- * [JournalChartRenderer]. The note is the only free text, and it is optional.
+ * [MarketSessions] and the press instant, and the picture comes from the web
+ * dashboard's live canvas via [JournalWebExporter] (the native reference renderer
+ * [JournalChartRenderer] stands in when the phone's server is not running). The
+ * note is the only free text, and it is optional.
  *
  * Lives outside the composable for the same reason [JournalRepository] does: the
  * phone and the Remote Access dashboard must file the same entry from the same
@@ -107,14 +109,21 @@ object JournalCaptureService {
         val precision = TRACKED_PAIRS.firstOrNull { it.symbol == capture.symbol }?.fixed ?: 2
 
         // Encoding a 2400x1360 PNG and writing it is tens of milliseconds of real
-        // work; it must not run on the frame the button was tapped on.
-        val imagePath = withContext(Dispatchers.IO) { JournalChartRenderer.render(
-            context = context,
-            candles = capture.candles,
-            drawings = capture.drawings,
-            symbol = capture.symbol,
-            timeframeLabel = capture.timeframeLabel,
-        ) }
+        // work; it must not run on the frame the button was tapped on. The picture
+        // comes from the web dashboard's own canvas — the very frame the web/other
+        // devices see — and falls back to the native reference renderer when the
+        // phone's server is not running.
+        val imagePath = JournalWebExporter.captureOrFallback(context) {
+            withContext(Dispatchers.IO) {
+                JournalChartRenderer.render(
+                    context = context,
+                    candles = capture.candles,
+                    drawings = capture.drawings,
+                    symbol = capture.symbol,
+                    timeframeLabel = capture.timeframeLabel,
+                )
+            }
+        }
 
         // A chart with a position tool is an idea in progress, not a closed trade:
         // the result stays blank and `pnl` carries the reward the tool measured, so

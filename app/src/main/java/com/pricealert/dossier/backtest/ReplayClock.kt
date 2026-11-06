@@ -75,4 +75,34 @@ object ReplayClock {
         return Instant.ofEpochMilli(start).atOffset(zone).toLocalDate()
             .minusMonths(count).atStartOfDay().toInstant(zone).toEpochMilli()
     }
+
+    /** One 24h step, in the archive's fixed UTC−5 arithmetic. */
+    const val DAY_MS = 86_400_000L
+    private val reservedDayZone = ZoneOffset.ofHours(-5)
+
+    /**
+     * The newest UTC−5 calendar day in the store — the *reserved day*. It stays
+     * on the live chart, and the replay never reveals a bar inside it.
+     */
+    fun reservedDayStart(lastBar: Long): Long =
+        Instant.ofEpochMilli(lastBar).atOffset(reservedDayZone).toLocalDate()
+            .atStartOfDay().toInstant(reservedDayZone).toEpochMilli()
+
+    /** The newest date a replay may start on: the day before the reserved day, UTC−5. */
+    fun maxStartMillis(lastBar: Long): Long = reservedDayStart(lastBar) - DAY_MS
+
+    /**
+     * The reservation: bars at or after the start of the reserved day are out of
+     * the replay's reach entirely, however long the session plays.
+     */
+    fun sessionCeiling(lastBar: Long): Long = reservedDayStart(lastBar)
+
+    /** True when the store covers [months] of history before [start]. */
+    fun hasPriorCoverage(oldest: Long, start: Long, months: Int): Boolean =
+        oldest <= lookbackStart(start, months)
+
+    /** The earliest start (UTC−5 local midnight) that still has [months] of prior data. */
+    fun earliestStartWithLookback(oldest: Long, months: Int): Long =
+        Instant.ofEpochMilli(oldest).atOffset(reservedDayZone).toLocalDate()
+            .plusMonths(months.coerceIn(1, MAX_LOOKBACK_MONTHS).toLong()).atStartOfDay().toInstant(reservedDayZone).toEpochMilli()
 }

@@ -108,6 +108,9 @@ class ServerManager(private val app: PriceAlertApp) {
      * main thread.
      */
     suspend fun startEngine(portOverride: Int? = null): StartOutcome = withContext(Dispatchers.IO) {
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("remote_access")) {
+            return@withContext StartOutcome.Failed(com.pricealert.dossier.data.admin.FeatureGate.message("remote_access"))
+        }
         if (_status.value.state == ServerState.RUNNING) {
             val current = _status.value
             return@withContext StartOutcome.Started(current.boundPort, current.url)

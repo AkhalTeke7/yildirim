@@ -58,6 +58,7 @@ class AlertEngine(private val app: PriceAlertApp) {
     }
 
     private suspend fun evaluate(prices: Map<String, PriceQuote>): Int = evaluationLock.withLock {
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("alerts")) return@withLock 0
         val dao = app.db.alertDao()
         var fired = 0
         for (alert in dao.enabledOnce()) {
@@ -88,6 +89,7 @@ class AlertEngine(private val app: PriceAlertApp) {
     /** Called only by an independent 1m feed with closed candles in time order. */
     suspend fun processClosedCandles(symbol: String, candles: List<Candle>): Int = evaluationLock.withLock {
         if (candles.isEmpty()) return@withLock 0
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("alerts")) return@withLock 0
         val bars = candles.distinctBy { it.time }.sortedBy { it.time }
         val dao = app.db.alertDao()
         var fired = 0

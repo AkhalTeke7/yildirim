@@ -2,10 +2,14 @@ package com.pricealert.dossier.data.ai
 
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.EconEvent
+import com.pricealert.dossier.ui.news.COUNTRIES
+import com.pricealert.dossier.ui.news.currentWeekRange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -85,7 +89,7 @@ object LocalTools {
 
 class AiTools(private val app: PriceAlertApp) {
 
-    private val isoUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+    private val isoUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
     }
     private val hourMin = SimpleDateFormat("EEE HH:mm", Locale.US)
@@ -221,20 +225,63 @@ class AiTools(private val app: PriceAlertApp) {
             .put("recent", recent)
     }
 
+    /**
+     * The Monday-to-Monday window the News screen uses, served the same way: first the
+     * shared ≤5-minute copy of the week, otherwise one upstream request with a single
+     * retry behind it, and the saved copy as the fallback when the feed will not answer.
+     * The tool used to hit the feed directly with no cache and no retry, so a slow
+     * upstream surfaced in the chat as {"error":"Read timed out"}.
+     */
     private suspend fun getEvents(): JSONObject {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            add(Calendar.DATE, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
+        val (from, to) = currentWeekRange(0)
+        val cache = app.newsEventCache
+        val savedAt = cache.savedAt(from)
+        val cached = withContext(Dispatchers.IO) { if (cache.contains(from)) cache.read(from, to) else emptyList() }
+        val freshCache = cached.isNotEmpty() && savedAt > 0L && System.currentTimeMillis() - savedAt in 0L..300_000L
+
+        suspend fun fetchFresh(): List<EconEvent> {
+            var lastError: Exception? = null
+            repeat(2) {
+                try {
+                    val fresh = app.eventsApi.fetchCalendarWeek(
+                        isoUtc.format(Date(from)),
+                        isoUtc.format(Date(to)),
+                        COUNTRIES,
+                    )
+                    withContext(Dispatchers.IO) {
+                        cache.write(from, fresh.filter { it.time in from until to }.sortedBy { it.time })
+                    }
+                    return fresh
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    lastError = error
+                }
+            }
+            throw lastError ?: IllegalStateException("The calendar feed did not answer")
         }
-        val from = cal.timeInMillis
-        cal.add(Calendar.DATE, 7)
+
+        var usedCache = false
+        var stale = false
+        val events: List<EconEvent> = if (freshCache) {
+            usedCache = true
+            cached
+        } else try {
+            fetchFresh()
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            if (cached.isNotEmpty()) {
+                usedCache = true
+                stale = true
+                cached
+            } else {
+                throw error
+            }
+        }
+
         val arr = JSONArray()
-        app.eventsApi.fetchEvents(
-            isoUtc.format(Date(from)),
-            isoUtc.format(Date(cal.timeInMillis)),
-            "AR,AU,BR,CA,CN,FR,DE,IN,ID,IT,JP,KR,MX,RU,SA,ZA,TR,GB,US,ERL",
-        ).take(40).forEach { e ->
+        events.take(40).forEach { e ->
             arr.put(
                 JSONObject()
                     .put("time", hourMin.format(Date(e.time)))
@@ -246,6 +293,9 @@ class AiTools(private val app: PriceAlertApp) {
                     .put("previous", e.previous),
             )
         }
-        return JSONObject().put("events", arr)
+        val result = JSONObject().put("events", arr)
+        if (usedCache) result.put("cached", true)
+        if (stale) result.put("note", "The live calendar feed did not answer, so these are the saved events for the week.")
+        return result
     }
 }

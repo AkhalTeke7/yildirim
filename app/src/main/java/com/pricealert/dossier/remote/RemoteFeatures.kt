@@ -316,6 +316,24 @@ object RemoteFeatures {
             ),
         ),
         RemoteFeature(
+            id = "inbox",
+            title = "Inbox",
+            rune = "𐰋",
+            summary = "Announcements from the Yildirim team — text, pictures and links — kept in one list on the phone and here.",
+            screen = "InboxScreen",
+            capabilities = listOf(
+                RemoteCapability(
+                    id = "announcements",
+                    title = "Announcements",
+                    operations = listOf(
+                        op("inbox", "Announcements, newest first", "GET", "/api/inbox", "read"),
+                        op("inboxRead", "Mark announcements as read", "POST", "/api/inbox/read", "action", "ids: [..] or all: true"),
+                        op("inboxClear", "Clear the inbox", "DELETE", "/api/inbox", "action"),
+                    ),
+                ),
+            ),
+        ),
+        RemoteFeature(
             id = "ai",
             title = "AI Console",
             rune = "𐰇",

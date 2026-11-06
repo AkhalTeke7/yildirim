@@ -66,6 +66,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pricealert.dossier.data.admin.AdminNav
+import com.pricealert.dossier.data.admin.FeatureGate
+import com.pricealert.dossier.data.admin.InboxStore
+import com.pricealert.dossier.ui.admin.InboxScreen
+import com.pricealert.dossier.ui.admin.AdminOverlay
+import com.pricealert.dossier.ui.admin.Gated
 import com.pricealert.dossier.ui.ai.AiScreen
 import com.pricealert.dossier.ui.alerts.AlertScreen
 import com.pricealert.dossier.ui.checklist.ChecklistSection
@@ -105,6 +111,7 @@ private val destinations = listOf(
     Dest("sessions", "Sessions", "clock"),
     Dest("checklist", "Checklist", "checklist"),
     Dest("ai", "AI", "image"),
+    Dest("inbox", "Inbox", "inbox"),
     Dest("settings", "Settings", "sliders"),
 )
 
@@ -120,6 +127,11 @@ fun AppScaffold(appViewModel: AppViewModel) {
     // The drawer's state lives up here because the header button opens it and the panel
     // answers to it: one flag, two controls, never a state that disagrees with itself.
     var menuOpen by remember { mutableStateOf(false) }
+    // A tapped announcement notification asks to open a screen (the inbox).
+    val adminRoute by AdminNav.route.collectAsState()
+    LaunchedEffect(adminRoute) {
+        adminRoute?.let { nav.switchTo(it); AdminNav.consume() }
+    }
 
     Box(Modifier.fillMaxSize().background(palette.bg)) {
         // Edge-to-edge requires explicit IME insets even with adjustResize.
@@ -147,28 +159,33 @@ fun AppScaffold(appViewModel: AppViewModel) {
                     // Each page is wrapped in its own reveal scope: arriving at a tab
                     // builds it from the first card to the last, every time.
                     composable("markets") {
-                        TabReveal { MarketsScreen() }
+                        TabReveal { Gated("markets") { MarketsScreen() } }
                     }
-                    composable("alerts") { TabReveal { AlertScreen() } }
+                    composable("alerts") { TabReveal { Gated("alerts") { AlertScreen() } } }
                     composable("journal") { entry ->
                         val journalViewModel: JournalViewModel = viewModel(entry)
                         TabReveal {
-                            JournalScreen(journalViewModel, onAnalyze = { nav.navigate("journal/analyze") })
+                            Gated("journal") {
+                                JournalScreen(journalViewModel, onAnalyze = { nav.navigate("journal/analyze") })
+                            }
                         }
                     }
                     composable("journal/analyze") { entry ->
                         val journalEntry = androidx.compose.runtime.remember(entry) { nav.getBackStackEntry("journal") }
                         val journalViewModel: JournalViewModel = viewModel(journalEntry)
                         TabReveal {
-                            JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
+                            Gated("journal") {
+                                JournalAnalysisScreen(journalViewModel, onBack = { nav.popBackStack() })
+                            }
                         }
                     }
-                    composable("news") { TabReveal { NewsScreen() } }
+                    composable("inbox") { TabReveal { Gated("inbox") { InboxScreen() } } }
+                    composable("news") { TabReveal { Gated("news") { NewsScreen() } } }
                     // Both are sections, not screens: they bring no scroller of their
                     // own, so the page supplies one and they stay usable inside Markets
                     // as well as here.
                     composable("sessions") {
-                        TabReveal {
+                        TabReveal { Gated("sessions") {
                             Column(
                                 Modifier
                                     .fillMaxSize()
@@ -178,10 +195,10 @@ fun AppScaffold(appViewModel: AppViewModel) {
                                 SessionsSection()
                                 Spacer(Modifier.height(28.dp))
                             }
-                        }
+                        } }
                     }
                     composable("checklist") {
-                        TabReveal {
+                        TabReveal { Gated("checklist") {
                             Column(
                                 Modifier
                                     .fillMaxSize()
@@ -191,10 +208,10 @@ fun AppScaffold(appViewModel: AppViewModel) {
                                 ChecklistSection()
                                 Spacer(Modifier.height(28.dp))
                             }
-                        }
+                        } }
                     }
                     composable("ai") {
-                        TabReveal { AiScreen(onOpenSettings = { nav.switchTo("settings") }) }
+                        TabReveal { Gated("ai") { AiScreen(onOpenSettings = { nav.switchTo("settings") }) } }
                     }
                     composable("settings") {
                         TabReveal {
@@ -213,6 +230,8 @@ fun AppScaffold(appViewModel: AppViewModel) {
             open = menuOpen,
             onOpenChange = { menuOpen = it },
         )
+        // Maintenance mode / forced update from the admin panel, drawn over everything else.
+        AdminOverlay()
     }
 }
 
@@ -231,6 +250,7 @@ private fun welcomeFor(route: String): String = when {
     route == "ai" -> "AI Console · Dossier Mode"
     route == "alerts" -> "Create & Track Alerts"
     route == "news" -> "Weekly Economic Pulse"
+    route == "inbox" -> "Announcements"
     route == "settings" -> "Settings & API Keys"
     else -> WELCOME
 }
@@ -443,8 +463,11 @@ private fun AppDrawer(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                destinations.forEach { d ->
-                    DrawerItem(d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) {
+                val gate by FeatureGate.state.collectAsState()
+                val inbox by InboxStore.items.collectAsState()
+                destinations.filter { gate.enabled(it.route) }.forEach { d ->
+                    val unread = if (d.route == "inbox") inbox.count { !it.read } else 0
+                    DrawerItem(if (unread > 0) d.copy(label = "${d.label} ($unread)") else d, currentRoute == d.route || currentRoute.startsWith("${d.route}/")) {
                         settle(false)
                         onSelect(d.route)
                     }

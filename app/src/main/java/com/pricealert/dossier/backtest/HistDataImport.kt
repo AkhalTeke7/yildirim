@@ -5,6 +5,22 @@ import java.util.Locale
 
 internal data class HistDataImportResult(val imported: Int, val missing: List<String>)
 
+/**
+ * The trailing months are still being appended to by the provider: the "already
+ * saved, skip" rule used to freeze the store at the moment of the first download.
+ * Months in this window are re-fetched on every download so the archive reaches
+ * the newest publication instead of silently going stale. Years are never
+ * refresh targets (they are complete), and older months stay skipped.
+ */
+internal const val TRAILING_REFRESH_MONTHS = 4
+
+/** True for a `YYYYMM` month inside the trailing refresh window. */
+internal fun isRefreshTarget(period: String, today: java.time.YearMonth): Boolean {
+    if (!period.matches(Regex("\\d{6}"))) return false
+    val month = runCatching { java.time.YearMonth.parse(period) }.getOrNull() ?: return false
+    return !month.isBefore(today.minusMonths((TRAILING_REFRESH_MONTHS - 1).toLong())) && !month.isAfter(today)
+}
+
 /** Retry an unavailable yearly file as twelve monthly units, preserving per-unit transactions. */
 internal fun importHistDataPeriod(
     symbol: String,

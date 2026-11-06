@@ -79,6 +79,9 @@ class AiChatRunner(private val app: PriceAlertApp) {
         val text = prompt.trim()
         val skillId = skill.id
         if (text.isBlank()) return AiTurnResult(skillId, "", emptyList(), "Nothing to send")
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("ai")) {
+            return AiTurnResult(skillId, "", emptyList(), com.pricealert.dossier.data.admin.FeatureGate.message("ai"))
+        }
         val dao = app.db.aiMessageDao()
         val proposals = mutableListOf<AlertProposal>()
 

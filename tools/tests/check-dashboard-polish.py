@@ -19,17 +19,23 @@ heading = styles.split('.chart-settings .section-label__text {', 1)[1].split('}'
 assert 'font-weight: 700;' in heading
 assert 'color: var(--bone);' in heading
 
-# Released news: only the small badge takes a soft red tint.
+# Released news: only the small badge takes a light warm gray outline (the reference sheet).
 assert "pill('Released', 'pill--released')" in news
-released = styles.split('.news-event--released .news-event__title .pill--released {', 1)[1].split('}', 1)[0]
-assert 'color-mix(in srgb, var(--red) 14%, transparent)' in released
-assert 'var(--red);' in released
+released = styles.split('.news-event--released .pill--released {', 1)[1].split('}', 1)[0]
+assert 'background: transparent;' in released
+assert 'rgba(23, 23, 22, 0.26)' in released
+assert '#7a766b;' in released
 
-# AI console: smaller chrome, taller chat stage. The final cascade wins.
-assert '.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 140px); min-height: 560px; overflow: hidden; }' in styles
-assert 'min-height: 44px;' in styles.split('.remote-ai .ai-rail { display: flex; flex-direction: row;', 1)[1].split('}', 1)[0]
-assert '.remote-ai .ai-skill-list { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; overflow-x: auto; overflow-y: hidden; flex: 1 1 0; min-width: 0; max-height: 48px; padding: 2px; }' in styles
-assert '.remote-ai .ai-composer-dock { padding: 10px 14px; }' in styles
+# AI console: the reference's light editorial sheet — vertical skill rail, serif hero, dock.
+assert '.remote-ai { display: flex; flex-direction: column; height: calc(100dvh - 62px); min-height: 560px; overflow: hidden; }' in styles
+rail = styles.split('.remote-ai .ai-rail { display: flex; flex-direction: column;', 1)[1].split('}', 1)[0]
+assert 'align-items: stretch' in rail
+assert '.remote-ai .ai-rail-head {' in styles and '.remote-ai .ai-rail-count' in styles
+assert '.remote-ai .ai-skill-new {' in styles and '.remote-ai .ai-newchat {' in styles
+assert '.remote-ai .ai-cache-bar' in styles and '.remote-ai .ai-cache-btn' in styles
+assert '.remote-ai .ai-sheet-head__rune' in styles and '.remote-ai .ai-hero-kicker' in styles
+assert '.ai-prompt::after' in styles
+assert '.remote-ai .ai-composer-dock { flex: 0 0 auto; padding: 10px clamp(14px, 2.4vw, 36px) 12px;' in styles
 assert 'min-height: 44px;' in styles.split('.remote-ai .ai-compose-row textarea {', 1)[1].split('}', 1)[0]
 assert '.remote-ai .ai-thread { padding: 14px clamp(14px, 3vw, 48px); }' in styles
 
@@ -45,4 +51,4 @@ assert 'pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };' i
 assert 'pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;' in markets
 assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in markets
 
-print('OK — redundant panels removed, bold chart settings headings, released badge tint, compact AI chrome and icon-only Y-drag starred tools')
+print('OK — redundant panels removed, bold chart settings headings, gray released badge, the light editorial AI console and icon-only Y-drag starred tools')

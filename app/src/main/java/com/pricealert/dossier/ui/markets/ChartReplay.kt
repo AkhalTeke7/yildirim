@@ -13,6 +13,7 @@ import com.pricealert.dossier.backtest.HistDataDownload
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.HistDataStore
 import com.pricealert.dossier.backtest.ReplayClock
+import com.pricealert.dossier.backtest.isRefreshTarget
 import com.pricealert.dossier.backtest.SimCosts
 import com.pricealert.dossier.backtest.SimPosition
 import com.pricealert.dossier.backtest.SimSide
@@ -68,6 +69,9 @@ internal class ChartReplayState(
 ) {
     var active by mutableStateOf(false); private set
     var available by mutableStateOf(false); private set
+    /** Newest and oldest stored bars, for the "what we can offer" line. 0 = unknown. */
+    var lastBarMs by mutableStateOf(0L); private set
+    var firstBarMs by mutableStateOf(0L); private set
     var busy by mutableStateOf(false); private set
     var downloading by mutableStateOf(false); private set
     var message by mutableStateOf("Checking local history…"); private set
@@ -109,7 +113,12 @@ internal class ChartReplayState(
     val lastBar: Candle? get() = candles.lastOrNull()
 
     suspend fun refreshAvailability() {
-        available = withContext(Dispatchers.IO) { runCatching { store.first(symbol) != null }.getOrDefault(false) }
+        val (oldest, newest) = withContext(Dispatchers.IO) {
+            runCatching { store.first(symbol)?.time }.getOrNull() to runCatching { store.last(symbol)?.time }.getOrNull()
+        }
+        firstBarMs = oldest ?: 0L
+        lastBarMs = newest ?: 0L
+        available = newest != null
         if (message.isBlank() || !busy) {
             message = if (available) "Local history ready." else "No history on this device yet — download it first."
         }
@@ -126,6 +135,9 @@ internal class ChartReplayState(
         downloading = true
         busy = true
         message = "Contacting HistData to list available periods…"
+        // The trailing months are still growing on the provider: re-fetch them
+        // instead of honouring the "already saved" skip on a moving file.
+        val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
         val fresh = HistDataDownload().also { client = it }
         downloadJob = scope.launch {
             try {
@@ -141,7 +153,9 @@ internal class ChartReplayState(
                     val result = withContext(Dispatchers.IO) {
                         val job = currentCoroutineContext()[Job]
                         importHistDataPeriod(symbol, period, cacheDir,
-                            alreadyDownloaded = { store.downloaded(symbol, it) },
+                            alreadyDownloaded = { label ->
+                                store.downloaded(symbol, label) && !isRefreshTarget(label, today)
+                            },
                             download = { label, file ->
                                 fresh.download(symbol, label, file, progress = ::report) { job?.ensureActive() }
                             },
@@ -170,14 +184,16 @@ internal class ChartReplayState(
                 // Runs even when the job was cancelled, and is itself uncancellable,
                 // so the panel can never be left with every control disabled.
                 withContext(NonCancellable) {
-                    val stored = withContext(Dispatchers.IO) {
-                        runCatching { store.first(symbol) != null }.getOrDefault(available)
+                    val (first, last) = withContext(Dispatchers.IO) {
+                        runCatching { store.first(symbol)?.time }.getOrNull() to runCatching { store.last(symbol)?.time }.getOrNull()
                     }
+                    firstBarMs = first ?: 0L
+                    lastBarMs = last ?: 0L
                     downloadJob = null
                     client = null
                     downloading = false
                     busy = false
-                    available = stored
+                    available = last != null
                 }
             }
         }
@@ -206,6 +222,8 @@ internal class ChartReplayState(
                 withContext(Dispatchers.IO) { store.deleteSymbol(symbol) }
                 exit()
                 available = false
+                firstBarMs = 0L
+                lastBarMs = 0L
                 message = "Local history deleted."
             } catch (e: CancellationException) {
                 throw e
@@ -232,9 +250,24 @@ internal class ChartReplayState(
         busy = true
         scope.launch {
             try {
+                val newest = withContext(Dispatchers.IO) { store.last(symbol)?.time } ?: 0L
+                val oldest = withContext(Dispatchers.IO) { store.first(symbol)?.time } ?: 0L
+                lastBarMs = newest; firstBarMs = oldest
+                // The reserved day stays on the live chart; the replay never reaches it.
+                if (newest > 0L && start >= ReplayClock.reservedDayStart(newest)) {
+                    message = "Our data runs through ${dayLabel(newest)}; the backtest can start up to " +
+                        "${dayLabel(ReplayClock.maxStartMillis(newest))} — the final day stays on the chart."
+                    return@launch
+                }
                 val first = withContext(Dispatchers.IO) { store.atOrAfter(symbol, start) }
                 if (first == null) {
                     message = "No downloaded bars at or after that moment."
+                    return@launch
+                }
+                // Whatever date the user picks, it must carry the months behind it.
+                if (oldest > 0L && !ReplayClock.hasPriorCoverage(oldest, first.time, months())) {
+                    message = "That date needs ${months()} months of earlier history. The earliest start " +
+                        "with that context is ${dayLabel(ReplayClock.earliestStartWithLookback(oldest, months()))}."
                     return@launch
                 }
                 startMs = first.time
@@ -242,13 +275,12 @@ internal class ChartReplayState(
                     store.range(symbol, startMs - 1, Long.MAX_VALUE, ReplayClock.SEED_BARS)
                 }
                 val freshContext = withContext(Dispatchers.IO) { contextFor(timeframe) }
-                val last = withContext(Dispatchers.IO) { store.last(symbol) }
                 candles = seed
                 context = freshContext
                 // Progress begins at the chosen start; the context is only a lookback.
                 sessionStart = startMs
-                // The session ends at the newest stored bar; the bar treats it as 100 %.
-                sessionEnd = (last?.time ?: first.time).coerceAtLeast(first.time)
+                // The replay stops where the reserved day begins; it is never revealed.
+                sessionEnd = ReplayClock.sessionCeiling(newest).coerceAtLeast(first.time)
                 position = null; trades = emptyList(); pendingGap = false
                 openPositionHasGap = false; uncertainCount = 0
                 progress = 0f
@@ -295,13 +327,20 @@ internal class ChartReplayState(
         busy = true
         val previous = candles.last()
         try {
+            // However long the session plays, the reserved day is never revealed.
+            if (previous.time >= sessionEnd) {
+                message = "End of the offered history — the newest downloaded day stays on the chart."
+                running = false
+                return false
+            }
             val next = withContext(Dispatchers.IO) { store.next(symbol, previous.time) }
             if (next == null) {
                 message = "End of downloaded history."
                 running = false
                 return false
             }
-            val until = ReplayClock.bucketEnd(next.time, timeframe)
+            var until = ReplayClock.bucketEnd(next.time, timeframe)
+            if (until > sessionEnd) until = sessionEnd
             val chunk = withContext(Dispatchers.IO) { store.range(symbol, previous.time, until, timeframe) }
             if (chunk.isEmpty()) {
                 message = "End of downloaded history."
@@ -362,6 +401,8 @@ internal class ChartReplayState(
                 while (isActive && running) {
                     var ok = true
                     for (i in 0 until speed) {
+                        // Pause lands between speed steps — not after a full burst.
+                        if (!running) { ok = false; break }
                         if (!advance(fixedDigits = fixedDigits)) { ok = false; break }
                     }
                     if (!ok) break
@@ -471,10 +512,14 @@ internal class ChartReplayState(
         ?.let { Instant.ofEpochMilli(it.time).atOffset(ZoneOffset.ofHours(-5)).format(STAMP) }
         ?: "—"
 
+    private fun dayLabel(ms: Long): String =
+        Instant.ofEpochMilli(ms).atOffset(ZoneOffset.ofHours(-5)).format(DAY_STAMP)
+
     companion object {
         val STEP_MS = ReplayClock.STEP_MS
         const val DEFAULT_START = "2000-01-01"
         private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        private val DAY_STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
         fun money(value: Double): String = String.format(Locale.US, "%.2f", value)
         fun formatPrice(value: Double, digits: Int): String =

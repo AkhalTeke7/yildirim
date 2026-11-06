@@ -60,6 +60,7 @@ object LineIconPaths {
             "M8.5 10.5v.01",
             "M3.5 16.5l5-4.5 4 3.5 3.5-3 4.5 4",
         ),
+        "inbox" to listOf("M3 13l3-8h12l3 8", "M3 13v6h18v-6", "M3 13h5l1 3h6l1-3h5"),
         "indicators" to listOf("M3 17l5-8 5 5 8-11", "M3 21h18"),
         "link" to listOf(
             "M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 1 0-5.7-5.7L11 7.3",

@@ -28,6 +28,22 @@ export function openHistoricalBacktest(symbol, host = null) {
   let pendingGap = false, uncertain = false, uncertainCount = 0;
   let timeframe = 1, speed = 1;
   let sessionStart = 0, sessionEnd = 0, startMs = 0, contextStart = 0;
+  /** Oldest and newest stored bars (UTC ms), 0 = unknown — they set the offer. */
+  let oldestMs = 0, lastMs = 0;
+  const DAY_MS = 86_400_000;
+  // The reserved day (UTC−5): it stays on the live chart; the replay never
+  // reveals a bar inside it. All date math below uses the archive's fixed clock.
+  const utcMinus5Day = (ms) => new Date(ms - 5 * 3600_000).toISOString().slice(0, 10);
+  const reservedDayStart = (ms) => {
+    const d = new Date(ms - 5 * 3600_000);
+    d.setUTCHours(0, 0, 0, 0);
+    return d.getTime() + 5 * 3600_000;
+  };
+  const calendarMonths = (ms, months) => {
+    const d = new Date(ms - 5 * 3600_000);
+    d.setUTCMonth(d.getUTCMonth() + months);
+    return d.getTime() + 5 * 3600_000;
+  };
   let lookbackMonths = REPLAY_LOOKBACK_MONTHS;
   /** Provider code from the phone (`XAUUSD`), used for the chart title. */
   let providerSymbol = '';
@@ -45,6 +61,7 @@ export function openHistoricalBacktest(symbol, host = null) {
   const indexWarning = el('p', { class: 'history-warning', hidden: true, text: 'This index CFD is from a different provider than the live chart; quotes and contract details differ.' });
   // The download advice the user asked for: red and in English.
   const vpnNote = el('p', { class: 'history-warning', role: 'note', text: 'If downloading fails or stalls, turn on a VPN (for example a Europe or US location) and try again. HistData blocks some networks and regions.' });
+  const rangeNote = el('p', { class: 'history-note', hidden: true });
   const date = field({ label: 'Start date (YYYY-MM-DD, UTC−5)', value: '2000-01-01', type: 'date' });
   const time = field({ label: 'Start time (HH:MM, UTC−5)', value: '00:00', type: 'time' });
   const lookback = field({ label: 'Months of context before start', value: String(REPLAY_LOOKBACK_MONTHS), type: 'number' });
@@ -135,7 +152,9 @@ export function openHistoricalBacktest(symbol, host = null) {
     playButton.querySelector('span').textContent = running ? 'Pause' : 'Play';
     speedButton.querySelector('span').textContent = `Speed ${speed}×`;
     nextButton.disabled = !bars.length || busy || running || pendingGap;
-    playButton.disabled = !bars.length || busy || pendingGap;
+    // Pause must stay tappable while running — that is when it is needed. Only
+    // the idle-to-play transition waits for the tape to settle.
+    playButton.disabled = !bars.length || pendingGap || (!running && busy);
     gapButton.hidden = !pendingGap;
     gapNote.hidden = !pendingGap;
     buy.disabled = sell.disabled = !bars.length || busy || running || !!position || pendingGap;
@@ -154,8 +173,19 @@ export function openHistoricalBacktest(symbol, host = null) {
     historySupported = true;
     available = info.available;
     if (info.symbol) providerSymbol = info.symbol;
+    oldestMs = Number(info.first) || 0;
+    lastMs = Number(info.last) || 0;
     indexWarning.hidden = !info.differentFeed;
     setMessage(available ? 'Local history ready. Choose a start date, time and lookback.' : 'No history on this phone yet.');
+    // The backtest never reaches into the reserved day: it stays on the chart.
+    if (lastMs) {
+      date.input.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
+      rangeNote.textContent = `Data through ${utcMinus5Day(lastMs)} (UTC−5) — the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)}; the final day stays on the chart.`;
+      rangeNote.hidden = false;
+    } else {
+      date.input.removeAttribute('max');
+      rangeNote.hidden = true;
+    }
     // Availability is what enables the start button; refresh it here or it stays
     // disabled until some later repaint happens to run.
     syncDownloadButton();
@@ -219,7 +249,18 @@ export function openHistoricalBacktest(symbol, host = null) {
       if (busy) return;
       const start = Date.parse(`${date.input.value}T${time.input.value || '00:00'}:00-05:00`);
       if (!Number.isFinite(start)) { setMessage('Choose a valid start date and time.'); return; }
-      lookbackMonths = clampLookbackMonths(lookback.input.value);
+      // The reserved day stays on the live chart; the replay never starts on it.
+      if (lastMs && start >= reservedDayStart(lastMs)) {
+        setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the backtest can start up to ${utcMinus5Day(reservedDayStart(lastMs) - DAY_MS)} — the final day stays on the chart.`);
+        return;
+      }
+      // Whatever date the user picks, it must carry its months of prior data.
+      const months = clampLookbackMonths(lookback.input.value);
+      if (oldestMs && oldestMs > calendarMonths(start, -months)) {
+        setMessage(`That date needs ${months} months of earlier history. The earliest start with that context is ${utcMinus5Day(calendarMonths(oldestMs, months))}.`);
+        return;
+      }
+      lookbackMonths = months;
       busy = true;
       syncDownloadButton();
       try {
@@ -239,7 +280,7 @@ export function openHistoricalBacktest(symbol, host = null) {
         startMs = Number(data.start || bars[0]?.t || 0);
         contextStart = Number(data.contextStart || context[0]?.t || startMs);
         sessionStart = startMs;
-        sessionEnd = Number(data.end || bars.at(-1)?.t || 0);
+        sessionEnd = Math.min(Number(data.end || bars.at(-1)?.t || 0), lastMs ? reservedDayStart(lastMs) : Number.MAX_SAFE_INTEGER);
         position = null; trades = []; pendingGap = false; uncertain = false; uncertainCount = 0;
         started = true;
         setMessage(`Replay ready · ${context.length} context candles · one ${labelForMinutes(timeframe)} candle per step. Use the chart's top timeframes.`);
@@ -263,6 +304,13 @@ export function openHistoricalBacktest(symbol, host = null) {
 
   async function advance(allowGap = false) {
     if (busy || !bars.length || disposed) return false;
+    // However long the session plays, the reserved day is never revealed.
+    if (bars.at(-1).t >= sessionEnd) {
+      running = false;
+      setMessage('End of the offered history — the newest downloaded day stays on the chart.');
+      paint();
+      return false;
+    }
     busy = true;
     paint();
     try {
@@ -280,8 +328,8 @@ export function openHistoricalBacktest(symbol, host = null) {
         return false;
       }
       if (!data.found) { running = false; setMessage('End of downloaded history.'); return false; }
-      const chunk = Array.isArray(data.candles) ? data.candles : [];
-      if (!chunk.length) { running = false; setMessage('End of downloaded history.'); return false; }
+      const chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
+      if (!chunk.length) { running = false; setMessage('End of the offered history — the newest downloaded day stays on the chart.'); return false; }
       let prior = previous, hadGap = false;
       for (const bar of chunk) {
         const gap = bar.t - prior.t > 60000;
@@ -407,6 +455,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     el('div', { class: 'history-row' }, download),
     el('p', { class: 'history-note', text: 'Keep this panel open while downloading. Stopping or closing the panel stops future periods; an in-flight period may finish on the phone. Completed periods are retained.' }),
     el('div', { class: 'history-row' }, date, time, lookback),
+    rangeNote,
     open,
     el('p', { class: 'history-note', text: 'The replay runs on the main chart behind this panel. Its own top timeframe selector drives the replay; Play, +1 candle, Speed and Exit live in the floating controls over the candles.' }));
 

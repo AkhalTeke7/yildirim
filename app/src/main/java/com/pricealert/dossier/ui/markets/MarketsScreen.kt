@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,10 +42,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LineStyle
+import androidx.compose.material.icons.filled.LineWeight
+import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -59,7 +68,6 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.DragIndicator
-import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -91,6 +99,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -107,6 +116,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import java.text.SimpleDateFormat
+import java.util.Date
 import androidx.compose.ui.window.DialogWindowProvider
 import android.widget.Toast
 import android.view.WindowManager
@@ -151,6 +162,7 @@ import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.indicators.IndicatorLayer
 import com.pricealert.dossier.ui.indicators.IndicatorsPanel
 import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
+import com.pricealert.dossier.ui.theme.DayPalette
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -790,6 +802,9 @@ private fun MarketCard(
     var placementSelectionId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var positionEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var noteEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    // One floating panel for a selected drawing — its "Alert from box" action
+    // opens this dialog instead of a second floating chart panel.
+    var alertDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var drawingColorId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var drawingFillId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var groupLineIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
@@ -1195,12 +1210,13 @@ private fun MarketCard(
                 indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
                 Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 32.dp))
             if (selectedDrawings.size > 1 && tool == DrawingTool.NONE) {
-                MultipleDrawingToolbar(selectedDrawings, chartSize, onGroup = groupSelected, onUngroup = ungroupSelected,
+                MultipleDrawingToolbar(selectedDrawings, chartSize, precision = marketMeta.fixed, onGroup = groupSelected, onUngroup = ungroupSelected,
                     onDuplicate = duplicateSelection, onDelete = deleteSelection, onColor = groupColor, onFill = groupFill,
                     onWidth = groupWidth, onOpacity = groupOpacity,
                     onDash = groupDash, onChannelWidth = groupChannelWidth)
             } else if (selectedDrawing != null && tool == DrawingTool.NONE) {
                 FloatingDrawingToolbar(selectedDrawing, chartSize,
+                    precision = marketMeta.fixed,
                     fallbackColor = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText,
                     onColor = { drawingColorId = selectedDrawing.id },
                     onFillColor = { drawingFillId = selectedDrawing.id },
@@ -1213,7 +1229,12 @@ private fun MarketCard(
                     onLock = { toggleDrawingLock(selectedDrawing) },
                     onUngroup = ungroupSelected,
                     onDuplicate = { duplicateDrawing(selectedDrawing) },
-                    onDelete = { removeDrawing(selectedDrawing) })
+                    onDelete = { removeDrawing(selectedDrawing) },
+                    onAlert = if (selectedDrawing.tool == DrawingTool.RECT || selectedDrawing.tool == DrawingTool.HLINE) {
+                        { alertDrawingId = selectedDrawing.id }
+                    } else {
+                        null
+                    })
             }
             if (chart.candles.isEmpty()) {
                 Text(
@@ -1451,13 +1472,170 @@ private fun MarketCard(
             }
         }
     }
+    val alertDrawing = drawings.firstOrNull { it.id == alertDrawingId && (it.tool == DrawingTool.RECT || it.tool == DrawingTool.HLINE) }
+    if (alertDrawing != null) {
+        DrawingAlertDialog(
+            market = market,
+            drawing = alertDrawing,
+            precision = marketMeta.fixed,
+            onClose = { alertDrawingId = null },
+            onCreate = { target, note, channel, condition, cb ->
+                onCreate(market.pair, target, note, channel, condition, cb)
+            },
+        )
+    }
 }
 
-/** Floating over the plot; only the grip captures drags, so chart gestures remain independent. */
+/**
+ * The floating drawing menu — one draggable card for the selected drawing.
+ *
+ * Styled after the object menu of the web terminal: a light rounded card, a small
+ * caps title with the drawing's price range in mono underneath, a hairline divider
+ * and one icon+label row per action — the destructive row last, in red. The same
+ * card frames the multi-selection menu, so there is exactly one floating panel
+ * over the chart; creating an alert goes through its "Alert from box" entry, which
+ * opens [DrawingAlertDialog] as a regular dialog instead of a second floating panel.
+ *
+ * The surface deliberately keeps the reference menu's light look in every app
+ * theme (the chart underneath is almost always a dark skin). To follow the app
+ * theme instead, point [menuSurface], [menuInk], [menuMuted], [menuDim],
+ * [menuHairline] and [menuDanger] at the Dossier palette.
+ */
+private val menuSurface = DayPalette.panel
+private val menuInk = DayPalette.bone
+private val menuMuted = DayPalette.muted
+private val menuDim = DayPalette.dim
+private val menuHairline = DayPalette.line
+private val menuDanger = DayPalette.red
+
+/** "4084.28 - 4071.16" — the drawing's high–low range in the pair's precision. */
+private fun drawingMenuSubtitle(drawing: ChartDrawing, precision: Int): String {
+    fun fmt(v: Double) = String.format(Locale.US, "%.${precision}f", v)
+    return when (drawing.tool) {
+        DrawingTool.VLINE -> SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.US).format(Date(drawing.t1))
+        DrawingTool.HLINE -> fmt(drawing.p1)
+        else -> "${fmt(maxOf(drawing.p1, drawing.p2))} - ${fmt(minOf(drawing.p1, drawing.p2))}"
+    }
+}
+
+/** Shared draggable frame of the floating drawing menu; the header is the only grip. */
+@Composable
+private fun DrawingMenuCard(
+    bounds: IntSize,
+    title: String,
+    subtitle: String,
+    dragContentDescription: String,
+    items: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    var x by remember { mutableStateOf(8f) }
+    var y by remember { mutableStateOf(8f) }
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    val maxX = (bounds.width - cardSize.width).coerceAtLeast(0).toFloat()
+    val maxY = (bounds.height - cardSize.height).coerceAtLeast(0).toFloat()
+    // The rows may be taller than a small chart; the list scrolls, the header stays.
+    val itemsMaxHeight = with(density) { (bounds.height - 80).coerceAtLeast(140).toDp() }
+    Column(
+        Modifier
+            .offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
+            .onSizeChanged { cardSize = it }
+            .shadow(18.dp, RoundedCornerShape(16.dp), clip = false)
+            .width(232.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(menuSurface)
+            .border(1.dp, menuHairline, RoundedCornerShape(16.dp)),
+    ) {
+        // Only the header captures drags, so chart gestures and row taps stay independent.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(maxX, maxY) {
+                    detectDragGestures { change, delta ->
+                        change.consume()
+                        x = (x + delta.x).coerceIn(0f, maxX)
+                        y = (y + delta.y).coerceIn(0f, maxY)
+                    }
+                }
+                .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    fontFamily = Dossier.fonts.inter,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.4.sp,
+                    color = menuMuted,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    subtitle,
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    color = menuInk,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                Modifier.size(30.dp).semantics { contentDescription = dragContentDescription },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = menuDim, modifier = Modifier.size(18.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(menuHairline))
+        Column(
+            Modifier
+                .heightIn(max = itemsMaxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            content = items,
+        )
+    }
+}
+
+/** One row of the floating menu: icon, label, optional trailing value on the right. */
+@Composable
+private fun DrawingMenuItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    /** Overrides the icon tint only (e.g. a colour swatch). */
+    iconTint: Color? = null,
+    /** Overrides both icon and label (e.g. the red delete row). */
+    tint: Color? = null,
+    trailing: String? = null,
+) {
+    val ink = tint ?: menuInk
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, modifier = Modifier.weight(1f), maxLines = 1,
+            fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, color = ink)
+        if (trailing != null) {
+            Text(trailing, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, color = menuMuted)
+        }
+    }
+}
+
+/** Floating over the plot; only the header captures drags, so chart gestures remain independent. */
 @Composable
 private fun FloatingDrawingToolbar(
     drawing: ChartDrawing,
     bounds: IntSize,
+    precision: Int,
     fallbackColor: Color,
     onColor: () -> Unit,
     onFillColor: () -> Unit,
@@ -1471,122 +1649,104 @@ private fun FloatingDrawingToolbar(
     onUngroup: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
+    onAlert: (() -> Unit)? = null,
 ) {
-    val palette = Dossier.colors
-    var x by remember { mutableStateOf(8f) }
-    var y by remember { mutableStateOf(8f) }
-    var toolbarSize by remember { mutableStateOf(IntSize.Zero) }
-    val maxX = (bounds.width - toolbarSize.width).coerceAtLeast(0).toFloat()
-    val maxY = (bounds.height - toolbarSize.height).coerceAtLeast(0).toFloat()
-    Row(
-        Modifier.offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
-            .onSizeChanged { toolbarSize = it }.clip(RoundedCornerShape(9.dp))
-            .background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(9.dp))
-            .widthIn(max = with(LocalDensity.current) { bounds.width.coerceAtLeast(1).toDp() })
-            .horizontalScroll(rememberScrollState()).padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val swatch = drawing.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
+    val lineColor = swatch?.let { Color(it) } ?: fallbackColor
+    val fillSwatch = drawing.fillColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
+    val fillColor = fillSwatch?.let { Color(it) } ?: swatch?.let { Color(it) } ?: fallbackColor
+    val fillable = drawing.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
+    val opacity = drawing.fillOpacity ?: if (drawing.tool == DrawingTool.RECT) 0.1f else 0f
+    val widthValue = drawing.width ?: 2f
+    val widthLabel = if (widthValue % 1f == 0f) "${widthValue.toInt()}px" else "${widthValue}px"
+    DrawingMenuCard(
+        bounds = bounds,
+        title = drawing.tool.label.uppercase(),
+        subtitle = drawingMenuSubtitle(drawing, precision),
+        dragContentDescription = "Drag drawing menu",
     ) {
-        Box(Modifier.size(32.dp).semantics { contentDescription = "Drag drawing toolbar" }
-            .pointerInput(maxX, maxY) {
-                detectDragGestures { change, delta ->
-                    change.consume()
-                    x = (x + delta.x).coerceIn(0f, maxX)
-                    y = (y + delta.y).coerceIn(0f, maxY)
-                }
-            }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
+        if (onAlert != null) {
+            DrawingMenuItem(
+                Icons.Filled.WarningAmber,
+                if (drawing.tool == DrawingTool.RECT) "Alert from box" else "New price alert",
+                onClick = onAlert,
+            )
         }
-        val swatch = drawing.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Line", fontSize = 9.sp, color = palette.muted)
-            Box(Modifier.size(28.dp).semantics { contentDescription = "Drawing color" }.clickable(onClick = onColor).padding(4.dp)
-                .background(swatch?.let { Color(it) } ?: fallbackColor, RoundedCornerShape(4.dp)))
+        DrawingMenuItem(Icons.Filled.Circle, "Line color", iconTint = lineColor, onClick = onColor)
+        if (fillable) {
+            DrawingMenuItem(Icons.Filled.CropSquare, "Fill color", iconTint = fillColor, onClick = onFillColor)
+            DrawingMenuItem(Icons.Filled.Opacity, "Fill opacity", trailing = "${(opacity * 100).roundToInt()}%", onClick = onOpacity)
         }
-        if (drawing.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)) {
-            val fillSwatch = drawing.fillColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Fill", fontSize = 9.sp, color = palette.muted)
-                Box(Modifier.size(28.dp).semantics { contentDescription = "Drawing fill color" }.clickable(onClick = onFillColor).padding(4.dp)
-                    .background(fillSwatch?.let { Color(it) } ?: swatch?.let { Color(it) } ?: fallbackColor, RoundedCornerShape(4.dp)))
-            }
-            val opacity = drawing.fillOpacity ?: if (drawing.tool == DrawingTool.RECT) 0.1f else 0f
-            Text("${(opacity * 100).roundToInt()}%", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpacity).padding(4.dp)
-                .semantics { contentDescription = "Drawing fill opacity" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone)
-        }
-        Text("${drawing.width ?: 2f}px", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onWidth).padding(6.dp)
-            .semantics { contentDescription = "Drawing width" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp, color = palette.bone)
-        Text(dashLabel(drawing.dash), Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onDash).padding(6.dp)
-            .semantics { contentDescription = "Drawing line style" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone)
+        DrawingMenuItem(Icons.Filled.LineWeight, "Width", trailing = widthLabel, onClick = onWidth)
+        DrawingMenuItem(Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawing.dash), onClick = onDash)
         if (drawing.tool == DrawingTool.CHANNEL) {
-            Text(channelLabel(drawing), Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onChannelWidth).padding(6.dp)
-                .semantics { contentDescription = "Channel width" }, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone)
+            DrawingMenuItem(Icons.Filled.SwapHoriz, "Channel width", trailing = channelLabel(drawing), onClick = onChannelWidth)
         }
-        if (isPosition(drawing.tool) && !drawing.locked) ChartAction(Icons.Filled.Tune, "Edit position levels", onClick = onEditPosition)
-        ChartAction(Icons.Filled.TextFields, "Edit drawing text", onClick = onEditText)
-        ChartAction(Icons.Filled.ContentCopy, "Duplicate selected drawing", onClick = onDuplicate)
-        if (drawing.groupId.isNotBlank()) ChartAction(Icons.Filled.LinkOff, "Ungroup selected drawings", onClick = onUngroup)
-        ChartAction(if (drawing.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-            if (drawing.locked) "Unlock drawing position" else "Lock drawing position", onClick = onLock)
-        if (!drawing.locked) ChartAction(Icons.Filled.Delete, "Delete selected drawing", onClick = onDelete)
+        if (isPosition(drawing.tool) && !drawing.locked) {
+            DrawingMenuItem(Icons.Filled.Tune, "Edit position levels", onClick = onEditPosition)
+        }
+        DrawingMenuItem(Icons.Filled.Edit, "Edit note", onClick = onEditText)
+        DrawingMenuItem(Icons.Filled.ContentCopy, "Duplicate", onClick = onDuplicate)
+        if (drawing.groupId.isNotBlank()) {
+            DrawingMenuItem(Icons.Filled.LinkOff, "Ungroup", onClick = onUngroup)
+        }
+        DrawingMenuItem(
+            if (drawing.locked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+            if (drawing.locked) "Unlock position" else "Lock position",
+            onClick = onLock,
+        )
+        if (!drawing.locked) {
+            DrawingMenuItem(Icons.Filled.Delete, "Delete", tint = menuDanger, onClick = onDelete)
+        }
     }
 }
 
-/** Actions for a set of selected drawings; single-drawing controls stay separate. */
+/** Actions for a set of selected drawings, framed by the same floating menu card. */
 @Composable
 private fun MultipleDrawingToolbar(
-    drawings: List<ChartDrawing>, bounds: IntSize,
+    drawings: List<ChartDrawing>, bounds: IntSize, precision: Int,
     onGroup: () -> Unit, onUngroup: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
     onColor: () -> Unit, onFill: () -> Unit, onWidth: () -> Unit, onOpacity: () -> Unit,
     onDash: () -> Unit, onChannelWidth: () -> Unit,
 ) {
-    val palette = Dossier.colors
     val shared = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
     val sameStorage = drawings.map { it.tool in shared }.distinct().size <= 1
-    var x by remember { mutableStateOf(8f) }
-    var y by remember { mutableStateOf(8f) }
-    var toolbarSize by remember { mutableStateOf(IntSize.Zero) }
-    val maxX = (bounds.width - toolbarSize.width).coerceAtLeast(0).toFloat()
-    val maxY = (bounds.height - toolbarSize.height).coerceAtLeast(0).toFloat()
-    Row(
-        Modifier.offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
-            .onSizeChanged { toolbarSize = it }.widthIn(max = with(LocalDensity.current) { bounds.width.coerceAtLeast(1).toDp() })
-            .clip(RoundedCornerShape(9.dp)).background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(9.dp))
-            .horizontalScroll(rememberScrollState()).padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val low = drawings.minOf { minOf(it.p1, it.p2) }
+    val high = drawings.maxOf { maxOf(it.p1, it.p2) }
+    val subtitle = String.format(Locale.US, "%.${precision}f - %.${precision}f", high, low)
+    DrawingMenuCard(
+        bounds = bounds,
+        title = "${drawings.size} SELECTED",
+        subtitle = subtitle,
+        dragContentDescription = "Drag selection menu",
     ) {
-        Box(Modifier.size(32.dp).semantics { contentDescription = "Drag drawing toolbar" }
-            .pointerInput(maxX, maxY) {
-                detectDragGestures { change, delta ->
-                    change.consume()
-                    x = (x + delta.x).coerceIn(0f, maxX)
-                    y = (y + delta.y).coerceIn(0f, maxY)
-                }
-            }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
-        }
-        Text("${drawings.size} selected", Modifier.padding(horizontal = 8.dp), fontSize = 11.sp, color = palette.bone)
-        ChartAction(Icons.Filled.Palette, "Selected drawings color", onClick = onColor)
-        Text("WIDTH", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onWidth)
-            .padding(6.dp).semantics { contentDescription = "Selected drawings width" }, fontSize = 10.sp, color = palette.bone)
+        DrawingMenuItem(Icons.Filled.Palette, "Color", onClick = onColor)
+        DrawingMenuItem(Icons.Filled.LineWeight, "Width", onClick = onWidth)
         if (drawings.any { it.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL) }) {
-            Text("FILL", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onFill).padding(6.dp)
-                .semantics { contentDescription = "Selected drawings fill color" }, fontSize = 10.sp, color = palette.bone)
-            Text("OPACITY", Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpacity).padding(6.dp)
-                .semantics { contentDescription = "Selected drawings fill opacity" }, fontSize = 10.sp, color = palette.bone)
+            DrawingMenuItem(Icons.Filled.CropSquare, "Fill color", onClick = onFill)
+            DrawingMenuItem(Icons.Filled.Opacity, "Fill opacity", onClick = onOpacity)
         }
-        Text(dashLabel(drawings.first().dash), Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onDash).padding(6.dp)
-            .semantics { contentDescription = "Selected drawings line style" }, fontSize = 10.sp, color = palette.bone)
+        DrawingMenuItem(Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawings.first().dash), onClick = onDash)
         if (drawings.any { it.tool == DrawingTool.CHANNEL }) {
-            Text(channelLabel(drawings.first { it.tool == DrawingTool.CHANNEL }), Modifier.clip(RoundedCornerShape(4.dp))
-                .clickable(onClick = onChannelWidth).padding(6.dp)
-                .semantics { contentDescription = "Selected channels width" }, fontSize = 10.sp, color = palette.bone)
+            DrawingMenuItem(Icons.Filled.SwapHoriz, "Channel width",
+                trailing = channelLabel(drawings.first { it.tool == DrawingTool.CHANNEL }), onClick = onChannelWidth)
         }
-        if (sameStorage) ChartAction(Icons.Filled.Link, "Group selected drawings", onClick = onGroup)
-        else Text("Group shared or local tools separately", Modifier.padding(horizontal = 4.dp), fontSize = 10.sp, color = palette.muted)
-        if (drawings.any { it.groupId.isNotBlank() }) ChartAction(Icons.Filled.LinkOff, "Ungroup selected drawings", onClick = onUngroup)
-        ChartAction(Icons.Filled.ContentCopy, "Duplicate selected drawings", onClick = onDuplicate)
-        if (drawings.none { it.locked }) ChartAction(Icons.Filled.Delete, "Delete selected drawings", onClick = onDelete)
+        if (sameStorage) {
+            DrawingMenuItem(Icons.Filled.Link, "Group", onClick = onGroup)
+        } else {
+            Text(
+                "Group works on shared or local tools separately.",
+                Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                fontFamily = Dossier.fonts.inter, fontSize = 10.sp, color = menuMuted,
+            )
+        }
+        if (drawings.any { it.groupId.isNotBlank() }) {
+            DrawingMenuItem(Icons.Filled.LinkOff, "Ungroup", onClick = onUngroup)
+        }
+        DrawingMenuItem(Icons.Filled.ContentCopy, "Duplicate", onClick = onDuplicate)
+        if (drawings.none { it.locked }) {
+            DrawingMenuItem(Icons.Filled.Delete, "Delete", tint = menuDanger, onClick = onDelete)
+        }
     }
 }
 
@@ -2043,6 +2203,9 @@ private fun FullscreenChartDialog(
     var targetText by remember { mutableStateOf("") }
     var alertEditorOpen by remember { mutableStateOf(false) }
     var alertSaved by remember { mutableStateOf(false) }
+    // Created from the drawing menu's "Alert from box" entry — a dialog, not a
+    // second floating chart panel.
+    var alertDrawingId by remember { mutableStateOf<String?>(null) }
 
     // The dialog owns the whole window in both orientations — the chart reaches the
     // glass edge and only the controls keep the cutout/status-bar insets.
@@ -2202,18 +2365,23 @@ private fun FullscreenChartDialog(
                             Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 32.dp))
                         val selected = drawings.filter { it.id in selectedDrawingIds }
                         if (selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
-                            MultipleDrawingToolbar(selected, chartSize, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
+                            MultipleDrawingToolbar(selected, chartSize, precision = precision, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
                                 onDuplicate = onDuplicateSelection, onDelete = onDeleteSelection, onColor = onGroupColor,
                                 onFill = onGroupFill, onWidth = onGroupWidth, onOpacity = onGroupOpacity,
                                 onDash = onGroupDash, onChannelWidth = onGroupChannelWidth)
                         } else drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
                             if (localTool == DrawingTool.NONE && !alertArmed) {
-                                FloatingDrawingToolbar(selected, chartSize, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
+                                FloatingDrawingToolbar(selected, chartSize, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
                                     onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected) }, onWidth = { onWidth(selected) },
                                     onDash = { onDash(selected) }, onChannelWidth = { onChannelWidth(selected) }, onEditText = { onEditText(selected) },
                                     onEditPosition = { onEditPosition(selected) },
                                     onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },
-                                    onDelete = { onRemoveDrawing(selected) })
+                                    onDelete = { onRemoveDrawing(selected) },
+                                    onAlert = if (selected.tool == DrawingTool.RECT || selected.tool == DrawingTool.HLINE) {
+                                        { alertDrawingId = selected.id }
+                                    } else {
+                                        null
+                                    })
                             }
                         }
                     }
@@ -2288,6 +2456,21 @@ private fun FullscreenChartDialog(
                         )
                     }
                 }
+            }
+            val alertDrawing = drawings.firstOrNull { it.id == alertDrawingId &&
+                (it.tool == DrawingTool.RECT || it.tool == DrawingTool.HLINE) }
+            if (alertDrawing != null) {
+                DrawingAlertDialog(
+                    market = market,
+                    drawing = alertDrawing,
+                    precision = precision,
+                    onClose = { alertDrawingId = null },
+                    onCreate = { target, note, channel, condition, callback ->
+                        onCreate(market.pair, target, note, channel, condition) { ok, message ->
+                            callback(ok, message)
+                        }
+                    },
+                )
             }
         }
     }
@@ -2437,6 +2620,10 @@ private fun AlertDrawPanel(
     onClose: () -> Unit,
     onCreate: (target: String, note: String, channel: String, condition: String, cb: (Boolean, String) -> Unit) -> Unit,
     inOverlay: Boolean = false,
+    /** Overrides the drag-line eyebrow; the drawing-alert flow is not a line drag. */
+    eyebrow: String? = null,
+    /** Overrides the hint under the target field for the same reason. */
+    hint: String? = null,
 ) {
     val palette = Dossier.colors
     val live = market.quote?.price
@@ -2457,7 +2644,7 @@ private fun AlertDrawPanel(
 
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         MonoLabel(
-            if (live == null) "NO QUOTE YET — TYPE A PRICE OR WAIT FOR STREAM" else "DRAG THE DASHED LINE OR TYPE A TARGET",
+            eyebrow ?: if (live == null) "NO QUOTE YET — TYPE A PRICE OR WAIT FOR STREAM" else "DRAG THE DASHED LINE OR TYPE A TARGET",
             if (live == null) palette.red else palette.dim,
         )
         Spacer(Modifier.height(10.dp))
@@ -2468,7 +2655,7 @@ private fun AlertDrawPanel(
             placeholder = "e.g. ${market.quote?.display ?: "—"}",
         )
         Text(
-            if (inOverlay) "Close this form to adjust the line on the chart." else "Tap or drag on the chart to place the line.",
+            hint ?: if (inOverlay) "Close this form to adjust the line on the chart." else "Tap or drag on the chart to place the line.",
             fontFamily = Dossier.fonts.inter,
             fontSize = 10.5.sp,
             color = palette.muted,
@@ -2534,6 +2721,159 @@ private fun AlertDrawPanel(
             Spacer(Modifier.height(8.dp))
             MonoLabel(if (statusOk) "✓ $msg" else "✕ $msg", if (statusOk) palette.up else palette.red)
         }
+    }
+}
+
+/**
+ * "Alert from box" / "New price alert" for a selected drawing.
+ *
+ * A horizontal level goes straight to the form; a box asks for an edge first. It is
+ * a regular dialog, not a floating panel: the chart keeps exactly one floating
+ * surface (the drawing menu the action came from). The alert is created through
+ * the shared [AlertFactory] path with a plain price level — later edits to the
+ * drawing do not move it, matching the browser's behaviour.
+ */
+@Composable
+private fun DrawingAlertDialog(
+    market: MarketUi,
+    drawing: ChartDrawing,
+    precision: Int,
+    onClose: () -> Unit,
+    onCreate: (target: String, note: String, channel: String, condition: String, cb: (Boolean, String) -> Unit) -> Unit,
+) {
+    val palette = Dossier.colors
+    val isBox = drawing.tool == DrawingTool.RECT
+    val top = maxOf(drawing.p1, drawing.p2)
+    val bottom = minOf(drawing.p1, drawing.p2)
+    val live = market.quote?.price
+    fun fmt(v: Double) = String.format(Locale.US, "%.${precision}f", v)
+    var boundary by remember(drawing.id) {
+        mutableStateOf(
+            when {
+                live == null -> "top"
+                abs(live - top) <= abs(live - bottom) -> "top"
+                else -> "bottom"
+            },
+        )
+    }
+    var step by remember(drawing.id) { mutableStateOf(if (isBox) 0 else 1) }
+    var targetText by remember(drawing.id) { mutableStateOf(fmt(if (isBox) top else drawing.p1)) }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f))
+                .imePadding().padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 430.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.92f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.panel)
+                    .border(1.dp, palette.line, RoundedCornerShape(16.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                if (step == 0) {
+                    MonoLabel("Alert from box", palette.dim)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${fmt(top)} - ${fmt(bottom)}",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = palette.bone,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    MonoLabel("Alert level", palette.dim)
+                    Spacer(Modifier.height(8.dp))
+                    BoxBoundaryOption(
+                        label = "Upper",
+                        price = fmt(top),
+                        selected = boundary == "top",
+                        onClick = { boundary = "top" },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    BoxBoundaryOption(
+                        label = "Lower",
+                        price = fmt(bottom),
+                        selected = boundary == "bottom",
+                        onClick = { boundary = "bottom" },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        buildString {
+                            if (live != null) append("Last price: ${fmt(live)}. ")
+                            append("The alert uses the level you pick; later changes to the box do not move it.")
+                        },
+                        fontFamily = Dossier.fonts.inter,
+                        fontSize = 10.5.sp,
+                        color = palette.muted,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DossierButton("Cancel", onClose, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
+                        DossierButton("Continue", {
+                            targetText = if (boundary == "top") fmt(top) else fmt(bottom)
+                            step = 1
+                        }, modifier = Modifier.weight(1f))
+                    }
+                } else {
+                    AlertDrawPanel(
+                        market = market,
+                        targetText = targetText,
+                        onTargetText = { targetText = it },
+                        onClose = onClose,
+                        onCreate = onCreate,
+                        eyebrow = if (isBox) "From the box — the edge you picked" else "New price alert",
+                        hint = "The alert fires on this price level; later changes to the drawing do not move it.",
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One edge of the box as a selectable radio row. */
+@Composable
+private fun BoxBoundaryOption(
+    label: String,
+    price: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = Dossier.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, if (selected) palette.red else palette.lineStrong, RoundedCornerShape(10.dp))
+            .background(if (selected) palette.panel2 else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(16.dp).clip(CircleShape)
+                .border(1.5.dp, if (selected) palette.red else palette.lineStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Box(Modifier.size(8.dp).clip(CircleShape).background(palette.red))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            label,
+            fontFamily = Dossier.fonts.inter,
+            fontSize = 12.sp,
+            color = palette.bone,
+            modifier = Modifier.weight(1f),
+        )
+        Text(price, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp, color = palette.bone)
     }
 }
 

@@ -52,7 +52,7 @@ window.fetch = resolvingFetch;
 // The fixture answers with months of context plus a short revealed tip.
 const openProbe = await (await fetch(`${BASE}/api/markets/history`, {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ symbol: 'XAUUSD', action: 'open', date: '2024-01-02', time: '09:30',
+  body: JSON.stringify({ symbol: 'XAUUSD', action: 'open', date: '2024-01-01', time: '09:30',
     lookbackMonths: 3, timeframeMinutes: 1 }),
 })).json();
 assert(openProbe.found && openProbe.context.length > 10, 'months of context are preloaded');
@@ -84,7 +84,7 @@ assert(start, 'the panel can start a replay');
 const enabledBy = Date.now() + 4000;
 while (start.disabled && Date.now() < enabledBy) await wait(100);
 assert.equal(start.disabled, false, 'the panel enables Start replay once history is known');
-window.document.querySelector('.modal--history input[type="date"]').value = '2024-01-02';
+window.document.querySelector('.modal--history input[type="date"]').value = '2024-01-01';
 window.document.querySelector('.modal--history input[type="time"]').value = '09:30';
 start.click();
 await wait(1500);

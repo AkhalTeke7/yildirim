@@ -10,8 +10,8 @@
  * places the collapsed pill from that value.
  *
  * This checks both halves: the chart measures and publishes, and the stylesheet
- * actually uses it for the collapsed pill while leaving the open panel the room
- * below the legend.
+ * actually uses the anchor for the whole list — the open panel unfolds on the
+ * legend row, right where the collapsed pill sat, instead of at a lower offset.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,21 +64,21 @@ const long = parseInt(anchor(), 10);
 assert(long > parseInt(short, 10), 'a longer pair name pushes the anchor further right');
 assert.equal(anchor(), `${14 + 'BINANCE:BTCUSDT.PERPETUAL'.length}px`, 'the title line now sets the width');
 
-// The stylesheet half: the collapsed pill uses that anchor on the legend row,
-// and the open panel keeps the room below it.
+// The stylesheet half: the collapsed pill and the open panel both anchor to the
+// measured end of the canvas legend, on the legend row itself — the list unfolds
+// in place instead of jumping to a lower, stale offset.
 const block = (selector) => {
   const at = CSS.indexOf(selector + ' {');
   assert(at >= 0, `${selector} exists`);
   const end = CSS.indexOf('}', at);
   return CSS.slice(at, end);
 };
-const collapsed = block('.chart-active-indicators.is-collapsed');
-assert(collapsed.includes('var(--chart-legend-right'), 'the collapsed pill is anchored to the legend');
-const top = /top:\s*(\d+)px/.exec(collapsed);
-assert(top && Number(top[1]) < 20, `the collapsed pill sits on the legend row, got ${top?.[0]}`);
-
 const base = block('.chart-active-indicators');
-assert(/top:\s*(\d+)px/.exec(base) && Number(/top:\s*(\d+)px/.exec(base)[1]) > 40, 'the open panel still opens below the legend');
+assert(base.includes('var(--chart-legend-right'), 'the open panel is anchored to the measured legend');
+const baseTop = /top:\s*(\d+)px/.exec(base);
+assert(baseTop && Number(baseTop[1]) < 20, `the open panel unfolds on the legend row, got ${baseTop?.[0]}`);
 assert(base.includes('position: absolute'), 'the panel is positioned');
+const collapsed = block('.chart-active-indicators.is-collapsed');
+assert(/width:\s*fit-content/.test(collapsed), 'the collapsed pill hugs the toggle row');
 
 console.log('OK — the pill is anchored to the measured legend, so it follows the symbol name');

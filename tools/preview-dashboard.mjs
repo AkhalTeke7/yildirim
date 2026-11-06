@@ -22,6 +22,16 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('../app/src/main/assets/remote/', import.meta.url)));
+/** The phone serves /fonts/*.ttf from res/font; mirror it so the faces render. */
+const fontRoot = resolve(root, '../../res/font');
+const FONTS = {
+  'inter.ttf': 'inter_variable.ttf',
+  'space-grotesk.ttf': 'space_grotesk_variable.ttf',
+  'jetbrains-mono.ttf': 'jetbrains_mono_variable.ttf',
+  'orkhon.ttf': 'noto_sans_old_turkic.ttf',
+  'fraunces.ttf': 'fraunces_variable.ttf',
+  'vazirmatn.ttf': 'vazirmatn_variable.ttf',
+};
 
 /** Per-chart hidden overlay ids, so the preview behaves like the phone. */
 const HIDDEN_INDICATORS = new Map();
@@ -85,7 +95,7 @@ let paneLayout = 'single';
 const HISTORY = (() => {
   const bars = [];
   let price = 4140;
-  const contextStart = Date.UTC(2023, 9, 2, 5, 0);  // 00:00 UTC−5, three months before
+  const contextStart = Date.UTC(2023, 8, 1, 5, 0);  // 00:00 UTC−5, months of context before
   const start = Date.UTC(2024, 0, 2, 5, 0);         // 00:00 UTC−5
   const count = Math.round((start + 600 * 60_000 - contextStart) / 60_000) + 1;
   for (let i = 0; i < count; i += 1) {
@@ -260,6 +270,17 @@ function panesPayload() {
 
 // ---------------------------------------------------------------------- routes
 
+/** The six built-in skills, mirroring the phone's AiCore, for the AI console. */
+const AI_SKILLS = [
+  { id: 'daily-brief', name: 'Daily Brief', tagline: "Today's calendar — AI brief", rune: '𐱅', builtin: true },
+  { id: 'global-macro', name: 'Global Macro', tagline: 'World news — pair impact', rune: '𐰇', builtin: true },
+  { id: 'market-analyst', name: 'Market Analyst', tagline: 'Structure, momentum & setups', rune: '𐰴', builtin: true },
+  { id: 'alert-architect', name: 'Alert Architect', tagline: 'Design precise alert levels', rune: '𐰇', builtin: true },
+  { id: 'journal-coach', name: 'Journal Coach', tagline: 'Discipline & performance review', rune: '𐱅', builtin: true },
+  { id: 'order-blocks', name: 'Order Blocks', tagline: 'Smart Money · structure analyst', rune: '𐰚', builtin: true },
+];
+const AI_THREADS = {};
+
 const SESSIONS = [
   { id: 'syd', city: 'Sydney', tone: 'muted', open: false, start: 480, end: 1020, hint: 'Opens in 6h', minutes: 360, segments: [] },
   { id: 'tyo', city: 'Tokyo', tone: 'red', open: false, start: 540, end: 1080, hint: 'Opens in 7h', minutes: 420, segments: [] },
@@ -337,7 +358,7 @@ function api(pathname, method, body, url) {
   }
   // ---- historical replay, so the over-chart panel can be exercised here.
   if (pathname === '/api/markets/history' && method === 'GET') {
-    return { symbol: 'XAUUSD', available: true, differentFeed: false, first: HISTORY.bars[0].t };
+    return { symbol: 'XAUUSD', available: true, differentFeed: false, first: HISTORY.bars[0].t, last: HISTORY.bars.at(-1).t };
   }
   if (pathname === '/api/markets/history/progress') {
     return { active: false, message: null };
@@ -433,6 +454,69 @@ function api(pathname, method, body, url) {
     return { id, hidden: Boolean(body?.hidden), hiddenIds: [...current] };
   }
   if (pathname === '/api/indicators/run') return { result: { overlay: true, boxes: [], plots: [], hlines: [], lines: [], labels: [], bgcolors: [] } };
+  // The AI console — the same shapes the phone routes send, backed by one
+  // in-memory store so the preview exercises the full console, not just the hero.
+  if (pathname === '/api/ai/skills' && method === 'GET') {
+    return { builtIn: AI_SKILLS.filter((skill) => skill.builtin).length, skills: AI_SKILLS };
+  }
+  if (pathname === '/api/ai/skills' && method === 'POST') {
+    const id = `custom-${AI_SKILLS.length + 1}`;
+    AI_SKILLS.push({ id, name: body?.name || 'Custom skill', tagline: body?.tagline || '', rune: body?.rune || '𐰀', builtin: false });
+    return { ok: true, id };
+  }
+  if (pathname.startsWith('/api/ai/skills/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/ai/skills/'.length));
+    const index = AI_SKILLS.findIndex((skill) => skill.id === id && !skill.builtin);
+    if (index >= 0) AI_SKILLS.splice(index, 1);
+    AI_THREADS[id] = [];
+    return { ok: true };
+  }
+  if (pathname === '/api/ai/providers' && method === 'GET') {
+    return { active: 'demo', providers: [{ id: 'demo', name: 'Demo channel', keyless: true }] };
+  }
+  if (pathname.startsWith('/api/ai/providers/')) {
+    return { ok: true };
+  }
+  if (pathname.startsWith('/api/ai/threads/') && method === 'GET') {
+    const id = decodeURIComponent(pathname.slice('/api/ai/threads/'.length));
+    return { messages: AI_THREADS[id] || [] };
+  }
+  if (pathname.startsWith('/api/ai/threads/') && method === 'DELETE') {
+    const id = decodeURIComponent(pathname.slice('/api/ai/threads/'.length));
+    AI_THREADS[id] = [];
+    return { ok: true, cleared: 0 };
+  }
+  if (pathname === '/api/ai/messages' && method === 'DELETE') {
+    for (const key of Object.keys(AI_THREADS)) AI_THREADS[key] = [];
+    return { ok: true, cleared: 0 };
+  }
+  if (pathname === '/api/ai/export' && method === 'GET') {
+    return { exportedAt: new Date().toISOString(), threads: AI_THREADS };
+  }
+  // The inbox view renders an honest empty state; the phone fills it in.
+  if (pathname === '/api/inbox' && method === 'GET') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname === '/api/inbox/read' && method === 'POST') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname === '/api/inbox' && method === 'DELETE') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname.startsWith('/api/inbox/') && method === 'POST') {
+    return { enabled: true, unread: 0, items: [] };
+  }
+  if (pathname === '/api/ai/chat' && method === 'POST') {
+    const skillId = body?.skillId || 'market-analyst';
+    const userMessage = { role: 'user', content: body?.message || '', time: Date.now() };
+    const assistantMessage = {
+      role: 'assistant',
+      content: `**Preview console** — sample output, not the phone.\n\nYou asked: _${userMessage.content}_\n\n| Level | Note |\n| --- | --- |\n| 2,412.00 | Invalid below |\n| 2,448.50 | First objective |\n\n> Risk note: preview answers are generated locally; the phone streams the real model.`,
+      time: Date.now(),
+    };
+    AI_THREADS[skillId] = [...(AI_THREADS[skillId] || []), userMessage, assistantMessage];
+    return { messages: AI_THREADS[skillId], proposals: [] };
+  }
   return null;
 }
 
@@ -473,6 +557,17 @@ const server = createServer(async (request, response) => {
     }
     console.log(`${request.method} ${pathname} → 200`);
     return send(response, 200, payload);
+  }
+
+  if (pathname.startsWith('/fonts/')) {
+    const name = pathname.slice('/fonts/'.length);
+    const fontFile = FONTS[name] && resolve(fontRoot, FONTS[name]);
+    if (fontFile && existsSync(fontFile)) {
+      response.writeHead(200, { 'content-type': 'font/ttf', 'cache-control': 'public, max-age=86400' });
+      return createReadStream(fontFile).pipe(response);
+    }
+    console.log(`GET ${pathname} → 404`);
+    return send(response, 404, { error: 'No such font' });
   }
 
   const relative = normalize(pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));

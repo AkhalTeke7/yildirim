@@ -360,6 +360,39 @@ internal fun PriceChart(
         }
     }
 
+    /**
+     * The full Target/Stop edge of a position under a finger — a drag target in any
+     * state, not just the midpoint handle of a selected drawing. Returns the nearest
+     * edge (target on top, stop below) within a fingertip-sized band.
+     */
+    fun positionLineAt(position: Offset, box: ChartBox): Pair<ChartDrawing, String>? {
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return null
+        val slot = slotOf(box, count)
+        val shift = panShift(count, start)
+        val (low, span) = activeRange()
+        val band = priceBand(box, hasPanes)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
+        val slop = with(density) { 16.dp.toPx() }
+        var best: Pair<ChartDrawing, String>? = null
+        var bestDistance = slop
+        drawingsState.asReversed().forEach { drawing ->
+            if (drawing.tool != DrawingTool.LONG && drawing.tool != DrawingTool.SHORT) return@forEach
+            if (drawing.locked) return@forEach
+            val stop = drawing.stopPrice ?: return@forEach
+            val left = minOf(xOf(drawing.t1), xOf(drawing.t2)) - 2f
+            val right = maxOf(xOf(drawing.t1), xOf(drawing.t2)) + 2f
+            if (position.x < left || position.x > right) return@forEach
+            for ((part, price) in listOf("position-target" to drawing.p2, "position-stop" to stop)) {
+                val distance = abs(position.y - yOf(price))
+                if (distance <= bestDistance) { bestDistance = distance; best = drawing to part }
+            }
+        }
+        return best
+    }
+
     /** Screen point → (bar time, price). Null when there is nothing to map onto. */
     fun pointOf(position: Offset, box: ChartBox): Pair<Long, Double>? {
         if (total < 2) return null
@@ -380,7 +413,7 @@ internal fun PriceChart(
     fun buildDrawing(kind: DrawingTool, a: Pair<Long, Double>, b: Pair<Long, Double>): ChartDrawing =
         when (kind) {
             DrawingTool.LONG, DrawingTool.SHORT -> {
-                val (target, stop) = positionLevels(kind, a.second, b.second, activeRange().second * 0.05)
+                val (target, stop) = positionLevels(kind, a.second, b.second, activeRange().second * 0.12)
                 ChartDrawing(id = drawingId(), tool = kind, t1 = a.first, p1 = a.second, t2 = b.first, p2 = target, stopPrice = stop)
             }
             DrawingTool.HLINE -> ChartDrawing(
@@ -681,7 +714,7 @@ internal fun PriceChart(
                         if (completed && !multiTouch && (pointTool || (hasExtent && (moved || secondTap)))) {
                             pendingDrawingStart = null
                             if (isPosition(current.tool) && !moved) current = buildDrawing(tool, downPoint, downPoint)
-                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + intervalMs.coerceAtLeast(1L) * 10)
+                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + intervalMs.coerceAtLeast(1L) * 14)
                             addDrawingState(current)
                             // One placement completes the selected tool on touch.
                             toolChangeState(DrawingTool.NONE)
@@ -707,6 +740,9 @@ internal fun PriceChart(
                             ?.minByOrNull { (_, p) -> (p - down.position).getDistance() }
                         val handle = selected?.takeUnless { it.locked || selectedIdsState.size > 1 || multiSelectState }?.let { drawingHandles(it, box).filter { (_, p) -> (p - down.position).getDistance() <= radius }
                             .minByOrNull { (_, p) -> (p - down.position).getDistance() } }
+        // The whole Target/Stop edge is a drag target in any state — not only the
+        // midpoint handle, and not only when the drawing is selected.
+        val lineHit = if (!multiSelectState) positionLineAt(down.position, box) else null
                         // In add/remove mode a tap toggles an entire group as one unit.
                         if (multiSelectState) {
                             val multiHit = hitTest(down.position, box)
@@ -720,7 +756,7 @@ internal fun PriceChart(
                             }
                         }
                         // Drag a selected set (or a persisted group) as a single undoable edit.
-                        val groupHit = if (groupHandle != null) selected else if (handle == null) hitTest(down.position, box) else null
+                        val groupHit = if (lineHit != null) null else if (groupHandle != null) selected else if (handle == null) hitTest(down.position, box) else null
                         val groupIds = groupHit?.let {
                             if (it.id in selectedIdsState) expandDrawingSelection(drawingsState, selectedIdsState)
                             else drawingUnitIds(drawingsState, it.id)
@@ -754,12 +790,12 @@ internal fun PriceChart(
                             if (completed && moved && !multiTouch && current != groupMembers) updateDrawingGroupState(current)
                             return@awaitEachGesture
                         }
-                        val hit = if (handle != null) selected else hitTest(down.position, box)
+                        val hit = if (handle != null) selected else lineHit?.first ?: hitTest(down.position, box)
                         if (hit != null) {
                             selectDrawingState(hit.id)
                             crosshair = null
                             val start = pointOf(down.position, box)
-                            val part = handle?.first ?: "move"
+                            val part = handle?.first ?: lineHit?.second ?: "move"
                             var moved = false
                             var completed = false
                             var multiTouch = false
@@ -1438,9 +1474,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val entry = yOf(drawing.p1); val target = yOf(drawing.p2); val stopY = yOf(stop)
             val width = (right - left).coerceAtLeast(1f)
             val rewardColor = drawing.targetColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                ?: if (selected) Color(0xFF22A86D) else Color(0xFF676A6E)
+                ?: Color(0xFF22A86D)
             val riskColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                ?: if (selected) Color(0xFFE34F57) else Color(0xFF676A6E)
+                ?: Color(0xFFE34F57)
             drawRect(rewardColor.copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
             drawRect(riskColor.copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {

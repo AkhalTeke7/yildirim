@@ -96,8 +96,8 @@ fun FeedbackScreen() {
 
         // What this is about — the web dashboard shows the same two choices.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KindChip("🐞", "Bug report", kind == "bug", { kind = "bug"; error = "" }, Modifier.weight(1f))
-            KindChip("✨", "Feature request", kind == "feature", { kind = "feature"; error = "" }, Modifier.weight(1f))
+            KindChip("bug", "Bug report", kind == "bug", { kind = "bug"; error = "" }, Modifier.weight(1f))
+            KindChip("sparkles", "Feature request", kind == "feature", { kind = "feature"; error = "" }, Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
 
@@ -229,7 +229,7 @@ fun FeedbackScreen() {
 
 @Composable
 private fun KindChip(
-    emoji: String,
+    icon: String,
     label: String,
     on: Boolean,
     onClick: () -> Unit,
@@ -246,7 +246,7 @@ private fun KindChip(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(emoji, style = TextStyle(fontSize = 15.sp))
+        LineIcon(icon, size = 15.dp, tint = if (on) p.bone else p.muted)
         Spacer(Modifier.width(8.dp))
         BasicText(
             label,

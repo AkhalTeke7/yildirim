@@ -33,8 +33,8 @@ export default async function feedbackView(ctx, container, feature) {
 
   const errorLine = el('p', { class: 'feedback-error', role: 'alert' });
 
-  const bugBtn = el('button', { class: 'feedback-kind is-on', type: 'button', 'aria-pressed': 'true' }, el('span', {}, '🐞'), el('span', { text: 'Bug report' }));
-  const featureBtn = el('button', { class: 'feedback-kind', type: 'button', 'aria-pressed': 'false' }, el('span', {}, '✨'), el('span', { text: 'Feature request' }));
+  const bugBtn = el('button', { class: 'feedback-kind is-on', type: 'button', 'aria-pressed': 'true' }, icon('bug', 16), el('span', { text: 'Bug report' }));
+  const featureBtn = el('button', { class: 'feedback-kind', type: 'button', 'aria-pressed': 'false' }, icon('sparkles', 16), el('span', { text: 'Feature request' }));
   const pickKind = (kind) => {
     draft.kind = kind;
     bugBtn.classList.toggle('is-on', kind === 'bug');

@@ -1877,7 +1877,7 @@ td.mono-cell {
 
 /* Interval dropdown list items */
 .chart-interval-list { display: flex; flex-direction: column; }
-.chart-interval-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 16px; border: 0; background: transparent; color: var(--bone); font-size: 13px; cursor: pointer; text-align: left; }
+.chart-interval-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 16px; border: 0; background: transparent; color: var(--bone); font: 600 13px 'JetBrains Mono', 'Vazirmatn', monospace; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; }
 .chart-interval-item:hover { background: var(--panel-2); color: var(--up); }
 .chart-interval-item--active { background: var(--filled); color: var(--on-filled); }
 .chart-interval-item--active:hover { background: var(--filled); }

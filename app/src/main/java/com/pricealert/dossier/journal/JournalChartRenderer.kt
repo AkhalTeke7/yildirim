@@ -273,11 +273,11 @@ internal object JournalChartRenderer {
             val risk = stop?.let { kotlin.math.abs(entry - it) }
             val reward = kotlin.math.abs(target - entry)
             val ratio = if (risk != null && risk > 0.0) reward / risk else null
-            val chipItems = mutableListOf(
+            val chipItems = mutableListOf<Pair<String, Float>>(
                 "Target ${format(target, precision)}" to targetY,
                 "Entry ${format(entry, precision)}" + (ratio?.let { String.format(Locale.US, " · R:R %.2f", it) } ?: "") to entryY,
             )
-            if (stop != null) chipItems += "Stop ${format(stop, precision)}" to stopY
+            if (stop != null && stopY != null) chipItems += "Stop ${format(stop, precision)}" to stopY
             chipItems.sortBy { it.second }
             val chipHeight = 25f
             val chipPad = 12f

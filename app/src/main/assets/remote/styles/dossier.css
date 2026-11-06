@@ -2762,12 +2762,9 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .history-status { color: var(--bone); }
 .history-warning { color: var(--red); }
 .history-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.history-chart { height: 340px; width: 100%; min-width: 0; background: #101010; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.history-chart { height: 340px; width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .history-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 8px; }
 .history-grid .field { margin: 0; }
-.history-summary, .history-trades { font: 11px/1.6 'JetBrains Mono', monospace; color: var(--muted); overflow-wrap: anywhere; }
-.history-summary { color: var(--bone); }
-.history-trades { display: grid; gap: 4px; }
 .history-panel [hidden] { display: none !important; }
 .chart-card--full .chart-controls > .history-open { flex: none; width: 38px; height: 38px; padding: 9px; border-radius: 10px; }
 .chart-card--full .history-open span { display: none; }
@@ -2791,7 +2788,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
   backdrop-filter: blur(6px);
 }
-.chart-replay[hidden], .chart-replay__gap[hidden], .chart-replay__details[hidden] { display: none !important; }
+.chart-replay[hidden], .chart-replay__gap[hidden], .chart-replay .button[hidden] { display: none !important; }
 .chart-replay__head { display: flex; align-items: center; gap: 8px; font: 10px/1.2 'JetBrains Mono', monospace; }
 .chart-replay__title { color: var(--red); letter-spacing: 0.08em; flex: 1 1 auto; }
 .chart-replay__stamp { color: var(--muted); }
@@ -2804,10 +2801,6 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-replay .history-row .button--ghost { border: 1px solid var(--line); }
 .chart-replay .history-row .button:disabled { opacity: 0.45; }
 .chart-replay .history-row .button[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
-.chart-replay__details { display: grid; gap: 6px; }
-.chart-replay .history-grid .field__label { font-size: 9px; }
-.chart-replay .history-grid input { padding: 4px 6px; font-size: 10px; }
-.chart-replay .history-summary, .chart-replay .history-trades { font-size: 9px; }
 .chart-replay .history-status { font-size: 9px; color: var(--muted); }
 
 /* Compact active studies, over the chart rather than another toolbar row. */

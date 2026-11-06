@@ -54,7 +54,6 @@ const {openHistoricalBacktest}=await import('../../app/src/main/assets/remote/js
 const dialog=openHistoricalBacktest('OANDA:XAUUSD', replayHost);const wait=()=>new Promise(r=>setTimeout(r,25));await wait();
 const btn=name=>[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===name);
 const overlayBtn=name=>[...overlay.querySelectorAll('button')].find(x=>x.textContent.trim()===name);
-const overlayText=()=>overlay.querySelector('.history-summary').textContent;
 
 assert(btn('Download history')&&!btn('Start replay').disabled);
 assert.equal(btn('Open backtest'), undefined, 'the second chart dialog is gone');
@@ -92,32 +91,40 @@ assert(overlayBtn('+1 candle'),'one step is one displayed candle');
 assert(overlayBtn('Speed 1×'),'playback speed can be increased');
 assert.equal(overlayBtn('Speed 5×'),undefined,'speed starts at 1×');
 
-// Trading lives behind "More" so the panel stays small over the candles.
-overlayBtn('More').click();await wait();
-assert.equal(overlay.querySelector('.chart-replay__details').hidden,false,'More reveals the trade controls');
-assert(![...overlay.querySelectorAll('.chart-replay__details button')].some(b=>['1M','1H','1D'].includes(b.textContent.trim())),'no duplicate timeframe row in More');
-overlayBtn('Buy').click();await wait();
-assert(overlayText().includes('Open LONG'));
-overlayBtn('+1 candle').click();await wait();
-assert(!overlayBtn('Continue across gap').hidden,'a gap asks before revealing');
-assert(!overlayText().includes('estimates'));
-assert(calls.at(-1).positionOpen && !calls.at(-1).allowGap,'gap request must not reveal next candle');
-assert.equal(calls.at(-1).timeframeMinutes,1,'the step asks for one M1 candle');
-overlayBtn('Continue across gap').click();await wait();
-assert(overlayText().includes('estimates'));
-assert(calls.at(-1).allowGap);
-overlayBtn('Close').click();assert(overlayText().includes('1 trades'));
+// The order panel is gone; what the chart rail offers — Send to journal — lives
+// here too, and reaches the host untouched.
+assert(!overlayBtn('More'),'the collapsible order panel is gone');
+assert.equal(overlay.querySelector('.chart-replay__details'),null,'with it the trade controls');
+for (const name of ['Buy', 'Sell', 'Close']) assert(!overlayBtn(name), `no ${name} in the replay`);
+let journalSends = 0;
+replayHost.onSendToJournal = () => { journalSends += 1; };
+const journalButton = overlayBtn('Journal');
+assert(journalButton,'the replay carries Send to journal');
+journalButton.click();
+assert.equal(journalSends,1,'clicking it reaches the host');
 // Progress must visibly advance as candles are revealed.
 const percent=()=>Number(overlay.querySelector('.chart-replay__percent').textContent.replace('%',''));
 const before=percent();overlayBtn('+1 candle').click();await wait();
 assert(percent()>=before,'the progress figure never goes backwards');
 assert(!overlay.querySelector('.chart-replay__progress').hidden,'a progress bar is drawn');
+assert.equal(calls.at(-1).timeframeMinutes,1,'a step asks for one M1 candle');
+assert.equal(calls.at(-1).steps,1,'a single step asks for one bucket');
 
-// Speed cycles; the main chart's timeframe is the only selector.
+// Speed cycles with every offered notch; the main chart rail is the only timeframe row.
 overlayBtn('Speed 1×').click();await wait();
-assert(overlayBtn('Speed 5×'),'speed increases to 5×');
+assert(overlayBtn('Speed 2×'),'speed increases to 2×');
+overlayBtn('Speed 2×').click();await wait();
+assert(overlayBtn('Speed 5×'),'and again to 5×');
 overlayBtn('Speed 5×').click();await wait();
+assert(overlayBtn('Speed 10×'),'and again to 10×');
+overlayBtn('Speed 10×').click();await wait();
 assert(overlayBtn('Speed 20×'),'and again to 20×');
+overlayBtn('Speed 20×').click();await wait();
+assert(overlayBtn('Speed 60×'),'and again to 60×');
+overlayBtn('Speed 60×').click();await wait();
+assert(overlayBtn('Speed 120×'),'and again to 120×');
+overlayBtn('Speed 120×').click();await wait();
+assert(overlayBtn('Speed 1×'),'then wraps back to 1×');
 await dialog.setTimeframe('1H');await wait();
 assert(calls.some(c=>c.action==='context'&&c.timeframeMinutes===60),'a new timeframe re-aggregates the lookback');
 assert.equal(dialog.getTimeframe(),'1H');
@@ -164,4 +171,4 @@ interrupted.close();
 const headless=openHistoricalBacktest('OANDA:XAUUSD');await wait();
 assert.equal(document.querySelector('.chart-replay')?.hidden ?? true, true,'no host means no floating panel');
 headless.close();
-console.log('OK — web replay preloads context, uses the main chart timeframes, steps one candle and has speed control');
+console.log('OK — web replay preloads context, uses the main chart timeframes, steps one candle, offers 1×..120× speed and sends to journal');

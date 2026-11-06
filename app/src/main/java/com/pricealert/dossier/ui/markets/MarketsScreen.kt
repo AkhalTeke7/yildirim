@@ -1231,6 +1231,9 @@ private fun MarketCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 6.dp, end = 8.dp),
+                    // Send to journal — same sheet the chart rail uses; during a replay
+                    // it files the replay candles with the REPLAY label.
+                    onSendToJournal = openJournalSheet,
                 )
             }
             QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,

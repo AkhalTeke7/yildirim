@@ -18,12 +18,14 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.locator('.history-open').click();const modal=page.locator('.modal--history');await modal.waitFor();
  await modal.getByRole('button',{name:'Start replay'}).click();
  const panel=page.locator('.chart-replay');await panel.waitFor();
- await panel.getByRole('button',{name:'More'}).click();
- await panel.getByRole('button',{name:'Buy'}).click();assert((await panel.locator('.history-summary').textContent()).includes('Open LONG'));
+ // The collapsible order panel is gone; Send to journal is here instead.
+ assert.equal(await panel.getByRole('button',{name:'More'}).count(),0,'no More panel');
+ await panel.getByRole('button',{name:'Journal'}).click();
+ await page.locator('.modal-backdrop .modal').getByText('Send to journal').waitFor();
+ await page.locator('.modal-backdrop .modal').getByRole('button',{name:'Close'}).click();
  await panel.getByRole('button',{name:'+1 candle'}).click();await page.waitForFunction(()=>window.calls.some(c=>c.action==='next'));
- await panel.getByRole('button',{name:'Close',exact:true}).click();
  await page.getByRole('button',{name:'Full screen chart'}).click();
  await page.locator('.history-open').last().click();await page.locator('.modal--history').waitFor();
- assert.deepEqual(errors,[]);await page.close();console.log('OK — '+(mobile?'mobile':'desktop')+' historical replay panel, one-candle step and fullscreen entry in Chromium');
+ assert.deepEqual(errors,[]);await page.close();console.log('OK — '+(mobile?'mobile':'desktop')+' historical replay panel, send to journal, one-candle step and fullscreen entry in Chromium');
 }
 }finally{await browser.close();server.close()}})().catch(e=>{console.error(e);server.close();process.exitCode=1});

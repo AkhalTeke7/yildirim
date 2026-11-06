@@ -370,6 +370,17 @@ export default async function marketsView(ctx, container, feature) {
     historyDialog?.close();
     historyDialog = openHistoricalBacktest(snapshot.symbol, {
       overlay: replayOverlay,
+      /** The same send-to-journal the top rail offers — reachable from the replay. */
+      onSendToJournal: () => {
+        openSendToJournal({
+          chart,
+          snapshot: {
+            ...snapshot,
+            pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
+            intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
+          },
+        });
+      },
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
         replaying = true;

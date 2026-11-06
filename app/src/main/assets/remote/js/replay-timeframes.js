@@ -13,7 +13,7 @@ export const REPLAY_MAX_LOOKBACK_MONTHS = 12;
 export const REPLAY_SEED_BARS = 6;
 export const REPLAY_CONTEXT_MAX_BARS = 5_000;
 export const REPLAY_STEP_MS = 80;
-export const REPLAY_SPEEDS = [1, 5, 20, 60];
+export const REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120];
 export const SUPPORTED_MINUTES = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, MAX_MINUTES];
 
 /** Wire value -> minutes of one replay candle. */

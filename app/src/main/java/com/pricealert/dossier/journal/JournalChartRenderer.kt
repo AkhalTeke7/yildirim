@@ -266,45 +266,44 @@ internal object JournalChartRenderer {
                 canvas.drawCircle(ax, ay, 6.4f, paint)
             }
 
-            // The chips carry the numbers, stacked right of the tool's far anchor:
-            // Target on top, Entry with its R:R in the middle, Stop below.
+            // Each pill sits on its OWN line, whatever the direction is: a long has
+            // target above entry and stop below, a short the reverse. Sorting by
+            // line Y and forcing a minimum gap keeps the pills readable when the
+            // levels are close; the ladder is clamped inside the plot.
             val risk = stop?.let { kotlin.math.abs(entry - it) }
             val reward = kotlin.math.abs(target - entry)
             val ratio = if (risk != null && risk > 0.0) reward / risk else null
-            val chipLines = buildList {
-                add("Target ${format(target, precision)}")
-                add("Entry ${format(entry, precision)}" + (ratio?.let { String.format(Locale.US, " · R:R %.2f", it) } ?: ""))
-                if (stop != null) add("Stop ${format(stop, precision)}")
-            }
+            val chipItems = mutableListOf(
+                "Target ${format(target, precision)}" to targetY,
+                "Entry ${format(entry, precision)}" + (ratio?.let { String.format(Locale.US, " · R:R %.2f", it) } ?: "") to entryY,
+            )
+            if (stop != null) chipItems += "Stop ${format(stop, precision)}" to stopY
+            chipItems.sortBy { it.second }
             val chipHeight = 25f
             val chipPad = 12f
             val chipGap = 6f
+            val chipStep = chipHeight + chipGap
+            val centers = chipItems.map { it.second }.toMutableList()
+            for (i in 1 until centers.size) {
+                if (centers[i] - centers[i - 1] < chipStep) centers[i] = centers[i - 1] + chipStep
+            }
+            val topOverflow = (plot.top + 2f) - (centers.first() - chipHeight / 2f)
+            if (topOverflow > 0f) for (i in centers.indices) centers[i] += topOverflow
+            val bottomOverflow = (centers.last() + chipHeight / 2f) - (plot.bottom - 2f)
+            if (bottomOverflow > 0f) for (i in centers.indices) centers[i] -= bottomOverflow
             paint.typeface = mono
             paint.textSize = 13.5f
             paint.textAlign = Paint.Align.LEFT
-            val chipWidth = chipLines.maxOf { paint.measureText(it) } + chipPad * 2f
+            val chipWidth = chipItems.maxOf { paint.measureText(it.first) } + chipPad * 2f
             var chipX = anchor2X + 16f
             if (chipX + chipWidth > plot.right) chipX = anchor2X - 16f - chipWidth
-            // Rows are anchored on the entry line: Target above, Entry centred
-            // on the line, Stop below — the whole block is shifted inward if it
-            // would clip against the plot's vertical bounds.
-            var blockTop = entryY - chipHeight / 2f - (chipHeight + chipGap)
-            var blockBottom = blockTop + chipLines.size * chipHeight + (chipLines.size - 1) * chipGap
-            if (blockTop < plot.top + 2f) {
-                blockTop = plot.top + 2f
-            }
-            blockBottom = blockTop + chipLines.size * chipHeight + (chipLines.size - 1) * chipGap
-            if (blockBottom > plot.bottom - 2f) {
-                blockTop = (plot.bottom - 2f - chipLines.size * chipHeight - (chipLines.size - 1) * chipGap).coerceAtLeast(plot.top + 2f)
-            }
-            var rowTopOffset = blockTop
-            chipLines.forEach { chip ->
+            chipItems.forEachIndexed { index, (label, _) ->
+                val rowTop = centers[index] - chipHeight / 2f
                 paint.style = Paint.Style.FILL
                 paint.color = INK
-                canvas.drawRoundRect(RectF(chipX, rowTopOffset, chipX + chipWidth, rowTopOffset + chipHeight), 5f, 5f, paint)
+                canvas.drawRoundRect(RectF(chipX, rowTop, chipX + chipWidth, rowTop + chipHeight), 5f, 5f, paint)
                 paint.color = CHIP_TEXT
-                canvas.drawText(chip, chipX + chipPad, rowTopOffset + chipHeight - 7.5f, paint)
-                rowTopOffset += chipHeight + chipGap
+                canvas.drawText(label, chipX + chipPad, rowTop + chipHeight - 7.5f, paint)
             }
         }
 

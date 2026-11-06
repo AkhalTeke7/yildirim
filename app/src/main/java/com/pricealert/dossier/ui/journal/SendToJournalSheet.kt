@@ -242,6 +242,16 @@ internal fun SendToJournalSheet(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.panel2)
+                                .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                                .clickable { creatingJournal = !creatingJournal }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text("+ New", color = palette.muted, fontSize = 11.sp, fontFamily = Dossier.fonts.jetbrainsMono)
+                        }
                         folders.forEach { folder ->
                             val chosen = folder.id == journalSel
                             Box(
@@ -259,16 +269,6 @@ internal fun SendToJournalSheet(
                                     fontFamily = Dossier.fonts.jetbrainsMono,
                                 )
                             }
-                        }
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.panel2)
-                                .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
-                                .clickable { creatingJournal = !creatingJournal }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Text("+ New", color = palette.muted, fontSize = 11.sp, fontFamily = Dossier.fonts.jetbrainsMono)
                         }
                     }
                     if (creatingJournal) {

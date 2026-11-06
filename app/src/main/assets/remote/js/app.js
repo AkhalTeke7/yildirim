@@ -37,6 +37,7 @@ const VIEWS = {
   settings: () => import('./views/settings.js'),
   remote: () => import('./views/server.js'),
   inbox: () => import('./views/inbox.js'),
+  feedback: () => import('./views/feedback.js'),
 };
 
 const root = document.getElementById('root');
@@ -381,6 +382,7 @@ const NAV_ICONS = {
   sessions: 'clock',
   checklist: 'checklist',
   inbox: 'inbox',
+  feedback: 'send',
   ai: 'image',
   indicators: 'code',
   settings: 'sliders',

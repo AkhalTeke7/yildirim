@@ -1,5 +1,7 @@
 package com.pricealert.dossier.data.admin
 
+import android.content.Context
+
 /**
  * Where the Cloudflare admin Worker lives.
  *
@@ -18,4 +20,15 @@ object AdminConfig {
     const val DEFAULT_POLL_SECONDS = 60
 
     val configured: Boolean get() = APP_KEY != "Abdullah411$" && BASE_URL.startsWith("https://")
+
+    /**
+     * Stable random id, never derived from the hardware. Cleared on reinstall.
+     * Shared by the sync loop and the feedback relay so the admin sees one device.
+     */
+    fun deviceId(context: Context): String {
+        val prefs = context.getSharedPreferences("admin_sync", Context.MODE_PRIVATE)
+        return prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("device_id", it).apply()
+        }
+    }
 }

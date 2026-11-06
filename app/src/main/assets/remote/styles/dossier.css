@@ -2905,3 +2905,15 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .inbox-card__body { display: grid; gap: 8px; padding: 14px 16px; }
 .inbox-card__title { margin: 0; font-size: 16px; font-weight: 600; }
 .inbox-card__text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+
+/* Feedback — bug reports and feature requests, mirrored by the in-app screen */
+.feedback-page { display: grid; gap: 14px; margin-top: 14px; }
+.feedback-card { display: grid; gap: 12px; padding: 18px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; max-width: 720px; }
+.feedback-kinds { display: flex; gap: 8px; flex-wrap: wrap; }
+.feedback-kind { display: inline-flex; gap: 8px; align-items: center; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
+.feedback-kind.is-on { border-color: var(--bone); color: var(--bone); background: var(--panel); }
+.feedback-kind:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.feedback-message { width: 100%; min-height: 132px; resize: vertical; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); color: inherit; font: inherit; }
+.feedback-message:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.feedback-preview { max-width: 280px; max-height: 210px; border-radius: 10px; border: 1px solid var(--line); }
+.feedback-error { color: var(--red); min-height: 1.2em; margin: 0; }

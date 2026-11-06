@@ -43,6 +43,10 @@ fun ColorSwatch(value: Long, description: String, onClick: () -> Unit) {
 /**
  * The shared ARGB pick-a-color dialog: ten preset swatches, a raw hex field, Apply/Cancel.
  * `value` and `onPick` use the project's `0xFFRRGGBB` Long convention.
+ *
+ * [onLivePreview] fires on swatch taps and on every valid hex keystroke so callers can
+ * repaint behind the dialog (the web liquid-style behavior); it defaults to [onPick].
+ * The Apply button fires only [onPick]; Cancel/outside-tap fire only [onDismiss].
  */
 @Composable
 fun ColorPickerDialog(
@@ -50,6 +54,7 @@ fun ColorPickerDialog(
     onDismiss: () -> Unit,
     title: String = "Candle color",
     onPick: (Long) -> Unit,
+    onLivePreview: (Long) -> Unit = onPick,
 ) {
     val palette = Dossier.colors
     var hex by remember(value) { mutableStateOf(String.format(Locale.US, "%06X", value and 0xFFFFFF)) }
@@ -65,10 +70,15 @@ fun ColorPickerDialog(
                 listOf(0xFF2196F3L, 0xFF9C27B0L, 0xFFFFFFFFL, 0xFF808080L, 0xFF111111L),
             ).forEach { colors ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    colors.forEach { color -> ColorSwatch(color, String.format(Locale.US, "#%06X", color and 0xFFFFFF)) { onPick(color) } }
+                    colors.forEach { color -> ColorSwatch(color, String.format(Locale.US, "#%06X", color and 0xFFFFFF)) { onLivePreview(color) } }
                 }
             }
-            DossierTextField(value = hex, onValueChange = { hex = it.take(7) }, label = "Hex color", placeholder = "RRGGBB")
+            DossierTextField(value = hex, onValueChange = { text ->
+                val next = text.take(7)
+                hex = next
+                next.removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.toLongOrNull(16)
+                    ?.or(0xFF000000L)?.let(onLivePreview)
+            }, label = "Hex color", placeholder = "RRGGBB")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton("Cancel", onDismiss, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
                 DossierButton("Apply", { parsed?.let(onPick) }, enabled = parsed != null, modifier = Modifier.weight(1f))

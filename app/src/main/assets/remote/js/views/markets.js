@@ -486,37 +486,55 @@ export default async function marketsView(ctx, container, feature) {
     class: 'chart-pinned-tools', role: 'toolbar', 'aria-label': 'Starred drawing tools',
     'aria-orientation': 'horizontal', style: { display: 'none' },
   });
-  // Starred tools stay glued to the left edge and only slide up or down the
-  // chart. The grip is the sole drag handle; only the Y position is remembered.
+  // Starred tools float over the chart; the grip drags the palette on BOTH axes.
+  // The position is remembered across reloads in localStorage. The palette is
+  // clamped to the chart on every rebuild, on resize, and when fullscreen
+  // toggles (chartRoot's own ResizeObserver), so it can never get stuck
+  // off-screen or behind an edge. Repositioning is not re-read from storage
+  // mid-session — that used to snap the palette back while the user was
+  // dragging it ("it feels locked").
   const PINNED_POS_KEY = 'yildirim.chart.pinnedToolsPosition';
-  const PINNED_LEFT_PX = 10;
-  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag the starred tools vertically', 'aria-label': 'Drag starred tools vertically' }, '\u2807');
+  const PINNED_EDGE = 10;
+  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag the starred tools', 'aria-label': 'Drag the starred tools' }, '\u2807');
   pinnedToolsContainer.append(pinnedGrip);
   let pinnedDrag = null;
+  let pinnedRestored = false;
+  const parsePx = (value) => {
+    const parsed = typeof value === 'string' ? parseFloat(value) : NaN;
+    return Number.isFinite(parsed) ? parsed : null;
+  };
   const clampPinned = () => {
-    const y = parseFloat(pinnedToolsContainer.style.top);
+    if (pinnedToolsContainer.style.display === 'none') return;
+    const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
     const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
-    pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;
+    const x = parsePx(pinnedToolsContainer.style.left) ?? PINNED_EDGE;
+    const y = parsePx(pinnedToolsContainer.style.top) ?? PINNED_EDGE;
+    pinnedToolsContainer.style.left = `${Math.round(Math.max(0, Math.min(maxX, x)))}px`;
+    pinnedToolsContainer.style.top = `${Math.round(Math.max(0, Math.min(maxY, y)))}px`;
     pinnedToolsContainer.style.insetInlineStart = 'auto';
-    pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, Number.isFinite(y) ? y : 10))}px`;
   };
   const savePinnedPosition = () => {
     try {
-      localStorage.setItem(PINNED_POS_KEY, JSON.stringify({ top: pinnedToolsContainer.style.top }));
+      localStorage.setItem(PINNED_POS_KEY, JSON.stringify({ left: pinnedToolsContainer.style.left, top: pinnedToolsContainer.style.top }));
     } catch { /* private mode */ }
   };
   const restorePinnedPosition = () => {
+    if (pinnedRestored) { clampPinned(); return; }
+    pinnedRestored = true;
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
-    if (saved && typeof saved.top === 'string' && /^-?\d+px$/.test(saved.top)) {
-      pinnedToolsContainer.style.top = saved.top;
-    }
+    // Accepts {left, top} from this build and the legacy {top}-only shape;
+    // tolerant of fractional pixels either way.
+    const top = parsePx(saved?.top);
+    const left = parsePx(saved?.left);
+    pinnedToolsContainer.style.top = top != null ? `${top}px` : `${PINNED_EDGE}px`;
+    pinnedToolsContainer.style.left = left != null ? `${left}px` : `${PINNED_EDGE}px`;
     clampPinned();
   };
   pinnedGrip.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     const box = pinnedToolsContainer.getBoundingClientRect();
-    pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };
+    pinnedDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top };
     pinnedGrip.setPointerCapture?.(event.pointerId);
     event.preventDefault();
     event.stopPropagation();
@@ -524,9 +542,10 @@ export default async function marketsView(ctx, container, feature) {
   pinnedGrip.addEventListener('pointermove', (event) => {
     if (!pinnedDrag || pinnedDrag.id !== event.pointerId) return;
     const root = chartRoot.getBoundingClientRect();
+    const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
     const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
-    pinnedToolsContainer.style.top = `${Math.max(0, Math.min(maxY, pinnedDrag.top - root.top + event.clientY - pinnedDrag.y))}px`;
-    pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;
+    pinnedToolsContainer.style.left = `${Math.round(Math.max(0, Math.min(maxX, pinnedDrag.left - root.left + event.clientX - pinnedDrag.x)))}px`;
+    pinnedToolsContainer.style.top = `${Math.round(Math.max(0, Math.min(maxY, pinnedDrag.top - root.top + event.clientY - pinnedDrag.y)))}px`;
     pinnedToolsContainer.style.insetInlineStart = 'auto';
     event.preventDefault();
   });
@@ -537,6 +556,10 @@ export default async function marketsView(ctx, container, feature) {
   };
   pinnedGrip.addEventListener('pointerup', endPinnedDrag);
   pinnedGrip.addEventListener('pointercancel', endPinnedDrag);
+  if (typeof ResizeObserver !== 'undefined') {
+    const clampObserver = new ResizeObserver(() => clampPinned());
+    clampObserver.observe(chartRoot);
+  }
   chartRoot.appendChild(pinnedToolsContainer);
   // The stars in the rail and the chips on the chart are two views of one set.
   const pinButtons = new Map();

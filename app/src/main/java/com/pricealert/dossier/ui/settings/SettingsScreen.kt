@@ -76,6 +76,7 @@ import com.pricealert.dossier.ui.components.PulseDot
 import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.remote.RemoteAccessPane
 import com.pricealert.dossier.ui.i18n.tr
+import com.pricealert.dossier.data.ThemePreview
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -349,7 +350,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 DossierButton(
                     "Apply custom theme",
-                    { onCustomTheme(draftBg, draftFilled) },
+                    { ThemePreview.clear(); onCustomTheme(draftBg, draftFilled) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (themeMode == ThemeMode.CUSTOM) {
@@ -366,14 +367,35 @@ fun SettingsScreen(
                     val target = if (isBackground) draftBg else draftFilled
                     val fallback = if (isBackground) 0xFF0A0A0AL else 0xFFFFFFFFL
                     val current = target.removePrefix("#").toLongOrNull(16)?.or(0xFF000000L) ?: fallback
+                    // Web-liquid semantics: every swatch tap and every valid hex
+                    // keystroke repaints the page immediately via ThemePreview;
+                    // only the dialog's Apply persists. Cancel throws the preview away.
                     ColorPickerDialog(
                         value = current,
                         title = if (isBackground) "Page colour" else "Button colour",
-                        onDismiss = { pickColor = null },
+                        onDismiss = {
+                            ThemePreview.clear()
+                            draftBg = settings.themeBackground.ifBlank { "#0A0A0A" }
+                            draftFilled = settings.themeFilled.ifBlank { "#FFFFFF" }
+                            pickColor = null
+                        },
                         onPick = { argb ->
                             val hex = String.format(Locale.US, "#%06X", argb and 0xFFFFFF)
-                            if (isBackground) draftBg = hex else draftFilled = hex
+                            val nextBg = if (isBackground) hex else draftBg
+                            val nextFilled = if (isBackground) draftFilled else hex
+                            draftBg = nextBg
+                            draftFilled = nextFilled
+                            onCustomTheme(nextBg, nextFilled)
+                            ThemePreview.clear()
                             pickColor = null
+                        },
+                        onLivePreview = { argb ->
+                            val hex = String.format(Locale.US, "#%06X", argb and 0xFFFFFF)
+                            val nextBg = if (isBackground) hex else draftBg
+                            val nextFilled = if (isBackground) draftFilled else hex
+                            draftBg = nextBg
+                            draftFilled = nextFilled
+                            ThemePreview.set(nextBg, nextFilled)
                         },
                     )
                 }

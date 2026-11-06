@@ -1965,7 +1965,7 @@ html.is-chart-full { overflow: hidden; }
   scrollbar-width: none;
 }
 .chart-pinned-tools::-webkit-scrollbar { display: none; }
-/* The grip only slides the palette up and down; it stays glued to the left. */
+/* The palette floats over the chart; the grip drags it anywhere, both axes. */
 .chart-pinned-tools__grip {
   flex: 0 0 auto; display: grid; place-items: center;
   padding: 0 4px 0 1px; margin-inline-end: 1px;

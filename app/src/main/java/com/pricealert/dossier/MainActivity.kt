@@ -14,6 +14,7 @@ import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.ui.CrashScreen
 import com.pricealert.dossier.ui.nav.AppScaffold
 import com.pricealert.dossier.ui.nav.AppViewModel
+import com.pricealert.dossier.data.ThemePreview
 import com.pricealert.dossier.ui.theme.PriceAlertTheme
 import com.pricealert.dossier.ui.theme.ThemeMode
 
@@ -60,7 +61,13 @@ class MainActivity : ComponentActivity() {
             } else {
                 val appViewModel: AppViewModel = viewModel()
                 val settings by appViewModel.settings.collectAsState()
-                PriceAlertTheme(mode = settings.themeMode, customBackground = settings.themeBackground, customFilled = settings.themeFilled) {
+                val preview by ThemePreview.override.collectAsState()
+                // A theme preview (custom colour picker open) is session-only and
+                // overrides the persisted mode for as long as it is set.
+                val effectiveMode = if (preview != null) ThemeMode.CUSTOM else settings.themeMode
+                val effectiveBackground = preview?.first ?: settings.themeBackground
+                val effectiveFilled = preview?.second ?: settings.themeFilled
+                PriceAlertTheme(mode = effectiveMode, customBackground = effectiveBackground, customFilled = effectiveFilled) {
                     // NOTE: no try/catch here on purpose. The Compose compiler
                     // rejects "try catch around composable function invocations",
                     // so a composition failure cannot be caught at this level. The

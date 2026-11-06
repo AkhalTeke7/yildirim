@@ -77,6 +77,13 @@ internal class ChartReplayState(
     var message by mutableStateOf("Checking local history…"); private set
     /** Revealed M1 bars, kept in order for the simulation and progress. */
     var candles by mutableStateOf<List<Candle>>(emptyList()); private set
+    /**
+     * The bars the session has revealed, kept in plain mutable form so a tick of
+     * up to [SPEEDS] buckets can accumulate before the observable [candles] list is
+     * rebuilt — the chart repaints once per tick instead of once per candle.
+     * Explicitly kept in sync with [candles] at the seed/reset and commit points.
+     */
+    private val simTail = mutableListOf<Candle>()
     /** Preloaded lookback, already aggregated to [timeframe]. */
     var context by mutableStateOf<List<Candle>>(emptyList()); private set
     var timeframe by mutableStateOf(1); private set
@@ -276,6 +283,7 @@ internal class ChartReplayState(
                 }
                 val freshContext = withContext(Dispatchers.IO) { contextFor(timeframe) }
                 candles = seed
+                simTail.clear(); simTail.addAll(seed)
                 context = freshContext
                 // Progress begins at the chosen start; the context is only a lookback.
                 sessionStart = startMs
@@ -302,6 +310,7 @@ internal class ChartReplayState(
         running = false
         active = false
         candles = emptyList()
+        simTail.clear()
         context = emptyList()
         position = null
         trades = emptyList()
@@ -322,10 +331,19 @@ internal class ChartReplayState(
      * [timeframe]. [busy] is a re-entrancy guard and is always released in
      * `finally`, so a failed query cannot disable Play for good.
      */
-    suspend fun advance(allowOpenPositionGap: Boolean = false, fixedDigits: Int = 2): Boolean {
-        if (busy || candles.isEmpty()) return false
+    /**
+     * One bucket of replay. The revealed bars are appended to [out] instead of
+     * reassigning [candles] per bucket, so the play loop can publish a whole
+     * speed-N tick to the UI in one snapshot.
+     */
+    private suspend fun advanceInternal(
+        out: MutableList<Candle>,
+        allowOpenPositionGap: Boolean = false,
+        fixedDigits: Int = 2,
+    ): Boolean {
+        if (busy || simTail.isEmpty()) return false
         busy = true
-        val previous = candles.last()
+        val previous = simTail.last()
         try {
             // However long the session plays, the reserved day is never revealed.
             if (previous.time >= sessionEnd) {
@@ -374,9 +392,8 @@ internal class ChartReplayState(
                 }
                 prior = bar
             }
-            candles = candles + chunk
+            simTail.addAll(chunk); out.addAll(chunk)
             if (hasGap) message = "Data gap before this candle; no bars were invented."
-            updateProgress()
             return true
         } catch (e: CancellationException) {
             throw e
@@ -386,6 +403,15 @@ internal class ChartReplayState(
         } finally {
             busy = false
         }
+    }
+
+    /** One bucket, committed to the chart immediately. */
+    suspend fun advance(allowOpenPositionGap: Boolean = false, fixedDigits: Int = 2): Boolean {
+        val out = mutableListOf<Candle>()
+        if (!advanceInternal(out, allowOpenPositionGap, fixedDigits)) return false
+        if (out.isNotEmpty()) candles = candles + out
+        updateProgress()
+        return true
     }
 
     /** Play/pause. Each tick reveals [speed] candles of the selected timeframe. */
@@ -400,11 +426,16 @@ internal class ChartReplayState(
             try {
                 while (isActive && running) {
                     var ok = true
+                    val out = mutableListOf<Candle>()
                     for (i in 0 until speed) {
                         // Pause lands between speed steps — not after a full burst.
                         if (!running) { ok = false; break }
-                        if (!advance(fixedDigits = fixedDigits)) { ok = false; break }
+                        if (!advanceInternal(out, fixedDigits = fixedDigits)) { ok = false; break }
                     }
+                    // One snapshot per tick: the chart redraws once, the candles list
+                    // is rebuilt once — 60 candles per tick costs what one used to.
+                    if (out.isNotEmpty()) candles = candles + out
+                    updateProgress()
                     if (!ok) break
                     delay(STEP_MS)
                 }
@@ -501,7 +532,7 @@ internal class ChartReplayState(
     }
 
     private fun updateProgress() {
-        val last = candles.lastOrNull() ?: return
+        val last = simTail.lastOrNull() ?: candles.lastOrNull() ?: return
         val span = sessionEnd - sessionStart
         progress = if (span <= 0L) 0f else ((last.time - sessionStart).toFloat() / span).coerceIn(0f, 1f)
     }

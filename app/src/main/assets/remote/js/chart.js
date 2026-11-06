@@ -194,6 +194,22 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
 
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   const liveTransition = new LiveCandleTransition();
+  // Replay only: the freshly revealed tail eases in (~210 ms, ease-out cubic)
+  // instead of popping onto the plot. The live feed is untouched.
+  const reveal = { count: 0, started: 0, duration: 210 };
+  const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+  function revealProgress() {
+    if (!snapshot.replay || reveal.count <= 0) return 1;
+    const elapsed = window.performance.now() - reveal.started;
+    if (reduceMotion() || elapsed >= reveal.duration) { reveal.count = 0; return 1; }
+    const t = Math.max(0, Math.min(1, elapsed / reveal.duration));
+    const u = 1 - t;
+    return 1 - u * u * u;
+  }
+  function revealRunning() {
+    return snapshot.replay && reveal.count > 0 && !reduceMotion() &&
+      window.performance.now() - reveal.started < reveal.duration;
+  }
   let style = defaultStyle();
   /** Right edge of the painted legend, in px, mirrored to CSS as a custom property. */
   let legendRight = -1;
@@ -482,7 +498,7 @@ function saveDrawingStyles() {
   }
 function buildDrawing(kind, a, b) {
   const base = { id: newId(), tool: kind, color: drawColor, width: drawWidth, dash: drawDash, ...drawingStyles.tools[kind], t1: a.t, p1: a.p, t2: b.t, p2: b.p };
-    if (isPosition(kind)) return { ...base, ...positionLevels(kind, a.p, b.p, geometry.span * 0.05) };
+    if (isPosition(kind)) return { ...base, ...positionLevels(kind, a.p, b.p, geometry.span * 0.12) };
     if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
     if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
     return base;
@@ -546,6 +562,29 @@ function buildDrawing(kind, a, b) {
   }
 
   /**
+   * The full Target/Stop edge of a position under the pointer — a drag target in any
+   * state, not just the midpoint handle of a selected drawing. Returns the nearest
+   * edge within a finger-sized band, top edge (target) or bottom edge (stop).
+   */
+  function positionLineAt(x, y) {
+    if (!geometry) return null;
+    const tolerance = 11;
+    let best = null;
+    let bestDistance = tolerance;
+    for (const d of drawings.slice().reverse()) {
+      if (!isPosition(d.tool) || d.locked || !Number.isFinite(d.stopPrice)) continue;
+      const x1 = geometry.xOfTime(d.t1), x2 = geometry.xOfTime(d.t2);
+      const left = Math.min(x1, x2) - 2, right = Math.max(x1, x2) + 2;
+      if (x < left || x > right) continue;
+      for (const [part, price] of [['position-target', d.p2], ['position-stop', d.stopPrice]]) {
+        const distance = Math.abs(y - geometry.yAt(price));
+        if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
+      }
+    }
+    return best;
+  }
+
+  /**
    * The cursor shown while hovering a draggable handle. The handles themselves
    * are invisible on the web — the cursor is the only affordance — so every
    * hit-tested part maps to a direction-aware resize cursor.
@@ -586,7 +625,7 @@ function buildDrawing(kind, a, b) {
         .filter(h => h.distance <= 13).sort((a, b) => a.distance - b.distance)[0];
       if (handle) return resizeCursor(handle.part, selected);
     }
-    return null;
+    return positionLineAt(p.x, p.y) ? 'ns-resize' : null;
   }
   // The frame is calculated in time/price, then projected with the candle viewport.
   function groupFrame(items) {
@@ -745,7 +784,7 @@ function buildDrawing(kind, a, b) {
       const secondClick = awaitingSecondPoint && draft?.tool === tool;
       if (secondClick) {
         draft.t2 = anchor.t; draft.p2 = anchor.p;
-        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
       } else {
         draft = buildDrawing(tool, anchor, anchor);
         if (tool === 'brush') draft.points = [{ t: anchor.t, p: anchor.p }];
@@ -764,6 +803,17 @@ function buildDrawing(kind, a, b) {
       if (groupHandle) {
         gesture = { mode: 'edit', originals, part: groupHandle.part, bounds: group.bounds,
           start: pointOf(p.x, p.y), x: p.x, y: p.y, moved: false };
+        schedule();
+        return;
+      }
+      // The whole Target/Stop edge is a drag target in any state — not only the
+      // midpoint handles, and not only when the drawing happens to be selected.
+      const lineHit = !event.shiftKey && !multiSelectMode ? positionLineAt(p.x, p.y) : null;
+      if (lineHit) {
+        if (!selectedIds.has(lineHit.drawing.id)) setSelection([lineHit.drawing.id], lineHit.drawing.id);
+        const start = pointOf(p.x, p.y);
+        canvas.focus({ preventScroll: true });
+        gesture = { mode: 'edit', originals: [lineHit.drawing], part: lineHit.part, start, x: p.x, y: p.y, moved: false };
         schedule();
         return;
       }
@@ -817,7 +867,7 @@ function buildDrawing(kind, a, b) {
       if (awaitingSecondPoint && draft && pointOf(p.x, p.y)) {
         const anchor = pointOf(p.x, p.y);
         draft.t2 = anchor.t; draft.p2 = anchor.p;
-        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+        if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
         schedule();
       }
       const region = regionOf(p.x, p.y);
@@ -856,7 +906,7 @@ function buildDrawing(kind, a, b) {
         if (draft.tool === 'brush') draft.points.push({ t: anchor.t, p: anchor.p });
         else {
           draft.t2 = anchor.t; draft.p2 = anchor.p;
-          if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.05));
+          if (isPosition(draft.tool)) Object.assign(draft, positionLevels(draft.tool, draft.p1, anchor.p, geometry.span * 0.12));
           if (draft.tool === 'h') { draft.p1 = anchor.p; draft.t2 = draft.t1; }
           if (draft.tool === 'v') { draft.t1 = anchor.t; draft.t2 = anchor.t; }
         }
@@ -931,9 +981,9 @@ function buildDrawing(kind, a, b) {
       const complete = singlePoint || (moved && (gesture.moved || gesture.secondClick));
       if (complete) {
         if (isPosition(draft.tool) && !gesture.moved) {
-          Object.assign(draft, positionLevels(draft.tool, draft.p1, draft.p1, geometry.span * 0.05));
-          draft.t2 = draft.t1 + positionIntervalMs() * 10;
-        } else if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + positionIntervalMs() * 10;
+          Object.assign(draft, positionLevels(draft.tool, draft.p1, draft.p1, geometry.span * 0.12));
+          draft.t2 = draft.t1 + positionIntervalMs() * 14;
+        } else if (isPosition(draft.tool) && draft.t1 === draft.t2) draft.t2 = draft.t1 + positionIntervalMs() * 14;
         pushHistory();
         drawings.push(draft);
         const placedPosition = isPosition(draft.tool);
@@ -1149,7 +1199,7 @@ function buildDrawing(kind, a, b) {
     frame = window.requestAnimationFrame(() => {
       frame = 0;
       draw();
-      if (liveTransition.running(window.performance.now())) schedule();
+      if (liveTransition.running(window.performance.now()) || revealRunning()) schedule();
     });
   }
   let countdownTimer = null;
@@ -1367,6 +1417,7 @@ function buildDrawing(kind, a, b) {
   }
 
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
+    const tailFrom = reveal.count > 0 ? total() - reveal.count : Infinity;
     const bodyWidth = Math.max(1 / ratio, slot * 0.74);
     ctx.save();
     ctx.beginPath();
@@ -1377,6 +1428,11 @@ function buildDrawing(kind, a, b) {
     const wickDev = Math.max(1, Math.round(ratio));
     candles.forEach((candle, index) => {
       const absolute = index + geometry.start;
+      const tail = absolute >= tailFrom;
+      const grow = tail ? revealProgress() : 1;
+      const openDev = yAt(candle.o) * ratio;
+      const scaleD = (v) => openDev + (v - openDev) * grow;
+      if (tail) ctx.globalAlpha = grow;
       const shownClose = absolute === total() - 1 && liveClose != null ? liveClose : candle.c;
       const previous = snapshot.candles?.[absolute - 1];
       const reference = style.previousClose && previous && Number.isFinite(previous.c) ? previous.c : candle.o;
@@ -1388,10 +1444,10 @@ function buildDrawing(kind, a, b) {
       if ((bodyDev - wickDev) % 2) bodyDev += 1;
       const half = (wickDev % 2) / 2;
       const centre = Math.round(xAt(absolute) * ratio - half) + half;
-      const wickTop = Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio);
-      const wickBottom = Math.max(wickTop + 1, Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio));
-      const bodyTop = Math.round(yAt(Math.max(candle.o, shownClose)) * ratio);
-      const bodyBottom = Math.max(bodyTop + 1, Math.round(yAt(Math.min(candle.o, shownClose)) * ratio));
+      const wickTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.h, candle.o, shownClose)) * ratio)));
+      const wickBottom = Math.max(wickTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.l, candle.o, shownClose)) * ratio))));
+      const bodyTop = Math.round(scaleD(Math.round(yAt(Math.max(candle.o, shownClose)) * ratio)));
+      const bodyBottom = Math.max(bodyTop + 1, Math.round(scaleD(Math.round(yAt(Math.min(candle.o, shownClose)) * ratio))));
       if (style.showWick !== false) {
         ctx.fillStyle = wick;
         ctx.fillRect((centre - wickDev / 2) / ratio, wickTop / ratio, wickDev / ratio, (wickBottom - wickTop) / ratio);
@@ -1406,6 +1462,7 @@ function buildDrawing(kind, a, b) {
         ctx.fillRect(left, top, Math.min(edge, width), height);
         ctx.fillRect(left + Math.max(0, width - edge), top, Math.min(edge, width), height);
       }
+      if (tail) ctx.globalAlpha = 1;
     });
     ctx.restore();
   }
@@ -1677,9 +1734,9 @@ function buildDrawing(kind, a, b) {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
           const active = selectedIds.has(d.id) || hoveredId === d.id;
-          ctx.globalAlpha = 0.20; ctx.fillStyle = zoneFillOf(d.targetColor, active ? '#22a86d' : '#676a6e');
+          ctx.globalAlpha = 0.20; ctx.fillStyle = zoneFillOf(d.targetColor, '#22a86d');
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
-          ctx.fillStyle = zoneFillOf(d.stopColor, active ? '#e34f57' : '#676a6e');
+          ctx.fillStyle = zoneFillOf(d.stopColor, '#e34f57');
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
           const cacheKey = `${d.t1}|${d.p1}|${d.p2}|${d.stopPrice}`;
           if (positionTraceCache.size > 512) positionTraceCache.clear();
@@ -1960,6 +2017,7 @@ function buildDrawing(kind, a, b) {
   schedule();
   return {
     update(next) {
+      const prevCount = snapshot.candles?.length || 0;
       const symbolChanged = next && next.symbol !== snapshot.symbol;
       const changed = next && (symbolChanged || next.interval !== snapshot.interval);
       if (changed) {
@@ -1971,6 +2029,11 @@ function buildDrawing(kind, a, b) {
         onHover?.(null);
       }
       snapshot = next || snapshot;
+      const added = (snapshot.candles?.length || 0) - prevCount;
+      if (snapshot.replay && added > 0 && !symbolChanged && !changed) {
+        reveal.count = added;
+        reveal.started = window.performance.now();
+      } else if (!snapshot.replay || changed) reveal.count = 0;
       refreshCountdownTimer();
       positionTraceCache.clear();
       const latest = snapshot.candles?.[snapshot.candles.length - 1];

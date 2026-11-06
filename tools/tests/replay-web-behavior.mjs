@@ -34,9 +34,9 @@ assert.equal(REPLAY_MAX_LOOKBACK_MONTHS, 12);
 assert.equal(clampLookbackMonths(0), 1);
 assert.equal(clampLookbackMonths(99), 12);
 assert.equal(clampLookbackMonths('not a number'), 3);
-assert.deepEqual(REPLAY_SPEEDS, [1, 5, 20, 60]);
-assert.equal(nextSpeed(1), 5);
-assert.equal(nextSpeed(60), 1);
+assert.deepEqual(REPLAY_SPEEDS, [1, 2, 5, 10, 20, 60, 120]);
+assert.equal(nextSpeed(1), 2);
+assert.equal(nextSpeed(120), 1);
 assert.equal(REPLAY_STEP_MS, 80);
 
 // Fixed UTC−5: 05:00 UTC is 00:00 EST, so 06:01 UTC belongs to the 01:00 EST hour.

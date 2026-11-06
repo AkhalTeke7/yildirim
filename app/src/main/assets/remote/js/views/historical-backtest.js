@@ -1,6 +1,6 @@
 import {api} from '../api.js';
 import {button, el, field, modal} from '../ui.js';
-import {aggregateHistory, mergeAggregated, openHistoryTrade, advanceHistoryTrade, closeHistoryTrade} from '../historical-simulation.js';
+import {aggregateHistory, mergeAggregated, advanceHistoryTrade} from '../historical-simulation.js';
 import {
   REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS,
   minutesForInterval, intervalForMinutes, labelForMinutes, clampLookbackMonths, nextSpeed,
@@ -67,13 +67,6 @@ export function openHistoricalBacktest(symbol, host = null) {
   const date = field({ label: 'Start date (YYYY-MM-DD, UTC−5)', value: '2000-01-01', type: 'date' });
   const time = field({ label: 'Start time (HH:MM, UTC−5)', value: '00:00', type: 'time' });
   const lookback = field({ label: 'Months of context before start', value: String(REPLAY_LOOKBACK_MONTHS), type: 'number' });
-  const quantity = field({ label: 'Quantity (base units)', value: '1000', type: 'number' });
-  const spread = field({ label: 'Spread (price)', value: '0', type: 'number' });
-  const fee = field({ label: 'Fee per side', value: '0', type: 'number' });
-  const stop = field({ label: 'Stop (optional)', type: 'number' });
-  const target = field({ label: 'Target (optional)', type: 'number' });
-  const summary = el('div', { class: 'history-summary' });
-  const tradeList = el('div', { class: 'history-trades' });
 
   const request = (action, extra = {}) => api.post('/api/markets/history', { symbol, action, ...extra });
   function setMessage(text) { if (!disposed) message.textContent = text; }
@@ -93,30 +86,23 @@ export function openHistoricalBacktest(symbol, host = null) {
   const percent = el('span', { class: 'chart-replay__percent', text: '0%' });
   const title = el('span', { class: 'chart-replay__title', text: 'REPLAY · 1M' });
   const gapNote = el('p', { class: 'chart-replay__gap', hidden: true, text: 'A stop or target may have been hit inside the gap; continuing assumes the next open.' });
-  // No separate timeframe row: the chart's own top rail is the only selector.
-  const details = el('div', { class: 'chart-replay__details', hidden: true },
-    el('div', { class: 'history-row' }, ...[]),
-    summary, tradeList);
   const overlay = el('div', { class: 'chart-replay', role: 'group', 'aria-label': 'Historical replay controls', hidden: true });
 
   const playButton = button('Play', { variant: 'red', onClick: () => togglePlay() });
   const nextButton = button('+1 candle', { variant: 'ghost', onClick: () => advance().then(() => paint()) });
   const speedButton = button('Speed 1×', { variant: 'ghost', onClick: () => { speed = nextSpeed(speed); paint(); } });
+  // Only visible against an open gap — frozen until the tape offers the next bucket.
   const gapButton = button('Continue across gap', { variant: 'red', onClick: () => advance(true).then(() => paint()) });
+  gapButton.hidden = true;
+  // The same send-to-journal the chart rail offers — reachable from the replay.
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'book', title: 'Send to journal · fills session and time for you', onClick: () => host?.onSendToJournal?.() });
   const exitButton = button('Exit', { variant: 'ghost', onClick: () => exitReplay() });
-  const moreButton = button('More', { variant: 'ghost', onClick: () => { details.hidden = !details.hidden; moreButton.querySelector('span').textContent = details.hidden ? 'More' : 'Less'; } });
-  const buy = button('Buy', { variant: 'ghost', onClick: () => trade('LONG') });
-  const sell = button('Sell', { variant: 'ghost', onClick: () => trade('SHORT') });
-  const closeTrade = button('Close', { variant: 'ghost', onClick: () => { try { closeNow(); } catch (e) { setMessage(e.message); } } });
-  details.children[0].replaceChildren(quantity, spread, fee, stop, target);
-  details.append(el('div', { class: 'history-row' }, buy, sell, closeTrade));
 
   overlay.append(
     el('div', { class: 'chart-replay__head' }, title, stamp, percent),
     progressBar,
-    el('div', { class: 'history-row' }, playButton, nextButton, speedButton, gapButton, moreButton, exitButton),
+    el('div', { class: 'history-row' }, playButton, nextButton, speedButton, gapButton, journalButton, exitButton),
     gapNote,
-    details,
     message,
   );
 
@@ -159,11 +145,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     playButton.disabled = !bars.length || pendingGap || (!running && busy);
     gapButton.hidden = !pendingGap;
     gapNote.hidden = !pendingGap;
-    buy.disabled = sell.disabled = !bars.length || busy || running || !!position || pendingGap;
-    closeTrade.disabled = !position || busy || running;
-    if (!bars.length) { summary.textContent = ''; tradeList.replaceChildren(); return; }
-    summary.textContent = `${position ? `Open ${position.side} @ ${position.entry}` : 'Flat'} · ${trades.length} trades · net ${trades.reduce((n, t) => n + t.net, 0).toFixed(2)} (quote currency)${uncertainCount || uncertain ? ' · outcomes across gaps are estimates' : ''}`;
-    tradeList.replaceChildren(...trades.slice(-5).reverse().map((t) => el('div', { text: `${t.position.side} ${t.position.entry} → ${t.exitPrice} · ${t.reason} · ${t.net.toFixed(2)}` })));
+    if (!bars.length) return;
   }
 
   function utcMinus5(ms) {
@@ -333,7 +315,7 @@ export function openHistoricalBacktest(symbol, host = null) {
     },
   });
 
-  async function advance(allowGap = false) {
+  async function advance(allowGap = false, steps = 1) {
     if (busy || !bars.length || disposed) return false;
     // However long the session plays, the reserved day is never revealed.
     if (bars.at(-1).t >= sessionEnd) {
@@ -343,18 +325,20 @@ export function openHistoricalBacktest(symbol, host = null) {
       return false;
     }
     busy = true;
-    paint();
     try {
       const previous = bars.at(-1);
+      // During Play the phone ships the whole speed burst in one response,
+      // so speed is real speed, not a half-second HTTP handshake per candle.
       const data = await request('next', {
         after: previous.t,
         timeframeMinutes: timeframe,
         positionOpen: !!position,
         allowGap,
+        steps,
       });
       if (disposed) return false;
       if (data.gap) {
-        pendingGap = true; running = false;
+        pendingGap = true; running = false; gapButton.hidden = false;
         setMessage('Gap before the next candle. The outcome inside it is unknown: close now or continue under an assumption.');
         return false;
       }
@@ -403,10 +387,8 @@ export function openHistoricalBacktest(symbol, host = null) {
     paint();
     const step = async () => {
       if (!running || disposed) return;
-      for (let i = 0; i < speed; i++) {
-        const ok = await advance();
-        if (!ok || !running || disposed) { running = false; paint(); return; }
-      }
+      const ok = await advance(false, speed);
+      if (!ok || !running || disposed) { running = false; paint(); return; }
       timer = window.setTimeout(step, REPLAY_STEP_MS);
     };
     step();
@@ -451,28 +433,6 @@ export function openHistoricalBacktest(symbol, host = null) {
       busy = false;
       paint();
     }
-  }
-
-  function trade(side) {
-    try {
-      const opt = (input) => (input.input.value.trim() === '' ? null : Number(input.input.value));
-      if ([quantity, spread, fee].some((f) => f.input.value.trim() === '')) throw new Error('Enter quantity, spread and fee.');
-      position = openHistoryTrade(side, bars.at(-1), Number(quantity.input.value), opt(stop), opt(target), Number(spread.input.value), Number(fee.input.value));
-      uncertain = false;
-      setMessage(`${side} opened at ${position.entry}`);
-      paint();
-    } catch (e) { setMessage(e.message); }
-  }
-
-  function closeNow() {
-    const result = closeHistoryTrade(position, bars.at(-1));
-    trades.push(result);
-    if (uncertain) uncertainCount++;
-    position = null;
-    uncertain = false;
-    pendingGap = false;
-    setMessage(`Closed · ${result.net.toFixed(2)} quote currency`);
-    paint();
   }
 
   function exitReplay() {

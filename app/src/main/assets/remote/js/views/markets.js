@@ -370,6 +370,17 @@ export default async function marketsView(ctx, container, feature) {
     historyDialog?.close();
     historyDialog = openHistoricalBacktest(snapshot.symbol, {
       overlay: replayOverlay,
+      /** The same send-to-journal the top rail offers — reachable from the replay. */
+      onSendToJournal: () => {
+        openSendToJournal({
+          chart,
+          snapshot: {
+            ...snapshot,
+            pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
+            intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
+          },
+        });
+      },
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
         replaying = true;
@@ -629,6 +640,14 @@ export default async function marketsView(ctx, container, feature) {
     class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Drawing width',
     onChange: (event) => chart.setDrawingStyle({ width: Number(event.target.value) }),
   }, [1, 1.6, 2.4, 3.2].map((w) => el('option', { value: String(w), selected: w === 1.6, text: `${w}px` })));
+  // The rail also carries the two trade-log actions the top toolbar has: rewind
+  // for the historical backtest and the book for send to journal — the same pair
+  // the phone's chart rail shows. They delegate to the toolbar buttons so the
+  // behaviour, title and disabled state stay in one place.
+  const replayRailButton = iconButton('rewind', { title: 'Replay · Historical backtest', onClick: () => historyButton.click() });
+  replayRailButton.setAttribute('aria-label', 'Replay backtest');
+  const journalRailButton = iconButton('book', { title: 'Send to journal · fills session and time for you', onClick: () => journalButton.click() });
+  journalRailButton.setAttribute('aria-label', 'Send to journal');
   const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
   const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
@@ -651,7 +670,7 @@ export default async function marketsView(ctx, container, feature) {
     el('div', { class: 'chart-tool-sidebar__scroll' },
       drawingRail,
       el('div', { class: 'chart-tool-sidebar__actions', role: 'group', 'aria-label': 'Drawing actions' },
-        multiSelectButton, undoButton, redoButton, clearDrawingsButton,
+        multiSelectButton, undoButton, redoButton, replayRailButton, journalRailButton, clearDrawingsButton,
         el('div', { class: 'chart-tool-sidebar__style', role: 'group', 'aria-label': 'Drawing style' }, drawingColor, drawingWidth))));
   const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
   function selectDrawingTool(id) {

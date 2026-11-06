@@ -116,6 +116,8 @@ internal fun PriceChart(
     alertLine: Double? = null,
     /** When set, tap/drag on the plot reports the price under the finger. */
     onPlaceAlert: ((Double) -> Unit)? = null,
+    /** Replay only: newly revealed candles grow/fade in instead of popping onto the plot. */
+    barReveal: Boolean = false,
 ) {
     val density = LocalDensity.current
     // Scales and legend use the system sans (Roboto) like TradingView, with
@@ -178,6 +180,30 @@ internal fun PriceChart(
                 frame = androidx.compose.runtime.withFrameNanos { it }
                 visualClose = liveCandle.time to (liveTransition.value(frame) ?: liveCandle.close)
             }
+        }
+    }
+
+    /** Replay: the tail of bars added by the latest commit eases in, ~220 ms cubic-out. */
+    val reveal = remember(resetKey) { mutableFloatStateOf(1f) }
+    val pendingRevealBars = remember(resetKey) { mutableIntStateOf(0) }
+    var lastCommittedBars by remember(resetKey) { mutableIntStateOf(total) }
+    LaunchedEffect(resetKey, barReveal, total) {
+        if (!barReveal) { lastCommittedBars = total; pendingRevealBars.intValue = 0; reveal.floatValue = 1f; return@LaunchedEffect }
+        if (total > lastCommittedBars) {
+            pendingRevealBars.intValue = total - lastCommittedBars
+            lastCommittedBars = total
+            val started = withFrameNanos { it }
+            while (true) {
+                val frame = withFrameNanos { it }
+                val t = ((frame - started) / 220_000_000f).coerceIn(0f, 1f)
+                val u = 1f - t
+                reveal.floatValue = 1f - u * u * u // easeOutCubic
+                if (t >= 1f) break
+            }
+            pendingRevealBars.intValue = 0
+            reveal.floatValue = 1f
+        } else {
+            lastCommittedBars = total
         }
     }
 
@@ -360,6 +386,39 @@ internal fun PriceChart(
         }
     }
 
+    /**
+     * The full Target/Stop edge of a position under a finger — a drag target in any
+     * state, not just the midpoint handle of a selected drawing. Returns the nearest
+     * edge (target on top, stop below) within a fingertip-sized band.
+     */
+    fun positionLineAt(position: Offset, box: ChartBox): Pair<ChartDrawing, String>? {
+        val (start, end) = currentWindow()
+        val count = end - start
+        if (count < 2) return null
+        val slot = slotOf(box, count)
+        val shift = panShift(count, start)
+        val (low, span) = activeRange()
+        val band = priceBand(box, hasPanes)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
+        val slop = with(density) { 16.dp.toPx() }
+        var best: Pair<ChartDrawing, String>? = null
+        var bestDistance = slop
+        drawingsState.asReversed().forEach { drawing ->
+            if (drawing.tool != DrawingTool.LONG && drawing.tool != DrawingTool.SHORT) return@forEach
+            if (drawing.locked) return@forEach
+            val stop = drawing.stopPrice ?: return@forEach
+            val left = minOf(xOf(drawing.t1), xOf(drawing.t2)) - 2f
+            val right = maxOf(xOf(drawing.t1), xOf(drawing.t2)) + 2f
+            if (position.x < left || position.x > right) return@forEach
+            for ((part, price) in listOf("position-target" to drawing.p2, "position-stop" to stop)) {
+                val distance = abs(position.y - yOf(price))
+                if (distance <= bestDistance) { bestDistance = distance; best = drawing to part }
+            }
+        }
+        return best
+    }
+
     /** Screen point → (bar time, price). Null when there is nothing to map onto. */
     fun pointOf(position: Offset, box: ChartBox): Pair<Long, Double>? {
         if (total < 2) return null
@@ -380,7 +439,7 @@ internal fun PriceChart(
     fun buildDrawing(kind: DrawingTool, a: Pair<Long, Double>, b: Pair<Long, Double>): ChartDrawing =
         when (kind) {
             DrawingTool.LONG, DrawingTool.SHORT -> {
-                val (target, stop) = positionLevels(kind, a.second, b.second, activeRange().second * 0.05)
+                val (target, stop) = positionLevels(kind, a.second, b.second, activeRange().second * 0.12)
                 ChartDrawing(id = drawingId(), tool = kind, t1 = a.first, p1 = a.second, t2 = b.first, p2 = target, stopPrice = stop)
             }
             DrawingTool.HLINE -> ChartDrawing(
@@ -681,7 +740,7 @@ internal fun PriceChart(
                         if (completed && !multiTouch && (pointTool || (hasExtent && (moved || secondTap)))) {
                             pendingDrawingStart = null
                             if (isPosition(current.tool) && !moved) current = buildDrawing(tool, downPoint, downPoint)
-                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + intervalMs.coerceAtLeast(1L) * 10)
+                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + intervalMs.coerceAtLeast(1L) * 14)
                             addDrawingState(current)
                             // One placement completes the selected tool on touch.
                             toolChangeState(DrawingTool.NONE)
@@ -707,6 +766,9 @@ internal fun PriceChart(
                             ?.minByOrNull { (_, p) -> (p - down.position).getDistance() }
                         val handle = selected?.takeUnless { it.locked || selectedIdsState.size > 1 || multiSelectState }?.let { drawingHandles(it, box).filter { (_, p) -> (p - down.position).getDistance() <= radius }
                             .minByOrNull { (_, p) -> (p - down.position).getDistance() } }
+        // The whole Target/Stop edge is a drag target in any state — not only the
+        // midpoint handle, and not only when the drawing is selected.
+        val lineHit = if (!multiSelectState) positionLineAt(down.position, box) else null
                         // In add/remove mode a tap toggles an entire group as one unit.
                         if (multiSelectState) {
                             val multiHit = hitTest(down.position, box)
@@ -720,7 +782,7 @@ internal fun PriceChart(
                             }
                         }
                         // Drag a selected set (or a persisted group) as a single undoable edit.
-                        val groupHit = if (groupHandle != null) selected else if (handle == null) hitTest(down.position, box) else null
+                        val groupHit = if (lineHit != null) null else if (groupHandle != null) selected else if (handle == null) hitTest(down.position, box) else null
                         val groupIds = groupHit?.let {
                             if (it.id in selectedIdsState) expandDrawingSelection(drawingsState, selectedIdsState)
                             else drawingUnitIds(drawingsState, it.id)
@@ -754,12 +816,12 @@ internal fun PriceChart(
                             if (completed && moved && !multiTouch && current != groupMembers) updateDrawingGroupState(current)
                             return@awaitEachGesture
                         }
-                        val hit = if (handle != null) selected else hitTest(down.position, box)
+                        val hit = if (handle != null) selected else lineHit?.first ?: hitTest(down.position, box)
                         if (hit != null) {
                             selectDrawingState(hit.id)
                             crosshair = null
                             val start = pointOf(down.position, box)
-                            val part = handle?.first ?: "move"
+                            val part = handle?.first ?: lineHit?.second ?: "move"
                             var moved = false
                             var completed = false
                             var multiTouch = false
@@ -986,20 +1048,31 @@ internal fun PriceChart(
                 val body = Color(if (up) candleStyle.bodyUp else candleStyle.bodyDown)
                 val border = Color(if (up) candleStyle.borderUp else candleStyle.borderDown)
                 val wick = Color(if (up) candleStyle.wickUp else candleStyle.wickDown)
-                val wickTop = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
-                val wickBottom = maxOf(wickTop + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
-                val bodyTop = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
-                val bodyBottom = maxOf(bodyTop + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
-                if (candleStyle.showWick) drawRect(wick, Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
+                // Replay only: a candle revealed by the latest commit grows from
+                // its open row outward and fades in. At revealP == 1 every value
+                // below is exactly the pre-reveal number.
+                val openY = yOf(candle.open)
+                val tail = pendingRevealBars.intValue > 0 && absolute >= total - pendingRevealBars.intValue
+                val revealP = if (tail) reveal.floatValue else 1f
+                val scaleFrom = { y: Float -> openY + (y - openY) * revealP }
+                val wickTopFull = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
+                val wickBottomFull = maxOf(wickTopFull + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
+                val bodyTopFull = yOf(maxOf(candle.open, shownClose)).roundToInt().toFloat()
+                val bodyBottomFull = maxOf(bodyTopFull + 1f, yOf(minOf(candle.open, shownClose)).roundToInt().toFloat())
+                val wickTop = scaleFrom(wickTopFull)
+                val wickBottom = maxOf(wickTop + 1f, scaleFrom(wickBottomFull))
+                val bodyTop = scaleFrom(bodyTopFull)
+                val bodyBottom = maxOf(bodyTop + 1f, scaleFrom(bodyBottomFull))
+                if (candleStyle.showWick) drawRect(wick.copy(alpha = wick.alpha * revealP), Offset(cx - wickPx / 2f, wickTop), Size(wickPx.toFloat(), wickBottom - wickTop))
                 val left = cx - bodyPx / 2f
                 val height = bodyBottom - bodyTop
-                if (candleStyle.showBody) drawRect(body, Offset(left, bodyTop), Size(bodyPx.toFloat(), height))
+                if (candleStyle.showBody) drawRect(body.copy(alpha = body.alpha * revealP), Offset(left, bodyTop), Size(bodyPx.toFloat(), height))
                 if (candleStyle.showBorder && (!candleStyle.showBody || border != body)) {
                     val edge = minOf(1f, height)
-                    drawRect(border, Offset(left, bodyTop), Size(bodyPx.toFloat(), edge))
-                    drawRect(border, Offset(left, bodyBottom - edge), Size(bodyPx.toFloat(), edge))
-                    drawRect(border, Offset(left, bodyTop), Size(1f, height))
-                    drawRect(border, Offset(left + bodyPx - 1f, bodyTop), Size(1f, height))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyTop), Size(bodyPx.toFloat(), edge))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyBottom - edge), Size(bodyPx.toFloat(), edge))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left, bodyTop), Size(1f, height))
+                    drawRect(border.copy(alpha = border.alpha * revealP), Offset(left + bodyPx - 1f, bodyTop), Size(1f, height))
                 }
             }
 
@@ -1438,9 +1511,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val entry = yOf(drawing.p1); val target = yOf(drawing.p2); val stopY = yOf(stop)
             val width = (right - left).coerceAtLeast(1f)
             val rewardColor = drawing.targetColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                ?: if (selected) Color(0xFF22A86D) else Color(0xFF676A6E)
+                ?: Color(0xFF22A86D)
             val riskColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                ?: if (selected) Color(0xFFE34F57) else Color(0xFF676A6E)
+                ?: Color(0xFFE34F57)
             drawRect(rewardColor.copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
             drawRect(riskColor.copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {

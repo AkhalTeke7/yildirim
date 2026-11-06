@@ -36,6 +36,12 @@ data class JournalCapture(
     val pnl: String = "",
     /** Bars per candle — 15 for the 15m replay, 1 for live. Powers the `tf:` tag. */
     val timeframeMinutes: Int = 0,
+    /**
+     * Extra pictures the trader attached on the send sheet (slot 1..). The chart
+     * snapshot the service renders stays slot 0. Stored paths are local to this
+     * device, exactly like the snapshot's.
+     */
+    val extraImages: List<JournalImageRef> = emptyList(),
 )
 
 /** The outcome of a send, so the button reports it instead of guessing. */
@@ -137,9 +143,10 @@ object JournalCaptureService {
             strategiesJson = encodeJournalStrategies(strategies),
             tags = tagsFor(position?.direction, session, capture.timeframeMinutes),
             imagesJson = encodeJournalImages(
-                listOfNotNull(
-                    imagePath?.let { JournalImageRef(src = it, caption = capture.timeframeLabel, slot = 0) }
-                )
+                buildList {
+                    imagePath?.let { add(JournalImageRef(src = it, caption = capture.timeframeLabel, slot = 0)) }
+                    addAll(capture.extraImages)
+                }
             ),
         )
 

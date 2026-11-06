@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
 import { isPosition } from '../drawing/geometry.js';
+import { downscaleImage } from '../image-downscale.js';
 
 /**
  * Send to journal — the browser half of the phone's journal button.
@@ -54,7 +55,41 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     })));
   };
   paintStrategies([]);
+  // Extra attachments. The chart snapshot stays slot 0; whatever the trader
+  // pastes in here follows as slot 1.. — the same shape the phone files.
+  const extraImages = [];
   const status = el('div', { class: 'journal-editor__error', role: 'status' });
+  const attachInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const attachList = el('div', { class: 'send-journal__attachments' });
+  const repaintAttachments = () => {
+    attachList.replaceChildren();
+    extraImages.forEach((src, index) => {
+      const img = el('img', { src, alt: `Attachment ${index + 1}` });
+      const remove = el('button', {
+        type: 'button', class: 'send-journal__attachment-remove',
+        'aria-label': `Remove attachment ${index + 1}`, text: '\u00d7',
+        onClick: () => { extraImages.splice(index, 1); repaintAttachments(); },
+      });
+      attachList.append(el('div', { class: 'send-journal__attachment' }, img, remove));
+    });
+  };
+  attachInput.addEventListener('change', async () => {
+    const picked = Array.from(attachInput.files || []).slice(0, 5 - extraImages.length);
+    attachInput.value = '';
+    for (const file of picked) {
+      try {
+        extraImages.push(await downscaleImage(file));
+      } catch (error) {
+        status.textContent = error.message || 'That image could not be read.';
+        return;
+      }
+    }
+    repaintAttachments();
+  });
+  const attachRow = el('div', { class: 'send-journal__attach-row' },
+    button('Attach', { variant: 'quiet', icon: 'attach', onClick: () => attachInput.click() }),
+    el('span', { class: 'send-journal__hint', text: 'Extra photos · optional · up to 5' }),
+    attachInput);
   const preview = el('div', { class: 'send-journal__preview' });
   const image = el('img', { alt: 'Chart snapshot' });
 
@@ -74,7 +109,8 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
         el('span', { class: 'send-journal__hint' }, 'No position tool on the chart — the snapshot is filed as analysis.'));
 
   const body = el('div', { class: 'send-journal' }, preview, summary,
-    el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note, status);
+    el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
+    el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
   // Fetch the strategies when the dialog opens, not on save: the trader should see
   // what they are choosing from before they commit to anything.
   const loadStrategies = api.get('/api/journal/strategies')
@@ -126,7 +162,10 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
             tags: tagsFor(stamp, position ? (isShort ? 'Short' : 'Long') : null),
             strategies,
-            images: captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : [],
+            images: [
+              ...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
+              ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 })),
+            ],
             createdAt: Date.now(),
           };
           const saved = await api.post('/api/journal/trades', payload);

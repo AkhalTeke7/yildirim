@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LineStyle
@@ -139,6 +138,10 @@ import com.pricealert.dossier.ui.alerts.AlertConditionPicker
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.journal.JournalCapture
 import com.pricealert.dossier.journal.JournalCaptureService
+import com.pricealert.dossier.ui.journal.JournalImageRef
+import com.pricealert.dossier.ui.journal.SendToJournalSheet
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
 import com.pricealert.dossier.journal.JournalSendResult
 import com.pricealert.dossier.backtest.ReplayClock
 import com.pricealert.dossier.data.AppSettings
@@ -151,6 +154,7 @@ import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.normalizeNumber
+import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierCard
@@ -748,41 +752,61 @@ private fun MarketCard(
     if (replayPrompt && replay != null) {
         ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
     }
+    if (journalSheetOpen) {
+        SendToJournalSheet(
+            symbol = market.symbol,
+            pair = market.pair,
+            timeframeLabel = timeframeLabel,
+            candles = if (replaying) replayCandles else chart.candles,
+            drawings = drawings,
+            repository = (context.applicationContext as PriceAlertApp).journal,
+            sending = journalBusy,
+            onDismiss = { if (!journalBusy) journalSheetOpen = false },
+            onSend = { note, strategies, extraUris -> saveJournalEntry(note, strategies, extraUris) },
+        )
+    }
 
     val drawingKey = ChartDrawings.key(market.symbol, railInterval)
     val drawings = remember(settings.chartDrawings, drawingKey) {
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
     }
-    // Files the chart under the trader's eyes — replay bars when a replay is
-    // running, otherwise the live feed — with the position tool's levels and any
-    // drawing note. The session and the clock are filled in, not asked for:
-    // that is the whole point of the button.
-    val sendToJournal: () -> Unit = {
+    // The send sheet opens first: the trader says what the trade is, picks the
+    // strategies and attaches anything else before anything is filed. Only a
+    // confirmed SEND writes to the journal (silent-save was the old behavior).
+    var journalSheetOpen by remember(market.symbol) { mutableStateOf(false) }
+    val timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval)
+    val saveJournalEntry: (String, List<String>, List<String>) -> Unit = { note, strategies, extraUris ->
         if (!journalBusy) {
             val chartBars = if (replaying) replayCandles else chart.candles
             journalBusy = true
             journalScope.launch {
-                // The button reports the session and the clock it filled in, so
-                // the trader sees what the entry says without opening the journal.
+                val repository = (context.applicationContext as PriceAlertApp).journal
+                val extras = withContext(Dispatchers.IO) {
+                    extraUris.mapIndexedNotNull { index, uri ->
+                        runCatching { repository.storeImage(Uri.parse(uri)) }.getOrNull()
+                            ?.let { path -> JournalImageRef(src = path, caption = "Attachment ${index + 1}", slot = index + 1) }
+                    }
+                }
                 val result = runCatching {
                     JournalCaptureService.send(
                         context = context,
-                        repository = (context.applicationContext as PriceAlertApp).journal,
+                        repository = repository,
                         capture = JournalCapture(
                             symbol = market.symbol,
                             pair = market.pair,
-                            timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
+                            timeframeLabel = timeframeLabel,
                             candles = chartBars,
                             drawings = drawings,
-                            // No note is passed: send() falls back to the position
-                            // drawing's own text, which is the note written next to
-                            // the levels being filed.
+                            note = note,
+                            strategies = strategies,
+                            extraImages = extras,
                             timeframeMinutes = if (replaying) replay?.timeframe ?: 0
                             else ReplayClock.minutesForInterval(railInterval),
                         ),
                     )
                 }.getOrElse { JournalSendResult.Failed(it.message ?: "Could not save the entry") }
                 journalBusy = false
+                journalSheetOpen = false
                 Toast.makeText(
                     context,
                     when (result) {
@@ -794,6 +818,7 @@ private fun MarketCard(
             }
         }
     }
+    val openJournalSheet: () -> Unit = { journalSheetOpen = true }
 
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
@@ -1107,22 +1132,22 @@ private fun MarketCard(
             Spacer(Modifier.width(8.dp))
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 ChartAction(
-                    icon = Icons.Filled.Tune,
+                    icon = "indicators",
                     badge = if (indicatorCount > 0) indicatorCount.toString() else null,
                     active = indicatorCount > 0,
                     contentDescription = "Indicators",
                     onClick = onIndicators,
                 )
                 ChartAction(
-                    icon = Icons.Filled.Palette,
+                    icon = "sliders",
                     contentDescription = "Chart look",
                     onClick = { colorSheet = true },
                 )
-                ChartAction(icon = Icons.Filled.SelectAll, contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = toggleMultiSelection)
-                ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = { onUndoDrawing(drawingKey) })
-                ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = { onRedoDrawing(drawingKey) })
+                ChartAction(icon = "multiselect", contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = toggleMultiSelection)
+                ChartAction(icon = "undo", contentDescription = "Undo drawing", onClick = { onUndoDrawing(drawingKey) })
+                ChartAction(icon = "redo", contentDescription = "Redo drawing", onClick = { onRedoDrawing(drawingKey) })
                 ChartAction(
-                    icon = Icons.Filled.Timeline,
+                    icon = "pencil",
                     active = tool != DrawingTool.NONE,
                     contentDescription = "Draw",
                     onClick = {
@@ -1188,6 +1213,9 @@ private fun MarketCard(
                 intervalMs = if (replaying) 0L else intervalMillis(railInterval),
                 skinId = settings.chartSkin,
                 backgroundColor = settings.chartBackground,
+                // A replay reveals bars without the live feed's close transition;
+                // ease each new tail in instead of letting it flash.
+                barReveal = replaying,
                 // While the alert line is armed the chart places it on its own
                 // price scale; nothing is drawn in a separate overlay layer, so
                 // the line and the alert value always agree.
@@ -1206,6 +1234,9 @@ private fun MarketCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 6.dp, end = 8.dp),
+                    // Send to journal — same sheet the chart rail uses; during a replay
+                    // it files the replay candles with the REPLAY label.
+                    onSendToJournal = openJournalSheet,
                 )
             }
             QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
@@ -1288,6 +1319,7 @@ private fun MarketCard(
     if (fullscreen) {
         FullscreenChartDialog(
             market = market,
+            barReveal = replaying,
             chart = if (replaying && replay != null) chart.copy(
                 symbol = "HISTDATA:" + replay.symbol,
                 interval = railInterval,
@@ -1357,8 +1389,9 @@ private fun MarketCard(
             onCreate = onCreate,
             onBars = onBars,
             onClose = { fullscreen = false },
-            onSendToJournal = sendToJournal,
+            onSendToJournal = openJournalSheet,
             journalBusy = journalBusy,
+            onOpenReplay = { replayPrompt = true },
         )
     }
     if (colorSheet) {
@@ -1785,7 +1818,7 @@ private fun MultipleDrawingToolbar(
 /** Compact icon button used by the chart toolbar. */
 @Composable
 private fun ChartAction(
-    icon: ImageVector,
+    icon: String,
     contentDescription: String,
     active: Boolean = false,
     badge: String? = null,
@@ -1801,11 +1834,10 @@ private fun ChartAction(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
+        LineIcon(
             icon,
-            contentDescription = contentDescription,
+            size = 18.dp,
             tint = if (active) palette.red else palette.muted,
-            modifier = Modifier.size(18.dp),
         )
         if (!badge.isNullOrBlank()) {
             Text(
@@ -1860,19 +1892,6 @@ private fun ImmersiveSystemBars(enabled: Boolean) {
     }
 }
 
-private val advancedDrawingTools = setOf(DrawingTool.RAY, DrawingTool.LINE, DrawingTool.ELLIPSE, DrawingTool.FIB, DrawingTool.CHANNEL, DrawingTool.MEASURE, DrawingTool.LONG, DrawingTool.SHORT)
-private fun drawingAbbreviation(tool: DrawingTool): String = when (tool) {
-    DrawingTool.RAY -> "RAY"
-    DrawingTool.LINE -> "LINE"
-    DrawingTool.ELLIPSE -> "OVAL"
-    DrawingTool.FIB -> "FIB"
-    DrawingTool.CHANNEL -> "CH"
-    DrawingTool.MEASURE -> "MEAS"
-    DrawingTool.LONG -> "LONG"
-    DrawingTool.SHORT -> "SHORT"
-    else -> tool.label
-}
-
 /** Scrollable drawing tools and a clear-all action for the chart card. */
 @Composable
 private fun DrawingToolStrip(
@@ -1884,21 +1903,22 @@ private fun DrawingToolStrip(
     modifier: Modifier = Modifier,
 ) {
     val palette = Dossier.colors
+    // The web sidebar's own glyphs: the same line icons, the same order.
     val tools = listOf(
-        DrawingTool.NONE to Icons.Filled.Close,
-        DrawingTool.TREND to Icons.Filled.Timeline,
-        DrawingTool.HLINE to Icons.Filled.Remove,
-        DrawingTool.VLINE to Icons.Filled.MoreVert,
-        DrawingTool.RECT to Icons.Filled.CropSquare,
-        DrawingTool.RAY to Icons.Filled.Timeline,
-        DrawingTool.LINE to Icons.Filled.Timeline,
-        DrawingTool.ELLIPSE to Icons.Filled.CropSquare,
-        DrawingTool.FIB to Icons.Filled.MoreVert,
-        DrawingTool.CHANNEL to Icons.Filled.Timeline,
-        DrawingTool.MEASURE to Icons.Filled.Timeline,
-        DrawingTool.LONG to Icons.Filled.ArrowUpward,
-        DrawingTool.SHORT to Icons.Filled.ArrowDownward,
-        DrawingTool.ERASER to Icons.Filled.Delete,
+        DrawingTool.NONE to "cursor",
+        DrawingTool.TREND to "trend",
+        DrawingTool.HLINE to "hline",
+        DrawingTool.VLINE to "vline",
+        DrawingTool.RECT to "rect",
+        DrawingTool.RAY to "ray",
+        DrawingTool.LINE to "extended",
+        DrawingTool.ELLIPSE to "ellipse",
+        DrawingTool.FIB to "fib",
+        DrawingTool.CHANNEL to "channel",
+        DrawingTool.MEASURE to "measure",
+        DrawingTool.LONG to "longPosition",
+        DrawingTool.SHORT to "shortPosition",
+        DrawingTool.ERASER to "eraser",
     )
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.panel2)
@@ -1915,16 +1935,12 @@ private fun DrawingToolStrip(
                     .clickable { onTool(kind) },
                 contentAlignment = Alignment.Center,
             ) {
-                if (kind in advancedDrawingTools) {
-                    Text(drawingAbbreviation(kind), fontSize = 9.sp, color = if (tool == kind) palette.bg else palette.muted)
-                } else {
-                    Icon(icon, contentDescription = kind.label, tint = if (tool == kind) palette.bg else palette.muted, modifier = Modifier.size(17.dp))
-                }
+                LineIcon(icon, size = 17.dp, tint = if (tool == kind) palette.bg else palette.muted)
             }
         }
         Spacer(Modifier.width(6.dp))
-        ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = onUndo)
-        ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = onRedo)
+        ChartAction(icon = "undo", contentDescription = "Undo drawing", onClick = onUndo)
+        ChartAction(icon = "redo", contentDescription = "Redo drawing", onClick = onRedo)
         Text(
             "CLEAR UNLOCKED",
             Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClear)
@@ -2225,6 +2241,9 @@ private fun FullscreenChartDialog(
     /** Files the chart exactly as the card's rail does; the dialog draws the same rail. */
     onSendToJournal: () -> Unit = {},
     journalBusy: Boolean = false,
+    onOpenReplay: () -> Unit = {},
+    /** True while the dialog shows the replay's tape: new bars ease in. */
+    barReveal: Boolean = false,
 ) {
     val palette = Dossier.colors
     val skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)
@@ -2355,6 +2374,7 @@ private fun FullscreenChartDialog(
                         indicatorCount = indicators.size,
                         onSendToJournal = onSendToJournal,
                         journalBusy = journalBusy,
+                        onOpenReplay = onOpenReplay,
                         sideInsets = railInsets,
                     )
                     var chartSize by remember { mutableStateOf(IntSize.Zero) }
@@ -2387,6 +2407,7 @@ private fun FullscreenChartDialog(
                             intervalMs = intervalMillis(interval),
                             skinId = settings.chartSkin,
                             backgroundColor = settings.chartBackground,
+                            barReveal = barReveal,
                             alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
                             onPlaceAlert = if (alertArmed) {
                                 { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }
@@ -2532,24 +2553,24 @@ private fun DrawingRail(
     /** Files the chart as a journal entry; disabled while a send is in flight. */
     onSendToJournal: () -> Unit,
     journalBusy: Boolean,
+    /** Opens the historical-backtest prompt — the rewind button in the rail. */
+    onOpenReplay: () -> Unit,
     sideInsets: Modifier,
 ) {
     val palette = Dossier.colors
-    val tools = listOf(
-        DrawingTool.NONE to Icons.Filled.Close,
-        DrawingTool.TREND to Icons.Filled.Timeline,
-        DrawingTool.HLINE to Icons.Filled.Remove,
-        DrawingTool.VLINE to Icons.Filled.MoreVert,
-        DrawingTool.RECT to Icons.Filled.CropSquare,
-        DrawingTool.RAY to Icons.Filled.Timeline,
-        DrawingTool.LINE to Icons.Filled.Timeline,
-        DrawingTool.ELLIPSE to Icons.Filled.CropSquare,
-        DrawingTool.FIB to Icons.Filled.MoreVert,
-        DrawingTool.CHANNEL to Icons.Filled.Timeline,
-        DrawingTool.MEASURE to Icons.Filled.Timeline,
-        DrawingTool.LONG to Icons.Filled.ArrowUpward,
-        DrawingTool.SHORT to Icons.Filled.ArrowDownward,
-        DrawingTool.ERASER to Icons.Filled.Delete,
+    // Same grouping and the same line-icon glyphs as the web sidebar: pointer /
+    // lines / shapes / positions, then the actions. One visual language on both.
+    val toolGroups = listOf(
+        "Pointer" to listOf(DrawingTool.NONE to "cursor", DrawingTool.ERASER to "eraser"),
+        "Lines" to listOf(
+            DrawingTool.TREND to "trend", DrawingTool.RAY to "ray", DrawingTool.LINE to "extended",
+            DrawingTool.HLINE to "hline", DrawingTool.VLINE to "vline",
+        ),
+        "Shapes" to listOf(
+            DrawingTool.RECT to "rect", DrawingTool.ELLIPSE to "ellipse", DrawingTool.FIB to "fib",
+            DrawingTool.CHANNEL to "channel", DrawingTool.MEASURE to "measure",
+        ),
+        "Positions" to listOf(DrawingTool.LONG to "longPosition", DrawingTool.SHORT to "shortPosition"),
     )
     Column(
         Modifier
@@ -2560,25 +2581,29 @@ private fun DrawingRail(
             .verticalScroll(rememberScrollState())
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        tools.forEach { (kind, icon) ->
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (tool == kind) palette.filled else Color.Transparent)
-                    .semantics { contentDescription = kind.label }
-                    .clickable { onTool(kind) },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (kind in advancedDrawingTools) {
-                    Text(drawingAbbreviation(kind), fontSize = 10.sp, color = if (tool == kind) palette.onFilled else palette.muted)
-                } else {
-                    Icon(icon, contentDescription = if (kind == DrawingTool.NONE) "No tool" else kind.label,
-                        tint = if (tool == kind) palette.onFilled else palette.muted, modifier = Modifier.size(18.dp))
+        toolGroups.forEach { (group, entries) ->
+            BasicText(
+                group.uppercase(Locale.US),
+                Modifier.padding(top = 2.dp),
+                style = TextStyle(color = palette.dim, fontSize = 7.sp, letterSpacing = 1.sp,
+                    fontFamily = Dossier.fonts.jetbrainsMono),
+            )
+            entries.forEach { (kind, icon) ->
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (tool == kind) palette.filled else Color.Transparent)
+                        .semantics { contentDescription = kind.label }
+                        .clickable { onTool(kind) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LineIcon(icon, size = 18.dp, tint = if (tool == kind) palette.onFilled else palette.muted)
                 }
             }
+            Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
         }
         Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
         Box(
@@ -2589,11 +2614,10 @@ private fun DrawingRail(
                 .clickable(onClick = onAlertLine),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.ShowChart,
-                contentDescription = "Draw alert line",
+            LineIcon(
+                "bell",
+                size = 18.dp,
                 tint = if (alertArmed) palette.onFilled else palette.muted,
-                modifier = Modifier.size(18.dp),
             )
         }
         Box(
@@ -2603,24 +2627,25 @@ private fun DrawingRail(
                 .clickable(enabled = !journalBusy, onClick = onSendToJournal),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.Filled.NoteAdd,
-                contentDescription = "Send to journal",
+            LineIcon(
+                "book",
+                size = 18.dp,
                 tint = if (journalBusy) palette.dim else palette.muted,
-                modifier = Modifier.size(18.dp),
             )
         }
+        // Replay backtest — the same action the web puts on its chart toolbar.
+        ChartAction(icon = "rewind", contentDescription = "Replay · Historical backtest", onClick = onOpenReplay)
         ChartAction(
-            icon = Icons.Filled.Tune,
+            icon = "indicators",
             badge = if (indicatorCount > 0) indicatorCount.toString() else null,
             active = indicatorCount > 0,
             contentDescription = "Indicators",
             onClick = onIndicators,
         )
-        ChartAction(icon = Icons.Filled.Palette, contentDescription = "Chart appearance", onClick = onAppearance)
-        ChartAction(icon = Icons.Filled.SelectAll, contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = onToggleMultiSelect)
-        ChartAction(icon = Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo drawing", onClick = onUndo)
-        ChartAction(icon = Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo drawing", onClick = onRedo)
+        ChartAction(icon = "sliders", contentDescription = "Chart appearance", onClick = onAppearance)
+        ChartAction(icon = "multiselect", contentDescription = "Select multiple drawings", active = multiSelectMode, onClick = onToggleMultiSelect)
+        ChartAction(icon = "undo", contentDescription = "Undo drawing", onClick = onUndo)
+        ChartAction(icon = "redo", contentDescription = "Redo drawing", onClick = onRedo)
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier
@@ -2629,11 +2654,10 @@ private fun DrawingRail(
                 .clickable(onClick = onClear),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                Icons.Filled.Delete,
-                contentDescription = "Clear unlocked drawings",
+            LineIcon(
+                "trash",
+                size = 17.dp,
                 tint = palette.dim,
-                modifier = Modifier.size(17.dp),
             )
         }
     }

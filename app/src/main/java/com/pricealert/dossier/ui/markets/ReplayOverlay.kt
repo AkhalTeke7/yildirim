@@ -40,10 +40,10 @@ internal fun ReplayOverlay(
     state: ChartReplayState,
     fixed: Int,
     modifier: Modifier = Modifier,
+    onSendToJournal: () -> Unit = {},
 ) {
     val palette = Dossier.colors
     val scope = rememberCoroutineScope()
-    var details by remember { mutableStateOf(false) }
     Column(
         modifier
             .widthIn(max = 520.dp)
@@ -102,7 +102,9 @@ internal fun ReplayOverlay(
                 OverlayButton("Continue across gap", accent = true) { state.next(scope, allowOpenPositionGap = true) }
             }
             Spacer(Modifier.weight(1f))
-            OverlayButton(if (details) "Less" else "More") { details = !details }
+            // The journal action the phone puts on the chart rail — reachable from
+            // inside the replay without hunting for the rail underneath.
+            OverlayButton("Journal", accent = true) { onSendToJournal() }
             OverlayButton("Exit") { state.exit() }
         }
         if (state.pendingGap) {
@@ -112,57 +114,6 @@ internal fun ReplayOverlay(
                 color = palette.red,
                 modifier = Modifier.padding(top = 4.dp),
             )
-        }
-        if (details) {
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OverlayButton("Buy", enabled = state.position == null && !state.running && !state.busy) {
-                    state.openTrade(com.pricealert.dossier.backtest.SimSide.LONG, fixed)
-                }
-                OverlayButton("Sell", enabled = state.position == null && !state.running && !state.busy) {
-                    state.openTrade(com.pricealert.dossier.backtest.SimSide.SHORT, fixed)
-                }
-                OverlayButton("Close", enabled = state.position != null && !state.running && !state.busy) { state.closeTrade() }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                state.position?.let { "Open ${it.side} @ ${replayPrice(it.entry, fixed)}" } ?: "Flat",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.sp,
-                color = palette.bone,
-            )
-            Text(
-                "${state.trades.size} trades · net ${ChartReplayState.money(state.trades.sumOf { it.netQuote })} (quote currency)",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 10.sp,
-                color = palette.muted,
-            )
-            state.trades.takeLast(3).asReversed().forEach { trade ->
-                Text(
-                    "${trade.position.side} ${replayPrice(trade.position.entry, fixed)} → ${replayPrice(trade.exitPrice, fixed)} · ${trade.reason} · ${ChartReplayState.money(trade.netQuote)}",
-                    fontFamily = Dossier.fonts.jetbrainsMono,
-                    fontSize = 9.sp,
-                    color = palette.muted,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DossierTextField(state.quantity, { state.quantity = it }, label = "Quantity", modifier = Modifier.weight(1f))
-                DossierTextField(state.spread, { state.spread = it }, label = "Spread", modifier = Modifier.weight(1f))
-                DossierTextField(state.fee, { state.fee = it }, label = "Fee/side", modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DossierTextField(state.stop, { state.stop = it }, label = "Stop", modifier = Modifier.weight(1f))
-                DossierTextField(state.target, { state.target = it }, label = "Target", modifier = Modifier.weight(1f))
-            }
-            if (state.uncertainCount > 0) {
-                Text(
-                    "${state.uncertainCount} fill(s) span missing data; treated as estimates.",
-                    fontSize = 9.sp,
-                    color = palette.red,
-                )
-            }
         }
         if (state.message.isNotBlank()) {
             Text(state.message, fontSize = 9.sp, color = palette.muted, maxLines = 2, modifier = Modifier.padding(top = 4.dp))

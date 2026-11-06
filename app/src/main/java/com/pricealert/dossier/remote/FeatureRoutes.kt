@@ -186,6 +186,10 @@ internal fun Route.featureRoutes(deps: ServerDeps) {
     feedbackRoutes(deps)
 }
 
+private const val MAX_REPLAY_BURST = 240
+/** Enough M1 bars to serve even a full day-candle burst without letting one response balloon. */
+private const val MAX_REPLAY_BURST_BARS = 2000
+
 private const val TAG = "Yildirim.Remote"
 
 /**
@@ -323,21 +327,62 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 require(body.has("after")) { "Missing replay timestamp" }
                                 val after = body.optLong("after", Long.MIN_VALUE)
                                 require(after > 0) { "Invalid replay timestamp" }
-                                val next = store.next(symbol, after)
-                                if (next == null) {
-                                    JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
+                                val steps = body.optInt("steps", 1).coerceIn(1, MAX_REPLAY_BURST)
+                                if (steps <= 1) {
+                                    val next = store.next(symbol, after)
+                                    if (next == null) {
+                                        JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
+                                    } else {
+                                        // One *displayed* candle: all M1 bars in the next bar's
+                                        // UTC−5 bucket, never a whole minute at higher timeframes.
+                                        val until = ReplayClock.bucketEnd(next.time, minutes)
+                                        val chunk = store.range(symbol, after, until, minutes)
+                                        val gap = (chunk.firstOrNull()?.time?.minus(after) ?: 0L) > ReplayClock.MINUTE_MS ||
+                                            chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+                                        val withhold = gap && body.optBoolean("positionOpen", false) &&
+                                            !body.optBoolean("allowGap", false)
+                                        val revealed: List<Candle> = if (withhold) emptyList() else chunk
+                                        JSONObject().put("found", true).put("gap", withhold)
+                                            .put("candles", jsonArray(revealed, RemoteJson::candle))
+                                    }
                                 } else {
-                                    // One *displayed* candle: all M1 bars in the next bar's
-                                    // UTC−5 bucket, never a whole minute at higher timeframes.
-                                    val until = ReplayClock.bucketEnd(next.time, minutes)
-                                    val chunk = store.range(symbol, after, until, minutes)
-                                    val gap = (chunk.firstOrNull()?.time?.minus(after) ?: 0L) > ReplayClock.MINUTE_MS ||
-                                        chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
-                                    val withhold = gap && body.optBoolean("positionOpen", false) &&
-                                        !body.optBoolean("allowGap", false)
-                                    val revealed: List<Candle> = if (withhold) emptyList() else chunk
-                                    JSONObject().put("found", true).put("gap", withhold)
-                                        .put("candles", jsonArray(revealed, RemoteJson::candle))
+                                    // Burst mode (the replay's Play button): several displayed
+                                    // candles per call so the configured speed is honoured,
+                                    // not limited by one HTTP round trip per candle. Same laws:
+                                    // no invented bars, only the gap candle is withheld, the
+                                    // reserved day is never served.
+                                    val ceiling = store.last(symbol)?.let { ReplayClock.reservedDayStart(it.time) }
+                                    var cursor = after
+                                    var revealedBars = 0
+                                    var gapStop = false
+                                    var servedAny = false
+                                    val revealed = mutableListOf<Candle>()
+                                    for (i in 0 until steps) {
+                                        if (revealedBars >= MAX_REPLAY_BURST_BARS) break
+                                        val next = store.next(symbol, cursor) ?: break
+                                        val until = ReplayClock.bucketEnd(next.time, minutes)
+                                        val bucket = store.range(symbol, cursor, until, minutes)
+                                        if (bucket.isEmpty()) break
+                                        val beforeCeiling = if (ceiling != null) bucket.filter { it.time < ceiling } else bucket
+                                        if (beforeCeiling.isEmpty()) break // reserved day reached: nothing more to offer
+                                        val gap = (beforeCeiling.firstOrNull()?.time?.minus(cursor) ?: 0L) > ReplayClock.MINUTE_MS ||
+                                            beforeCeiling.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+                                        if (gap && body.optBoolean("positionOpen", false) && !body.optBoolean("allowGap", false)) {
+                                            gapStop = true // everything up to the gap has been revealed; stop here
+                                            break
+                                        }
+                                        revealed.addAll(beforeCeiling)
+                                        revealedBars += beforeCeiling.size
+                                        cursor = beforeCeiling.last().time
+                                        servedAny = true
+                                        if (beforeCeiling.size < bucket.size) break // the ceiling cut this bucket: done
+                                    }
+                                    if (!servedAny && !gapStop) {
+                                        JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
+                                    } else {
+                                        JSONObject().put("found", true).put("gap", gapStop)
+                                            .put("candles", jsonArray(revealed, RemoteJson::candle))
+                                    }
                                 }
                             }
                         }

@@ -1,0 +1,372 @@
+package com.pricealert.dossier.ui.journal
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.material3.Text
+import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
+import com.pricealert.dossier.data.journal.JournalRepository
+import com.pricealert.dossier.data.local.Candle
+import com.pricealert.dossier.data.sessions.MarketSessions
+import com.pricealert.dossier.journal.JournalChartRenderer
+import com.pricealert.dossier.journal.positionSummary
+import com.pricealert.dossier.ui.markets.ChartDrawing
+import com.pricealert.dossier.ui.components.DossierButton
+import com.pricealert.dossier.ui.components.DossierTextField
+import com.pricealert.dossier.ui.components.MonoLabel
+import com.pricealert.dossier.ui.components.LineIcon
+import com.pricealert.dossier.ui.components.ButtonVariant
+import com.pricealert.dossier.ui.theme.Dossier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+
+/**
+ * The "Send to journal" page — a full-screen sheet shown before the chart is
+ * filed. The user sees the snapshot that will be stored, can type the note,
+ * pick one or more strategies (synced with the journal's own list, the same
+ * one the web uses) and attach extra photos.
+ *
+ * Silent-save was the old behaviour and it is deliberately gone: nothing is
+ * filed until the trader presses SEND.
+ */
+@Composable
+internal fun SendToJournalSheet(
+    symbol: String,
+    pair: String,
+    timeframeLabel: String,
+    candles: List<Candle>,
+    drawings: List<ChartDrawing>,
+    repository: JournalRepository,
+    sending: Boolean,
+    onDismiss: () -> Unit,
+    onSend: (note: String, strategies: List<String>, extraUris: List<String>) -> Unit,
+) {
+    val palette = Dossier.colors
+    val context = LocalContext.current
+    var note by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
+
+    val position = rememberedPosition(drawings)
+    val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
+
+    // Snapshot preview: rendered to the journal folder and then decoded. The file
+    // is ours and is deleted on dispose — the send itself renders a fresh one.
+    val previewPathState = remember { mutableStateOf<String?>(null) }
+    val previewBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, candles, drawings) {
+        val bitmap = withContext(Dispatchers.IO) {
+            val session = MarketSessions.labelAt(Instant.now(), ZoneId.systemDefault())
+            JournalChartRenderer.render(
+                context = context,
+                candles = candles,
+                drawings = drawings,
+                symbol = symbol,
+                timeframeLabel = timeframeLabel,
+                session = session,
+                note = "",
+                directions = listOfNotNull(position?.direction),
+            )?.let { path ->
+                previewPathState.value = path
+                BitmapFactory.decodeFile(path)?.asImageBitmap()
+            }
+        }
+        value = bitmap
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            previewPathState.value?.let(JournalChartRenderer::discard)
+        }
+    }
+
+    // The strategy list is the journal's own — same source of truth as the web
+    // sheet and the Analyze page. Seeded defaults cover a fresh install.
+    val knownStrategies by produceState(emptyList<String>()) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { repository.strategiesOnce().map { it.name } }.getOrDefault(emptyList())
+                .ifEmpty { DEFAULT_JOURNAL_STRATEGIES }
+        }
+    }
+
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && extras.size < 5) {
+            extras += uri to extras.size
+        }
+    }
+
+    Dialog(onDismissRequest = { if (!sending) onDismiss() }, usePlatformDefaultWidth = false) {
+        Box(Modifier.fillMaxSize().background(palette.bg)) {
+            Column(Modifier.fillMaxSize()) {
+                // Header
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 12.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        MonoLabel("SEND TO JOURNAL", palette.red)
+                        Text(
+                            "$pair · $timeframeLabel",
+                            color = palette.muted,
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 10.sp,
+                        )
+                    }
+                    DossierButton("Cancel", onDismiss, enabled = !sending, variant = ButtonVariant.GHOST)
+                }
+                Spacer(Modifier.height(1.dp).fillMaxWidth().background(palette.line))
+
+                // Scrollable body
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 12.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // Snapshot preview + levels
+                    MonoLabel("SNAPSHOT", palette.red)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 280.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.panel)
+                            .border(1.dp, palette.line, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val bmp = previewBitmap
+                        if (bmp != null) {
+                            Image(
+                                bmp,
+                                contentDescription = "Chart snapshot preview",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
+                            )
+                        } else {
+                            Text("Rendering…", color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp)
+                        }
+                    }
+                    if (position != null) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            LevelChip(position.direction, if (position.direction == "Long") palette.up else palette.red)
+                            LevelChip("Entry ${formatPrice(position.entry, precision)}", palette.bone)
+                            LevelChip("Target ${formatPrice(position.target, precision)}", palette.up)
+                            position.stop?.let { LevelChip("Stop ${formatPrice(it, precision)}", palette.red) }
+                            position.riskReward?.let { LevelChip(String.format(Locale.US, "R:R 1:%.2f", it), palette.muted) }
+                        }
+                    }
+
+                    // Strategies
+                    MonoLabel("STRATEGIES · PICK ONE OR MORE — SYNCED WITH THE JOURNAL", palette.red)
+                    if (knownStrategies.isEmpty()) {
+                        Text("Loading strategies…", color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp)
+                    } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            knownStrategies.forEach { name ->
+                                val chosen = name in selected
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (chosen) palette.filled else palette.panel2)
+                                        .border(1.dp, if (chosen) palette.lineStrong else palette.line, RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            selected = if (chosen) selected - name else selected + name
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        name,
+                                        color = if (chosen) palette.onFilled else palette.bone,
+                                        fontSize = 11.sp,
+                                        fontFamily = Dossier.fonts.jetbrainsMono,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Note
+                    MonoLabel("NOTE", palette.red)
+                    DossierTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = "Note",
+                        singleLine = false,
+                        minLines = 3,
+                        placeholder = "Plan, execution, mistake, lesson…",
+                    )
+
+                    // Extra attachments
+                    MonoLabel("ATTACHMENTS · ${extras.size}/5", palette.red)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        extras.forEachIndexed { index, (uri, _) ->
+                            Box(
+                                Modifier
+                                    .size(120.dp, 96.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, palette.line, RoundedCornerShape(8.dp)),
+                            ) {
+                                AttachmentThumb(context = context, uri = uri, modifier = Modifier.fillMaxSize())
+                                Box(
+                                    Modifier
+                                        .padding(4.dp)
+                                        .size(22.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(palette.bg.copy(alpha = 0.75f))
+                                        .align(Alignment.TopEnd)
+                                        .clickable { extras.removeAt(index) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LineIcon("close", size = 12.dp, tint = palette.bone)
+                                }
+                            }
+                        }
+                        if (extras.size < 5) {
+                            Box(
+                                Modifier
+                                    .size(120.dp, 96.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.panel)
+                                    .border(1.dp, palette.lineStrong, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        pickMedia.launch(
+                                            androidx.activity.result.PickVisualMediaRequest(
+                                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                            ),
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LineIcon("attach", size = 22.dp, tint = palette.muted)
+                                    Text("Add photo", color = palette.muted, fontSize = 9.sp, fontFamily = Dossier.fonts.jetbrainsMono)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Footer actions
+                Spacer(Modifier.height(1.dp).fillMaxWidth().background(palette.line))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 14.dp, top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        DossierButton("Cancel", onDismiss, enabled = !sending, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+                    }
+                    Box(Modifier.weight(1.4f)) {
+                        DossierButton(
+                            if (sending) "SAVING…" else "SEND TO JOURNAL",
+                            {
+                                onSend(note.trim(), selected.toList(), extras.map { (uri, _) -> uri.toString() })
+                            },
+                            enabled = !sending,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberedPosition(drawings: List<ChartDrawing>) = remember(drawings) {
+    drawings.firstNotNullOfOrNull { it.positionSummary() }
+}
+
+@Composable
+private fun LevelChip(text: String, color: androidx.compose.ui.graphics.Color) {
+    val palette = Dossier.colors
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(palette.panel2)
+            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(text, color = color, fontSize = 10.sp, fontFamily = Dossier.fonts.jetbrainsMono)
+    }
+}
+
+@Composable
+private fun AttachmentThumb(context: Context, uri: android.net.Uri, modifier: Modifier = Modifier) {
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            }.getOrNull()
+        }
+    }
+    val bmp = bitmap
+    if (bmp != null) {
+        Image(bmp, contentDescription = "Attachment", modifier = modifier, contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("…", color = Dossier.colors.dim, fontFamily = Dossier.fonts.jetbrainsMono)
+        }
+    }
+}
+
+private fun formatPrice(value: Double, precision: Int): String =
+    String.format(Locale.US, "%.${precision.coerceIn(0, 8)}f", value)

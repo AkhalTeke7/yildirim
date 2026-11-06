@@ -24,7 +24,7 @@ fun clipboardImageUri(context: Context): Uri? {
     val clip = clipboard.primaryClip ?: return null
     if (clip.itemCount == 0) return null
     val uri = clip.getItemAt(0)?.uri ?: return null
-    val description = clip.primaryClipDescription
+    val description = clipboard.primaryClipDescription
     val claimedImage = (0 until (description?.mimeTypeCount ?: 0))
         .mapNotNull { description?.getMimeType(it) }
         .any { it.startsWith("image", ignoreCase = true) }

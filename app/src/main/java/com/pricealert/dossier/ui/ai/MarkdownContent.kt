@@ -95,8 +95,9 @@ internal fun MarkdownContent(markdown: String) {
                     index++
                 }
                 Regex("^\\s{0,3}#{1,6}\\s+").containsMatchIn(line) -> {
-                    val level = line.takeWhile { it == '#' }.length.coerceIn(1, 6)
-                    val title = line.trim().removePrefix("#".repeat(level)).trim()
+                    val head = line.trimStart()
+                    val level = head.takeWhile { it == '#' }.length.coerceIn(1, 6)
+                    val title = head.removePrefix("#".repeat(level)).trim()
                     Text(inlineMarkdown(title), fontFamily = Dossier.fonts.spaceGrotesk,
                         fontWeight = FontWeight.SemiBold, fontSize = when (level) { 1 -> 19.sp; 2 -> 17.sp; else -> 15.sp },
                         lineHeight = 22.sp, color = palette.bone)
@@ -236,10 +237,11 @@ private fun InteractiveParagraph(
     styleOverride: SpanStyle? = null,
 ) {
     val palette = Dossier.colors
+    val fonts = Dossier.fonts
     val context = LocalContext.current
     val revealed = remember { mutableStateListOf<Int>() }
     val built = remember(source, revealed.toList(), styleOverride) {
-        buildInline(source, palette = palette, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride)
+        buildInline(source, palette = palette, fonts = fonts, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride)
     }
     androidx.compose.foundation.text.ClickableText(
         text = built,
@@ -388,7 +390,8 @@ private fun splitCells(line: String): List<String> = line.trim().trim('|').split
 @Composable
 private fun inlineMarkdown(source: String, interactive: Boolean = true): AnnotatedString {
     val palette = Dossier.colors
-    return buildInline(source, palette = palette, interactive = interactive, revealedSpoilers = emptyList(), baseStyle = null)
+    val fonts = Dossier.fonts
+    return buildInline(source, palette = palette, fonts = fonts, interactive = interactive, revealedSpoilers = emptyList(), baseStyle = null)
 }
 
 /**
@@ -400,11 +403,11 @@ private fun inlineMarkdown(source: String, interactive: Boolean = true): Annotat
 private fun buildInline(
     source: String,
     palette: com.pricealert.dossier.ui.theme.DossierColors,
+    fonts: com.pricealert.dossier.ui.theme.AppFonts,
     interactive: Boolean,
     revealedSpoilers: List<Int>,
     baseStyle: SpanStyle?,
 ): AnnotatedString {
-    val fonts = Dossier.fonts
     val pattern = Regex(
         """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
     )

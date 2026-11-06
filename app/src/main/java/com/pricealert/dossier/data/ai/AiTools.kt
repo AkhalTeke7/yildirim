@@ -127,9 +127,9 @@ class AiTools(private val app: PriceAlertApp) {
             when (call.name) {
                 "read_functions" -> readFunctions()
                 "get_prices" -> getPrices()
-                "get_candles" -> getCandles(args)
-                "web_search" -> webSearch(args)
-                "fetch_page" -> fetchPage(args)
+                "get_candles" -> getCandles(call.args)
+                "web_search" -> webSearch(call.args)
+                "fetch_page" -> fetchPage(call.args)
                 "list_alerts" -> listAlerts()
                 "list_triggered" -> listTriggered()
                 "journal_summary" -> journalSummary()

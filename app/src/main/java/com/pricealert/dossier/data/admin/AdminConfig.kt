@@ -11,11 +11,11 @@ package com.pricealert.dossier.data.admin
  */
 object AdminConfig {
     /** No trailing slash. A custom domain is more reliable than *.workers.dev on some networks. */
-    const val BASE_URL = "https://admin.akhal-teke.ir"
-    const val APP_KEY = "REPLACE_WITH_APP_KEY"
+    const val BASE_URL = "https://akhal-teke.ir"
+    const val APP_KEY = "Abdullah411$"
 
     /** Used until the server says otherwise. */
     const val DEFAULT_POLL_SECONDS = 60
 
-    val configured: Boolean get() = APP_KEY != "REPLACE_WITH_APP_KEY" && BASE_URL.startsWith("https://")
+    val configured: Boolean get() = APP_KEY != "Abdullah411$" && BASE_URL.startsWith("https://")
 }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -123,6 +124,7 @@ import android.view.WindowManager
 import android.view.Gravity
 import android.view.View
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -173,6 +175,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -752,20 +755,6 @@ private fun MarketCard(
     if (replayPrompt && replay != null) {
         ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
     }
-    if (journalSheetOpen) {
-        SendToJournalSheet(
-            symbol = market.symbol,
-            pair = market.pair,
-            timeframeLabel = timeframeLabel,
-            candles = if (replaying) replayCandles else chart.candles,
-            drawings = drawings,
-            repository = (context.applicationContext as PriceAlertApp).journal,
-            sending = journalBusy,
-            onDismiss = { if (!journalBusy) journalSheetOpen = false },
-            onSend = { note, strategies, extraUris -> saveJournalEntry(note, strategies, extraUris) },
-        )
-    }
-
     val drawingKey = ChartDrawings.key(market.symbol, railInterval)
     val drawings = remember(settings.chartDrawings, drawingKey) {
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
@@ -819,6 +808,21 @@ private fun MarketCard(
         }
     }
     val openJournalSheet: () -> Unit = { journalSheetOpen = true }
+
+    if (journalSheetOpen) {
+        SendToJournalSheet(
+            symbol = market.symbol,
+            pair = market.pair,
+            timeframeLabel = timeframeLabel,
+            candles = if (replaying) replayCandles else chart.candles,
+            drawings = drawings,
+            repository = (context.applicationContext as PriceAlertApp).journal,
+            sending = journalBusy,
+            onDismiss = { if (!journalBusy) journalSheetOpen = false },
+            onSend = { note, strategies, extraUris -> saveJournalEntry(note, strategies, extraUris) },
+        )
+    }
+
 
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
@@ -1081,7 +1085,7 @@ private fun MarketCard(
             // instead of pressing until the right one appears.
             Box {
                 ChartAction(
-                    icon = Icons.Filled.GridView,
+                    icon = "columns",
                     contentDescription = "Chart layout · ${paneLayout.label}",
                     active = paneLayout.count > 1,
                     onClick = { layoutMenuOpen = true },
@@ -1106,7 +1110,7 @@ private fun MarketCard(
                 }
             }
             ChartAction(
-                icon = Icons.Filled.Fullscreen,
+                icon = "expand",
                 contentDescription = "Full screen chart",
                 onClick = { fullscreen = true },
             )
@@ -2343,7 +2347,7 @@ private fun FullscreenChartDialog(
                         modifier = Modifier.width(84.dp),
                         compact = true,
                     )
-                    ChartAction(icon = Icons.Filled.Close, contentDescription = "Close", onClick = onClose)
+                    ChartAction(icon = "close", contentDescription = "Close", onClick = onClose)
                 }
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     // Tools and actions live in a rail on the left, not under the plot.

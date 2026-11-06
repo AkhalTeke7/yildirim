@@ -50,6 +50,8 @@ object LineIconPaths {
         "ellipse" to listOf("M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z"),
         "fib" to listOf("M5 4h14", "M5 8h10", "M5 11h14", "M5 14h10", "M5 17h14", "M5 20h10"),
         "channel" to listOf("M4 14L19 5", "M5 20l15-9", "M4 14l1 6", "M19 5l1 6"),
+        "columns" to listOf("M4 5h16v14H4z", "M12 5v14"),
+        "expand" to listOf("M4 9V4h5", "M15 4h5v5", "M20 15v5h-5", "M9 20H4v-5"),
         "text" to listOf("M5 6h14", "M12 6v13", "M9 19h6"),
         "longPosition" to listOf("M4 4h16v16H4z", "M4 13h16", "M12 11V6", "M9.5 8.5L12 6l2.5 2.5"),
         "shortPosition" to listOf("M4 4h16v16H4z", "M4 11h16", "M12 13v5", "M9.5 15.5L12 18l2.5-2.5"),

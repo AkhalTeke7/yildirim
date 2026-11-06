@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Text
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
@@ -133,7 +135,7 @@ internal fun SendToJournalSheet(
         }
     }
 
-    Dialog(onDismissRequest = { if (!sending) onDismiss() }, usePlatformDefaultWidth = false) {
+    Dialog(onDismissRequest = { if (!sending) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(palette.bg)) {
             Column(Modifier.fillMaxSize()) {
                 // Header

@@ -46,7 +46,7 @@ private const val TAG_URL = "md-url"
 private const val TAG_SPOILER = "md-spoiler"
 
 /**
- * Markdown for the AI console — the phone's half of the same grammar the web
+ * Markdown for the AI console - the phone's half of the same grammar the web
  * dashboard renders (app/src/main/assets/remote/js/markdown.js).
  *
  * Subset, on purpose and in the spirit of jlevy/markform: plain text in, a strict
@@ -189,7 +189,7 @@ private fun MarkdownCodeBlock(language: String, code: String) {
 private fun BulletRow(item: String) {
     val palette = Dossier.colors
     Row(verticalAlignment = Alignment.Top) {
-        Text("•", color = palette.red, fontSize = 15.sp, lineHeight = 20.sp)
+        Text("\u2022", color = palette.red, fontSize = 15.sp, lineHeight = 20.sp)
         Spacer(Modifier.width(8.dp))
         InteractiveParagraph(item, 13.sp, 19.sp, Modifier.weight(1f))
     }
@@ -216,7 +216,7 @@ private fun TaskRow(checked: Boolean, item: String) {
                 .border(1.dp, if (checked) palette.filled else palette.lineStrong, RoundedCornerShape(4.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Text("✓", color = palette.onFilled, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (checked) Text("\u2713", color = palette.onFilled, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(8.dp))
         InteractiveParagraph(
@@ -326,11 +326,11 @@ private fun MarkdownCallout(lines: List<String>) {
     val palette = Dossier.colors
     val first = lines.firstOrNull().orEmpty()
     val label = when {
-        first.contains("tip", true) || first.contains("نکته", true) || first.contains("پیشنهاد", true) -> "TIP"
-        first.contains("warn", true) || first.contains("هشدار", true) -> "WARNING"
+        first.contains("tip", true) || first.contains("\u0646\u06A9\u062A\u0647", true) || first.contains("\u067E\u06CC\u0634\u0646\u0647\u0627\u062F", true) -> "TIP"
+        first.contains("warn", true) || first.contains("\u0647\u0634\u062F\u0627\u0631", true) -> "WARNING"
         first.contains("caution", true) -> "CAUTION"
         first.contains("important", true) -> "IMPORTANT"
-        first.contains("risk", true) || first.contains("ریسک", true) -> "RISK"
+        first.contains("risk", true) || first.contains("\u0631\u06CC\u0633\u06A9", true) -> "RISK"
         else -> "NOTE"
     }
     val accent = when (label) {
@@ -340,7 +340,7 @@ private fun MarkdownCallout(lines: List<String>) {
         else -> palette.red
     }
     val content = lines.mapIndexed { idx, line ->
-        if (idx == 0) line.replace(Regex("^(?:tip|note|warning|caution|important|risk|نکته|توجه|هشدار|ریسک)\\s*[:：-]?\\s*", RegexOption.IGNORE_CASE), "") else line
+        if (idx == 0) line.replace(Regex("^(?:tip|note|warning|caution|important|risk|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9)\\s*[:\uFF1A-]?\\s*", RegexOption.IGNORE_CASE), "") else line
     }.filter(String::isNotBlank).joinToString(" ").ifBlank { lines.joinToString(" ") }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = .09f))
@@ -360,8 +360,8 @@ private fun MarkdownCallout(lines: List<String>) {
 
 private fun isCalloutLine(line: String): Boolean {
     val value = line.trim().removePrefix("> ").trim()
-    return value.startsWith("💡") || value.startsWith("⚠") || value.startsWith("✅") ||
-        Regex("^(?:\\*\\*)?(?:tip|note|warning|risk|caution|important|نکته|توجه|هشدار|ریسک)(?:\\*\\*)?\\s*[:：-]", RegexOption.IGNORE_CASE).containsMatchIn(value)
+    return value.startsWith("\uD83D\uDCA1") || value.startsWith("\u26A0") || value.startsWith("\u2705") ||
+        Regex("^(?:\\*\\*)?(?:tip|note|warning|risk|caution|important|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9)(?:\\*\\*)?\\s*[:\uFF1A-]", RegexOption.IGNORE_CASE).containsMatchIn(value)
 }
 
 private fun isListLine(line: String): Boolean =
@@ -394,8 +394,8 @@ private fun inlineMarkdown(source: String, interactive: Boolean = true): Annotat
 /**
  * The one inline grammar, shared by every block renderer.
  *
- * Order (first match wins): code → spoiler → bold → italic → strikethrough →
- * markdown link → bare URL. Spoilers are masked in non-interactive contexts.
+ * Order (first match wins): code -> spoiler -> bold -> italic -> strikethrough ->
+ * markdown link -> bare URL. Spoilers are masked in non-interactive contexts.
  */
 private fun buildInline(
     source: String,

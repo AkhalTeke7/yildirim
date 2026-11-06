@@ -129,6 +129,41 @@ ok(n429 >= 1, 'crash flood throttled per device');
 const cr = (await (await A('/crashes')).json()).crashes;
 ok(cr.length >= 1 && cr[cr.length - 1].report.includes('NullPointer'), 'crash visible in admin');
 
+// --- feedback
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const fb1 = await post('/api/feedback', 'device-aaaa1111', { kind: 'bug', message: 'اپ هنگ می‌کند موقع باز کردن چارت', platform: 'android' });
+ok(fb1.status === 200, 'feedback accepted');
+const fb1Json = await fb1.json();
+ok((fb1Json.id | 0) > 0, 'feedback carries an id');
+ok((await post('/api/feedback', 'device-aaaa1111', { kind: 'nope', message: 'خرت و پرت' })).status === 400, 'unknown kind refused');
+ok((await post('/api/feedback', 'device-aaaa1111', { kind: 'bug', message: 'ab' })).status === 400, 'too-short feedback refused');
+const fbImg = await post('/api/feedback', 'device-aaaa1111', { kind: 'feature', message: 'یک دکمهٔ undo بده', image: { mime: 'image/png', data: b64(PNG) } });
+ok(fbImg.status === 200, 'feedback with screenshot accepted');
+const fbBadImg = await post('/api/feedback', 'device-aaaa1111', { kind: 'bug', message: 'عکس خراب', image: { mime: 'image/png', data: b64(Uint8Array.from([1, 2, 3])) } });
+ok(fbBadImg.status === 400, 'screenshot that is not a png refused');
+let fl = (await (await A('/feedback')).json()).feedback;
+ok(fl.length >= 2, 'feedback listed');
+ok(fl[0].id >= fl[fl.length - 1].id, 'list is newest first');
+const bugs = (await (await A('/feedback?kind=bug')).json()).feedback;
+ok(bugs.length >= 1 && bugs.every((x) => x.kind === 'bug'), 'kind filter works');
+const mine = fl.find((x) => x.message.includes('هنگ می‌کند'));
+const mineImg = fl.find((x) => x.kind === 'feature');
+ok(mineImg && mineImg.image_token && /^[a-f0-9]{24}$/.test(mineImg.image_token), 'screenshot stored');
+const fbImgResp = await fetch(`${BASE}/api/img/${mineImg.image_token}`);
+ok(fbImgResp.status === 200 && fbImgResp.headers.get('content-type') === 'image/png', 'screenshot served byte-for-byte');
+ok((await A('/feedback/' + mine.id, 'PUT', { status: 'read' })).status === 200, 'mark read');
+ok((await A('/feedback/' + mine.id, 'PUT', { status: 'bogus' })).status === 400, 'unknown status refused');
+ok((await A('/feedback/' + mine.id, 'PUT', { status: 'resolved' })).status === 200, 'mark resolved');
+const freshNow = (await (await A('/feedback?status=new')).json()).feedback.length;
+const stFb = (await (await A('/state')).json()).stats;
+ok(stFb.feedbackNew === freshNow, 'unread feedback counter matches the list');
+ok((await A('/feedback/999999', 'PUT', { status: 'read' })).status === 404, 'unknown feedback 404');
+ok((await A('/feedback/' + mine.id, 'DELETE')).status === 200, 'feedback deleted');
+for (let i = 0; i < 10; i++) await post('/api/feedback', 'device-flood9999', { kind: 'bug', message: 'flood #' + i });
+ok((await post('/api/feedback', 'device-flood9999', { kind: 'bug', message: 'one too many' })).status === 429, 'feedback hourly cap enforced');
+const auFb = (await (await A('/audit')).json()).audit;
+ok(auFb.some((x) => x.action === 'feedback') && auFb.some((x) => x.action === 'feedback-delete'), 'feedback actions audited');
+
 // --- maintenance + settings
 ok((await A('/settings', 'PUT', { maintenance_enabled: true, maintenance_message: 'تعمیر', min_supported_version: 5, update_url: 'ftp://x', poll_seconds: 5 })).status === 400, 'bad update url refused');
 ok((await A('/settings', 'PUT', { maintenance_enabled: true, maintenance_message: 'تعمیر', min_supported_version: 5, update_url: 'https://example.com/app.apk', poll_seconds: 5 })).status === 200, 'settings saved');

@@ -15,6 +15,9 @@ const BACKLOG_DAYS = 30; // what a freshly installed app sees in its inbox
 const MAX_BATCH = 50;
 const MAX_IMAGE = 600 * 1024; // bytes, after the panel has already shrunk it
 const MAX_CRASH_CHARS = 20_000;
+const MAX_FEEDBACK_CHARS = 4000;
+const FEEDBACK_HOURLY_CAP = 10; // per device
+const FEEDBACK_STATUS = new Set(['new', 'read', 'resolved']);
 const LEVELS = new Set(['info', 'warning', 'critical']);
 const IMAGE_TYPES = {
   'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8,
@@ -294,6 +297,49 @@ async function handleCrash(request, env) {
   return json({ ok: true });
 }
 
+/**
+ * A user's bug report (optionally with a screenshot) or feature request, filed from
+ * the Android app or the web dashboard. The admin reads these in the panel's «بازخورد» tab.
+ */
+async function handleFeedback(request, env) {
+  const me = await appIdentity(request, env);
+  if (me.error) return me.error;
+  const body = await readJson(request);
+  if (!body) return fail(400, 'bad json');
+  const kind = body.kind === 'bug' || body.kind === 'feature' ? body.kind : null;
+  if (!kind) return fail(400, 'kind must be bug or feature');
+  const message = clip(body.message, MAX_FEEDBACK_CHARS);
+  if (message.length < 3) return fail(400, 'message is too short');
+  const t = now();
+  const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM feedback WHERE device_id = ? AND created_at > ?').bind(me.deviceId, t - 3600).first();
+  if (recent.n >= FEEDBACK_HOURLY_CAP) return fail(429, 'too many reports from this device; try again later');
+
+  // An optional screenshot rides along as { mime, data } with data in base64.
+  let imageToken = null;
+  if (body.image && typeof body.image === 'object') {
+    const mime = clip(body.image.mime, 40);
+    const check = IMAGE_TYPES[mime];
+    if (!check) return fail(400, 'فقط JPEG، PNG یا WebP پذیرفته می‌شود.');
+    let bytes = null;
+    try {
+      bytes = fromBase64(String(body.image.data ?? ''));
+    } catch {
+      return fail(400, 'bad image data');
+    }
+    if (!bytes.length || bytes.length > MAX_IMAGE) return fail(413, 'حجم عکس باید کمتر از ۶۰۰ کیلوبایت باشد.');
+    if (!check(bytes)) return fail(400, 'محتوای عکس با نوع آن نمی‌خواند.');
+    imageToken = toHex(crypto.getRandomValues(new Uint8Array(12)));
+    await env.DB.prepare('INSERT INTO images (token, mime, data, size, created_at) VALUES (?,?,?,?,?)').bind(imageToken, mime, toBase64(bytes), bytes.length, t).run();
+  }
+
+  const platform = body.platform === 'web' ? 'web' : 'android';
+  const res = await env.DB
+    .prepare('INSERT INTO feedback (kind, message, device_id, version_name, version_code, sdk, locale, platform, image_token, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind(kind, message, me.deviceId, me.versionName, me.versionCode, me.sdk, me.locale, platform, imageToken, t)
+    .run();
+  return json({ ok: true, id: res.meta.last_row_id });
+}
+
 async function handleImage(env, token) {
   if (!/^[a-f0-9]{24}$/.test(token)) return fail(404, 'not found');
   const row = await env.DB.prepare('SELECT mime, data FROM images WHERE token = ?').bind(token).first();
@@ -338,18 +384,19 @@ async function handleLogin(request, env) {
 
 async function stats(db) {
   const t = now();
-  const [total, d1, online, blocked, crashes, byVersion] = await Promise.all([
+  const [total, d1, online, blocked, crashes, feedbackNew, byVersion] = await Promise.all([
     db.prepare('SELECT COUNT(*) AS n FROM devices').first(),
     db.prepare('SELECT COUNT(*) AS n FROM devices WHERE last_seen > ?').bind(t - 86400).first(),
     db.prepare('SELECT COUNT(*) AS n FROM devices WHERE last_seen > ?').bind(t - 20 * 60).first(),
     db.prepare('SELECT COUNT(*) AS n FROM devices WHERE blocked = 1').first(),
     db.prepare('SELECT COUNT(*) AS n FROM crashes WHERE at > ?').bind(t - 86400).first(),
+    db.prepare("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'").first(),
     db
       .prepare('SELECT version_name, version_code, COUNT(*) AS n FROM devices WHERE last_seen > ? GROUP BY version_code ORDER BY version_code DESC LIMIT 8')
       .bind(t - 7 * 86400)
       .all(),
   ]);
-  return { total: total.n, active24h: d1.n, online: online.n, blocked: blocked.n, crashes24h: crashes.n, versions: byVersion.results };
+  return { total: total.n, active24h: d1.n, online: online.n, blocked: blocked.n, crashes24h: crashes.n, feedbackNew: feedbackNew.n, versions: byVersion.results };
 }
 
 async function handleAdmin(request, env, url) {
@@ -528,6 +575,42 @@ async function handleAdmin(request, env, url) {
     return json({ ok: true });
   }
 
+  /* feedback */
+  if (path === '/feedback' && method === 'GET') {
+    const kind = url.searchParams.get('kind');
+    const status = url.searchParams.get('status');
+    let sql = `SELECT id, kind, message, device_id, version_name, version_code, sdk, locale, platform,
+                      image_token, status, note, created_at FROM feedback`;
+    const clauses = [];
+    if (kind === 'bug' || kind === 'feature') clauses.push("kind = '" + kind + "'");
+    if (FEEDBACK_STATUS.has(status)) clauses.push("status = '" + status + "'");
+    if (clauses.length) sql += ' WHERE ' + clauses.join(' AND ');
+    sql += ' ORDER BY id DESC LIMIT 100';
+    const { results } = await db.prepare(sql).all();
+    return json({ feedback: results });
+  }
+  if ((m = path.match(/^\/feedback\/(\d+)$/)) && method === 'PUT') {
+    const body = await readJson(request);
+    if (!body) return fail(400, 'bad json');
+    const status = FEEDBACK_STATUS.has(body.status) ? body.status : null;
+    if (!status) return fail(400, 'status must be new, read or resolved');
+    const res = await db
+      .prepare('UPDATE feedback SET status = ?, note = ? WHERE id = ?')
+      .bind(status, clip(body.note, 300), Number(m[1]))
+      .run();
+    if (!res.meta.changes) return fail(404, 'not found');
+    await audit(db, 'feedback', `#${m[1]} → ${status}`);
+    return json({ ok: true });
+  }
+  if ((m = path.match(/^\/feedback\/(\d+)$/)) && method === 'DELETE') {
+    const row = await db.prepare('SELECT image_token FROM feedback WHERE id = ?').bind(Number(m[1])).first();
+    if (!row) return fail(404, 'not found');
+    await db.prepare('DELETE FROM feedback WHERE id = ?').bind(Number(m[1])).run();
+    if (row.image_token) await db.prepare('DELETE FROM images WHERE token = ?').bind(row.image_token).run();
+    await audit(db, 'feedback-delete', `#${m[1]}`);
+    return json({ ok: true });
+  }
+
   if (path === '/audit' && method === 'GET') {
     const { results } = await db.prepare('SELECT id, at, action, detail FROM audit ORDER BY id DESC LIMIT 100').all();
     return json({ audit: results });
@@ -546,6 +629,7 @@ export default {
       if (p === '/api/sync' && request.method === 'GET') return await handleSync(request, env, url);
       if (p === '/api/receipt' && request.method === 'POST') return await handleReceipt(request, env);
       if (p === '/api/crash' && request.method === 'POST') return await handleCrash(request, env);
+      if (p === '/api/feedback' && request.method === 'POST') return await handleFeedback(request, env);
       if (p === '/api/health') return json({ ok: true });
       if (p.startsWith('/api/img/') && request.method === 'GET') return await handleImage(env, p.slice('/api/img/'.length));
       if (p.startsWith('/admin/api/')) return await handleAdmin(request, env, url);

@@ -69,6 +69,12 @@
     $('stOnline').textContent = fa.format(stats.online);
     $('stActive').textContent = fa.format(stats.active24h);
     $('stTotal').textContent = fa.format(stats.total);
+    $('stCrash').textContent = fa.format(stats.crashes24h);
+    const fresh = stats.feedbackNew || 0;
+    $('stFeedback').textContent = fa.format(fresh);
+    const badge = $('fbBadge');
+    badge.hidden = fresh === 0;
+    badge.textContent = fresh > 0 ? String(fresh) : '';
 
     $('maintToggle').checked = settings.maintenance_enabled;
     $('maintMsg').value = settings.maintenance_message;
@@ -168,7 +174,82 @@
     table.replaceChildren(head, ...rows);
   }
 
+  /* -------------------------------------------------------------- feedback */
+  let fbKind = '';
+  const FB_KIND = { bug: 'باگ', feature: 'قابلیت' };
+  const FB_STATUS = { new: 'جدید', read: 'خوانده شد', resolved: 'حله شد' };
+  const shortId = (id) => String(id || '').slice(0, 8);
+
+  async function loadFeedback() {
+    const { feedback } = await api('/feedback' + (fbKind ? `?kind=${fbKind}` : ''));
+    const box = $('feedbackList');
+    if (!feedback.length) {
+      box.replaceChildren(el('p', { class: 'muted' }, 'هنوز بازخوردی نرسیده است.'));
+      return;
+    }
+    box.replaceChildren(
+      ...feedback.map((f) => {
+        const kindPill = el('span', { class: 'pill pill--' + f.kind }, f.kind === 'bug' ? '🐞 باگ' : '✨ قابلیت جدید');
+        const statusPill = el('span', { class: 'pill pill--status fb-status--' + f.status }, FB_STATUS[f.status] || f.status);
+        const whenLine = el('div', { class: 'meta' },
+          el('span', {}, when(f.created_at)),
+          el('span', {}, f.platform === 'web' ? 'وب' : 'اپ اندروید'),
+          el('span', {}, `${f.version_name || '?'} (${f.version_code || 0})`),
+          el('span', { class: 'id', title: 'کپی شناسه دستگاه' }, shortId(f.device_id)),
+          el('span', {}, `kyb ${fa.format(f.sdk || 0)}`),
+        );
+        whenLine.querySelector('.id').addEventListener('click', () => navigator.clipboard?.writeText(f.device_id).then(() => toast('شناسه کپی شد')));
+        const image = f.image_token
+          ? el('a', { class: 'fb-image', href: '/api/img/' + f.image_token, target: '_blank', rel: 'noopener' },
+              el('img', { src: '/api/img/' + f.image_token, alt: 'پیوست کاربر', loading: 'lazy' }))
+          : null;
+        const toggleRead = el('button', {
+          class: 'btn ghost small',
+          onclick: () => setFeedbackStatus(f.id, f.status === 'new' ? 'read' : 'new'),
+        }, f.status === 'new' ? 'خوانده شد' : 'علامتی «جدید»');
+        const toggleResolve = el('button', {
+          class: 'btn small' + (f.status === 'resolved' ? '' : ' primary'),
+          onclick: () => setFeedbackStatus(f.id, f.status === 'resolved' ? 'read' : 'resolved'),
+        }, f.status === 'resolved' ? 'بازگشایی' : 'حله شد');
+        const del = el('button', {
+          class: 'btn danger small',
+          onclick: () => guard(async () => { await api('/feedback/' + f.id, 'DELETE'); toast('بازخورد حذف شد'); loadFeedback(); }),
+        }, 'حذف');
+        return el('article', { class: 'fb fb--' + f.status },
+          el('div', { class: 'fb__top' }, kindPill, statusPill, el('span', { class: 'grow' })),
+          el('p', { class: 'fb__msg', dir: 'auto' }, f.message),
+          image,
+          f.note ? el('p', { class: 'fb__note', dir: 'auto' }, 'یادداشت: ', f.note) : null,
+          whenLine,
+          el('div', { class: 'row fb__actions' }, toggleRead, toggleResolve, el('span', { class: 'grow' }), del));
+      }),
+    );
+  }
+
+  async function setFeedbackStatus(id, status) {
+    await guard(async () => {
+      await api('/feedback/' + id, 'PUT', { status });
+      toast(FB_STATUS[status] ? `بازخورد: ${FB_STATUS[status]}` : 'ذخیره شد');
+      const badge = $('fbBadge');
+      const current = Number(badge.hidden ? 0 : badge.textContent) || 0;
+      if (status === 'new') badge.textContent = String(current + 1);
+      else if (current > 1) badge.textContent = String(current - 1);
+      else badge.hidden = true;
+      loadFeedback();
+      loadState().catch(() => {});
+    });
+  }
+
   /* ---------------------------------------------------------------- events */
+  $('fbFilters').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    fbKind = b.dataset.kind;
+    for (const x of $('fbFilters').children) x.classList.toggle('on', x === b);
+    guard(loadFeedback);
+  });
+  $('stFeedbackTile').addEventListener('click', () => $('tabs').querySelector('[data-tab="feedback"]')?.click());
+
   $('tabs').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-tab]');
     if (!b) return;
@@ -177,6 +258,7 @@
     guard(async () => {
       if (b.dataset.tab === 'notify') await loadMessages();
       else if (b.dataset.tab === 'devices') await loadDevices();
+      else if (b.dataset.tab === 'feedback') await loadFeedback();
       else await loadState();
     });
   });

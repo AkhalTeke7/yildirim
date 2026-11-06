@@ -772,6 +772,7 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                         ChartDrawings.dash((0 until array.length()).map { array.optDouble(it).toFloat() })
                     } ?: ChartDrawings.dashOf(item.optString("dash").takeIf { it.isNotBlank() }),
                     channelWidth = ChartDrawings.channelWidth(item.optDouble("channelWidth")),
+                    midLine = if (tool == DrawingTool.RECT) ChartDrawings.midLine(item.optString("midLine")) else null,
                     targetColor = ChartDrawings.color(item.optString("targetColor")),
                     stopColor = ChartDrawings.color(item.optString("stopColor")),
                 )
@@ -961,6 +962,7 @@ private fun drawingsJson(all: String, symbol: String, interval: String): JSONArr
             .put("stopPrice", drawing.stopPrice)
             .put("dash", if (drawing.dash.isEmpty()) JSONObject.NULL else JSONArray(drawing.dash))
             .put("channelWidth", drawing.channelWidth?.toString()?.toDouble())
+            .put("midLine", drawing.midLine)
             .put("targetColor", drawing.targetColor)
             .put("stopColor", drawing.stopColor)
     }
@@ -2808,8 +2810,38 @@ private fun Route.settingsRoutes(deps: ServerDeps) {
                     )
                     return@put
                 }
-                deps.app.settings.setTheme(mode)
+                if (mode == ThemeMode.CUSTOM) {
+                    // Same guard as the UI: a bare CUSTOM without a saved pair
+                    // seeds the night pair instead of rendering Night as Custom.
+                    val hexRegex = Regex("#?[0-9a-fA-F]{6}")
+                    if (settings.themeBackground.matches(hexRegex) && settings.themeFilled.matches(hexRegex)) {
+                        deps.app.settings.setTheme(mode)
+                    } else {
+                        deps.app.settings.setCustomTheme(
+                            settings.themeBackground.ifBlank { "#0A0A0A" },
+                            settings.themeFilled.ifBlank { "#FFFFFF" },
+                        )
+                    }
+                } else {
+                    deps.app.settings.setTheme(mode)
+                }
                 applied.put("themeMode")
+            }
+
+            if (body.has("themeBackground") || body.has("themeFilled")) {
+                // Custom theme pair. Either key may ride alone; the missing half
+                // keeps its stored value (or the night defaults the first time).
+                val current = deps.app.settings.settings.first()
+                val hexOk = { v: String -> Regex("#?[0-9a-fA-F]{6}").matches(v.trim()) }
+                val background = if (body.has("themeBackground")) body.text("themeBackground", 12).trim() else current.themeBackground.ifBlank { "#0A0A0A" }
+                val filled = if (body.has("themeFilled")) body.text("themeFilled", 12).trim() else current.themeFilled.ifBlank { "#FFFFFF" }
+                if (!hexOk(background) || !hexOk(filled)) {
+                    call.fail(HttpStatusCode.BadRequest, "themeBackground/themeFilled must be #RRGGBB hex")
+                    return@put
+                }
+                deps.app.settings.setCustomTheme(background, filled)
+                applied.put("themeBackground")
+                applied.put("themeFilled")
             }
 
             if (body.has("language")) {

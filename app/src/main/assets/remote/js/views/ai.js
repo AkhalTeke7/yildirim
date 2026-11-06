@@ -326,6 +326,15 @@ export default async function aiView(ctx, container, feature, params = {}) {
             el('span', { text: (skill?.name || 'Console').toUpperCase() })),
           cacheBar,
           providerButton),
+        el('div', { class: 'ai-quick-chips' },
+          [['Daily brief', 'Give me today\'s daily brief: the 3 drivers that matter and an impact table for Gold / USD, NASDAQ / USD, S&P 500 / USD, EUR / USD, GBP / USD and BTC / USD. Use get_events.'],
+           ['Order blocks · BTC 15m', 'Use get_candles with pair "BTC / USD", interval "15", limit 150. Then run your order blocks masterclass on those candles and give me Tier A and Tier B blocks only.'],
+           ['Macro news scan', "get_events for this week, then web_search the dominant Yahoo Finance / Reuters narrative around the top high-impact release. Use the PRE-RELEASE or POST-RELEASE template depending on whether it already happened."],
+           ['Gold outlook', 'Use get_candles with pair "Gold / USD", interval "1H", limit 100, and get_events. One tight paragraph on the gold outlook for the session ahead.'],
+          ].map(([label, prompt]) => el('button', {
+            class: 'ai-quick-chip', type: 'button', text: label, disabled: sending || !activeSkill,
+            onClick: () => send(prompt, input),
+          }))),
         el('div', { class: 'ai-compose-row' },
           el('button', {
             class: 'ai-attach', type: 'button', title: 'Attachments are not supported yet',

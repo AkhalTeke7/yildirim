@@ -156,6 +156,8 @@ import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.data.local.TradingViewChartFeed
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.normalizeNumber
+import com.pricealert.dossier.ui.components.ColorPickerDialog
+import com.pricealert.dossier.ui.components.ColorSwatch
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.DossierButton
@@ -923,6 +925,11 @@ private fun MarketCard(
     val updateDash: (ChartDrawing) -> Unit = { selected ->
         onDrawings(drawingKey) { current -> current.map { if (it.id == selected.id) it.copy(dash = nextDash(it.dash)) else it } }
     }
+    val updateMidLine: (ChartDrawing) -> Unit = { selected ->
+        onDrawings(drawingKey) { current ->
+            current.map { if (it.id == selected.id && it.tool == DrawingTool.RECT) it.copy(midLine = nextMidLine(it.midLine)) else it }
+        }
+    }
     val updateChannelWidth: (ChartDrawing) -> Unit = { selected ->
         onDrawings(drawingKey) { current ->
             current.map { if (it.id == selected.id && it.tool == DrawingTool.CHANNEL) it.copy(channelWidth = nextChannelWidth(it)) else it }
@@ -1263,6 +1270,7 @@ private fun MarketCard(
                     onOpacity = { updateOpacity(selectedDrawing) },
                     onWidth = { updateWidth(selectedDrawing) },
                     onDash = { updateDash(selectedDrawing) },
+                    onMidLine = { updateMidLine(selectedDrawing) },
                     onChannelWidth = { updateChannelWidth(selectedDrawing) },
                     onEditText = { noteEditorId = selectedDrawing.id },
                     onEditPosition = { positionEditorId = selectedDrawing.id },
@@ -1370,6 +1378,7 @@ private fun MarketCard(
             onGroupWidth = groupWidth,
             onGroupOpacity = groupOpacity,
             onDash = updateDash,
+            onMidLine = updateMidLine,
             onChannelWidth = updateChannelWidth,
             onGroupDash = groupDash,
             onGroupChannelWidth = groupChannelWidth,
@@ -1422,7 +1431,7 @@ private fun MarketCard(
     groupLineIds?.let { ids ->
         val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
         val color = drawings.firstOrNull { it.id in ids }?.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
-        CandleColorDialog(value = color, title = "Selected drawings color", onDismiss = { groupLineIds = null }, onPick = { selectedColor ->
+        ColorPickerDialog(value = color, title = "Selected drawings color", onDismiss = { groupLineIds = null }, onPick = { selectedColor ->
             val hex = String.format(Locale.US, "#%06x", selectedColor and 0xFFFFFF)
             onDrawings(drawingKey) { current -> current.map { if (it.id in ids) it.copy(color = hex) else it } }
             groupLineIds = null
@@ -1433,7 +1442,7 @@ private fun MarketCard(
         val first = drawings.firstOrNull { it.id in ids && it.tool in fillTools }
         val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
         val color = (first?.fillColor ?: first?.color)?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
-        CandleColorDialog(value = color, title = "Selected drawings fill color", onDismiss = { groupFillIds = null }, onPick = { selectedColor ->
+        ColorPickerDialog(value = color, title = "Selected drawings fill color", onDismiss = { groupFillIds = null }, onPick = { selectedColor ->
             val hex = String.format(Locale.US, "#%06x", selectedColor and 0xFFFFFF)
             onDrawings(drawingKey) { current -> current.map {
                 if (it.id in ids && it.tool in fillTools) it.copy(fillColor = hex,
@@ -1447,7 +1456,7 @@ private fun MarketCard(
     if (colorDrawing != null) {
         val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
         val currentColor = colorDrawing.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
-        CandleColorDialog(value = currentColor, title = "Drawing color", onDismiss = { drawingColorId = null }, onPick = { color ->
+        ColorPickerDialog(value = currentColor, title = "Drawing color", onDismiss = { drawingColorId = null }, onPick = { color ->
             val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
             onDrawings(drawingKey) { current -> current.map { if (it.id == colorDrawing.id) it.copy(color = hex) else it } }
             drawingColorId = null
@@ -1457,7 +1466,7 @@ private fun MarketCard(
     if (fillDrawing != null) {
         val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
         val currentColor = (fillDrawing.fillColor ?: fillDrawing.color)?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
-        CandleColorDialog(value = currentColor, title = "Drawing fill color", onDismiss = { drawingFillId = null }, onPick = { color ->
+        ColorPickerDialog(value = currentColor, title = "Drawing fill color", onDismiss = { drawingFillId = null }, onPick = { color ->
             val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
             onDrawings(drawingKey) { current -> current.map { if (it.id == fillDrawing.id) it.copy(fillColor = hex,
                 fillOpacity = it.fillOpacity ?: if (it.tool == DrawingTool.RECT) null else 0.15f) else it } }
@@ -1467,7 +1476,7 @@ private fun MarketCard(
     val targetDrawing = drawings.firstOrNull { it.id == drawingTargetId && isPosition(it.tool) }
     if (targetDrawing != null) {
         val currentColor = targetDrawing.targetColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: 0xFF22A86DL
-        CandleColorDialog(value = currentColor, title = "Target zone color", onDismiss = { drawingTargetId = null }, onPick = { color ->
+        ColorPickerDialog(value = currentColor, title = "Target zone color", onDismiss = { drawingTargetId = null }, onPick = { color ->
             val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
             onDrawings(drawingKey) { current -> current.map { if (it.id == targetDrawing.id) it.copy(targetColor = hex) else it } }
             drawingTargetId = null
@@ -1476,7 +1485,7 @@ private fun MarketCard(
     val stopDrawing = drawings.firstOrNull { it.id == drawingStopId && isPosition(it.tool) }
     if (stopDrawing != null) {
         val currentColor = stopDrawing.stopColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: 0xFFE34F57L
-        CandleColorDialog(value = currentColor, title = "Stop zone color", onDismiss = { drawingStopId = null }, onPick = { color ->
+        ColorPickerDialog(value = currentColor, title = "Stop zone color", onDismiss = { drawingStopId = null }, onPick = { color ->
             val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
             onDrawings(drawingKey) { current -> current.map { if (it.id == stopDrawing.id) it.copy(stopColor = hex) else it } }
             drawingStopId = null
@@ -1706,6 +1715,7 @@ private fun FloatingDrawingToolbar(
     onOpacity: () -> Unit,
     onWidth: () -> Unit,
     onDash: () -> Unit,
+    onMidLine: (() -> Unit)? = null,
     onChannelWidth: () -> Unit,
     onEditText: () -> Unit,
     onEditPosition: () -> Unit,
@@ -1747,6 +1757,9 @@ private fun FloatingDrawingToolbar(
         }
         DrawingMenuItem(Icons.Filled.LineWeight, "Width", trailing = widthLabel, onClick = onWidth)
         DrawingMenuItem(Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawing.dash), onClick = onDash)
+        if (drawing.tool == DrawingTool.RECT && onMidLine != null) {
+            DrawingMenuItem(Icons.Filled.LineStyle, "Mid line", trailing = midLineLabel(drawing.midLine), onClick = onMidLine)
+        }
         if (drawing.tool == DrawingTool.CHANNEL) {
             DrawingMenuItem(Icons.Filled.SwapHoriz, "Channel width", trailing = channelLabel(drawing), onClick = onChannelWidth)
         }
@@ -2093,9 +2106,9 @@ private fun ChartLookDialog(
                         "body" -> current.copy(showBody = value); "border" -> current.copy(showBorder = value); else -> current.copy(showWick = value)
                     } } })
                     Text(label, modifier = Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = palette.bone)
-                    CandleColorSwatch(up, "$label up color") { editingColor = "${part}Up" }
+                    ColorSwatch(up, "$label up color") { editingColor = "${part}Up" }
                     Spacer(Modifier.width(8.dp))
-                    CandleColorSwatch(down, "$label down color") { editingColor = "${part}Down" }
+                    ColorSwatch(down, "$label down color") { editingColor = "${part}Down" }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -2135,7 +2148,7 @@ private fun ChartLookDialog(
             "borderUp" -> appearance.borderUp; "borderDown" -> appearance.borderDown
             "wickUp" -> appearance.wickUp; else -> appearance.wickDown
         }
-        CandleColorDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
+        ColorPickerDialog(value = value, onDismiss = { editingColor = null }, onPick = { color ->
             onAppearance { current -> when (key) {
                 "bodyUp" -> current.copy(bodyUp = color); "bodyDown" -> current.copy(bodyDown = color)
                 "borderUp" -> current.copy(borderUp = color); "borderDown" -> current.copy(borderDown = color)
@@ -2143,38 +2156,6 @@ private fun ChartLookDialog(
             } }
             editingColor = null
         })
-    }
-}
-
-@Composable
-private fun CandleColorSwatch(value: Long, description: String, onClick: () -> Unit) {
-    val palette = Dossier.colors
-    Box(Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)).border(1.dp, palette.lineStrong, RoundedCornerShape(7.dp))
-        .semantics { contentDescription = description }.clickable(onClick = onClick).padding(4.dp)
-        .background(Color(value), RoundedCornerShape(4.dp)))
-}
-
-@Composable
-private fun CandleColorDialog(value: Long, onDismiss: () -> Unit, title: String = "Candle color", onPick: (Long) -> Unit) {
-    val palette = Dossier.colors
-    var hex by remember(value) { mutableStateOf(String.format(Locale.US, "%06X", value and 0xFFFFFF)) }
-    val parsed = hex.removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.toLongOrNull(16)?.or(0xFF000000L)
-    Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, fontFamily = Dossier.fonts.inter, color = palette.bone)
-            listOf(listOf(0xFF00C853L, 0xFF0ECB81L, 0xFFF6465DL, 0xFFFF9800L, 0xFFFFEB3BL),
-                listOf(0xFF2196F3L, 0xFF9C27B0L, 0xFFFFFFFFL, 0xFF808080L, 0xFF111111L)).forEach { colors ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    colors.forEach { color -> CandleColorSwatch(color, String.format(Locale.US, "#%06X", color and 0xFFFFFF)) { onPick(color) } }
-                }
-            }
-            DossierTextField(value = hex, onValueChange = { hex = it.take(7) }, label = "Hex color", placeholder = "RRGGBB")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DossierButton("Cancel", onDismiss, variant = ButtonVariant.GHOST, modifier = Modifier.weight(1f))
-                DossierButton("Apply", { parsed?.let(onPick) }, enabled = parsed != null, modifier = Modifier.weight(1f))
-            }
-        }
     }
 }
 
@@ -2224,6 +2205,7 @@ private fun FullscreenChartDialog(
     onGroupWidth: () -> Unit,
     onGroupOpacity: () -> Unit,
     onDash: (ChartDrawing) -> Unit,
+    onMidLine: (ChartDrawing) -> Unit,
     onChannelWidth: (ChartDrawing) -> Unit,
     onGroupDash: () -> Unit,
     onGroupChannelWidth: () -> Unit,
@@ -2436,7 +2418,7 @@ private fun FullscreenChartDialog(
                                 FloatingDrawingToolbar(selected, chartSize, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
                                     onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected) }, onWidth = { onWidth(selected) },
                                     onTargetColor = { onEditTargetColor(selected) }, onStopColor = { onEditStopColor(selected) },
-                                    onDash = { onDash(selected) }, onChannelWidth = { onChannelWidth(selected) }, onEditText = { onEditText(selected) },
+                                    onDash = { onDash(selected) }, onMidLine = { onMidLine(selected) }, onChannelWidth = { onChannelWidth(selected) }, onEditText = { onEditText(selected) },
                                     onEditPosition = { onEditPosition(selected) },
                                     onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },
                                     onDelete = { onRemoveDrawing(selected) },
@@ -3101,6 +3083,21 @@ private fun dashLabel(dash: List<Float>): String = when {
     dash.isEmpty() -> "SOLID"
     dash.first() >= 4f -> "DASH"
     else -> "DOT"
+}
+
+/** Off -> solid -> dashed -> dotted -> off, matching the browser's four-way control. */
+private fun nextMidLine(current: String?): String? = when (current) {
+    null -> "solid"
+    "solid" -> "dash"
+    "dash" -> "dot"
+    else -> null
+}
+
+private fun midLineLabel(midLine: String?): String = when (midLine) {
+    "solid" -> "SOLID"
+    "dash" -> "DASH"
+    "dot" -> "DOT"
+    else -> "OFF"
 }
 
 /**

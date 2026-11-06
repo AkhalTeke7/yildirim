@@ -114,9 +114,6 @@ object JournalCaptureService {
             drawings = capture.drawings,
             symbol = capture.symbol,
             timeframeLabel = capture.timeframeLabel,
-            session = session,
-            note = note,
-            directions = listOfNotNull(position?.direction),
         ) }
 
         // A chart with a position tool is an idea in progress, not a closed trade:

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.drawBehind
@@ -363,6 +364,11 @@ fun AiScreen(
                     }
                 }
 
+                QuickPrompts(
+                    enabled = !stream.sending,
+                    onPick = { prompt -> viewModel.send(prompt) },
+                )
+                Spacer(Modifier.height(6.dp))
                 Composer(
                     value = draft,
                     onValueChange = { draft = it },
@@ -898,6 +904,39 @@ private fun Composer(
                     modifier = Modifier.size(18.dp),
                 )
             }
+        }
+    }
+}
+
+/** One-tap starter prompts. They send a full, explicit request — no placeholders. */
+private val QUICK_PROMPTS = listOf(
+    "Daily brief" to "Give me today's daily brief: the 3 drivers that matter and an impact table for Gold / USD, NASDAQ / USD, S&P 500 / USD, EUR / USD, GBP / USD and BTC / USD. Use get_events.",
+    "Order blocks · BTC 15m" to "Use get_candles with pair \"BTC / USD\", interval \"15\", limit 150. Then run your order blocks masterclass on those candles and give me Tier A and Tier B blocks only.",
+    "Macro news scan" to "Call get_events for this week, then web_search the dominant Yahoo Finance / Reuters narrative around the top high-impact release. Use the PRE-RELEASE or POST-RELEASE template depending on whether it already happened.",
+    "Gold outlook" to "Use get_candles with pair \"Gold / USD\", interval \"1H\", limit 100, and get_events. One tight paragraph on the gold outlook for the session ahead.",
+)
+
+@Composable
+private fun QuickPrompts(enabled: Boolean, onPick: (String) -> Unit) {
+    val palette = Dossier.colors
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        QUICK_PROMPTS.forEach { (label, prompt) ->
+            Text(
+                label,
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 10.sp,
+                letterSpacing = 0.4.sp,
+                color = palette.muted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.panel2)
+                    .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                    .clickable(enabled = enabled) { onPick(prompt) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            )
         }
     }
 }

@@ -151,6 +151,9 @@ export default async function marketsView(ctx, container, feature) {
   const dashLabel = (dash) => ({ solid: 'SOLID', dashed: 'DASH', dotted: 'DOT' }[dashKey(dash)]);
   const nextDashKey = (key) => (key === 'solid' ? 'dashed' : key === 'dashed' ? 'dotted' : 'solid');
   const dashArg = (key) => (key === 'solid' ? null : key);
+  const MID_LINE_ORDER = ['none', 'solid', 'dash', 'dot'];
+  const MID_LINE_LABEL = { none: 'OFF', solid: 'SOLID', dash: 'DASH', dot: 'DOT' };
+  const midLineKey = (value) => (value === 'solid' || value === 'dash' || value === 'dot' ? value : 'none');
   const precision = () => pairs.find(entry => entry.symbol === snapshot.symbol)?.fixed ?? 5;
   const fmtPrice = (value) => Number(value).toFixed(precision());
   const mixed = (items, pick) => new Set(items.map(pick)).size > 1;
@@ -223,6 +226,15 @@ export default async function marketsView(ctx, container, feature) {
     // Dash style — tap cycles SOLID → DASH → DOT.
     rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
       onClick: () => chart.setSelectedStyle({ dash: dashArg(nextDashKey(dashKey(firstDashSource?.dash))) }) }));
+    // Equilibrium line through the box — tap cycles OFF → SOLID → DASH → DOT.
+    if (single && drawing.tool === 'rect') {
+      const midNow = midLineKey(drawing?.midLine);
+      rows.push(dmenuRow({ icon: 'lineStyle', label: 'Mid line', trailing: MID_LINE_LABEL[midNow],
+        onClick: () => {
+          const next = MID_LINE_ORDER[(MID_LINE_ORDER.indexOf(midNow) + 1) % MID_LINE_ORDER.length];
+          chart.setSelectedStyle({ midLine: next === 'none' ? null : next });
+        } }));
+    }
     // Channel width — ratio of the channel span, like the phone.
     if (selection.some(d => d.tool === 'channel')) {
       const channel = selection.find(d => d.tool === 'channel');

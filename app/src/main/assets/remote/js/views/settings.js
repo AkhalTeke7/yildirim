@@ -10,6 +10,7 @@
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { createProviderPanel } from '../providers.js';
+import { applyCustomTheme, clearCustomTheme, deriveCustomTheme, isValidHex } from '../theme-custom.js';
 import {
   button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -19,7 +20,6 @@ export default async function settingsView(ctx, container, feature) {
 
   let settings = null;
   let themes = [];
-  let skins = [];
   let pairs = [];
   let channels = [];
 
@@ -29,6 +29,14 @@ export default async function settingsView(ctx, container, feature) {
   const providerRoot = el('div', { class: 'stack' });
   const summaryRoot = el('div', { class: 'grid grid--3' });
 
+  // The two colours a custom theme is built from. Seeded from the stored pair
+  // (or the night preset for a fresh install); every edit previews live.
+  const customDraft = { background: '#0a0a0a', filled: '#ffffff' };
+  let lastPreset = 'night';
+  const seedCustomDraft = () => {
+    if (isValidHex(settings?.themeBackground)) customDraft.background = settings.themeBackground;
+    if (isValidHex(settings?.themeFilled)) customDraft.filled = settings.themeFilled;
+  };
   const paneSummaries = {};
   const panes = [];
   const skillsRoot = el('div', { class: 'stack' });
@@ -82,8 +90,9 @@ export default async function settingsView(ctx, container, feature) {
       const payload = await api.get('/api/settings');
       settings = payload;
       themes = payload.themes || [];
-      skins = payload.skins || [];
       pairs = payload.pairs || [];
+      lastPreset = String(payload.themeMode || 'night').toLowerCase();
+      if (lastPreset === 'custom') lastPreset = 'night';
       await loadChannels();
       paint();
     } catch (error) {
@@ -116,9 +125,9 @@ export default async function settingsView(ctx, container, feature) {
 
   function renderSummary() {
     render(summaryRoot,
-      cell('Theme', settings.themeMode || '—'),
-      cell('Chart skin', settings.chartSkin || '—'),
-      cell('Candles', `${settings.candleBull || '—'} / ${settings.candleBear || '—'}`),
+      cell('Theme', settings.themeMode === 'custom'
+        ? `Custom · ${customDraft.background} / ${customDraft.filled}`
+        : settings.themeMode || '—'),
       cell('Hidden instruments', fmt.number((settings.hiddenPairs || []).length)),
       cell('Drawing sets', fmt.number((settings.drawingKeys || []).length)),
       cell('Active provider', settings.activeProvider || '—'));
@@ -128,33 +137,49 @@ export default async function settingsView(ctx, container, feature) {
     return el('div', { class: 'stat' }, mono(label), el('span', { class: 'stat__value', style: { fontSize: '15px' }, text: String(value) }));
   }
 
-  function renderTheme() {
-    render(themeRoot,
-      el('div', { class: 'row row--wrap' }, themes.map((theme) => chip(theme.label, {
-        active: theme.active,
-        onClick: () => save({ themeMode: theme.id }, `Theme set to ${theme.label}`),
-      }))),
-      sectionLabel('', 'Chart skin'),
-      el('div', { class: 'row row--wrap' }, skins.map((skin) => chip(skin.label, {
-        active: skin.id === settings.chartSkin,
-        onClick: () => save({ chartSkin: skin.id }, `Skin set to ${skin.label}`),
-      }))),
-      el('div', { class: 'hint hint--dim' },
-        'The dashboard follows the phone: changing the theme here repaints the app too, and the colours below are the stored candle pair.'),
-      el('div', { class: 'row row--wrap' },
-        swatch('Bull', settings.candleBull),
-        swatch('Bear', settings.candleBear),
-        button('Open appearance', {
-          variant: 'quiet',
-          icon: 'chart',
-          onClick: () => { location.hash = '#/markets'; },
-        })));
+  function colorRow(label, hint, value, onInput) {
+    const swatch = el('input', { class: 'color-input', type: 'color', value: String(value || '#000000').toLowerCase(), 'aria-label': `${label} colour` });
+    const hex = el('input', { class: 'input input--mono color-hex', type: 'text', value: String(value || '').toUpperCase(), maxlength: 7, spellcheck: 'false', 'aria-label': `${label} hex` });
+    swatch.addEventListener('input', (event) => { hex.value = event.target.value.toUpperCase(); onInput(event.target.value.toUpperCase()); });
+    hex.addEventListener('input', (event) => {
+      const raw = String(event.target.value || '').trim();
+      if (isValidHex(raw)) { swatch.value = raw.toLowerCase(); onInput(raw); }
+    });
+    return el('label', { class: 'custom-theme-row' },
+      el('span', { class: 'mono custom-theme-row__label', text: label }),
+      el('span', { class: 'custom-theme-row__picks' }, swatch, hex),
+      el('span', { class: 'hint custom-theme-row__hint', text: hint }));
   }
 
-  function swatch(label, value) {
-    return el('span', { class: 'row', style: { gap: '6px' } },
-      el('span', { style: { width: '14px', height: '14px', borderRadius: '3px', background: value || 'transparent', border: '1px solid var(--line)' } }),
-      mono(`${label} ${value || '—'}`));
+  function renderTheme() {
+    seedCustomDraft();
+    const activeIsCustom = String(settings.themeMode || '').toLowerCase() === 'custom';
+    const preview = () => applyCustomTheme(customDraft.background, customDraft.filled);
+    const presetChips = themes.map((theme) => chip(theme.label, {
+      active: !activeIsCustom && theme.active,
+      onClick: () => { lastPreset = String(theme.id).toLowerCase(); save({ themeMode: theme.id }, `Theme set to ${theme.label}`); },
+    }));
+    if (activeIsCustom) presetChips.push(chip('Custom', { active: true, onClick: () => {} }));
+    render(themeRoot,
+      el('div', { class: 'row row--wrap' }, ...presetChips),
+      sectionLabel('', 'Custom theme'),
+      el('p', { class: 'hint hint--dim', text: 'Two colours drive the whole page. Text, panels, lines and shadows derive from them automatically, and the label on a filled button always keeps strong contrast — it can never blend into the surface.' }),
+      el('div', { class: 'stack', style: { gap: '10px' } },
+        colorRow('Background', 'The page and its panels', customDraft.background, (value) => { customDraft.background = value; preview(); }),
+        colorRow('Buttons', 'Filled chips, buttons and the main call to action', customDraft.filled, (value) => { customDraft.filled = value; preview(); })),
+      el('div', { class: 'row row--wrap' },
+        button(activeIsCustom ? 'Update custom theme' : 'Apply custom theme', {
+          icon: 'check',
+          onClick: () => save({
+            themeMode: 'custom',
+            themeBackground: customDraft.background,
+            themeFilled: customDraft.filled,
+          }, 'Custom theme applied — everywhere, both apps'),
+        }),
+        button('Back to ' + String(lastPreset).charAt(0).toUpperCase() + String(lastPreset).slice(1), {
+          variant: 'quiet',
+          onClick: () => save({ themeMode: lastPreset }, `Back to ${lastPreset}`),
+        })));
   }
 
   function renderWatchlist() {

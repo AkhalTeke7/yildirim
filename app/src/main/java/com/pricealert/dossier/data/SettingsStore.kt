@@ -27,6 +27,10 @@ data class ProviderConfig(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
+    /** `#RRGGBB` of the page when themeMode == CUSTOM; empty until picked. */
+    val themeBackground: String = "",
+    /** `#RRGGBB` of the filled controls when themeMode == CUSTOM; empty until picked. */
+    val themeFilled: String = "",
     val language: AppLanguage = AppLanguage.EN,
     val hiddenPairs: List<String> = emptyList(),
     val activeProvider: String = "demo",
@@ -61,6 +65,8 @@ class SettingsStore(private val context: Context) {
 
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
+        val THEME_BACKGROUND = stringPreferencesKey("theme_background_hex")
+        val THEME_FILLED = stringPreferencesKey("theme_filled_hex")
         val LANGUAGE = stringPreferencesKey("ui_language")
         val HIDDEN_PAIRS = stringPreferencesKey("hidden_pairs")
         val ACTIVE_PROVIDER = stringPreferencesKey("active_provider")
@@ -84,6 +90,8 @@ class SettingsStore(private val context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(p[Keys.THEME] ?: ThemeMode.NIGHT.name)
             }.getOrDefault(ThemeMode.NIGHT),
+            themeBackground = p[Keys.THEME_BACKGROUND].orEmpty(),
+            themeFilled = p[Keys.THEME_FILLED].orEmpty(),
             language = AppLanguage.fromTag(p[Keys.LANGUAGE]),
             hiddenPairs = p[Keys.HIDDEN_PAIRS]
                 ?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
@@ -106,6 +114,22 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    /** The custom pair: both colors, one write, and the mode flip to CUSTOM. */
+    suspend fun setCustomTheme(backgroundHex: String, filledHex: String) {
+        fun normalize(value: String): String? {
+            val raw = value.trim().removePrefix("#")
+            if (!Regex("[0-9a-fA-F]{6}").matches(raw)) return null
+            return "#" + raw.uppercase()
+        }
+        val background = normalize(backgroundHex) ?: return
+        val filled = normalize(filledHex) ?: return
+        context.dataStore.edit {
+            it[Keys.THEME_BACKGROUND] = background
+            it[Keys.THEME_FILLED] = filled
+            it[Keys.THEME] = ThemeMode.CUSTOM.name
+        }
     }
 
     /** Chart skin plus the candle pair that goes with it, in one write. */

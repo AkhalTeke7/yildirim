@@ -15,6 +15,7 @@
  */
 
 import * as bus from './bus.js';
+import { applyCustomTheme, clearCustomTheme, isValidHex } from './theme-custom.js';
 import { loadTranslations, t } from './i18n.js';
 import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket } from './socket.js';
@@ -563,15 +564,30 @@ function mountRegistry(feature = null) {
 
 // --------------------------------------------------------------------- theme
 
+let lastKnownSettings = {};
+
+function applyWebTheme(settings) {
+  lastKnownSettings = settings && typeof settings === 'object' ? settings : {};
+  const mode = String(lastKnownSettings.themeMode || '').toLowerCase();
+  if (mode === 'custom' && isValidHex(lastKnownSettings.themeBackground) && isValidHex(lastKnownSettings.themeFilled)) {
+    applyCustomTheme(lastKnownSettings.themeBackground, lastKnownSettings.themeFilled);
+    return;
+  }
+  clearCustomTheme();
+  setTheme(mode);
+}
+
 async function applyTheme() {
   try {
     const settings = await api.get('/api/settings');
-    setTheme(settings.themeMode);
+    applyWebTheme(settings);
   } catch (error) {
     setTheme('night');
   }
   bus.on('settings.changed', (data) => {
-    if (data?.themeMode) setTheme(data.themeMode);
+    // The phone broadcasts the full settings object, so a custom pair arriving
+    // over the socket repaints every open dashboard immediately.
+    applyWebTheme({ ...lastKnownSettings, ...(data || {}) });
   });
 }
 

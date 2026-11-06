@@ -3,6 +3,7 @@ package com.pricealert.dossier.journal
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -12,39 +13,60 @@ import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.DrawingTool
 import com.pricealert.dossier.ui.markets.isPosition
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * The picture a **Send to journal** action attaches: the candles as they were on
- * screen, with the position tool's entry, stop and target drawn on top.
+ * The picture a **Send to journal** action attaches: a redrawn snapshot of the
+ * dashboard chart in its steel "reference skin" — the light grey canvas, vivid
+ * green against ink-black candles, dotted grid, the symbol legend with the bar
+ * count, the right price scale and the day-of-month axis — with the position
+ * tool's reward/risk bands, dashed anchor line, circle anchors and the stacked
+ * `Target / Entry / Stop` chips on top — the same picture the web dashboard's
+ * canvas paints by default.
  *
- * Why a renderer instead of a screenshot of the Compose canvas: the chart is a
- * `Canvas` whose whole draw routine lives inside its composable, so grabbing its
- * pixels means re-architecting that function. Re-rendering the same geometry here
- * gives the same picture, at a resolution chosen for print (`2x`), and works even
- * when the chart is scrolled out of view or the sheet opened from another screen.
+ * Why a renderer instead of a screenshot of the Compose canvas: the chart draw
+ * lives inside a composable, so grabbing its pixels means re-architecting it.
+ * Re-deriving the same geometry here gives the same look at a resolution chosen
+ * for print (`2x`), and works even when the chart is scrolled out of view or the
+ * sheet opened from another screen. Unlike the old print card, there is no dark
+ * background, header strip or footer watermark — the surface IS the chart, so
+ * the picture reads as "the chart", not as a report page.
+ *
+ * The note, session and direction words are deliberately not printed: the
+ * journal entry carries the note itself, and the web view would have stacked
+ * nothing over the candles either.
  *
  * The output is a lossless PNG in `files/journal/`, the exact shape the journal
  * already stores for a picked or uploaded image, so the entry shows it beside the
  * notes without a second rendering path.
  */
 internal object JournalChartRenderer {
-    /** Authored at 1200x680 and drawn at [SCALE]x, like the alert chart image. */
+    /** Authored at 1200x680 and drawn at [SCALE]x. */
     private const val WIDTH = 1200
     private const val HEIGHT = 680
     private const val SCALE = 2f
 
-    private const val BACKGROUND = 0xFF0A0A0A.toInt()
-    private const val PANEL = 0xFF101010.toInt()
-    private const val GRID = 0xFF262622.toInt()
-    private const val BONE = 0xFFE9E4D6.toInt()
-    private const val MUTED = 0xFF96938A.toInt()
-    private const val GREEN = 0xFF3BC47A.toInt()
-    private const val RED = 0xFFD13B2F.toInt()
-    private const val AMBER = 0xFFE0A63A.toInt()
+    /** The web chart paints up to this many bars; mirror it. */
+    private const val MAX_BARS = 300
+
+    // Steel — the dashboard's reference skin (`OpenChartSkin.steel`).
+    private const val BACKGROUND = 0xFFB9BCBF.toInt()
+    private const val GRID = 0x48000000 // black at ~28%, the skin's grid colour
+    private const val AXIS = 0xFF4A4E52.toInt()
+    private const val TITLE = 0xFF15181A.toInt()
+    private const val SUBTITLE = 0xFF4A4F53.toInt()
+    private const val BULL = 0xFF0AB312.toInt()
+    private const val BEAR = 0xFF0F0F0F.toInt()
+    private const val INK = 0xFF2B2E31.toInt()
+    private const val CHIP_TEXT = 0xFFF7F8F9.toInt()
+    private const val GREEN_ACCENT = 0xFF12A150.toInt()
+    private const val RED_ACCENT = 0xFFD13B2F.toInt()
 
     /**
      * Renders [candles] with every position tool in [drawings] laid over them.
@@ -58,11 +80,8 @@ internal object JournalChartRenderer {
         drawings: List<ChartDrawing>,
         symbol: String,
         timeframeLabel: String,
-        session: String,
-        note: String,
-        directions: List<String> = emptyList(),
     ): String? = runCatching {
-        val bars = candles.filter { it.close.isFinite() && it.close > 0.0 }.takeLast(160)
+        val bars = candles.filter { it.close.isFinite() && it.close > 0.0 }.takeLast(MAX_BARS)
         if (bars.size < 2) return@runCatching null
         val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
 
@@ -79,7 +98,7 @@ internal object JournalChartRenderer {
             low = mid - minimumSpan
             high = mid + minimumSpan
         }
-        val margin = (high - low) * 0.10
+        val margin = (high - low) * 0.08
         low -= margin
         high += margin
 
@@ -90,47 +109,70 @@ internal object JournalChartRenderer {
 
         val typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         val typefaceBold = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val mono = Typeface.create("monospace", Typeface.NORMAL)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val plot = RectF(96f, 150f, WIDTH - 132f, HEIGHT - 76f)
+        val plot = RectF(18f, 88f, WIDTH - 88f, HEIGHT - 42f)
         val span = high - low
+
         fun xOf(index: Int): Float =
             if (bars.size <= 1) plot.left else plot.left + plot.width() * index / (bars.size - 1f)
+
         fun yOf(price: Double): Float = (plot.bottom - ((price - low) / span).toFloat() * plot.height())
             .coerceIn(plot.top - 40f, plot.bottom + 40f)
 
-        // ---- panel, grid and price scale
-        paint.color = PANEL
+        // The position tool stores times, not bar indices; map a timestamp onto
+        // the nearest rendered bar so its anchors land where the web draws them.
+        fun timeIndexX(time: Long): Float {
+            var bestIndex = 0
+            var bestDiff = Long.MAX_VALUE
+            bars.forEachIndexed { index, bar ->
+                val diff = if (bar.time > time) bar.time - time else time - bar.time
+                if (diff < bestDiff) {
+                    bestDiff = diff
+                    bestIndex = index
+                }
+            }
+            return xOf(bestIndex)
+        }
+
+        // ---- legend, exactly where the web puts it: symbol, then bars
         paint.style = Paint.Style.FILL
-        canvas.drawRoundRect(plot, 10f, 10f, paint)
+        paint.color = TITLE
+        paint.typeface = typefaceBold
+        paint.textSize = 29f
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(symbol.ifBlank { "CHART" }, 30f, 46f, paint)
+        paint.typeface = typeface
+        paint.textSize = 16.5f
+        paint.color = SUBTITLE
+        canvas.drawText("$timeframeLabel · ${bars.size} bars", 30f, 72f, paint)
+
+        // ---- dotted grid, horizontal and at the date ticks
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f
         paint.color = GRID
+        paint.pathEffect = DashPathEffect(floatArrayOf(2f, 3.4f), 0f)
         val gridRows = 5
         for (row in 0..gridRows) {
             val y = plot.top + plot.height() * row / gridRows
             canvas.drawLine(plot.left, y, plot.right, y, paint)
-            val price = high - span * row / gridRows
-            paint.style = Paint.Style.FILL
-            paint.color = MUTED
-            paint.textSize = 15f
-            paint.typeface = typeface
-            paint.textAlign = Paint.Align.LEFT
-            canvas.drawText(format(price, precision), plot.right + 12f, y + 5f, paint)
-            paint.style = Paint.Style.STROKE
-            paint.color = GRID
         }
+        val dateTickCount = 6
+        for (tick in 0 until dateTickCount) {
+            val index = (tick.toFloat() * (bars.size - 1) / (dateTickCount - 1)).roundToInt()
+            canvas.drawLine(xOf(index), plot.top, xOf(index), plot.bottom, paint)
+        }
+        paint.pathEffect = null
 
-        // ---- candles
+        // ---- candles: green against ink, like the reference skin
         val slot = plot.width() / bars.size
-        val body = (slot * 0.62f).coerceAtLeast(1.2f)
+        val body = (slot * 0.64f).coerceAtLeast(1f)
         bars.forEachIndexed { index, bar ->
             val up = bar.close >= bar.open
-            paint.color = if (up) GREEN else RED
+            paint.color = if (up) BULL else BEAR
             val x = xOf(index)
-            // The wick is a stroke, the body a fill: leaving the style as FILL would
-            // draw the wick as a zero-area rectangle and it would vanish.
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.4f
+            paint.strokeWidth = 1.3f
             canvas.drawLine(x, yOf(bar.high), x, yOf(bar.low), paint)
             paint.style = Paint.Style.FILL
             val top = yOf(max(bar.open, bar.close))
@@ -138,84 +180,133 @@ internal object JournalChartRenderer {
             canvas.drawRect(x - body / 2f, top, x + body / 2f, max(bottom, top + 1f), paint)
         }
 
-        // ---- position tools: entry, stop and target as labelled bands
+        // ---- right price scale, aligned to the grid rows
+        for (row in 0..gridRows) {
+            val y = plot.top + plot.height() * row / gridRows
+            val price = high - span * row / gridRows
+            paint.style = Paint.Style.FILL
+            paint.color = AXIS
+            paint.typeface = typeface
+            paint.textSize = 13f
+            paint.textAlign = Paint.Align.LEFT
+            canvas.drawText(format(price, precision), plot.right + 10f, y + 4.5f, paint)
+        }
+
+        // ---- day-of-month axis along the bottom, like the steel reference
+        val dayFormat = SimpleDateFormat("d", Locale.US)
+        for (tick in 0 until dateTickCount) {
+            val index = (tick.toFloat() * (bars.size - 1) / (dateTickCount - 1)).roundToInt()
+            paint.style = Paint.Style.FILL
+            paint.color = AXIS
+            paint.typeface = typeface
+            paint.textSize = 13f
+            paint.textAlign = if (tick == 0) {
+                Paint.Align.LEFT
+            } else if (tick == dateTickCount - 1) {
+                Paint.Align.RIGHT
+            } else {
+                Paint.Align.CENTER
+            }
+            val anchorX = xOf(index).coerceIn(plot.left, plot.right)
+            canvas.drawText(dayFormat.format(Date(bars[index].time)), anchorX, HEIGHT - 14f, paint)
+        }
+
+        // ---- position tools: bands, dashed anchor line, circle anchors, chips
         positions.forEach { position ->
             val entry = position.p1
             val target = position.p2
             val stop = position.stopPrice
-            val long = position.tool == DrawingTool.LONG
-            // The band between entry and target is the reward; between entry and
-            // stop is the risk. Unknown stops simply draw nothing there.
             val entryY = yOf(entry)
             val targetY = yOf(target)
             val stopY = stop?.let { yOf(it) }
+
             paint.style = Paint.Style.FILL
-            paint.color = withAlpha(GREEN, 0.16f)
+            paint.color = withAlpha(GREEN_ACCENT, 0.20f)
             canvas.drawRect(plot.left, min(entryY, targetY), plot.right, max(entryY, targetY), paint)
             if (stopY != null) {
-                paint.color = withAlpha(RED, 0.16f)
+                paint.color = withAlpha(RED_ACCENT, 0.20f)
                 canvas.drawRect(plot.left, min(entryY, stopY), plot.right, max(entryY, stopY), paint)
             }
+
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1.6f
-            paint.color = BONE
+            paint.color = INK
             canvas.drawLine(plot.left, entryY, plot.right, entryY, paint)
-            paint.color = GREEN
+            paint.color = GREEN_ACCENT
             canvas.drawLine(plot.left, targetY, plot.right, targetY, paint)
             if (stopY != null) {
-                paint.color = RED
+                paint.color = RED_ACCENT
                 canvas.drawLine(plot.left, stopY, plot.right, stopY, paint)
             }
-            // The tooltip carries the numbers the journal entry also stores.
+
+            val anchor1X = timeIndexX(position.t1)
+            val anchor2X = timeIndexX(position.t2)
+
+            // The dashed diagonal is the tool's spine on the web view.
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2.4f
+            paint.color = INK
+            paint.pathEffect = DashPathEffect(floatArrayOf(7f, 5f), 0f)
+            canvas.drawLine(anchor1X, entryY, anchor2X, targetY, paint)
+            paint.pathEffect = null
+
+            val anchors = buildList {
+                add(anchor1X to entryY)
+                add(anchor2X to entryY)
+                add(anchor2X to targetY)
+                if (stopY != null) add(anchor2X to stopY)
+            }
+            anchors.forEach { (ax, ay) ->
+                paint.style = Paint.Style.FILL
+                paint.color = CHIP_TEXT
+                canvas.drawCircle(ax, ay, 6.4f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.2f
+                paint.color = INK
+                canvas.drawCircle(ax, ay, 6.4f, paint)
+            }
+
+            // The chips carry the numbers, stacked right of the tool's far anchor:
+            // Target on top, Entry with its R:R in the middle, Stop below.
             val risk = stop?.let { kotlin.math.abs(entry - it) }
             val reward = kotlin.math.abs(target - entry)
-            val ratio = if (risk != null && risk > 0.0) String.format(Locale.US, "1 : %.2f", reward / risk) else "—"
-            val label = buildString {
-                append(if (long) "LONG" else "SHORT")
-                append(" · entry ").append(format(entry, precision))
-                append(" · target ").append(format(target, precision))
-                if (stop != null) append(" · stop ").append(format(stop, precision))
-                append(" · R:R ").append(ratio)
+            val ratio = if (risk != null && risk > 0.0) reward / risk else null
+            val chipLines = buildList {
+                add("Target ${format(target, precision)}")
+                add("Entry ${format(entry, precision)}" + (ratio?.let { String.format(Locale.US, " · R:R %.2f", it) } ?: ""))
+                if (stop != null) add("Stop ${format(stop, precision)}")
             }
-            paint.style = Paint.Style.FILL
-            paint.typeface = typefaceBold
-            paint.textSize = 16f
+            val chipHeight = 25f
+            val chipPad = 12f
+            val chipGap = 6f
+            paint.typeface = mono
+            paint.textSize = 13.5f
             paint.textAlign = Paint.Align.LEFT
-            val textWidth = paint.measureText(label)
-            val chipTop = (max(entryY, targetY) + 8f).coerceAtMost(plot.bottom - 30f)
-            paint.color = withAlpha(BACKGROUND, 0.86f)
-            canvas.drawRoundRect(RectF(plot.left + 10f, chipTop, plot.left + 26f + textWidth, chipTop + 26f), 6f, 6f, paint)
-            paint.color = if (long) GREEN else RED
-            canvas.drawText(label, plot.left + 18f, chipTop + 18f, paint)
+            val chipWidth = chipLines.maxOf { paint.measureText(it) } + chipPad * 2f
+            var chipX = anchor2X + 16f
+            if (chipX + chipWidth > plot.right) chipX = anchor2X - 16f - chipWidth
+            // Rows are anchored on the entry line: Target above, Entry centred
+            // on the line, Stop below — the whole block is shifted inward if it
+            // would clip against the plot's vertical bounds.
+            var blockTop = entryY - chipHeight / 2f - (chipHeight + chipGap)
+            var blockBottom = blockTop + chipLines.size * chipHeight + (chipLines.size - 1) * chipGap
+            if (blockTop < plot.top + 2f) {
+                blockTop = plot.top + 2f
+            }
+            blockBottom = blockTop + chipLines.size * chipHeight + (chipLines.size - 1) * chipGap
+            if (blockBottom > plot.bottom - 2f) {
+                blockTop = (plot.bottom - 2f - chipLines.size * chipHeight - (chipLines.size - 1) * chipGap).coerceAtLeast(plot.top + 2f)
+            }
+            var rowTopOffset = blockTop
+            chipLines.forEach { chip ->
+                paint.style = Paint.Style.FILL
+                paint.color = INK
+                canvas.drawRoundRect(RectF(chipX, rowTopOffset, chipX + chipWidth, rowTopOffset + chipHeight), 5f, 5f, paint)
+                paint.color = CHIP_TEXT
+                canvas.drawText(chip, chipX + chipPad, rowTopOffset + chipHeight - 7.5f, paint)
+                rowTopOffset += chipHeight + chipGap
+            }
         }
-
-        // ---- headings
-        paint.style = Paint.Style.FILL
-        paint.color = BONE
-        paint.typeface = typefaceBold
-        paint.textSize = 26f
-        paint.textAlign = Paint.Align.LEFT
-        canvas.drawText(symbol.ifBlank { "CHART" }, 40f, 58f, paint)
-        paint.typeface = typeface
-        paint.textSize = 15f
-        paint.color = MUTED
-        canvas.drawText(
-            listOf(timeframeLabel.ifBlank { "chart" }, session, if (directions.isEmpty()) "" else directions.joinToString(" + "))
-                .filter { it.isNotBlank() }.joinToString("  ·  "),
-            40f, 84f, paint,
-        )
-        if (note.isNotBlank()) {
-            paint.textSize = 15f
-            paint.color = BONE
-            canvas.drawText(trim(note, paint, WIDTH - 80f), 40f, 116f, paint)
-        }
-        paint.textSize = 13f
-        paint.color = MUTED
-        paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(
-            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(java.util.Date()) + " · Yildirim",
-            WIDTH - 40f, HEIGHT - 26f, paint,
-        )
 
         val directory = File(context.filesDir, "journal").apply { mkdirs() }
         val target = File(directory, "j_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.png")
@@ -244,15 +335,6 @@ internal object JournalChartRenderer {
     private fun withAlpha(color: Int, alpha: Float): Int {
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         return (color and 0x00FFFFFF) or (a shl 24)
-    }
-
-    /** One line of the note, ellipsised to the width available. */
-    private fun trim(text: String, paint: Paint, maxWidth: Float): String {
-        val clean = text.replace(Regex("\\s+"), " ").trim()
-        if (paint.measureText(clean) <= maxWidth) return clean
-        var end = clean.length
-        while (end > 1 && paint.measureText(clean.take(end) + "…") > maxWidth) end--
-        return clean.take(end) + "…"
     }
 }
 

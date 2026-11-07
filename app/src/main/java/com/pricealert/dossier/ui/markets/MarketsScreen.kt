@@ -1308,7 +1308,13 @@ private fun MarketCard(
             }
         }
 
-        if (tool != DrawingTool.NONE) {
+        // The strip is the card's only way to arm a drawing tool, so it cannot be
+        // gated on a tool already being armed: with `if (tool != NONE)` the picker
+        // was invisible until something else selected a tool, and the only thing
+        // that could was the alert sheet. That made the tools look broken on the
+        // inline chart. It now stays, so the families are always one tap away; it
+        // still shows once anything has been drawn, even if the tool was released.
+        if (tool != DrawingTool.NONE || drawings.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             DrawingToolStrip(
                 tool = tool,
@@ -2850,43 +2856,54 @@ private fun AlertSheet(
     onCreate: (target: String, note: String, channel: String, condition: String, cb: (Boolean, String) -> Unit) -> Unit,
 ) {
     val palette = Dossier.colors
-    // Back closes the page, never the card behind it.
-    BackHandler { onClose() }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
-            .imePadding()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(12.dp),
-        contentAlignment = Alignment.Center,
+    // A Dialog, not a Box in place.
+    //
+    // This sheet is opened from `MarketCard`, and the card is an `item {}` of the
+    // dashboard's `LazyColumn`. Inside a list item the maximum height runs to
+    // infinity, and `verticalScroll` refuses to be measured that way: the whole
+    // app died with "Vertically scrollable component was measured with an infinity
+    // maximum height constraints". A Dialog gets its own window with a real height,
+    // which is also what makes the scrim cover the screen rather than the card.
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
+        Box(
             Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .fillMaxHeight(0.95f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.bg)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f))
+                .imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            SectionLabel("", "New alert")
-            AlertDrawPanel(
-                market = market,
-                targetText = targetText,
-                inOverlay = true,
-                onTargetText = onTargetText,
-                onClose = onClose,
-                onCreate = { target, note, channel, condition, callback ->
-                    onCreate(target, note, channel, condition) { ok, message ->
-                        // A saved alert drops the line so the chart returns to a
-                        // clean plot; the panel itself already reports the result.
-                        if (ok) onClose()
-                        callback(ok, message)
-                    }
-                },
-            )
+            Column(
+                Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.95f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.bg)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            ) {
+                SectionLabel("", "New alert")
+                AlertDrawPanel(
+                    market = market,
+                    targetText = targetText,
+                    inOverlay = true,
+                    onTargetText = onTargetText,
+                    onClose = onClose,
+                    onCreate = { target, note, channel, condition, callback ->
+                        onCreate(target, note, channel, condition) { ok, message ->
+                            // A saved alert drops the line so the chart returns to a
+                            // clean plot; the panel itself already reports the result.
+                            if (ok) onClose()
+                            callback(ok, message)
+                        }
+                    },
+                )
+            }
         }
     }
 }

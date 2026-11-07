@@ -12,6 +12,7 @@ import { editDrawing, isPosition, positionLevels, positionRatio } from './drawin
 import { positionTrace } from './drawing/position-trace.js';
 import { tableLayout } from './pine-table-layout.js';
 import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
+import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 
 const TOP_MARGIN = 0.06;
@@ -205,21 +206,47 @@ export function createChart(root, { onHover = null, onAlert = null, onBoxAlert =
 
   let snapshot = { symbol: '', interval: '', candles: [], status: 'Idle' };
   const liveTransition = new LiveCandleTransition();
-  // Replay only: the freshly revealed tail eases in (~210 ms, ease-out cubic)
-  // instead of popping onto the plot. The live feed is untouched.
-  const reveal = { count: 0, started: 0, duration: 210 };
+  // Replay only: the freshly revealed tail eases in instead of popping onto the
+  // plot. The live feed is untouched.
+  //
+  // A burst is staggered. Playback at 20x–120x hands the chart dozens of bars in
+  // one snapshot, and animating the whole chunk as a single block is what looked
+  // like "several candles appear at once". Each new bar starts its own ease-out,
+  // offset by a stagger that is never shorter than a painted frame — so a 120-bar
+  // burst still plays as a run of single candles, and the phone's PriceChart uses
+  // the same numbers (see `revealStagger`).
+  const reveal = { count: 0, started: 0, duration: REVEAL_PER_BAR_MS, stagger: 0 };
   const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
-  function revealProgress() {
+  /** 0…1 progress of the reveal at [index] (0 = oldest of the burst). */
+  function revealProgress(index) {
     if (!snapshot.replay || reveal.count <= 0) return 1;
-    const elapsed = window.performance.now() - reveal.started;
-    if (reduceMotion() || elapsed >= reveal.duration) { reveal.count = 0; return 1; }
+    const now = window.performance.now();
+    const delay = (Number.isFinite(index) ? index : reveal.count - 1) * reveal.stagger;
+    const elapsed = now - reveal.started - delay;
+    if (reduceMotion() || elapsed >= reveal.duration) return 1;
+    if (elapsed <= 0) return 0;
     const t = Math.max(0, Math.min(1, elapsed / reveal.duration));
     const u = 1 - t;
     return 1 - u * u * u;
   }
   function revealRunning() {
-    return snapshot.replay && reveal.count > 0 && !reduceMotion() &&
-      window.performance.now() - reveal.started < reveal.duration;
+    if (!snapshot.replay || reveal.count <= 0 || reduceMotion()) return false;
+    const tail = reveal.stagger * Math.max(0, reveal.count - 1) + reveal.duration;
+    return window.performance.now() - reveal.started < tail;
+  }
+  /**
+   * Start a staggered reveal of [count] freshly revealed bars.
+   *
+   * `count` is the size of *this* burst, so only these bars animate: the previous
+   * burst's bars are already on the plot and are history now. (They were being
+   * re-animated when a new burst arrived mid-flight, which is why the chart
+   * flickered while a fast replay played.)
+   */
+  function startReveal(count) {
+    const bars = Math.max(1, count);
+    reveal.count = bars;
+    reveal.started = window.performance.now();
+    reveal.stagger = revealStagger(bars);
   }
   let style = defaultStyle();
   /** Right edge of the painted legend, in px, mirrored to CSS as a custom property. */
@@ -517,19 +544,27 @@ function buildDrawing(kind, a, b) {
 
   function selectedDrawing() { return drawings.find((drawing) => drawing.id === selectedId) || null; }
   function selectedDrawings() { return drawings.filter(d => selectedIds.has(d.id)); }
-  function notifySelection() { onSelectionChange?.(selectedDrawing(), selectedDrawings()); }
-  function setSelection(ids, preferred = null) {
+  /**
+   * Why the selection changed, so the floating drawing menu knows whether to
+   * open. `press` is a pointer going down on a drawing (which may still turn
+   * into a drag or a resize), `edit` is a finished move/resize, `draw` is a
+   * freshly placed tool and `tap` is the deliberate single click on a tool.
+   * Only `tap` opens the menu: the menu used to pop up on every first draw and
+   * on every resize, covering the candles the user was dragging.
+   */
+  function notifySelection(reason = 'tap') { onSelectionChange?.(selectedDrawing(), selectedDrawings(), reason); }
+  function setSelection(ids, preferred = null, reason = 'tap') {
     selectedIds = expandSelection(drawings, ids);
     selectedId = preferred && selectedIds.has(preferred) ? preferred : [...selectedIds][0] || null;
-    notifySelection();
+    notifySelection(reason);
     schedule();
   }
-  function selectDrawing(drawing, additive = false) {
+  function selectDrawing(drawing, additive = false, reason = 'tap') {
     if (!drawing) return setSelection([]);
-    if (additive) return setSelection(toggleUnit(drawings, selectedIds, drawing.id), drawing.id);
-    if (!selectedIds.has(drawing.id)) return setSelection(unitIds(drawings, drawing.id), drawing.id);
+    if (additive) return setSelection(toggleUnit(drawings, selectedIds, drawing.id), drawing.id, reason);
+    if (!selectedIds.has(drawing.id)) return setSelection(unitIds(drawings, drawing.id), drawing.id, reason);
     selectedId = drawing.id;
-    notifySelection(); schedule();
+    notifySelection(reason); schedule();
   }
   function handles(d, includeLocked = false) {
     if (!geometry || !d || (d.locked && !includeLocked)) return [];
@@ -883,7 +918,7 @@ function buildDrawing(kind, a, b) {
       // midpoint handles, and not only when the drawing happens to be selected.
       const lineHit = !event.shiftKey && !multiSelectMode ? positionLineAt(p.x, p.y) : null;
       if (lineHit) {
-        if (!selectedIds.has(lineHit.drawing.id)) setSelection([lineHit.drawing.id], lineHit.drawing.id);
+        if (!selectedIds.has(lineHit.drawing.id)) setSelection([lineHit.drawing.id], lineHit.drawing.id, 'press');
         const start = pointOf(p.x, p.y);
         canvas.focus({ preventScroll: true });
         gesture = { mode: 'edit', originals: [lineHit.drawing], part: lineHit.part, start, x: p.x, y: p.y, moved: false };
@@ -893,7 +928,7 @@ function buildDrawing(kind, a, b) {
       // And so is the whole edge of a rectangle — same drag target, same any-state rule.
       const rectHit = !event.shiftKey && !multiSelectMode ? rectEdgeAt(p.x, p.y) : null;
       if (rectHit) {
-        if (!selectedIds.has(rectHit.drawing.id)) setSelection([rectHit.drawing.id], rectHit.drawing.id);
+        if (!selectedIds.has(rectHit.drawing.id)) setSelection([rectHit.drawing.id], rectHit.drawing.id, 'press');
         const start = pointOf(p.x, p.y);
         canvas.focus({ preventScroll: true });
         gesture = { mode: 'edit', originals: [rectHit.drawing], part: rectHit.part, start, x: p.x, y: p.y, moved: false };
@@ -903,7 +938,7 @@ function buildDrawing(kind, a, b) {
       // And so are the two time edges of a position — the X-axis drag the canvas used to demand a first click to reach.
       const positionXEdge = !event.shiftKey && !multiSelectMode ? positionXEdgeAt(p.x, p.y) : null;
       if (positionXEdge) {
-        if (!selectedIds.has(positionXEdge.drawing.id)) setSelection([positionXEdge.drawing.id], positionXEdge.drawing.id);
+        if (!selectedIds.has(positionXEdge.drawing.id)) setSelection([positionXEdge.drawing.id], positionXEdge.drawing.id, 'press');
         const start = pointOf(p.x, p.y);
         canvas.focus({ preventScroll: true });
         gesture = { mode: 'edit', originals: [positionXEdge.drawing], part: positionXEdge.part, start, x: p.x, y: p.y, moved: false };
@@ -915,11 +950,17 @@ function buildDrawing(kind, a, b) {
       const hit = handle ? selected : hitTest(p.x, p.y);
       if (hit) {
         const additive = event.shiftKey || multiSelectMode;
-        selectDrawing(hit, additive);
+        // Tapping the tool that is already selected is the deliberate re-open
+        // of its menu (that is the only click the menu answers to). A press on
+        // any other tool only selects it, so the drag that usually follows is
+        // not interrupted by a card appearing under the finger.
+        const reopen = selectedIds.has(hit.id);
+        selectDrawing(hit, additive, 'press');
         if (additive) return;
         const start = pointOf(p.x, p.y);
         const originals = selectedDrawings();
-        if (!originals.some(d => d.locked)) gesture = { mode: 'edit', originals, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false };
+        if (!originals.some(d => d.locked)) gesture = { mode: 'edit', originals, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false,
+          reopen };
         canvas.focus({ preventScroll: true });
         schedule();
         return;
@@ -1036,7 +1077,7 @@ function buildDrawing(kind, a, b) {
       const changed = new Map(editDraft.map(d => [d.id, d]));
       drawings = drawings.map(d => changed.get(d.id) || d);
       editDraft = null;
-      notifySelection();
+      notifySelection('edit');
       emitDrawings();
     }
     // A tap that selected a box or a level (but never moved it) opens that
@@ -1054,6 +1095,16 @@ function buildDrawing(kind, a, b) {
         schedule();
         return;
       }
+    }
+    // A click that never moved is the deliberate "what can I do with this tool"
+    // tap: only now does the floating drawing menu appear. Selecting on the way
+    // down (which is what lets a drag start) stays silent.
+    if (gesture?.mode === 'edit' && !gesture.moved && gesture.reopen && gesture.part === 'move' && !multiSelectMode) {
+      gesture = null;
+      canvas.style.cursor = 'grab';
+      notifySelection('tap');
+      schedule();
+      return;
     }
     if (gesture?.mode === 'alert') {
       if (draftPrice != null) onAlert?.(draftPrice);
@@ -1080,7 +1131,7 @@ function buildDrawing(kind, a, b) {
         pushHistory();
         drawings.push(draft);
         const placedPosition = isPosition(draft.tool);
-        if (placedPosition) setSelection([draft.id], draft.id);
+        if (placedPosition) setSelection([draft.id], draft.id, 'draw');
         emitDrawings();
         const placedVertical = draft.tool === 'v';
         draft = null;
@@ -1522,7 +1573,7 @@ function buildDrawing(kind, a, b) {
     candles.forEach((candle, index) => {
       const absolute = index + geometry.start;
       const tail = absolute >= tailFrom;
-      const grow = tail ? revealProgress() : 1;
+      const grow = tail ? revealProgress(absolute - tailFrom) : 1;
       const openDev = yAt(candle.o) * ratio;
       const scaleD = (v) => openDev + (v - openDev) * grow;
       if (tail) ctx.globalAlpha = grow;
@@ -2147,8 +2198,7 @@ function buildDrawing(kind, a, b) {
       snapshot = next || snapshot;
       const added = (snapshot.candles?.length || 0) - prevCount;
       if (snapshot.replay && added > 0 && !symbolChanged && !changed) {
-        reveal.count = added;
-        reveal.started = window.performance.now();
+        startReveal(added);
       } else if (!snapshot.replay || changed) reveal.count = 0;
       refreshCountdownTimer();
       positionTraceCache.clear();

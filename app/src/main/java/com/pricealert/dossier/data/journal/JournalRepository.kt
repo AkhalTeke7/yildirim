@@ -434,8 +434,19 @@ class JournalRepository(
             }
             val pair = obj.optString("pair", JOURNAL_PAIRS.first())
             val direction = obj.optString("dir", obj.optString("direction", "Long"))
-            val outcome = obj.optString("outcome", obj.optString("result", "BE")).uppercase(Locale.ROOT)
-                .let { if (it in setOf("WIN", "LOSS", "BE")) it else "BE" }
+            // Keep an unfinished entry unfinished on import. An imported backup
+            // that says `open` / `analysis` (or says nothing at all) must not be
+            // filed as a breakeven close just because `BE` is the safest-looking
+            // default — that is what made a restore invent flat trades.
+            val outcome = obj.optString("outcome", obj.optString("result", "OPEN")).uppercase(Locale.ROOT)
+                .let { raw ->
+                    when (raw) {
+                        "WIN", "LOSS", "BE" -> raw
+                        "BREAKEVEN", "BREAK EVEN", "EVEN" -> "BE"
+                        "ANALYSIS", "IDEA", "PLAN" -> "ANALYSIS"
+                        else -> "OPEN"
+                    }
+                }
             val date = obj.optString("date").takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
                 ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val createdAtRaw = obj.opt("createdAt")

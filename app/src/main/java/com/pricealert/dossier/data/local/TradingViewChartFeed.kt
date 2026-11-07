@@ -367,9 +367,18 @@ class TradingViewChartFeed(
         )
     }
 
-    /** Lower resolutions the feed can aggregate when TradingView rejects a series. */
+    /**
+     * Lower resolutions the feed can aggregate when TradingView rejects a series.
+     *
+     * `10M` belongs here: TradingView's chart socket accepts `10` for some
+     * symbols and silently returns `series_error` for others, which is exactly
+     * the "10-minute candles are broken" report. It is built from the always
+     * available 5-minute series instead (two 5M bars per 10M bar), so the
+     * timeframe costs one extra socket subscription rather than a failed one.
+     */
     private fun resamplePlan(): ResamplePlan? = when (interval.uppercase()) {
         "2" -> ResamplePlan("1", 2, ChartTimeframe.barMillis(interval))
+        "10M", "10" -> ResamplePlan("5", 2, ChartTimeframe.barMillis(interval))
         "45M" -> ResamplePlan("15", 3, ChartTimeframe.barMillis(interval))
         "5H" -> ResamplePlan("1H", 5, ChartTimeframe.barMillis(interval))
         else -> null

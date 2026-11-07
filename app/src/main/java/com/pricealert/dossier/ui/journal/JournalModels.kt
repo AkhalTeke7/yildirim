@@ -130,17 +130,36 @@ fun journalPnlIsPercent(raw: String): Boolean {
 
 fun journalHasPnl(raw: String): Boolean = journalPnl(raw) != null
 
+/**
+ * The outcome the journal shows for [trade].
+ *
+ * `OPEN` and `ANALYSIS` are **not** breakeven. They describe an entry that has
+ * no result yet — a position tool still on the chart (`OPEN`) or a snapshot with
+ * no position at all (`ANALYSIS`) — and the old catch-all mapped both to `BE`,
+ * which is what made every idea sent from the chart read as a breakeven trade in
+ * the calendar, the streak run and the win/loss split. They pass through
+ * unchanged, so `be` counts only trades that genuinely closed at entry.
+ *
+ * A genuinely unknown status is still derived from the P&L sign, and a P&L that
+ * cannot be read at all stays `BE` — but a trade with no P&L is `OPEN`, because
+ * there is nothing recorded to say it closed flat.
+ */
 fun journalOutcome(trade: TradeEntity): String = when (trade.result.trim().uppercase(Locale.ROOT)) {
     "WIN" -> "WIN"
     "LOSS" -> "LOSS"
     "BE", "BREAKEVEN", "BREAK EVEN" -> "BE"
-    else -> when {
-        journalPnl(trade.pnl) == null -> "BE"
-        journalPnl(trade.pnl)!! > 0 -> "WIN"
-        journalPnl(trade.pnl)!! < 0 -> "LOSS"
-        else -> "BE"
+    "OPEN", "RUNNING", "ACTIVE" -> "OPEN"
+    "ANALYSIS", "IDEA", "PLAN" -> "ANALYSIS"
+    else -> when (val pnl = journalPnl(trade.pnl)) {
+        null -> "OPEN"
+        else -> when {
+            pnl > 0 -> "WIN"
+            pnl < 0 -> "LOSS"
+            else -> "BE"
+        }
     }
 }
+
 
 /**
  * Every one-line field that lands in the journal card or the share card goes through
@@ -327,11 +346,14 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         equity += cumulative
     }
 
-    val currentOutcome = latestFirst.firstOrNull()?.let(::journalOutcome)
+    // The run on display is the latest *decided* result; an open idea on top of
+    // the list must not turn the current streak into "OPEN × 3".
+    val currentOutcome = latestFirst.map(::journalOutcome).firstOrNull { it in setOf("WIN", "LOSS", "BE") }
     var currentRun = 0
     if (currentOutcome != null) {
         for (trade in latestFirst) {
-            if (journalOutcome(trade) == currentOutcome) currentRun++ else break
+            val outcome = journalOutcome(trade)
+            if (outcome in setOf("WIN", "LOSS", "BE") && outcome == currentOutcome) currentRun++ else break
         }
     }
     var runCode: String? = null
@@ -340,7 +362,11 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
     var worstLosses = 0
     val streaks = mutableListOf<JournalStreak>()
     chronological.forEach { trade ->
-        val code = when (journalOutcome(trade)) { "WIN" -> "W"; "LOSS" -> "L"; else -> "B" }
+        // An entry that has not been decided yet is not part of any streak: a
+        // position still open is neither a win, a loss nor a break-even close,
+        // so it can neither extend nor break the current run.
+        val code = when (journalOutcome(trade)) { "WIN" -> "W"; "LOSS" -> "L"; "BE" -> "B"; else -> null }
+        if (code == null) return@forEach
         if (runCode == code) runLength++ else {
             if (runCode != null) streaks += JournalStreak(runCode!!, runLength)
             runCode = code

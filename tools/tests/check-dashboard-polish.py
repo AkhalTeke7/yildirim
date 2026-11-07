@@ -48,10 +48,11 @@ pinned = styles.split('.chart-pinned-tools {', 1)[1].split('}', 1)[0]
 assert 'left: 10px;' in pinned and 'padding: 5px;' in pinned
 action = styles.split('.chart-pinned-tool__action {', 1)[1].split('}', 1)[0]
 assert 'width: 32px; height: 32px;' in action
-assert 'const PINNED_LEFT_PX = 10;' in markets
-assert 'pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };' in markets
-assert 'pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;' in markets
-assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in markets
+# The palette floats over the plot on both axes; its position is persisted as a pair.
+assert "pinnedDrag = {" in markets and "x: event.clientX" in markets and "y: event.clientY" in markets
+assert "pinnedToolsContainer.style.left = `${Math.round(Math.max(0" in markets
+assert "pinnedToolsContainer.style.top = `${Math.round(Math.max(0" in markets
+assert "JSON.stringify({ left: pinnedToolsContainer.style.left, top: pinnedToolsContainer.style.top })" in markets
 
 # Full screen chart: the market picker row (instrument + symbol + live dot) is
 # hidden so the candles get its grid row.

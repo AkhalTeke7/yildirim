@@ -11,6 +11,72 @@ export function positionRatio(d) {
   return Number.isFinite(risk) && risk > 0 ? Math.abs(d.p2 - d.p1) / risk : null;
 }
 
+/**
+ * Read a trade plan off whatever is actually on the chart.
+ *
+ * A position tool is the first and best source: it carries entry, target and
+ * stop in one object. But a screenshot usually has the levels drawn as labeled
+ * horizontal lines (`TP 4170`, `SL 4140`, `entry 4152`) or as a plain position
+ * box whose stop was never dragged — and the send-to-journal sheet used to
+ * file nothing at all in that case, leaving the entry with no TP/SL. This
+ * reads a note or a shape label for a target/stop/entry keyword and pairs the
+ * levels, so a chart full of labelled lines still files a complete trade.
+ *
+ * @returns {null | {direction: string, entry: number|null, target: number|null,
+ *                   stop: number|null, riskReward: number|null, source: string}}
+ */
+export function detectTradePlan(drawings) {
+  const list = Array.isArray(drawings) ? drawings.filter(Boolean) : [];
+  const position = list.find((drawing) => isPosition(drawing.tool));
+  if (position) {
+    const stop = Number.isFinite(position.stopPrice) ? position.stopPrice : null;
+    const reward = Math.abs(position.p2 - position.p1);
+    const risk = stop == null ? null : Math.abs(position.p1 - stop);
+    return {
+      direction: position.tool === 'short' ? 'Short' : 'Long',
+      entry: position.p1,
+      target: position.p2,
+      stop,
+      riskReward: risk && risk > 0 && reward ? reward / risk : null,
+      source: 'position',
+    };
+  }
+  // Labelled horizontal levels: `h` lines (and any drawing whose note names a
+  // level). Keys are matched on whole words so "support" is not read as `sp`.
+  const TARGET = /\b(tp|t\/p|target|take[\s-]?profit|reward|exit)\b/i;
+  const STOP = /\b(sl|s\/l|stop|stop[\s-]?loss|risk|invalidation)\b/i;
+  const ENTRY = /\b(entry|enter|open|fill|buy|sell)\b/i;
+  const labelled = [];
+  list.forEach((drawing) => {
+    const text = String(drawing.note || drawing.label || drawing.text || '').trim();
+    const level = Number.isFinite(drawing.p1) ? drawing.p1 : null;
+    if (level == null) return;
+    if (TARGET.test(text)) labelled.push({ kind: 'target', price: level, text });
+    else if (STOP.test(text)) labelled.push({ kind: 'stop', price: level, text });
+    else if (ENTRY.test(text)) labelled.push({ kind: 'entry', price: level, text });
+  });
+  const target = labelled.find((entry) => entry.kind === 'target')?.price ?? null;
+  const stop = labelled.find((entry) => entry.kind === 'stop')?.price ?? null;
+  const entry = labelled.find((entry) => entry.kind === 'entry')?.price ?? null;
+  if (target == null && stop == null) return null;
+  // Direction: a target above the entry is long, below is short. Without an
+  // entry, a stop below the target is the long case; the reverse is short.
+  const reference = entry ?? (stop != null && target != null ? (target > stop ? stop : target) : target ?? stop);
+  const direction = target != null && reference != null
+    ? (target >= reference ? 'Long' : 'Short')
+    : 'Long';
+  const reward = entry != null && target != null ? Math.abs(target - entry) : null;
+  const risk = entry != null && stop != null ? Math.abs(entry - stop) : null;
+  return {
+    direction,
+    entry,
+    target,
+    stop,
+    riskReward: risk && risk > 0 && reward ? reward / risk : null,
+    source: 'levels',
+  };
+}
+
 /** Data-space edits shared by chart interaction and tests; the source is never mutated. */
 export function editDrawing(original, part, start, point) {
   const d = { ...original };

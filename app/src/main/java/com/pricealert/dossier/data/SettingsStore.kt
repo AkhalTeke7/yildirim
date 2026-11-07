@@ -59,6 +59,15 @@ data class AppSettings(
      * hidden for that instrument and timeframe only.
      */
     val hiddenIndicators: String = "{}",
+    /**
+     * Drawing tools the trader pinned with a star, in pin order.
+     *
+     * The rail groups its tools now (pointer / lines / shapes / positions), and a
+     * pinned tool also appears as its own row above the groups — the phone twin of
+     * the web palette's starred tools. Stored as comma-separated `DrawingTool.id`
+     * values so an unknown or retired id is simply skipped when read.
+     */
+    val pinnedDrawingTools: String = "",
 )
 
 class SettingsStore(private val context: Context) {
@@ -83,6 +92,7 @@ class SettingsStore(private val context: Context) {
         val CHART_BACKGROUND = longPreferencesKey("chart_background")
         val CHECKLIST = stringPreferencesKey("pre_trade_checklist_json")
         val HIDDEN_INDICATORS = stringPreferencesKey("hidden_chart_indicators_json")
+        val PINNED_DRAWING_TOOLS = stringPreferencesKey("pinned_drawing_tools")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -109,6 +119,7 @@ class SettingsStore(private val context: Context) {
             chartDrawings = p[Keys.CHART_DRAWINGS] ?: "{}",
             checklist = p[Keys.CHECKLIST] ?: "{}",
             hiddenIndicators = p[Keys.HIDDEN_INDICATORS] ?: "{}",
+            pinnedDrawingTools = p[Keys.PINNED_DRAWING_TOOLS] ?: "",
         )
     }
 
@@ -183,6 +194,23 @@ class SettingsStore(private val context: Context) {
     suspend fun updateChartDrawings(transform: (String) -> String) {
         context.dataStore.edit { prefs ->
             prefs[Keys.CHART_DRAWINGS] = transform(prefs[Keys.CHART_DRAWINGS] ?: "{}")
+        }
+    }
+
+    /**
+     * Pins or unpins one drawing tool, inside the DataStore transaction.
+     *
+     * The rail and the toolbar both read [AppSettings.pinnedDrawingTools], so a pin
+     * made from either surface is the same pin — and reading the current value in
+     * the transaction means two quick taps cannot drop one of them.
+     */
+    suspend fun togglePinnedDrawingTool(id: String) {
+        if (id.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.PINNED_DRAWING_TOOLS] ?: "")
+                .split(',').map(String::trim).filter(String::isNotEmpty).toMutableList()
+            if (!current.remove(id)) current += id
+            prefs[Keys.PINNED_DRAWING_TOOLS] = current.joinToString(",")
         }
     }
 

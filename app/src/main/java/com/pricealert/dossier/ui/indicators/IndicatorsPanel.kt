@@ -5,10 +5,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,7 +50,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -120,13 +129,66 @@ internal fun IndicatorsPanel(
     }
 
     val editorState = editor
-    Box(modifier.fillMaxSize().background(Color(0xF2050403))) {
-        Column(Modifier.fillMaxSize()) {
+    // The panel is a page, not a floating card over a live chart: it eats every
+    // touch in the window. Without the explicit `clickable` the scrim was only a
+    // colour — a tap in it went through to the chart underneath, which then
+    // scrolled and dragged the drawings this panel had just changed.
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color(0xF2050403))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            // A tap alone is not enough: a vertical swipe on a blank part of the
+            // panel cancels the click and the drag goes to the page's LazyColumn,
+            // so the chart scrolled behind the panel that was covering it. Holding
+            // the pointer stream here — the same guard the admin screens use —
+            // stops every gesture from reaching what is underneath.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+            .semantics { contentDescription = "Indicator settings" },
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                // The panel is a full page, so its own header has to clear the
+                // status bar and its last row the gesture bar — the page behind it
+                // supplies neither once this Box paints over the whole window.
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                )
+                .padding(top = 6.dp),
+        ) {
             // header
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // A real, labelled close control at the top of the panel — the
+                // old bare glyph was both hard to hit and easy to miss.
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.panel2)
+                        .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
+                        .clickable { onClose() }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .semantics { contentDescription = "Close indicator settings" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = null, tint = palette.bone, modifier = Modifier.size(16.dp))
+                    Text(
+                        "Close",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 1.sp,
+                        color = palette.bone,
+                    )
+                }
                 Column(Modifier.weight(1f)) {
                     MonoLabel("PINE PLATFORM", palette.red)
                     Text(
@@ -135,13 +197,6 @@ internal fun IndicatorsPanel(
                         fontSize = 22.sp,
                         color = palette.bone,
                     )
-                }
-                Box(
-                    Modifier.clip(RoundedCornerShape(4.dp))
-                        .clickable { onClose() }
-                        .padding(8.dp),
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = palette.muted)
                 }
             }
             Text(
@@ -548,20 +603,50 @@ private fun AttachedRow(
             }
             Switch(checked = item.visible, onCheckedChange = onVisible)
             if ((runtime?.inputs?.size ?: 0) > 0) {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = "Settings",
-                    tint = if (expanded) palette.bone else palette.muted,
-                    modifier = Modifier.size(17.dp).clickable { onToggleExpand() },
-                )
+                // A 17 dp glyph next to the switch read as a stray icon: no target
+                // ring, no label, wedged against the switch's own padding. The
+                // settings control is now its own bordered button with a proper
+                // 32 dp hit area and a caret that says it opens something.
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (expanded) palette.panel2 else Color.Transparent)
+                        .border(1.dp, if (expanded) palette.lineStrong else palette.line, RoundedCornerShape(6.dp))
+                        .clickable { onToggleExpand() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .semantics { contentDescription = if (expanded) "Hide input settings" else "Show input settings" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = null,
+                        tint = if (expanded) palette.bone else palette.muted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        "INPUTS",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 8.sp,
+                        letterSpacing = 0.8.sp,
+                        color = if (expanded) palette.bone else palette.muted,
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
             }
-            Icon(
-                Icons.Filled.Delete,
-                contentDescription = "Remove from chart",
-                tint = palette.muted,
-                modifier = Modifier.size(17.dp).clickable { onRemove() },
-            )
+            // The remove control keeps its own separated target for the same
+            // reason — next to a switch, a bare glyph is an accidental tap.
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onRemove() }
+                    .semantics { contentDescription = "Remove from chart" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Delete, contentDescription = null, tint = palette.muted, modifier = Modifier.size(16.dp))
+            }
         }
 
         runtime?.let { run ->

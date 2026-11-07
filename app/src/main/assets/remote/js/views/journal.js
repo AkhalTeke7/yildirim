@@ -15,7 +15,12 @@ import {
   pill, render, sectionLabel, state, toast,
 } from '../ui.js';
 
-const OUTCOMES = ['WIN', 'LOSS', 'BE'];
+// Decided results first, then the two undecided states. `OPEN` is a plan still on
+// the chart and `ANALYSIS` a snapshot with no levels; mapping either of them to
+// `BE` (which is a *closed* flat trade) is what made every idea from the chart
+// read as a breakeven in the calendar and the win/loss split.
+const OUTCOMES = ['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'];
+const DECIDED_OUTCOMES = ['WIN', 'LOSS', 'BE'];
 const DIRECTIONS = ['Long', 'Short'];
 
 export default async function journalView(ctx, container, feature) {
@@ -594,7 +599,11 @@ function toneOfValue(value) {
       onClick: () => { draft.journal = entry.id; paintJournals(); },
     })));
     paintJournals();
+    // `.row--end` aligns this row's children on their bottom edge and gives the
+    // field the leftover width, so the button sits on the input's baseline instead
+    // of floating above it (the label line above the input was the whole offset).
     const quickStrategy = field({ label: 'Quick add strategy', placeholder: 'e.g. Supply zone' });
+    quickStrategy.classList.add('journal-quick-add__field');
     const addStrategy = button('+ Add', { variant: 'ghost', onClick: async () => {
       const name = quickStrategy.input.value.trim();
       if (!name) return;

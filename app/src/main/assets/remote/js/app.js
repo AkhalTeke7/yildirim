@@ -21,7 +21,8 @@ import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket } from './socket.js';
 import { createRouter, takePairingCode } from './router.js';
 import {
-  button, chip, el, field, icon, installToasts, mono, pill, pulse, render, sectionLabel, state, table, toast,
+  adoptTitles, button, chip, el, field, icon, installToasts, installTooltips, mono, pill, pulse, render,
+  sectionLabel, state, table, toast,
 } from './ui.js';
 
 /** View modules, lazy-loaded one page at a time. */
@@ -57,6 +58,10 @@ let router = null;
 let pendingPairCode = '';
 
 installToasts();
+// Fast, short tooltips for the whole app — one layer, every `title`/`data-tip`.
+installTooltips();
+// Views repaint their own subtrees; make the pass reachable without another import.
+window.adoptTitles = adoptTitles;
 pendingPairCode = takePairingCode();
 boot();
 
@@ -504,7 +509,12 @@ async function mountView(feature, params) {
   render(mainEl, state({ title: `Loading ${feature.title}`, text: feature.summary || '', spin: true }));
   try {
     const module = await loader();
-    return await module.default(ctx, mainEl, feature, params || {});
+    const mounted = await module.default(ctx, mainEl, feature, params || {});
+    // A view builds its controls with long `title` strings; move them onto the
+    // fast, short tooltip layer as soon as the page exists. Views that repaint
+    // themselves call `adoptTitles()` again for their own subtree.
+    window.requestAnimationFrame(() => adoptTitles(mainEl));
+    return mounted;
   } catch (error) {
     render(mainEl, state({
       title: 'This page could not be rendered',

@@ -52,7 +52,8 @@ import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.journal.JournalChartRenderer
 import com.pricealert.dossier.journal.JournalWebExporter
-import com.pricealert.dossier.journal.positionSummary
+import com.pricealert.dossier.journal.hasLevels
+import com.pricealert.dossier.journal.tradePlan
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierTextField
@@ -226,21 +227,29 @@ internal fun SendToJournalSheet(
                             Text("Rendering…", color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp)
                         }
                     }
-                    if (position != null) {
+                    if (position != null && position.hasLevels()) {
                         Row(
                             Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             LevelChip(position.direction, if (position.direction == "Long") palette.up else palette.red)
-                            LevelChip("Entry ${formatPrice(position.entry, precision)}", palette.bone)
-                            LevelChip("Target ${formatPrice(position.target, precision)}", palette.up)
+                            if (position.entry != 0.0) LevelChip("Entry ${formatPrice(position.entry, precision)}", palette.bone)
+                            if (position.target != 0.0) LevelChip("Target ${formatPrice(position.target, precision)}", palette.up)
                             position.stop?.let { LevelChip("Stop ${formatPrice(it, precision)}", palette.red) }
                             position.riskReward?.let { LevelChip(String.format(Locale.US, "R:R 1:%.2f", it), palette.muted) }
                         }
+                    } else {
+                        // Say why the card is empty instead of leaving the trader to
+                        // guess: the levels come from a position tool or from lines
+                        // noted TP / SL, and the entry is filed as analysis.
+                        Text(
+                            "No entry, target or stop on the chart — filed as analysis. Draw a position tool, or note a line TP / SL.",
+                            color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                        )
                     }
 
                     // Journals — one folder per book; Backtest/Live are built in.
-                    MonoLabel("JOURNAL", palette.red)
+                    MonoLabel("SEND JOURNAL TO?", palette.red)
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -300,7 +309,7 @@ internal fun SendToJournalSheet(
                     }
 
                     // Strategies
-                    MonoLabel("STRATEGIES · PICK ONE OR MORE — SYNCED WITH THE JOURNAL", palette.red)
+                    MonoLabel("STRATEGIES · PICK ONE OR MORE", palette.red)
                     if (knownStrategies.isEmpty()) {
                         Text("Loading strategies…", color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp)
                     } else {
@@ -447,7 +456,10 @@ internal fun SendToJournalSheet(
 
 @Composable
 private fun rememberedPosition(drawings: List<ChartDrawing>) = remember(drawings) {
-    drawings.firstNotNullOfOrNull { it.positionSummary() }
+    // A position tool first, then the TP/SL levels drawn as labelled lines — the
+    // same rule the capture service files with, so the preview and the stored row
+    // can never disagree.
+    tradePlan(drawings)?.takeIf { it.hasLevels() }
 }
 
 @Composable

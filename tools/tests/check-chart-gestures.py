@@ -65,9 +65,13 @@ assert ".chart-card--full .chart-body" in css
 # The floating palette is icon-only, left-glued and drags on the Y axis only.
 assert "function updatePinnedTools()" in markets and "icon(entry.icon, 18)" in markets
 assert "chart-pinned-tool__label" not in markets
-assert "const PINNED_LEFT_PX = 10;" in markets
-assert "pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };" in markets
-assert "pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;" in markets
+# The starred-tools palette is dragged freely over the whole chart: the drag
+# records both axes and clamps against the chart surface, not a fixed left edge.
+assert "pinnedDrag = {" in markets and "left: box.left - root.left," in markets
+assert "x: event.clientX" in markets and "y: event.clientY" in markets
+assert "pinnedToolsContainer.addEventListener('pointermove', movePinnedDrag);" in markets
+assert "const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);" in markets
+assert "const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);" in markets
 # The replay now borrows the main chart: the button passes a host (overlay,
 # paint, exit) instead of opening a second chart inside a dialog.
 assert "historyButton = button('Replay'" in markets

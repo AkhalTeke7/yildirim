@@ -14,6 +14,29 @@ export const REPLAY_SEED_BARS = 6;
 export const REPLAY_CONTEXT_MAX_BARS = 5_000;
 export const REPLAY_STEP_MS = 80;
 export const REPLAY_SPEEDS = [1, 2, 5, 10, 20, 60, 120];
+
+/**
+ * The reveal cadence for a burst of [count] candles — shared by the chart and the
+ * replay view so "one candle at a time" means the same thing on both sides.
+ *
+ * A speed burst hands the chart many bars in one snapshot. The chart reveals them
+ * one after another instead of as a block: each bar starts its own ease-out,
+ * offset by `stagger`. The stagger is never allowed below one 60 Hz frame — a
+ * 2 ms offset puts several bars in the *same* painted frame, which is exactly the
+ * "many candles at once" the report is about.
+ */
+export const REVEAL_PER_BAR_MS = 220;
+export const REVEAL_MIN_FRAME_MS = 16;
+export const REVEAL_MAX_STAGGER_MS = 34;
+export function revealStagger(count) {
+  if (count <= 1) return 0;
+  const even = Math.round(REVEAL_PER_BAR_MS / count);
+  return Math.min(REVEAL_MAX_STAGGER_MS, Math.max(REVEAL_MIN_FRAME_MS, even));
+}
+/** Total wall time a [count]-bar burst takes, stagger + the last bar's own ease. */
+export function revealDuration(count) {
+  return REVEAL_PER_BAR_MS + revealStagger(count) * Math.max(0, count - 1);
+}
 export const SUPPORTED_MINUTES = [1, 2, 3, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, MAX_MINUTES];
 
 /** Wire value -> minutes of one replay candle. */
@@ -32,7 +55,7 @@ const MINUTES_INTERVAL = {
 
 const INTERVAL_LABELS = {
   '1S': '1S', '5S': '5S', '10S': '10S',
-  '1': '1M', '2': '2M', '3': '3M', '5': '5M', '10': '10M', '15': '15M', '30': '30M',
+  '1': '1M', '2': '2M', '3': '3M', '5': '5M', '10M': '10M', '10': '10M', '15': '15M', '30': '30M',
   '45M': '45M', '1H': '1H', '2H': '2H', '3H': '3H', '4H': '4H', '5H': '5H',
   '1D': '1D',
 };

@@ -348,7 +348,7 @@ export default async function marketsView(ctx, container, feature) {
   let indicatorDispose = null;
   let indicatorDialog = null;
   const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
-  const indicatorButton = iconButton('function', { title: 'Chart indicators', onClick: async () => {
+  const indicatorButton = iconButton('function', { title: 'Indicators', onClick: async () => {
     if (indicatorDialog) return;
     let closed = false;
     indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
@@ -366,7 +366,7 @@ export default async function marketsView(ctx, container, feature) {
   const settingsButton = iconButton('sliders', { title: 'Chart settings', onClick: openAppearance });
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
-  const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
+  const expandButton = iconButton('expand', { title: 'Full screen', onClick: () => toggleFullChart() });
   expandButton.classList.add('chart-expand-button');
   const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
@@ -377,7 +377,7 @@ export default async function marketsView(ctx, container, feature) {
   // the floating control strip drawn over the candles; the module fills it.
   const replayOverlay = el('div', { class: 'chart-replay-host' });
   let replaying = false;
-  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay · Historical backtest', onClick: () => {
+  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
     historyDialog?.close();
     historyDialog = openHistoricalBacktest(snapshot.symbol, {
@@ -420,7 +420,7 @@ export default async function marketsView(ctx, container, feature) {
   historyButton.setAttribute('aria-label', 'Replay backtest');
   // Send to journal: the same action the phone puts on the chart rail. The chart
   // argument is resolved lazily because the canvas is created further down.
-  const journalButton = button('Journal', { variant: 'ghost', icon: 'book', title: 'Send to journal · fills session and time for you', onClick: () => {
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'book', title: 'Send to journal', onClick: () => {
     openSendToJournal({
       chart,
       snapshot: {
@@ -475,6 +475,10 @@ export default async function marketsView(ctx, container, feature) {
   const drawingButtons = new Map();
   const drawingRail = el('div', { class: 'chart-drawing-rail', role: 'toolbar', 'aria-label': 'Drawing tools', 'aria-orientation': 'vertical' });
   // Group the existing working tools; no placeholder controls for later phases.
+  // A group is one icon that opens the family it belongs to (the phone's own
+  // drawing rail behaves the same way), so the rail stays four rows tall instead
+  // of one row per tool, and every tool in the family carries a star that pins
+  // it to the floating palette over the chart.
   const drawingGroups = [
     ['Pointer', ['none', 'erase']],
     ['Lines', ['trend', 'ray', 'line', 'h', 'v']],
@@ -495,7 +499,7 @@ export default async function marketsView(ctx, container, feature) {
   // dragging it ("it feels locked").
   const PINNED_POS_KEY = 'yildirim.chart.pinnedToolsPosition';
   const PINNED_EDGE = 10;
-  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag the starred tools', 'aria-label': 'Drag the starred tools' }, '\u2807');
+  const pinnedGrip = el('div', { class: 'chart-pinned-tools__grip', title: 'Drag to move', 'aria-label': 'Drag the starred tools' }, '\u2807');
   pinnedToolsContainer.append(pinnedGrip);
   let pinnedDrag = null;
   let pinnedRestored = false;
@@ -511,7 +515,6 @@ export default async function marketsView(ctx, container, feature) {
     const y = parsePx(pinnedToolsContainer.style.top) ?? PINNED_EDGE;
     pinnedToolsContainer.style.left = `${Math.round(Math.max(0, Math.min(maxX, x)))}px`;
     pinnedToolsContainer.style.top = `${Math.round(Math.max(0, Math.min(maxY, y)))}px`;
-    pinnedToolsContainer.style.insetInlineStart = 'auto';
   };
   const savePinnedPosition = () => {
     try {
@@ -531,35 +534,52 @@ export default async function marketsView(ctx, container, feature) {
     pinnedToolsContainer.style.left = left != null ? `${left}px` : `${PINNED_EDGE}px`;
     clampPinned();
   };
+  // Every drag target of the palette listens on the container itself and the
+  // pointer is captured by it. Listening for the move on the grip alone meant a
+  // drag only tracked while the finger stayed inside the 14px grip — and because
+  // the palette is a child of the plot, it read as "it only slides along the
+  // axis" rather than floating over the chart.
   const startPinnedDrag = (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
     // The whole bar drags — grip and dead space both. Only the buttons (chips,
     // unpin crosses) keep their click: a press that lands on one is not a drag.
     if (event.target.closest?.('button')) return;
     const box = pinnedToolsContainer.getBoundingClientRect();
-    pinnedDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top };
-    pinnedGrip.setPointerCapture?.(event.pointerId);
+    // Bounds come from the chart surface, not from the palette: the chips float
+    // over candles, axes and the legend, and only the plot's own rectangle stops
+    // them. The plot is `chartRoot`, which carries the canvas plus every overlay.
+    const root = chartRoot.getBoundingClientRect();
+    pinnedDrag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: box.left - root.left,
+      top: box.top - root.top,
+    };
+    pinnedToolsContainer.setPointerCapture?.(event.pointerId);
+    pinnedToolsContainer.classList.add('is-dragging');
     event.preventDefault();
     event.stopPropagation();
   };
-  pinnedToolsContainer.addEventListener('pointerdown', startPinnedDrag);
-  pinnedGrip.addEventListener('pointermove', (event) => {
+  const movePinnedDrag = (event) => {
     if (!pinnedDrag || pinnedDrag.id !== event.pointerId) return;
     const root = chartRoot.getBoundingClientRect();
     const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
     const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
-    pinnedToolsContainer.style.left = `${Math.round(Math.max(0, Math.min(maxX, pinnedDrag.left - root.left + event.clientX - pinnedDrag.x)))}px`;
-    pinnedToolsContainer.style.top = `${Math.round(Math.max(0, Math.min(maxY, pinnedDrag.top - root.top + event.clientY - pinnedDrag.y)))}px`;
-    pinnedToolsContainer.style.insetInlineStart = 'auto';
+    pinnedToolsContainer.style.left = `${Math.round(Math.max(0, Math.min(maxX, pinnedDrag.left + event.clientX - pinnedDrag.x)))}px`;
+    pinnedToolsContainer.style.top = `${Math.round(Math.max(0, Math.min(maxY, pinnedDrag.top + event.clientY - pinnedDrag.y)))}px`;
     event.preventDefault();
-  });
+  };
   const endPinnedDrag = (event) => {
     if (pinnedDrag?.id !== event.pointerId) return;
     pinnedDrag = null;
+    pinnedToolsContainer.classList.remove('is-dragging');
     savePinnedPosition();
   };
-  pinnedGrip.addEventListener('pointerup', endPinnedDrag);
-  pinnedGrip.addEventListener('pointercancel', endPinnedDrag);
+  pinnedToolsContainer.addEventListener('pointerdown', startPinnedDrag);
+  pinnedToolsContainer.addEventListener('pointermove', movePinnedDrag);
+  pinnedToolsContainer.addEventListener('pointerup', endPinnedDrag);
+  pinnedToolsContainer.addEventListener('pointercancel', endPinnedDrag);
   if (typeof ResizeObserver !== 'undefined') {
     const clampObserver = new ResizeObserver(() => clampPinned());
     clampObserver.observe(chartRoot);
@@ -643,14 +663,77 @@ export default async function marketsView(ctx, container, feature) {
     });
   }
 
+  // One row per family: the family's own icon opens a flyout with every tool it
+  // holds, each with the star that pins it over the chart. Built once, then only
+  // the pressed/flyout state is repainted, so the rail never grows into a column
+  // of every tool the chart owns.
+  const groupButtons = new Map();
+  const groupFlyouts = new Map();
+  const drawingGroupsMap = new Map(drawingGroups.map(([label, ids]) => [label, ids]));
+  let openGroup = null;
+  const closeGroupSheet = () => {
+    if (openGroup == null) return;
+    const open = groupFlyouts.get(openGroup);
+    openGroup = null;
+    if (!open) return;
+    open.hidden = true;
+    open.sheet.classList.remove('is-open');
+    const trigger = groupButtons.get(open.id);
+    trigger?.setAttribute('aria-expanded', 'false');
+    trigger?.classList.remove('is-open');
+  };
+  const openGroupSheet = (id) => {
+    const flyout = groupFlyouts.get(id);
+    const trigger = groupButtons.get(id);
+    if (!flyout || !trigger) return;
+    closeGroupSheet();
+    openGroup = id;
+    flyout.hidden = false;
+    flyout.sheet.classList.add('is-open');
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.classList.add('is-open');
+  };
+  const paintGroupState = (activeTool) => {
+    groupButtons.forEach((button, id) => {
+      const ids = drawingGroupsMap.get(id) || [];
+      button.setAttribute('aria-pressed', String(ids.includes(activeTool)));
+    });
+  };
   for (const [label, ids] of drawingGroups) {
-    const buttons = el('div', { class: 'chart-drawing-group__tools' });
-    ids.forEach(id => {
-      const entry = DRAWING_TOOLS.find(item => item.id === id);
-      if (!entry) return;
-      const node = iconButton(entry.icon, { title: entry.label, onClick: () => selectDrawingTool(entry.id) });
+    const tools = ids.map(id => DRAWING_TOOLS.find(item => item.id === id)).filter(Boolean);
+    if (!tools.length) continue;
+    const trigger = el('button', {
+      class: 'chart-drawing-group__trigger',
+      type: 'button',
+      title: `${label} · ${tools.length} tools`,
+      'aria-label': `${label} · ${tools.length} tools`,
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
+      onClick: (event) => {
+        event.stopPropagation();
+        if (openGroup === label) closeGroupSheet();
+        else openGroupSheet(label);
+      },
+    }, icon(tools[0].icon, 18));
+    groupButtons.set(label, trigger);
+    const sheet = el('div', { class: 'chart-tool-flyout', role: 'menu', 'aria-label': `${label} tools` });
+    const toolsRow = el('div', { class: 'chart-tool-flyout__tools' });
+    tools.forEach((entry) => {
+      const id = entry.id;
+      const node = el('button', {
+        class: 'chart-tool-flyout__tool',
+        type: 'button',
+        title: entry.label,
+        'aria-label': entry.label,
+        'aria-pressed': String(entry.id === 'none'),
+        onClick: (event) => {
+          event.stopPropagation();
+          selectDrawingTool(entry.id);
+          closeGroupSheet();
+        },
+      }, el('span', { class: 'chart-tool-flyout__icon' }, icon(entry.icon, 18)),
+         el('span', { class: 'chart-tool-flyout__label', text: entry.label }));
       node.dataset.tool = entry.id;
-      node.setAttribute('aria-pressed', String(entry.id === 'none'));
       drawingButtons.set(entry.id, node);
       // The handler reads the set, never a value captured at build time: that stale
       // copy made a second press repeat the first, so nothing could be unpinned.
@@ -659,18 +742,30 @@ export default async function marketsView(ctx, container, feature) {
         type: 'button',
         title: pinnedTools.has(id) ? 'Unpin tool' : 'Pin tool',
         'aria-pressed': String(pinnedTools.has(id)),
+        'aria-label': `${pinnedTools.has(id) ? 'Unpin' : 'Pin'} ${entry.label}`,
         onClick: (event) => {
           event.stopPropagation();
-          togglePin(id);
+          togglePin(entry.id);
         },
       }, pinnedTools.has(id) ? '★' : '☆');
-      pinBtn.setAttribute('aria-label', `${pinnedTools.has(id) ? 'Unpin' : 'Pin'} ${entry.label}`);
-      pinButtons.set(entry.id, pinBtn);
-      buttons.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
+      pinButtons.set(id, pinBtn);
+      toolsRow.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
     });
-    drawingRail.appendChild(el('section', { class: 'chart-drawing-group', 'aria-label': label },
-      el('div', { class: 'chart-drawing-group__label', text: label }), buttons));
+    sheet.append(el('div', { class: 'chart-tool-flyout__head' }, label), toolsRow);
+    const wrap = el('div', { class: 'chart-drawing-group' }, trigger, sheet);
+    flyout.hidden = true;
+    groupFlyouts.set(label, { id: label, hidden: true, sheet, wrap });
+    drawingRail.appendChild(wrap);
   }
+  // Any tap outside a flyout closes it, exactly like the rest of the page's menus.
+  const onGroupDismiss = (event) => {
+    if (openGroup == null) return;
+    if (event.target.closest?.('.chart-tool-flyout, .chart-drawing-group__trigger')) return;
+    closeGroupSheet();
+  };
+  document.addEventListener('pointerdown', onGroupDismiss, true);
+  off.push(() => document.removeEventListener('pointerdown', onGroupDismiss, true));
+  off.push(() => closeGroupSheet());
   updatePinnedTools();
   const drawingColor = el('input', {
     class: 'chart-drawing-color', type: 'color', value: '#f0b90b', title: 'Drawing colour',
@@ -681,19 +776,14 @@ export default async function marketsView(ctx, container, feature) {
     class: 'chart-drawing-width', title: 'Drawing width', 'aria-label': 'Drawing width',
     onChange: (event) => chart.setDrawingStyle({ width: Number(event.target.value) }),
   }, [1, 1.6, 2.4, 3.2].map((w) => el('option', { value: String(w), selected: w === 1.6, text: `${w}px` })));
-  // The rail also carries the two trade-log actions the top toolbar has: rewind
-  // for the historical backtest and the book for send to journal — the same pair
-  // the phone's chart rail shows. They delegate to the toolbar buttons so the
-  // behaviour, title and disabled state stay in one place.
-  const replayRailButton = iconButton('rewind', { title: 'Replay · Historical backtest', onClick: () => historyButton.click() });
-  replayRailButton.setAttribute('aria-label', 'Replay backtest');
-  const journalRailButton = iconButton('book', { title: 'Send to journal · fills session and time for you', onClick: () => journalButton.click() });
-  journalRailButton.setAttribute('aria-label', 'Send to journal');
+  // Undo/redo/clear only: replay and send-to-journal live on the top rail, and
+  // the left rail used to repeat them, which made the same action appear twice
+  // on one screen.
   const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
-  const clearDrawingsButton = iconButton('trash', { title: 'Clear unlocked drawings', onClick: () => chart.clearDrawings() });
+  const clearDrawingsButton = iconButton('trash', { title: 'Clear drawings', onClick: () => chart.clearDrawings() });
   let multiSelecting = false;
-  const multiSelectButton = iconButton('multiselect', { title: 'Select multiple drawings', onClick: () => {
+  const multiSelectButton = iconButton('multiselect', { title: 'Select multiple', onClick: () => {
     multiSelecting = !multiSelecting;
     if (multiSelecting) {
       selectDrawingTool('none');
@@ -711,7 +801,7 @@ export default async function marketsView(ctx, container, feature) {
     el('div', { class: 'chart-tool-sidebar__scroll' },
       drawingRail,
       el('div', { class: 'chart-tool-sidebar__actions', role: 'group', 'aria-label': 'Drawing actions' },
-        multiSelectButton, undoButton, redoButton, replayRailButton, journalRailButton, clearDrawingsButton,
+        multiSelectButton, undoButton, redoButton, clearDrawingsButton,
         el('div', { class: 'chart-tool-sidebar__style', role: 'group', 'aria-label': 'Drawing style' }, drawingColor, drawingWidth))));
   const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
   function selectDrawingTool(id) {
@@ -722,6 +812,7 @@ export default async function marketsView(ctx, container, feature) {
     }
     chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
+    paintGroupState(id);
     if (id !== 'none') {
       closeObjectMenu();
       alertPicking = false;
@@ -1146,9 +1237,16 @@ export default async function marketsView(ctx, container, feature) {
     onLevel: (level) => openObjectMenu(level),
     onDrawingsChange: persistDrawings,
     onToolChange: selectDrawingTool,
-    onSelectionChange: (drawing, selection = []) => {
+    onSelectionChange: (drawing, selection = [], reason = 'tap') => {
       selectedDrawing = drawing;
       if (!drawing) { drawingMenu.style.display = 'none'; return; }
+      // The menu is a deliberate-click affordance. A first draw, a drag or a
+      // resize selects the tool but must not cover the candles mid-gesture;
+      // only a tap (or reopening a tool that is already selected) shows it.
+      if (reason !== 'tap') {
+        if (drawingMenu.style.display !== 'none') drawingMenu.style.display = 'none';
+        return;
+      }
       buildDrawingMenu(drawing, selection);
       drawingMenu.style.display = 'flex';
       clampDmenu();
@@ -1323,7 +1421,7 @@ export default async function marketsView(ctx, container, feature) {
           class: `chart-interval-quick__item${active ? ' is-active' : ''}`,
           type: 'button',
           'aria-pressed': String(active),
-          title: `Show ${entry.label} candles`,
+          title: `Show ${entry.label}`,
           onClick: () => openChart(null, entry.value),
           text: entry.label,
         }));
@@ -1333,51 +1431,108 @@ export default async function marketsView(ctx, container, feature) {
     renderStatus();
   }
 
+  /**
+   * Which family a timeframe belongs to, for the grouped list.
+   *
+   * The panel is read the way a trader thinks about time: seconds, minutes,
+   * hours, days. One alphabetical column of fifteen codes made `45M` sit next to
+   * `4H` with nothing to say they are different magnitudes.
+   */
+  const intervalFamily = (entry) => {
+    const value = String(entry.value || '');
+    const label = String(entry.label || value).toLowerCase();
+    if (/^\d+$/.test(value) && Number(value) <= 3 && label.includes('s') && !label.includes('m')) return 'Seconds';
+    if (/s$/i.test(value) || /second/.test(label)) return 'Seconds';
+    if (value === '1D' || /day/.test(label)) return 'Days';
+    if (/^\d+h$/i.test(value) || /hour/.test(label) || /^\dH$/i.test(value)) return 'Hours';
+    return 'Minutes';
+  };
+  const INTERVAL_FAMILY_ORDER = ['Seconds', 'Minutes', 'Hours', 'Days'];
+
+  /** The star, as a real glyph so the fill can animate. */
+  const starGlyph = (starred) => {
+    const node = el('span', {
+      class: `chart-interval-item__star-glyph${starred ? ' is-on' : ''}`,
+      'aria-hidden': 'true',
+    });
+    node.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">'
+      + '<path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9z" '
+      + 'fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+    return node;
+  };
+
   function openIntervalList() {
     const current = focusedSnapshot();
     if (intervalDropdown) return;
-    const items = [...intervals].sort((a, b) => {
-      const aStar = starredIntervals.has(a.value) ? 0 : 1;
-      const bStar = starredIntervals.has(b.value) ? 0 : 1;
-      return aStar - bStar || intervals.indexOf(a) - intervals.indexOf(b);
+    const order = new Map(intervals.map((entry, index) => [entry.value, index]));
+    const families = new Map();
+    intervals.forEach((entry) => {
+      const family = intervalFamily(entry);
+      if (!families.has(family)) families.set(family, []);
+      families.get(family).push(entry);
     });
-    const rows = items.map((entry) => {
-      const starred = starredIntervals.has(entry.value);
-      const active = entry.value === current.interval;
-      return el('button', {
-        class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
-        type: 'button',
-        onClick: (event) => {
-          event.stopPropagation();
-          openChart(null, entry.value);
-          intervalDropdown.close();
-          intervalDropdown = null;
-        },
-      },
-      el('button', {
-        class: 'chart-interval-item__star',
-        type: 'button',
-        'aria-pressed': String(starred),
-        title: starred ? 'Remove favorite' : 'Add favorite',
-        onClick: (event) => {
-          event.stopPropagation();
-          if (starred) starredIntervals.delete(entry.value);
-          else starredIntervals.add(entry.value);
-          try { localStorage.setItem(STARRED_INTERVALS_KEY, JSON.stringify([...starredIntervals])); } catch { /* private mode */ }
-          renderIntervals();
-          intervalDropdown.close();
-          intervalDropdown = null;
-          openIntervalList();
-        },
-        text: starred ? '★' : '☆',
-      }),
-      el('span', { class: 'chart-interval-item__label', text: entry.label }),
-      active ? el('span', { class: 'chart-interval-item__active', text: '●' }) : null,
-      );
-    });
+    const sections = INTERVAL_FAMILY_ORDER
+      .filter((family) => families.has(family))
+      .map((family) => {
+        // Starred timeframes float to the top of their own family: the list stays
+        // scannable and a favourite is never below a fold.
+        const entries = [...families.get(family)].sort((a, b) => {
+          const aStar = starredIntervals.has(a.value) ? 0 : 1;
+          const bStar = starredIntervals.has(b.value) ? 0 : 1;
+          return aStar - bStar || (order.get(a.value) ?? 0) - (order.get(b.value) ?? 0);
+        });
+        return el('section', { class: 'chart-interval-family' },
+          el('div', { class: 'chart-interval-family__label', text: family.toUpperCase() }),
+          ...entries.map((entry) => {
+            const starred = starredIntervals.has(entry.value);
+            const active = entry.value === current.interval;
+            const star = el('button', {
+              class: `chart-interval-item__star${starred ? ' is-on' : ''}`,
+              type: 'button',
+              'aria-pressed': String(starred),
+              'aria-label': starred ? `Remove ${entry.label} from favourites` : `Add ${entry.label} to favourites`,
+              title: starred ? 'Unstar timeframe' : 'Star timeframe',
+              onClick: (event) => {
+                event.stopPropagation();
+                if (starred) starredIntervals.delete(entry.value);
+                else starredIntervals.add(entry.value);
+                try { localStorage.setItem(STARRED_INTERVALS_KEY, JSON.stringify([...starredIntervals])); } catch { /* private mode */ }
+                // Animate on the button that was pressed, then rebuild the list
+                // once the pop has played — re-rendering immediately would throw
+                // the animation away with the old node.
+                const glyph = star.querySelector('.chart-interval-item__star-glyph');
+                glyph?.classList.add(starred ? 'is-off' : 'is-pop');
+                star.setAttribute('aria-pressed', String(!starred));
+                star.classList.toggle('is-on', !starred);
+                window.setTimeout(() => {
+                  renderIntervals();
+                  intervalDropdown?.close();
+                  intervalDropdown = null;
+                  openIntervalList();
+                }, 180);
+              },
+            }, starGlyph(starred));
+            return el('div', {
+              class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
+              role: 'presentation',
+            },
+            el('button', {
+              class: 'chart-interval-item__pick',
+              type: 'button',
+              'aria-current': active ? 'true' : 'false',
+              onClick: () => {
+                openChart(null, entry.value);
+                intervalDropdown?.close();
+                intervalDropdown = null;
+              },
+            }, el('span', { class: 'chart-interval-item__label', text: entry.label })),
+            star,
+            );
+          }));
+      });
     intervalDropdown = modal({
       title: 'Timeframe',
-      body: el('div', { class: 'chart-interval-list', style: { padding: '10px 0', minWidth: '200px', maxHeight: '400px', overflowY: 'auto' } }, ...rows),
+      body: el('div', { class: 'chart-interval-list' }, ...sections),
       onClose: () => { intervalDropdown = null; },
     });
   }
@@ -1398,7 +1553,7 @@ export default async function marketsView(ctx, container, feature) {
     clear(chartActions);
     chartActions.append(
       iconButton('refresh', {
-        title: current.candles?.length ? `Reload ${current.candles.length} candles` : 'Reload candles',
+        title: 'Reload candles',
         onClick: () => openChart(),
       }));
     chartActions.lastChild.disabled = !current.symbol;

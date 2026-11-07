@@ -73,6 +73,65 @@ ok(runner.includes("ch === '-' && sql[i + 1] === '-'"),
 ok(runner.includes("ch === \"'\" || ch === '\"'"),
   'semicolons inside quotes do not split a statement');
 
+/* ------------------------------------------------------------- how wrangler is started */
+
+// Reported on Windows: every statement failed with `spawnSync npx.cmd EINVAL`.
+// Node refuses to spawn a `.cmd` without a shell, and the fallback was `npx.cmd`.
+const { existsSync, readFileSync: readJson } = await import('node:fs');
+const { join: joinPath } = await import('node:path');
+
+ok(runner.includes('process.execPath'),
+  'wrangler is started with this same node binary, not a platform shim');
+ok(runner.includes("'node_modules', 'wrangler', 'package.json'"),
+  'the package entry point is read from its package.json');
+ok(!/command: .*npx/.test(runner),
+  'npx is no longer a fallback — it is a .cmd on Windows and cannot be spawned');
+ok(!/command: shim/.test(runner),
+  'no PATH shim is spawned either: .cmd needs a shell, and a shell lets SQL through');
+ok(/if \(!WRANGLER\)/.test(runner),
+  'a missing local install exits immediately with a clear message');
+ok(!/command: localBin/.test(runner),
+  'the .bin shim is no longer run directly');
+ok(runner.includes('windowsHide'),
+  'a console window does not flash on Windows for every statement');
+ok(/error\.code === 'EINVAL'/.test(runner),
+  'EINVAL is named, because that is the code this failure produced');
+ok(runner.includes('function fatal('),
+  'a setup failure stops the run once instead of once per statement');
+
+// The real thing: can this machine run the package's entry point with node?
+const wranglerPkg = joinPath(ROOT, 'node_modules', 'wrangler', 'package.json');
+if (existsSync(wranglerPkg)) {
+  const pkg = JSON.parse(readJson(wranglerPkg, 'utf8'));
+  const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.wrangler;
+  ok(Boolean(bin), 'wrangler declares a bin entry');
+  ok(existsSync(joinPath(ROOT, 'node_modules', 'wrangler', bin)),
+    'and that entry exists on disk, so the resolver finds it');
+} else {
+  console.log('SKIP wrangler entry check (not installed here)');
+}
+
+/* ------------------------------------------------------------- every npm script */
+
+// Any script that says `wrangler` and relies on PATH breaks on Windows. Every one
+// of them has to go through a runner now.
+for (const name of ['dev', 'deploy', 'db:init', 'db:init:local', 'migrate', 'migrate:local']) {
+  ok(!/^wrangler\b/.test(pkg.scripts[name] || ''),
+    `npm run ${name} does not call wrangler through PATH`);
+}
+ok(pkg.scripts.deploy === 'node scripts/wrangler.mjs deploy',
+  'deploy goes through the wrapper');
+
+const wrapper = readFileSync(join(ROOT, 'scripts/wrangler.mjs'), 'utf8');
+ok(wrapper.includes('process.execPath'),
+  'the wrapper runs wrangler with the same node binary');
+ok(wrapper.includes("'node_modules', 'wrangler', 'package.json'"),
+  'and finds it through the local package.json');
+ok(wrapper.includes('process.exit(typeof error.status'),
+  "the wrapper carries wrangler's exit code, so a failed deploy fails npm");
+ok(wrapper.includes('Run `npm install`'),
+  'a missing install is one clear line, not a stack trace');
+
 /* ------------------------------------------------------------- every column exists */
 
 // Whatever the runner does, the columns have to be in some file it runs.

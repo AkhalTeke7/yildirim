@@ -3129,5 +3129,8 @@ private fun inboxJson(): JSONObject {
                 .put("id", item.id).put("title", item.title).put("body", item.body)
                 .put("level", item.level).put("url", item.url).put("imageUrl", item.imageUrl)
                 .put("publishedAt", item.publishedAt).put("read", item.read)
+                // The dashboard renders the same blocks the phone's sheet does.
+                // Empty for a plain message; the client falls back to body/url.
+                .put("article", item.article)
         })
 }

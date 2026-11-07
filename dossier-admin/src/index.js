@@ -1,3 +1,4 @@
+import { ArticleError, validateArticle } from './article.js';
 // Dossier admin — Cloudflare Worker.
 //
 //   /api/*        what the Android app talks to   (header X-App-Key, except /api/img/*)
@@ -86,6 +87,15 @@ async function readJson(request) {
 }
 
 const clip = (v, max) => String(v ?? '').trim().slice(0, max);
+
+/** Stored JSON back to a value. A row written by a broken client must not 500 the sync. */
+function safeParse(value) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
 const int = (v, d = 0) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : d);
 
 function toBase64(bytes) {
@@ -254,6 +264,10 @@ async function handleSync(request, env, url) {
       imageUrl: m.image_token ? `/api/img/${m.image_token}` : '',
       push: m.push === 1,
       publishedAt: m.publish_at,
+      // Parsed back into an object: the column is TEXT, but the app reads this
+      // field as a document. `hasArticle` lets a future client fetch a long
+      // article lazily instead of carrying it through every sync.
+      ...(m.article ? { article: safeParse(m.article), hasArticle: true } : {}),
     }));
 
   return json({ serverTime: t, cursor: s.at, backlog, config, messages, revoked: s.revoked });
@@ -267,6 +281,9 @@ async function handleReceipt(request, env) {
   const ids = (list) => (Array.isArray(list) ? list : []).map((x) => int(x)).filter((x) => x > 0).slice(0, MAX_BATCH);
   const delivered = ids(body.delivered);
   const opened = ids(body.opened);
+  // Only sent by app builds that draw article buttons; older Workers ignored the
+  // key, which is why the app treats a lost click as acceptable.
+  const clicked = ids(body.clicked);
   const t = now();
   const stmts = [
     ...delivered.map((id) =>
@@ -276,9 +293,14 @@ async function handleReceipt(request, env) {
       env.DB.prepare('INSERT OR IGNORE INTO receipts (message_id, device_id, delivered_at) VALUES (?,?,?)').bind(id, me.deviceId, t),
       env.DB.prepare('UPDATE receipts SET opened_at = COALESCE(opened_at, ?) WHERE message_id = ? AND device_id = ?').bind(t, id, me.deviceId),
     ]),
+    ...clicked.flatMap((id) => [
+      env.DB.prepare('INSERT OR IGNORE INTO receipts (message_id, device_id, delivered_at) VALUES (?,?,?)').bind(id, me.deviceId, t),
+      // First click wins, like `opened_at`: ten taps are still one reader acting.
+      env.DB.prepare('UPDATE receipts SET clicked_at = COALESCE(clicked_at, ?) WHERE message_id = ? AND device_id = ?').bind(t, id, me.deviceId),
+    ]),
   ];
   if (stmts.length) await env.DB.batch(stmts);
-  return json({ ok: true });
+  return json({ ok: true, clicked: clicked.length });
 }
 
 async function handleCrash(request, env) {
@@ -483,8 +505,10 @@ async function handleAdmin(request, env, url) {
       .prepare(
         `SELECT m.id, m.title, m.body, m.level, m.url, m.audience, m.target_devices, m.min_version, m.max_version,
                 m.created_at, m.publish_at, m.expires_at, m.deleted, m.image_token, m.push,
+                (m.article IS NOT NULL AND m.article != '') AS has_article,
                 (SELECT COUNT(*) FROM receipts r WHERE r.message_id = m.id) AS delivered,
-                (SELECT COUNT(*) FROM receipts r WHERE r.message_id = m.id AND r.opened_at IS NOT NULL) AS opened
+                (SELECT COUNT(*) FROM receipts r WHERE r.message_id = m.id AND r.opened_at IS NOT NULL) AS opened,
+                (SELECT COUNT(*) FROM receipts r WHERE r.message_id = m.id AND r.clicked_at IS NOT NULL) AS clicked
            FROM messages m ORDER BY m.id DESC LIMIT 100`,
       )
       .all();
@@ -516,6 +540,13 @@ async function handleAdmin(request, env, url) {
       audience = 'devices';
       targets = JSON.stringify(ids);
     }
+    let article = null;
+    try {
+      article = validateArticle(body.article, new URL(request.url).origin);
+    } catch (err) {
+      if (err instanceof ArticleError) return fail(400, err.message);
+      throw err;
+    }
     const t = now();
     const requested = int(body.publish_at);
     if (requested > t + 90 * 86400) return fail(400, 'زمان‌بندی حداکثر ۹۰ روز بعد ممکن است.');
@@ -525,12 +556,12 @@ async function handleAdmin(request, env, url) {
     const push = body.push === false ? 0 : 1;
     const res = await db
       .prepare(
-        `INSERT INTO messages (title, body, level, url, audience, target_devices, min_version, max_version, created_at, publish_at, expires_at, image_token, push)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO messages (title, body, level, url, audience, target_devices, min_version, max_version, created_at, publish_at, expires_at, image_token, push, article)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .bind(title, text, level, link || null, audience, targets, Math.max(0, int(body.min_version)), Math.max(0, int(body.max_version)), t, publishAt, expires, imageToken, push)
+      .bind(title, text, level, link || null, audience, targets, Math.max(0, int(body.min_version)), Math.max(0, int(body.max_version)), t, publishAt, expires, imageToken, push, article)
       .run();
-    await audit(db, 'message', `#${res.meta.last_row_id} «${title}»${publishAt > t ? ' (زمان‌بندی‌شده)' : ''}${push ? '' : ' (فقط صندوق)'}`);
+    await audit(db, 'message', `#${res.meta.last_row_id} «${title}»${publishAt > t ? ' (زمان‌بندی‌شده)' : ''}${push ? '' : ' (فقط صندوق)'}${article ? ' [مقاله]' : ''}`);
     bust();
     return json({ ok: true, id: res.meta.last_row_id });
   }

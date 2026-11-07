@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS messages (
   deleted        INTEGER NOT NULL DEFAULT 0,
   image_token    TEXT,
   push           INTEGER NOT NULL DEFAULT 1,     -- 0 = inbox only, no notification
-  publish_at     INTEGER NOT NULL DEFAULT 0      -- scheduled sending
+  publish_at     INTEGER NOT NULL DEFAULT 0,     -- scheduled sending
+  article        TEXT                            -- NULL = plain message; else the JSON the sheet renders
 );
 CREATE INDEX IF NOT EXISTS idx_messages_publish ON messages(publish_at);
 
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS receipts (
   device_id    TEXT NOT NULL,
   delivered_at INTEGER NOT NULL,
   opened_at    INTEGER,
+  clicked_at   INTEGER,               -- first press on an article button
   PRIMARY KEY (message_id, device_id)
 );
 

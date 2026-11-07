@@ -8,6 +8,7 @@
 
 import { api } from '../api.js';
 import { button, el, mono, pill, render, sectionLabel, state } from '../ui.js';
+import { articleModal } from './inbox-article.js';
 
 const REFRESH_MS = 30_000;
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -59,27 +60,70 @@ export default async function inboxView(ctx, container, feature) {
       el('div', { class: 'inbox-list' }, items.map(card)));
   }
 
+  // One panel at a time. Opening a card marks that message read through the same
+  // endpoint the phone calls, so the list behind the overlay agrees with what the
+  // user is reading.
+  let live = null;
+  function open(item) {
+    live?.close();
+    live = articleModal(item, {
+      workerOrigin: workerOrigin(),
+      onRoute: (route) => ctx.go?.(route),
+    });
+    if (!item.read) {
+      api.post('/api/inbox/read', { ids: [item.id] }).then((view) => {
+        item.read = true;
+        paint(view);
+      }).catch(() => {
+        // A failed read receipt must not keep the article from being read.
+      });
+    }
+  }
+
   function card(item) {
-    const link = /^https:\/\//.test(item.url) ? item.url : '';
-    return el('article', { class: `inbox-card inbox-card--${item.level}${item.read ? '' : ' is-new'}` },
-      item.imageUrl
-        ? el('img', { class: 'inbox-card__image', src: item.imageUrl, alt: item.title, loading: 'lazy', referrerpolicy: 'no-referrer' })
-        : null,
-      el('div', { class: 'inbox-card__body' },
-        el('div', { class: 'row row--wrap row--between' },
-          el('h2', { class: 'inbox-card__title', text: item.title }),
-          item.read ? null : pill('New')),
-        el('p', { class: 'inbox-card__text', text: item.body }),
-        el('div', { class: 'row row--wrap row--between' },
-          mono(dateFormat.format(new Date(item.publishedAt * 1000))),
-          link
-            ? el('a', { class: 'button', href: link, target: '_blank', rel: 'noopener noreferrer' }, el('span', { text: 'Open link' }))
-            : null)));
+    return el('article', {
+      class: `inbox-card inbox-card--${item.level}${item.read ? '' : ' is-new'}`,
+      tabindex: '0',
+      role: 'button',
+      'aria-label': item.title,
+      onClick: () => open(item),
+      onKeydown: (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open(item);
+        }
+      },
+    },
+    item.imageUrl
+      ? el('img', { class: 'inbox-card__image', src: item.imageUrl, alt: item.title, loading: 'lazy', referrerpolicy: 'no-referrer' })
+      : null,
+    el('div', { class: 'inbox-card__body' },
+      el('div', { class: 'row row--wrap row--between' },
+        el('h2', { class: 'inbox-card__title', text: item.title }),
+        item.read ? null : pill('New')),
+      el('p', { class: 'inbox-card__text', text: item.body }),
+      // The "Open link" button moved into the article: the whole card opens the
+      // message now, and whatever links it carries are the message's own buttons.
+      mono(dateFormat.format(new Date(item.publishedAt * 1000)))));
+  }
+
+  /**
+   * The Worker's origin, so an image pointing anywhere else can be refused.
+   * `/api/inbox` returns images as absolute Worker URLs; the admin panel's origin
+   * is what `api` itself talks to.
+   */
+  function workerOrigin() {
+    // The dashboard is served by the same Worker whose images the articles use.
+    return window.location.origin;
   }
 
   await load();
   timer = window.setInterval(() => load({ quiet: true }), REFRESH_MS);
-  return () => window.clearInterval(timer);
+  return () => {
+    window.clearInterval(timer);
+    live?.close();
+    live = null;
+  };
 }
 
 function header(feature) {

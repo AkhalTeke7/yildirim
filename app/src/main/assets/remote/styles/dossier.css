@@ -3033,6 +3033,86 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .inbox-card__title { margin: 0; font-size: 16px; font-weight: 600; }
 .inbox-card__text { margin: 0; white-space: pre-wrap; line-height: 1.6; }
 
+/* The card is a door now: the whole tile opens the message, so it needs the
+   affordances a link has — a pointer, and a visible focus ring for the keyboard. */
+.inbox-card { cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }
+.inbox-card:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.inbox-card:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+
+/* ---- The article behind an inbox card --------------------------------------------- */
+/* Same blocks the phone draws. Everything is data — no markup from the server is
+   ever inserted as HTML — so this styles text and layout only. */
+.article { display: grid; gap: 14px; }
+.article[dir='rtl'] { text-align: right; }
+
+.article__hero { display: grid; gap: 6px; }
+.article__hero img { display: block; width: 100%; max-height: 320px; object-fit: cover; border-radius: 12px; background: var(--line-faint); }
+.article--critical .article__hero:empty { min-height: 8px; background: var(--red); border-radius: 999px; }
+
+.article__header { display: grid; gap: 10px; }
+.article__title { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
+.article__lead { margin: 0; font-size: 15px; line-height: 1.6; color: var(--bone); opacity: 0.82; }
+.article__byline { margin: 0; font-size: 12px; color: var(--muted); }
+
+.article__heading { margin: 6px 0 0; font-size: 17px; line-height: 1.35; font-weight: 600; }
+h3.article__heading { font-size: 15px; }
+.article__paragraph { margin: 0; font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+.article__list { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.6; }
+
+.article__figure { margin: 0; display: grid; gap: 6px; }
+.article__figure img { display: block; width: 100%; max-height: 320px; object-fit: cover; border-radius: 12px; background: var(--line-faint); }
+.article__figure img.is-contain { object-fit: contain; }
+.article__caption { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+
+/* A gallery is a swipe row, not a grid: three photos side by side would each be
+   too small to be worth loading. */
+.article__gallery { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+.article__figure--thumb { flex: 0 0 220px; scroll-snap-align: start; }
+.article__figure--thumb img { height: 140px; }
+
+.article__callout { display: grid; gap: 6px; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel-2); font-size: 13.5px; line-height: 1.6; }
+.article__callout p { margin: 0; white-space: pre-wrap; }
+.article__callout--warning { border-color: var(--accent); }
+.article__callout--critical { border-color: var(--red); background: color-mix(in srgb, var(--red) 10%, var(--panel)); }
+.article__callout--success { border-color: var(--up); background: color-mix(in srgb, var(--up) 10%, var(--panel)); }
+
+.article__quote { margin: 0; padding-inline-start: 14px; border-inline-start: 2px solid var(--line-strong); display: grid; gap: 6px; }
+.article__quote p { margin: 0; font-size: 14.5px; line-height: 1.65; }
+.article__quote cite { font-size: 12px; color: var(--muted); font-style: normal; }
+
+.article__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.article__stat { display: grid; gap: 3px; padding: 11px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.article__stat strong { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.article__stat span { font-size: 11px; color: var(--muted); }
+.article__stat--up strong { color: var(--up); }
+.article__stat--down strong, .article__stat--critical strong { color: var(--red); }
+.article__stat--warning strong { color: var(--accent); }
+
+.article__linkcard { display: grid; gap: 3px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; text-decoration: none; }
+.article__linkcard:hover { border-color: var(--line-strong); }
+.article__linkcard strong { font-size: 13.5px; font-weight: 500; }
+.article__linkcard span { font-size: 11.5px; color: var(--muted); }
+
+.article__divider { border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
+.article__spacer--s { height: 6px; }
+.article__spacer--m { height: 13px; }
+.article__spacer--l { height: 22px; }
+
+.article__code { margin: 0; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); overflow-x: auto; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.5; }
+
+/* The buttons stay put while the article scrolls, so a long read still ends on
+   its call to action instead of under the fold. */
+.article__cta { display: flex; gap: 10px; flex-wrap: wrap; }
+/* Sticky inside the modal's own scroller. `--modal-pad` mirrors `.modal`'s padding
+   so the bar parks exactly at the content edge; if that padding ever changes,
+   this is the one number to move with it. */
+.modal { --modal-pad: 18px; }
+.article__cta--sticky { position: sticky; bottom: calc(var(--modal-pad) * -1); margin: 4px calc(var(--modal-pad) * -1) calc(var(--modal-pad) * -1); z-index: 1; padding: 12px var(--modal-pad) 10px; background: var(--panel); border-top: 1px solid var(--line); }
+.article__cta .button { flex: 1 1 140px; }
+/* 48 px is the spec's floor, and a phone-width dialog is exactly where a 32 px
+   text button is too small to hit. */
+.article .button, .article__cta .button { min-height: 48px; }
+
 /* Feedback — bug reports and feature requests, mirrored by the in-app screen */
 .feedback-page { display: grid; gap: 14px; margin-top: 14px; }
 .feedback-card { display: grid; gap: 12px; padding: 18px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; max-width: 720px; }

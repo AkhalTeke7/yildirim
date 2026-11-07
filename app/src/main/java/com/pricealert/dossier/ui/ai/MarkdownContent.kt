@@ -273,7 +273,7 @@ private fun InteractiveParagraph(
         onClick = { offset ->
             built.getStringAnnotations(TAG_URL, offset, offset).firstOrNull()?.let { annotation ->
                 val uri = annotation.item
-                if (uri.startsWith("https://") || (!LocalHttpsOnlyLinks.current && uri.startsWith("http://"))) {
+                if (uri.startsWith("https://") || (!httpsOnly && uri.startsWith("http://"))) {
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
                     } catch (notFound: ActivityNotFoundException) {
@@ -451,7 +451,7 @@ private fun buildInline(
     return buildAnnotatedString {
         if (baseStyle != null) pushStyle(baseStyle)
         var cursor = 0
-        pattern.findAll(source).forEach { match ->
+        for (match in pattern.findAll(source)) {
             append(source.substring(cursor, match.range.first))
             val token = match.value
             when {
@@ -474,8 +474,7 @@ private fun buildInline(
                         append(inner)
                         pop()
                     }
-                    if (interactive) pop() else pop()
-                    // one pop for the annotation either way; styled segments popped above
+                    pop() // the spoiler annotation; the style was popped above
                 }
                 token.startsWith("**") -> {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
@@ -510,21 +509,23 @@ private fun buildInline(
                     }
                 }
                 else -> { // bare URL
+                    // The pattern ends a bare URL at whitespace, `<>`, brackets and
+                    // parens, so punctuation left on the token belongs to the
+                    // sentence around it: `see https://x.` loses the full stop.
                     val trimmed = token.trimEnd('.', ',', ':', ';', '!', '?', ')')
                     val trailing = token.substring(trimmed.length)
                     if (!allowed(trimmed)) {
                         // A link this screen may not open is still text, written
                         // exactly as the server sent it.
                         append(token)
-                        cursor = match.range.last + 1
-                        continue
+                    } else {
+                        pushStringAnnotation(TAG_URL, trimmed)
+                        pushStyle(SpanStyle(color = palette.red, textDecoration = TextDecoration.Underline))
+                        append(trimmed)
+                        pop() // style
+                        pop() // annotation
+                        if (trailing.isNotEmpty()) append(trailing)
                     }
-                    pushStringAnnotation(TAG_URL, trimmed)
-                    pushStyle(SpanStyle(color = palette.red, textDecoration = TextDecoration.Underline))
-                    append(trimmed)
-                    pop() // style
-                    pop() // annotation
-                    if (trailing.isNotEmpty()) append(trailing)
                 }
             }
             cursor = match.range.last + 1

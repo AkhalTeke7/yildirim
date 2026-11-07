@@ -173,9 +173,10 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
      * stored state to migrate.
      */
     private fun flushReceipts() {
-        val receipts = InboxStore.pendingReceipts(context)
-        if (receipts.all { it.isEmpty() }) return
-        val (delivered, opened, clicked) = receipts
+        val (delivered, opened, clicked) = InboxStore.pendingReceipts(context)
+        // Triple is not a collection: destructure first, then decide. Nothing to say
+        // means no request at all.
+        if (delivered.isEmpty() && opened.isEmpty() && clicked.isEmpty()) return
         val body = JSONObject()
             .put("delivered", JSONArray(delivered))
             .put("opened", JSONArray(opened))

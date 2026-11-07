@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -88,6 +89,7 @@ import kotlinx.coroutines.launch
  * from the title, body and link the card already had, so older announcements keep
  * working exactly as they did.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InboxArticleSheet(item: InboxItem, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -247,7 +249,9 @@ private fun SheetTopBar(
         Text(
             title,
             Modifier.weight(1f),
-            style = TextStyle(color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis),
+            style = TextStyle(color = p.muted, fontSize = 12.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (showShare) {
             TapTarget(description = "Share", onClick = { shareArticle(context, shareText) }) {

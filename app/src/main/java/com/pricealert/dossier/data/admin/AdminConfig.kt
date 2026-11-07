@@ -13,7 +13,7 @@ import android.content.Context
  */
 object AdminConfig {
     /** No trailing slash. A custom domain is more reliable than *.workers.dev on some networks. */
-    const val BASE_URL = "https://akhal-teke.ir"
+    const val BASE_URL = "https://admin.akhal-teke.ir"
     const val APP_KEY = "Abdullah411$"
 
     /** Used until the server says otherwise. */

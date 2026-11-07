@@ -88,6 +88,16 @@ export default async function analysisView(ctx, container, feature) {
    * The rows the page can list for a day. Filtering a list for display is not the
    * same as computing statistics, which is why this is allowed to happen here.
    */
+  // A P&L is only money once the trade closed. An entry still OPEN can carry a
+  // number — older builds filed the plan's R:R in the P&L column — and printing
+  // it would count a plan's own reward as a result.
+  function realisedPnl(trade) {
+    const outcome = String(trade.outcome || trade.result || '').toUpperCase();
+    if (!['WIN', 'LOSS', 'BE'].includes(outcome)) return null;
+    const value = Number(trade.pnlValue);
+    return Number.isFinite(value) ? value : null;
+  }
+
   function matchingTrades() {
     const since = days ? dayKey(new Date(Date.now() - (days - 1) * 86400000)) : '';
     return trades.filter((trade) => {
@@ -585,7 +595,7 @@ export default async function analysisView(ctx, container, feature) {
   function distributionCard() {
     const histogram = stats.histogram || [];
     const max = Math.max(1, ...histogram);
-    const values = matchingTrades().map((trade) => Number(trade.pnlValue ?? trade.pnl)).filter((value) => Number.isFinite(value));
+    const values = matchingTrades().map(realisedPnl).filter((value) => value != null);
     const low = values.length ? Math.min(...values) : 0;
     const high = values.length ? Math.max(...values) : 0;
     const step = (high - low) / 8 || 1;
@@ -631,8 +641,8 @@ export default async function analysisView(ctx, container, feature) {
     const cell = (label, trade) => el('div', { class: 'analysis-extreme' },
       el('span', { class: 'analysis-kpi__label', text: label }),
       el('strong', {
-        class: cls('analysis-kpi__value', trade ? (Number(trade.pnl) >= 0 ? 'is-up' : 'is-down') : ''),
-        text: trade ? pct(trade.pnl) : '—',
+        class: cls('analysis-kpi__value', trade ? ((realisedPnl(trade) ?? 0) >= 0 ? 'is-up' : 'is-down') : ''),
+        text: trade && realisedPnl(trade) != null ? pct(realisedPnl(trade)) : '—',
       }),
       el('span', { class: 'analysis-kpi__foot', text: trade ? `${trade.pair} · ${trade.date}` : 'No trade with a result' }));
     return el('section', { class: 'analysis-card analysis-extremes' },
@@ -660,8 +670,8 @@ export default async function analysisView(ctx, container, feature) {
               mono(`${trade.direction || ''}${trade.strategy ? ` · ${trade.strategy}` : ''}`)),
             el('div', { class: 'analysis-day__side' },
               el('span', {
-                class: cls('analysis-day__pnl', toneOf(trade.pnlValue) && 'is-' + toneOf(trade.pnlValue)),
-                text: pct(trade.pnlValue),
+                class: cls('analysis-day__pnl', toneOf(realisedPnl(trade)) && 'is-' + toneOf(realisedPnl(trade))),
+                text: realisedPnl(trade) == null ? '—' : pct(realisedPnl(trade)),
               }),
               el('span', { class: 'analysis-day__result', text: trade.outcome || '' })))),
       selectedDay ? button('Open the journal', { icon: 'book', variant: 'quiet', onClick: () => { location.hash = '#/journal'; } }) : null);

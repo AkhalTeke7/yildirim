@@ -220,6 +220,14 @@ function formatPnlRaw(raw) {
   return /[%٪]\s*$/.test(text) ? text : `${text}%`;
 }
 
+/** The P&L to print for a trade: only a decided one has a realised result. */
+function decidedPnl(trade) {
+  const outcome = String(trade.outcome || trade.result || '').toUpperCase();
+  if (!DECIDED_OUTCOMES.includes(outcome)) return null;
+  const value = trade.pnlValue;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function toneOfValue(value) {
     const number = Number(value);
     if (!Number.isFinite(number) || number === 0) return '';
@@ -424,7 +432,10 @@ function toneOfValue(value) {
         el('span', { class: 'journal-trade__strategies', text: (trade.strategies || []).join(' · ') || trade.strategy || '—' }),
         mono(trade.journalDate || fmt.date(trade.createdAt)),
         el('span', { class: 'grow' }),
-        el('span', { class: `journal-trade__pnl ${toneOfValue(trade.pnlValue)}`, text: trade.pnlValue == null ? '—' : `${fmt.signed(trade.pnlValue)}%` }),
+        // A P&L is only money once the trade closed. An entry still OPEN can carry
+        // a number — older builds filed the plan's R:R here as a percent — and
+        // printing it beside OPEN is what made a stopped trade look like a profit.
+        el('span', { class: `journal-trade__pnl ${toneOfValue(decidedPnl(trade))}`, text: decidedPnl(trade) == null ? '—' : `${fmt.signed(decidedPnl(trade))}%` }),
         iconButton('plus', { title: 'Duplicate', onClick: () => duplicate(trade) })),
       el('div', { class: `journal-charts${images.length ? '' : ' journal-charts--empty'}` },
         images.length
@@ -507,7 +518,11 @@ function toneOfValue(value) {
           ['WIN', 'LOSS', 'BE'].includes(trade.outcome || trade.result)
             ? kvCell('Exit', trade.exit || '—')
             : kvCell('Target', trade.target || '—'),
-          kvCell('P/L', formatPnlRaw(trade.pnl)),
+          // Same rule as the row: an undecided entry has no realised P&L, so the
+          // cell shows a dash rather than a plan's own reward restated as money.
+          kvCell('P/L', DECIDED_OUTCOMES.includes(String(trade.outcome || trade.result || '').toUpperCase())
+            ? formatPnlRaw(trade.pnl)
+            : '—'),
           kvCell('Risk', trade.risk || '—'),
           kvCell('Result', trade.result),
           kvCell('Strategies', (trade.strategies || []).join(', ') || '—'),

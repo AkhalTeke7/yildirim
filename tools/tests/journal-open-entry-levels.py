@@ -144,6 +144,91 @@ check(
     "a field the API ignores is a field that silently vanishes",
 )
 
+# ---------------------------------------------------------------- the web path
+#
+# The phone's capture was fixed above; the *web* send-to-journal sheet kept both
+# bugs for longer, and it is the one that produced the reported row: a stopped
+# trade sitting at OPEN with "+2.37%" beside it. It wrote the plan's target into
+# `exit` and its R:R into `pnl` as a percent.
+CAPTURE_JS = ROOT / "app/src/main/assets/remote/js/views/send-to-journal.js"
+capture_js = CAPTURE_JS.read_text()
+check(
+    "the web capture leaves exit blank too",
+    "exit: ''" in capture_js,
+    "it filled exit from the plan's target, so an open trade carried a fill",
+)
+check(
+    "the web capture files the target in its own field",
+    "target: target != null ? number(target) : ''" in capture_js,
+)
+check(
+    "and no longer writes the R:R into pnl",
+    "pnl: ratio ?" not in capture_js,
+    "the plan's reward is not a realised percentage",
+)
+check(
+    "the web capture files an empty pnl",
+    "pnl: ''" in capture_js,
+)
+check(
+    "the R:R still lands in the risk field",
+    "risk: ratio ?" in capture_js,
+)
+
+# ------------------------------------------------------- realised money only
+#
+# `analyzeJournal` filtered net/gross/equity on `decided` but left four other
+# sums unfiltered: the calendar day totals, the strategy/pair/session buckets,
+# the weekday buckets and the long/short split. An open plan's reward therefore
+# still reached the day figure behind the "Best day" KPI and the attribution
+# tables, which is the "it counts the R:R as profit" half of the report.
+MODELS = ROOT / "app/src/main/java/com/pricealert/dossier/ui/journal/JournalModels.kt"
+models = MODELS.read_text()
+for label, needle in [
+    ("the calendar day total", "val money = if (journalOutcome(trade) in decided)"),
+    ("the bucket P&L", "val values = rows.filter { journalOutcome(it) in decided }"),
+    ("the long/short split", "longTrades.filter { journalOutcome(it) in decided }.sumOf"),
+]:
+    check(f"{label} counts only a decided trade", needle in models)
+check(
+    "and every bucket sum goes through that filter",
+    models.count("val values = rows.filter { journalOutcome(it) in decided }") == 2,
+    "a second, unfiltered bucket sum would readmit an open plan's reward",
+)
+
+# ------------------------------------------------------- what a row may print
+#
+# The existing trade on the device still holds the bad columns, so the display
+# has to be honest on its own: a dash until the trade is decided. That fixes the
+# reported row without a data migration.
+screen = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/journal/JournalScreen.kt").read_text()
+check(
+    "the phone card prints a P&L only for a decided trade",
+    "journalPnl(trade.pnl).takeIf { outcome in DECIDED_OUTCOMES }" in screen,
+)
+check(
+    "and the collapsed analysis row does the same",
+    "journalPnl(trade.pnl).takeIf { rowOutcome in DECIDED_OUTCOMES }" in screen,
+)
+check(
+    "the decided outcomes are one shared constant",
+    'val DECIDED_OUTCOMES: Set<String> = setOf("WIN", "LOSS", "BE")' in models,
+    "two copies of the set drift apart",
+)
+check(
+    "and no inline duplicate of it is left behind",
+    'in setOf("WIN", "LOSS", "BE")' not in models,
+)
+web_journal = (ROOT / "app/src/main/assets/remote/js/views/journal.js").read_text()
+check(
+    "the web row prints a P&L only for a decided trade",
+    "function decidedPnl(trade)" in web_journal and "decidedPnl(trade) == null ? '—'" in web_journal,
+)
+check(
+    "and the dossier detail's P/L cell follows the same rule",
+    "DECIDED_OUTCOMES.includes(String(trade.outcome || trade.result || '').toUpperCase())" in web_journal,
+)
+
 if failures:
     print(f"\nFAILED — {len(failures)} check(s): {'; '.join(failures)}")
     sys.exit(1)

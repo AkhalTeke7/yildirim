@@ -1502,7 +1502,8 @@ private fun CalendarAnalysis(
                         Text("${trade.direction} · ${journalStrategies(trade).joinToString(" · ")}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        val pnl = journalPnl(trade.pnl)
+                        val rowOutcome = journalOutcome(trade)
+                        val pnl = journalPnl(trade.pnl).takeIf { rowOutcome in DECIDED_OUTCOMES }
                         Text(pnl?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = if ((pnl ?: 0.0) < 0) palette.red else palette.up)
                         Text(journalOutcome(trade), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
                     }
@@ -2004,7 +2005,11 @@ private fun JournalTradeCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val outcome = journalOutcome(trade)
-    val pnl = journalPnl(trade.pnl)
+    // Money is only money once the trade has closed. An entry still OPEN can
+    // carry a number — an older build filed the plan's R:R here as a percent —
+    // and printing it beside OPEN is what made a stopped trade read as a profit.
+    // The figure stays in the dossier; the card shows a dash until it is decided.
+    val pnl = journalPnl(trade.pnl).takeIf { outcome in DECIDED_OUTCOMES }
     val strategies = journalStrategies(trade)
     val slots = journalImageSlots(trade).take(3)
     val filled = slots.count { it != null }

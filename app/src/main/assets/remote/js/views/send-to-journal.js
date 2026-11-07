@@ -238,10 +238,19 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             // the trader, and the phone no longer invents it for a blank row.
             result: hasPlan ? 'OPEN' : 'ANALYSIS',
             entry: entry != null ? number(entry) : '',
-            exit: target != null ? number(target) : '',
-            // Same rule as the phone: risk is one percent by convention, so the
-            // plan's R:R *is* the percentage the journal records.
-            pnl: ratio ? `${ratio.toFixed(2)}%` : '',
+            // The plan's target goes to `target`, never to `exit`. `exit` is the
+            // fill, and writing the target there claimed the take-profit had been
+            // hit — which is what let an open entry look closed.
+            exit: '',
+            target: target != null ? number(target) : '',
+            // Only what the trader typed. This used to write the plan's R:R here
+            // as a positive percentage ("2.37%"), on the idea that risk is one
+            // percent by convention. The journal cannot tell that apart from a
+            // realised +2.37%, so every plan filed from the web chart arrived
+            // looking like a winner: the row printed +2.37% next to OPEN, and the
+            // net total counted profit from trades that had not closed. The
+            // reward already has a home — `target`, next to `risk`.
+            pnl: '',
             risk: ratio ? `1:${ratio.toFixed(2)}` : '',
             stop: stop != null ? number(stop) : '',
             timeframe: snapshot.intervalLabel || snapshot.interval || '',

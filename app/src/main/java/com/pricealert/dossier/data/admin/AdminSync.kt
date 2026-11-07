@@ -122,14 +122,22 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
                     imageUrl = AdminImages.absolute(m.optString("imageUrl")),
                     publishedAt = m.optLong("publishedAt"),
                     read = backlog,
-                    // The server may send the article inline or, for long ones, only
-                    // `hasArticle` — an app that always assumed inline would show an
-                    // empty sheet for exactly the messages worth reading.
-                    article = m.optJSONObject("article")?.toString().orEmpty(),
+                    // The Worker may inline the article as an object, or hand back the
+                    // TEXT column as a string. Accepting only the object would show
+                    // the fallback sheet for every message the panel actually wrote,
+                    // which is the one case this feature exists for.
+                    article = rawArticle(m).orEmpty(),
                 ),
                 push = m.optBoolean("push", true),
             )
         }
+    }
+
+    /** The `article` field as JSON text, whichever shape the Worker sent. */
+    private fun rawArticle(message: JSONObject): String? = when (val value = message.opt("article")) {
+        is JSONObject -> value.toString()
+        is String -> value.trim().takeIf { it.startsWith("{") }
+        else -> null
     }
 
     private fun applyConfig(config: JSONObject) {
@@ -156,8 +164,13 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
 
     /**
      * Tells the admin which announcements arrived, were opened, and had a button
-     * pressed. Best effort — a Worker that has not been taught about `clicked`
-     * yet simply ignores the extra key.
+     * pressed. Best effort.
+     *
+     * A Worker deployed before this build knows about `delivered` and `opened`; it
+     * answers 200 and ignores `clicked`, so the first clicks after this update are
+     * lost. That is an acceptable price for analytics and nothing else: they resume
+     * by themselves the moment the Worker is updated, with no app release and no
+     * stored state to migrate.
      */
     private fun flushReceipts() {
         val receipts = InboxStore.pendingReceipts(context)
@@ -184,6 +197,7 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
         client.newCall(
             request(path).post(body.toString().toRequestBody("application/json".toMediaType())).build(),
         ).execute().use { it.isSuccessful }
+
 
     private fun request(path: String) = Request.Builder().url(AdminConfig.BASE_URL + path)
         .header("X-App-Key", AdminConfig.APP_KEY)

@@ -49,8 +49,15 @@ check('optString("article")' in store,
       "decoding must read `article`, and must tolerate rows written before it existed")
 check('put("article", i.article)' in store,
       "encoding must write `article` back")
-check('m.optJSONObject("article")' in sync,
-      "the sync parser must lift the article object off the payload")
+check("rawArticle(m)" in sync,
+      "the sync parser must lift the article off the payload")
+check("is JSONObject -> value.toString()" in sync and "is String ->" in sync,
+      "the article must be accepted both as an inline object and as a JSON string")
+store_src = read("app/src/main/java/com/pricealert/dossier/data/admin/InboxStore.kt")
+check("withoutArticles(" in store_src and "budgeted(" in store_src,
+      "an oversized stored blob must degrade to messages-without-articles, not an empty inbox")
+check("ARTICLE_BUDGET" in store_src,
+      "the stored article text needs a budget: one SharedPreferences value is capped near 1 MB")
 check('.put("article", item.article)' in routes,
       "GET /api/inbox must expose the article to the dashboard")
 

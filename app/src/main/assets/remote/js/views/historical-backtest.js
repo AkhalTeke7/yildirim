@@ -346,8 +346,12 @@ export function openHistoricalBacktest(symbol, host = null) {
       const chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
       if (!chunk.length) { running = false; setMessage('End of the offered history — the newest downloaded day stays on the chart.'); return false; }
       let prior = previous, hadGap = false;
+      // Measured against the *selected* timeframe, not a hard-coded minute: at 5m
+      // every pair of consecutive M1 bars is 60 s apart, so a one-minute threshold
+      // never fired and a genuine hole inside the bucket went unreported.
+      const expectedStep = timeframe * 60000;
       for (const bar of chunk) {
-        const gap = bar.t - prior.t > 60000;
+        const gap = bar.t - prior.t > expectedStep;
         if (gap) hadGap = true;
         if (gap && position) uncertain = true;
         if (position) {

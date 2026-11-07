@@ -359,13 +359,24 @@ internal class ChartReplayState(
             }
             var until = ReplayClock.bucketEnd(next.time, timeframe)
             if (until > sessionEnd) until = sessionEnd
-            val chunk = withContext(Dispatchers.IO) { store.range(symbol, previous.time, until, timeframe) }
+            // Start at the bucket, not at the cursor. `previous.time` is the last
+            // bar that was revealed; when that lands inside the bucket — after a
+            // timeframe switch, or a resume — reading from it returns only the
+            // remainder, and the candle is aggregated from a fraction of its
+            // minutes. The web replay had the same bug and was fixed with it.
+            val from = minOf(previous.time, ReplayClock.bucketStart(next.time, timeframe) - ReplayClock.MINUTE_MS)
+            val chunk = withContext(Dispatchers.IO) { store.range(symbol, from, until, timeframe) }
             if (chunk.isEmpty()) {
                 message = "End of downloaded history."
                 running = false
                 return false
             }
-            val hasGap = chunk.first().time - previous.time > ReplayClock.MINUTE_MS ||
+            // Measured from the bucket's own first minute — which is the first bar
+            // the window serves, at every timeframe, because `range` is strictly
+            // greater than `from`. Comparing against `previous.time` instead would
+            // flag every candle after a timeframe switch as gapped.
+            val bucketOpens = ReplayClock.bucketStart(next.time, timeframe)
+            val hasGap = chunk.first().time - bucketOpens > ReplayClock.MINUTE_MS ||
                 chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
             val open = position
             if (hasGap && open != null && !allowOpenPositionGap) {

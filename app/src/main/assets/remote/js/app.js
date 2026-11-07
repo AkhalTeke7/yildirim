@@ -21,7 +21,7 @@ import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket } from './socket.js';
 import { createRouter, takePairingCode } from './router.js';
 import {
-  adoptTitles, button, chip, el, field, icon, installToasts, installTooltips, mono, pill, pulse, render,
+  adoptTitles, button, chip, el, field, icon, installTitleAdoption, installToasts, installTooltips, mono, pill, pulse, render,
   sectionLabel, state, table, toast,
 } from './ui.js';
 
@@ -59,7 +59,10 @@ let pendingPairCode = '';
 
 installToasts();
 // Fast, short tooltips for the whole app — one layer, every `title`/`data-tip`.
+// The observer keeps a `title` from ever surviving on a control a view built
+// after mount, which is what let the browser's slow bubble reappear on repaint.
 installTooltips();
+installTitleAdoption(document.body);
 // Views repaint their own subtrees; make the pass reachable without another import.
 window.adoptTitles = adoptTitles;
 pendingPairCode = takePairingCode();

@@ -333,11 +333,28 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     if (next == null) {
                                         JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
                                     } else {
-                                        // One *displayed* candle: all M1 bars in the next bar's
+                                        // One *displayed* candle: **every** M1 bar in the next bar's
                                         // UTC−5 bucket, never a whole minute at higher timeframes.
+                                        //
+                                        // The window starts at the bucket start, not at `after`. When
+                                        // the cursor sat inside the bucket — which happens as soon as
+                                        // the trader switches timeframe mid-replay, because the cursor
+                                        // is whatever bar was revealed last — starting at `after`
+                                        // served only the remainder of the bucket. The client then
+                                        // built a candle from 2 of 5 minutes and labelled it with the
+                                        // full bucket, so its high and low were wrong and the chart
+                                        // showed a hole where the missing minutes should have been.
+                                        val bucketOpens = ReplayClock.bucketStart(next.time, minutes)
+                                        val from = minOf(after, bucketOpens - ReplayClock.MINUTE_MS)
                                         val until = ReplayClock.bucketEnd(next.time, minutes)
-                                        val chunk = store.range(symbol, after, until, minutes)
-                                        val gap = (chunk.firstOrNull()?.time?.minus(after) ?: 0L) > ReplayClock.MINUTE_MS ||
+                                        val chunk = store.range(symbol, from, until, minutes)
+                                        // The window opens before the bucket on purpose, so the
+                                        // gap is the missing minutes *inside* this bucket — measured
+                                        // from the bucket's own first minute, which is the first bar
+                                        // served at every timeframe because `range` is strictly
+                                        // greater than `from`.
+                                        val gap = (chunk.firstOrNull()?.time?.minus(bucketOpens) ?: 0L) >
+                                            ReplayClock.MINUTE_MS ||
                                             chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
                                         val withhold = gap && body.optBoolean("positionOpen", false) &&
                                             !body.optBoolean("allowGap", false)
@@ -360,12 +377,21 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     for (i in 0 until steps) {
                                         if (revealedBars >= MAX_REPLAY_BURST_BARS) break
                                         val next = store.next(symbol, cursor) ?: break
+                                        // Whole buckets only — see the single-step branch for why.
+                                        val bucketOpens = ReplayClock.bucketStart(next.time, minutes)
+                                        val from = minOf(cursor, bucketOpens - ReplayClock.MINUTE_MS)
                                         val until = ReplayClock.bucketEnd(next.time, minutes)
-                                        val bucket = store.range(symbol, cursor, until, minutes)
+                                        val bucket = store.range(symbol, from, until, minutes)
                                         if (bucket.isEmpty()) break
                                         val beforeCeiling = if (ceiling != null) bucket.filter { it.time < ceiling } else bucket
                                         if (beforeCeiling.isEmpty()) break // reserved day reached: nothing more to offer
-                                        val gap = (beforeCeiling.firstOrNull()?.time?.minus(cursor) ?: 0L) > ReplayClock.MINUTE_MS ||
+                                        // A gap is measured *inside the bucket* and between the
+                                        // bucket and what was already served. Comparing the first
+                                        // bar to `cursor` would now always look like a gap, because
+                                        // the window deliberately starts before the bucket opens.
+                                        val served = revealed.lastOrNull()?.time
+                                        val gap = (beforeCeiling.firstOrNull()?.time?.minus(served ?: (bucketOpens - ReplayClock.MINUTE_MS)) ?: 0L) >
+                                            ReplayClock.MINUTE_MS ||
                                             beforeCeiling.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
                                         if (gap && body.optBoolean("positionOpen", false) && !body.optBoolean("allowGap", false)) {
                                             gapStop = true // everything up to the gap has been revealed; stop here
@@ -373,7 +399,11 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                         }
                                         revealed.addAll(beforeCeiling)
                                         revealedBars += beforeCeiling.size
-                                        cursor = beforeCeiling.last().time
+                                        // Advance to the *end of the bucket*, not to the last bar in
+                                        // it: a bucket can be missing its final minutes, and leaving
+                                        // the cursor there re-opened the same bucket on the next
+                                        // iteration, so the client got overlapping partial candles.
+                                        cursor = until - ReplayClock.MINUTE_MS
                                         servedAny = true
                                         if (beforeCeiling.size < bucket.size) break // the ceiling cut this bucket: done
                                     }

@@ -56,14 +56,23 @@ for text in ("fun range(", "fun aggregate(", "GROUP BY bucket", "ORDER BY bucket
              "ReplayClock.CONTEXT_MAX_BARS", "ReplayClock.OFFSET_MS"):
     assert text in store, f"HistDataStore.kt is missing {text}"
 for text in ('"open", "context", "next"', "contextJson(", "ReplayClock.bucketEnd",
-             "store.range(symbol, after, until, minutes)", "store.last(symbol)",
+             "store.last(symbol)",
              "ReplayClock.lookbackStart", "ReplayClock.SEED_BARS"):
     assert text in routes, f"FeatureRoutes.kt is missing {text}"
+# The replay window is anchored to the bucket start, not to the cursor. Reading
+# from the cursor served a partial bucket whenever it had been left mid-bucket,
+# so a 5m candle could be built from 2 of its 5 minutes.
+assert "store.range(symbol, from, until, minutes)" in routes, \
+    "the replay window must start at the bucket, not at the cursor"
+assert routes.count("val from = minOf(") == 2, \
+    "both replay branches (single step and burst) must anchor to the bucket"
+assert "store.range(symbol, after, until, minutes)" not in routes, \
+    "the cursor-anchored window is the partial-bucket bug"
 assert "store.window(symbol, first.time, 5000)" not in routes, "the old tail-window open is gone"
 
 # ------------------------------------------------------------------ phone UI
 for text in ("var context by mutableStateOf", "var speed by mutableStateOf", "lookbackMonths",
-             "setTimeframeFromInterval", "cycleSpeed", "store.range(symbol, previous.time, until, timeframe)",
+             "setTimeframeFromInterval", "cycleSpeed", "store.range(symbol, from, until, timeframe)",
              "ReplayClock.bucketEnd(next.time, timeframe)", "sessionStart = startMs",
              "val chartCandles: List<Candle>", "val timeframeLabel: String"):
     assert text in chart, f"ChartReplay.kt is missing {text}"
@@ -71,6 +80,11 @@ for text in ("+1 candle", "Speed ${state.speed}×", "REPLAY · ${state.timeframe
              "Months of context before start", "top timeframe rail"):
     assert text in overlay, f"ReplayOverlay.kt is missing {text}"
 assert "listOf(1, 5, 15, 60, 240)" not in overlay, "the separate native timeframe row is gone"
+# The phone's replay anchors its window to the bucket too. Reading from the
+# cursor returned a partial bucket whenever it was left mid-bucket, which is what
+# gave 2m..5m candles holes that 1m did not have.
+assert "ReplayClock.bucketStart(next.time, timeframe) - ReplayClock.MINUTE_MS" in chart, \
+    "the native replay window must start at the bucket, not at the cursor"
 assert "stepTimeframe" not in overlay, "the old one-minute timeframe setter is gone"
 for text in ("railInterval", "onTimeframe", "replay.setTimeframeFromInterval",
              "replay?.chartCandles", "interval = railInterval", "onInterval = onTimeframe"):

@@ -275,17 +275,71 @@ export const TOOLTIPS = {
  * the short `data-tip` is what the user actually sees.
  */
 export function adoptTitles(root = document.body) {
-  root.querySelectorAll?.('[title]').forEach((node) => {
-    if (node.dataset.tip) return;
+  if (!root?.querySelectorAll) return;
+  // The root itself counts too: a view can hand back a single button.
+  const list = [...root.querySelectorAll('[title]')];
+  if (root.getAttribute?.('title')) list.push(root);
+  for (const node of list) {
+    if (node.dataset.tip) {
+      // A view re-rendering with the same label still leaves the OS bubble
+      // behind if only `data-tip` was kept; strip it every time.
+      node.removeAttribute('title');
+      continue;
+    }
     const text = node.getAttribute('title') || '';
-    if (!text) return;
+    if (!text) continue;
     const short = text.split(/[·—–]/)[0].trim().slice(0, 42);
     if (short) node.dataset.tip = short;
     // Keep the long text for assistive tech, but stop the OS bubble from
     // competing with the app's own layer.
     node.setAttribute('aria-label', node.getAttribute('aria-label') || text);
     node.removeAttribute('title');
+  }
+}
+
+/**
+ * Adopt every `title` from now on, not only the ones present at mount.
+ *
+ * `adoptTitles` used to be called once per navigation, from `mountView`, inside
+ * a `requestAnimationFrame`. A view that repaints itself afterwards — a sheet, a
+ * redraw, a filter that swaps the toolbar — built new controls carrying `title`
+ * that nothing had converted. Those fell back to the browser's own bubble, which
+ * waits about a second: the control showed *no* tip on hover, then an old-looking
+ * OS tooltip a second later, next to the app's instant one. Ten of the fourteen
+ * views repaint this way, so it read as "tooltips are sometimes slow and
+ * sometimes the old style".
+ *
+ * A MutationObserver over the UI root keeps the conversion permanent. It runs on
+ * the same frame the node arrives, so there is no window in which the OS bubble
+ * can win. Adopting a node that is already adapted is a no-op, so the mount-time
+ * call is harmless and stays as a fast path for the initial paint.
+ */
+export function installTitleAdoption(root = document.body) {
+  if (installTitleAdoption.observer) return installTitleAdoption.observer;
+  if (typeof MutationObserver !== 'function') return null;
+  const adopt = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    if (node.hasAttribute?.('title')) adoptTitles(node.parentElement || node);
+    else if (node.querySelector?.('[title]')) adoptTitles(node);
+  };
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        adopt(record.target);
+        continue;
+      }
+      for (const node of record.addedNodes) adopt(node);
+    }
   });
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['title'],
+  });
+  installTitleAdoption.observer = observer;
+  adoptTitles(root);
+  return observer;
 }
 
 export function append(parent, children) {

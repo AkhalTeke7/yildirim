@@ -671,6 +671,57 @@ export default async function marketsView(ctx, container, feature) {
   const groupFlyouts = new Map();
   const drawingGroupsMap = new Map(drawingGroups.map(([label, ids]) => [label, ids]));
   let openGroup = null;
+
+  /**
+   * Place an open sheet beside its trigger.
+   *
+   * The sheet is `position: fixed` because the rail lives inside
+   * `.chart-tool-sidebar__scroll` (`overflow-x: hidden`), and an absolutely
+   * positioned child that extends past that box is clipped to nothing — the
+   * panel opened but was never painted. Fixed positioning escapes the clip, so
+   * the coordinates are measured here instead.
+   *
+   * The sheet is kept fully on screen: it opens to the right of the rail when
+   * there is room, flips to the inside edge in RTL, and slides up if it would
+   * run past the bottom.
+   */
+  const positionGroupSheet = ({ sheet, trigger }) => {
+    if (!sheet || !trigger) return;
+    // Clear any placement from a previous open first. On phones the stylesheet
+    // pins the panel across the bottom of the plot (there is no room beside a
+    // 38px rail), and a stale inline `left`/`top` would fight that.
+    sheet.style.removeProperty('left');
+    sheet.style.removeProperty('top');
+    sheet.style.removeProperty('visibility');
+    if (window.innerWidth <= 700) return;
+
+    const anchor = trigger.getBoundingClientRect();
+    const rtl = document.documentElement.dir === 'rtl';
+    const gap = 8;
+    const margin = 8;
+
+    // Measure after un-hiding but before placing: width/height are needed to
+    // decide where it fits. `visibility: hidden` keeps that frame invisible.
+    sheet.style.visibility = 'hidden';
+    const width = sheet.offsetWidth;
+    const height = sheet.offsetHeight;
+
+    let left = rtl ? anchor.left - width - gap : anchor.right + gap;
+    // Not enough room beside the rail (narrow window): sit over the plot.
+    if (left < margin || left + width > window.innerWidth - margin) {
+      left = Math.min(Math.max(margin, anchor.left), window.innerWidth - width - margin);
+    }
+    let top = anchor.top;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - height - margin);
+    }
+    if (top < margin) top = margin;
+
+    sheet.style.left = `${Math.round(left)}px`;
+    sheet.style.top = `${Math.round(top)}px`;
+    sheet.style.visibility = '';
+  };
+
   const closeGroupSheet = () => {
     if (openGroup == null) return;
     const open = groupFlyouts.get(openGroup);
@@ -694,6 +745,12 @@ export default async function marketsView(ctx, container, feature) {
     // property to a plain object and left the menu invisible on every press.
     flyout.sheet.hidden = false;
     flyout.sheet.classList.add('is-open');
+    // Place it against the trigger. `.chart-tool-sidebar__scroll` is a scrolling
+    // box with `overflow-x: hidden`, so an absolutely positioned sheet sitting to
+    // the right of the rail is clipped away to nothing — the panel existed,
+    // opened, and was simply never painted. `position: fixed` takes the sheet out
+    // of that clip box, so its coordinates have to be computed here.
+    positionGroupSheet(flyout);
     trigger.setAttribute('aria-expanded', 'true');
     trigger.classList.add('is-open');
   };
@@ -721,7 +778,10 @@ export default async function marketsView(ctx, container, feature) {
     }, icon(tools[0].icon, 18));
     groupButtons.set(label, trigger);
     const sheet = el('div', { class: 'chart-tool-flyout', role: 'menu', 'aria-label': `${label} tools` });
-    const toolsRow = el('div', { class: 'chart-tool-flyout__tools' });
+    // Header + one row per tool. Each row reads icon · name · shortcut · star,
+    // the shape of the reference panel; the star sits at the end of the row
+    // instead of floating in a corner, so pinning is a deliberate target.
+    const toolsList = el('div', { class: 'chart-tool-flyout__tools' });
     tools.forEach((entry) => {
       const id = entry.id;
       const node = el('button', {
@@ -735,8 +795,11 @@ export default async function marketsView(ctx, container, feature) {
           selectDrawingTool(entry.id);
           closeGroupSheet();
         },
-      }, el('span', { class: 'chart-tool-flyout__icon' }, icon(entry.icon, 18)),
-         el('span', { class: 'chart-tool-flyout__label', text: entry.label }));
+      }, el('span', { class: 'chart-tool-flyout__icon' }, icon(entry.icon, 17)),
+         el('span', { class: 'chart-tool-flyout__label', text: entry.label }),
+         entry.key
+           ? el('kbd', { class: 'chart-tool-flyout__key', text: `Alt + ${entry.key}` })
+           : null);
       node.dataset.tool = entry.id;
       drawingButtons.set(entry.id, node);
       // The handler reads the set, never a value captured at build time: that stale
@@ -753,9 +816,14 @@ export default async function marketsView(ctx, container, feature) {
         },
       }, pinnedTools.has(id) ? '★' : '☆');
       pinButtons.set(id, pinBtn);
-      toolsRow.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
+      // Both classes: `chart-tool-flyout__row` is the list layout, while
+      // `chart-drawing-tool-wrap` is the long-standing "tool + its pin" wrapper
+      // that the existing tests and the rail styling already key off.
+      toolsList.appendChild(
+        el('div', { class: 'chart-tool-flyout__row chart-drawing-tool-wrap' }, node, pinBtn),
+      );
     });
-    sheet.append(el('div', { class: 'chart-tool-flyout__head' }, label), toolsRow);
+    sheet.append(el('div', { class: 'chart-tool-flyout__head' }, label), toolsList);
     const wrap = el('div', { class: 'chart-drawing-group' }, trigger, sheet);
     // Start closed. `.chart-tool-flyout` carries no `display` override, so the
     // `hidden` property is the only thing keeping a sheet off screen until its
@@ -763,7 +831,7 @@ export default async function marketsView(ctx, container, feature) {
     // this scope: the first render of the chart threw `ReferenceError: flyout is
     // not defined` and the page never came up.
     sheet.hidden = true;
-    groupFlyouts.set(label, { id: label, sheet, wrap });
+    groupFlyouts.set(label, { id: label, sheet, wrap, trigger });
     drawingRail.appendChild(wrap);
   }
   // Any tap outside a flyout closes it, exactly like the rest of the page's menus.
@@ -774,6 +842,16 @@ export default async function marketsView(ctx, container, feature) {
   };
   document.addEventListener('pointerdown', onGroupDismiss, true);
   off.push(() => document.removeEventListener('pointerdown', onGroupDismiss, true));
+  // The sheet is fixed-positioned against the trigger's rect, so if the rail
+  // scrolls (or the window resizes) the anchor moves and the panel would float
+  // away from the icon it belongs to. Closing is what the rest of this UI does
+  // with detached menus, and it is cheaper than re-positioning on every frame.
+  const onAnchorMove = () => closeGroupSheet();
+  const railScroller = drawingRail.closest('.chart-tool-sidebar__scroll');
+  railScroller?.addEventListener('scroll', onAnchorMove, { passive: true });
+  off.push(() => railScroller?.removeEventListener('scroll', onAnchorMove));
+  window.addEventListener('resize', onAnchorMove);
+  off.push(() => window.removeEventListener('resize', onAnchorMove));
   off.push(() => closeGroupSheet());
   updatePinnedTools();
   const drawingColor = el('input', {

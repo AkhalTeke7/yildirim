@@ -12,7 +12,9 @@ import com.pricealert.dossier.data.ai.AiChatRunner
 import com.pricealert.dossier.data.ai.AiEngine
 import com.pricealert.dossier.data.ai.AiTools
 import com.pricealert.dossier.data.db.DossierDatabase
+import com.pricealert.dossier.data.journal.JournalNotifier
 import com.pricealert.dossier.data.journal.JournalRepository
+import com.pricealert.dossier.data.journal.JournalTracker
 import com.pricealert.dossier.data.indicators.IndicatorStore
 import com.pricealert.dossier.data.local.BotDeliveryApi
 import com.pricealert.dossier.data.local.ChartPanes
@@ -78,6 +80,9 @@ class PriceAlertApp : Application() {
      */
     lateinit var journal: JournalRepository
         private set
+    /** Watches quotes against open journal entries and settles them at their levels. */
+    lateinit var journalTracker: JournalTracker
+        private set
 
     /** One AI chat turn, tool loop included — shared by the AI screen and the server. */
     lateinit var aiChat: AiChatRunner
@@ -142,6 +147,21 @@ class PriceAlertApp : Application() {
         db = DossierDatabase.get(this)
         indicators = IndicatorStore(this, db.indicatorScriptDao(), db.chartIndicatorDao())
         journal = JournalRepository(this, db.tradeDao(), db.journalStrategyDao(), db.journalFolderDao())
+        // Settles an open journal entry once the price reaches its stop or target.
+        // The rules live in JournalResolver; this only supplies the rows, the save
+        // and the notification, so the decision itself stays testable off-device.
+        journalTracker = JournalTracker(
+            openTrades = { journal.tradesOnce() },
+            save = { trade -> journal.saveTrade(trade) },
+            onSettled = { trade ->
+                runCatching { JournalNotifier.show(this@PriceAlertApp, trade) }
+                    .onFailure { Log.w("Yildirim", "journal ${trade.id} settled but was not announced", it) }
+                // Re-evaluate the monitor: if that was the last open entry and no
+                // alert is armed, the service has nothing left to watch.
+                runCatching { TradingViewStreamService.sync(this@PriceAlertApp) }
+                    .onFailure { Log.w("Yildirim", "could not re-evaluate the monitor after a settle", it) }
+            },
+        )
         aiTools = AiTools(this)
         aiChat = AiChatRunner(this)
         alertEngine = AlertEngine(this)
@@ -161,6 +181,19 @@ class PriceAlertApp : Application() {
             tradingViewFeed.ticks.collect { quote ->
                 runCatching { alertEngine.processQuote(quote) }
             }
+        }
+        // Same tick stream, different job: a journal entry that has not been
+        // decided is settled when its own stop or target is reached. Kept apart
+        // from the alert collector so a bad journal row can never stop an alert.
+        //
+        // The foreground service runs the same check on the same stream. Both are
+        // wanted: the service is what works with the screen off, and this one is
+        // the fallback for a process whose service could not be started (battery
+        // saver, OEM task killer) — the same belt-and-braces the alert engine uses.
+        // Settling twice is not a risk: the tracker holds a mutex and re-reads the
+        // row, so the second arrival finds it decided and does nothing.
+        appScope.launch {
+            journalTracker.watch(tradingViewFeed.ticks)
         }
         // Admin panel: poll for feature switches and announcements for as long as the
         // process lives (the alert foreground service keeps it alive).

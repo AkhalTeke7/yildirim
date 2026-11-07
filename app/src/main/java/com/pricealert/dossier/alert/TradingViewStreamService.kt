@@ -83,7 +83,21 @@ class TradingViewStreamService : Service() {
             app.tradingViewFeed.ticks.collect { quote ->
                 runCatching {
                     val triggered = app.alertEngine.processQuote(quote)
-                    if (triggered > 0 && !app.alertEngine.hasEnabledAlerts()) stopSelf()
+                    // The same tick also settles a journal entry that has reached
+                    // its own stop or target. This is the copy that matters: it
+                    // runs in the foreground service, so an entry is closed while
+                    // the screen is off and the app is not in the foreground.
+                    // The app graph is built in Application.onCreate, which always
+                    // runs before this service; the isInitialized guard is here so a
+                    // partially built process can never take the monitor down with
+                    // an UninitializedPropertyAccessException.
+                    val watchingJournal = if (app::journalTracker.isInitialized) {
+                        runCatching { app.journalTracker.onQuote(quote) }
+                        runCatching { app.journalTracker.hasOpenEntries() }.getOrDefault(false)
+                    } else false
+                    if (triggered > 0 && !app.alertEngine.hasEnabledAlerts() && !watchingJournal) {
+                        stopSelf()
+                    }
                 }
             }
         }
@@ -132,11 +146,20 @@ class TradingViewStreamService : Service() {
         /** One second is the resolution of a time alert; ticks cost nothing when none is armed. */
         private const val TIME_TICK_MS = 1_000L
 
-        /** Starts/stops the foreground monitor based on enabled alerts in Room. */
+        /**
+         * Starts/stops the foreground monitor.
+         *
+         * It runs while there is an enabled alert **or** an open journal entry:
+         * an entry waiting for its stop or target is exactly the thing that has to
+         * be watched with the screen off, and stopping the service the moment the
+         * last alert was cancelled is what would leave one hanging forever.
+         */
         suspend fun sync(context: Context) {
             val app = context.applicationContext as? PriceAlertApp ?: return
             val intent = Intent(context, TradingViewStreamService::class.java)
-            if (app.alertEngine.hasEnabledAlerts()) {
+            val journalWaiting = app::journalTracker.isInitialized &&
+                runCatching { app.journalTracker.hasOpenEntries() }.getOrDefault(false)
+            if (app.alertEngine.hasEnabledAlerts() || journalWaiting) {
                 runCatching { ContextCompat.startForegroundService(context, intent) }
             } else {
                 context.stopService(intent)

@@ -1701,6 +1701,14 @@ private fun JournalTradeForm(
             DossierTextField(exit, { exit = it }, "Exit", modifier = Modifier.weight(1f), placeholder = "4162.50")
             DossierTextField(risk, { risk = it }, "Risk", modifier = Modifier.weight(1f), placeholder = "1:2")
         }
+        Spacer(Modifier.height(6.dp))
+        // Say what the app will do on its own, so a trade closing without the
+        // trader touching it is expected rather than mysterious.
+        Text(
+            "An OPEN entry is settled automatically when the price reaches its stop or target. " +
+                "Entry and stop are both needed — without the risk there is no percentage to record.",
+            color = palette.dim, fontFamily = Dossier.fonts.inter, fontSize = 10.sp,
+        )
         Spacer(Modifier.height(10.dp))
         DossierTextField(pnl, { pnl = it }, "PnL", placeholder = "+2, -1.5")
         Spacer(Modifier.height(10.dp))

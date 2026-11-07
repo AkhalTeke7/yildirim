@@ -507,8 +507,21 @@ export default async function marketsView(ctx, container, feature) {
     const parsed = typeof value === 'string' ? parseFloat(value) : NaN;
     return Number.isFinite(parsed) ? parsed : null;
   };
+  /**
+   * Has the plot been laid out yet?
+   *
+   * `updatePinnedTools` runs while the view is still being assembled, and the
+   * card may even be inside a `display: none` pane. `clientWidth`/`clientHeight`
+   * are 0 until the first layout pass, and clamping against 0 is what snapped a
+   * saved position back to the corner. A saved position is only meaningful once
+   * there is a box to fit it in.
+   */
+  const hasLayout = () => chartRoot.clientWidth > 0 && chartRoot.clientHeight > 0;
   const clampPinned = () => {
     if (pinnedToolsContainer.style.display === 'none') return;
+    // No layout yet: leave the stored pixels alone. The ResizeObserver below
+    // re-runs this the moment the plot gets a real size.
+    if (!hasLayout()) return;
     const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
     const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
     const x = parsePx(pinnedToolsContainer.style.left) ?? PINNED_EDGE;
@@ -521,17 +534,34 @@ export default async function marketsView(ctx, container, feature) {
       localStorage.setItem(PINNED_POS_KEY, JSON.stringify({ left: pinnedToolsContainer.style.left, top: pinnedToolsContainer.style.top }));
     } catch { /* private mode */ }
   };
+  /**
+   * Put the palette back where the trader left it.
+   *
+   * The saved pixels are applied on the first call regardless of layout — that
+   * costs nothing and needs no measurement. What must wait for layout is the
+   * *clamp*, because it divides by the chart's size: clamping against
+   * `clientWidth === 0` forced every saved position to the corner, and because
+   * the old code latched on that first call the position was lost for the whole
+   * session no matter how many times the view re-measured. The latch now waits
+   * for real dimensions, so a later call finishes the job.
+   */
   const restorePinnedPosition = () => {
-    if (pinnedRestored) { clampPinned(); return; }
-    pinnedRestored = true;
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
-    // Accepts {left, top} from this build and the legacy {top}-only shape;
-    // tolerant of fractional pixels either way.
-    const top = parsePx(saved?.top);
-    const left = parsePx(saved?.left);
-    pinnedToolsContainer.style.top = top != null ? `${top}px` : `${PINNED_EDGE}px`;
-    pinnedToolsContainer.style.left = left != null ? `${left}px` : `${PINNED_EDGE}px`;
+    // A drag in progress outranks storage: never yank the bar out from under the
+    // finger just because a resize landed mid-gesture.
+    if (pinnedDrag) return;
+    if (!pinnedRestored) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
+      // Accepts {left, top} from this build and the legacy {top}-only shape;
+      // tolerant of fractional pixels either way.
+      const top = parsePx(saved?.top);
+      const left = parsePx(saved?.left);
+      pinnedToolsContainer.style.top = top != null ? `${top}px` : `${PINNED_EDGE}px`;
+      pinnedToolsContainer.style.left = left != null ? `${left}px` : `${PINNED_EDGE}px`;
+      // Only consider the restore settled once it can actually be validated
+      // against the plot; until then every call re-applies and re-clamps.
+      if (hasLayout()) pinnedRestored = true;
+    }
     clampPinned();
   };
   // Every drag target of the palette listens on the container itself and the
@@ -581,7 +611,19 @@ export default async function marketsView(ctx, container, feature) {
   pinnedToolsContainer.addEventListener('pointerup', endPinnedDrag);
   pinnedToolsContainer.addEventListener('pointercancel', endPinnedDrag);
   if (typeof ResizeObserver !== 'undefined') {
-    const clampObserver = new ResizeObserver(() => clampPinned());
+    // When the view is built the chart has no size yet, so the saved position
+    // cannot be clamped against it. The observer fires as soon as the plot has
+    // real dimensions, and *then* does the clamp; calling `clampPinned` alone
+    // would skip forever because the container never got a position applied.
+    // Once the restore has settled, the observer's only job is the cheap clamp.
+    // Calling the full restore on every resize re-reads storage and re-writes
+    // inline styles, which can bounce against the observer itself (a style write
+    // changes layout, which fires the observer again).
+    const clampObserver = new ResizeObserver(() => {
+      if (!hasLayout()) return;
+      if (pinnedRestored) clampPinned();
+      else restorePinnedPosition();
+    });
     clampObserver.observe(chartRoot);
   }
   chartRoot.appendChild(pinnedToolsContainer);
@@ -631,7 +673,6 @@ export default async function marketsView(ctx, container, feature) {
       return;
     }
     pinnedToolsContainer.style.display = 'flex';
-    restorePinnedPosition();
     [...pinnedTools].forEach((id) => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
@@ -661,6 +702,11 @@ export default async function marketsView(ctx, container, feature) {
       );
       pinnedToolsContainer.appendChild(chip);
     });
+    // Restore *after* the chips exist. `clampPinned` narrows the position by
+    // `offsetWidth`, and with an empty bar that width is just the grip, so a
+    // position saved for a five-chip palette was clamped against a 14px one and
+    // drifted left on every reload.
+    restorePinnedPosition();
   }
 
   // One row per family: the family's own icon opens a flyout with every tool it
@@ -671,6 +717,57 @@ export default async function marketsView(ctx, container, feature) {
   const groupFlyouts = new Map();
   const drawingGroupsMap = new Map(drawingGroups.map(([label, ids]) => [label, ids]));
   let openGroup = null;
+
+  /**
+   * Place an open sheet beside its trigger.
+   *
+   * The sheet is `position: fixed` because the rail lives inside
+   * `.chart-tool-sidebar__scroll` (`overflow-x: hidden`), and an absolutely
+   * positioned child that extends past that box is clipped to nothing — the
+   * panel opened but was never painted. Fixed positioning escapes the clip, so
+   * the coordinates are measured here instead.
+   *
+   * The sheet is kept fully on screen: it opens to the right of the rail when
+   * there is room, flips to the inside edge in RTL, and slides up if it would
+   * run past the bottom.
+   */
+  const positionGroupSheet = ({ sheet, trigger }) => {
+    if (!sheet || !trigger) return;
+    // Clear any placement from a previous open first. On phones the stylesheet
+    // pins the panel across the bottom of the plot (there is no room beside a
+    // 38px rail), and a stale inline `left`/`top` would fight that.
+    sheet.style.removeProperty('left');
+    sheet.style.removeProperty('top');
+    sheet.style.removeProperty('visibility');
+    if (window.innerWidth <= 700) return;
+
+    const anchor = trigger.getBoundingClientRect();
+    const rtl = document.documentElement.dir === 'rtl';
+    const gap = 8;
+    const margin = 8;
+
+    // Measure after un-hiding but before placing: width/height are needed to
+    // decide where it fits. `visibility: hidden` keeps that frame invisible.
+    sheet.style.visibility = 'hidden';
+    const width = sheet.offsetWidth;
+    const height = sheet.offsetHeight;
+
+    let left = rtl ? anchor.left - width - gap : anchor.right + gap;
+    // Not enough room beside the rail (narrow window): sit over the plot.
+    if (left < margin || left + width > window.innerWidth - margin) {
+      left = Math.min(Math.max(margin, anchor.left), window.innerWidth - width - margin);
+    }
+    let top = anchor.top;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - height - margin);
+    }
+    if (top < margin) top = margin;
+
+    sheet.style.left = `${Math.round(left)}px`;
+    sheet.style.top = `${Math.round(top)}px`;
+    sheet.style.visibility = '';
+  };
+
   const closeGroupSheet = () => {
     if (openGroup == null) return;
     const open = groupFlyouts.get(openGroup);
@@ -694,6 +791,12 @@ export default async function marketsView(ctx, container, feature) {
     // property to a plain object and left the menu invisible on every press.
     flyout.sheet.hidden = false;
     flyout.sheet.classList.add('is-open');
+    // Place it against the trigger. `.chart-tool-sidebar__scroll` is a scrolling
+    // box with `overflow-x: hidden`, so an absolutely positioned sheet sitting to
+    // the right of the rail is clipped away to nothing — the panel existed,
+    // opened, and was simply never painted. `position: fixed` takes the sheet out
+    // of that clip box, so its coordinates have to be computed here.
+    positionGroupSheet(flyout);
     trigger.setAttribute('aria-expanded', 'true');
     trigger.classList.add('is-open');
   };
@@ -721,7 +824,10 @@ export default async function marketsView(ctx, container, feature) {
     }, icon(tools[0].icon, 18));
     groupButtons.set(label, trigger);
     const sheet = el('div', { class: 'chart-tool-flyout', role: 'menu', 'aria-label': `${label} tools` });
-    const toolsRow = el('div', { class: 'chart-tool-flyout__tools' });
+    // Header + one row per tool. Each row reads icon · name · shortcut · star,
+    // the shape of the reference panel; the star sits at the end of the row
+    // instead of floating in a corner, so pinning is a deliberate target.
+    const toolsList = el('div', { class: 'chart-tool-flyout__tools' });
     tools.forEach((entry) => {
       const id = entry.id;
       const node = el('button', {
@@ -735,8 +841,11 @@ export default async function marketsView(ctx, container, feature) {
           selectDrawingTool(entry.id);
           closeGroupSheet();
         },
-      }, el('span', { class: 'chart-tool-flyout__icon' }, icon(entry.icon, 18)),
-         el('span', { class: 'chart-tool-flyout__label', text: entry.label }));
+      }, el('span', { class: 'chart-tool-flyout__icon' }, icon(entry.icon, 17)),
+         el('span', { class: 'chart-tool-flyout__label', text: entry.label }),
+         entry.key
+           ? el('kbd', { class: 'chart-tool-flyout__key', text: `Alt + ${entry.key}` })
+           : null);
       node.dataset.tool = entry.id;
       drawingButtons.set(entry.id, node);
       // The handler reads the set, never a value captured at build time: that stale
@@ -753,9 +862,14 @@ export default async function marketsView(ctx, container, feature) {
         },
       }, pinnedTools.has(id) ? '★' : '☆');
       pinButtons.set(id, pinBtn);
-      toolsRow.appendChild(el('div', { class: 'chart-drawing-tool-wrap' }, node, pinBtn));
+      // Both classes: `chart-tool-flyout__row` is the list layout, while
+      // `chart-drawing-tool-wrap` is the long-standing "tool + its pin" wrapper
+      // that the existing tests and the rail styling already key off.
+      toolsList.appendChild(
+        el('div', { class: 'chart-tool-flyout__row chart-drawing-tool-wrap' }, node, pinBtn),
+      );
     });
-    sheet.append(el('div', { class: 'chart-tool-flyout__head' }, label), toolsRow);
+    sheet.append(el('div', { class: 'chart-tool-flyout__head' }, label), toolsList);
     const wrap = el('div', { class: 'chart-drawing-group' }, trigger, sheet);
     // Start closed. `.chart-tool-flyout` carries no `display` override, so the
     // `hidden` property is the only thing keeping a sheet off screen until its
@@ -763,7 +877,7 @@ export default async function marketsView(ctx, container, feature) {
     // this scope: the first render of the chart threw `ReferenceError: flyout is
     // not defined` and the page never came up.
     sheet.hidden = true;
-    groupFlyouts.set(label, { id: label, sheet, wrap });
+    groupFlyouts.set(label, { id: label, sheet, wrap, trigger });
     drawingRail.appendChild(wrap);
   }
   // Any tap outside a flyout closes it, exactly like the rest of the page's menus.
@@ -774,6 +888,16 @@ export default async function marketsView(ctx, container, feature) {
   };
   document.addEventListener('pointerdown', onGroupDismiss, true);
   off.push(() => document.removeEventListener('pointerdown', onGroupDismiss, true));
+  // The sheet is fixed-positioned against the trigger's rect, so if the rail
+  // scrolls (or the window resizes) the anchor moves and the panel would float
+  // away from the icon it belongs to. Closing is what the rest of this UI does
+  // with detached menus, and it is cheaper than re-positioning on every frame.
+  const onAnchorMove = () => closeGroupSheet();
+  const railScroller = drawingRail.closest('.chart-tool-sidebar__scroll');
+  railScroller?.addEventListener('scroll', onAnchorMove, { passive: true });
+  off.push(() => railScroller?.removeEventListener('scroll', onAnchorMove));
+  window.addEventListener('resize', onAnchorMove);
+  off.push(() => window.removeEventListener('resize', onAnchorMove));
   off.push(() => closeGroupSheet());
   updatePinnedTools();
   const drawingColor = el('input', {

@@ -77,24 +77,31 @@ const RIGHT_GAP_BARS = 9;
 const MIN_BARS = 4;
 const MAX_TIME_SLOTS = 10000;
 
+// `key` is the letter shown as "Alt + <KEY>" in the tool panel and wired to a
+// real handler by `onToolShortcut`, so the hint can never claim a shortcut that
+// does not work. Tools without a letter (Cursor, Eraser) simply have none.
 export const DRAWING_TOOLS = [
   { id: 'none', label: 'Cursor', icon: 'cursor' },
-  { id: 'trend', label: 'Trend line', icon: 'trend' },
-  { id: 'ray', label: 'Ray', icon: 'ray' },
-  { id: 'line', label: 'Extended line', icon: 'extended' },
-  { id: 'h', label: 'Horizontal level', icon: 'hline' },
-  { id: 'v', label: 'Vertical level', icon: 'vline' },
-  { id: 'rect', label: 'Box', icon: 'rect' },
-  { id: 'ellipse', label: 'Ellipse', icon: 'ellipse' },
-  { id: 'fib', label: 'Fibonacci retracement', icon: 'fib' },
-  { id: 'channel', label: 'Parallel channel', icon: 'channel' },
-  { id: 'brush', label: 'Freehand', icon: 'brush' },
-  { id: 'text', label: 'Text note', icon: 'text' },
-  { id: 'measure', label: 'Measure', icon: 'measure' },
-  { id: 'long', label: 'Long Position', icon: 'longPosition' },
-  { id: 'short', label: 'Short Position', icon: 'shortPosition' },
+  { id: 'trend', label: 'Trend line', icon: 'trend', key: 'T' },
+  { id: 'ray', label: 'Ray', icon: 'ray', key: 'R' },
+  { id: 'line', label: 'Extended line', icon: 'extended', key: 'L' },
+  { id: 'h', label: 'Horizontal level', icon: 'hline', key: 'H' },
+  { id: 'v', label: 'Vertical level', icon: 'vline', key: 'V' },
+  { id: 'rect', label: 'Box', icon: 'rect', key: 'B' },
+  { id: 'ellipse', label: 'Ellipse', icon: 'ellipse', key: 'E' },
+  { id: 'fib', label: 'Fibonacci retracement', icon: 'fib', key: 'F' },
+  { id: 'channel', label: 'Parallel channel', icon: 'channel', key: 'P' },
+  { id: 'brush', label: 'Freehand', icon: 'brush', key: 'D' },
+  { id: 'text', label: 'Text note', icon: 'text', key: 'X' },
+  { id: 'measure', label: 'Measure', icon: 'measure', key: 'M' },
+  { id: 'long', label: 'Long Position', icon: 'longPosition', key: 'G' },
+  { id: 'short', label: 'Short Position', icon: 'shortPosition', key: 'S' },
   { id: 'erase', label: 'Eraser', icon: 'eraser' },
 ];
+/** Alt+<letter> → tool id. A Map keeps lookup O(1) and the order irrelevant. */
+export const TOOL_SHORTCUTS = new Map(
+  DRAWING_TOOLS.filter(tool => tool.key).map(tool => [tool.key.toLowerCase(), tool.id]),
+);
 const SUPPORTED_SYNC = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
 // Retracement fractions measured from the *second* anchor (0%) back to the
 // first (100%). Drawing therefore starts at 100% and ends at 0%, with the
@@ -1183,6 +1190,17 @@ function buildDrawing(kind, a, b) {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === 'z' || key === 'y')) {
       event.preventDefault();
       if (key === 'y' || event.shiftKey) redoDrawings(); else undoDrawings();
+    } else if (event.altKey && !event.ctrlKey && !event.metaKey && TOOL_SHORTCUTS.has(key)) {
+      // Alt+<letter> arms the matching drawing tool, exactly what the panel's
+      // "Alt + X" hint promises. `preventDefault` stops the browser's own
+      // Alt-chord menu handling from stealing it.
+      event.preventDefault();
+      const next = TOOL_SHORTCUTS.get(key);
+      tool = next;
+      canvas.style.cursor = next === 'none' ? 'grab' : 'crosshair';
+      onToolChange?.(next);
+      selectDrawing(null);
+      schedule();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawing()) {
       event.preventDefault(); deleteSelected();
     } else if (event.key === 'Escape' && (gesture || draft || selectedId || tool !== 'none')) {

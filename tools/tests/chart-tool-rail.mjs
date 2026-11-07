@@ -89,3 +89,87 @@ document.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true 
 assert.equal(sheets[0].hidden, true, 'a tap outside closes the open sheet');
 
 console.log(`OK — ${triggers.length} families, ${byClass('chart-tool-flyout__tool').length} tools, all reachable`);
+
+// ---------------------------------------------------------------------------
+// Panel shape (the "it never opens" report). Two separate faults made the panel
+// invisible: the sheet was clipped by a scrolling ancestor, and the rows were a
+// two-column grid instead of the icon/name/shortcut/star list the design calls
+// for. Both are asserted here so neither can regress silently.
+
+// 1. Every row carries icon + label + star, in that order.
+triggers[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+const rows = [...sheets[0].querySelectorAll('.chart-tool-flyout__row')];
+assert(rows.length > 0, 'the panel is built from rows');
+for (const row of rows) {
+  assert(row.querySelector('.chart-tool-flyout__icon'), 'a row shows the tool glyph');
+  assert(row.querySelector('.chart-tool-flyout__label')?.textContent?.trim(), 'a row names the tool');
+  assert(row.querySelector('.chart-drawing-pin'), 'a row ends with its pin star');
+}
+// The star is the last thing in the row, matching the reference panel.
+assert.equal(rows[0].lastElementChild.className, 'chart-drawing-pin', 'the star closes the row');
+
+// 2. Shortcuts are printed for the tools that have one, and absent otherwise.
+//    Family 0 is Pointer (Cursor + Eraser) — neither has a shortcut, so the
+//    assertions below deliberately look at the Lines family instead.
+triggers[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); // close
+const linesIndex = triggers.findIndex(t => t.getAttribute('aria-label').startsWith('Lines'));
+assert(linesIndex >= 0, 'the rail has a Lines family');
+triggers[linesIndex].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+const linesSheet = sheets[linesIndex];
+const lineRows = [...linesSheet.querySelectorAll('.chart-tool-flyout__row')];
+const withKey = lineRows.filter(r => r.querySelector('.chart-tool-flyout__key'));
+assert(withKey.length > 0, 'line tools advertise a shortcut');
+for (const r of withKey) {
+  assert.match(r.querySelector('.chart-tool-flyout__key').textContent, /^Alt \+ \w$/, 'shortcut reads "Alt + X"');
+}
+// The cursor is the one tool with no key at all, so its row shows none.
+const pointerRows = [...sheets[0].querySelectorAll('.chart-tool-flyout__row')];
+const cursorRow = pointerRows.find(r => r.querySelector('.chart-tool-flyout__tool')?.dataset.tool === 'none');
+assert(cursorRow && !cursorRow.querySelector('.chart-tool-flyout__key'), 'the cursor has no shortcut');
+
+// 3. The panel is fixed-positioned, so the scrolling rail cannot clip it away.
+const styles = (await import('node:fs')).readFileSync(
+  new URL('../../app/src/main/assets/remote/styles/dossier.css', import.meta.url), 'utf8');
+const flyoutBlock = styles.split('.chart-tool-flyout {')[1].split('}')[0];
+assert.match(flyoutBlock, /position:\s*fixed/, 'the sheet is fixed, escaping the rail clip box');
+assert.doesNotMatch(flyoutBlock, /inset-inline-start:\s*calc\(100%/,
+  'and no longer positioned off the edge of the clipped box');
+
+// 4. Opening places it. jsdom does no layout, so offsetWidth is 0 and the sheet
+//    lands at the margin — the point is that a position is written at all,
+//    rather than the sheet relying on static flow inside a clipped box.
+assert(sheets[linesIndex].style.left !== '',
+  'opening writes a position rather than relying on static layout');
+
+console.log('OK — panel rows carry icon, name, shortcut and star; sheet escapes the rail clip');
+
+// 5. Alt+<letter> arms the matching tool. The unit is exported from chart.js, so
+//    assert the mapping and that a synthetic keydown changes the armed tool.
+const { TOOL_SHORTCUTS, DRAWING_TOOLS } = await import('../../app/src/main/assets/remote/js/chart.js');
+assert(TOOL_SHORTCUTS.get('h') === 'h', 'Alt+H maps to the horizontal level');
+assert(TOOL_SHORTCUTS.get('t') === 'trend', 'Alt+T maps to the trend line');
+assert(TOOL_SHORTCUTS.get('v') === 'v', 'Alt+V maps to the vertical level');
+for (const tool of DRAWING_TOOLS) {
+  if (!tool.key) continue;
+  assert.equal(TOOL_SHORTCUTS.get(tool.key.toLowerCase()), tool.id,
+    `${tool.label} advertises Alt+${tool.key} and resolves to its own id`);
+}
+console.log('OK — every advertised shortcut resolves to the tool it labels');
+
+// 6. A real Alt+letter keydown arms the tool. The map existing is not enough —
+//    the handler has to be attached to the canvas the user actually types on.
+const canvas = container.querySelector('canvas');
+assert(canvas, 'the chart renders a canvas');
+const chord = (letter) => new dom.window.KeyboardEvent('keydown', {
+  key: letter, altKey: true, bubbles: true, cancelable: true,
+});
+for (const [letter, expected] of [['t', 'trend'], ['h', 'h'], ['v', 'v'], ['b', 'rect']]) {
+  const event = chord(letter);
+  canvas.dispatchEvent(event);
+  assert(event.defaultPrevented, `Alt+${letter.toUpperCase()} is claimed, not left to the browser`);
+  const armed = byClass('chart-tool-flyout__tool')
+    .filter(n => n.getAttribute('aria-pressed') === 'true')
+    .map(n => n.dataset.tool);
+  assert.deepEqual(armed, [expected], `Alt+${letter.toUpperCase()} arms ${expected}`);
+}
+console.log('OK — Alt+letter chords arm the tool they advertise');

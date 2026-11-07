@@ -2078,7 +2078,13 @@ html.is-chart-full { overflow: hidden; }
   color: var(--bone);
   font: 12px/1.35 'Inter', sans-serif;
   box-shadow: 0 12px 30px #0006;
-  z-index: 100;
+  /* The layer has to sit between the plot and the destinations drawer, not on
+     top of everything: the palette floats *over the chart*, but an open menu
+     must still cover it. Previously 100, while `.nav` is 60 and its scrim 55,
+     so the palette hung over the drawer (it showed through the menu in the
+     screenshot). The chart itself is unpositioned, so anything above 0 clears
+     it; 50 keeps it under the scrim and the drawer. */
+  z-index: 50;
   pointer-events: auto;
   scrollbar-width: none;
 }
@@ -2961,7 +2967,10 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-tool-sidebar .chart-drawing-group + .chart-drawing-group { border-top: 1px solid var(--line); }
 .chart-tool-sidebar .chart-drawing-group__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .chart-tool-sidebar .chart-drawing-group__tools { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.chart-tool-sidebar .chart-drawing-tool-wrap { width: 36px; height: 36px; flex: none; }
+/* The 36px square is the *rail* chip. A pinned-palette chip and a flyout row
+   both carry `chart-drawing-tool-wrap` too, but they are not 36px squares — the
+   `> .chart-drawing-rail >` scope keeps this from squashing the flyout rows. */
+.chart-tool-sidebar .chart-drawing-rail > .chart-drawing-group > .chart-drawing-tool-wrap { width: 36px; height: 36px; flex: none; }
 .chart-tool-sidebar .chart-drawing-rail .button.button--icon, .chart-tool-sidebar__actions .button.button--icon { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); }
 .chart-tool-sidebar .button.button--icon svg { width: 19px; height: 19px; }
 .chart-tool-sidebar .button.button--icon:hover { background: var(--panel-2); color: var(--bone); }
@@ -3114,36 +3123,71 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-drawing-group__trigger.is-open { border-color: var(--line-strong); background: var(--panel-2); color: var(--bone); }
 .chart-drawing-group__trigger[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); border-color: var(--filled); }
 .chart-drawing-group__trigger svg { width: 19px; height: 19px; }
+/* Fixed, not absolute: the rail sits inside `.chart-tool-sidebar__scroll`, which
+   is `overflow-x: hidden`. An absolutely positioned sheet that extends past that
+   box — which a side-opening panel always does — was clipped to nothing, so the
+   panel "opened" and never appeared. Fixed positioning takes it out of that clip
+   box; JS measures the trigger and sets left/top. */
 .chart-tool-flyout {
-  position: absolute; z-index: 30; top: 0; inset-inline-start: calc(100% + 8px);
-  min-width: min(176px, 100%); padding: 8px; border-radius: 12px;
+  position: fixed; z-index: 130; top: 0; left: 0; inset-inline-start: auto;
+  min-width: 240px; max-width: 300px; max-height: calc(100vh - 16px);
+  padding: 6px; border-radius: 12px;
   border: 1px solid var(--line-strong); background: var(--panel);
   box-shadow: 0 18px 44px #0008; animation: chart-flyout-in .12s ease-out both;
+  overflow-y: auto; overscroll-behavior: contain;
 }
 /* The sheet is toggled through the `hidden` property. Stating it here keeps the
    rule explicit rather than relying on the UA default, the way the replay panel
    and the object menu already do. */
 .chart-tool-flyout[hidden] { display: none !important; }
 .chart-tool-flyout__head {
-  padding: 2px 4px 7px; font: 600 9px/1 'JetBrains Mono', monospace;
-  letter-spacing: .16em; text-transform: uppercase; color: var(--dim);
+  padding: 6px 8px 7px; font: 600 10px/1 'JetBrains Mono', monospace;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--muted);
 }
-.chart-tool-flyout__tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.chart-tool-flyout__tools { display: flex; flex-direction: column; gap: 1px; }
+/* One row: icon · name · shortcut · star. The star lives at the end of the row,
+   not in a corner, so it is a deliberate target rather than a hover accident. */
+.chart-tool-flyout__row { position: relative; display: flex; align-items: center; gap: 2px; }
 .chart-tool-flyout__tool {
-  display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 8px;
-  border: 0; border-radius: 8px; background: transparent; color: var(--bone);
-  font: 500 11px/1.2 'Inter', sans-serif; text-align: start; cursor: pointer;
+  flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 9px 8px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--bone); font: 500 13px/1.2 'Inter', sans-serif;
+  text-align: start; cursor: pointer;
 }
 .chart-tool-flyout__tool:hover { background: var(--panel-2); }
 .chart-tool-flyout__tool[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
-.chart-tool-flyout__icon { flex: 0 0 16px; display: grid; place-items: center; width: 16px; height: 16px; }
-.chart-tool-flyout__icon svg { width: 16px; height: 16px; display: block; }
-.chart-tool-flyout__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-tool-flyout__tool[aria-pressed='true'] .chart-tool-flyout__key { color: var(--on-filled); opacity: .8; }
+.chart-tool-flyout__icon { flex: 0 0 18px; display: grid; place-items: center; width: 18px; height: 18px; }
+.chart-tool-flyout__icon svg { width: 17px; height: 17px; display: block; }
+.chart-tool-flyout__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-tool-flyout__key {
+  flex: 0 0 auto; font: 10px/1 'JetBrains Mono', monospace; letter-spacing: .04em;
+  color: var(--dim); background: transparent; border: 0; padding: 0;
+  white-space: nowrap;
+}
+/* The row's own star: large enough to hit, quiet until the row is hovered or the
+   tool is already pinned. */
+.chart-tool-flyout__row .chart-drawing-pin {
+  position: static; flex: 0 0 30px; width: 30px; height: 30px;
+  display: grid; place-items: center; margin-inline-end: 2px;
+  border: 0; border-radius: 8px; background: transparent;
+  color: var(--dim); font-size: 14px; line-height: 1;
+  opacity: .55; pointer-events: auto; cursor: pointer;
+}
+.chart-tool-flyout__row:hover .chart-drawing-pin { opacity: 1; color: var(--muted); }
+.chart-tool-flyout__row .chart-drawing-pin:hover { background: var(--panel-2); color: var(--bone); }
+.chart-tool-flyout__row .chart-drawing-pin[aria-pressed='true'] {
+  opacity: 1; color: var(--red); background: transparent; border: 0;
+}
 @keyframes chart-flyout-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
-/* Phones: the rail is narrow, so the flyout opens as a sheet across the plot. */
+/* Phones: there is no room beside a 38px rail, so the panel becomes a sheet
+   pinned across the bottom of the plot. */
 @media (max-width: 700px) {
-  .chart-tool-flyout { position: fixed; inset-inline-start: 8px; inset-inline-end: 8px; top: auto; bottom: 12px; min-width: 0; z-index: 120; }
-  .chart-tool-flyout__tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-tool-flyout {
+    inset-inline-start: 8px; inset-inline-end: 8px; top: auto; bottom: 12px;
+    left: 8px; right: 8px; width: auto; min-width: 0; max-width: none;
+    max-height: 60vh; z-index: 130;
+  }
 }
 /* A pinned tool's star fills in — the same filled/outlined language the
    timeframe menu uses, so "starred" reads at a glance instead of a red dot. */

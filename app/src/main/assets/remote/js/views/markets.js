@@ -676,7 +676,8 @@ export default async function marketsView(ctx, container, feature) {
     const open = groupFlyouts.get(openGroup);
     openGroup = null;
     if (!open) return;
-    open.hidden = true;
+    // Same mix-up as `openGroupSheet`: hide the sheet element, not the record.
+    open.sheet.hidden = true;
     open.sheet.classList.remove('is-open');
     const trigger = groupButtons.get(open.id);
     trigger?.setAttribute('aria-expanded', 'false');
@@ -688,7 +689,10 @@ export default async function marketsView(ctx, container, feature) {
     if (!flyout || !trigger) return;
     closeGroupSheet();
     openGroup = id;
-    flyout.hidden = false;
+    // The sheet itself has to be un-hidden. `flyout` is the *record* kept in
+    // `groupFlyouts`, not a DOM node, so `flyout.hidden = false` only added a
+    // property to a plain object and left the menu invisible on every press.
+    flyout.sheet.hidden = false;
     flyout.sheet.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
     trigger.classList.add('is-open');
@@ -753,8 +757,13 @@ export default async function marketsView(ctx, container, feature) {
     });
     sheet.append(el('div', { class: 'chart-tool-flyout__head' }, label), toolsRow);
     const wrap = el('div', { class: 'chart-drawing-group' }, trigger, sheet);
-    flyout.hidden = true;
-    groupFlyouts.set(label, { id: label, hidden: true, sheet, wrap });
+    // Start closed. `.chart-tool-flyout` carries no `display` override, so the
+    // `hidden` property is the only thing keeping a sheet off screen until its
+    // family is opened. This used to say `flyout.hidden`, which named nothing in
+    // this scope: the first render of the chart threw `ReferenceError: flyout is
+    // not defined` and the page never came up.
+    sheet.hidden = true;
+    groupFlyouts.set(label, { id: label, sheet, wrap });
     drawingRail.appendChild(wrap);
   }
   // Any tap outside a flyout closes it, exactly like the rest of the page's menus.

@@ -478,7 +478,6 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         sessionOrder.indexOf(bucket.label).let { index -> if (index < 0) sessionOrder.size else index }
     }
 
-    val decided = wins + losses
     val longTrades = trades.filter { it.direction.equals("Long", true) }
     val shortTrades = trades.filter { it.direction.equals("Short", true) }
     fun directionWinRate(rows: List<TradeEntity>): Int? {

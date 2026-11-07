@@ -19,7 +19,21 @@ object AdminConfig {
     /** Used until the server says otherwise. */
     const val DEFAULT_POLL_SECONDS = 60
 
-    val configured: Boolean get() = APP_KEY != "Abdullah411$" && BASE_URL.startsWith("https://")
+    /**
+     * True when this build can talk to the Worker at all.
+     *
+     * This used to read `APP_KEY != "Abdullah411$"` — the key compared against its
+     * own literal — so the answer was always `false`. `AdminSync.run` returned on
+     * its first line and `FeedbackRelay.send` threw, so the panel received no
+     * devices and no announcements ever reached the app. No request was ever made,
+     * which is why no network filter could have caused it.
+     *
+     * The check is now what it always meant to be: a key has been filled in and the
+     * base URL is https. The literal comparison is gone — it encoded one particular
+     * key as the "unset" sentinel, so that key could never be used.
+     */
+    val configured: Boolean
+        get() = APP_KEY.isNotBlank() && BASE_URL.startsWith("https://")
 
     /**
      * Stable random id, never derived from the hardware. Cleared on reinstall.

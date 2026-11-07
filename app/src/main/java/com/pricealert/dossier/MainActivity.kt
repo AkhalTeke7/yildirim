@@ -1,14 +1,19 @@
 package com.pricealert.dossier
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.ui.CrashScreen
@@ -19,6 +24,33 @@ import com.pricealert.dossier.ui.theme.PriceAlertTheme
 import com.pricealert.dossier.ui.theme.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    /**
+     * Registered as a field, not inside a composable: `registerForActivityResult`
+     * must run before the activity reaches STARTED. The result needs no handling
+     * here — AdminNotifier and the alert notifier re-check the permission on every
+     * post, so a grant takes effect immediately and a denial costs nothing.
+     */
+    private val notifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /**
+     * Notifications are this app's whole point (price alerts *and* admin
+     * announcements), but POST_NOTIFICATIONS used to be requested only from the
+     * alerts screen and the inbox. A trader who watched the chart and never armed
+     * an alert never granted it, so every announcement was silently dropped —
+     * AdminNotifier.show() just returned false. Ask once at startup so a fresh
+     * install can receive a broadcast without doing anything first.
+     *
+     * Android 12 and below grant this at install time; TIRAMISU (33) is when it
+     * became a runtime permission.
+     */
+    private fun askForNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -31,6 +63,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // A cold start caused by tapping an announcement notification routes to the inbox.
         AdminNav.handle(intent)
+        askForNotificationsIfNeeded()
 
         // A crash during the previous launch is kept on disk; render it instead of
         // letting the app die again into a black window.

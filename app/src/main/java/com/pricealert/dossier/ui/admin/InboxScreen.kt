@@ -1,7 +1,12 @@
 package com.pricealert.dossier.ui.admin
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,9 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.pricealert.dossier.data.admin.AdminImages
 import com.pricealert.dossier.data.admin.InboxItem
 import com.pricealert.dossier.data.admin.InboxStore
@@ -52,6 +62,29 @@ fun InboxScreen() {
 
     // Leaving the screen is what counts as having read it; the "new" dots stay while it is open.
     DisposableEffect(Unit) { onDispose { InboxStore.markAllRead(context) } }
+
+    // Ask for the notification permission *here* as well as on the alerts screen.
+    // Admin announcements are delivered as notifications from the sync loop, but
+    // the only place that ever requested POST_NOTIFICATIONS was AlertScreen — so a
+    // trader who never armed an alert heard nothing, and AdminNotifier.show()
+    // returned false without saying why. Opening the inbox is the moment the
+    // permission is obviously about announcements, so it is the right place to ask.
+    var canNotify by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+            } else true,
+        )
+    }
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> canNotify = granted }
+    LaunchedEffect(Unit) {
+        if (!canNotify && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(p.bg)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

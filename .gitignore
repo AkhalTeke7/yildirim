@@ -14,6 +14,9 @@ __pycache__/
 *.pyc
 
 # Local-only dashboard test dependencies (tools/tests/*.mjs).
+# Anchored to the repo root: a bare `package.json` also excluded the Cloudflare
+# Worker's own manifest in dossier-admin/, so `npm install` / `npm run deploy`
+# had nothing to read and the admin Worker could never be built or shipped.
 node_modules/
-package.json
-package-lock.json
+/package.json
+/package-lock.json

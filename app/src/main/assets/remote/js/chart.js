@@ -1945,10 +1945,20 @@ function buildDrawing(kind, a, b) {
           const trace = d === draft ? null : positionTraceCache.get(cacheKey);
           if (trace) {
             const shownPrice = !trace.closed && Number.isFinite(liveClose) ? liveClose : trace.price;
-            const progressY = yAt(clamp(shownPrice, Math.min(d.p2, d.stopPrice), Math.max(d.p2, d.stopPrice)));
+            // A position is a box: entry, target and stop define its two edges. The
+            // progress marker belongs *inside* it. `shownPrice` follows the live
+            // close, so before the target is reached it is only ever somewhere
+            // between the entry and the level — but once price runs past a level
+            // the raw value put the arrow head outside the box entirely, which is
+            // what looked like a stray marker following price around the chart.
+            // Clamp once and use the same value for the fill and the arrow.
+            const lo = Math.min(d.p2, d.stopPrice);
+            const hi = Math.max(d.p2, d.stopPrice);
+            const markedPrice = clamp(shownPrice, lo, hi);
+            const progressY = yAt(markedPrice);
             ctx.globalAlpha = 0.16; ctx.fillStyle = '#20242a';
             ctx.fillRect(left, Math.min(y1, progressY), width, Math.abs(progressY - y1));
-            const ax = xOfTime(trace.touchTime), ay = y1, bx = xOfTime(trace.priceTime), by = yAt(shownPrice);
+            const ax = xOfTime(trace.touchTime), ay = y1, bx = xOfTime(trace.priceTime), by = yAt(markedPrice);
             const angle = Math.atan2(by - ay, bx - ax);
             ctx.save(); ctx.globalAlpha = 0.95; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2;
             ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();

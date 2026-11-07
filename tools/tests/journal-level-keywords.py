@@ -129,9 +129,16 @@ check(
     "a positive P&L alone used to be enough to call it a win",
 )
 
+# The decided set is one shared constant now, so this checks the definition and
+# the filter separately rather than grepping for a duplicated literal.
+check(
+    "the decided outcomes have a single definition",
+    'val DECIDED_OUTCOMES: Set<String> = setOf("WIN", "LOSS", "BE")' in models,
+    "two copies of the set drift apart",
+)
 check(
     "net profit counts only decided trades",
-    'val decided = setOf("WIN", "LOSS", "BE")' in models
+    "val decided = DECIDED_OUTCOMES" in models
     and ".filter { journalOutcome(it) in decided }" in models,
     "an open plan's target would otherwise be counted as realised profit",
 )

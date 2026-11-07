@@ -144,6 +144,16 @@ fun journalHasPnl(raw: String): Boolean = journalPnl(raw) != null
  * cannot be read at all stays `BE` — but a trade with no P&L is `OPEN`, because
  * there is nothing recorded to say it closed flat.
  */
+/**
+ * The outcomes that mean the trade closed. Everything else — `OPEN`, `ANALYSIS`,
+ * and any status a row never filled in — is an entry with no result yet.
+ *
+ * A P&L is only meaningful for these. An undecided entry can still carry a number
+ * (older builds filed the plan's R:R in the P&L column), and printing it beside
+ * OPEN is exactly the confusion this file exists to stop.
+ */
+val DECIDED_OUTCOMES: Set<String> = setOf("WIN", "LOSS", "BE")
+
 fun journalOutcome(trade: TradeEntity): String = when (trade.result.trim().uppercase(Locale.ROOT)) {
     "WIN" -> "WIN"
     "LOSS" -> "LOSS"
@@ -343,7 +353,7 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
     // that has an outcome. An entry still open has a target it is aiming at, not
     // a result — counting its number would put unrealised profit into the total,
     // which is the other half of "everything counts as profit".
-    val decided = setOf("WIN", "LOSS", "BE")
+    val decided = DECIDED_OUTCOMES
     val pnlTrades = trades
         .filter { journalOutcome(it) in decided }
         .mapNotNull { trade -> journalPnl(trade.pnl)?.let { trade to it } }
@@ -365,12 +375,12 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
 
     // The run on display is the latest *decided* result; an open idea on top of
     // the list must not turn the current streak into "OPEN × 3".
-    val currentOutcome = latestFirst.map(::journalOutcome).firstOrNull { it in setOf("WIN", "LOSS", "BE") }
+    val currentOutcome = latestFirst.map(::journalOutcome).firstOrNull { it in DECIDED_OUTCOMES }
     var currentRun = 0
     if (currentOutcome != null) {
         for (trade in latestFirst) {
             val outcome = journalOutcome(trade)
-            if (outcome in setOf("WIN", "LOSS", "BE") && outcome == currentOutcome) currentRun++ else break
+            if (outcome in DECIDED_OUTCOMES && outcome == currentOutcome) currentRun++ else break
         }
     }
     var runCode: String? = null
@@ -412,7 +422,10 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
             labels.forEach { label -> grouped.getOrPut(label) { mutableListOf() }.add(trade) }
         }
         return grouped.map { (label, rows) ->
-            val values = rows.mapNotNull { journalPnl(it.pnl) }
+            // Money is realised money: an open plan contributes to `count` but
+            // not to `pnl`, or its own target shows up as profit in the strategy
+            // and pair tables the same way it did in the calendar.
+            val values = rows.filter { journalOutcome(it) in decided }.mapNotNull { journalPnl(it.pnl) }
             JournalBucket(
                 label = label,
                 count = rows.size,
@@ -443,7 +456,7 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         run {
             // Weekday buckets keep the index signature; the gross legs are filled
             // in so the same bucket type can feed a win-rate and a profit factor.
-            val values = rows.mapNotNull { journalPnl(it.pnl) }
+            val values = rows.filter { journalOutcome(it) in decided }.mapNotNull { journalPnl(it.pnl) }
             JournalBucket(day, rows.size, rows.count { journalOutcome(it) == "WIN" },
                 rows.count { journalOutcome(it) == "LOSS" }, rows.count { journalOutcome(it) == "BE" },
                 values.sum(),
@@ -451,11 +464,18 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
                 grossLoss = -values.filter { it < 0.0 }.sum())
         }
     }
+    // Per-day P&L is realised as well: `count` still counts every record filed
+    // that day, but the money column only sums what actually closed. Without the
+    // `decided` filter this was the one place a plan's own reward still leaked
+    // into a total — the calendar's day figure and the "Best day" KPI are both
+    // read from it, so an entry filed from the web chart at +2.37% R:R showed up
+    // as profit on a day that had none.
     val daily = linkedMapOf<String, JournalDay>()
     trades.forEach { trade ->
         val key = journalTradeDate(trade)
         val old = daily[key]
-        daily[key] = JournalDay(key, (old?.count ?: 0) + 1, (old?.pnl ?: 0.0) + (journalPnl(trade.pnl) ?: 0.0))
+        val money = if (journalOutcome(trade) in decided) journalPnl(trade.pnl) ?: 0.0 else 0.0
+        daily[key] = JournalDay(key, (old?.count ?: 0) + 1, (old?.pnl ?: 0.0) + money)
     }
     // The three numbers the analysis page draws that the first pass did not have
     // to compute: the deepest fall of the curve, the average R, and which floor
@@ -506,8 +526,9 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
         maxDrawdown = maxDrawdown,
         avgR = rMultiples.takeIf { it.isNotEmpty() }?.average(),
         rTrades = rMultiples.size,
-        longPnl = longTrades.sumOf { journalPnl(it.pnl) ?: 0.0 },
-        shortPnl = shortTrades.sumOf { journalPnl(it.pnl) ?: 0.0 },
+        // Same rule: the long/short split is a P&L, so only closed entries count.
+        longPnl = longTrades.filter { journalOutcome(it) in decided }.sumOf { journalPnl(it.pnl) ?: 0.0 },
+        shortPnl = shortTrades.filter { journalOutcome(it) in decided }.sumOf { journalPnl(it.pnl) ?: 0.0 },
         sessionBuckets = sessionBuckets,
     )
 }

@@ -1,0 +1,19 @@
+{
+  "name": "dossier-admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker + D1 that serves the Dossier admin panel and the app's sync/feedback API",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute dossier-admin --remote --file=./schema.sql",
+    "db:init:local": "wrangler d1 execute dossier-admin --local --file=./schema.sql",
+    "migrate": "wrangler d1 execute dossier-admin --remote --file=./migrate-v2.sql && wrangler d1 execute dossier-admin --remote --file=./migrate-v3.sql",
+    "migrate:local": "wrangler d1 execute dossier-admin --local --file=./migrate-v2.sql && wrangler d1 execute dossier-admin --local --file=./migrate-v3.sql",
+    "test": "node test/smoke.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.42.0"
+  }
+}

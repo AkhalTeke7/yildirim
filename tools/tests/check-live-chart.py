@@ -111,10 +111,10 @@ assert 'chart-pinned-tool__label' not in web, 'and the chip markup renders only 
 pinned_action = styles.split('.chart-pinned-tool__action {', 1)[1].split('}', 1)[0]
 assert 'width: 32px; height: 32px;' in pinned_action, 'the icon chips are compact squares'
 assert 'left: 10px;' in pinned_block, 'the palette stays glued to the left edge'
-assert 'const PINNED_LEFT_PX = 10;' in web
-assert 'pinnedToolsContainer.style.left = `${PINNED_LEFT_PX}px`;' in web
-assert 'pinnedDrag = { id: event.pointerId, y: event.clientY, top: box.top };' in web, 'only the Y drag is tracked'
-assert 'JSON.stringify({ top: pinnedToolsContainer.style.top })' in web, 'only Y is remembered'
+# Free 2D drag over the chart surface, position remembered as a pair.
+assert 'x: event.clientX' in web and 'y: event.clientY' in web, 'both axes are tracked'
+assert 'chartRoot.clientWidth - pinnedToolsContainer.offsetWidth' in web, 'clamped by the plot width'
+assert 'JSON.stringify({ left: pinnedToolsContainer.style.left, top: pinnedToolsContainer.style.top })' in web, 'both axes remembered'
 # Chart settings section headers are bolder, and the redundant panels are gone.
 settings_view = (root / 'app/src/main/assets/remote/js/views/settings.js').read_text()
 assert "class: 'stack chart-settings'" in web

@@ -1228,7 +1228,10 @@ private fun OutcomeDonut(stats: JournalStats) {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(total.toString(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 18.sp, color = palette.bone)
-                MonoLabel("TRADES", palette.dim)
+                // The ring splits decided results only. An idea still open on the
+                // chart is not a breakeven close, so calling this "TRADES" would
+                // overstate what the ring covers.
+                MonoLabel("DECIDED", palette.dim)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1638,9 +1641,20 @@ private fun JournalTradeForm(
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("WIN", "LOSS", "BE").forEach { item ->
-                ChoiceChip(item, outcome == item, { outcome = item }, Modifier.weight(1f),
-                    accent = when (item) { "WIN" -> palette.up; "LOSS" -> palette.red; else -> palette.bone })
+            // OPEN and ANALYSIS are real outcomes: the first is a plan still on the
+            // chart, the second a snapshot with no levels. Without them the only way
+            // to leave a trade undecided was to pick BE, which is a flat *close* and
+            // was making every open idea count as a breakeven trade.
+            listOf("WIN", "LOSS", "BE", "OPEN").forEach { item ->
+                ChoiceChip(
+                    item, outcome == item, { outcome = item }, Modifier.weight(1f),
+                    accent = when (item) {
+                        "WIN" -> palette.up
+                        "LOSS" -> palette.red
+                        "OPEN" -> palette.red
+                        else -> palette.bone
+                    },
+                )
             }
         }
         Spacer(Modifier.height(12.dp))

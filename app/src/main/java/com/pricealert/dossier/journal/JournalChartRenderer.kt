@@ -365,5 +365,57 @@ internal fun ChartDrawing.positionSummary(): PositionSummary? {
     )
 }
 
+/**
+ * The trade plan the chart actually carries — the phone twin of the browser's
+ * `detectTradePlan`.
+ *
+ * A position tool is the first and best source, because it holds entry, target
+ * and stop in one object. When there is none, the plan is read off labelled
+ * horizontal levels: a line noted `TP 4170` / `SL 4140` / `entry 4152` is exactly
+ * how a screenshot's levels are drawn, and the send sheet used to file nothing at
+ * all for them (an empty card with no TP, no SL and no direction). Keyword
+ * matching is whole-word, so `support` is never read as `sp` and `entry` is not
+ * read out of `re-entry fee`.
+ *
+ * @return null when the chart carries no levels at all.
+ */
+internal fun tradePlan(drawings: List<ChartDrawing>): PositionSummary? {
+    drawings.firstNotNullOfOrNull { it.positionSummary() }?.let { return it }
+    val notes = drawings.mapNotNull { drawing -> drawing.labelText()?.let { drawing to it } }
+    fun level(pattern: Regex): Double? = notes
+        .firstOrNull { (_, text) -> pattern.containsMatchIn(text) }
+        ?.first?.p1
+    val target = level(LEVEL_TARGET)
+    val stop = level(LEVEL_STOP)
+    val entry = level(LEVEL_ENTRY)
+    if (target == null && stop == null) return null
+    // A target above the entry is a long, below it a short. With no entry, a stop
+    // under the target is the long case and the reverse is short.
+    val reference = entry ?: if (stop != null && target != null) minOf(target, stop) else (target ?: stop)
+    val direction = if (target != null && reference != null && target < reference) "Short" else "Long"
+    val reward = if (entry != null && target != null) kotlin.math.abs(target - entry) else null
+    val risk = if (entry != null && stop != null) kotlin.math.abs(entry - stop) else null
+    return PositionSummary(
+        direction = direction,
+        entry = entry ?: 0.0,
+        target = target ?: 0.0,
+        stop = stop,
+        riskReward = if (risk != null && risk > 0.0 && reward != null) reward / risk else null,
+    )
+}
+
+/** The drawing's own text, whichever field the surface stored it in. */
+private fun ChartDrawing.labelText(): String? {
+    note.trim().takeIf { it.isNotEmpty() }?.let { return it }
+    return null
+}
+
+private val LEVEL_TARGET = Regex("\\b(tp|t/p|target|take[\\s-]?profit|reward|exit)\\b", RegexOption.IGNORE_CASE)
+private val LEVEL_STOP = Regex("\\b(sl|s/l|stop|stop[\\s-]?loss|risk|invalidation)\\b", RegexOption.IGNORE_CASE)
+private val LEVEL_ENTRY = Regex("\\b(entry|enter|fill)\b", RegexOption.IGNORE_CASE)
+
+/** True when [position] carries any level worth filing. */
+internal fun PositionSummary.hasLevels(): Boolean = target != 0.0 || stop != null || entry != 0.0
+
 /** The drawing tools the position summary understands, for callers filtering. */
 internal fun ChartDrawing.isPositionTool(): Boolean = isPosition(tool)

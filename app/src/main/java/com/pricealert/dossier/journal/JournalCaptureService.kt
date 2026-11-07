@@ -89,7 +89,10 @@ object JournalCaptureService {
     ): JournalSendResult {
         val session = MarketSessions.labelAt(moment, zone)
         val time = moment.atZone(zone).format(clockFormat)
-        val position = capture.drawings.firstNotNullOfOrNull { it.positionSummary() }
+        // A position tool first; otherwise the TP/SL levels the chart draws as
+        // labelled lines. Filing an empty card because the trader drew lines
+        // instead of a position box is what lost the target and the stop.
+        val position = tradePlan(capture.drawings)
         // The note may come from the sheet the trader typed in, or from the drawing
         // itself when the capture carried none. The position tool's own text wins,
         // because that is the note written next to the levels being filed.
@@ -141,6 +144,9 @@ object JournalCaptureService {
                 position?.let { percentFromRiskReward(it.riskReward) }?.takeIf { it.isNotBlank() }
                     ?: position?.let { format(absoluteDistance(it.entry, it.target), precision) } ?: ""
             },
+            // No levels at all is analysis; any plan (a position tool *or* labelled
+            // TP/SL lines) is an entry in progress. Never a breakeven close — that
+            // is only ever the trader's own choice.
             result = if (position == null) "ANALYSIS" else "OPEN",
             note = noteText(note, session, time),
             imagePath = imagePath,

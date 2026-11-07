@@ -186,25 +186,45 @@ internal fun PriceChart(
 
     val total = candles.size
 
-    /** Replay: the tail of bars added by the latest commit eases in, ~220 ms cubic-out. */
+    /**
+     * Replay: the tail of bars added by the latest commit eases in, ~220 ms
+     * cubic-out — but **staggered**, one bar after another.
+     *
+     * A play tick hands the chart [speed] candles at once (20x–120x), and
+     * animating that whole chunk as a single block is exactly the "many candles
+     * appear at once" report. Each bar now starts its own ease, offset by
+     * [revealStaggerMs] — a full painted frame at minimum, never less.
+     * `revealElapsedMs` is the burst clock; a bar's own progress is derived from
+     * it per index, so one state object drives every bar.
+     */
     val reveal = remember(resetKey) { mutableFloatStateOf(1f) }
+    val revealElapsedMs = remember(resetKey) { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     val pendingRevealBars = remember(resetKey) { mutableIntStateOf(0) }
     var lastCommittedBars by remember(resetKey) { mutableIntStateOf(total) }
     LaunchedEffect(resetKey, barReveal, total) {
-        if (!barReveal) { lastCommittedBars = total; pendingRevealBars.intValue = 0; reveal.floatValue = 1f; return@LaunchedEffect }
+        if (!barReveal) {
+            lastCommittedBars = total; pendingRevealBars.intValue = 0
+            reveal.floatValue = 1f; revealElapsedMs.floatValue = Float.POSITIVE_INFINITY
+            return@LaunchedEffect
+        }
         if (total > lastCommittedBars) {
-            pendingRevealBars.intValue = total - lastCommittedBars
+            val added = total - lastCommittedBars
+            pendingRevealBars.intValue = added
             lastCommittedBars = total
+            val stagger = revealStaggerMs(added)
+            val duration = REVEAL_PER_BAR_MS + stagger * (added - 1)
             val started = androidx.compose.runtime.withFrameNanos { it }
             while (true) {
                 val frame = androidx.compose.runtime.withFrameNanos { it }
-                val t = ((frame - started).toFloat() / 220_000_000f).coerceIn(0f, 1f)
-                val u = 1f - t
-                reveal.floatValue = 1f - u * u * u // easeOutCubic
-                if (t >= 1f) break
+                val elapsed = (frame - started) / 1_000_000f
+                revealElapsedMs.floatValue = elapsed
+                // Kept for callers that only want "how far is the newest bar".
+                reveal.floatValue = revealProgressAt(elapsed, added - 1, stagger)
+                if (elapsed >= duration) break
             }
             pendingRevealBars.intValue = 0
             reveal.floatValue = 1f
+            revealElapsedMs.floatValue = Float.POSITIVE_INFINITY
         } else {
             lastCommittedBars = total
         }
@@ -1127,8 +1147,18 @@ internal fun PriceChart(
                 // its open row outward and fades in. At revealP == 1 every value
                 // below is exactly the pre-reveal number.
                 val openY = yOf(candle.open)
-                val tail = pendingRevealBars.intValue > 0 && absolute >= total - pendingRevealBars.intValue
-                val revealP = if (tail) reveal.floatValue else 1f
+                val revealCount = pendingRevealBars.intValue
+                val tail = revealCount > 0 && absolute >= total - revealCount
+                val revealP = when {
+                    !tail -> 1f
+                    // Each bar in the burst starts after its own stagger, so a
+                    // 120x tick still plays as a run of single candles.
+                    else -> revealProgressAt(
+                        revealElapsedMs.floatValue,
+                        absolute - (total - revealCount),
+                        revealStaggerMs(revealCount),
+                    )
+                }
                 val scaleFrom = { y: Float -> openY + (y - openY) * revealP }
                 val wickTopFull = yOf(maxOf(candle.high, candle.open, shownClose)).roundToInt().toFloat()
                 val wickBottomFull = maxOf(wickTopFull + 1f, yOf(minOf(candle.low, candle.open, shownClose)).roundToInt().toFloat())
@@ -1753,6 +1783,35 @@ private val AXIS_WIDTH = 62.dp
 private val TIME_BAND = 26.dp
 
 /** Empty bars reserved on the right so the live candle is never under the axis. */
+// Replay reveal: one ease per bar, staggered so a speed burst still plays as a
+// run of single candles instead of a block appearing at once.
+//
+// The stagger is kept between one 60 Hz frame and REVEAL_MAX_STAGGER_MS. A sub-frame
+// offset put several bars in the *same* painted frame — which is the "many candles
+// at once" report — so the floor is a real frame, not a millisecond. These are the
+// same numbers the browser uses (`revealStagger` in replay-timeframes.js), so both
+// surfaces animate a burst identically.
+private const val REVEAL_PER_BAR_MS = 220f
+private const val REVEAL_MIN_FRAME_MS = 16f
+private const val REVEAL_MAX_STAGGER_MS = 34f
+
+/** Milliseconds between one bar and the next in a [count]-bar reveal burst. */
+private fun revealStaggerMs(count: Int): Float {
+    if (count <= 1) return 0f
+    val even = REVEAL_PER_BAR_MS / count
+    return minOf(REVEAL_MAX_STAGGER_MS, maxOf(REVEAL_MIN_FRAME_MS, even))
+}
+
+/** Ease-out cubic progress of burst bar [index] at [elapsedMs] since the commit. */
+private fun revealProgressAt(elapsedMs: Float, index: Int, staggerMs: Float): Float {
+    val own = elapsedMs - staggerMs * index
+    if (own >= REVEAL_PER_BAR_MS) return 1f
+    if (own <= 0f) return 0f
+    val t = own / REVEAL_PER_BAR_MS
+    val u = 1f - t
+    return 1f - u * u * u
+}
+
 private const val RIGHT_GAP_BARS = 9f
 
 /** Pixel geometry shared by the gesture handlers and the renderer. */

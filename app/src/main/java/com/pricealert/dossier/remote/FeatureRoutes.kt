@@ -1654,10 +1654,18 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         "short", "sell", "s" -> "Short"
         else -> "Long"
     }
-    val result = when (field("result", initial?.result ?: "BE", 8).uppercase(Locale.ROOT)) {
+    // `OPEN` / `ANALYSIS` are real states, not breakevens: a position tool that is
+    // still on the chart and a snapshot with no position at all. Collapsing them to
+    // `BE` here is what made every idea sent from the chart read as a breakeven
+    // trade in the calendar and the win/loss split.
+    val result = when (field("result", initial?.result ?: "OPEN", 12).uppercase(Locale.ROOT)) {
         "WIN", "W", "PROFIT" -> "WIN"
         "LOSS", "L", "LOSE" -> "LOSS"
-        else -> "BE"
+        "BE", "BREAKEVEN", "BREAK EVEN", "EVEN" -> "BE"
+        "ANALYSIS", "IDEA", "PLAN" -> "ANALYSIS"
+        "OPEN", "RUNNING", "ACTIVE" -> "OPEN"
+        // Anything else is an unfinished entry, never a fabricated breakeven.
+        else -> "OPEN"
     }
     val strategies = when {
         body.has("strategies") -> body.stringList("strategies", Limits.ITEMS, Limits.NAME)
@@ -1755,7 +1763,8 @@ private fun tradeShell(pair: String) = TradeEntity(
     entry = "",
     exit = "",
     pnl = "",
-    result = "BE",
+    // A blank row has no result yet. `BE` would claim it closed at entry.
+    result = "OPEN",
     note = "",
     imagePath = null,
     createdAt = System.currentTimeMillis(),

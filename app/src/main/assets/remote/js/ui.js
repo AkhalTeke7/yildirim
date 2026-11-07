@@ -134,6 +134,160 @@ export function el(tag, props = null, ...children) {
   return node;
 }
 
+/**
+ * Fast, short tooltips.
+ *
+ * The browser's own `title` bubble is the wrong shape for this UI: it waits about
+ * a second before it appears, it is styled by the OS, and once this app filled
+ * `title` with descriptions ("Replay · Historical backtest, one bar at a time…")
+ * the bubble grew into a paragraph that covered the very controls it described.
+ *
+ * This is a single shared layer: hover or focus any element with `data-tip` and
+ * the bubble is there in ~120 ms, above the chart, clamped to the viewport, and
+ * it reads only the short label. Touch gets it on press-and-hold via `data-tip`
+ * too (the layer answers `pointerdown` with a hold timer), so a phone is not left
+ * without a way to see a tool name.
+ *
+ * Every tooltip in the UI must be short: a name, or name plus one qualifier. No
+ * sentences — see TOOLTIPS in this file.
+ */
+let tipLayer = null;
+let tipTimer = 0;
+let tipHold = 0;
+let tipTarget = null;
+
+function ensureTipLayer() {
+  if (tipLayer && tipLayer.isConnected) return tipLayer;
+  tipLayer = document.createElement('div');
+  tipLayer.className = 'tooltip-layer';
+  tipLayer.setAttribute('role', 'tooltip');
+  tipLayer.hidden = true;
+  document.body.append(tipLayer);
+  return tipLayer;
+}
+
+function hideTip() {
+  window.clearTimeout(tipTimer);
+  window.clearTimeout(tipHold);
+  tipTimer = 0;
+  tipHold = 0;
+  tipTarget = null;
+  if (tipLayer) tipLayer.hidden = true;
+}
+
+function showTip(target) {
+  const text = target?.dataset?.tip || target?.getAttribute?.('data-tip');
+  if (!text) return;
+  // A tooltip is a *label*, not documentation. Anything that reads like a
+  // sentence is cut at the first clause so the bubble stays one line.
+  const short = String(t).split(/[·—–]|\s(?:and|then|so)\s/)[0].trim().slice(0, 42);
+  if (!short) return;
+  tipTarget = target;
+  const layer = ensureTipLayer();
+  layer.textContent = short;
+  layer.hidden = false;
+  const side = target.dataset.tipSide || 'top';
+  const box = target.getBoundingClientRect();
+  const tip = layer.getBoundingClientRect();
+  let left = box.left + box.width / 2 - tip.width / 2;
+  left = Math.max(6, Math.min(window.innerWidth - tip.width - 6, left));
+  let top = side === 'bottom' ? box.bottom + 8 : box.top - tip.height - 8;
+  // A tooltip that would leave the viewport flips to the other side of the
+  // control rather than being clipped at the edge.
+  if (top < 6) top = box.bottom + 8;
+  if (top + tip.height > window.innerHeight - 6) top = Math.max(6, box.top - tip.height - 8);
+  layer.style.left = `${Math.round(left)}px`;
+  layer.style.top = `${Math.round(top)}px`;
+  layer.dataset.side = side;
+}
+
+/** Installs the layer once; safe to call from every view mount. */
+export function installTooltips() {
+  if (installTooltips.installed) return;
+  installTooltips.installed = true;
+  const HOVER_DELAY = 120;
+  document.addEventListener('pointerover', (event) => {
+    const target = event.target.closest?.('[data-tip]');
+    if (!target || target === tipTarget) return;
+    if (event.pointerType === 'touch') return;
+    window.clearTimeout(tipTimer);
+    tipTimer = window.setTimeout(() => showTip(target), HOVER_DELAY);
+  }, { passive: true });
+  document.addEventListener('pointerout', (event) => {
+    if (event.target.closest?.('[data-tip]')) hideTip();
+  }, { passive: true });
+  // Touch: press and hold names the control. A tap that becomes a scroll or a
+  // click cancels it, so the bubble never blocks the gesture it describes.
+  document.addEventListener('pointerdown', (event) => {
+    const target = event.target.closest?.('[data-tip]');
+    if (!target || event.pointerType !== 'touch') return;
+    window.clearTimeout(tipHold);
+    tipHold = window.setTimeout(() => showTip(target), 320);
+  }, { passive: true });
+  ['pointerup', 'pointercancel', 'pointermove', 'scroll'].forEach((type) => {
+    document.addEventListener(type, () => {
+      if (type === 'pointermove' && !tipHold && !tipTarget) return;
+      window.clearTimeout(tipHold);
+      hideTip();
+    }, { passive: true });
+  });
+  document.addEventListener('focusin', (event) => {
+    const target = event.target.closest?.('[data-tip]');
+    if (target) window.setTimeout(() => showTip(target), 90);
+  });
+  document.addEventListener('focusout', hideTip);
+  window.addEventListener('blur', hideTip);
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideTip(); });
+}
+
+/**
+ * The one place tool labels are written, so every surface says the same short
+ * thing. Anything not listed here uses its own visible label.
+ */
+export const TOOLTIPS = {
+  replay: 'Replay',
+  journal: 'Send to journal',
+  indicators: 'Indicators',
+  appearance: 'Chart settings',
+  fullscreen: 'Full screen',
+  layout: 'Chart layout',
+  drawings: 'Drawings',
+  refresh: 'Reload candles',
+  multiselect: 'Select multiple',
+  undo: 'Undo',
+  redo: 'Redo',
+  clear: 'Clear drawings',
+  pin: 'Pin tool',
+  unpin: 'Unpin tool',
+  pointer: 'Pointer',
+  lines: 'Lines',
+  shapes: 'Shapes',
+  positions: 'Positions',
+  annotate: 'Annotate',
+};
+
+/**
+ * Converts every legacy `title=` in a subtree into a `data-tip` label.
+ *
+ * The views were written with long `title` strings; rather than rewrite each
+ * call site, a mount-time pass moves them onto the fast layer and shortens them.
+ * A `title` that is still there keeps working for the browser's own bubble, but
+ * the short `data-tip` is what the user actually sees.
+ */
+export function adoptTitles(root = document.body) {
+  root.querySelectorAll?.('[title]').forEach((node) => {
+    if (node.dataset.tip) return;
+    const text = node.getAttribute('title') || '';
+    if (!text) return;
+    const short = text.split(/[·—–]/)[0].trim().slice(0, 42);
+    if (short) node.dataset.tip = short;
+    // Keep the long text for assistive tech, but stop the OS bubble from
+    // competing with the app's own layer.
+    node.setAttribute('aria-label', node.getAttribute('aria-label') || text);
+    node.removeAttribute('title');
+  });
+}
+
 export function append(parent, children) {
   children.flat(Infinity).forEach((child) => {
     if (child === null || child === undefined || child === false) return;

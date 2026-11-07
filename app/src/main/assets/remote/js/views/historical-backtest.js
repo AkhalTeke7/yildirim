@@ -375,6 +375,20 @@ export function openHistoricalBacktest(symbol, host = null) {
     }
   }
 
+  /**
+   * Play / pause.
+   *
+   * One tick asks for [speed] candles in a single response — the phone ships the
+   * burst, so speed is real speed and not one HTTP handshake per candle. The
+   * chart then reveals that burst one candle after another (see the staggered
+   * reveal in chart.js), which is why high speeds no longer splat a block of
+   * candles onto the plot at once.
+   *
+   * The dwell is measured from the *start* of the tick, so the wait is the
+   * remaining part of [REPLAY_STEP_MS] rather than an extra full step on top of
+   * a request that already took time. Pausing is immediate: `advance` checks
+   * `running` and the timer is cleared on the spot.
+   */
   function togglePlay() {
     if (running) {
       running = false;
@@ -387,9 +401,11 @@ export function openHistoricalBacktest(symbol, host = null) {
     paint();
     const step = async () => {
       if (!running || disposed) return;
+      const begun = window.performance.now();
       const ok = await advance(false, speed);
       if (!ok || !running || disposed) { running = false; paint(); return; }
-      timer = window.setTimeout(step, REPLAY_STEP_MS);
+      const spent = window.performance.now() - begun;
+      timer = window.setTimeout(step, Math.max(0, REPLAY_STEP_MS - spent));
     };
     step();
   }

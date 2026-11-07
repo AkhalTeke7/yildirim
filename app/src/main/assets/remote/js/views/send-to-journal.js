@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
-import { isPosition } from '../drawing/geometry.js';
+import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { downscaleImage } from '../image-downscale.js';
 
 /**
@@ -23,13 +23,22 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
   // A saved position tool already carries its own levels: p1 is the entry, p2 the
   // target and stopPrice the stop. Nothing is recomputed — this is the same shape
   // the phone reads, so both surfaces quote the identical numbers.
-  const position = drawings.find((drawing) => isPosition(drawing.tool));
+  //
+  // When there is no position tool, the plan is read off the labelled levels that
+  // *are* on the chart (`TP` / `SL` / `entry` notes on horizontal lines), so a
+  // chart drawn with levels still files an entry with a target and a stop instead
+  // of an empty analysis card.
+  const plan = detectTradePlan(drawings);
+  const position = drawings.find((drawing) => isPosition(drawing.tool)) || null;
   const noteDrawing = drawings.find((drawing) => String(drawing.note || '').trim());
-  const isShort = position?.tool === 'short';
-  const stop = Number.isFinite(position?.stopPrice) ? position.stopPrice : null;
-  const reward = position ? Math.abs(position.p2 - position.p1) : null;
-  const risk = position && Number.isFinite(stop) ? Math.abs(position.p1 - stop) : null;
-  const ratio = risk && risk > 0 && reward ? reward / risk : null;
+  const isShort = (plan?.direction || '').toLowerCase() === 'short';
+  const stop = plan && Number.isFinite(plan.stop) ? plan.stop : null;
+  const entry = plan && Number.isFinite(plan.entry) ? plan.entry : null;
+  const target = plan && Number.isFinite(plan.target) ? plan.target : null;
+  const ratio = plan && Number.isFinite(plan.riskReward) ? plan.riskReward : null;
+  // A plan (position tool *or* labelled levels) is an idea in progress: it is
+  // filed as OPEN with its levels, not as a breakeven trade.
+  const hasPlan = !!(plan && (entry != null || target != null || stop != null));
 
   const note = field({
     label: 'Note', rows: 3, value: noteDrawing?.note || '',
@@ -161,19 +170,21 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
   if (captured) { image.src = captured; preview.append(image); }
   else preview.append(el('div', { class: 'send-journal__empty' }, 'The chart is not paintable right now — the note alone will be filed.'));
 
-  const summary = position
+  const summary = hasPlan
     ? el('div', { class: 'send-journal__levels' },
         chip(isShort ? 'SHORT' : 'LONG', 'accent'),
-        chip(`entry ${number(position.p1)}`),
-        chip(`target ${number(position.p2)}`),
-        Number.isFinite(stop) ? chip(`stop ${number(stop)}`) : null,
+        entry != null ? chip(`entry ${number(entry)}`) : null,
+        target != null ? chip(`target ${number(target)}`) : null,
+        stop != null ? chip(`stop ${number(stop)}`) : null,
         ratio ? chip(`R:R 1:${ratio.toFixed(2)}`) : null,
-        el('span', { class: 'send-journal__hint' }, 'Session and time are filled in when you save.'))
+        el('span', { class: 'send-journal__hint' },
+          plan.source === 'levels' ? 'Levels read from the chart\'s labelled lines.' : 'Session and time are filled in when you save.'))
     : el('div', { class: 'send-journal__levels' },
-        el('span', { class: 'send-journal__hint' }, 'No position tool on the chart — the snapshot is filed as analysis.'));
+        el('span', { class: 'send-journal__hint' },
+          'No levels on the chart — the snapshot is filed as analysis. Draw a position tool or a line noted TP / SL to file a trade.'));
 
   const body = el('div', { class: 'send-journal' }, preview, summary,
-    el('div', { class: 'field__label', text: 'Journal' }), journalRow, journalCreateRoot,
+    el('div', { class: 'field__label', text: 'Send journal to?' }), journalRow, journalCreateRoot,
     el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
     el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
   body.addEventListener('paste', onAttachPaste);
@@ -221,18 +232,21 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
           const payload = {
             pair: snapshot.pair || pairFromSymbol(snapshot.symbol),
             journalDate: date,
-            direction: position ? (isShort ? 'Short' : 'Long') : 'Analysis',
-            result: position ? 'OPEN' : 'ANALYSIS',
-            entry: position ? number(position.p1) : '',
-            exit: position ? number(position.p2) : '',
+            direction: hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis',
+            // A plan without a result is OPEN; a snapshot with no levels is
+            // ANALYSIS. Neither is a breakeven close — `BE` is only ever chosen by
+            // the trader, and the phone no longer invents it for a blank row.
+            result: hasPlan ? 'OPEN' : 'ANALYSIS',
+            entry: entry != null ? number(entry) : '',
+            exit: target != null ? number(target) : '',
             // Same rule as the phone: risk is one percent by convention, so the
             // plan's R:R *is* the percentage the journal records.
             pnl: ratio ? `${ratio.toFixed(2)}%` : '',
             risk: ratio ? `1:${ratio.toFixed(2)}` : '',
-            stop: Number.isFinite(stop) ? number(stop) : '',
+            stop: stop != null ? number(stop) : '',
             timeframe: snapshot.intervalLabel || snapshot.interval || '',
             note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
-            tags: tagsFor(stamp, position ? (isShort ? 'Short' : 'Long') : null),
+            tags: tagsFor(stamp, hasPlan ? (isShort ? 'Short' : 'Long') : null),
             strategies,
             journal: journalSel,
             images: [

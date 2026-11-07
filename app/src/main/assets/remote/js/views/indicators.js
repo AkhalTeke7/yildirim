@@ -332,6 +332,17 @@ export default async function indicatorsView(ctx, container, feature) {
     }
   }
 
+  /**
+   * The attachment's own settings sheet — the browser twin of the phone's
+   * `AttachedRow` settings block.
+   *
+   * The phone asks the Pine engine for the script's declared `input.*` specs and
+   * draws a switch, a slider-step or a colour swatch for each one. The dashboard
+   * only has the stored key/value map, so it renders the same specs from
+   * `POST /api/indicators/run` (whose payload carries `inputs`) and falls back to
+   * plain fields for values the engine did not describe. Without this the web had
+   * no settings at all for an attached indicator — only a free-text code box.
+   */
   async function openAttachment(item) {
     let full = item;
     try {
@@ -340,35 +351,112 @@ export default async function indicatorsView(ctx, container, feature) {
       toast(error.message, { tone: 'error', title: 'Could not load the attachment' });
       return;
     }
-    const entries = Object.entries(full.settings || {});
+    // The code snapshot stays in the dialog (it is part of "settings" on the
+    // phone too), but the declared inputs are what the user actually tunes.
     const draft = { settings: { ...(full.settings || {}) }, code: full.code || '', codeTouched: false };
+    let specs = [];
+    const inputsRoot = el('div', { class: 'stack indicator-settings__groups' });
+    const loading = mono('Reading the script inputs…');
+    const paintInputs = () => {
+      if (!specs.length) {
+        const keys = Object.keys(draft.settings);
+        render(inputsRoot, keys.length
+          ? el('div', { class: 'grid grid--2' }, keys.map((key) => field({
+            label: key,
+            value: String(draft.settings[key] ?? ''),
+            onInput: (next) => { draft.settings[key] = next; },
+          })))
+          : el('p', { class: 'hint hint--dim', text: 'This script declares no input.* settings.' }));
+        return;
+      }
+      const groups = new Map();
+      specs.forEach((spec) => {
+        const key = spec.group || 'Inputs';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(spec);
+      });
+      render(inputsRoot, [...groups.entries()].map(([group, entries]) => el('section', { class: 'indicator-settings__group' },
+        el('div', { class: 'indicator-settings__group-label', text: group.toUpperCase() }),
+        el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))));
+    };
+    const inputControl = (spec) => {
+      const value = draft.settings[spec.id] ?? spec.default ?? '';
+      const commit = (next) => { draft.settings[spec.id] = String(next); paintInputs(); };
+      const label = el('div', { class: 'indicator-settings__label' },
+        el('span', { text: spec.title || spec.id }),
+        spec.tooltip ? el('span', { class: 'indicator-settings__hint', text: spec.tooltip }) : null);
+      const kind = String(spec.kind || '').toUpperCase();
+      if (kind === 'BOOL') {
+        const on = String(value).toLowerCase() === 'true';
+        return el('div', { class: 'indicator-settings__row' }, label,
+          el('button', {
+            class: `indicator-switch${on ? ' is-on' : ''}`, type: 'button',
+            role: 'switch', 'aria-checked': String(on), 'aria-label': spec.title || spec.id,
+            onClick: () => commit(on ? 'false' : 'true'),
+          }, el('i')));
+      }
+      if (kind === 'COLOR') {
+        return el('div', { class: 'indicator-settings__row' }, label,
+          el('div', { class: 'indicator-settings__colors' }, (spec.options || []).length
+            ? spec.options.map((hex) => el('button', {
+              class: `indicator-swatch${String(value).toLowerCase() === String(hex).toLowerCase() ? ' is-on' : ''}`,
+              type: 'button', title: hex, 'aria-label': hex, style: { background: hex },
+              onClick: () => commit(hex),
+            }))
+            : [el('input', { class: 'indicator-settings__color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#2962ff',
+              'aria-label': spec.title || spec.id, onInput: (event) => commit(event.target.value) })]));
+      }
+      if (kind === 'TIMEFRAME') {
+        return el('div', { class: 'indicator-settings__row' }, label,
+          el('div', { class: 'indicator-settings__chips' }, ['1', '5', '15', '60', '240', '1D', '1W'].map((tf) => el('button', {
+            class: `indicator-chip${String(value) === tf ? ' is-on' : ''}`, type: 'button', text: tf,
+            'aria-pressed': String(String(value) === tf),
+            onClick: () => commit(tf),
+          }))));
+      }
+      if ((spec.options || []).length) {
+        return el('div', { class: 'indicator-settings__row' }, label,
+          el('div', { class: 'indicator-settings__chips' }, spec.options.map((option) => el('button', {
+            class: `indicator-chip${String(value) === String(option) ? ' is-on' : ''}`, type: 'button', text: String(option),
+            'aria-pressed': String(String(value) === String(option)),
+            onClick: () => commit(option),
+          }))));
+      }
+      const numeric = kind === 'INT' || kind === 'FLOAT';
+      return el('div', { class: 'indicator-settings__row' }, label,
+        el('input', {
+          class: 'indicator-settings__input',
+          type: numeric ? 'number' : 'text',
+          value: String(value),
+          step: numeric ? String(spec.step ?? (kind === 'INT' ? 1 : 0.1)) : null,
+          'aria-label': spec.title || spec.id,
+          onInput: (event) => { draft.settings[spec.id] = event.target.value; },
+        }));
+    };
     const dialog = modal({
       title: full.title,
       rune: '𐰀',
-      body: el('div', { class: 'stack' },
+      body: el('div', { class: 'stack indicator-settings' },
         el('div', { class: 'row row--wrap' },
           pill(`${full.symbol} · all timeframes`),
           chip(full.overlay ? 'overlay' : 'separate pane'),
           chip(full.visible ? 'visible' : 'hidden'),
           mono(`attached ${fmt.relative(full.createdAt)}`)),
-        entries.length
-          ? el('div', { class: 'grid grid--2' }, entries.map(([key, value]) => field({
-            label: key,
-            value: String(value),
-            onInput: (next) => { draft.settings[key] = next; },
-          })))
-          : mono('this script declares no inputs'),
-        field({
-          label: 'Code snapshot (replaces the script this attachment runs)',
-          value: draft.code,
-          rows: 10,
-          spellcheck: false,
-          placeholder: 'Paste a script here only to replace the stored snapshot',
-          onInput: (value) => { draft.code = value; draft.codeTouched = true; },
-        })),
+        sectionLabel('', 'Inputs'),
+        loading,
+        el('details', { class: 'indicator-settings__code' },
+          el('summary', { text: 'Code snapshot' }),
+          field({
+            label: 'Replaces the script this attachment runs',
+            value: draft.code,
+            rows: 10,
+            spellcheck: false,
+            placeholder: 'Paste a script here only to replace the stored snapshot',
+            onInput: (value) => { draft.code = value; draft.codeTouched = true; },
+          }))),
       actions: [
         button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
-        button('Save', {
+        button('Run and save', {
           icon: 'check',
           onClick: async (event) => {
             event.currentTarget.disabled = true;
@@ -376,9 +464,17 @@ export default async function indicatorsView(ctx, container, feature) {
               const patch = { settings: draft.settings };
               if (draft.codeTouched && draft.code.trim()) patch.code = draft.code;
               await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}`, patch);
+              // Running once here is what makes the change visible on the plot:
+              // the phone redraws from the same stored settings on its own, but
+              // the browser only learns the new numbers from a run payload.
+              await api.post('/api/indicators/run', {
+                attachmentId: item.id, symbol: full.symbol || target.symbol, interval: target.interval,
+                settings: draft.settings,
+              }).then((result) => { lastRun = result; }).catch(() => {});
               dialog.close();
-              toast('Attachment updated', { tone: 'ok' });
+              toast('Settings saved', { tone: 'ok' });
               await loadChart();
+              renderRun();
             } catch (error) {
               toast(error.message, { tone: 'error' });
               event.currentTarget.disabled = false;
@@ -387,6 +483,18 @@ export default async function indicatorsView(ctx, container, feature) {
         }),
       ],
     });
+    // Ask the engine for the declared specs. A run with the *current* settings is
+    // the only route the dashboard has to them, and it is cheap (no network).
+    try {
+      const probe = await api.post('/api/indicators/run', {
+        attachmentId: item.id, symbol: full.symbol || target.symbol, interval: target.interval,
+        settings: draft.settings,
+      });
+      specs = probe.inputs || [];
+      lastRun = probe;
+    } catch { specs = []; }
+    loading.remove();
+    paintInputs();
   }
 
   // ---------------------------------------------------------------------- run

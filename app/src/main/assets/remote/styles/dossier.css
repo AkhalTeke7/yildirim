@@ -507,6 +507,52 @@ textarea {
   justify-content: space-between;
 }
 
+/* A field beside a button: the label above the input made the button sit on the
+   input's own baseline only when the row happened to be the same height. Align
+   on the end (the input's last line) and let the field take the leftover width. */
+.row--end {
+  align-items: flex-end;
+}
+
+.row--end > .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.row--end > .field > .field__label {
+  margin-bottom: 0;
+}
+
+.row--end > .button {
+  flex: 0 0 auto;
+  height: 36px;
+  padding-block: 0;
+  margin-bottom: 0;
+}
+
+/* The quick-add field and its button must share the *input's* bottom edge, not
+   the label's. `.field__label` is a block above the input, so `align-items:
+   flex-end` alone still leaves the button level with the label's line box. */
+.row--end > .field.journal-quick-add__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.row--end > .field.journal-quick-add__field > .field__label {
+  font: 700 8.5px/1 'JetBrains Mono', monospace;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.row--end > .field.journal-quick-add__field > input {
+  /* Same box as the button beside it, so the two bottom edges really coincide
+     rather than merely being close. */
+  height: 36px;
+  padding-block: 0;
+}
+
 .stack {
   display: flex;
   flex-direction: column;
@@ -1877,16 +1923,70 @@ td.mono-cell {
 .chart-interval-select__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* Interval dropdown list items */
-.chart-interval-list { display: flex; flex-direction: column; }
-.chart-interval-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 16px; border: 0; background: transparent; color: var(--bone); font-size: 13px; cursor: pointer; text-align: left; }
-.chart-interval-item:hover { background: var(--panel-2); color: var(--up); }
-.chart-interval-item--active { background: var(--filled); color: var(--on-filled); }
+/* Timeframe panel: one family per section, a real star with an animated fill. */
+.chart-interval-list {
+  display: flex; flex-direction: column;
+  min-width: min(232px, 100%); max-height: 62vh; overflow-y: auto;
+  padding: 4px 0;
+  scrollbar-width: thin;
+}
+.chart-interval-family { display: flex; flex-direction: column; }
+.chart-interval-family + .chart-interval-family { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.chart-interval-family__label {
+  padding: 8px 16px 4px;
+  font: 700 8.5px/1 'JetBrains Mono', monospace;
+  letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
+}
+.chart-interval-item {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 0; border: 0; background: transparent; color: var(--bone);
+}
+.chart-interval-item:hover { background: var(--panel-2); }
+.chart-interval-item__pick {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center;
+  padding: 9px 4px 9px 16px; border: 0; background: transparent;
+  color: inherit; font-size: 13px; text-align: start; cursor: pointer;
+  font-family: 'Inter', sans-serif;
+}
+.chart-interval-item__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-interval-item--active { background: var(--filled); color: var(--on-filled); border-radius: 8px; margin: 2px 8px; }
 .chart-interval-item--active:hover { background: var(--filled); }
-.chart-interval-item__star { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--muted); cursor: pointer; font-size: 12px; flex-shrink: 0; margin-inline-start: 8px; }
-.chart-interval-item__star:hover { background: var(--panel); color: var(--red); border-color: var(--red); }
-.chart-interval-item__star[aria-pressed='true'] { color: var(--red); border-color: var(--red); background: color-mix(in srgb, var(--red) 15%, transparent); }
-.chart-interval-item__label { flex: 1; min-width: 0; }
-.chart-interval-item__active { width: 12px; height: 12px; border-radius: 50%; background: var(--on-filled); flex-shrink: 0; margin-inline-start: 8px; }
+.chart-interval-item--active .chart-interval-item__pick { padding-inline-start: 8px; }
+.chart-interval-item--active .chart-interval-item__star { margin-inline-end: 6px; }
+/* The star: a real star shape, monochrome until it is filled with the accent. */
+.chart-interval-item__star {
+  flex: 0 0 auto; width: 30px; height: 30px; margin-inline-end: 8px;
+  display: grid; place-items: center; padding: 0;
+  border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--dim); cursor: pointer;
+  transition: color .16s ease, background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.chart-interval-item__star:hover { color: var(--bone); background: var(--panel); border-color: var(--line); }
+.chart-interval-item__star:active { transform: scale(.9); }
+.chart-interval-item__star.is-on { color: var(--red); }
+.chart-interval-item__star.is-on:hover { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+.chart-interval-item__star-glyph { display: grid; place-items: center; line-height: 0; }
+.chart-interval-item__star-glyph svg { display: block; }
+/* Off is an outline: the path has `fill: currentColor`, so an unstarred glyph is
+   drawn with a hairline stroke and no fill — the ☆ of the reference image. */
+.chart-interval-item__star-glyph:not(.is-on) svg path { fill: transparent; }
+.chart-interval-item__star-glyph.is-on svg path { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--red) 55%, transparent)); }
+.chart-interval-item__star-glyph.is-pop { animation: chart-star-pop .3s cubic-bezier(.2, 1.6, .4, 1); }
+.chart-interval-item__star-glyph.is-off { animation: chart-star-out .18s ease-out; }
+@keyframes chart-star-pop {
+  0% { transform: scale(.7) rotate(-14deg); }
+  55% { transform: scale(1.28) rotate(6deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes chart-star-out {
+  0% { transform: scale(1.15); opacity: .9; }
+  100% { transform: scale(.86); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chart-interval-item__star-glyph.is-pop,
+  .chart-interval-item__star-glyph.is-off { animation: none; }
+  .chart-interval-item__star { transition: none; }
+}
 .chart-select { position: relative; display: inline-flex; flex: 1 1 47%; min-width: 0; }
 .chart-select select { appearance: none; -webkit-appearance: none; width: 100%; height: 46px; padding: 0 16px; padding-inline-end: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--bone); font: 13px 'JetBrains Mono', monospace; letter-spacing: 0.02em; cursor: pointer; }
 .chart-select::after { content: ''; position: absolute; inset-inline-end: 18px; top: 50%; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
@@ -1947,6 +2047,10 @@ html.is-chart-full { overflow: hidden; }
   top: 10px;
   left: 10px;
   right: auto;
+  /* The palette is dragged by its own surface, on both axes, so the browser must
+     not claim the gesture for scrolling first — that is what made a touch drag
+     cancel halfway and the bar appear stuck to one axis. */
+  touch-action: none;
   cursor: grab;
   display: flex;
   flex-direction: row;
@@ -1975,6 +2079,8 @@ html.is-chart-full { overflow: hidden; }
   font-size: 14px; line-height: 1;
 }
 .chart-pinned-tools__grip:active { cursor: grabbing; color: var(--bone); }
+.chart-pinned-tools.is-dragging { cursor: grabbing; box-shadow: 0 18px 42px #0008; }
+.chart-pinned-tools.is-dragging .chart-pinned-tool { pointer-events: none; }
 .chart-pinned-tool {
   pointer-events: auto;
   position: relative;
@@ -2979,3 +3085,154 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .ai-quick-chip { flex: 0 0 auto; font: 10px 'JetBrains Mono', monospace; letter-spacing: 0.04em; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: 999px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
 .ai-quick-chip:hover:not(:disabled) { color: var(--bone); border-color: var(--bone); }
 .ai-quick-chip:disabled { opacity: 0.45; cursor: default; }
+
+/* ======================================================== chart tool rail (v2)
+   One row per tool family: the rail shows a family's own icon and opens a
+   flyout with every tool it holds, each carrying the star that floats it over
+   the chart. Listing every tool in the rail turned a 50px column into a
+   scrolling tower and pushed the plot off the screen on a phone. */
+.chart-tool-sidebar .chart-drawing-rail { overflow: visible; }
+.chart-drawing-group { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; }
+.chart-drawing-group__trigger {
+  display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+  border: 1px solid transparent; border-radius: 10px; background: transparent;
+  color: var(--muted); cursor: pointer; transition: color .15s ease, background .15s ease, border-color .15s ease;
+}
+.chart-drawing-group__trigger:hover { background: var(--panel-2); color: var(--bone); }
+.chart-drawing-group__trigger.is-open { border-color: var(--line-strong); background: var(--panel-2); color: var(--bone); }
+.chart-drawing-group__trigger[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); border-color: var(--filled); }
+.chart-drawing-group__trigger svg { width: 19px; height: 19px; }
+.chart-tool-flyout {
+  position: absolute; z-index: 30; top: 0; inset-inline-start: calc(100% + 8px);
+  min-width: min(176px, 100%); padding: 8px; border-radius: 12px;
+  border: 1px solid var(--line-strong); background: var(--panel);
+  box-shadow: 0 18px 44px #0008; animation: chart-flyout-in .12s ease-out both;
+}
+.chart-tool-flyout__head {
+  padding: 2px 4px 7px; font: 600 9px/1 'JetBrains Mono', monospace;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--dim);
+}
+.chart-tool-flyout__tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.chart-tool-flyout__tool {
+  display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--bone);
+  font: 500 11px/1.2 'Inter', sans-serif; text-align: start; cursor: pointer;
+}
+.chart-tool-flyout__tool:hover { background: var(--panel-2); }
+.chart-tool-flyout__tool[aria-pressed='true'] { background: var(--filled); color: var(--on-filled); }
+.chart-tool-flyout__icon { flex: 0 0 16px; display: grid; place-items: center; width: 16px; height: 16px; }
+.chart-tool-flyout__icon svg { width: 16px; height: 16px; display: block; }
+.chart-tool-flyout__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes chart-flyout-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+/* Phones: the rail is narrow, so the flyout opens as a sheet across the plot. */
+@media (max-width: 700px) {
+  .chart-tool-flyout { position: fixed; inset-inline-start: 8px; inset-inline-end: 8px; top: auto; bottom: 12px; min-width: 0; z-index: 120; }
+  .chart-tool-flyout__tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* A pinned tool's star fills in — the same filled/outlined language the
+   timeframe menu uses, so "starred" reads at a glance instead of a red dot. */
+.chart-drawing-pin { font-size: 11px; line-height: 1; }
+.chart-drawing-pin[aria-pressed='true'] {
+  color: var(--filled); border-color: var(--filled);
+  background: color-mix(in srgb, var(--filled) 16%, var(--panel));
+}
+.chart-pinned-tool__remove { font-size: 11px; }
+
+/* Indicator settings sheet — the browser twin of the phone's AttachedRow
+   settings block: groups of declared `input.*` specs, one control each. */
+.indicator-settings__groups { gap: 12px; }
+.indicator-settings__group { display: grid; gap: 6px; }
+.indicator-settings__group-label {
+  font: 700 9px/1 'JetBrains Mono', monospace; letter-spacing: .16em;
+  text-transform: uppercase; color: var(--red);
+}
+.indicator-settings__grid { display: grid; gap: 6px; }
+.indicator-settings__row {
+  display: flex; align-items: center; gap: 12px; min-height: 38px;
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2);
+}
+.indicator-settings__label { flex: 1 1 auto; display: grid; gap: 2px; min-width: 0; font: 500 12px/1.35 'Inter', sans-serif; color: var(--bone); }
+.indicator-settings__hint { font: 10px/1.4 'JetBrains Mono', monospace; color: var(--dim); }
+.indicator-settings__input {
+  flex: 0 0 96px; width: 96px; height: 30px; padding: 0 8px; border-radius: 7px;
+  border: 1px solid var(--line-strong); background: var(--panel); color: var(--bone);
+  font: 12px 'JetBrains Mono', monospace; text-align: end;
+}
+.indicator-settings__input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.indicator-settings__color { width: 34px; height: 30px; padding: 2px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--panel); cursor: pointer; }
+.indicator-settings__colors { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.indicator-swatch { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--line-strong); cursor: pointer; padding: 0; }
+.indicator-swatch.is-on { box-shadow: 0 0 0 2px var(--bone); }
+.indicator-settings__chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.indicator-chip {
+  padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--muted); font: 10px 'JetBrains Mono', monospace; cursor: pointer;
+}
+.indicator-chip.is-on { border-color: var(--filled); background: var(--filled); color: var(--on-filled); }
+.indicator-switch {
+  flex: 0 0 42px; position: relative; width: 42px; height: 24px; padding: 0; cursor: pointer;
+  border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel);
+  transition: background .15s ease, border-color .15s ease;
+}
+.indicator-switch i {
+  position: absolute; top: 2px; inset-inline-start: 2px; width: 16px; height: 16px;
+  border-radius: 999px; background: var(--muted); transition: transform .15s ease, background .15s ease;
+}
+.indicator-switch.is-on { background: var(--filled); border-color: var(--filled); }
+.indicator-switch.is-on i { transform: translateX(16px); background: var(--on-filled); }
+.indicator-settings__code { border-top: 1px solid var(--line); padding-top: 10px; }
+.indicator-settings__code > summary {
+  cursor: pointer; font: 600 10px/1 'JetBrains Mono', monospace;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 4px 0;
+}
+.indicator-settings__code > summary:hover { color: var(--bone); }
+.indicator-settings__code .field { margin-top: 8px; }
+
+/* Tooltip layer (v2)
+   One shared bubble, styled like the reference: a solid ink chip with a soft
+   shadow and a small arrow, appearing in ~120 ms instead of the OS bubble's
+   second-long wait. Only short labels are allowed here — the views' old
+   sentence-length `title` text is trimmed by `adoptTitles()`. */
+.tooltip-layer {
+  position: fixed;
+  z-index: 9000;
+  top: 0;
+  left: 0;
+  max-width: min(240px, calc(100vw - 12px));
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bone) 94%, var(--bg));
+  color: var(--bg);
+  font: 600 10.5px/1.25 'Inter', 'Vazirmatn', sans-serif;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 8px 22px #0009;
+  animation: tooltip-in .12s ease-out;
+}
+.tooltip-layer::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  margin-inline-start: -4px;
+  background: inherit;
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+.tooltip-layer[data-side='left']::after,
+.tooltip-layer[data-side='right']::after { display: none; }
+@keyframes tooltip-in {
+  from { opacity: 0; transform: translateY(3px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+/* The dark chart surfaces invert it: the bubble must stay readable on the plot. */
+[data-tip] { cursor: help; }
+button[data-tip], [role='button'][data-tip] { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) {
+  .tooltip-layer { animation: none; }
+}

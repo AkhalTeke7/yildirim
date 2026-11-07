@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.ColumnScope
@@ -231,6 +232,11 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
     /** Paints the chart on another background; 0 returns to the skin's own surface. */
     fun setChartBackground(argb: Long) = viewModelScope.launch {
         container.settings.setChartBackground(argb)
+    }
+
+    /** Stars or unstars one drawing tool; the rail and the palette share the list. */
+    fun togglePinnedTool(tool: DrawingTool) = viewModelScope.launch {
+        container.settings.togglePinnedDrawingTool(tool.id)
     }
 
     /** Replaces the drawing list for one chart ("SYMBOL|INTERVAL"). */
@@ -488,6 +494,12 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
             }
         }
 
+        // Pinned drawing tools: comma-separated ids in settings, read once here so
+        // the card strip and the full-screen rail see the same list.
+        val pinnedToolIds = remember(settings.pinnedDrawingTools) {
+            settings.pinnedDrawingTools.split(',').map(String::trim).filter(String::isNotEmpty)
+        }
+
         if (selectedMarket != null) {
             item(key = selectedMarket.symbol) {
                 FadeUp {
@@ -523,6 +535,8 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                         onRedoDrawing = viewModel::redoDrawing,
                         onCreate = viewModel::createChartAlert,
                         onBars = viewModel::setRequestedBars,
+                        pinnedTools = pinnedToolIds,
+                        onTogglePin = viewModel::togglePinnedTool,
                     )
                 }
             }
@@ -700,6 +714,9 @@ private fun MarketCard(
     focusedPane: Int = 0,
     onFocusPane: (Int) -> Unit = {},
     onChooseLayout: (ChartPaneLayout) -> Unit = {},
+    /** Drawing tools the trader starred; shared by the strip, the rail and the web. */
+    pinnedTools: List<String> = emptyList(),
+    onTogglePin: (DrawingTool) -> Unit = {},
 ) {
     // Single-chart views (the card and the full-screen dialog) read pane 0.
     // Split view hands the whole list to the grid, so every cell paints its own
@@ -1307,28 +1324,37 @@ private fun MarketCard(
                 onClear = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
                 onUndo = { onUndoDrawing(drawingKey) },
                 onRedo = { onRedoDrawing(drawingKey) },
+                pinnedTools = pinnedTools,
+                onTogglePin = onTogglePin,
             )
         }
 
         Spacer(Modifier.height(10.dp))
         DossierButton(
-            text = if (drawOpen) "Cancel draw" else "Draw alert line",
+            text = "Draw alert line",
+            // The page opens over the whole chart, so the line can be placed on
+            // the plot *while* the form is in front of it — exactly the full-screen
+            // flow. This used to be an inline `AnimatedVisibility` block under the
+            // card, which pushed the chart off-screen and left the trader typing a
+            // price without the plot to read it from.
             onClick = { drawOpen = !drawOpen },
             variant = ButtonVariant.GHOST,
             leadingIcon = Icons.AutoMirrored.Filled.ShowChart,
             modifier = Modifier.fillMaxWidth(),
         )
-        AnimatedVisibility(visible = drawOpen) {
-            AlertDrawPanel(
-                market = market,
-                targetText = targetText,
-                onTargetText = { targetText = it },
-                onClose = { drawOpen = false },
-                onCreate = { target, note, channel, condition, cb ->
-                    onCreate(market.pair, target, note, channel, condition, cb)
-                },
-            )
-        }
+    }
+
+    if (drawOpen) {
+        AlertSheet(
+            market = market,
+            targetText = targetText,
+            precision = marketMeta.fixed,
+            onTargetText = { targetText = it },
+            onClose = { drawOpen = false },
+            onCreate = { target, note, channel, condition, cb ->
+                onCreate(market.pair, target, note, channel, condition, cb)
+            },
+        )
     }
 
     if (fullscreen) {
@@ -1408,6 +1434,8 @@ private fun MarketCard(
             onSendToJournal = openJournalSheet,
             journalBusy = journalBusy,
             onOpenReplay = { replayPrompt = true },
+            pinnedTools = pinnedTools,
+            onTogglePin = onTogglePin,
         )
     }
     if (colorSheet) {
@@ -1912,7 +1940,31 @@ private fun ImmersiveSystemBars(enabled: Boolean) {
     }
 }
 
-/** Scrollable drawing tools and a clear-all action for the chart card. */
+/**
+ * The one drawing-tool grouping, shared by the card's strip and the full-screen
+ * rail so the phone cannot drift into two different vocabularies.
+ */
+private val DrawingToolFamilies: List<Pair<String, List<Pair<DrawingTool, String>>>> = listOf(
+    "Pointer" to listOf(DrawingTool.NONE to "cursor", DrawingTool.ERASER to "eraser"),
+    "Lines" to listOf(
+        DrawingTool.TREND to "trend", DrawingTool.RAY to "ray", DrawingTool.LINE to "extended",
+        DrawingTool.HLINE to "hline", DrawingTool.VLINE to "vline",
+    ),
+    "Shapes" to listOf(
+        DrawingTool.RECT to "rect", DrawingTool.ELLIPSE to "ellipse", DrawingTool.FIB to "fib",
+        DrawingTool.CHANNEL to "channel", DrawingTool.MEASURE to "measure",
+    ),
+    "Positions" to listOf(DrawingTool.LONG to "longPosition", DrawingTool.SHORT to "shortPosition"),
+)
+
+/**
+ * Drawing tools for the chart card, grouped the way the web sidebar is.
+ *
+ * Four families (pointer / lines / shapes / positions) instead of fourteen glyphs
+ * in a scroll: a family row opens its own palette, and every tool in it carries
+ * the ☆/★ pin, so the tools this trader uses are one tap away at the front of the
+ * strip. Same families, same glyphs and same pin as the browser.
+ */
 @Composable
 private fun DrawingToolStrip(
     tool: DrawingTool,
@@ -1920,32 +1972,21 @@ private fun DrawingToolStrip(
     onClear: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    pinnedTools: List<String> = emptyList(),
+    onTogglePin: (DrawingTool) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = Dossier.colors
-    // The web sidebar's own glyphs: the same line icons, the same order.
-    val tools = listOf(
-        DrawingTool.NONE to "cursor",
-        DrawingTool.TREND to "trend",
-        DrawingTool.HLINE to "hline",
-        DrawingTool.VLINE to "vline",
-        DrawingTool.RECT to "rect",
-        DrawingTool.RAY to "ray",
-        DrawingTool.LINE to "extended",
-        DrawingTool.ELLIPSE to "ellipse",
-        DrawingTool.FIB to "fib",
-        DrawingTool.CHANNEL to "channel",
-        DrawingTool.MEASURE to "measure",
-        DrawingTool.LONG to "longPosition",
-        DrawingTool.SHORT to "shortPosition",
-        DrawingTool.ERASER to "eraser",
-    )
+    val families = DrawingToolFamilies
+    val allTools = remember { families.flatMap { it.second } }
+    val pinned = allTools.filter { it.first.id in pinnedTools }
+    var openFamily by remember { mutableStateOf<String?>(null) }
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.panel2)
             .horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tools.forEach { (kind, icon) ->
+        pinned.forEach { (kind, icon) ->
             Box(
                 Modifier
                     .size(34.dp)
@@ -1956,6 +1997,57 @@ private fun DrawingToolStrip(
                 contentAlignment = Alignment.Center,
             ) {
                 LineIcon(icon, size = 17.dp, tint = if (tool == kind) palette.bg else palette.muted)
+            }
+        }
+        if (pinned.isNotEmpty()) Spacer(Modifier.width(4.dp))
+        families.forEach { (family, entries) ->
+            val open = openFamily == family
+            val activeInside = entries.any { it.first == tool }
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (open || activeInside) palette.bone else Color.Transparent)
+                    .semantics { contentDescription = family }
+                    .clickable { openFamily = if (open) null else family },
+                contentAlignment = Alignment.Center,
+            ) {
+                LineIcon(
+                    entries.firstOrNull { it.first == tool }?.second ?: entries.first().second,
+                    size = 17.dp,
+                    tint = if (open || activeInside) palette.bg else palette.muted,
+                )
+            }
+            if (open) {
+                entries.forEach { (kind, icon) ->
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (tool == kind) palette.bone else Color.Transparent)
+                            .semantics { contentDescription = kind.label }
+                            .combinedClickable(
+                                onClick = { onTool(kind); openFamily = null },
+                                onLongClick = { onTogglePin(kind) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LineIcon(icon, size = 16.dp, tint = if (tool == kind) palette.bg else palette.muted)
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .clickable { onTogglePin(kind) }
+                                .semantics { contentDescription = if (kind.id in pinnedTools) "Unpin ${kind.label}" else "Pin ${kind.label}" },
+                        ) {
+                            Text(
+                                if (kind.id in pinnedTools) "\u2605" else "\u2606",
+                                color = if (kind.id in pinnedTools) palette.red else palette.dim,
+                                fontSize = 8.sp,
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                            )
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.width(6.dp))
@@ -2231,6 +2323,9 @@ private fun FullscreenChartDialog(
     onSendToJournal: () -> Unit = {},
     journalBusy: Boolean = false,
     onOpenReplay: () -> Unit = {},
+    /** Tool ids the trader pinned in the drawing rail. */
+    pinnedTools: List<String> = emptyList(),
+    onTogglePin: (DrawingTool) -> Unit = {},
     /** True while the dialog shows the replay's tape: new bars ease in. */
     barReveal: Boolean = false,
 ) {
@@ -2255,6 +2350,9 @@ private fun FullscreenChartDialog(
     val sideInsets = Modifier.windowInsetsPadding(
         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     )
+    // The rail must not run under the gesture bar: its last row (clear) was the
+    // control the trader could not reach. Padding here is inside the rail's own
+    // background, so the strip itself still reaches the glass edge.
     val railInsets = Modifier.windowInsetsPadding(
         WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Bottom)
     )
@@ -2284,10 +2382,20 @@ private fun FullscreenChartDialog(
             val fillWindow = Runnable {
                 window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             }
+            // `FLAG_LAYOUT_IN_SCREEN` is what actually reaches the last row of
+            // pixels. Without it the dialog's own window is laid out *between*
+            // the system bars even though the activity is immersive, which is the
+            // uncovered strip at the bottom of the full-screen chart: the plot
+            // stops short and the buttons in the foot are clipped by the edge.
+            // The flag lets this window draw over the bar area, and the bars are
+            // hidden below, so nothing is painted over that the user needs.
+            var focusListener: View.OnFocusChangeListener? = null
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
                 window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+                window.setDimAmount(0f)
                 window.setGravity(Gravity.TOP or Gravity.START)
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 window.decorView.setPadding(0, 0, 0, 0)
@@ -2300,13 +2408,34 @@ private fun FullscreenChartDialog(
                 // Dialog setup/measurement may initially reset its height to
                 // WRAP_CONTENT. Apply the full-screen size after it is shown too.
                 window.decorView.post(fillWindow)
-                val controller = WindowCompat.getInsetsController(window, dialogView)
+                // Insets land after the first layout: re-apply the full-screen size
+                // once they are known, so the window is not left one nav-bar tall.
+                window.decorView.setOnApplyWindowInsetsListener { view, insets ->
+                    if (window.attributes.height != WindowManager.LayoutParams.MATCH_PARENT) fillWindow.run()
+                    view.onApplyWindowInsets(insets)
+                }
+            }
+            val controller = if (window != null) WindowCompat.getInsetsController(window, dialogView) else null
+            fun goImmersive() {
+                if (controller == null) return
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             }
+            // A transient swipe from the edge shows the bars for a moment. When the
+            // dialog regains focus they are hidden again — otherwise the strip
+            // stayed on screen until the trader touched the chart.
+            goImmersive()
+            focusListener = View.OnFocusChangeListener { _, hasFocus -> if (hasFocus) goImmersive() }
+            focusListener?.let { window?.decorView?.onFocusChangeListener = it }
             onDispose {
                 window?.decorView?.removeCallbacks(fillWindow)
-                if (window != null) WindowCompat.getInsetsController(window, dialogView).show(WindowInsetsCompat.Type.systemBars())
+                if (window != null) {
+                    val previous = focusListener
+                    if (window.decorView.onFocusChangeListener === previous) {
+                        window.decorView.onFocusChangeListener = null
+                    }
+                    WindowCompat.getInsetsController(window, dialogView).show(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
         Box(frameModifier.background(palette.bg)) {
@@ -2331,6 +2460,21 @@ private fun FullscreenChartDialog(
                         onBars = onBars,
                         modifier = Modifier.width(84.dp),
                         compact = true,
+                    )
+                    // Replay and send-to-journal belong on the top bar, the way the
+                    // dashboard puts them: they act on the chart as a whole, not on
+                    // a drawing. Keeping them *here* also means the left rail does
+                    // not carry a second copy of either.
+                    ChartAction(
+                        icon = "rewind",
+                        contentDescription = "Replay · Historical backtest",
+                        onClick = onOpenReplay,
+                    )
+                    ChartAction(
+                        icon = "book",
+                        contentDescription = "Send to journal",
+                        active = false,
+                        onClick = { if (!journalBusy) onSendToJournal() },
                     )
                     ChartAction(icon = "close", contentDescription = "Close", onClick = onClose)
                 }
@@ -2361,9 +2505,8 @@ private fun FullscreenChartDialog(
                         onIndicators = onOpenIndicators,
                         onAppearance = onOpenAppearance,
                         indicatorCount = indicators.size,
-                        onSendToJournal = onSendToJournal,
-                        journalBusy = journalBusy,
-                        onOpenReplay = onOpenReplay,
+                        pinnedTools = pinnedTools,
+                        onTogglePin = onTogglePin,
                         sideInsets = railInsets,
                     )
                     var chartSize by remember { mutableStateOf(IntSize.Zero) }
@@ -2539,60 +2682,114 @@ private fun DrawingRail(
     onIndicators: () -> Unit,
     onAppearance: () -> Unit,
     indicatorCount: Int,
-    /** Files the chart as a journal entry; disabled while a send is in flight. */
-    onSendToJournal: () -> Unit,
-    journalBusy: Boolean,
-    /** Opens the historical-backtest prompt — the rewind button in the rail. */
-    onOpenReplay: () -> Unit,
+    /** Tool ids the trader pinned with a star, in pin order. */
+    pinnedTools: List<String>,
+    onTogglePin: (DrawingTool) -> Unit,
     sideInsets: Modifier,
 ) {
     val palette = Dossier.colors
-    // Same grouping and the same line-icon glyphs as the web sidebar: pointer /
-    // lines / shapes / positions, then the actions. One visual language on both.
-    val toolGroups = listOf(
-        "Pointer" to listOf(DrawingTool.NONE to "cursor", DrawingTool.ERASER to "eraser"),
-        "Lines" to listOf(
-            DrawingTool.TREND to "trend", DrawingTool.RAY to "ray", DrawingTool.LINE to "extended",
-            DrawingTool.HLINE to "hline", DrawingTool.VLINE to "vline",
-        ),
-        "Shapes" to listOf(
-            DrawingTool.RECT to "rect", DrawingTool.ELLIPSE to "ellipse", DrawingTool.FIB to "fib",
-            DrawingTool.CHANNEL to "channel", DrawingTool.MEASURE to "measure",
-        ),
-        "Positions" to listOf(DrawingTool.LONG to "longPosition", DrawingTool.SHORT to "shortPosition"),
+    // Same families, the same line-icon glyphs and the same star as the web
+    // sidebar: pointer / lines / shapes / positions / annotate. A family is a
+    // *row that opens*, not five permanent buttons — the flat list put twenty
+    // glyphs on a 48 dp strip and the trader had to hunt for the one they wanted.
+    val toolGroups = DrawingToolFamilies
+    // Which family is open, by name. One at a time keeps the strip short.
+    var openFamily by remember { mutableStateOf<String?>(null) }
+    // The glyph that represents each family on its closed row.
+    val familyIcon = mapOf(
+        "Pointer" to "cursor", "Lines" to "trend", "Shapes" to "rect", "Positions" to "longPosition",
     )
+    val pinned = toolGroups.flatMap { it.second }.filter { it.first.id in pinnedTools }
+    // The background is painted *before* the inset padding, so the rail's panel
+    // colour covers the gesture-bar strip while its buttons stay above it. This is
+    // the bottom of image 1: the old order left a bare page-coloured band.
     Column(
         Modifier
-            .then(sideInsets)
             .width(48.dp)
             .fillMaxHeight()
             .background(palette.panel)
+            .then(sideInsets)
             .verticalScroll(rememberScrollState())
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        toolGroups.forEach { (group, entries) ->
-            BasicText(
-                group.uppercase(Locale.US),
-                Modifier.padding(top = 2.dp),
-                style = TextStyle(color = palette.dim, fontSize = 7.sp, letterSpacing = 1.sp,
-                    fontFamily = Dossier.fonts.jetbrainsMono),
-            )
-            entries.forEach { (kind, icon) ->
-                Box(
-                    Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (tool == kind) palette.filled else Color.Transparent)
-                        .semantics { contentDescription = kind.label }
-                        .clickable { onTool(kind) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LineIcon(icon, size = 18.dp, tint = if (tool == kind) palette.onFilled else palette.muted)
-                }
+        // Pinned tools first, exactly as the web palette floats them above the
+        // families: the tools this trader actually uses are one tap away.
+        pinned.forEach { (kind, icon) ->
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (tool == kind) palette.filled else Color.Transparent)
+                    .semantics { contentDescription = kind.label }
+                    .clickable { onTool(kind) },
+                contentAlignment = Alignment.Center,
+            ) {
+                LineIcon(icon, size = 18.dp, tint = if (tool == kind) palette.onFilled else palette.muted)
             }
-            Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
+        }
+        if (pinned.isNotEmpty()) Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
+
+        toolGroups.forEach { (group, entries) ->
+            val open = openFamily == group
+            // A family whose active tool is inside it shows the selection on the
+            // closed row too, so the rail always says which tool is armed.
+            val activeInside = entries.any { it.first == tool }
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (open || activeInside) palette.filled else Color.Transparent)
+                    .semantics { contentDescription = group }
+                    .clickable { openFamily = if (open) null else group },
+                contentAlignment = Alignment.Center,
+            ) {
+                LineIcon(
+                    familyIcon[group] ?: "cursor",
+                    size = 18.dp,
+                    tint = if (open || activeInside) palette.onFilled else palette.muted,
+                )
+            }
+            if (open) {
+                entries.forEach { (kind, icon) ->
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (tool == kind) palette.filled.copy(alpha = 0.22f) else Color.Transparent)
+                            .semantics { contentDescription = kind.label }
+                            .combinedClickable(
+                                onClick = {
+                                    onTool(kind)
+                                    openFamily = null
+                                },
+                                onLongClick = { onTogglePin(kind) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LineIcon(icon, size = 17.dp, tint = if (tool == kind) palette.bone else palette.muted)
+                        // The star lives in the corner of every tool in an open
+                        // family: filled = pinned, outline = not. Long-press is the
+                        // phone's equivalent of clicking the web palette's star.
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 1.dp, end = 1.dp)
+                                .clickable { onTogglePin(kind) }
+                                .semantics { contentDescription = if (kind.id in pinnedTools) "Unpin ${kind.label}" else "Pin ${kind.label}" },
+                        ) {
+                            Text(
+                                if (kind.id in pinnedTools) "\u2605" else "\u2606",
+                                color = if (kind.id in pinnedTools) palette.red else palette.dim,
+                                fontSize = 9.sp,
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
+            }
         }
         Spacer(Modifier.height(2.dp).fillMaxWidth().background(palette.line))
         Box(
@@ -2609,21 +2806,8 @@ private fun DrawingRail(
                 tint = if (alertArmed) palette.onFilled else palette.muted,
             )
         }
-        Box(
-            Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(enabled = !journalBusy, onClick = onSendToJournal),
-            contentAlignment = Alignment.Center,
-        ) {
-            LineIcon(
-                "book",
-                size = 18.dp,
-                tint = if (journalBusy) palette.dim else palette.muted,
-            )
-        }
-        // Replay backtest — the same action the web puts on its chart toolbar.
-        ChartAction(icon = "rewind", contentDescription = "Replay · Historical backtest", onClick = onOpenReplay)
+        // Send-to-journal and Replay are in the top bar, exactly as the dashboard
+        // has them: anything the top rail owns is not repeated down here.
         ChartAction(
             icon = "indicators",
             badge = if (indicatorCount > 0) indicatorCount.toString() else null,
@@ -2647,6 +2831,67 @@ private fun DrawingRail(
                 "trash",
                 size = 17.dp,
                 tint = palette.dim,
+            )
+        }
+    }
+}
+
+/**
+ * The "Draw alert line" page for a chart that is *not* full screen.
+ *
+ * The full-screen chart already opens the editor over the plot; the card used to
+ * expand an inline panel instead, which threw the chart off the bottom of the
+ * screen and left the trader typing a price with nothing to read it against. This
+ * is the same page in the same shape: a scrim over the whole card, insets respected
+ * for the keyboard and the system bars, and a scrollable card holding
+ * [AlertDrawPanel] — so both entry points behave identically.
+ */
+@Composable
+private fun AlertSheet(
+    market: MarketUi,
+    targetText: String,
+    precision: Int,
+    onTargetText: (String) -> Unit,
+    onClose: () -> Unit,
+    onCreate: (target: String, note: String, channel: String, condition: String, cb: (Boolean, String) -> Unit) -> Unit,
+) {
+    val palette = Dossier.colors
+    // Back closes the page, never the card behind it.
+    BackHandler { onClose() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .imePadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(0.95f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.bg)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+        ) {
+            SectionLabel("", "New alert")
+            AlertDrawPanel(
+                market = market,
+                targetText = targetText,
+                inOverlay = true,
+                onTargetText = onTargetText,
+                onClose = onClose,
+                onCreate = { target, note, channel, condition, callback ->
+                    onCreate(target, note, channel, condition) { ok, message ->
+                        // A saved alert drops the line so the chart returns to a
+                        // clean plot; the panel itself already reports the result.
+                        if (ok) onClose()
+                        callback(ok, message)
+                    }
+                },
             )
         }
     }
@@ -3145,8 +3390,14 @@ private fun IntervalRail(
     compact: Boolean = false,
 ) {
     val palette = Dossier.colors
-    val fill = if (onDark) palette.bone else skin.accent
-    val ink = if (onDark) palette.bg else skin.onAccent
+    // The selected chip follows the *app theme*, not the chart skin. `skin.accent`
+    // was a hard-coded orange from the steel skin, so switching the theme (or using
+    // a custom palette) left one chip in a colour that matched nothing else on the
+    // page. `palette.filled` is the same token every other selected control uses,
+    // and `onFilled` is its guaranteed-readable ink. On the dark full-screen bar
+    // the accent stays the theme's fill for consistency with the rest of the app.
+    val fill = palette.filled
+    val ink = palette.onFilled
     val scroll = rememberScrollState()
     val cellWidth = if (compact) 38.dp else 42.dp
     val cellPixels = with(LocalDensity.current) { cellWidth.roundToPx() }

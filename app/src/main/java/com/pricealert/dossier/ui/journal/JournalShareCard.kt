@@ -260,7 +260,12 @@ internal fun tradeCardText(
         compact(trade.tags).takeIf { it.isNotEmpty() }?.let { add("TAGS" to it) }
         compact(trade.entry).takeIf { it.isNotEmpty() }?.let { add("ENTRY" to it) }
         compact(trade.stop).takeIf { it.isNotEmpty() }?.let { add("STOP" to it) }
-        compact(trade.exit).takeIf { it.isNotEmpty() }?.let { add("EXIT" to it) }
+        // EXIT is a fill, TARGET is a plan. An entry still open has not filled
+        // anything, so it shows the number it is aiming at under its own label
+        // rather than an EXIT that never happened.
+        val closed = result == "WIN" || result == "LOSS" || result == "BE"
+        val fill = if (closed) compact(trade.exit) else compact(trade.target)
+        fill.takeIf { it.isNotEmpty() }?.let { add((if (closed) "EXIT" else "TARGET") to it) }
     }.take(3)
     return TradeCardText(
         date = compact(trade.journalDate),

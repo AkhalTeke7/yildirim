@@ -1588,6 +1588,9 @@ private fun JournalTradeForm(
     // text because it may be a currency amount or a planned percentage.
     var entry by remember(initial?.id) { mutableStateOf(initial?.entry.orEmpty()) }
     var stop by remember(initial?.id) { mutableStateOf(initial?.stop.orEmpty()) }
+    // The plan's target, kept apart from the fill below it. An entry that has not
+    // closed is aiming at a number; it has not reached it.
+    var target by remember(initial?.id) { mutableStateOf(initial?.target.orEmpty()) }
     var exit by remember(initial?.id) { mutableStateOf(initial?.exit.orEmpty()) }
     var risk by remember(initial?.id) { mutableStateOf(initial?.risk.orEmpty()) }
     var pnl by remember(initial?.id) { mutableStateOf(initial?.pnl.orEmpty()) }
@@ -1687,7 +1690,13 @@ private fun JournalTradeForm(
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Target is where the plan points; Exit is where the trade actually
+            // ended. Keeping both visible is what stops one being read as the other.
+            DossierTextField(target, { target = it }, "Target", modifier = Modifier.weight(1f), placeholder = "4162.50")
             DossierTextField(exit, { exit = it }, "Exit", modifier = Modifier.weight(1f), placeholder = "4162.50")
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DossierTextField(risk, { risk = it }, "Risk", modifier = Modifier.weight(1f), placeholder = "1:2")
         }
         Spacer(Modifier.height(10.dp))
@@ -1797,6 +1806,7 @@ private fun JournalTradeForm(
                             strategy = selected.joinToString(", "),
                             entry = entry.trim(),
                             stop = stop.trim(),
+                            target = target.trim(),
                             exit = exit.trim(),
                             risk = risk.trim(),
                             pnl = pnl.trim(),

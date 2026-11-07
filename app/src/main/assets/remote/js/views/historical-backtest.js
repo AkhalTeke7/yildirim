@@ -357,7 +357,12 @@ export function openHistoricalBacktest(symbol, host = null) {
             if (uncertain) uncertainCount++;
             uncertain = false;
             position = null;
-            setMessage(`${result.trade.reason} · ${result.trade.net.toFixed(2)} quote currency`);
+            // A candle that spans both the stop and the target is booked as a
+            // stop, because a bid bar cannot say which came first. Say so — the
+            // alternative is presenting a coin flip as a definite loss.
+            setMessage(result.trade.ambiguous
+              ? `STOP · ${result.trade.net.toFixed(2)} quote currency — this candle covered both the stop and the target, so the worst case is booked`
+              : `${result.trade.reason} · ${result.trade.net.toFixed(2)} quote currency`);
           } else position = result.position;
         }
         prior = bar;

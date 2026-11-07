@@ -180,7 +180,7 @@ function showTip(target) {
   if (!text) return;
   // A tooltip is a *label*, not documentation. Anything that reads like a
   // sentence is cut at the first clause so the bubble stays one line.
-  const short = String(t).split(/[·—–]|\s(?:and|then|so)\s/)[0].trim().slice(0, 42);
+  const short = String(text).split(/[·—–]|\s(?:and|then|so)\s/)[0].trim().slice(0, 42);
   if (!short) return;
   tipTarget = target;
   const layer = ensureTipLayer();

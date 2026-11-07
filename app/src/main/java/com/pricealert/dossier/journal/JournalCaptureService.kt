@@ -136,7 +136,13 @@ object JournalCaptureService {
             direction = position?.direction ?: "Analysis",
             strategy = strategies.firstOrNull() ?: "",
             entry = position?.entry?.let { format(it, precision) } ?: "",
-            exit = position?.target?.let { format(it, precision) } ?: "",
+            // An entry in progress has no exit: the trade has not closed, so
+            // `exit` stays blank. The plan's target goes to its own field, where
+            // the card can label it TARGET instead of claiming a take-profit
+            // filled. Writing it here is what made one entry read as stop, TP and
+            // open all at once.
+            exit = "",
+            target = position?.target?.takeIf { it != 0.0 }?.let { format(it, precision) } ?: "",
             stop = position?.stop?.let { format(it, precision) } ?: "",
             // The trader's own number wins; otherwise the plan's R:R is the percent;
             // otherwise the reward in price points, which is all a stop-less tool has.

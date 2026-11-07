@@ -101,6 +101,15 @@ export function editDrawing(original, part, start, point) {
   else if (part === 'edge-right') { if (d.t1 <= d.t2) d.t2 = point.t; else d.t1 = point.t; }
   else if (part === 'edge-top') { if (d.p1 >= d.p2) d.p1 = point.p; else d.p2 = point.p; }
   else if (part === 'edge-bottom') { if (d.p1 >= d.p2) d.p2 = point.p; else d.p1 = point.p; }
+  // A corner drags *both* axes at once, which is the whole point of it: the
+  // single-edge parts above only ever moved one. Each corner is the edge pair it
+  // sits on, so it reuses those two rules rather than duplicating the
+  // orientation logic (which anchor is stored first differs per drawing).
+  else if (part === 'rect-top-left' || part === 'rect-top-right' || part === 'rect-bottom-left' || part === 'rect-bottom-right') {
+    const horizontal = part === 'rect-top-left' || part === 'rect-bottom-left' ? 'edge-left' : 'edge-right';
+    const vertical = part === 'rect-top-left' || part === 'rect-top-right' ? 'edge-top' : 'edge-bottom';
+    return editDrawing(editDrawing(d, horizontal, start, point), vertical, start, point);
+  }
     else if (part === 'position-text') {
       d.textAnchorT = point.t; d.textAnchorP = point.p;
     } else if (part === 'channel-up' || part === 'channel-down') {

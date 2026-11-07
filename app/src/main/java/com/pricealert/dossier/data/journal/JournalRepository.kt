@@ -305,6 +305,10 @@ class JournalRepository(
                     .put("strategies", JSONArray(strats))
                     .put("entry", trade.entry)
                     .put("exit", trade.exit)
+                    // The plan's target, distinct from the fill above. Without it
+                    // a backup/restore cycle would silently drop the only number
+                    // an open entry is aiming at.
+                    .put("target", trade.target)
                     .put("pnl", trade.pnl)
                     .put("tags", trade.tags)
                     .put("notes", trade.note)
@@ -460,7 +464,7 @@ class JournalRepository(
                 TradeEntity(
                     journal = obj.optString("journal").let { it.takeIf(knownJournalIds::contains) ?: "live" },
                     pair = pair, direction = direction, strategy = names.distinct().joinToString(", "),
-                    entry = obj.optString("entry"), exit = obj.optString("exit"),
+                    entry = obj.optString("entry"), exit = obj.optString("exit"), target = obj.optString("target"),
                     pnl = obj.optString("pnl"), result = outcome,
                     note = obj.optString("notes", obj.optString("note")),
                     imagePath = images.firstOrNull { it != null }?.src?.takeIf(::isOwnedLocalImage),

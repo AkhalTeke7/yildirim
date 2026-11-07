@@ -3120,6 +3120,10 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   border: 1px solid var(--line-strong); background: var(--panel);
   box-shadow: 0 18px 44px #0008; animation: chart-flyout-in .12s ease-out both;
 }
+/* The sheet is toggled through the `hidden` property. Stating it here keeps the
+   rule explicit rather than relying on the UA default, the way the replay panel
+   and the object menu already do. */
+.chart-tool-flyout[hidden] { display: none !important; }
 .chart-tool-flyout__head {
   padding: 2px 4px 7px; font: 600 9px/1 'JetBrains Mono', monospace;
   letter-spacing: .16em; text-transform: uppercase; color: var(--dim);

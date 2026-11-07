@@ -43,9 +43,12 @@ export function detectTradePlan(drawings) {
   }
   // Labelled horizontal levels: `h` lines (and any drawing whose note names a
   // level). Keys are matched on whole words so "support" is not read as `sp`.
-  const TARGET = /\b(tp|t\/p|target|take[\s-]?profit|reward|exit)\b/i;
-  const STOP = /\b(sl|s\/l|stop|stop[\s-]?loss|risk|invalidation)\b/i;
-  const ENTRY = /\b(entry|enter|open|fill|buy|sell)\b/i;
+  // English and Persian. The phone's parser matches this list exactly, because a
+  // plan read here must be the plan the phone files; `\b` cannot be used for the
+  // Persian words (they are not \w), so each language gets its own alternative.
+  const TARGET = /\b(?:tp|t\/p|target|take[\s-]?profit|reward|exit|profit)(?![a-z])|(?:سود|حد\s*سود|تارگت|هدف)/i;
+  const STOP = /\b(sl|s\/l|stop|stop[\s-]?loss|risk|invalidation)\b|(?:ضرر|حد\s*ضرر|استاپ|استاپ\s*لاس)/i;
+  const ENTRY = /\b(?<!re-)(entry|enter|open|fill|buy|sell)\b|(?:ورود|انتری)/i;
   const labelled = [];
   list.forEach((drawing) => {
     const text = String(drawing.note || drawing.label || drawing.text || '').trim();
@@ -60,8 +63,13 @@ export function detectTradePlan(drawings) {
   const entry = labelled.find((entry) => entry.kind === 'entry')?.price ?? null;
   if (target == null && stop == null) return null;
   // Direction: a target above the entry is long, below is short. Without an
-  // entry, a stop below the target is the long case; the reverse is short.
-  const reference = entry ?? (stop != null && target != null ? (target > stop ? stop : target) : target ?? stop);
+  // entry the stop is the reference — the target belongs on the reward side of
+  // the risk, so above the stop is long and below it is short.
+  //
+  // This used to pick the *lower* of target and stop, which is the stop whenever
+  // the target is above it, so every level-only plan came out long — including a
+  // short, where the stop is drawn on top. The phone's parser had the same bug.
+  const reference = entry ?? stop ?? target;
   const direction = target != null && reference != null
     ? (target >= reference ? 'Long' : 'Short')
     : 'Long';

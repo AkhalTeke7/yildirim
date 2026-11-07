@@ -150,12 +150,21 @@ fun journalOutcome(trade: TradeEntity): String = when (trade.result.trim().upper
     "BE", "BREAKEVEN", "BREAK EVEN" -> "BE"
     "OPEN", "RUNNING", "ACTIVE" -> "OPEN"
     "ANALYSIS", "IDEA", "PLAN" -> "ANALYSIS"
-    else -> when (val pnl = journalPnl(trade.pnl)) {
-        null -> "OPEN"
-        else -> when {
-            pnl > 0 -> "WIN"
-            pnl < 0 -> "LOSS"
-            else -> "BE"
+    // Anything else is a row that never recorded a result. The P&L sign can only
+    // settle it if the trade actually closed, and a fill is the evidence of that:
+    // without an exit there is nothing to say the price ever reached the P&L the
+    // row carries. Deriving a WIN from a number alone is what made a plan's own
+    // reward — stored as a positive percentage — read as a realised profit.
+    else -> {
+        val closed = trade.exit.isNotBlank()
+        when (val pnl = journalPnl(trade.pnl)) {
+            null -> "OPEN"
+            else -> when {
+                !closed -> "OPEN"
+                pnl > 0 -> "WIN"
+                pnl < 0 -> "LOSS"
+                else -> "BE"
+            }
         }
     }
 }
@@ -330,7 +339,14 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
     val wins = trades.count { journalOutcome(it) == "WIN" }
     val losses = trades.count { journalOutcome(it) == "LOSS" }
     val be = trades.count { journalOutcome(it) == "BE" }
-    val pnlTrades = trades.mapNotNull { trade -> journalPnl(trade.pnl)?.let { trade to it } }
+    // Net, gross and equity are *realised* numbers, so they only count a trade
+    // that has an outcome. An entry still open has a target it is aiming at, not
+    // a result — counting its number would put unrealised profit into the total,
+    // which is the other half of "everything counts as profit".
+    val decided = setOf("WIN", "LOSS", "BE")
+    val pnlTrades = trades
+        .filter { journalOutcome(it) in decided }
+        .mapNotNull { trade -> journalPnl(trade.pnl)?.let { trade to it } }
     val values = pnlTrades.map { it.second }
     val net = values.sum()
     val positives = values.filter { it > 0.0 }
@@ -342,7 +358,8 @@ fun analyzeJournal(trades: List<TradeEntity>): JournalStats {
     val equity = mutableListOf(0.0)
     var cumulative = 0.0
     chronological.forEach { trade ->
-        cumulative += journalPnl(trade.pnl) ?: 0.0
+        // The curve is realised equity, so an undecided entry moves it by nothing.
+        if (journalOutcome(trade) in decided) cumulative += journalPnl(trade.pnl) ?: 0.0
         equity += cumulative
     }
 

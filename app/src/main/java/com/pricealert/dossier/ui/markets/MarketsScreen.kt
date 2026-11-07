@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -374,6 +375,13 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var pairMenuOpen by remember { mutableStateOf(false) }
     var indicatorsOpen by remember { mutableStateOf(false) }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
+    // Pinned drawing tools: comma-separated ids in settings, read once here so the
+    // card strip and the full-screen rail see the same list. This must stay in the
+    // composable body — inside `LazyColumn`'s content block the receiver is
+    // `LazyListScope`, where `remember` is not a composable call.
+    val pinnedToolIds = remember(settings.pinnedDrawingTools) {
+        settings.pinnedDrawingTools.split(',').map(String::trim).filter(String::isNotEmpty)
+    }
     val isOnline = selectedMarket?.online == true
     // Split view: the layout, the extra panes, and which pane the controls drive.
     val paneLayout by viewModel.paneLayout.collectAsStateCompat()
@@ -482,12 +490,6 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                     )
                 }
             }
-        }
-
-        // Pinned drawing tools: comma-separated ids in settings, read once here so
-        // the card strip and the full-screen rail see the same list.
-        val pinnedToolIds = remember(settings.pinnedDrawingTools) {
-            settings.pinnedDrawingTools.split(',').map(String::trim).filter(String::isNotEmpty)
         }
 
         if (selectedMarket != null) {
@@ -1955,6 +1957,7 @@ private val DrawingToolFamilies: List<Pair<String, List<Pair<DrawingTool, String
  * the ☆/★ pin, so the tools this trader uses are one tap away at the front of the
  * strip. Same families, same glyphs and same pin as the browser.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DrawingToolStrip(
     tool: DrawingTool,
@@ -2658,6 +2661,7 @@ private fun FullscreenChartDialog(
  * The left rail of the full-screen chart: drawing tools on top, the chart actions
  * under them, clear at the bottom. Vertical so the plot keeps its width.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DrawingRail(
     tool: DrawingTool,

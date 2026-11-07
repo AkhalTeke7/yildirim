@@ -507,8 +507,21 @@ export default async function marketsView(ctx, container, feature) {
     const parsed = typeof value === 'string' ? parseFloat(value) : NaN;
     return Number.isFinite(parsed) ? parsed : null;
   };
+  /**
+   * Has the plot been laid out yet?
+   *
+   * `updatePinnedTools` runs while the view is still being assembled, and the
+   * card may even be inside a `display: none` pane. `clientWidth`/`clientHeight`
+   * are 0 until the first layout pass, and clamping against 0 is what snapped a
+   * saved position back to the corner. A saved position is only meaningful once
+   * there is a box to fit it in.
+   */
+  const hasLayout = () => chartRoot.clientWidth > 0 && chartRoot.clientHeight > 0;
   const clampPinned = () => {
     if (pinnedToolsContainer.style.display === 'none') return;
+    // No layout yet: leave the stored pixels alone. The ResizeObserver below
+    // re-runs this the moment the plot gets a real size.
+    if (!hasLayout()) return;
     const maxX = Math.max(0, chartRoot.clientWidth - pinnedToolsContainer.offsetWidth);
     const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.offsetHeight);
     const x = parsePx(pinnedToolsContainer.style.left) ?? PINNED_EDGE;
@@ -521,17 +534,34 @@ export default async function marketsView(ctx, container, feature) {
       localStorage.setItem(PINNED_POS_KEY, JSON.stringify({ left: pinnedToolsContainer.style.left, top: pinnedToolsContainer.style.top }));
     } catch { /* private mode */ }
   };
+  /**
+   * Put the palette back where the trader left it.
+   *
+   * The saved pixels are applied on the first call regardless of layout — that
+   * costs nothing and needs no measurement. What must wait for layout is the
+   * *clamp*, because it divides by the chart's size: clamping against
+   * `clientWidth === 0` forced every saved position to the corner, and because
+   * the old code latched on that first call the position was lost for the whole
+   * session no matter how many times the view re-measured. The latch now waits
+   * for real dimensions, so a later call finishes the job.
+   */
   const restorePinnedPosition = () => {
-    if (pinnedRestored) { clampPinned(); return; }
-    pinnedRestored = true;
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
-    // Accepts {left, top} from this build and the legacy {top}-only shape;
-    // tolerant of fractional pixels either way.
-    const top = parsePx(saved?.top);
-    const left = parsePx(saved?.left);
-    pinnedToolsContainer.style.top = top != null ? `${top}px` : `${PINNED_EDGE}px`;
-    pinnedToolsContainer.style.left = left != null ? `${left}px` : `${PINNED_EDGE}px`;
+    // A drag in progress outranks storage: never yank the bar out from under the
+    // finger just because a resize landed mid-gesture.
+    if (pinnedDrag) return;
+    if (!pinnedRestored) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(PINNED_POS_KEY) || 'null'); } catch { saved = null; }
+      // Accepts {left, top} from this build and the legacy {top}-only shape;
+      // tolerant of fractional pixels either way.
+      const top = parsePx(saved?.top);
+      const left = parsePx(saved?.left);
+      pinnedToolsContainer.style.top = top != null ? `${top}px` : `${PINNED_EDGE}px`;
+      pinnedToolsContainer.style.left = left != null ? `${left}px` : `${PINNED_EDGE}px`;
+      // Only consider the restore settled once it can actually be validated
+      // against the plot; until then every call re-applies and re-clamps.
+      if (hasLayout()) pinnedRestored = true;
+    }
     clampPinned();
   };
   // Every drag target of the palette listens on the container itself and the
@@ -581,7 +611,19 @@ export default async function marketsView(ctx, container, feature) {
   pinnedToolsContainer.addEventListener('pointerup', endPinnedDrag);
   pinnedToolsContainer.addEventListener('pointercancel', endPinnedDrag);
   if (typeof ResizeObserver !== 'undefined') {
-    const clampObserver = new ResizeObserver(() => clampPinned());
+    // When the view is built the chart has no size yet, so the saved position
+    // cannot be clamped against it. The observer fires as soon as the plot has
+    // real dimensions, and *then* does the clamp; calling `clampPinned` alone
+    // would skip forever because the container never got a position applied.
+    // Once the restore has settled, the observer's only job is the cheap clamp.
+    // Calling the full restore on every resize re-reads storage and re-writes
+    // inline styles, which can bounce against the observer itself (a style write
+    // changes layout, which fires the observer again).
+    const clampObserver = new ResizeObserver(() => {
+      if (!hasLayout()) return;
+      if (pinnedRestored) clampPinned();
+      else restorePinnedPosition();
+    });
     clampObserver.observe(chartRoot);
   }
   chartRoot.appendChild(pinnedToolsContainer);
@@ -631,7 +673,6 @@ export default async function marketsView(ctx, container, feature) {
       return;
     }
     pinnedToolsContainer.style.display = 'flex';
-    restorePinnedPosition();
     [...pinnedTools].forEach((id) => {
       const entry = DRAWING_TOOLS.find(item => item.id === id);
       if (!entry) return;
@@ -661,6 +702,11 @@ export default async function marketsView(ctx, container, feature) {
       );
       pinnedToolsContainer.appendChild(chip);
     });
+    // Restore *after* the chips exist. `clampPinned` narrows the position by
+    // `offsetWidth`, and with an empty bar that width is just the grip, so a
+    // position saved for a five-chip palette was clamped against a 14px one and
+    // drifted left on every reload.
+    restorePinnedPosition();
   }
 
   // One row per family: the family's own icon opens a flyout with every tool it

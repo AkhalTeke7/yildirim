@@ -2078,7 +2078,13 @@ html.is-chart-full { overflow: hidden; }
   color: var(--bone);
   font: 12px/1.35 'Inter', sans-serif;
   box-shadow: 0 12px 30px #0006;
-  z-index: 100;
+  /* The layer has to sit between the plot and the destinations drawer, not on
+     top of everything: the palette floats *over the chart*, but an open menu
+     must still cover it. Previously 100, while `.nav` is 60 and its scrim 55,
+     so the palette hung over the drawer (it showed through the menu in the
+     screenshot). The chart itself is unpositioned, so anything above 0 clears
+     it; 50 keeps it under the scrim and the drawer. */
+  z-index: 50;
   pointer-events: auto;
   scrollbar-width: none;
 }

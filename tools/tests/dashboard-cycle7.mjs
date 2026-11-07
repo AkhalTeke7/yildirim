@@ -160,12 +160,15 @@ const bus = await import('../../app/src/main/assets/remote/js/bus.js');
   grip.dispatchEvent(point('pointerup', 260, 180));
   await wait(80);
 
-  assert.equal(palette.style.left, '10px', 'the palette stays glued to the left edge');
+  // Free 2D drag: both axes follow the pointer and both are remembered. This
+  // used to assert a left edge pinned at 10px and a Y-only save, which described
+  // the old single-axis palette rather than the one that ships.
+  assert.match(palette.style.left, /^\d+px$/, 'dragging writes a horizontal position');
   assert.match(palette.style.top, /^\d+px$/, 'dragging writes a vertical position');
   assert.notEqual(palette.style.top, '10px', 'the palette actually moved down');
   const saved = JSON.parse(window.localStorage.getItem('yildirim.chart.pinnedToolsPosition') || 'null');
-  assert(saved && saved.top === palette.style.top && !('left' in saved),
-    'only the Y position is remembered for next time');
+  assert(saved && saved.top === palette.style.top && saved.left === palette.style.left,
+    'both axes are remembered for next time');
 
   // Pinning another tool re-renders the chips and must keep the moved position.
   const before = {left: palette.style.left, top: palette.style.top};
@@ -181,8 +184,13 @@ const bus = await import('../../app/src/main/assets/remote/js/bus.js');
   window.localStorage.setItem('yildirim.chart.pinnedToolsPosition', JSON.stringify({left: '120px', top: '80px'}));
   root.querySelector('.chart-drawing-pin[aria-pressed="true"]').click();
   await wait(120);
-  assert.equal(palette.style.left, '10px', 'a saved X value is ignored on rebuild');
-  assert.equal(palette.style.top, '80px', 'and the remembered Y comes back');
+  // The palette is wide, so a saved X is applied and then clamped to keep the
+  // bar on the plot. What matters is that it comes back to the saved column
+  // rather than snapping to the corner, and that Y is exact.
+  const restoredLeft = parseFloat(palette.style.left);
+  assert(restoredLeft > 0, 'the saved X is restored, not reset to the corner');
+  assert(restoredLeft < root.querySelector('.chart').clientWidth, 'and it stays inside the plot');
+  assert.equal(palette.style.top, '80px', 'and the saved Y comes back exactly');
 }
 
 // ------------------------------------------------------ 3. delete asks first

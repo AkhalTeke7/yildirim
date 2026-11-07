@@ -366,6 +366,91 @@ def duplicate_local_problems(paths) -> list[str]:
     return problems
 
 
+# `app::journalTracker.isInitialized` — the callable-reference form is the only
+# way to reach `isInitialized` on another object, and it never compiles.
+# `this::client.isInitialized` is the *correct* form and is deliberately not
+# matched: `this` can only be the declaring owner.
+FOREIGN_IS_INITIALIZED = re.compile(r"\b(?!this\b)\w+::\w+\.isInitialized\b")
+# `TextStyle(…, maxLines = 1, …)` — both belong to `Text`, not to the style.
+TEXTSTYLE_TEXT_ONLY = re.compile(r"TextStyle\([^()]*(?:maxLines|overflow)\s*=")
+# `forEach {` … `continue` / `break` in the same lambda body is the shape in
+# practice; a brackets-accurate check needs a parser, so this looks at the
+# contiguous block and stays quiet when it cannot tell.
+LAMBDA_ITERATION = re.compile(r"\.(?:forEach|forEachIndexed|map|filter|let|also|apply)\s*\{")
+
+
+def control_flow_problems(paths) -> list[str]:
+    """Rules about where a statement may appear, which brackets cannot see."""
+    problems: list[str] = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        # A line comment is prose, not code: the note explaining this exact rule
+        # must not trip it.
+        code_lines = [
+            "" if line.lstrip().startswith(("//", "*", "/*")) else line
+            for line in text.split("\n")
+        ]
+        # String literals hold this word too — "e.g. Volume agrees with the break"
+        # is a placeholder, not a statement. Blank the literals, keep the newlines
+        # so line numbers stay true.
+        code = "\n".join(
+            re.sub(r'"(?:\\.|[^"\\\n])*"', '""', line) for line in code_lines
+        )
+        for match in FOREIGN_IS_INITIALIZED.finditer(code):
+            line = code.count("\n", 0, match.start()) + 1
+            problems.append(
+                f"{path}:{line}: `{match.group(0)}` — `isInitialized` is only readable "
+                "inside the class that declares the `lateinit`; add a `has…` accessor "
+                "there and call it instead"
+            )
+        for match in TEXTSTYLE_TEXT_ONLY.finditer(code):
+            line = code.count("\n", 0, match.start()) + 1
+            problems.append(
+                f"{path}:{line}: `maxLines`/`overflow` inside `TextStyle(…)` — both are "
+                "`Text` parameters, not style ones; move them out of the style"
+            )
+        # A `continue`/`break` is legal only if a loop opened between it and the
+        # enclosing lambda: `forEach { for (…) { continue } }` is fine, a bare
+        # `forEach { … continue }` is not. Walk the chain of enclosing openers
+        # innermost-first; whichever comes first — a loop header or a lambda —
+        # decides. Anything else (a class body, an `if`, a `runCatching`) is
+        # transparent and the walk continues outward.
+        for match in re.finditer(r"\b(?:continue|break)\b", code):
+            before = code[: match.start()]
+            openers: list[int] = []
+            depth, i = 0, len(before) - 1
+            while i >= 0 and len(openers) < 60:
+                c = before[i]
+                if c == "}":
+                    depth += 1
+                elif c == "{":
+                    if depth == 0:
+                        openers.append(i)
+                    else:
+                        depth -= 1
+                i -= 1
+            verdict = None
+            for opener in openers:
+                head = before[max(0, opener - 200): opener]
+                # Take the text since the previous statement boundary: the header
+                # of the construct this brace opens.
+                header = re.split(r"[;{}]", head)[-1]
+                if re.search(r"\b(?:for|while|do)\b", header) is not None:
+                    verdict = "loop"
+                    break
+                if LAMBDA_ITERATION.search(header + "{") is not None:
+                    verdict = "lambda"
+                    break
+            if verdict != "lambda":
+                continue
+            line = code.count("\n", 0, match.start()) + 1
+            problems.append(
+                f"{path}:{line}: `continue`/`break` inside a lambda — the enclosing "
+                "`{` opens a lambda, not a loop; rewrite the lambda as `for (…)`"
+            )
+    return problems
+
+
 def structural_problems(paths) -> list[str]:
     """Rules that need to see a whole declaration, not just its brackets.
 
@@ -379,12 +464,25 @@ def structural_problems(paths) -> list[str]:
       fixedDigits = fixed)` where `next` never had that parameter. Renaming a
       parameter is invisible to a bracket checker; kotlinc catches it, and it is
       always a real bug rather than a style question.
+    * **`x::field.isInitialized` on another object** — `isInitialized` is only
+      readable from inside the class that declares the `lateinit`. Written
+      anywhere else it is "Backing field of 'var x' is not accessible at this
+      point", and the fix is an accessor on the owner.
+    * **`maxLines`/`overflow` inside a `TextStyle(...)`** — they are `Text`
+      parameters. Kotlin's named-argument check turns this into six errors about
+      `color`, `fontSize`, `spanStyle` and `paragraphStyle` in one line, none of
+      which name the actual mistake.
+    * **`break`/`continue` inside a lambda** — `pattern.findAll(x).forEach { … }`
+      with a `continue` in it does not compile: the lambda is not a loop. Reported
+      at the `continue` with "only allowed inside loops", which reads like the
+      statement is misplaced rather than the container.
 
     Deliberately conservative: a rule that fires on correct code would train
     people to ignore the whole check.
     """
     problems: list[str] = []
     problems.extend(duplicate_local_problems(paths))
+    problems.extend(control_flow_problems(paths))
     for path in paths:
         text = path.read_text(encoding="utf-8")
         # Attribute each companion to the class declaration above it: a class is
@@ -423,7 +521,8 @@ def main(argv: list[str]) -> int:
         return 1
     print(
         f"OK — {len(targets)} Kotlin files: brackets balanced, no merge markers or "
-        "duplicated content, no duplicate locals, every internal import resolves"
+        "duplicated content, no duplicate locals, every internal import resolves, "
+        "no foreign isInitialized, no TextStyle text params, no continue in a lambda"
     )
     return 0
 

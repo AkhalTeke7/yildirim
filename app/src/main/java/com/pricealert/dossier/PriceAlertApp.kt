@@ -84,6 +84,16 @@ class PriceAlertApp : Application() {
     lateinit var journalTracker: JournalTracker
         private set
 
+    /**
+     * Whether [journalTracker] has been built yet.
+     *
+     * `isInitialized` is only readable from inside the class that declares the
+     * `lateinit`, so the foreground monitor — which can be started by the system
+     * before [onCreate] has finished wiring the graph — asks through this.
+     */
+    val hasJournalTracker: Boolean
+        get() = ::journalTracker.isInitialized
+
     /** One AI chat turn, tool loop included — shared by the AI screen and the server. */
     lateinit var aiChat: AiChatRunner
         private set

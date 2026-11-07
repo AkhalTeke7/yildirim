@@ -88,10 +88,14 @@ class TradingViewStreamService : Service() {
                     // runs in the foreground service, so an entry is closed while
                     // the screen is off and the app is not in the foreground.
                     // The app graph is built in Application.onCreate, which always
-                    // runs before this service; the isInitialized guard is here so a
-                    // partially built process can never take the monitor down with
-                    // an UninitializedPropertyAccessException.
-                    val watchingJournal = if (app::journalTracker.isInitialized) {
+                    // runs before this service; the guard is here so a partially built
+                    // process can never take the monitor down with an
+                    // UninitializedPropertyAccessException.
+                    //
+                    // `hasJournalTracker` rather than `app::journalTracker.isInitialized`:
+                    // `isInitialized` is only readable from inside the class that owns
+                    // the `lateinit`, and this is not it.
+                    val watchingJournal = if (app.hasJournalTracker) {
                         runCatching { app.journalTracker.onQuote(quote) }
                         runCatching { app.journalTracker.hasOpenEntries() }.getOrDefault(false)
                     } else false
@@ -157,7 +161,7 @@ class TradingViewStreamService : Service() {
         suspend fun sync(context: Context) {
             val app = context.applicationContext as? PriceAlertApp ?: return
             val intent = Intent(context, TradingViewStreamService::class.java)
-            val journalWaiting = app::journalTracker.isInitialized &&
+            val journalWaiting = app.hasJournalTracker &&
                 runCatching { app.journalTracker.hasOpenEntries() }.getOrDefault(false)
             if (app.alertEngine.hasEnabledAlerts() || journalWaiting) {
                 runCatching { ContextCompat.startForegroundService(context, intent) }

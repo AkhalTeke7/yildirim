@@ -9,10 +9,11 @@
     "deploy": "wrangler deploy",
     "db:init": "wrangler d1 execute dossier-admin --remote --file=./schema.sql",
     "db:init:local": "wrangler d1 execute dossier-admin --local --file=./schema.sql",
-    "migrate": "wrangler d1 execute dossier-admin --remote --file=./migrate-v2.sql && wrangler d1 execute dossier-admin --remote --file=./migrate-v3.sql && wrangler d1 execute dossier-admin --remote --file=./migrate-v4.sql",
-    "migrate:local": "wrangler d1 execute dossier-admin --local --file=./migrate-v2.sql && wrangler d1 execute dossier-admin --local --file=./migrate-v3.sql && wrangler d1 execute dossier-admin --local --file=./migrate-v4.sql",
+    "migrate": "node scripts/migrate.mjs --remote",
+    "migrate:local": "node scripts/migrate.mjs --local",
     "test": "node test/smoke.mjs",
     "test:article": "node test/article.mjs",
+    "test:migrate": "node test/migrate.mjs",
     "test:editor": "node test/editor.mjs"
   },
   "devDependencies": {

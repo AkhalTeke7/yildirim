@@ -144,12 +144,13 @@ object JournalCaptureService {
             exit = "",
             target = position?.target?.takeIf { it != 0.0 }?.let { format(it, precision) } ?: "",
             stop = position?.stop?.let { format(it, precision) } ?: "",
-            // The trader's own number wins; otherwise the plan's R:R is the percent;
-            // otherwise the reward in price points, which is all a stop-less tool has.
-            pnl = capture.pnl.trim().ifBlank {
-                position?.let { percentFromRiskReward(it.riskReward) }?.takeIf { it.isNotBlank() }
-                    ?: position?.let { format(absoluteDistance(it.entry, it.target), precision) } ?: ""
-            },
+            // Only what the trader actually typed. A plan's reward is *not* a P&L:
+            // the number used to be derived from the R:R and written here as a
+            // positive percent ("2.00%"), which is indistinguishable from a +2%
+            // result. Anything that fell back to the P&L sign then read every
+            // position on the chart as a win. The reward already has a home — the
+            // target column and the risk column both describe it.
+            pnl = capture.pnl.trim(),
             // No levels at all is analysis; any plan (a position tool *or* labelled
             // TP/SL lines) is an entry in progress. Never a breakeven close — that
             // is only ever the trader's own choice.
@@ -208,23 +209,6 @@ object JournalCaptureService {
         }
         return parts.distinct().joinToString(", ")
     }
-
-    /**
-     * The P&L an entry gets when the trader did not type one.
-     *
-     * The plan's own reward-to-risk decides it: R:R 1:2 means the target is twice
-     * the stop distance, which the journal records as **2%** — risk is one percent
-     * by convention, so the R:R figure *is* the percentage. `1:1.5` becomes 1.5%.
-     *
-     * Returns "" when the tool has no stop, because then there is no risk to relate
-     * the reward to. A value the trader typed always wins over this.
-     */
-    fun percentFromRiskReward(ratio: Double?): String {
-        if (ratio == null || !ratio.isFinite() || ratio <= 0.0) return ""
-        return String.format(Locale.US, "%.2f%%", ratio)
-    }
-
-    private fun absoluteDistance(a: Double, b: Double): Double = kotlin.math.abs(b - a)
 
     private fun format(value: Double, precision: Int): String =
         String.format(Locale.US, "%.${precision.coerceIn(0, 8)}f", value)

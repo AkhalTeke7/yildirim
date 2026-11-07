@@ -9,13 +9,16 @@ web = (main / 'assets/remote/js/views/journal.js').read_text().split('  function
 routes = (main / 'java/com/pricealert/dossier/remote/FeatureRoutes.kt').read_text()
 # PnL is no longer "(USD)": the entry can also carry the plan's R:R as a percent.
 for label in ['Pair', 'Date', 'Quick add strategy', 'PnL', 'Tags', 'Notes',
-              'Entry', 'Stop', 'Exit', 'Risk']:
+              'Entry', 'Stop', 'Target', 'Exit', 'Risk']:
     assert f'"{label}"' in native, label
     assert f"label: '{label}'" in web, label
 for label in ['01 — 1MIN CHART', '02 — 15MIN CHART', '03 — 1H CHART']:
     assert label in native and label in web
-assert 'initial?.let(::journalOutcome) ?: "WIN"' in native
-assert "result: trade?.outcome || trade?.result || 'WIN'" in web
+# A new entry is undecided on both surfaces. This used to assert "WIN", which is
+# how every hand-typed trade got filed as a profit; the parity contract is that
+# the two agree, and the correct shared value is OPEN.
+assert 'initial?.let(::journalOutcome) ?: "OPEN"' in native
+assert "result: trade?.outcome || trade?.result || 'OPEN'" in web
 assert 'selectedStrategies.isEmpty()' in native and '!selected.size' in web
 assert 'notes.isBlank() && images.none' in native and '!draft.note.trim() && !slots.some' in web
 assert 'val savedImages = finalImages + overflowImages' in native

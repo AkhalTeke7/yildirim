@@ -567,7 +567,10 @@ function toneOfValue(value) {
       journal: trade?.journal || (journal !== 'all' ? journal : 'live'),
       journalDate: trade?.journalDate || localDate,
       direction: trade?.direction || 'Long',
-      result: trade?.outcome || trade?.result || 'WIN',
+      // A new entry is undecided, not a win. Defaulting to WIN filed every
+      // hand-typed trade as a profit, which is what made the journal count
+      // everything as a win.
+      result: trade?.outcome || trade?.result || 'OPEN',
       entry: trade?.entry || '', stop: trade?.stop || '',
       target: trade?.target || '', exit: trade?.exit || '',
       risk: trade?.risk || '', pnl: trade?.pnl || '', tags: trade?.tags || '', note: trade?.note || '',

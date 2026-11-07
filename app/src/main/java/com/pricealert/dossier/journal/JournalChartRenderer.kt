@@ -389,9 +389,16 @@ internal fun tradePlan(drawings: List<ChartDrawing>): PositionSummary? {
     val stop = level(LEVEL_STOP)
     val entry = level(LEVEL_ENTRY)
     if (target == null && stop == null) return null
-    // A target above the entry is a long, below it a short. With no entry, a stop
-    // under the target is the long case and the reverse is short.
-    val reference = entry ?: if (stop != null && target != null) minOf(target, stop) else (target ?: stop)
+    // A target above the entry is a long, below it a short. With no entry the
+    // stop is the reference, because the target must sit on the reward side of
+    // the risk: above the stop is long, below it is short.
+    //
+    // The old code compared the target against `minOf(target, stop)`, which is
+    // just the stop whenever the target is above it — so the test answered
+    // "long" for every long *and* for a short drawn with its stop on top, which
+    // is the ordinary way a short is sketched. Every level-only plan came out
+    // Long.
+    val reference = entry ?: stop ?: target
     val direction = if (target != null && reference != null && target < reference) "Short" else "Long"
     val reward = if (entry != null && target != null) kotlin.math.abs(target - entry) else null
     val risk = if (entry != null && stop != null) kotlin.math.abs(entry - stop) else null
@@ -410,9 +417,29 @@ private fun ChartDrawing.labelText(): String? {
     return null
 }
 
-private val LEVEL_TARGET = Regex("\\b(tp|t/p|target|take[\\s-]?profit|reward|exit)\\b", RegexOption.IGNORE_CASE)
-private val LEVEL_STOP = Regex("\\b(sl|s/l|stop|stop[\\s-]?loss|risk|invalidation)\\b", RegexOption.IGNORE_CASE)
-private val LEVEL_ENTRY = Regex("\\b(entry|enter|fill)\b", RegexOption.IGNORE_CASE)
+/*
+ * Level keywords, English and Persian.
+ *
+ * The UI is English, but a level's note is the trader's own text — `حد سود` and
+ * `حد ضرر` are how a target and a stop get labelled here. English-only keywords
+ * made every such line invisible, so the entry was filed with no TP and no SL.
+ *
+ * `\b` is a *word* boundary and Persian letters are not `\w` in Kotlin's default
+ * (non-Unicode) mode, so `\bحد سود\b` can never match: adding Persian words to the
+ * old pattern would have changed nothing on its own. Persian alternatives carry
+ * no `\b`. An optional `[:=]` after a keyword accepts `TP 4170`, `TP: 4170` and
+ * `TP=4170` as the one label they are to a human.
+ */
+private const val TARGET_WORDS =
+    "tp|t/p|target|take[\\s-]?profit|reward|exit|profit|سود|حد\\s*سود|تارگت|هدف"
+private const val STOP_WORDS =
+    "sl|s/l|stop|stop[\\s-]?loss|risk|invalidation|ضرر|حد\\s*ضرر|استاپ|استاپ\\s*لاس"
+private const val ENTRY_WORDS =
+    "(?<!re-)entry|enter|fill|ورود|انتری"
+
+private val LEVEL_TARGET = Regex("(?i)(?:\\b(?:$TARGET_WORDS)\\b|$TARGET_WORDS)\\s*[:=]?(?![a-z])")
+private val LEVEL_STOP = Regex("(?i)(?:\\b(?:$STOP_WORDS)\\b|$STOP_WORDS)\\s*[:=]?(?![a-z])")
+private val LEVEL_ENTRY = Regex("(?i)(?:\\b(?:$ENTRY_WORDS)\\b|$ENTRY_WORDS)\\s*[:=]?(?![a-z])")
 
 /** True when [position] carries any level worth filing. */
 internal fun PositionSummary.hasLevels(): Boolean = target != 0.0 || stop != null || entry != 0.0

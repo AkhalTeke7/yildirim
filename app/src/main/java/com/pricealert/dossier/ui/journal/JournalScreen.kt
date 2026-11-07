@@ -1580,7 +1580,11 @@ private fun JournalTradeForm(
     var pair by remember(initial?.id) { mutableStateOf(initial?.pair ?: JOURNAL_PAIRS.first()) }
     var tradeDate by remember(initial?.id) { mutableStateOf(initial?.let(::journalTradeDate) ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var direction by remember(initial?.id) { mutableStateOf(initial?.direction ?: "Long") }
-    var outcome by remember(initial?.id) { mutableStateOf(initial?.let(::journalOutcome) ?: "WIN") }
+    // A new entry is undecided, not a win. This defaulted to "WIN", so every
+    // trade typed by hand — and every one whose result was never touched — was
+    // filed as a profit the moment it was saved, which is what made the win rate
+    // read as 100%.
+    var outcome by remember(initial?.id) { mutableStateOf(initial?.let(::journalOutcome) ?: "OPEN") }
     var selectedStrategies by remember(initial?.id) { mutableStateOf(initial?.let(::journalStrategies)?.toSet() ?: strategies.firstOrNull()?.let(::setOf).orEmpty()) }
     var journalSel by remember(initial?.id) { mutableStateOf(initial?.journal?.takeIf(String::isNotBlank) ?: defaultJournal) }
     // Entry / stop / exit / risk are what a position tool carries, so a trade sent
@@ -1694,9 +1698,6 @@ private fun JournalTradeForm(
             // ended. Keeping both visible is what stops one being read as the other.
             DossierTextField(target, { target = it }, "Target", modifier = Modifier.weight(1f), placeholder = "4162.50")
             DossierTextField(exit, { exit = it }, "Exit", modifier = Modifier.weight(1f), placeholder = "4162.50")
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DossierTextField(risk, { risk = it }, "Risk", modifier = Modifier.weight(1f), placeholder = "1:2")
         }
         Spacer(Modifier.height(10.dp))
@@ -1915,7 +1916,7 @@ private fun JournalScopeChips(
 
 private fun emptyTrade() = TradeEntity(
     pair = JOURNAL_PAIRS.first(), direction = "Long", strategy = "", entry = "", exit = "",
-    pnl = "", result = "BE", note = "", imagePath = null, createdAt = System.currentTimeMillis(),
+    pnl = "", result = "OPEN", note = "", imagePath = null, createdAt = System.currentTimeMillis(),
     externalId = UUID.randomUUID().toString(), journalDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
 )
 

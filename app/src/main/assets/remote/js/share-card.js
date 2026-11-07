@@ -94,7 +94,8 @@ function outcomeOf(trade, value) {
   const raw = clean(trade.outcome || trade.result).toUpperCase();
   if (raw === 'WIN' || raw === 'LOSS' || raw === 'BE') return raw;
   if (raw === 'BREAKEVEN' || raw === 'BREAK EVEN') return 'BE';
-  if (value == null) return 'BE';
+  // A missing P&L is an undecided entry, not a flat close.
+  if (value == null) return 'OPEN';
   return value > 0 ? 'WIN' : value < 0 ? 'LOSS' : 'BE';
 }
 

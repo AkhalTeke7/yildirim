@@ -61,9 +61,9 @@ fun InboxScreen() {
 
     // Opening a message is what marks it read (the sheet queues the `opened`
     // receipt), so the dots clear one card at a time instead of all at once when
-    // the user backs out. Messages left untouched stay visibly new.
-    // Held by id, not by value, so the sheet always draws the current copy of the
-    // message — including its `read` flag the moment the sheet marks it read.
+    // the user backs out. Messages left untouched stay visibly new. The open
+    // message is held by id, not by value, so the sheet always draws the current
+    // copy — including its `read` flag the moment the sheet marks it read.
     var openId by remember { mutableStateOf<Long?>(null) }
     val open = list.firstOrNull { it.id == openId }
     // A sync can revoke a message while its sheet is open. The sheet closes rather

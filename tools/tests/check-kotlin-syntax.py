@@ -27,13 +27,19 @@ It also checks one structural rule a bracket count cannot see: **more than one
 existing companion is the ordinary way to hit it, and it produces exactly one
 error in a file that otherwise looks fine.
 
+  4. **two locals with the same name in one scope**, which kotlinc rejects with
+     "Conflicting declarations". `analyzeJournal` grew `val decided = setOf(...)`
+     and, several edits later, `val decided = wins + losses` in the same body —
+     the second was dead code, and the build broke on the user's machine.
+
 What it still cannot see, and what was tried and rejected for this file:
 
   * **an out-of-scope local.** `sendToJournal` was declared inside a
     `DossierCard { }` lambda and read in the `if (fullscreen) { }` that follows.
-    A brace-block scope rule looks right and is wrong: `when (x) { }` opens a
-    brace block but *shares* its parent's scope, so the rule fired 1742 times on
-    correct Compose code.
+    Reading a local outside its scope and redeclaring one inside the same scope
+    are different problems: the second needs only brace depth plus "did any
+    `if`/`for`/`when`/lambda open in between", which is what rule 4 does now and
+    what fires on 0 of the 132 files. The first still needs real scope analysis.
   * **a named argument the callee does not declare** (`next(scope, fixedDigits
     = f)`). Without type resolution the rule cannot tell overloads apart and
     reported 626 false positives.
@@ -293,6 +299,73 @@ CLASS_DECL = re.compile(
 )
 
 
+LOCAL_DECL = re.compile(
+    r"^(\s*)(?:(?:private|public|internal|const|lateinit|override)\s+)*(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)"
+)
+FUN_DECL = re.compile(
+    r"^(\s*)(?:(?:private|public|internal|suspend|inline|operator|override|tailrec)\s+)*fun\s+(?:<[^>]*>\s*)?([A-Za-z_][A-Za-z0-9_.]*)"
+)
+# Anything that opens a *new* Kotlin scope. Two locals with the same name are
+# only a hard error when neither of these sits between them — inside `if`,
+# `when`, `for` or a lambda, the later one simply shadows and that is legal.
+SCOPE_KEYWORD = re.compile(
+    r"(?:^|[^A-Za-z0-9_.])(?:if|else|for|while|when|try|catch|finally|do|let|run|also|apply|with|use)\b"
+)
+LAMBDA_OPEN = re.compile(r"->\s*$")
+
+
+def duplicate_local_problems(paths) -> list[str]:
+    """Two locals with the same name in one Kotlin scope.
+
+    kotlinc reports these as "Conflicting declarations" and it is always a bug:
+    `analyzeJournal` grew `val decided = setOf(...)` and, edits later,
+    `val decided = wins + losses` in the same body. The second was dead, but the
+    build failed only on the user's machine.
+
+    Scoped by brace depth from `balance()`, which already understands comments,
+    strings and templates. A declaration collides only with an earlier one at
+    the *same* depth, with no scope-opening keyword between them: inside
+    `if (x) { val a = ... }` a second `val a` in a sibling block, or a later
+    `val a` outside, is legal shadowing and must not be reported. An earlier
+    version of this rule used indentation instead and produced 262 false
+    positives, which is worse than no check at all.
+    """
+    problems: list[str] = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        _, _, _, depth_per_line = balance(text)
+        lines = text.split("\n")
+        # depth -> (name -> (line_no, opened_a_scope_since))
+        seen: dict[int, dict[str, int]] = {}
+        shadowed_since: dict[int, set[str]] = {}
+        for index, line in enumerate(lines, 1):
+            depth = depth_per_line[index - 1] if index - 1 < len(depth_per_line) else 0
+            # Leaving a block drops everything declared deeper than where we now are.
+            for deeper in [d for d in seen if d > depth]:
+                seen.pop(deeper, None)
+                shadowed_since.pop(deeper, None)
+            body = line.split("//", 1)[0]
+            decl = LOCAL_DECL.match(body)
+            if decl:
+                name = decl.group(2)
+                bucket = seen.setdefault(depth, {})
+                blocked = shadowed_since.setdefault(depth, set())
+                if name in bucket and name not in blocked:
+                    problems.append(
+                        f"{path}:{index}: `{name}` is already declared at line {bucket[name]} "
+                        'in the same scope — kotlinc stops with "Conflicting declarations"; '
+                        "rename one of them, or delete the unused one"
+                    )
+                bucket[name] = index
+                blocked.discard(name)
+            elif SCOPE_KEYWORD.search(body) or LAMBDA_OPEN.search(body) or body.rstrip().endswith("{"):
+                # A nested block starts here: names declared before it may be
+                # legally shadowed inside it, and the shadow ends with the block.
+                for name in seen.get(depth, {}):
+                    shadowed_since.setdefault(depth, set()).add(name)
+    return problems
+
+
 def structural_problems(paths) -> list[str]:
     """Rules that need to see a whole declaration, not just its brackets.
 
@@ -311,6 +384,7 @@ def structural_problems(paths) -> list[str]:
     people to ignore the whole check.
     """
     problems: list[str] = []
+    problems.extend(duplicate_local_problems(paths))
     for path in paths:
         text = path.read_text(encoding="utf-8")
         # Attribute each companion to the class declaration above it: a class is
@@ -349,7 +423,7 @@ def main(argv: list[str]) -> int:
         return 1
     print(
         f"OK — {len(targets)} Kotlin files: brackets balanced, no merge markers or "
-        "duplicated content, every internal import resolves"
+        "duplicated content, no duplicate locals, every internal import resolves"
     )
     return 0
 

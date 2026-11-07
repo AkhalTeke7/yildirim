@@ -80,31 +80,82 @@ function statements(sql) {
   return out;
 }
 
-function run(command, args) {
+function fatal(message) {
+  console.error(`\n${message}\n`);
+  process.exit(1);
+}
+
+function run(command, args, shell = false) {
   try {
-    return { ok: true, out: execFileSync(command, args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) };
+    return {
+      ok: true,
+      out: execFileSync(command, args, {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell,
+        // Windows never lets a batch file inherit the argument vector without a
+        // shell, and `shell: true` on POSIX would let a quote in the SQL through.
+        windowsHide: true,
+      }),
+    };
   } catch (error) {
-    return { ok: false, out: `${error.stdout || ''}${error.stderr || ''}${error.message || ''}` };
+    const out = `${error.stdout || ''}${error.stderr || ''}${error.message || ''}`;
+    // ENOENT/EINVAL here means the runner could not start wrangler at all, which
+    // is a setup problem — say so instead of printing it once per statement.
+    if (error.code === 'ENOENT' || error.code === 'EINVAL') {
+      fatal(`could not start wrangler (${error.code}). Run "npm install" in dossier-admin, then try again.`);
+    }
+    return { ok: false, out };
   }
 }
 
 const remote = process.argv.includes('--remote');
 const target = remote ? '--remote' : '--local';
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync as readJson } from 'node:fs';
 
 /**
- * Find wrangler without assuming how it was installed.
+ * How to invoke wrangler.
  *
- * It is a dev dependency here, but `npm run migrate` is also the thing somebody
- * runs first on a fresh clone, and it may be a global install or only reachable
- * through npx. Trying the local binary first keeps the common case fast and
- * offline.
+ * Never through a shell shim. On Windows `node_modules/.bin/wrangler` is a
+ * `wrangler.cmd`, and Node refuses to spawn `.cmd`/`.bat` without `shell: true`
+ * — which is precisely the failure this runner was first reported with:
+ * `spawnSync npx.cmd EINVAL`, on every statement, because that was the fallback.
+ *
+ * So the package's own JS entry point is found and run with this same `node`
+ * binary: no shim, no `npx`, no shell, and identical behaviour on every platform.
  */
-const localBin = join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'wrangler.cmd' : 'wrangler');
-const WRANGLER = existsSync(localBin)
-  ? { command: localBin, prefix: [] }
-  : { command: process.platform === 'win32' ? 'npx.cmd' : 'npx', prefix: ['wrangler'] };
+function resolveWrangler() {
+  // 1. The installed package's bin entry, read from its package.json.
+  try {
+    const pkgPath = join(ROOT, 'node_modules', 'wrangler', 'package.json');
+    const pkg = JSON.parse(readJson(pkgPath, 'utf8'));
+    const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.wrangler;
+    if (bin) {
+      const entry = join(ROOT, 'node_modules', 'wrangler', bin);
+      if (existsSync(entry)) return { command: process.execPath, prefix: [entry] };
+    }
+  } catch {
+    // Not installed locally: fall through to a global one.
+  }
+
+  // 2. Nothing local. Both remaining options are worse than saying so:
+  //    a PATH shim is a `.cmd` on Windows (EINVAL without a shell), a shell is an
+  //    injection risk with SQL in the arguments, and `npx` would download a
+  //    second copy of wrangler in the middle of a migration. The package is a
+  //    dev dependency; it should already be there.
+  return null;
+}
+
+const WRANGLER = resolveWrangler();
+if (!WRANGLER) {
+  console.error(
+    '\nwrangler is not installed in dossier-admin/node_modules.\n' +
+    'Run `npm install` in dossier-admin first, then try again.\n',
+  );
+  process.exit(1);
+}
 const baseArgs = ['d1', 'execute', DB, target, ...(remote ? ['--yes'] : [])];
 
 let applied = 0;

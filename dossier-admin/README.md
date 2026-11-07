@@ -19,8 +19,8 @@
 
 ```bash
 cd dossier-admin
-npm install
-npx wrangler login
+npm install                 # wrangler را همین‌جا نصب می‌کند؛ بدون این، هیچ‌کدام از دستورهای بعدی کار نمی‌کند
+npx wrangler login          # فقط بار اول، و فقط اگر روی این ماشین به حساب وصل نیستی
 npx wrangler d1 create dossier-admin          # شناسهٔ چاپ‌شده را در wrangler.toml بگذار (database_id)
 npm run db:init                               # ساخت جدول‌ها و قابلیت‌های پیش‌فرض
 npx wrangler secret put ADMIN_PASSWORD        # رمز ورود به پنل
@@ -29,7 +29,12 @@ npx wrangler secret put APP_KEY               # کلیدی که اپ می‌فر
 npm run deploy
 ```
 
-اگر قبلاً نسخهٔ اول را روی دیتابیس اجرا کرده‌ای: یک‌بار `npx wrangler d1 execute dossier-admin --remote --file=./migrate-v2.sql` و `./migrate-v3.sql` و بعد دوباره `npm run db:init`.
+> **`npm install` را رد نکن.** بدون آن `wrangler` نه در `node_modules` هست نه در PATH، و
+> `'wrangler' is not recognized...` می‌گیری. بعد از `npm install` هم لازم نیست wrangler را
+> مستقیم صدا بزنی — `npm run migrate` و `npm run deploy` خودشان پیدایش می‌کنند.
+
+اگر دیتابیس از قبل ساخته شده، به‌جای `db:init` این را بزن (هر سه فایل را به‌ترتیب و بی‌خطر اجرا می‌کند):
+`npm run migrate`.
 
 **برای مقاله‌ها (نسخهٔ فعلی پنل):** یک‌بار `npm run migrate` را اجرا کن — دو ستون اضافه می‌کند:
 `messages.article` (متن JSON مقاله؛ برای پیام‌های قدیمی `NULL` است و همان‌طور که بودند کار می‌کنند) و
@@ -46,6 +51,31 @@ npm run deploy
 > `npm run migrate` حالا از `scripts/migrate.mjs` استفاده می‌کند که هر دستور را جدا اجرا می‌کند و
 > «duplicate column» را «قبلاً انجام شده» حساب می‌کند، نه خطا. خروجی‌اش `ok` / `done (already applied)` است
 > و آخرش می‌گوید دیتابیس به‌روز است. تکرارش هم بی‌خطر است.
+
+### روی ویندوز
+
+```bat
+cd dossier-admin
+npm install
+npm run migrate
+npm run deploy
+```
+
+سه خطای رایج که هر سه‌شان یک علت دارند — **wrangler در PATH نیست**:
+
+| خطا | معنی |
+|---|---|
+| `npx wranlgler login` → `404 Not Found` | تایپ `wranlgler` غلط است؛ درستش `wrangler` است |
+| `'wrangler' is not recognized as an internal or external command` | wrangler نصب نیست — `npm install` را در `dossier-admin` بزن |
+| `Unknown command: "wranlgler"` | `npm wranlgler` هیچ‌وقت دستور npm نبوده |
+
+روی ویندوز `wrangler` به PATH اضافه نمی‌شود؛ همیشه `npx wrangler …` بنویس یا از
+`npm run …` استفاده کن که خودش `node_modules` را پیدا می‌کند.
+
+`npm run migrate` و `npm run deploy` **نیازی به `wrangler login` ندارند** اگر
+`CLOUDFLARE_API_TOKEN` ست شده باشد — و اگر قبلاً یک‌بار دیپلوی کرده‌ای، همین‌طور است.
+`wrangler login` فقط برای وقتی است که می‌خواهی روی این ماشین تازه به حساب وصل شوی:
+`npx wrangler login` (مرورگر باز می‌شود).
 
 عکس‌ها داخل خود D1 ذخیره می‌شوند (نیازی به R2 نیست)؛ پنل قبل از آپلود عکس را کوچک می‌کند (حداکثر ۱۲۰۰ پیکسل، زیر ۶۰۰ کیلوبایت).
 ### اگر پنل باز نمی‌شود یا اپ هیچ پیامی نمی‌گیرد

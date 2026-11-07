@@ -3382,6 +3382,10 @@ private fun channelLabel(drawing: ChartDrawing): String {
  */
 @Composable
 private fun IntervalRail(
+    // The rail no longer tints itself from the chart skin: the selected chip
+    // follows the app theme, so a custom palette is honoured. `skin` is used for
+    // the frame only, which keeps the rail visually attached to the chart it
+    // belongs to without borrowing a colour the rest of the page does not use.
     skin: ChartSkinColors,
     interval: String,
     onInterval: (String) -> Unit,
@@ -3398,6 +3402,9 @@ private fun IntervalRail(
     // the accent stays the theme's fill for consistency with the rest of the app.
     val fill = palette.filled
     val ink = palette.onFilled
+    // On the dark full-screen bar the frame keeps the chart's own line colour;
+    // on the card it is the page's. Either way the *selection* stays themed.
+    val frame = if (onDark) skin.grid.copy(alpha = 0.55f) else palette.lineStrong
     val scroll = rememberScrollState()
     val cellWidth = if (compact) 38.dp else 42.dp
     val cellPixels = with(LocalDensity.current) { cellWidth.roundToPx() }
@@ -3420,7 +3427,7 @@ private fun IntervalRail(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(14.dp))
+            .border(1.dp, frame, RoundedCornerShape(14.dp))
             .padding(if (compact) 2.dp else 4.dp)
             .horizontalScroll(scroll),
         verticalAlignment = Alignment.CenterVertically,

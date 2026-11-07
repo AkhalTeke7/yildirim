@@ -160,9 +160,6 @@ fun journalOutcome(trade: TradeEntity): String = when (trade.result.trim().upper
     }
 }
 
-/** True when the trade already has a decided result (win, loss or breakeven). */
-fun journalOutcomeDecided(trade: TradeEntity): Boolean =
-    journalOutcome(trade) in setOf("WIN", "LOSS", "BE")
 
 /**
  * Every one-line field that lands in the journal card or the share card goes through

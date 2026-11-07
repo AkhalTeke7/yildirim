@@ -50,6 +50,16 @@ data class TradeEntity(
      */
     @ColumnInfo(defaultValue = "''") val stop: String = "",
     /**
+     * The target the plan pointed at, kept apart from [exit] on purpose.
+     *
+     * [exit] is what the price *did* — a fill. A position tool still open on the
+     * chart has a target it has not reached, and writing that number into [exit]
+     * made the card show ENTRY, STOP and EXIT together on an entry whose result
+     * was still `OPEN`: it read as a take-profit that had been hit and a stop at
+     * the same time. A number that has not happened yet belongs in its own field.
+     */
+    @ColumnInfo(defaultValue = "''") val target: String = "",
+    /**
      * The journal this entry is filed under — `live` (the chart rail), `backtest`
      * (a replay capture), or the id of a custom journal the trader created.
      * Room keeps the SQL default even after this lands so an upgrade never loses rows.
@@ -370,7 +380,7 @@ interface AiMessageDao {
     ChartIndicatorEntity::class,
     JournalFolderEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = false,
 )
 abstract class DossierDatabase : RoomDatabase() {
@@ -540,6 +550,22 @@ abstract class DossierDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Separates the plan's target from the trade's exit.
+         *
+         * Before this, an entry filed from a position tool that was still open
+         * carried the *target* in `exit`, so the card printed ENTRY, STOP and
+         * EXIT on a trade whose result was `OPEN` — a take-profit that looked
+         * hit next to a stop that had also not happened. New rows keep the two
+         * apart; existing rows are left exactly as saved, because there is no
+         * way to tell a previewed target from a real fill after the fact.
+         */
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trades ADD COLUMN target TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile private var instance: DossierDatabase? = null
 
         fun get(context: Context): DossierDatabase =
@@ -559,6 +585,7 @@ abstract class DossierDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                     .fallbackToDestructiveMigration()
                     .build()

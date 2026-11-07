@@ -653,8 +653,30 @@ function buildDrawing(kind, a, b) {
       const left = Math.min(x1, x2), right = Math.max(x1, x2);
       const y1 = geometry.yAt(d.p1), y2 = geometry.yAt(d.p2);
       const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
+      // Which edges are within reach on each axis. A point near a corner is
+      // within reach of one vertical *and* one horizontal edge, and that pair is
+      // what makes a corner drag resize both ways at once.
+      const nearTop = Math.abs(y - top) <= tolerance;
+      const nearBottom = Math.abs(y - bottom) <= tolerance;
+      const nearLeft = Math.abs(x - left) <= tolerance;
+      const nearRight = Math.abs(x - right) <= tolerance;
       const inX = x >= left - tolerance && x <= right + tolerance;
       const inY = y >= top - tolerance && y <= bottom + tolerance;
+      // Corners first: they are the only handles that move two axes, so they
+      // must win over the single-edge answer they would otherwise produce.
+      // `left`/`right` name the *time* ends of the first anchor, matching the
+      // `edge-left requires t1 <= t2` convention in editDrawing.
+      const corners = [];
+      if (inX && inY) {
+        if (nearTop && nearLeft) corners.push(['rect-top-left', Math.hypot(x - left, y - top)]);
+        if (nearTop && nearRight) corners.push(['rect-top-right', Math.hypot(x - right, y - top)]);
+        if (nearBottom && nearLeft) corners.push(['rect-bottom-left', Math.hypot(x - left, y - bottom)]);
+        if (nearBottom && nearRight) corners.push(['rect-bottom-right', Math.hypot(x - right, y - bottom)]);
+      }
+      for (const [part, distance] of corners) {
+        if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
+      }
+      if (corners.length) continue;
       if (inX) {
         for (const [part, distance] of [['edge-top', Math.abs(y - top)], ['edge-bottom', Math.abs(y - bottom)]]) {
           if (distance <= bestDistance) { bestDistance = distance; best = { drawing: d, part }; }
@@ -705,6 +727,10 @@ function buildDrawing(kind, a, b) {
         part === 'group-left' || part === 'group-right') return 'ew-resize';
     if (part === 'edge-top' || part === 'edge-bottom' || part === 'h' || part.startsWith('position-') || part === 'channel-up' || part === 'channel-down' ||
         part === 'group-top' || part === 'group-bottom') return 'ns-resize';
+    // Corner handles resize on both axes, so they get the diagonal cursor that
+    // says so — a box's own corners, not just a group frame's.
+    if (part === 'rect-top-left' || part === 'rect-bottom-right') return 'nwse-resize';
+    if (part === 'rect-top-right' || part === 'rect-bottom-left') return 'nesw-resize';
     if (part === 'brush-nw' || part === 'brush-se') return 'nwse-resize';
     if (part === 'group-top-left' || part === 'group-bottom-right') return 'nwse-resize';
     if (part === 'group-top-right' || part === 'group-bottom-left') return 'nesw-resize';

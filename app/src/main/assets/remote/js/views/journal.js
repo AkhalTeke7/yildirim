@@ -501,7 +501,12 @@ function toneOfValue(value) {
           kvCell('Timeframe', trade.timeframe || '—'),
           kvCell('Entry', trade.entry || '—'),
           kvCell('Stop', trade.stop || '—'),
-          kvCell('Exit', trade.exit || '—'),
+          // A plan has a target; only a settled trade has an exit. Printing
+          // "Exit" for a number the price never reached is what made one entry
+          // read as a take-profit that had already filled.
+          ['WIN', 'LOSS', 'BE'].includes(trade.outcome || trade.result)
+            ? kvCell('Exit', trade.exit || '—')
+            : kvCell('Target', trade.target || '—'),
           kvCell('P/L', formatPnlRaw(trade.pnl)),
           kvCell('Risk', trade.risk || '—'),
           kvCell('Result', trade.result),
@@ -563,7 +568,8 @@ function toneOfValue(value) {
       journalDate: trade?.journalDate || localDate,
       direction: trade?.direction || 'Long',
       result: trade?.outcome || trade?.result || 'WIN',
-      entry: trade?.entry || '', stop: trade?.stop || '', exit: trade?.exit || '',
+      entry: trade?.entry || '', stop: trade?.stop || '',
+      target: trade?.target || '', exit: trade?.exit || '',
       risk: trade?.risk || '', pnl: trade?.pnl || '', tags: trade?.tags || '', note: trade?.note || '',
     };
     const selected = new Set(trade ? (trade.strategies || []) : strategies.slice(0, 1));
@@ -708,6 +714,7 @@ function toneOfValue(value) {
         field({ label: 'Entry', value: draft.entry, placeholder: '4140.25', onInput: (value) => { draft.entry = value; } }),
         field({ label: 'Stop', value: draft.stop, placeholder: '4130.00', onInput: (value) => { draft.stop = value; } })),
       el('div', { class: 'row' },
+        field({ label: 'Target', value: draft.target, placeholder: '4162.50', onInput: (value) => { draft.target = value; } }),
         field({ label: 'Exit', value: draft.exit, placeholder: '4162.50', onInput: (value) => { draft.exit = value; } }),
         field({ label: 'Risk', value: draft.risk, placeholder: '1:2', onInput: (value) => { draft.risk = value; } })),
       field({ label: 'PnL', value: draft.pnl, placeholder: '+2, -1.5', onInput: (value) => { draft.pnl = value; } }),

@@ -1747,6 +1747,9 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         imagesJson = encodeJournalImages(images),
         timeframe = field("timeframe", initial?.timeframe ?: "", Limits.NAME),
         stop = field("stop", initial?.stop ?: "", 40),
+        // The plan's target, kept apart from `exit` (the fill). The web editor
+        // sends it under the same name the entity uses.
+        target = field("target", initial?.target ?: "", 40),
         risk = field("risk", initial?.risk ?: "", Limits.NAME),
         entryReason = field("entryReason", initial?.entryReason ?: "", Limits.TEXT),
         exitReason = field("exitReason", initial?.exitReason ?: "", Limits.TEXT),

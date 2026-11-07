@@ -175,6 +175,7 @@ object RemoteJson {
         .put("tags", trade.tags)
         .put("timeframe", trade.timeframe)
         .put("stop", trade.stop)
+        .put("target", trade.target)
         .put("risk", trade.risk)
         .put("entryReason", trade.entryReason)
         .put("exitReason", trade.exitReason)

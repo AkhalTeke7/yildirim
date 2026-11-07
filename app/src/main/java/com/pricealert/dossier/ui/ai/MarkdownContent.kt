@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,10 +52,26 @@ private const val TAG_SPOILER = "md-spoiler"
  *
  * Subset, on purpose and in the spirit of jlevy/markform: plain text in, a strict
  * documented grammar, no raw HTML. HTML comments are invisible, spoilers are
- * masked until tapped, and every link must be absolute http(s).
+ * masked until tapped, and every link must be absolute http(s) — or, when
+ * [LocalHttpsOnlyLinks] is set by an admin-authored article, https only.
  */
 @Composable
-internal fun MarkdownContent(markdown: String) {
+internal fun MarkdownContent(markdown: String, httpsOnly: Boolean = false) {
+    CompositionLocalProvider(LocalHttpsOnlyLinks provides httpsOnly) { MarkdownContentBody(markdown) }
+}
+
+/**
+ * Whether links in the text under this composable are limited to `https://`.
+ *
+ * The AI screen renders the model's own answer; the inbox renders admin-authored
+ * articles, where "https only" is a hard rule. Carrying it in a local rather than
+ * as a parameter means the dozen helpers between the entry point and the click
+ * handler cannot each forget to pass it along.
+ */
+internal val LocalHttpsOnlyLinks = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+@Composable
+private fun MarkdownContentBody(markdown: String) {
     val palette = Dossier.colors
     val cleaned = markdown.replace("\r\n", "\n").replace(Regex("(?s)<!--.*?-->"), "")
     val lines = cleaned.lines()
@@ -240,8 +257,9 @@ private fun InteractiveParagraph(
     val fonts = Dossier.fonts
     val context = LocalContext.current
     val revealed = remember { mutableStateListOf<Int>() }
-    val built = remember(source, revealed.toList(), styleOverride) {
-        buildInline(source, palette = palette, fonts = fonts, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride)
+    val httpsOnly = LocalHttpsOnlyLinks.current
+    val built = remember(source, revealed.toList(), styleOverride, httpsOnly) {
+        buildInline(source, palette = palette, fonts = fonts, interactive = true, revealedSpoilers = revealed, baseStyle = styleOverride, httpsOnly = httpsOnly)
     }
     androidx.compose.foundation.text.ClickableText(
         text = built,
@@ -255,7 +273,7 @@ private fun InteractiveParagraph(
         onClick = { offset ->
             built.getStringAnnotations(TAG_URL, offset, offset).firstOrNull()?.let { annotation ->
                 val uri = annotation.item
-                if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                if (uri.startsWith("https://") || (!LocalHttpsOnlyLinks.current && uri.startsWith("http://"))) {
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
                     } catch (notFound: ActivityNotFoundException) {
@@ -391,7 +409,11 @@ private fun splitCells(line: String): List<String> = line.trim().trim('|').split
 private fun inlineMarkdown(source: String, interactive: Boolean = true): AnnotatedString {
     val palette = Dossier.colors
     val fonts = Dossier.fonts
-    return buildInline(source, palette = palette, fonts = fonts, interactive = interactive, revealedSpoilers = emptyList(), baseStyle = null)
+    return buildInline(
+        source, palette = palette, fonts = fonts, interactive = interactive,
+        revealedSpoilers = emptyList(), baseStyle = null,
+        httpsOnly = LocalHttpsOnlyLinks.current,
+    )
 }
 
 /**
@@ -407,7 +429,21 @@ private fun buildInline(
     interactive: Boolean,
     revealedSpoilers: List<Int>,
     baseStyle: SpanStyle?,
+    /**
+     * Only `https://` becomes a link.
+     *
+     * The AI screen renders the model's own answer; an inbox article is written by
+     * whoever holds the admin key, and there the rule is absolute: no plaintext
+     * link ever leaves the app. A refused target keeps its source text, so
+     * `[docs](http://x)` still reads as `[docs](http://x)`.
+     */
+    httpsOnly: Boolean = false,
 ): AnnotatedString {
+    fun allowed(target: String): Boolean =
+        if (httpsOnly) target.startsWith("https://") else target.startsWith("http://") || target.startsWith("https://")
+    // httpsOnly still has to *match* http links, or the rest of the line loses its
+    // spacing: `see http://x now` would render as `see http://x now` glued around a
+    // dropped match. The opt-out happens below, in `allowed`.
     val pattern = Regex(
         """(`[^`\n]+`|\|\|[^|\n]+\|\||\*\*[^*\n]+\*\*|\*[^*\n]+\*|~~[^~\n]+~~|\[[^\]\n]+]\([^)\s]+\)|https?://[^\s<>()\[\]{}"']+)""",
     )
@@ -459,12 +495,16 @@ private fun buildInline(
                 token.startsWith('[') -> {
                     val matcher = Regex("^\\[([^]]+)]\\(([^)\\s]+)\\)$").matchEntire(token)
                     val target = matcher?.groupValues?.get(2).orEmpty()
-                    if (target.startsWith("http://") || target.startsWith("https://")) {
+                    if (allowed(target)) {
                         pushStringAnnotation(TAG_URL, target)
                         pushStyle(SpanStyle(color = palette.red, textDecoration = TextDecoration.Underline))
                         append(matcher?.groupValues?.get(1).orEmpty())
                         pop() // style
                         pop() // annotation
+                    } else if (httpsOnly && (target.startsWith("http://") || target.startsWith("https://"))) {
+                        // A disallowed target keeps the text it was written as,
+                        // brackets and all, rather than silently losing the link.
+                        append(token)
                     } else {
                         append(matcher?.groupValues?.get(1).orEmpty())
                     }
@@ -472,6 +512,13 @@ private fun buildInline(
                 else -> { // bare URL
                     val trimmed = token.trimEnd('.', ',', ':', ';', '!', '?', ')')
                     val trailing = token.substring(trimmed.length)
+                    if (!allowed(trimmed)) {
+                        // A link this screen may not open is still text, written
+                        // exactly as the server sent it.
+                        append(token)
+                        cursor = match.range.last + 1
+                        continue
+                    }
                     pushStringAnnotation(TAG_URL, trimmed)
                     pushStyle(SpanStyle(color = palette.red, textDecoration = TextDecoration.Underline))
                     append(trimmed)

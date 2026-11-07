@@ -18,6 +18,16 @@ data class InboxItem(
     /** Epoch seconds, as published by the admin. */
     val publishedAt: Long,
     val read: Boolean,
+    /**
+     * The raw `article` blob from the admin panel, or empty.
+     *
+     * Kept as the server's own JSON rather than a parsed model so a row written by
+     * a newer panel still round-trips through this build without losing fields this
+     * version does not understand. [ArticleParser.parseArticle] reads it when the
+     * sheet opens; an empty string means a plain message, and the sheet falls back
+     * to the title/body/image it already has.
+     */
+    val article: String = "",
 )
 
 /**
@@ -100,11 +110,18 @@ object InboxStore {
         prefs(context).edit().putString(KEY_PENDING, pending.toString()).apply()
     }
 
+    /**
+     * The receipts waiting to be flushed: `delivered`, `opened`, `clicked`.
+     *
+     * `clicked` is queued when a button inside an article is pressed, so the admin
+     * can see which call to action people actually take rather than only how many
+     * read the message.
+     */
     @Synchronized
-    fun pendingReceipts(context: Context): Pair<List<Long>, List<Long>> {
+    fun pendingReceipts(context: Context): Triple<List<Long>, List<Long>, List<Long>> {
         val p = readPending(context)
         fun list(k: String) = p.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getLong(it) } } ?: emptyList()
-        return list("delivered") to list("opened")
+        return Triple(list("delivered"), list("opened"), list("clicked"))
     }
 
     @Synchronized
@@ -133,6 +150,8 @@ object InboxStore {
     private fun encode(i: InboxItem) = JSONObject()
         .put("id", i.id).put("title", i.title).put("body", i.body).put("level", i.level)
         .put("url", i.url).put("imageUrl", i.imageUrl).put("publishedAt", i.publishedAt).put("read", i.read)
+        // Only written when there is one, so the common row stays the size it was.
+        .apply { if (i.article.isNotBlank()) put("article", i.article) }
 
     private fun decode(o: JSONObject) = InboxItem(
         id = o.getLong("id"),
@@ -143,5 +162,7 @@ object InboxStore {
         imageUrl = o.optString("imageUrl"),
         publishedAt = o.optLong("publishedAt"),
         read = o.optBoolean("read"),
+        // Rows stored before this field existed simply have nothing here.
+        article = o.optString("article"),
     )
 }

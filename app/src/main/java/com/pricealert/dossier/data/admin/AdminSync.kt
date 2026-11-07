@@ -122,6 +122,10 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
                     imageUrl = AdminImages.absolute(m.optString("imageUrl")),
                     publishedAt = m.optLong("publishedAt"),
                     read = backlog,
+                    // The server may send the article inline or, for long ones, only
+                    // `hasArticle` — an app that always assumed inline would show an
+                    // empty sheet for exactly the messages worth reading.
+                    article = m.optJSONObject("article")?.toString().orEmpty(),
                 ),
                 push = m.optBoolean("push", true),
             )
@@ -150,11 +154,19 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
         )
     }
 
-    /** Tells the admin which announcements arrived and which were opened. Best effort. */
+    /**
+     * Tells the admin which announcements arrived, were opened, and had a button
+     * pressed. Best effort — a Worker that has not been taught about `clicked`
+     * yet simply ignores the extra key.
+     */
     private fun flushReceipts() {
-        val (delivered, opened) = InboxStore.pendingReceipts(context)
-        if (delivered.isEmpty() && opened.isEmpty()) return
-        val body = JSONObject().put("delivered", JSONArray(delivered)).put("opened", JSONArray(opened))
+        val receipts = InboxStore.pendingReceipts(context)
+        if (receipts.all { it.isEmpty() }) return
+        val (delivered, opened, clicked) = receipts
+        val body = JSONObject()
+            .put("delivered", JSONArray(delivered))
+            .put("opened", JSONArray(opened))
+            .put("clicked", JSONArray(clicked))
         val ok = runCatching { post("/api/receipt", body) }.getOrDefault(false)
         if (ok) InboxStore.clearReceipts(context)
     }

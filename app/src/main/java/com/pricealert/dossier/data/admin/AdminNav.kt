@@ -21,4 +21,15 @@ object AdminNav {
     fun consume() {
         _route.value = null
     }
+
+    /**
+     * Navigate from inside the app rather than from a notification tap.
+     *
+     * Used by article buttons whose action is `type: "route"`. The route has
+     * already been checked against the nav host's own destinations when it was
+     * parsed (`ArticleParser`), so this only ever carries a screen that exists.
+     */
+    fun open(route: String) {
+        _route.value = route
+    }
 }

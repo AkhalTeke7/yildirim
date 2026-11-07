@@ -1,9 +1,7 @@
 package com.pricealert.dossier.ui.admin
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,18 +13,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -60,8 +59,19 @@ fun InboxScreen() {
     val context = LocalContext.current
     val list by InboxStore.items.collectAsState()
 
-    // Leaving the screen is what counts as having read it; the "new" dots stay while it is open.
-    DisposableEffect(Unit) { onDispose { InboxStore.markAllRead(context) } }
+    // Opening a message is what marks it read (the sheet queues the `opened`
+    // receipt), so the dots clear one card at a time instead of all at once when
+    // the user backs out. Messages left untouched stay visibly new.
+    // Held by id, not by value, so the sheet always draws the current copy of the
+    // message — including its `read` flag the moment the sheet marks it read.
+    var openId by remember { mutableStateOf<Long?>(null) }
+    val open = list.firstOrNull { it.id == openId }
+    // A sync can revoke a message while its sheet is open. The sheet closes rather
+    // than keep showing a copy of something the admin took back.
+    LaunchedEffect(openId, open) { if (openId != null && open == null) openId = null }
+    if (open != null) {
+        InboxArticleSheet(item = open, onDismiss = { openId = null })
+    }
 
     // Ask for the notification permission *here* as well as on the alerts screen.
     // Admin announcements are delivered as notifications from the sync loop, but
@@ -107,54 +117,75 @@ fun InboxScreen() {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(list, key = { it.id }) { InboxCard(it) }
+                items(list, key = { it.id }) { item ->
+                    InboxCard(item, onOpen = { openId = item.id })
+                }
             }
         }
     }
 }
 
 @Composable
-private fun InboxCard(item: InboxItem) {
+private fun InboxCard(item: InboxItem, onOpen: () -> Unit) {
     val p = Dossier.colors
-    val context = LocalContext.current
     val picture by produceState<ImageBitmap?>(null, item.imageUrl) {
-        value = AdminImages.load(item.imageUrl)?.asImageBitmap()
+        value = AdminImages.load(item.imageUrl, maxDim = 256)?.asImageBitmap()
     }
     val accent = when (item.level) {
         "critical" -> p.red
         "warning" -> p.accent
         else -> p.muted
     }
-    Column(
+    // The whole card is the tap target now that the article lives behind it; the
+    // separate "Open link" button that used to sit here moved into the sheet,
+    // where it is one of the article's own buttons and can be styled or omitted
+    // by the server.
+    Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel)
-            .border(1.dp, if (item.read) p.line else accent, RoundedCornerShape(14.dp)),
+            .border(1.dp, if (item.read) p.line else accent, RoundedCornerShape(14.dp))
+            .clickable(onClick = onOpen)
+            .padding(11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        picture?.let {
-            Image(it, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp))
-        }
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!item.read) Box(Modifier.padding(end = 8.dp).size(8.dp).clip(CircleShape).background(accent))
-                BasicText(item.title, Modifier.weight(1f), style = TextStyle(color = p.bone, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
-            }
-            BasicText(item.body, style = TextStyle(color = p.bone, fontSize = 14.sp, lineHeight = 20.sp))
-            BasicText(
-                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.publishedAt * 1000)),
-                style = TextStyle(color = p.muted, fontSize = 12.sp),
-            )
-            if (item.url.startsWith("https://")) {
-                BasicText(
-                    "Open link",
-                    Modifier.clip(RoundedCornerShape(8.dp)).background(p.filled)
-                        .clickable {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    style = TextStyle(color = p.onFilled, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+        val thumb = picture
+        if (thumb != null) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(p.panel2)) {
+                Image(
+                    thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
+            Spacer(Modifier.width(11.dp))
         }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!item.read) {
+                    Box(Modifier.padding(end = 7.dp).size(7.dp).clip(CircleShape).background(accent))
+                }
+                BasicText(
+                    item.title,
+                    Modifier.weight(1f),
+                    style = TextStyle(color = p.bone, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (item.body.isNotBlank()) {
+                BasicText(
+                    item.body,
+                    style = TextStyle(color = p.muted, fontSize = 12.5.sp, lineHeight = 17.sp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicText(
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.publishedAt * 1000)),
+                style = TextStyle(color = p.muted, fontSize = 11.sp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        BasicText("›", style = TextStyle(color = p.muted, fontSize = 20.sp))
     }
 }

@@ -44,7 +44,19 @@ const VIEWS = {
 
 const root = document.getElementById('root');
 const socket = createSocket();
-const ctx = { bus, session, socket, features: [], status: null };
+const ctx = {
+  bus,
+  session,
+  socket,
+  features: [],
+  status: null,
+  /**
+   * Move to another destination from inside a view. Article buttons whose action
+   * is `type: "route"` need this: without it a server-authored button that says
+   * "open the journal" has nowhere to go on the dashboard.
+   */
+  go: (id) => router?.go(id),
+};
 
 let features = [];
 let mainEl = null;

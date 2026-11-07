@@ -454,10 +454,24 @@ function https(value) {
   return /^https:\/\//.test(url) ? url : '';
 }
 
-/** True when the image lives on the admin Worker itself. */
+/**
+ * True when the image lives on the admin Worker itself.
+ *
+ * The Worker stores images as `/api/img/<token>` — a path, not an absolute URL —
+ * so a relative path is resolved against this page and the result compared to the
+ * Worker's origin. Comparing the raw string would reject exactly the images the
+ * panel uploads.
+ */
 function sameOrigin(url, workerOrigin) {
-  if (!workerOrigin) return /^https:\/\//.test(url);
-  return url.startsWith(`${workerOrigin.replace(/\/+$/, '')}/`);
+  if (!url) return false;
+  const base = workerOrigin || defaultOrigin();
+  if (url.startsWith('/') && !url.startsWith('//')) {
+    // A protocol-relative `//host/x` is somebody else's server, not a path.
+    return /^\/api\/img\/[A-Za-z0-9_-]+$/.test(url);
+  }
+  if (!/^https:\/\//i.test(url)) return false;
+  if (!base) return true;
+  return url.startsWith(`${base.replace(/\/+$/, '')}/`);
 }
 
 /**

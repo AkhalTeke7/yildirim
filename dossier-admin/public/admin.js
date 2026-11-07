@@ -1,3 +1,5 @@
+import { installArticleEditor } from './article-editor.js';
+
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -51,6 +53,11 @@
     return n;
   };
   const when = (ts) => (ts ? dateFmt.format(new Date(ts * 1000)) : '—');
+
+  // The article editor lives inside the «پیام جدید» form. It owns its own little
+  // document model and hands back the JSON the Worker validates; nothing else in
+  // the panel needs to know what a block is.
+  const articleEditor = installArticleEditor({ post: api, guard, el, toast, $, document });
 
   /* ---------------------------------------------------------------- views */
   function showLogin() {
@@ -154,6 +161,8 @@
             el('span', {}, when(m.created_at)),
             el('span', {}, LEVELS[m.level] || m.level),
             el('span', {}, m.audience === 'all' ? 'همه' : 'دستگاه‌های مشخص'),
+            m.has_article ? el('span', { class: 'tag' }, 'مقاله') : '',
+            el('span', {}, `تحویل ${fa.format(m.delivered || 0)} · باز ${fa.format(m.opened || 0)}${m.clicked ? ` · کلیک ${fa.format(m.clicked)}` : ''}`),
             el('span', {}, status),
             m.deleted ? '' : del,
           ),
@@ -324,6 +333,9 @@
     const toAll = $('nAudience').value === 'all';
     if (toAll && !confirm('این پیام برای همهٔ کاربران ارسال می‌شود. ادامه می‌دهید؟')) return;
     try {
+      // Built before the request so a half-filled block names itself here, in the
+      // panel, rather than as an opaque 400 from the Worker.
+      const article = articleEditor?.value();
       await api('/messages', 'POST', {
         title: $('nTitle').value,
         body: $('nBody').value,
@@ -334,8 +346,10 @@
         max_version: Number($('nMax').value),
         audience: $('nAudience').value,
         target_devices: $('nTargets').value.split(/\s+/).filter(Boolean),
+        article,
       });
       $('notifyForm').reset();
+      articleEditor?.reset();
       $('nTargetsWrap').hidden = true;
       toast('پیام ارسال شد؛ دستگاه‌ها در چند ثانیه تا یک دقیقه دریافت می‌کنند.');
       await loadMessages();

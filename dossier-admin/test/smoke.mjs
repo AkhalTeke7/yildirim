@@ -95,6 +95,41 @@ r = await (await sync('device-aaaa1111', c0)).json();
 ok(r.messages.some((m) => m.id === sch.id), 'scheduled message delivered once due');
 ok((await A('/messages', 'POST', { title: 'x', body: 'y', publish_at: Math.floor(Date.now() / 1000) + 200 * 86400 })).status === 400, 'schedule > 90 days refused');
 
+// --- articles
+ok((await A('/messages', 'POST', { title: 'bad', body: 'b', article: { blocks: [{ type: 'hologram' }] } })).status === 400,
+  'an unknown block type is refused at save');
+ok((await A('/messages', 'POST', { title: 'bad', body: 'b', article: { blocks: [{ type: 'paragraph', text: '<script>x</script>' }] } })).status === 400,
+  'HTML in an article is refused at save');
+ok((await A('/messages', 'POST', { title: 'bad', body: 'b', article: { blocks: [{ type: 'image', url: 'https://evil.example/x.png' }] } })).status === 400,
+  'a foreign-host article image is refused at save');
+ok((await A('/messages', 'POST', { title: 'bad', body: 'b', article: { blocks: [{ type: 'button', label: 'x', action: { type: 'route', route: 'secret' } }] } })).status === 400,
+  'a route the app does not have is refused at save');
+
+const full = await (await A('/messages', 'POST', {
+  title: 'مقاله‌دار', body: 'خلاصه', level: 'warning',
+  article: {
+    lead: 'این یک مقالهٔ کامل است.',
+    category: { label: 'به‌روزرسانی' },
+    readMinutes: 3,
+    blocks: [
+      { type: 'paragraph', text: 'متن اصلی' },
+      { type: 'image', url: up.url, caption: 'تصویر' },
+      { type: 'callout', tone: 'warning', title: 'توجه', text: 'مهم' },
+    ],
+    cta: [{ label: 'بازکردن بازارها', action: { type: 'route', route: 'markets' } }],
+    options: { theme: 'dark' },
+  },
+})).json();
+ok(full.ok, 'a valid article is stored');
+
+r = await (await sync('device-aaaa1111', 0)).json();
+const withArticle = r.messages.find((m) => m.id === full.id);
+const plain = r.messages.find((m) => m.id === m4.id);
+ok(withArticle?.article?.blocks?.length === 3, 'sync delivers the blocks');
+ok(withArticle.article.cta[0].action.route === 'markets', 'and the CTA');
+ok(withArticle.hasArticle === true, 'hasArticle marks it');
+ok(!('article' in (plain || {})), 'a plain message carries no article key at all');
+
 // --- receipts
 ok((await post('/api/receipt', 'device-aaaa1111', { delivered: [m1.id, m4.id], opened: [m1.id] })).status === 200, 'receipt accepted');
 ok((await post('/api/receipt', 'device-bbbb2222', { delivered: [m1.id] })).status === 200, 'second device receipt');
@@ -102,6 +137,15 @@ await post('/api/receipt', 'device-aaaa1111', { opened: [m1.id] }); // idempoten
 let list = (await (await A('/messages')).json()).messages;
 const row1 = list.find((x) => x.id === m1.id);
 ok(row1.delivered === 2 && row1.opened === 1, 'delivered/opened counters');
+
+// A click on an article button.
+ok((await post('/api/receipt', 'device-aaaa1111', { clicked: [full.id] })).status === 200, 'click receipt accepted');
+await post('/api/receipt', 'device-aaaa1111', { clicked: [full.id] }); // ten taps, one reader
+list = (await (await A('/messages')).json()).messages;
+const clickedRow = list.find((x) => x.id === full.id);
+ok(clickedRow.clicked === 1, 'click counted once per device');
+ok(list.find((x) => x.id === full.id).has_article === 1, 'the panel knows which messages have an article');
+ok(!list.find((x) => x.id === m4.id).has_article, 'and which do not');
 
 // --- recall (revoked list)
 await A('/messages/' + m1.id, 'DELETE');

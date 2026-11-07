@@ -160,3 +160,40 @@ td input.note { min-width: 8em; margin: 0; padding: .2rem .4rem; font-size: .8re
 .fb__image { display: block; }
 .fb__image img { max-width: 240px; max-height: 240px; border-radius: 10px; border: 1px solid var(--line); }
 .fb__actions { margin-top: .2rem; }
+
+/* ---- Article editor (in the «پیام جدید» form) ---------------------------------- */
+.ae { border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); padding: .2rem .9rem; }
+.ae[open] { padding-bottom: 1rem; }
+.ae__summary { cursor: pointer; padding: .7rem 0; font-weight: 700; display: flex; gap: .5rem; flex-wrap: wrap; align-items: baseline; }
+.ae__summary::marker { color: var(--muted); }
+.ae__h { margin: 1.1rem 0 .5rem; font-size: .9rem; }
+.ae__body { display: grid; gap: .8rem; }
+.ae-list { display: grid; gap: .6rem; }
+.ae-addbar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.ae-add, .ae-meta input, .ae-meta select, .ae-meta textarea,
+.ae-fields input, .ae-fields select, .ae-fields textarea {
+  width: 100%; padding: .45rem .6rem; border-radius: 8px;
+  border: 1px solid var(--line2); background: var(--panel); color: var(--ink); font: inherit; font-size: .9rem;
+}
+.ae-fields input:focus-visible, .ae-fields select:focus-visible, .ae-fields textarea:focus-visible,
+.ae-meta input:focus-visible, .ae-meta select:focus-visible, .ae-meta textarea:focus-visible {
+  outline: 2px solid var(--fill); outline-offset: 1px;
+}
+.ae-row { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .7rem; background: var(--panel); display: grid; gap: .5rem; }
+.ae-row__head { display: flex; align-items: center; gap: .35rem; }
+.ae-row__head strong { font-size: .85rem; }
+.ae-row__head .btn { min-height: 32px; }
+.ae-fields { display: grid; gap: .5rem; }
+.ae-field { display: grid; gap: .25rem; font-size: .85rem; }
+.ae-field > span { color: var(--muted); font-size: .78rem; }
+.ae-sub { border-top: 1px dashed var(--line); padding-top: .5rem; display: grid; gap: .45rem; }
+.ae-sub:first-of-type { border-top: 0; padding-top: 0; }
+.ae-inline { display: flex; gap: .4rem; align-items: center; }
+.ae-inline input { flex: 1; }
+.ae-grid { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.ae-imgrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.ae-file { flex: 1; min-width: 140px; }
+.ae-thumb { max-width: 96px; max-height: 72px; border-radius: 8px; border: 1px solid var(--line); object-fit: cover; }
+.ae-cta { display: grid; gap: .6rem; }
+.ae-options { border-top: 1px solid var(--line); padding-top: .4rem; }
+.ae .muted.small { margin: .1rem 0 0; }

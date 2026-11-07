@@ -155,6 +155,32 @@ ok(parseArticle('{}') === null, 'empty object -> null, so the sheet falls back')
   ok(article.blocks.find((b) => b.type === 'linkcard').iconUrl.endsWith('/api/img/ok2') === false, 'icon handled separately');
 }
 
+/* -------------------------------------------- the shape the Worker actually sends */
+
+// The Worker stores `/api/img/<token>` — a path, not a URL — and that is what
+// reaches both clients. Rejecting it would drop every picture the panel uploaded.
+{
+  const article = parseArticle({
+    hero: { imageUrl: '/api/img/a535aabcb495e1798cce6a9f' },
+    blocks: [
+      { type: 'image', url: '/api/img/a535aabcb495e1798cce6a9f' },
+      { type: 'gallery', images: [{ url: '/api/img/bbbbbbbbbbbbbbbbbbbbbbbb' }] },
+    ],
+  }, { workerOrigin: ORIGIN });
+  ok(article.hero?.imageUrl === '/api/img/a535aabcb495e1798cce6a9f', 'a relative Worker image path is kept for the hero');
+  ok(article.blocks.filter((b) => b.type === 'image').length === 1, 'and for an image block');
+  ok(article.blocks.filter((b) => b.type === 'gallery').length === 1, 'and for a gallery');
+}
+
+{
+  const article = parseArticle({
+    hero: { imageUrl: '//evil.example/x.png' },
+    blocks: [{ type: 'image', url: '/api/img/../../etc/passwd' }, { type: 'image', url: '/other/path.png' }],
+  }, { workerOrigin: ORIGIN });
+  ok(article?.hero == null, 'a protocol-relative host is not a path');
+  ok((article?.blocks ?? []).length === 0, 'a traversal attempt and a non-image path are both refused');
+}
+
 /* ------------------------------------------------- caps and truncation */
 
 {

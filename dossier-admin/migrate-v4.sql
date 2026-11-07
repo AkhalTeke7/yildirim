@@ -1,6 +1,11 @@
 -- Only for databases created before articles existed.
--- Run once:  npx wrangler d1 execute dossier-admin --remote --file=./migrate-v4.sql
--- then run schema.sql again (it is idempotent).
+--
+-- RUN THIS THROUGH `npm run migrate`. Directly, D1 executes the file as one
+-- batch: if `messages.article` already exists the whole file aborts and
+-- `receipts.clicked_at` is never created. `scripts/migrate.mjs` handles both
+-- cases per statement.
+--
+-- Used directly, it is one-shot:  npx wrangler d1 execute dossier-admin --remote --file=./migrate-v4.sql
 
 -- The article behind an inbox card: the same JSON the phone's sheet and the web
 -- dashboard render. NULL for a plain message, which is every message written

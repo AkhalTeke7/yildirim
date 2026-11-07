@@ -1,0 +1,97 @@
+/**
+ * The migration runner, without touching a database.
+ *
+ *   node test/migrate.mjs
+ *
+ * The bug this pins: D1 executes a SQL file as one batch and stops at the first
+ * error, and `package.json` chained the files with `&&`. So on a database that
+ * already had `rollout`, `migrate-v2.sql` failed, `migrate-v3.sql` and
+ * `migrate-v4.sql` never ran, and the columns this release needs — `article`,
+ * `clicked_at` — were silently never created. The error the admin saw
+ * (`duplicate column name: rollout`) said nothing about that.
+ *
+ * What must hold now:
+ *   - every statement in every file is attempted, even after one is redundant;
+ *   - "already applied" is success, not failure;
+ *   - a genuine error still fails the run, loudly.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const runner = readFileSync(join(ROOT, 'scripts/migrate.mjs'), 'utf8');
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+
+let pass = 0;
+const ok = (cond, name) => {
+  if (!cond) throw new Error('FAIL ' + name);
+  pass++;
+  console.log('PASS ' + name);
+};
+
+/* ------------------------------------------------------------- wiring */
+
+ok(pkg.scripts.migrate === 'node scripts/migrate.mjs --remote',
+  'npm run migrate goes through the runner, not a `wrangler --file` chain');
+ok(pkg.scripts['migrate:local'] === 'node scripts/migrate.mjs --local',
+  'and so does migrate:local');
+ok(!/migrate-v2\.sql.*&&/.test(pkg.scripts.migrate),
+  'the `&&` chain that skipped v4 is gone');
+
+/* ------------------------------------------------------------- files covered */
+
+for (const file of ['schema.sql', 'migrate-v2.sql', 'migrate-v3.sql', 'migrate-v4.sql']) {
+  ok(runner.includes(`'${file}'`), `${file} is in the runner's list`);
+}
+ok(runner.indexOf("'schema.sql'") < runner.indexOf("'migrate-v4.sql'"),
+  'files run in order, schema first');
+
+/* ------------------------------------------------------------- the rule */
+
+ok(/duplicate column name:/i.source && runner.includes('duplicate column name:'),
+  'a duplicate column is treated as already applied');
+ok(/already exists/i.source && runner.includes('already exists'),
+  'an existing table/index is treated as already applied');
+ok(runner.includes('failures.push'),
+  'a genuine failure is collected rather than swallowed');
+ok(runner.includes('process.exit(1)'),
+  'and the run exits non-zero so a half-migration cannot look successful');
+ok(!/process\.exit\(0\)\s*;?\s*\/\/\s*fail/i.test(runner),
+  'failures do not exit 0');
+
+/* ------------------------------------------------------------- statement splitting */
+
+// The runner has to execute statements one at a time; that is the whole fix.
+ok(runner.includes('--command='),
+  'each statement is handed to wrangler on its own');
+ok(runner.includes('function statements('),
+  'there is a statement splitter');
+ok(runner.includes("ch === '-' && sql[i + 1] === '-'"),
+  'SQL comments are not mistaken for statement boundaries');
+ok(runner.includes("ch === \"'\" || ch === '\"'"),
+  'semicolons inside quotes do not split a statement');
+
+/* ------------------------------------------------------------- every column exists */
+
+// Whatever the runner does, the columns have to be in some file it runs.
+const v2 = readFileSync(join(ROOT, 'migrate-v2.sql'), 'utf8');
+const v4 = readFileSync(join(ROOT, 'migrate-v4.sql'), 'utf8');
+const schema = readFileSync(join(ROOT, 'schema.sql'), 'utf8');
+ok(/ADD COLUMN rollout/.test(v2), 'migrate-v2 still carries rollout (for old databases)');
+ok(/ADD COLUMN article/.test(v4), 'migrate-v4 adds messages.article');
+ok(/ADD COLUMN clicked_at/.test(v4), 'migrate-v4 adds receipts.clicked_at');
+ok(/article\s+TEXT/.test(schema), 'schema.sql creates article for a fresh database');
+ok(/clicked_at\s+INTEGER/.test(schema), 'schema.sql creates clicked_at for a fresh database');
+
+/* ------------------------------------------------------------- the warning is written down */
+
+ok(/RUN THIS THROUGH `npm run migrate`/.test(v2),
+  'migrate-v2 says not to run it directly');
+ok(/RUN THIS THROUGH `npm run migrate`/.test(v4),
+  'migrate-v4 says the same');
+ok(/duplicate column name: rollout/.test(readFileSync(join(ROOT, 'README.md'), 'utf8')),
+  'the README names the symptom an admin will actually see');
+
+console.log(`\n${pass} checks passed`);

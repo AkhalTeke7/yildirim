@@ -660,7 +660,29 @@ make a browser refuse the whole page with **Illegal return statement**.
 ```bash
 node tools/tests/check-modules.mjs        # parses every dashboard file as an ES module
 node tools/preview-dashboard.mjs          # the dashboard in a desktop browser, sample data
+python3 tools/tests/run-guards.py         # every check-*.py, and did any of them regress?
 ```
+
+`run-guards.py` exists because the individual `check-*.py` scripts were not run by
+anything. Ten of them fail on `main` and long have; the habit that grew around that
+was to read a red result, call it "pre-existing", and merge. That is how
+`color = menuMuted` — a name declared nowhere, which no Kotlin compiler accepts —
+reached the default branch in #134 and broke `:app:compileDebugKotlin` downstream.
+
+So it does not ask "did everything pass", which never happened. It asks **did this
+change make a passing guard start failing**, against `tools/tests/guards-baseline.txt`:
+
+```bash
+python3 tools/tests/run-guards.py            # compare with the baseline, exit 1 on a regression
+python3 tools/tests/run-guards.py --all      # every result, pass or fail
+python3 tools/tests/run-guards.py --update   # re-record after fixing one of the ten
+```
+
+A guard failing that is not in the baseline fails the run; a baseline entry that now
+passes also fails it, so the list can only shrink. `.github/workflows/guards.yml`
+runs this on every push and pull request, next to `:app:compileDebugKotlin` — the
+compiler being the only real judge, and the guards being what keeps a mistake from
+reaching it.
 
 `check-modules.mjs` is the exact check the browser performs: `node --check file.js`
 is *not* enough, because Node reads a bare `.js` file as CommonJS, where a top-level

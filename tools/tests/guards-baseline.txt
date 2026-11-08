@@ -1,0 +1,12 @@
+# Guards that already fail on main. Shrink this list; never add to it
+
+check-brand-assets.py
+check-dashboard-polish.py
+check-journal-search.py
+check-live-chart.py
+check-native-pane-indicators.py
+check-nav-icons.py
+check-persian-rtl.py
+check-remote-hostname.py
+check-responsive-sizing.py
+check-two-stage-alerts.py

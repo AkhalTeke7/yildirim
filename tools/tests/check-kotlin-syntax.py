@@ -451,6 +451,60 @@ def control_flow_problems(paths) -> list[str]:
     return problems
 
 
+
+#: `val name: Type get() = …` at column 0 — a module-level property getter.
+TOP_GETTER = re.compile(
+    r"^(?:private\s+|internal\s+|public\s+)?val\s+(\w+)\s*:\s*[\w.<>? ]+?"
+    r"\s*get\(\)\s*=",
+    re.M,
+)
+#: a call on `Dossier`, which is `@Composable get()` all the way down.
+DOSSIER_CALL = re.compile(r"\bDossier\.(?:colors|fonts)\b")
+
+
+def composable_getter_problems(paths) -> list[str]:
+    """A module-level property getter must not read a composable.
+
+    `private val menuDanger: Color get() = Dossier.colors.red` reads like a
+    constant. It is not: `Dossier.colors` is `@Composable get() = LocalDossier
+    .current`, so the getter becomes a function that invokes a composable without
+    being one, and kotlinc reports it at whichever call site touches the property:
+
+        Functions which invoke @Composable functions must be marked with the
+        @Composable annotation
+        @Composable invocations can only happen from the context of a
+        @Composable function
+
+    Neither message names the property — the trace points at the menu row that
+    used it, several hundred lines away. The declaration is the mistake: resolve
+    the palette inside the composable that draws, and close over a local.
+
+    Only a top-level getter is flagged. `@Composable get()` is correct (that is
+    how `Dossier.colors` itself is written), so an annotated getter passes.
+    """
+    problems: list[str] = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        for match in TOP_GETTER.finditer(text):
+            # the getter runs to the end of the line(s) it starts on
+            tail = text[match.end():]
+            expression = tail.split("\n\n", 1)[0]
+            if not DOSSIER_CALL.search(expression):
+                continue
+            # `@Composable get()` immediately before is fine.
+            head = text[max(0, match.start() - 24):match.start()]
+            if "@Composable" in head:
+                continue
+            line = text.count("\n", 0, match.start()) + 1
+            problems.append(
+                f"{path}:{line}: `{match.group(1)}` is a module-level property getter "
+                "reading `Dossier.colors`/`Dossier.fonts`, which are @Composable — "
+                "kotlinc rejects this at every call site, far from here. Read the "
+                "palette inside the composable and pass it down."
+            )
+    return problems
+
+
 def structural_problems(paths) -> list[str]:
     """Rules that need to see a whole declaration, not just its brackets.
 
@@ -483,6 +537,7 @@ def structural_problems(paths) -> list[str]:
     problems: list[str] = []
     problems.extend(duplicate_local_problems(paths))
     problems.extend(control_flow_problems(paths))
+    problems.extend(composable_getter_problems(paths))
     for path in paths:
         text = path.read_text(encoding="utf-8")
         # Attribute each companion to the class declaration above it: a class is
@@ -522,7 +577,8 @@ def main(argv: list[str]) -> int:
     print(
         f"OK — {len(targets)} Kotlin files: brackets balanced, no merge markers or "
         "duplicated content, no duplicate locals, every internal import resolves, "
-        "no foreign isInitialized, no TextStyle text params, no continue in a lambda"
+        "no foreign isInitialized, no TextStyle text params, no continue in a lambda, "
+        "no composable call in a module-level getter"
     )
     return 0
 

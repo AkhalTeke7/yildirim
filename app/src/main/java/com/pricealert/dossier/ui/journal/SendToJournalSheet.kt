@@ -53,6 +53,7 @@ import com.pricealert.dossier.data.db.JournalFolderEntity
 import com.pricealert.dossier.journal.JournalChartRenderer
 import com.pricealert.dossier.journal.JournalWebExporter
 import com.pricealert.dossier.journal.hasLevels
+import com.pricealert.dossier.journal.isPositionTool
 import com.pricealert.dossier.journal.tradePlan
 import com.pricealert.dossier.ui.markets.ChartDrawing
 import com.pricealert.dossier.ui.markets.PositionOutcome

@@ -48,8 +48,24 @@ fun customPalette(backgroundHex: String, filledHex: String): DossierColors? {
         )
         filled = hslToColor(filledHsl.first, filledHsl.second, filledHsl.third)
     }
+    // Standing out from the page is not enough: a mid-lightness fill can clear
+    // that check while leaving both inks at ~4.3:1, which is under AA on every
+    // filled button in the theme. Push the fill outward until a label reads.
+    var ink = bestInk(filled, INK_LIGHT, INK_DARK)
+    var inkSteps = 0
+    while (contrastRatio(ink, filled) < 4.5f && inkSteps < 12) {
+        inkSteps += 1
+        val outward = if (wcagLuminance(filled) > 0.18f) 1f else -1f
+        filledHsl = Triple(
+            filledHsl.first,
+            filledHsl.second,
+            (filledHsl.third + outward * 0.05f).coerceIn(0.04f, 0.96f),
+        )
+        filled = hslToColor(filledHsl.first, filledHsl.second, filledHsl.third)
+        ink = bestInk(filled, INK_LIGHT, INK_DARK)
+    }
 
-    val onFilled = bestInk(filled, INK_LIGHT, INK_DARK)
+    val onFilled = ink
     val feature = mix(filled, bg, 0.85f)
     val onFeature = bestInk(feature, INK_LIGHT, INK_DARK)
     val featureDark = wcagLuminance(feature) <= 0.55f

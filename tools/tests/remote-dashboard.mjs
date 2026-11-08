@@ -55,7 +55,7 @@ api.get = async (path) => {
 let dispose = await journal(ctx, root, {});
 assert(!root.textContent.includes('Loading the journal'));
 assert.equal(root.querySelectorAll('.journal-trade').length, 1);
-const scopeStrip = root.querySelector('.journal-scope__chips');
+const scopeStrip = root.querySelector('.journal-scope__track');
 assert(scopeStrip, 'the journal offers its folders as chips');
 assert([...scopeStrip.querySelectorAll('.chip')].some((chip) => chip.textContent === 'Live'), 'Live is on the scope strip');
 assert([...scopeStrip.querySelectorAll('.chip')].some((chip) => chip.textContent === 'Backtest'), 'Backtest is on the scope strip');
@@ -211,12 +211,12 @@ api.get = async (path) => {
 };
 let disposeScope = await journal(ctx, root, {});
 assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the Live scope hides the backtest dossier');
-[...root.querySelectorAll('.journal-scope__chips .chip')].find((chip) => chip.textContent === 'Backtest').click();
+[...root.querySelectorAll('.journal-scope__track .chip')].find((chip) => chip.textContent === 'Backtest').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(root.querySelectorAll('.journal-trade').length, 1, 'the Backtest scope shows it');
 assert(root.querySelector('.journal-trade__pair').textContent.includes('GBP'), 'the right dossier is listed');
 assert(scopedStatsRequest.includes('journal=backtest'), 'the stats call follows the scope');
-[...root.querySelectorAll('.journal-scope__chips .chip')].find((chip) => chip.textContent === 'All').click();
+[...root.querySelectorAll('.journal-scope__track .chip')].find((chip) => chip.textContent === 'All').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(root.querySelectorAll('.journal-trade').length, 2, 'All shows every journal');
 assert(scopedStatsRequest.includes('journal=all'), 'All passes journal=all');

@@ -784,10 +784,13 @@ function toneOfValue(value) {
   // -------------------------------------------------------------- strategies
 
   function renderStrategies() {
+    // One capsule per strategy: the name and its own delete action. They used to
+    // be a chip plus a separate round icon, so each name looked like two controls
+    // and the row's baseline wandered between them.
     render(strategyRoot,
       strategies.length
-        ? el('div', { class: 'row row--wrap' }, strategies.map((name) => el('span', { class: 'row', style: { gap: '4px' } },
-          chip(name),
+        ? el('div', { class: 'row row--wrap' }, strategies.map((name) => el('span', { class: 'strategy-chip' },
+          el('span', { class: 'strategy-chip__name', dir: 'auto', text: name }),
           iconButton('trash', { title: `Delete ${name}`, danger: true, onClick: () => deleteStrategy(name) }))))
         : state({ title: 'No strategies yet', text: 'Strategies group trades in the Analyze buckets.' }));
   }

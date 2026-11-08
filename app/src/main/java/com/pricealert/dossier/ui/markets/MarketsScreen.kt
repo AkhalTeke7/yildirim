@@ -1205,6 +1205,10 @@ private fun MarketCard(
                         focused = focusedPane,
                         onFocus = onFocusPane,
                     ),
+                    tool = tool,
+                    onTool = { tool = it },
+                    settings = settings,
+                    onDrawings = onDrawings,
                 )
             } else {
             PriceChart(
@@ -3226,6 +3230,10 @@ private fun SplitChartGrid(
     focused: Int,
     panes: List<PaneIndicatorUi>,
     style: ChartPaneStyle,
+    tool: DrawingTool,
+    onTool: (DrawingTool) -> Unit,
+    settings: AppSettings,
+    onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
 ) {
     // Any rows x columns the layout asks for: pane 0 is the shared chart, the
     // rest are the extra feeds in order. Each cell receives its own indicator
@@ -3237,8 +3245,8 @@ private fun SplitChartGrid(
                 for (column in 0 until layout.columns) {
                     val index = row * layout.columns + column
                     val paneUi = panes.getOrNull(index)
-                    if (index == 0) PaneChart(primary, 0, style, paneUi)
-                    else FeedPane(extra.getOrNull(index - 1), index, style, paneUi)
+                    if (index == 0) PaneChart(primary, 0, style, paneUi, tool, onTool, settings, onDrawings)
+                    else FeedPane(extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings)
                 }
             }
         }
@@ -3252,13 +3260,17 @@ private fun RowScope.FeedPane(
     index: Int,
     style: ChartPaneStyle,
     paneUi: PaneIndicatorUi?,
+    tool: DrawingTool,
+    onTool: (DrawingTool) -> Unit,
+    settings: AppSettings,
+    onDrawings: (String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit,
 ) {
     if (feed == null) {
         Spacer(Modifier.weight(1f))
         return
     }
     val snapshot by feed.state.collectAsStateCompat()
-    PaneChart(snapshot, index, style, paneUi)
+    PaneChart(snapshot, index, style, paneUi, tool, onTool, settings, onDrawings)
 }
 
 /** One cell: candles, the pane's own symbol label, overlays and quick indicator list. */
@@ -3268,9 +3280,46 @@ private fun RowScope.PaneChart(
     index: Int,
     style: ChartPaneStyle,
     paneUi: PaneIndicatorUi? = null,
+    tool: DrawingTool = DrawingTool.NONE,
+    onTool: (DrawingTool) -> Unit = {},
+    settings: AppSettings? = null,
+    onDrawings: ((String, (List<ChartDrawing>) -> List<ChartDrawing>) -> Unit)? = null,
 ) {
     val palette = Dossier.colors
     val focused = index == style.focused
+    // Per-pane drawing state: each pane has its own key `SYMBOL|*` and its own selection.
+    val drawingKey = ChartDrawings.key(snapshot.symbol, snapshot.interval)
+    val drawings = if (settings != null) remember(settings.chartDrawings, drawingKey) { ChartDrawings.decode(settings.chartDrawings, drawingKey) } else emptyList()
+    var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
+    var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var multiSelectMode by remember(drawingKey) { mutableStateOf(false) }
+    val selectDrawing: (String?) -> Unit = { id ->
+        if (id == null) { selectedDrawingId = null; selectedDrawingIds = emptySet() }
+        else {
+            if (id !in selectedDrawingIds) selectedDrawingIds = drawingUnitIds(drawings, id)
+            selectedDrawingId = id
+        }
+    }
+    val toggleSelection: (String) -> Unit = { id ->
+        val next = toggleDrawingUnit(drawings, selectedDrawingIds, id)
+        selectedDrawingIds = next
+        selectedDrawingId = if (id in next) id else next.firstOrNull()
+    }
+    val addDrawing: (ChartDrawing) -> Unit = { drawing ->
+        if (onDrawings != null) onDrawings(drawingKey) { current -> current + drawing }
+        // Select the new drawing like the main chart does
+        selectedDrawingIds = drawingUnitIds(listOf(drawing), drawing.id)
+        selectedDrawingId = drawing.id
+    }
+    val updateDrawing: (ChartDrawing) -> Unit = { updated ->
+        onDrawings?.invoke(drawingKey) { current -> current.map { if (it.id == updated.id && !it.locked) it.copy(t1 = updated.t1, p1 = updated.p1, t2 = updated.t2, p2 = updated.p2, stopPrice = updated.stopPrice) else it } }
+    }
+    val updateDrawingGroup: (List<ChartDrawing>) -> Unit = { updated ->
+        onDrawings?.invoke(drawingKey) { current ->
+            val byId = updated.associateBy { it.id }
+            current.map { if (it.id in byId && !it.locked) byId[it.id] ?: it else it }
+        }
+    }
     Box(
         Modifier.weight(1f).fillMaxHeight().padding(1.dp)
             .clip(RoundedCornerShape(6.dp))
@@ -3292,6 +3341,18 @@ private fun RowScope.PaneChart(
             bullColor = style.bull,
             bearColor = style.bear,
             candleAppearance = style.appearance,
+            drawings = drawings,
+            tool = tool,
+            onToolChange = onTool,
+            onAddDrawing = addDrawing,
+            onRemoveDrawing = { removed -> onDrawings?.invoke(drawingKey) { current -> deleteDrawingUnits(current, setOf(removed.id)) } },
+            selectedDrawingId = selectedDrawingId,
+            selectedDrawingIds = selectedDrawingIds,
+            multiSelectMode = multiSelectMode,
+            onSelectDrawing = selectDrawing,
+            onToggleSelection = toggleSelection,
+            onUpdateDrawing = updateDrawing,
+            onUpdateDrawingGroup = updateDrawingGroup,
             symbol = snapshot.symbol,
             timeframeLabel = intervalLabel(snapshot.interval),
             intervalMs = intervalMillis(snapshot.interval),

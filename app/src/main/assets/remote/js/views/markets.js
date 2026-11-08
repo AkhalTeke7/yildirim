@@ -946,8 +946,10 @@ export default async function marketsView(ctx, container, feature) {
       multiSelecting = false;
       multiSelectButton.setAttribute('aria-pressed', 'false');
       chart.setMultiSelectMode(false);
+      for (const e of paneCharts.values()) e.chart.setMultiSelectMode(false);
     }
     chart.setTool(id);
+    for (const e of paneCharts.values()) e.chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));
     paintGroupState(id);
     if (id !== 'none') {
@@ -1902,7 +1904,7 @@ export default async function marketsView(ctx, container, feature) {
         icon('indicators', 14), el('span', { text: 'Indicators' }),
         el('span', { class: 'chart-active-indicators__count', text: String(items.length) }),
         el('span', { class: `chart-active-indicators__chevron${isOpen ? ' is-open' : ''}` }, icon('chevron', 13)));
-      const rows = indicatorListOpen ? items.map(item => {
+      const rows = isOpen ? items.map(item => {
         const visible = !hidden.has(item.id);
         const hasDashboard = results.some(row => row.item.id === item.id
           && (row.result?.table?.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || '')));
@@ -2085,26 +2087,75 @@ export default async function marketsView(ctx, container, feature) {
     return pane?.symbol ? `${pane.symbol} \u00b7 ${pane.interval}` : `Pane ${index + 1} \u00b7 empty`;
   }
 
+  // Per-pane drawing persistence so extra panes can be drawn on, not just pane 0.
+  function paneDrawingKey(pane) { return `yildirim.webDrawings.${pane?.symbol || ''}|*`; }
+  function persistDrawingsForPane(pane, list) {
+    const key = paneDrawingKey(pane);
+    pendingDrawings.set(key, list);
+    try { localStorage.setItem(key, JSON.stringify(list)); localStorage.setItem(`${key}.pending`, '1'); } catch {}
+    window.clearTimeout(drawingSyncTimers.get(key));
+    drawingSyncTimers.set(key, window.setTimeout(async () => {
+      drawingSyncTimers.delete(key);
+      if (!pane?.symbol || !pane?.interval) return;
+      const supported = list.filter((d) => chart.supportedSyncTools.has(d.tool));
+      const previous = drawingSyncInFlight.get(key) || Promise.resolve();
+      const write = previous.catch(() => {}).then(() => api.put('/api/markets/drawings', { symbol: pane.symbol, interval: pane.interval, drawings: supported }));
+      drawingSyncInFlight.set(key, write);
+      try {
+        await write;
+        rememberSynced(key, supported);
+        if (pendingDrawings.get(key) === list) {
+          pendingDrawings.delete(key);
+          try { localStorage.removeItem(`${key}.pending`); } catch {}
+          if (!disposed && paneDrawingKey(pane) === key) refreshDrawingsForPane(pane);
+        }
+      } catch (error) { renderStatus(`Drawings saved in this browser; phone sync failed: ${error.message}`); }
+      finally { if (drawingSyncInFlight.get(key) === write) drawingSyncInFlight.delete(key); }
+    }, 350));
+  }
+  async function refreshDrawingsForPane(pane) {
+    const key = paneDrawingKey(pane);
+    const version = ++drawingFetchVersion;
+    if (!pane?.symbol || !pane?.interval || pendingDrawings.has(key)) return;
+    try {
+      const result = await api.get(`/api/markets/drawings${query({ symbol: pane.symbol, interval: pane.interval })}`);
+      if (!disposed && version === drawingFetchVersion && paneDrawingKey(pane) === key && !pendingDrawings.has(key) && Array.isArray(result.drawings)) {
+        const entry = [...paneCharts.values()].find(e => e.snapshot?.symbol === pane.symbol && e.snapshot?.interval === pane.interval);
+        const local = (() => { try { const raw = localStorage.getItem(key); const arr = raw ? JSON.parse(raw) : []; return Array.isArray(arr) ? arr : []; } catch { return []; } })();
+        const merged = (() => { const known = syncedIds(key); const byId = new Map(); (result.drawings || []).forEach((d) => { const cached = local.find(item => item.id === d.id); byId.set(d.id, { ...cached, ...d }); }); local.forEach((d) => { if (!byId.has(d.id) && (!chart.supportedSyncTools.has(d.tool) || !known.has(d.id))) byId.set(d.id, d); }); return [...byId.values()]; })();
+        // Find pane chart that owns this key
+        for (const e of paneCharts.values()) { if (paneDrawingKey(e.snapshot) === key) e.chart.setDrawings(merged); }
+        rememberSynced(key, result.drawings);
+      }
+    } catch {}
+  }
   function ensurePane(index) {
     let entry = paneCharts.get(index);
     if (entry) return entry;
     const label = el('span', { class: 'chart-pane__label', text: `Pane ${index + 1}` });
-    // A pane appears the moment the layout changes, but its indicators are only
-    // listed after the next insights round trip. Start it in the panel's current
-    // state — and hidden — so a new pane cannot flash an open list first.
     const paneIndicatorList = el('div', { class: 'chart-active-indicators' });
     paneIndicatorList.hidden = true;
-    paneIndicatorList.classList.toggle('is-collapsed', !indicatorListOpen);
+    paneIndicatorList.classList.toggle('is-collapsed', !(indicatorListOpenByPane.get(index) ?? false));
     const root = el('div', { class: 'chart chart--pane', 'data-pane': String(index) }, label, paneIndicatorList);
     paneGrid.appendChild(root);
-    const paneChart = createChart(root, { onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null) });
-    // A pane created after the initial load (for example when switching from one
-    // chart to a 3×3 grid) must start with the same skin and candle palette as pane 0.
+    entry = { root, label, chart: null, indicatorList: paneIndicatorList, snapshot: { symbol: '', interval: '' } };
+    const paneChart = createChart(root, {
+      onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null),
+      onDrawingsChange: (list) => persistDrawingsForPane(entry.snapshot, list),
+      onToolChange: selectDrawingTool,
+      onSelectionChange: (drawing, selection = [], reason = 'tap') => {
+        // Share global selection but show menu per pane
+        selectedDrawing = drawing;
+        if (!drawing) { drawingMenu.style.display = 'none'; return; }
+        if (reason !== 'tap') { if (drawingMenu.style.display !== 'none') drawingMenu.style.display = 'none'; return; }
+        buildDrawingMenu(drawing, selection);
+        drawingMenu.style.display = 'flex';
+        clampDmenu();
+      },
+    });
     paneChart.setStyle(currentChartStyle());
     paneChart.redraw();
-    entry = { root, label, chart: paneChart, indicatorList: paneIndicatorList };
-    // Tapping a pane makes the instrument menu and the timeframe rail act on it
-    // instead of the shared chart.
+    entry.chart = paneChart;
     root.addEventListener('pointerdown', () => focusPane(index), true);
     root.addEventListener('focusin', () => focusPane(index));
     paneCharts.set(index, entry);
@@ -2192,7 +2243,7 @@ export default async function marketsView(ctx, container, feature) {
       const entry = ensurePane(index);
       const pane = payload.panes.find((item) => item.index === index);
       entry.label.textContent = paneLabelText(pane, index);
-      if (pane) { entry.snapshot = pane; entry.chart.update(pane); hydratePaneHidden(index, pane); }
+      if (pane) { entry.snapshot = pane; entry.chart.update(pane); hydratePaneHidden(index, pane); refreshDrawingsForPane(pane); }
     }
     for (const index of [...paneCharts.keys()]) {
       if (index >= paneLayout.count) dropPane(index);

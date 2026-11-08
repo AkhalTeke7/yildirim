@@ -1581,24 +1581,6 @@ private fun MarketCard(
     }
 }
 
-/**
- * The floating drawing menu — one draggable card for the selected drawing.
- *
- * Styled after the object menu of the web terminal: a light rounded card, a small
- * caps title with the drawing's price range in mono underneath, a hairline divider
- * and one icon+label row per action — the destructive row last, in red. The same
- * card frames the multi-selection menu, so there is exactly one floating panel
- * over the chart; creating an alert goes through its "Alert from box" entry, which
- * opens [DrawingAlertDialog] as a regular dialog instead of a second floating panel.
- *
- * The surface deliberately keeps the reference menu's light look in every app
- * theme (the chart underneath is almost always a dark skin). To follow the app
- * theme instead, point [menuSurface], [menuInk], [menuMuted], [menuDim],
- * [menuHairline] and [menuDanger] at the Dossier palette.
- */
-/** Floating menu now follows the app theme — Night/Day/Dawn/Navy all stay legible. */
-private val menuDanger: Color get() = Dossier.colors.red
-
 /** "4084.28 - 4071.16" — the drawing's high–low range in the pair's precision. */
 private fun drawingMenuSubtitle(drawing: ChartDrawing, precision: Int): String {
     fun fmt(v: Double) = String.format(Locale.US, "%.${precision}f", v)
@@ -1609,7 +1591,25 @@ private fun drawingMenuSubtitle(drawing: ChartDrawing, precision: Int): String {
     }
 }
 
-/** Shared draggable frame of the floating drawing menu; the header is the only grip. */
+/**
+ * The floating drawing menu — one draggable card for the selected drawing.
+ *
+ * Modelled on the object menu of the web terminal: a rounded card, a small caps
+ * title with the drawing's price range in mono underneath, a hairline divider and
+ * one icon+label row per action — the destructive row last, in red. The same card
+ * frames the multi-selection menu, so there is exactly one floating panel over the
+ * chart; creating an alert goes through its "Alert from box" entry, which opens
+ * [DrawingAlertDialog] as a regular dialog instead of a second floating panel.
+ *
+ * The surface follows the app theme rather than the reference's fixed light look,
+ * so Night, Day, Dawn, Navy and a custom palette all stay legible. Colours are read
+ * from `Dossier.colors` inside the composables that draw the card: a module-level
+ * `val x: Color get() = Dossier.colors.red` is a composable call in a property
+ * getter and the compiler rejects it (`menuDanger` used to be exactly that), so the
+ * callers resolve their palette local and close over it.
+ *
+ * This is the shared draggable frame; the header is the only grip.
+ */
 @Composable
 private fun DrawingMenuCard(
     bounds: IntSize,
@@ -1747,6 +1747,8 @@ private fun FloatingDrawingToolbar(
     onDelete: () -> Unit,
     onAlert: (() -> Unit)? = null,
 ) {
+    val palette = Dossier.colors
+    val menuDanger = palette.red
     val swatch = drawing.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
     val lineColor = swatch?.let { Color(it) } ?: fallbackColor
     val fillSwatch = drawing.fillColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
@@ -1814,6 +1816,9 @@ private fun MultipleDrawingToolbar(
     onColor: () -> Unit, onFill: () -> Unit, onWidth: () -> Unit, onOpacity: () -> Unit,
     onDash: () -> Unit, onChannelWidth: () -> Unit,
 ) {
+    val palette = Dossier.colors
+    val menuDanger = palette.red
+    val menuMuted = palette.muted
     val shared = setOf(DrawingTool.TREND, DrawingTool.HLINE, DrawingTool.VLINE, DrawingTool.RECT, DrawingTool.LONG, DrawingTool.SHORT)
     val sameStorage = drawings.map { it.tool in shared }.distinct().size <= 1
     val low = drawings.minOf { minOf(it.p1, it.p2) }

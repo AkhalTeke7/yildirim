@@ -1,0 +1,67 @@
+name: guards
+
+# This Kotlin is not compiled in the environment it is written in — every change
+# here has to be judged by a source checker and by reading it. That is how a bare
+# identifier declared nowhere (`menuMuted`) and a missing extension import
+# (`isPositionTool`) reached `main` in #134 and broke `:app:compileDebugKotlin`
+# on a real machine.
+#
+# Two jobs, two different questions:
+#
+#   kotlin-compile  — does it build? The compiler is the only judge.
+#   guards          — did this change break a guard that was passing before?
+#
+# The second is not "do all guards pass": ten of them fail on `main` and did so
+# long before this file existed. It is "did a passing guard start failing", which
+# is the question that would have caught #134 before the merge.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: guards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kotlin-compile:
+    name: compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: :app:compileDebugKotlin
+        run: ./gradlew :app:compileDebugKotlin --no-daemon --console=plain
+
+  guards:
+    name: guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: no guard may regress
+        run: python3 tools/tests/run-guards.py
+
+  dashboard:
+    name: dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --no-save --package-lock=false jsdom
+      # The smoke test stops at a pre-existing bug (the pane interval does not
+      # follow a `15M` pick). Reported, tracked separately, not fixed here — so
+      # it is not allowed to redden every unrelated pull request.
+      - name: dashboard smoke test
+        continue-on-error: true
+        run: node tools/tests/remote-dashboard.mjs

@@ -22,8 +22,29 @@ two cases that cannot be explained any other way:
      parameters) and no module-wide declaration makes it visible there.
 
 Everything else is left alone, which is what keeps it free of the false
-positives a real scope analysis would produce. Verified quiet across all 114
+positives a real scope analysis would produce. Verified quiet across all 139
 files, and both rules were mutation-tested against the two bugs above.
+
+It caught `menuMuted` in `MarketsScreen.kt` (`color = menuMuted`, declared
+nowhere) and the report was read as pre-existing noise, so it merged and broke
+`:app:compileDebugKotlin` on a real machine. Two things follow from that:
+
+  - a guard that prints FAILED means the compiler will too — never reclassify one
+    as "baseline" without a build to prove it, and
+  - `tools/tests/run-guards.py` now compares against a recorded baseline so a
+    guard that starts failing fails the change, while the ten that were already
+    red stay red without hiding a new one.
+
+Two false positives were fixed in the same pass, both of which would have made
+the guard easy to ignore: `splitCells` is expression-bodied, and reading "its"
+brace body found the *next* function's, attributing `interactive` to the wrong
+function; and `require` (Kotlin stdlib) was flagged because the module happens to
+declare `ApplicationCall.require` elsewhere.
+
+Still not detected, deliberately: an extension declared in another package and
+called without an import (`isPositionTool`). Distinguishing it from
+`Regex.matches` needs type inference; a `\w+\.\w+\(` rule flagged four
+stdlib calls, so it was removed rather than shipped noisy.
 
 Run: python3 tools/tests/check-unresolved-references.py
 """
@@ -39,6 +60,14 @@ SRC = ROOT / "app/src/main/java"
 # Kotlin literals and keywords that are never "declared".
 LITERALS = {
     "true", "false", "null", "it", "this", "super", "Unit", "Nothing",
+}
+
+# Kotlin stdlib callables. A bare identifier never resolves to another package's
+# extension, so a same-named extension elsewhere in the module is not a candidate.
+STDLIB = {
+    "require", "check", "error", "run", "let", "also", "apply", "with", "repeat",
+    "lazy", "arrayOf", "listOf", "mapOf", "setOf", "emptyList", "emptyMap",
+    "maxOf", "minOf", "abs", "println", "TODO", "synchronized",
 }
 
 problems: list[str] = []
@@ -189,12 +218,56 @@ def module_declarations(text: str) -> set[str]:
     return names
 
 
+def function_end(text: str, close_paren: int) -> int:
+    """Where a function's declaration stops.
+
+    A brace body ends at its matching `};` an expression body (`= expr`) ends at
+    the end of that expression. Reading the brace body of an expression-bodied
+    function finds the *next* function's braces instead, which makes the next
+    function's locals look like they belong to this one — that is how
+    `inlineMarkdown`'s `interactive` was reported against `splitCells`.
+    """
+    after = close_paren + 1
+    # skip a return type, an `=`, or whitespace up to the body
+    eq = re.search(r"=\s*", text[after:after + 200])
+    brace = re.search(r"\{", text[after:after + 200])
+    if eq and (not brace or eq.start() < brace.start()):
+        # expression body: run to the end of the line, plus any wrapped lines
+        start = after + eq.end()
+        index, depth = start, 0
+        while index < len(text):
+            char = text[index]
+            if char in "([{":
+                depth += 1
+            elif char in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif char == "\n" and depth == 0:
+                # a wrapped expression continues while the next line is indented
+                # and does not open a new declaration
+                rest = text[index + 1:]
+                nxt = rest.split("\n", 1)[0]
+                if nxt.strip() and not re.match(r"\s*(?:@\w+|fun |private |internal |public |val |var )", nxt):
+                    index += 1
+                    continue
+                break
+            index += 1
+        return start, index
+    return -1, -1
+
+
 def top_level_spans(text: str) -> list[tuple[int, int, int, str, set[str]]]:
     """(start, body start, end, name, parameters) for each top-level function."""
     spans = []
     for match in TOP_FUN.finditer(text):
         open_paren = match.end() - 1
         close_paren = matching_paren(text, open_paren)
+        expr_start, expr_end = function_end(text, close_paren)
+        if expr_start != -1:
+            params = parameter_names(text[open_paren + 1:close_paren])
+            spans.append((match.start(), expr_start, expr_end, match.group(1), params))
+            continue
         body = text.find("{", close_paren)
         if body == -1:
             continue
@@ -241,6 +314,8 @@ def names_visible_in(text: str, body: int, end: int) -> set[str]:
 # --------------------------------------------------------------------------
 
 ARGUMENT = re.compile(r"([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\s*(?=[,)])")
+
+
 
 
 def main() -> int:
@@ -297,6 +372,11 @@ def main() -> int:
             line = text[:offset].count("\n") + 1
 
             if value not in known:
+                # `require` is Kotlin stdlib; a name declared on a receiver in
+                # another package (`ApplicationCall.require`) is not what a bare
+                # identifier resolves to, and stdlib is not in `known`.
+                if value in STDLIB:
+                    continue
                 problems.append(
                     f"{relative}:{line} '{argument} = {value}' — "
                     f"'{value}' is declared nowhere in the module"

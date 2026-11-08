@@ -46,9 +46,13 @@ export default async function marketsView(ctx, container, feature) {
   const dashboardInputs = new Map();
   let activeIndicators = [];
   let primaryIndicatorResults = [];
-  // Collapsed on first paint: the list is a tool, not the content. It remembers
-  // the user's own choice for the session after they open it.
-  let indicatorListOpen = false;
+  // Per-pane indicator state so multi-chart panes are fully independent:
+  // collapsed/expanded, active lists and dashboard expansions must not leak
+  // across panes (the bug was one global boolean + one global active list).
+  const activeByPane = new Map(); // index -> attached[]
+  const indicatorListOpenByPane = new Map(); // index -> boolean
+  const expandedByPane = new Map(); // index -> Set<id>
+  const indicatorListOpen = false;
   // The menu itself comes from the phone (GET /api/markets/panes → layouts); this
   // copy is only the fallback until the first payload lands.
   let paneLayouts = [
@@ -1847,25 +1851,25 @@ export default async function marketsView(ctx, container, feature) {
     indicatorIssueText.textContent = issues.slice(0, 2).join(' · ') + (issues.length > 2 ? ` · +${issues.length - 2} more` : '');
   }
 
-  function paintIndicatorResults(target, results, pane = snapshot) {
+  function paintIndicatorResults(target, results, pane = snapshot, paneIndex = 0) {
     const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
     const hidden = hiddenFor(pane);
+    const expandedSet = expandedByPane.get(paneIndex) ?? expandedDashboards;
     for (const { item, result } of results) {
       if (!result || result.overlay === false || hidden.has(item.id)) continue;
       for (const key of Object.keys(merged).filter(key => key !== 'tables')) merged[key].push(...(result[key] || []));
       if (result.table) {
-        // The large Order Blocks dashboard starts hidden; its chart drawings remain visible.
         const isOrderBlock = (result.table.cells || []).some(cell => /^(LEGS|ORDER BLOCKS\s*\()/i.test(cell.text || ''));
-        if (!isOrderBlock || expandedDashboards.has(item.id)) merged.tables.push(result.table);
+        if (!isOrderBlock || expandedSet.has(item.id)) merged.tables.push(result.table);
       }
     }
     target.setInsights(merged);
   }
 
   function repaintIndicatorResults() {
-    paintIndicatorResults(chart, primaryIndicatorResults, snapshot);
-    for (const entry of paneCharts.values()) {
-      paintIndicatorResults(entry.chart, entry.indicatorResults || [], entry.snapshot);
+    paintIndicatorResults(chart, primaryIndicatorResults, snapshot, 0);
+    for (const [paneIndex, entry] of paneCharts.entries()) {
+      paintIndicatorResults(entry.chart, entry.indicatorResults || [], entry.snapshot, paneIndex);
     }
   }
 
@@ -1878,24 +1882,26 @@ export default async function marketsView(ctx, container, feature) {
    */
   function renderIndicatorList() {
     const targets = [
-      { list: indicatorList, pane: snapshot, results: primaryIndicatorResults },
-      ...[...paneCharts.values()].map(entry => ({
-        list: entry.indicatorList, pane: entry.snapshot, results: entry.indicatorResults || [],
+      { index: 0, list: indicatorList, pane: snapshot, results: primaryIndicatorResults },
+      ...[...paneCharts.entries()].map(([paneIndex, entry]) => ({
+        index: paneIndex, list: entry.indicatorList, pane: entry.snapshot, results: entry.indicatorResults || [],
       })),
     ];
     for (const target of targets) {
-      const { list, pane, results } = target;
+      const { index, list, pane, results } = target;
       const hidden = hiddenFor(pane);
-      const items = activeIndicators;
+      const items = activeByPane.get(index) ?? activeIndicators;
+      const expandedSet = expandedByPane.get(index) ?? expandedDashboards;
+      const isOpen = indicatorListOpenByPane.get(index) ?? false;
       if (!items.length) { render(list); list.hidden = true; continue; }
       list.hidden = false;
-      list.classList.toggle('is-collapsed', !indicatorListOpen);
+      list.classList.toggle('is-collapsed', !isOpen);
       const toggle = el('button', { type: 'button', class: 'chart-active-indicators__toggle',
-        'aria-expanded': String(indicatorListOpen), 'aria-label': indicatorListOpen ? 'Collapse indicators' : 'Expand indicators',
-        onClick: () => { indicatorListOpen = !indicatorListOpen; renderIndicatorList(); } },
+        'aria-expanded': String(isOpen), 'aria-label': isOpen ? 'Collapse indicators' : 'Expand indicators',
+        onClick: () => { indicatorListOpenByPane.set(index, !isOpen); renderIndicatorList(); } },
         icon('indicators', 14), el('span', { text: 'Indicators' }),
         el('span', { class: 'chart-active-indicators__count', text: String(items.length) }),
-        el('span', { class: `chart-active-indicators__chevron${indicatorListOpen ? ' is-open' : ''}` }, icon('chevron', 13)));
+        el('span', { class: `chart-active-indicators__chevron${isOpen ? ' is-open' : ''}` }, icon('chevron', 13)));
       const rows = indicatorListOpen ? items.map(item => {
         const visible = !hidden.has(item.id);
         const hasDashboard = results.some(row => row.item.id === item.id
@@ -1908,10 +1914,13 @@ export default async function marketsView(ctx, container, feature) {
             icon(visible ? 'eye' : 'eyeOff', 15)),
           el('button', { type: 'button', class: 'chart-active-indicators__action', title: 'Indicator settings', 'aria-label': `Settings for ${item.title || 'indicator'}`, onClick: () => openIndicatorSettings(item, pane) }, icon('sliders', 15)),
           hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
-            'aria-expanded': String(expandedDashboards.has(item.id)),
-            'aria-label': `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
-            title: `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table`, onClick: () => {
-              if (expandedDashboards.has(item.id)) expandedDashboards.delete(item.id); else expandedDashboards.add(item.id);
+            'aria-expanded': String(expandedSet.has(item.id)),
+            'aria-label': `${expandedSet.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
+            title: `${expandedSet.has(item.id) ? 'Collapse' : 'Show'} table`, onClick: () => {
+              const set = expandedByPane.get(index) ?? new Set(expandedDashboards);
+              if (set.has(item.id)) set.delete(item.id); else set.add(item.id);
+              expandedByPane.set(index, set);
+              if (set.has(item.id)) expandedDashboards.add(item.id); else expandedDashboards.delete(item.id);
               // Expansion must also request the script's detailed rows; merely
               // showing the already-collapsed table leaves the OB section empty.
               insightGeneration += 1;
@@ -1998,43 +2007,48 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   async function loadInsights() {
-    const symbol = snapshot.symbol;
-    const interval = snapshot.interval;
-    if (!symbol || !interval || !(snapshot.candles || []).length) {
-      chart.setInsights(null); showIndicatorIssues([]); return;
-    }
+    // Per-pane insights: each pane fetches its own attached list so multi-chart
+    // panes are fully independent (adding an indicator to pane 0 must not appear
+    // in pane 1, and expanding one list must not expand all).
+    const allPanes = [{ index: 0, chart, snapshot }, ...[...paneCharts.entries()].map(([paneIndex, entry]) => ({ index: paneIndex, chart: entry.chart, snapshot: entry.snapshot, entry }))].filter(t => t.snapshot?.symbol && t.snapshot?.interval && (t.snapshot.candles || []).length);
+    if (!allPanes.length) { chart.setInsights(null); showIndicatorIssues([]); return; }
     const version = ++insightGeneration;
     insightLoading = true;
     try {
-      const payload = await api.get(`/api/indicators/chart${query({ symbol, interval })}`);
-      if (disposed || version !== insightGeneration) return;
-      activeIndicators = (payload.attached || []).filter(item => item.visible !== false);
-      // The phone owns the hidden set; adopt it so a tab switch (or a second
-      // browser) shows the same thing. Only this chart was asked about (the
-      // attachments are shared), so its own key is the one that gets replaced.
-      if (Array.isArray(payload.hidden)) {
-        const key = scopeKey({ symbol, interval });
-        if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));
-        else hiddenByScope.delete(key);
+      // Fetch attached lists per pane (could be same symbol, but each pane keeps its own copy)
+      for (const paneTarget of allPanes) {
+        const { index, snapshot: paneSnap } = paneTarget;
+        try {
+          const payload = await api.get(`/api/indicators/chart${query({ symbol: paneSnap.symbol, interval: paneSnap.interval })}`);
+          if (disposed || version !== insightGeneration) return;
+          const attached = (payload.attached || []).filter(item => item.visible !== false);
+          activeByPane.set(index, attached);
+          if (index === 0) activeIndicators = attached;
+          if (Array.isArray(payload.hidden)) {
+            const key = scopeKey(paneSnap);
+            if (payload.hidden.length) hiddenByScope.set(key, new Set(payload.hidden));
+            else hiddenByScope.delete(key);
+          }
+        } catch { activeByPane.set(index, []); }
       }
       renderIndicatorList();
-      const targets = [{ index: 0, chart, snapshot }, ...[...paneCharts.entries()].map(([index, entry]) => ({ index, chart: entry.chart, snapshot: entry.snapshot, entry }))];
       const issues = [];
-      for (const target of targets) {
+      for (const target of allPanes) {
         const pane = target.snapshot;
-        if (!pane?.symbol || !pane?.interval || !(pane.candles || []).length) continue;
+        const items = activeByPane.get(target.index) || [];
         const results = [];
-        for (const item of activeIndicators) {
+        const expandedSet = expandedByPane.get(target.index) ?? expandedDashboards;
+        for (const item of items) {
           const settings = { ...(item.settings || {}) };
           const dashboardInput = dashboardInputs.get(item.id);
-          if (dashboardInput && expandedDashboards.has(item.id)) settings[dashboardInput] = 'true';
+          if (dashboardInput && expandedSet.has(item.id)) settings[dashboardInput] = 'true';
           const body = { attachmentId: item.id, symbol: pane.symbol, interval: pane.interval, settings };
           if (target.index) body.paneIndex = target.index;
           try {
             const answer = await api.post('/api/indicators/run', body);
             if (disposed || version !== insightGeneration) return;
-            const dashboardInput = (answer?.inputs || []).find(input => input.title === 'Show Order Blocks Table' && input.kind === 'BOOL');
-            if (dashboardInput?.id) dashboardInputs.set(item.id, dashboardInput.id);
+            const dashInput = (answer?.inputs || []).find(input => input.title === 'Show Order Blocks Table' && input.kind === 'BOOL');
+            if (dashInput?.id) dashboardInputs.set(item.id, dashInput.id);
             if (answer?.error) {
               const error = answer.error;
               const location = error.line > 0 ? ` (line ${error.line}${error.column > 0 ? `:${error.column}` : ''})` : '';
@@ -2050,9 +2064,7 @@ export default async function marketsView(ctx, container, feature) {
           }
         }
         if (target.entry) target.entry.indicatorResults = results; else primaryIndicatorResults = results;
-        // Each pane draws its own instrument, so it answers to its own hidden set.
-        if (target.entry) paintIndicatorResults(target.chart, results, pane);
-        else paintIndicatorResults(target.chart, results, snapshot);
+        paintIndicatorResults(target.chart, results, pane, target.index);
       }
       showIndicatorIssues(issues);
       renderIndicatorList();

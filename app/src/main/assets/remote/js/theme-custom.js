@@ -119,6 +119,27 @@ function raiseToContrast(hex, against, direction, minContrast) {
   return hslToHex(hsl.h, hsl.s, l);
 }
 
+/**
+ * Push `hex` lighter or darker (whichever its own ink prefers) until a label on
+ * it clears 4.5:1. A fill that only *sort of* contrasts is the one place a theme
+ * silently produces unreadable buttons.
+ */
+function ensureInkContrast(hex) {
+  const inkFor = (candidate) => bestInk(candidate, [INK_LIGHT, INK_DARK]);
+  if (contrastRatio(inkFor(hex), hex) >= 4.5) return hex;
+  const hsl = hexToHsl(hex);
+  if (!hsl) return hex;
+  // Move away from mid-grey: a light fill gets lighter, a dark one darker.
+  const outward = relativeLuminance(hex) > 0.18 ? 1 : -1;
+  let { l } = hsl;
+  for (let step = 0; step < 12; step += 1) {
+    l = clamp(l + outward * 0.05, 0.04, 0.96);
+    const candidate = hslToHex(hsl.h, hsl.s, l);
+    if (contrastRatio(inkFor(candidate), candidate) >= 4.5) return candidate;
+  }
+  return hex;
+}
+
 /** Pick the candidate ink with the stronger contrast on `surface`. */
 function bestInk(surface, candidates) {
   return candidates.reduce((best, ink) => (contrastRatio(ink, surface) > contrastRatio(best, surface) ? ink : best), candidates[0]);
@@ -151,10 +172,15 @@ export function deriveCustomTheme(backgroundHex, filledHex) {
   const muted = mixHex(bone, bg, 0.40);
   const dim = mixHex(bone, bg, 0.66);
 
-  // Filled controls: the user's hex, nudged until it stands on the page.
+  // Filled controls: the user's hex, nudged until it stands on the page *and*
+  // until one of the two inks reads on it. Standing out from the page is not
+  // enough: a mid-lightness fill (a lavender on a cream page, say) can clear the
+  // backdrop check while leaving both black and white text at ~4.3:1, which is
+  // under AA on every filled button in that theme. The fill is pushed toward the
+  // far end of its own lightness scale until a label clears 4.5:1.
   const direction = dark ? 1 : -1;
   const filled0 = rgbToHex(parseChannel(filledHex));
-  const filled = raiseToContrast(filled0, bg, direction, 2.4);
+  const filled = ensureInkContrast(raiseToContrast(filled0, bg, direction, 2.4));
   const onFilled = bestInk(filled, [INK_LIGHT, INK_DARK]);
 
   // Feature card: a whisper of the button colour on the page, with readable ink.
@@ -183,7 +209,9 @@ export function deriveCustomTheme(backgroundHex, filledHex) {
     '--grain': dark ? 0.05 : 0.035,
     '--shadow': dark ? '0 18px 50px rgba(0, 0, 0, 0.55)' : '0 18px 44px rgba(60, 52, 38, 0.16)',
     '--accent': red,
-    '--on-accent': '#ffffff',
+    // Measured, not assumed: the accent pill's label must clear 4.5:1 on whatever
+    // red this page derives, exactly as `CustomPalette.kt` does on the phone.
+    '--on-accent': bestInk(red, ['#ffffff', '#141413']),
     '--filled': filled,
     '--on-filled': onFilled,
     '--feature': feature,

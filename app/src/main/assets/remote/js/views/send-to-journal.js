@@ -31,6 +31,13 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
   const plan = detectTradePlan(drawings);
   const position = drawings.find((drawing) => isPosition(drawing.tool)) || null;
   const noteDrawing = drawings.find((drawing) => String(drawing.note || '').trim());
+  // The chart already decided what happened to the position: the box has a clock
+  // (`t1`..`t2`) and the candles inside it say whether the stop or the target
+  // came first. Filing every plan as OPEN is what left a stopped trade reading
+  // "open" in the journal — the trader had to notice by eye and correct it.
+  const chartVerdicts = typeof chart.getPositionVerdicts === 'function' ? chart.getPositionVerdicts() : {};
+  const verdict = (position && chartVerdicts[position.id]) || null;
+  const decided = !!verdict && verdict.closed && verdict.outcome !== 'open';
   const isShort = (plan?.direction || '').toLowerCase() === 'short';
   const stop = plan && Number.isFinite(plan.stop) ? plan.stop : null;
   const entry = plan && Number.isFinite(plan.entry) ? plan.entry : null;
@@ -182,8 +189,20 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
     : el('div', { class: 'send-journal__levels' },
         el('span', { class: 'send-journal__hint' },
           'No levels on the chart — the snapshot is filed as analysis. Draw a position tool or a line noted TP / SL to file a trade.'));
+  // What the chart already decided, stated before the trader commits: a stopped
+  // box files as a LOSS at its stop, a finished one as a WIN at its target, and a
+  // box whose clock ran out as a WIN/LOSS at the closing mark it printed.
+  const verdictRow = verdict ? el('div', { class: 'send-journal__levels' },
+    el('span', { class: 'send-journal__chip' },
+      decided ? `${verdict.outcome === 'stop' ? 'STOPPED' : verdict.outcome === 'target' ? 'TARGET HIT' : 'CLOSED'} @ ${number(verdict.price)}`
+        : 'Still open — the box has not ended'),
+    Number.isFinite(verdict.rMultiple)
+      ? el('span', { class: 'send-journal__chip' }, `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}R`) : null,
+    el('span', { class: 'send-journal__hint' }, decided
+      ? 'The chart decided this trade inside the box; it files as a result.'
+      : 'Files as OPEN until the box reaches its stop, its target or its right edge.')) : null;
 
-  const body = el('div', { class: 'send-journal' }, preview, summary,
+  const body = el('div', { class: 'send-journal' }, preview, summary, verdictRow,
     el('div', { class: 'field__label', text: 'Send journal to?' }), journalRow, journalCreateRoot,
     el('div', { class: 'field__label', text: 'Strategy' }), strategyRow, note,
     el('div', { class: 'field__label', text: 'Attachments' }), attachRow, attachList, status);
@@ -233,15 +252,15 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             pair: snapshot.pair || pairFromSymbol(snapshot.symbol),
             journalDate: date,
             direction: hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis',
-            // A plan without a result is OPEN; a snapshot with no levels is
-            // ANALYSIS. Neither is a breakeven close — `BE` is only ever chosen by
-            // the trader, and the phone no longer invents it for a blank row.
-            result: hasPlan ? 'OPEN' : 'ANALYSIS',
+            // A decided box files its verdict; a plan still running is OPEN; a
+            // snapshot with no levels is ANALYSIS. None of them is a breakeven
+            // close — `BE` is only ever chosen by the trader.
+            result: decided ? (verdict.outcome === 'stop' ? 'LOSS' : 'WIN') : hasPlan ? 'OPEN' : 'ANALYSIS',
             entry: entry != null ? number(entry) : '',
             // The plan's target goes to `target`, never to `exit`. `exit` is the
             // fill, and writing the target there claimed the take-profit had been
             // hit — which is what let an open entry look closed.
-            exit: '',
+            exit: decided ? number(verdict.price) : '',
             target: target != null ? number(target) : '',
             // Only what the trader typed. This used to write the plan's R:R here
             // as a positive percentage ("2.37%"), on the idea that risk is one
@@ -250,7 +269,11 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             // looking like a winner: the row printed +2.37% next to OPEN, and the
             // net total counted profit from trades that had not closed. The
             // reward already has a home — `target`, next to `risk`.
-            pnl: '',
+            // Only a closed trade carries a P&L. Reading the box's own R is the
+            // number the chart prints on the drawing, so the row and the picture
+            // agree; a running plan keeps the column empty.
+            pnl: decided && Number.isFinite(verdict.rMultiple)
+              ? `${verdict.rMultiple >= 0 ? '+' : ''}${(verdict.rMultiple * 100).toFixed(2)}%` : '',
             risk: ratio ? `1:${ratio.toFixed(2)}` : '',
             stop: stop != null ? number(stop) : '',
             timeframe: snapshot.intervalLabel || snapshot.interval || '',

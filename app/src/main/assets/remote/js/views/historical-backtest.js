@@ -343,12 +343,28 @@ export function openHistoricalBacktest(symbol, host = null) {
         return false;
       }
       if (!data.found) { running = false; setMessage('End of downloaded history.'); return false; }
-      const chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
+      let chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
       if (!chunk.length) { running = false; setMessage('End of the offered history — the newest downloaded day stays on the chart.'); return false; }
+      // Fill tiny missing M1 inside the bucket with flat bars so 1m-5m does not
+      // show a price gap between aggregated candles. We never invent a whole
+      // empty bucket (weekend) — only fill when the bucket had at least one
+      // real M1.
+      if (chunk.length) {
+        const byT = new Map(chunk.map(b => [b.t, b]));
+        const bucketStart = (t, m) => { const span = m*60000; const off=5*3600000; return Math.floor((t-off)/span)*span+off; };
+        const bucketOpens = bucketStart(chunk[0].t, timeframe);
+        const bucketEnd = bucketOpens + timeframe*60000;
+        let filled = [];
+        let lastClose = previous.c;
+        let hadMissing = false;
+        for (let t = bucketOpens; t < bucketEnd && t < sessionEnd; t += 60000) {
+          const real = byT.get(t);
+          if (real) { filled.push(real); lastClose = real.c; }
+          else if (byT.size) { hadMissing = true; filled.push({ t, o: lastClose, h: lastClose, l: lastClose, c: lastClose, v: 0 }); }
+        }
+        if (hadMissing && filled.length) chunk = filled;
+      }
       let prior = previous, hadGap = false;
-      // Measured against the *selected* timeframe, not a hard-coded minute: at 5m
-      // every pair of consecutive M1 bars is 60 s apart, so a one-minute threshold
-      // never fired and a genuine hole inside the bucket went unreported.
       const expectedStep = timeframe * 60000;
       for (const bar of chunk) {
         const gap = bar.t - prior.t > expectedStep;

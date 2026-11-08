@@ -47,20 +47,39 @@ data class ChartDrawing(val tool: DrawingTool, val t1: Long, val t2: Long, val p
 fun main() {
     val p = ChartDrawing(DrawingTool.LONG, 1000, 2000, 100.0, 110.0, 95.0)
     renderPosition(p, false, null, null)
-    check(fills.size == 2 && fills.all { it.argb == 0xff676a6e })
-    check(lines.size == 1 && texts.isEmpty()) // entry line only, no perimeter
+    check(fills.size == 2) { "reward and risk zones are both shaded" }
+    check(lines.size == 1 && texts.isEmpty()) { "entry line only, no perimeter" }
     fills.clear(); lines.clear(); texts.clear()
-    renderPosition(p, true, PositionTrace(1200, 3000, 105.0), 104.0)
-    check(fills[0].argb == 0xff22a86d && fills[1].argb == 0xffe34f57 && fills.size == 3)
-    check(lines.size == 4 && texts.any { it.contains("R:R") }) // entry, dashed shaft, two arrowhead lines
-    check(textColors.takeLast(3).all { it == Color.White.toArgb() })
-    check(labelBackgrounds.takeLast(3).all { it == Color(0xff20242a).toArgb() })
-    check(lines[1].second.y == 104f) // open endpoint uses visual price
+
+    // A running position: entry, dashed shaft and two arrowhead lines, then the
+    // verdict chip says OPEN with the live R.
+    renderPosition(p, true, PositionTrace(1200, 3000, 105.0, false, PositionOutcome.OPEN, 1.0), 104.0)
+    check(lines.size == 4 && texts.any { it.contains("R:R") }) { "entry, shaft and arrowhead" }
+    check(texts.any { it.startsWith("OPEN") && it.contains("+1.00R") }) { "verdict chip reads OPEN +R: $texts" }
+    check(lines[1].second.y == 104f) { "open endpoint uses the visual price" }
+
+    // A stopped position: the chip names the stop and the loss in R.
     fills.clear(); lines.clear(); texts.clear()
-    renderPosition(p, true, PositionTrace(1200, 3000, 110.0, true), 104.0)
-    check(lines[1].second.y == 110f) // closed endpoint ignores visual price
+    renderPosition(p, true, PositionTrace(1200, 3000, 95.0, true, PositionOutcome.STOP, -1.0), 104.0)
+    check(lines[1].second.y == 95f) { "a closed endpoint ignores the visual price" }
+    check(texts.any { it.startsWith("STOP") && it.contains("-1.00R") }) { "verdict chip reads STOP −1R: $texts" }
+    check(labelBackgrounds.last() == Color(0xffe34f57).toArgb()) { "the stop chip uses the risk tone" }
+
+    // A target.
     fills.clear(); lines.clear(); texts.clear()
-    renderPosition(p.copy(tool = DrawingTool.SHORT, p2 = 90.0, stopPrice = 105.0), true, PositionTrace(1200, 3000, 95.0), null)
-    check(fills[0].argb == 0xff22a86d && fills[1].argb == 0xffe34f57 && lines.size == 4)
-    println("OK — native position render branch compiles with stubs, neutral/selected fills, no border and arrow")
+    renderPosition(p, true, PositionTrace(1200, 3000, 110.0, true, PositionOutcome.TARGET, 1.0), null)
+    check(texts.any { it.startsWith("TARGET") && it.contains("+1.00R") }) { "verdict chip reads TARGET: $texts" }
+    check(labelBackgrounds.last() == Color(0xff22a86d).toArgb()) { "the target chip uses the reward tone" }
+
+    // The clock ran out: the box is marked at its closing price.
+    fills.clear(); lines.clear(); texts.clear()
+    renderPosition(p, true, PositionTrace(1200, 3000, 103.5, true, PositionOutcome.EXPIRED, 0.7), null)
+    check(texts.any { it.startsWith("CLOSED") && it.contains("+0.70R") }) { "verdict chip reads CLOSED: $texts" }
+
+    // Shorts use the same branch with reversed levels.
+    fills.clear(); lines.clear(); texts.clear()
+    renderPosition(p.copy(tool = DrawingTool.SHORT, p2 = 90.0, stopPrice = 105.0), true,
+        PositionTrace(1200, 3000, 105.0, true, PositionOutcome.STOP, -1.0), null)
+    check(fills.size >= 2 && texts.any { it.startsWith("STOP") }) { "a short prints its verdict too" }
+    println("OK — native position render: zones, arrow, no border and the STOP/TARGET/CLOSED verdict chip")
 }

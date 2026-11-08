@@ -347,12 +347,29 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                         val bucketOpens = ReplayClock.bucketStart(next.time, minutes)
                                         val from = minOf(after, bucketOpens - ReplayClock.MINUTE_MS)
                                         val until = ReplayClock.bucketEnd(next.time, minutes)
-                                        val chunk = store.range(symbol, from, until, minutes)
-                                        // The window opens before the bucket on purpose, so the
-                                        // gap is the missing minutes *inside* this bucket — measured
-                                        // from the bucket's own first minute, which is the first bar
-                                        // served at every timeframe because `range` is strictly
-                                        // greater than `from`.
+                                        var chunk = store.range(symbol, from, until, minutes)
+                                        // Fill tiny M1 holes inside the bucket with flat bars so
+                                        // 1m-5m replay does not show a price gap. Whole empty
+                                        // buckets (weekend) stay empty — we only fill when the
+                                        // bucket had at least one real bar.
+                                        if (chunk.isNotEmpty()) {
+                                            val map = chunk.associateBy { it.time }
+                                            val filled = mutableListOf<Candle>()
+                                            var t = bucketOpens
+                                            var lastClose = chunk.firstOrNull()?.close ?: 0.0
+                                            // Use previous bar's close for leading missing minutes
+                                            if (chunk.firstOrNull()?.time != bucketOpens) {
+                                                val prev = store.window(symbol, bucketOpens - 1, 1).firstOrNull()
+                                                if (prev != null) lastClose = prev.close
+                                            }
+                                            while (t < until) {
+                                                val real = map[t]
+                                                if (real != null) { filled.add(real); lastClose = real.close }
+                                                else if (map.isNotEmpty()) filled.add(Candle(t, lastClose, lastClose, lastClose, lastClose, 0.0))
+                                                t += ReplayClock.MINUTE_MS
+                                            }
+                                            if (filled.size != chunk.size) chunk = filled
+                                        }
                                         val gap = (chunk.firstOrNull()?.time?.minus(bucketOpens) ?: 0L) >
                                             ReplayClock.MINUTE_MS ||
                                             chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
@@ -381,14 +398,26 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                         val bucketOpens = ReplayClock.bucketStart(next.time, minutes)
                                         val from = minOf(cursor, bucketOpens - ReplayClock.MINUTE_MS)
                                         val until = ReplayClock.bucketEnd(next.time, minutes)
-                                        val bucket = store.range(symbol, from, until, minutes)
+                                        var bucket = store.range(symbol, from, until, minutes)
                                         if (bucket.isEmpty()) break
-                                        val beforeCeiling = if (ceiling != null) bucket.filter { it.time < ceiling } else bucket
+                                        // Fill tiny M1 holes inside this bucket with flat bars for 1m-5m continuity.
+                                        if (bucket.isNotEmpty()) {
+                                            val map = bucket.associateBy { it.time }
+                                            val filled = mutableListOf<Candle>()
+                                            var t = bucketOpens
+                                            var lastClose = bucket.first().close
+                                            val prevBar = revealed.lastOrNull() ?: store.window(symbol, bucketOpens - 1, 1).firstOrNull()
+                                            if (bucket.first().time != bucketOpens && prevBar != null) lastClose = prevBar.close
+                                            while (t < until) {
+                                                val real = map[t]
+                                                if (real != null) { filled.add(real); lastClose = real.close }
+                                                else if (map.isNotEmpty()) filled.add(Candle(t, lastClose, lastClose, lastClose, lastClose, 0.0))
+                                                t += ReplayClock.MINUTE_MS
+                                            }
+                                            if (filled.size != bucket.size) bucket = filled
+                                        }
+                                        var beforeCeiling = if (ceiling != null) bucket.filter { it.time < ceiling } else bucket
                                         if (beforeCeiling.isEmpty()) break // reserved day reached: nothing more to offer
-                                        // A gap is measured *inside the bucket* and between the
-                                        // bucket and what was already served. Comparing the first
-                                        // bar to `cursor` would now always look like a gap, because
-                                        // the window deliberately starts before the bucket opens.
                                         val served = revealed.lastOrNull()?.time
                                         val gap = (beforeCeiling.firstOrNull()?.time?.minus(served ?: (bucketOpens - ReplayClock.MINUTE_MS)) ?: 0L) >
                                             ReplayClock.MINUTE_MS ||

@@ -11,6 +11,8 @@ import com.pricealert.dossier.ui.journal.JournalImageRef
 import com.pricealert.dossier.ui.journal.encodeJournalImages
 import com.pricealert.dossier.ui.journal.encodeJournalStrategies
 import com.pricealert.dossier.ui.markets.ChartDrawing
+import com.pricealert.dossier.ui.markets.PositionOutcome
+import com.pricealert.dossier.ui.markets.positionTrace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -93,6 +95,23 @@ object JournalCaptureService {
         // labelled lines. Filing an empty card because the trader drew lines
         // instead of a position box is what lost the target and the stop.
         val position = tradePlan(capture.drawings)
+        // What the chart already decided. A position box carries its own clock
+        // (`t1`..`t2`): the candles inside that window say whether the stop or the
+        // target came first, and the price at the right edge is the mark when
+        // neither did. The web canvas prints exactly this on the drawing, and the
+        // rules live in `positionTrace` so the two surfaces cannot disagree.
+        val box = capture.drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null }
+        val verdict = box?.let {
+            positionTrace(
+                candles = capture.candles,
+                startTime = it.t1,
+                entry = it.p1,
+                target = it.p2,
+                stop = it.stopPrice ?: Double.NaN,
+                intervalMs = intervalMsOf(capture),
+                endTime = it.t2,
+            )
+        }
         // The note may come from the sheet the trader typed in, or from the drawing
         // itself when the capture carried none. The position tool's own text wins,
         // because that is the note written next to the levels being filed.
@@ -141,7 +160,11 @@ object JournalCaptureService {
             // the card can label it TARGET instead of claiming a take-profit
             // filled. Writing it here is what made one entry read as stop, TP and
             // open all at once.
-            exit = "",
+            //
+            // A box the chart *has* decided is the exception: the level that ended
+            // it (or the mark it closed on) is a real fill, and filing it is what
+            // stops a stopped trade from arriving as OPEN.
+            exit = verdict?.takeIf { it.closed }?.let { format(it.price, precision) } ?: "",
             target = position?.target?.takeIf { it != 0.0 }?.let { format(it, precision) } ?: "",
             stop = position?.stop?.let { format(it, precision) } ?: "",
             // Only what the trader actually typed. A plan's reward is *not* a P&L:
@@ -150,11 +173,20 @@ object JournalCaptureService {
             // result. Anything that fell back to the P&L sign then read every
             // position on the chart as a win. The reward already has a home — the
             // target column and the risk column both describe it.
-            pnl = capture.pnl.trim(),
+            pnl = capture.pnl.trim().ifBlank {
+                // Only a decided box earns a P&L, and it is the R the chart prints
+                // on the drawing — never a guess at a running trade's result.
+                verdict?.takeIf { it.closed }?.rMultiple?.let { r -> String.format(Locale.US, "%+.2f%%", r * 100.0) }.orEmpty()
+            },
             // No levels at all is analysis; any plan (a position tool *or* labelled
             // TP/SL lines) is an entry in progress. Never a breakeven close — that
             // is only ever the trader's own choice.
-            result = if (position == null) "ANALYSIS" else "OPEN",
+            result = when {
+                position == null -> "ANALYSIS"
+                verdict?.closed != true -> "OPEN"
+                verdict.outcome == PositionOutcome.STOP -> "LOSS"
+                else -> "WIN"
+            },
             note = noteText(note, session, time),
             imagePath = imagePath,
             createdAt = moment.toEpochMilli(),
@@ -179,6 +211,25 @@ object JournalCaptureService {
             imagePath?.let(JournalChartRenderer::discard)
             JournalSendResult.Failed(error.message ?: "Could not save the entry")
         }
+    }
+
+    /**
+     * Length of one bar in the capture's timeframe, in ms.
+     *
+     * `timeframeMinutes` is the bar length the capture already records (it powers
+     * the `tf:` tag), so the position clock reads the same bars the chart drew.
+     */
+    private fun intervalMsOf(capture: JournalCapture): Long {
+        val minutes = capture.timeframeMinutes
+        if (minutes > 0) return minutes * 60_000L
+        // No timeframe recorded: fall back to the gap between the newest bars, the
+        // same guess the chart makes when its interval string is unreadable.
+        val bars = capture.candles
+        if (bars.size >= 2) {
+            val gap = bars.last().time - bars[bars.size - 2].time
+            if (gap > 0) return gap
+        }
+        return 0L
     }
 
     /**

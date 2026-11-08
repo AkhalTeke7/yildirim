@@ -125,6 +125,9 @@
 
 /* Accent is distinct from semantic loss/error, including in the navy theme. */
 :root { --accent: var(--red); --on-accent: #ffffff; }
+/* Dawn's accent is the orange #e67e22; white on it is 2.85:1, so its label is the
+   page's ink (6.41:1). Every other theme's accent is dark enough for white. */
+[data-theme='dawn'] { --on-accent: #121614; }
 [data-theme='navy'] {
   --bg: #071725;
   --panel: #0d2235;
@@ -1418,9 +1421,7 @@ td.mono-cell {
 .chart-layout-item__count { font: 600 10px 'JetBrains Mono', monospace; color: var(--muted); }
 .chart-card--split .chart-toolbar { margin-bottom: 10px; }
 
-.chart-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
-.chart-toolbar select { min-width: min(200px, 100%); padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
-.chart-toolbar .field { flex: 1; }
+/* Legacy flex .chart-toolbar removed — single grid definition below is authoritative. */
 .journal-heading h1 { margin: 8px 0; font: 36px 'Fraunces', serif; }
 .journal-heading__row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; }
 /* One dossier is one line of the journal, not a card in a grid: the header row carries
@@ -1865,6 +1866,15 @@ td.mono-cell {
 [data-theme='navy'] { --on-danger: #071725; }
 .button--red { color: var(--on-danger); }
 
+/* ---- Unified toolbar tokens — one radius / shadow / border for every floating panel ---- */
+:root {
+  --toolbar-bg: var(--panel);
+  --toolbar-border: var(--line-strong);
+  --toolbar-radius: 12px;
+  --toolbar-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  --toolbar-gap: 6px;
+}
+
 .settings-pane__body .chip--active { background: var(--filled); color: var(--on-filled); }
 
 /* Brand artwork stays white-backed and untinted in every theme. */
@@ -1966,11 +1976,13 @@ td.mono-cell {
   font-family: 'Inter', sans-serif;
 }
 .chart-interval-item__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chart-interval-item--active { background: var(--filled); color: var(--on-filled); border-radius: 8px; margin: 2px 8px; }
+.chart-interval-item--active { background: var(--filled); color: var(--on-filled); border-radius: 8px; }
 .chart-interval-item--active:hover { background: var(--filled); }
-.chart-interval-item--active .chart-interval-item__pick { padding-inline-start: 8px; }
-.chart-interval-item--active .chart-interval-item__star { margin-inline-end: 6px; }
-/* The star: a real star shape, monochrome until it is filled with the accent. */
+.chart-interval-item--active .chart-interval-item__star { color: var(--on-filled); opacity: .72; }
+.chart-interval-item--active .chart-interval-item__star.is-on { color: var(--on-filled); opacity: 1; }
+.chart-interval-item--active .chart-interval-item__star:hover { background: color-mix(in srgb, var(--on-filled) 14%, transparent); border-color: color-mix(in srgb, var(--on-filled) 30%, transparent); }
+.chart-interval-item--active .chart-interval-item__star.is-on:hover { background: color-mix(in srgb, var(--on-filled) 14%, transparent); border-color: color-mix(in srgb, var(--on-filled) 30%, transparent); }
+/* The star: monochrome black/white like the drawing tools — never red. */
 .chart-interval-item__star {
   flex: 0 0 auto; width: 30px; height: 30px; margin-inline-end: 8px;
   display: grid; place-items: center; padding: 0;
@@ -1980,14 +1992,12 @@ td.mono-cell {
 }
 .chart-interval-item__star:hover { color: var(--bone); background: var(--panel); border-color: var(--line); }
 .chart-interval-item__star:active { transform: scale(.9); }
-.chart-interval-item__star.is-on { color: var(--red); }
-.chart-interval-item__star.is-on:hover { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+.chart-interval-item__star.is-on { color: var(--bone); }
+.chart-interval-item__star.is-on:hover { color: var(--bone); background: var(--panel); border-color: var(--line); }
 .chart-interval-item__star-glyph { display: grid; place-items: center; line-height: 0; }
 .chart-interval-item__star-glyph svg { display: block; }
-/* Off is an outline: the path has `fill: currentColor`, so an unstarred glyph is
-   drawn with a hairline stroke and no fill — the ☆ of the reference image. */
 .chart-interval-item__star-glyph:not(.is-on) svg path { fill: transparent; }
-.chart-interval-item__star-glyph.is-on svg path { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--red) 55%, transparent)); }
+.chart-interval-item__star-glyph.is-on svg path { fill: currentColor; }
 .chart-interval-item__star-glyph.is-pop { animation: chart-star-pop .3s cubic-bezier(.2, 1.6, .4, 1); }
 .chart-interval-item__star-glyph.is-off { animation: chart-star-out .18s ease-out; }
 @keyframes chart-star-pop {
@@ -2064,25 +2074,23 @@ html.is-chart-full { overflow: hidden; }
   top: 10px;
   left: 10px;
   right: auto;
-  /* The palette is dragged by its own surface, on both axes, so the browser must
-     not claim the gesture for scrolling first — that is what made a touch drag
-     cancel halfway and the bar appear stuck to one axis. */
   touch-action: none;
   cursor: grab;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 2px;
+  gap: var(--toolbar-gap);
   max-width: calc(100% - 20px);
   padding: 5px;
   overflow-x: auto;
   overflow-y: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--panel);
+  border: 1px solid var(--toolbar-border);
+  border-radius: var(--toolbar-radius);
+  background: var(--toolbar-bg);
   color: var(--bone);
   font: 12px/1.35 'Inter', sans-serif;
-  box-shadow: 0 12px 30px #0006;
+  box-shadow: var(--toolbar-shadow);
+  will-change: left, top;
   /* The layer has to sit between the plot and the destinations drawer, not on
      top of everything: the palette floats *over the chart*, but an open menu
      must still cover it. Previously 100, while `.nav` is 60 and its scrim 55,
@@ -2224,7 +2232,11 @@ html.is-chart-full { overflow: hidden; }
   padding: 5px 8px; border-radius: 5px;
   border: 1px solid var(--line); color: var(--bone); background: rgba(233, 228, 214, .04);
 }
-.send-journal__chip.is-accent { color: var(--green, #3bc47a); border-color: rgba(59, 196, 122, .45); }
+.send-journal__chip.is-accent {
+  color: var(--up);
+  border-color: color-mix(in srgb, var(--up) 45%, transparent);
+  background: color-mix(in srgb, var(--up) 10%, transparent);
+}
 .send-journal__hint { color: var(--muted); font-size: 11px; }
 .journal-editor > .row > .field { flex: 1; min-width: 0; }
 
@@ -2800,7 +2812,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 /* Floating drawing inspector — the phone's FloatingDrawingToolbar: a compact
    card with a drag-only header (tool title + price range) and one tappable row
    per action. Metrics mirror the phone's DrawingMenuCard. */
-.chart-dmenu { position: absolute; z-index: 6; top: 8px; left: 8px; width: 232px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); color: var(--bone); box-shadow: 0 14px 34px #0007; font: 12px/1.4 'Inter', sans-serif; }
+.chart-dmenu { position: absolute; z-index: 6; top: 8px; left: 8px; width: 232px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); color: var(--bone); box-shadow: var(--toolbar-shadow); font: 12px/1.4 'Inter', sans-serif; }
 .chart-dmenu__head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 11px 6px 10px 14px; cursor: grab; touch-action: none; user-select: none; }
 .chart-dmenu__head:active { cursor: grabbing; }
 .chart-dmenu__heading { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
@@ -2845,11 +2857,11 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   min-width: min(214px, 100%);
   max-width: min(280px, calc(100% - 12px));
   padding: 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--panel);
+  border: 1px solid var(--toolbar-border);
+  border-radius: var(--toolbar-radius);
+  background: var(--toolbar-bg);
   color: var(--bone);
-  box-shadow: 0 12px 30px #0006;
+  box-shadow: var(--toolbar-shadow);
   font: 12px/1.35 'Inter', sans-serif;
 }
 .chart-object-menu[hidden] { display: none; }
@@ -2936,7 +2948,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 /* The list — pill and open panel alike — hangs off the measured end of the canvas
    legend (`--chart-legend-right`); the open panel unfolds in place, right where
    the pill was, instead of jumping to a lower, stale offset. */
-.chart-active-indicators { position: absolute; z-index: 7; left: min(calc(var(--chart-legend-right, 120px) + 12px), 52%); top: 9px; width: min(280px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); box-shadow: 0 3px 12px #0002; overflow: hidden; font: 12px/1.3 sans-serif; }
+.chart-active-indicators { position: absolute; z-index: 7; left: min(calc(var(--chart-legend-right, 120px) + 12px), 52%); top: 9px; width: min(280px, calc(100% - 24px)); border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); color: var(--bone); box-shadow: var(--toolbar-shadow); overflow: hidden; font: 12px/1.3 sans-serif; }
 .chart-active-indicators[hidden] { display: none; }
 /* Nothing to show yet: an empty list must not paint a bare panel for the frame or
    two between a pane appearing and its indicators being listed. */
@@ -2965,7 +2977,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart--pane .chart-active-indicators.is-collapsed { max-width: calc(100% - 24px); }
 
 /* Drawing rail shares the chart body in normal, split and fullscreen layouts. */
-.chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); box-shadow: var(--toolbar-shadow); }
 .chart-tool-sidebar__scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; padding: 6px 5px; }
 .chart-tool-sidebar .chart-drawing-rail { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .chart-tool-sidebar .chart-drawing-group { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; padding: 4px 0; border: 0; border-radius: 0; background: transparent; }
@@ -3142,29 +3154,78 @@ h3.article__heading { font-size: 15px; }
 .send-journal__attachment-remove:hover { background: rgba(10, 10, 10, .9); }
 
 /* --------------------------------------------------------- journal scope bar —
-   The Live / Backtest / All track sits inline on the heading row, right
-   after the title — '+ New journal' leads, then the track, then Delete. */
+   The Live / Backtest / All track sits inline on the heading row, right after
+   the title — '+ New journal' leads, then the track, then Delete.
+
+   Every colour here is a theme token. The track used to paint itself with two
+   hard-coded hexes (#1B241F / #9CA69E), so it kept the Night palette's dark pill
+   on the light Day theme — an unthemed dark blob in the middle of the page, and
+   a custom theme (which sets tokens, not hexes) never reached it at all. It is
+   now the same recessed surface the rest of the dashboard uses: the page's panel
+   tone, a hairline, and the filled control colour for the active segment. */
 .journal-scope-bar { min-width: 0; }
-.journal-scope-bar__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.journal-scope-bar__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .journal-scope__track {
-  display: inline-flex; align-items: center; gap: 3px; padding: 5px;
-  border-radius: 999px; background: #1B241F; border: 1px solid var(--line);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px;
+  /* A recessed track rather than a painted one: the page tone nudged 8% toward
+     the ink. Deeper than that and `--muted` labels drop under 3:1 on the light
+     palettes and on a light custom theme, which is the same unreadable grey the
+     status pills were fixed for. */
+  border-radius: 999px; background: color-mix(in srgb, var(--bg) 92%, var(--bone));
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--bg) 60%, transparent);
 }
 .journal-scope__track .chip {
-  border: 0; background: transparent; padding: 8px 22px; border-radius: 999px;
-  font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 11px; letter-spacing: 0.2em;
-  text-transform: uppercase; color: #9CA69E; box-shadow: none;
+  border: 0; background: transparent; padding: 7px 20px; border-radius: 999px;
+  font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10.5px; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--muted); box-shadow: none; line-height: 1.2;
   transition: color 140ms ease, background 140ms ease;
 }
-.journal-scope__track .chip:hover { color: var(--bone); background: rgba(233, 228, 214, 0.06); }
+.journal-scope__track .chip:hover { color: var(--bone); background: var(--panel-2); }
 .journal-scope__track .chip[aria-pressed='true'],
-.journal-scope__track .chip.chip--active {
-  background: var(--bone); border-color: transparent; color: var(--bg); font-weight: 700;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+.journal-scope__track .chip.chip--active,
+.journal-scope__track .chip.chip--active:hover {
+  background: var(--filled); border-color: var(--filled); color: var(--on-filled); font-weight: 600;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--bg) 45%, transparent);
 }
-.journal-scope__create-wrap { margin: 2px 0 18px; }
-.journal-scope__create { align-items: flex-end; }
+/* '+ New journal' and Delete are ordinary chips; size them to the track so the
+   heading row reads as one control cluster instead of three stray pills. */
+.journal-scope-bar__row > .chip { min-height: 34px; padding-inline: 14px; }
+/* The create row belongs to the heading, not to the cards below it: it opens
+   directly under the title, on the same hairline grid as the track. */
+.journal-scope__create-wrap:not(:empty) { margin: 4px 0 18px; }
+.journal-scope__create {
+  align-items: flex-end; gap: 10px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+}
+.journal-scope__create .field { margin: 0; flex: 1 1 220px; min-width: 0; }
+.journal-scope__create .field__label {
+  font-size: 9.5px; letter-spacing: 0.18em; color: var(--muted); margin-bottom: 6px;
+}
+.journal-scope__create .field input { height: 38px; border-radius: 8px; }
+.journal-scope__create .button { height: 38px; padding: 0 16px; border-radius: 8px; }
+
+/* ------------------------------------------------- journal strategies row —
+   A strategy is a name the journal groups by, so the row is a list of names,
+   each with one quiet action. The delete glyph used to sit outside the chip as
+   a second floating pill, which read as two unrelated controls per name and
+   pushed the row's height around. Name and its action share one capsule now. */
+.strategy-chip {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 12px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2);
+  color: var(--bone); font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10.5px;
+  letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; white-space: nowrap;
+}
+.strategy-chip__name { padding-block: 3px; }
+.strategy-chip .button--icon {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--dim);
+}
+.strategy-chip .button--icon svg { width: 13px; height: 13px; }
+.strategy-chip .button--icon:hover:not(:disabled) { background: var(--bg); color: var(--red); }
+/* The journal's card toolbars all read at one height: the Add strategy button
+   matches the card title's mono scale instead of towering beside it. */
+.journal-scope__create .button { font-size: 10px; letter-spacing: 0.12em; }
 /* The bare toolbar select matches the buttons beside it — same height, no label. */
 .journal-export-scope {
   height: 38px; padding: 0 12px; background: var(--panel-2); border: 1px solid var(--line);

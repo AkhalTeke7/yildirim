@@ -1166,10 +1166,9 @@ function buildDrawing(kind, a, b) {
         const placedPosition = isPosition(draft.tool);
         if (placedPosition) setSelection([draft.id], draft.id, 'draw');
         emitDrawings();
-        const placedVertical = draft.tool === 'v';
         draft = null;
         awaitingSecondPoint = false;
-        if (placedVertical || placedPosition) { tool = 'none'; onToolChange?.('none'); }
+        tool = 'none'; onToolChange?.('none');
       } else if (!gesture.moved && !gesture.secondClick && draft.tool !== 'brush') {
         // First click: preview follows the cursor until the second click.
         awaitingSecondPoint = true;
@@ -1606,7 +1605,8 @@ function buildDrawing(kind, a, b) {
 
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
     const tailFrom = reveal.count > 0 ? total() - reveal.count : Infinity;
-    const bodyWidth = Math.max(1 / ratio, slot * 0.74);
+    // 1m-5m replay looked gapped with 26% white; tighten to ~14% for dense low-TF.
+    const bodyWidth = Math.max(1 / ratio, slot * 0.86);
     ctx.save();
     ctx.beginPath();
     ctx.rect(geometry.plot.left, geometry.plot.top, geometry.plot.width, geometry.plot.height);
@@ -1939,9 +1939,9 @@ function buildDrawing(kind, a, b) {
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
           ctx.fillStyle = zoneFillOf(d.stopColor, '#e34f57');
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
-          const cacheKey = `${d.t1}|${d.p1}|${d.p2}|${d.stopPrice}`;
+          const cacheKey = `${d.t1}|${d.t2}|${d.p1}|${d.p2}|${d.stopPrice}`;
           if (positionTraceCache.size > 512) positionTraceCache.clear();
-          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, d.t1, d.p1, d.p2, d.stopPrice, positionIntervalMs()));
+          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, d.t1, d.p1, d.p2, d.stopPrice, positionIntervalMs(), d.t2));
           const trace = d === draft ? null : positionTraceCache.get(cacheKey);
           if (trace) {
             const shownPrice = !trace.closed && Number.isFinite(liveClose) ? liveClose : trace.price;
@@ -1971,6 +1971,44 @@ function buildDrawing(kind, a, b) {
           // It carries the line style the panel offers for a position.
           ctx.setLineDash(dashOf(d.dash));
           ctx.beginPath(); ctx.moveTo(left, y1); ctx.lineTo(right, y1); ctx.stroke();
+          // ── Outcome, printed at the box's own right edge ───────────────────
+          // The box ends at `t2`. The candle closing there decides whether the
+          // stop or the target was reached first; when neither was, the trade is
+          // marked at that close and reads CLOSED. Printing it on the drawing is
+          // the point — "was I stopped?" has to be readable off the chart instead
+          // of inferred from a stray arrow. Only a position still running (or one
+          // with no clock) says OPEN.
+          if (trace) {
+            const prec = axisPrecision(geometry.span);
+            const verdict = trace.outcome === 'stop' ? `STOP ${d.stopPrice.toFixed(prec)}`
+              : trace.outcome === 'target' ? `TARGET ${d.p2.toFixed(prec)}`
+                : trace.outcome === 'expired' ? `CLOSED ${trace.price.toFixed(prec)}`
+                  : 'OPEN';
+            const rText = Number.isFinite(trace.rMultiple)
+              ? ` · ${trace.rMultiple >= 0 ? '+' : ''}${trace.rMultiple.toFixed(2)}R` : '';
+            const tone = zoneFillOf(
+              trace.outcome === 'stop' ? d.stopColor
+                : trace.outcome === 'target' ? d.targetColor : null,
+              trace.outcome === 'stop' ? '#e34f57'
+                : trace.outcome === 'target' ? '#22a86d'
+                  : trace.outcome === 'expired' ? '#20242a' : (d.color || style.accent),
+            );
+            const text = `${verdict}${rText}`;
+            ctx.save();
+            ctx.font = '10px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.globalAlpha = 1;
+            const w = ctx.measureText(text).width + 10;
+            // Sit the chip *outside* the right edge when there is room, else just
+            // inside it, so it never covers the box it is describing.
+            const x = right + 10 + w <= plot.right ? right + 10 : clamp(right - w - 4, plot.left, plot.right - w);
+            const row = clamp(yAt(trace.price), plot.top + 8, plot.bottom - 8);
+            ctx.fillStyle = tone; ctx.globalAlpha = 0.92;
+            ctx.fillRect(x, row - 8, w, 16);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = onColor(tone);
+            ctx.fillText(text, x + 5, row);
+            ctx.restore();
+          }
           // Handles are painted once by the shared selection code below. Labels
           // use an opaque backing so they stay readable on light and dark charts.
           if (active) {
@@ -2468,6 +2506,24 @@ function buildDrawing(kind, a, b) {
      * somewhere (Send to journal). Copies, so a caller cannot mutate the chart.
      */
     getDrawings() { return drawings.map((d) => ({ ...d })); },
+    /**
+     * The verdict for every position on the chart, keyed by drawing id.
+     *
+     * `getDrawings()` returns geometry only; whether a setup was stopped is read
+     * from the candles and the box's own clock, which is work this module already
+     * does for the canvas. Exposing it means "Send to journal" files the same
+     * verdict the chart is showing instead of re-deriving it — the two can never
+     * disagree about a trade being OPEN.
+     */
+    getPositionVerdicts() {
+      const out = {};
+      for (const d of drawings) {
+        if (!isPosition(d.tool) || !Number.isFinite(d.stopPrice)) continue;
+        const trace = positionTrace(snapshot.candles, d.t1, d.p1, d.p2, d.stopPrice, positionIntervalMs(), d.t2);
+        if (trace) out[d.id] = trace;
+      }
+      return out;
+    },
     /**
      * A PNG data URL of exactly what the canvas shows. Encoding happens here
      * because the canvas lives here; the caller only decides where it goes.

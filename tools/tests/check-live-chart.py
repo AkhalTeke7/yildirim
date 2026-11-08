@@ -75,7 +75,8 @@ assert "pathname === '/api/markets/panes'" in preview
 assert "pathname === '/api/markets/panes/layout'" in preview
 assert "pathname === '/api/markets/panes/open'" in preview
 assert 'private fun intervalMillis(interval: String): Long = ChartTimeframe.barMillis(interval)' in markets
-assert '.horizontalScroll(scroll)' in markets
+assert 'horizontalScroll(rememberScrollState())' in (root / 'app/src/main/java/com/pricealert/dossier/ui/markets/ChartModes.kt').read_text(), \
+    'the timeframe row scrolls, so every chip is reachable on a narrow phone'
 assert 'calendar.timeInMillis = window[cursor].time' in chart
 assert 'viewModel.selectChart(selectedMarket.symbol, it)' in markets
 assert 'LaunchedEffect(chart.symbol, chart.interval)' in markets

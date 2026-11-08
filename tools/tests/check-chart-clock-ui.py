@@ -1,17 +1,31 @@
 #!/usr/bin/env python3
-"""Static wiring checks, not a substitute for a Compose/device UI test."""
+"""Static wiring checks, not a substitute for a Compose/device UI test.
+
+The bar-count control moved out of the card's inline action row and into the
+shared chart chrome (`ChartBarsSelect` in `ui/markets/ChartModes.kt`), so these
+guards read that declaration instead of slicing the card's body — the same
+property (one compact single-line count with a menu) is still what is checked.
+"""
 import re
 from pathlib import Path
-s=Path('app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt').read_text()
-start=s.index('// Keep the count readable even when the action rail needs to scroll.')
-end=s.index('var chartSize', start)
-row=s[start:end]
-assert 'Modifier.width(84.dp)' in row and 'compact = true' in row
-assert 'horizontalScroll(rememberScrollState())' in row
-selector=s[s.index('private fun BarCountSelect('):s.index('private val BAR_CHOICES')]
-assert 'maxLines = 1' in selector and 'softWrap = false' in selector
-assert 'onBars(choice)' in selector
-chart=Path('app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt').read_text()
+
+root = Path('app/src/main/java/com/pricealert/dossier/ui/markets')
+s = (root / 'MarketsScreen.kt').read_text()
+modes = (root / 'ChartModes.kt').read_text()
+
+# One select, used by the card, the full window and nothing else. A second copy
+# of the bars control is exactly how the two surfaces drifted apart before.
+assert s.count('ChartBarsSelect(') == 2, s.count('ChartBarsSelect(')
+selector = modes[modes.index('internal fun ChartBarsSelect('):modes.index('internal fun ChartIndicatorsChip(')]
+assert 'maxLines = 1' in selector
+# `1000` must not break across two lines in a narrow card, so the count is pinned
+# to one line explicitly.
+assert 'softWrap = false' in selector
+assert 'onBars(choice)' in selector, 'the menu writes the choice back'
+assert 'ChartModeSpec.controlHeight' in selector, 'the control keeps one height across modes'
+assert 'contentDescription = "Requested candle history, $count"' in selector
+
+chart = (root / 'PriceChart.kt').read_text()
 assert 'if (end == total && !loading) candleCountdown(last.time, intervalMs, nowTick) else null' in chart
 assert 'baseline(priceChipTop + with(density) { 15.dp.toPx() }, countdownPaint)' in chart
 assert 'candleCountdown(start, intervalMs, nowTick) != null' in chart

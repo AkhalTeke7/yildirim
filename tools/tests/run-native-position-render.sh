@@ -18,6 +18,8 @@ internal fun renderPosition(drawing: ChartDrawing, selected: Boolean, trace: Pos
     fun yOf(p: Double) = p.toFloat()
     val color = Color(0xff888888); val drawingColor = color; val stroke = 1f; val pricePrecision = 2
     val plotLeft = 0f; val plotRight = 600f; val plotTop = 0f; val plotBottom = 400f
+    fun onColorArgb(background: Color): Int =
+        if (background.argb == 0xff22a86d.toLong() || background.argb == 0xffe34f57.toLong()) 0xFFFFFFFF.toInt() else 0xFF0B0E14.toInt()
     when (drawing.tool) {
 ''' + branch + '''
     }

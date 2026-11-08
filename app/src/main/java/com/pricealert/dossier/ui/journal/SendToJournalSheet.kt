@@ -55,6 +55,8 @@ import com.pricealert.dossier.journal.JournalWebExporter
 import com.pricealert.dossier.journal.hasLevels
 import com.pricealert.dossier.journal.tradePlan
 import com.pricealert.dossier.ui.markets.ChartDrawing
+import com.pricealert.dossier.ui.markets.PositionOutcome
+import com.pricealert.dossier.ui.markets.positionTrace
 import com.pricealert.dossier.ui.components.DossierButton
 import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.MonoLabel
@@ -80,6 +82,8 @@ internal fun SendToJournalSheet(
     symbol: String,
     pair: String,
     timeframeLabel: String,
+    /** Bars per candle — the same number the capture stores as `tf:` and reads its clock from. */
+    timeframeMinutes: Int,
     candles: List<Candle>,
     drawings: List<ChartDrawing>,
     repository: JournalRepository,
@@ -109,6 +113,25 @@ internal fun SendToJournalSheet(
 
     val position = rememberedPosition(drawings)
     val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
+    // The same clock the chart draws and the capture service files: entry at `t1`,
+    // exit inside the box, mark at `t2`. Preview and stored row share one verdict.
+    val verdict = remember(drawings, candles, timeframeMinutes) {
+        val box = drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null } ?: return@remember null
+        // `timeframeMinutes` is the bar length the capture already records, so the
+        // previewed verdict and the filed one read the same bars. A replay's own
+        // minutes are the right unit there too.
+        val intervalMs = if (timeframeMinutes > 0) timeframeMinutes * 60_000L
+            else candles.zipWithNext().lastOrNull()?.let { (a, b) -> b.time - a.time }?.coerceAtLeast(0L) ?: 0L
+        positionTrace(
+            candles = candles,
+            startTime = box.t1,
+            entry = box.p1,
+            target = box.p2,
+            stop = box.stopPrice ?: return@remember null,
+            intervalMs = intervalMs,
+            endTime = box.t2,
+        )
+    }
 
     // Snapshot preview: the web chart's own canvas rendered to the journal folder
     // and then decoded. The file is ours and is deleted on dispose — the send
@@ -245,6 +268,26 @@ internal fun SendToJournalSheet(
                         Text(
                             "No entry, target or stop on the chart — filed as analysis. Draw a position tool, or note a line TP / SL.",
                             color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+                        )
+                    }
+                    // What the chart already decided, stated before the trader
+                    // commits: a box whose clock ran out has an answer, and filing
+                    // it as OPEN is exactly the "it still says open" complaint.
+                    verdict?.let { decided ->
+                        val tone = when (decided.outcome) {
+                            PositionOutcome.STOP -> palette.red
+                            PositionOutcome.TARGET -> palette.up
+                            PositionOutcome.EXPIRED -> palette.muted
+                            PositionOutcome.OPEN -> palette.dim
+                        }
+                        Text(
+                            when (decided.outcome) {
+                                PositionOutcome.STOP -> "STOPPED @ ${formatPrice(decided.price, precision)}"
+                                PositionOutcome.TARGET -> "TARGET HIT @ ${formatPrice(decided.price, precision)}"
+                                PositionOutcome.EXPIRED -> "CLOSED @ ${formatPrice(decided.price, precision)}"
+                                PositionOutcome.OPEN -> "STILL OPEN — the box has not ended"
+                            } + (decided.rMultiple?.let { value -> String.format(Locale.US, " · %+.2fR", value) } ?: ""),
+                            color = tone, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
                         )
                     }
 

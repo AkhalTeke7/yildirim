@@ -118,8 +118,15 @@ check(
     "fun percentFromRiskReward" not in capture,
 )
 check(
-    "an entry from the chart files only what the trader typed as P&L",
-    "pnl = capture.pnl.trim()," in capture,
+    "an entry from the chart files what the trader typed as P&L",
+    "pnl = capture.pnl.trim()" in capture,
+)
+# …and otherwise only a *decided* box's R, never a running plan's reward. The
+# plan's R:R as a positive percent is what made every idea read as a winner.
+check(
+    "a running plan still files no P&L",
+    'verdict?.takeIf { it.closed }?.rMultiple' in capture,
+    "only a trade the chart decided has a realised result",
 )
 
 models = MODELS.read_text()

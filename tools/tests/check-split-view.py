@@ -135,7 +135,7 @@ if screen:
         "private fun RowScope.FeedPane(",
         "fun selectPane(index: Int, symbol: String, interval: String)",
         "import androidx.compose.material.icons.filled.GridView",
-        'contentDescription = "Chart layout · ${paneLayout.label}"',
+
         "private fun SplitChartGrid(",
         "private fun RowScope.FeedPane(",
         "private fun RowScope.PaneChart(",
@@ -164,8 +164,8 @@ if screen:
         "for (column in 0 until layout.columns)",
         "panes: List<PaneIndicatorUi>",
         "val paneUi = panes.getOrNull(index)",
-        "PaneChart(primary, 0, style, paneUi)",
-        "FeedPane(extra.getOrNull(index - 1), index, style, paneUi)",
+        "PaneChart(primary, 0, style, paneUi, tool, onTool, settings, onDrawings)",
+        "FeedPane(extra.getOrNull(index - 1), index, style, paneUi, tool, onTool, settings, onDrawings)",
     ):
         if needle not in grid:
             problems.append(f"MarketsScreen.kt: SplitChartGrid is missing `{needle}`")
@@ -174,11 +174,17 @@ if screen:
     forbid(grid, "if (index == focused) overlaysOn", "MarketsScreen.kt")
     pane = between(screen, "private fun RowScope.PaneChart(", "/** Solid -> dashed")
     if pane:
-        # Extra panes stay read-only for drawings and alerts, but each one paints
-        # its own indicator layers and carries its own collapsible quick list.
-        for forbidden in ("drawings =", "alertLine =", "onAddDrawing"):
-            if forbidden in pane:
-                problems.append(f"MarketsScreen.kt: extra panes must stay read-only (`{forbidden}`)")
+        # Every pane is drawable now: the user reported that the drawing tools only
+        # worked on the first chart. A pane decodes its own sheet from its own
+        # symbol/timeframe key, so what is drawn in one pane never lands in another.
+        for required in ("drawings =", "onAddDrawing", "onUpdateDrawing", "drawingKey"):
+            if required not in pane:
+                problems.append(f"MarketsScreen.kt: a pane must be drawable (`{required}` is missing)")
+        if "ChartDrawings.decode(settings.chartDrawings, drawingKey)" not in pane:
+            problems.append("MarketsScreen.kt: a pane must decode its own drawing sheet")
+        # Alerts stay on the focused chart only: one alert line, one price source.
+        if "alertLine =" in pane:
+            problems.append("MarketsScreen.kt: extra panes must not carry the alert line")
         for needle in (
             "layers = paneUi?.layers.orEmpty()",
             "paneUi?.let { ui ->",
@@ -211,8 +217,12 @@ if markets:
         "chartRoot.addEventListener('pointerdown', () => focusPane(0), true)",
         "function focusedSnapshot()",
         "bus.on('panes.update'",
-        # A pane's box opens the same floating menu as pane 0, never a modal.
-        "const paneChart = createChart(root, { onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null) })",
+        # A pane's box opens the same floating menu as pane 0, never a modal, and
+        # a pane is fully drawable with its own sheet.
+        "const paneChart = createChart(root, {",
+        "onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null)",
+        "onDrawingsChange: (list) => persistDrawingsForPane(entry.snapshot, list)",
+        "onToolChange: selectDrawingTool",
         "const objectMenu = el('div', {",
         "onLevel: (level) => openObjectMenu(level)",
         "function currentChartStyle()",

@@ -51,7 +51,7 @@ object LineIconPaths {
         "fib" to listOf("M5 4h14", "M5 8h10", "M5 11h14", "M5 14h10", "M5 17h14", "M5 20h10"),
         "channel" to listOf("M4 14L19 5", "M5 20l15-9", "M4 14l1 6", "M19 5l1 6"),
         "columns" to listOf("M4 5h16v14H4z", "M12 5v14"),
-        "expand" to listOf("M4 9V4h5", "M15 4h5v5", "M20 15v5h-5", "M9 20H4v-5"),
+        "expand" to listOf("M9 4H4v5", "M15 4h5v5", "M15 20h5v-5", "M9 20H4v-5"),
         "text" to listOf("M5 6h14", "M12 6v13", "M9 19h6"),
         "longPosition" to listOf("M4 4h16v16H4z", "M4 13h16", "M12 11V6", "M9.5 8.5L12 6l2.5 2.5"),
         "shortPosition" to listOf("M4 4h16v16H4z", "M4 11h16", "M12 13v5", "M9.5 15.5L12 18l2.5-2.5"),
@@ -105,6 +105,23 @@ object LineIconPaths {
             "M7 12h6",
             "M7 15.5h4",
         ),
+        "arrowUp" to listOf(
+            "M12 19V5",
+            "M5 12l7-7 7 7",
+        ),
+        "arrowUpBar" to listOf(
+            "M4 4h16",
+            "M12 21V9",
+            "M6.5 14.5L12 9l5.5 5.5",
+        ),
+        "arrowDownBar" to listOf(
+            "M4 20h16",
+            "M12 3v12",
+            "M6.5 9.5L12 15l5.5-5.5",
+        ),
+        "playTrail" to listOf(
+            "M8 5l11 7-11 7z",
+        ),
         "pencil" to listOf("M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"),
         "plus" to listOf("M12 5v14", "M5 12h14"),
         "refresh" to listOf("M20 12a8 8 0 1 1-2.6-5.9", "M20 4v5h-5"),
@@ -119,6 +136,7 @@ object LineIconPaths {
         ),
         "sparkles" to listOf("M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"),
         "trash" to listOf("M3 6h18", "M8 6V4h8v2", "M6 6l1 14h10l1-14"),
+        "columns" to listOf("M4 5h16v14H4z", "M12 5v14"),
     )
 
     /** Parsed paths, kept between frames: parsing a string is not a per-frame job. */

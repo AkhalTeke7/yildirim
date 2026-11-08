@@ -1606,7 +1606,8 @@ function buildDrawing(kind, a, b) {
 
   function drawCandles(candles, slot, xAt, yAt, liveClose) {
     const tailFrom = reveal.count > 0 ? total() - reveal.count : Infinity;
-    const bodyWidth = Math.max(1 / ratio, slot * 0.74);
+    // 1m-5m replay looked gapped with 26% white; tighten to ~14% for dense low-TF.
+    const bodyWidth = Math.max(1 / ratio, slot * 0.86);
     ctx.save();
     ctx.beginPath();
     ctx.rect(geometry.plot.left, geometry.plot.top, geometry.plot.width, geometry.plot.height);

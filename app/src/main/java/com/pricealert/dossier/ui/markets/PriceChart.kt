@@ -1110,7 +1110,8 @@ internal fun PriceChart(
         // parity matched to it so the wick sits dead centre on the body.
         val wickPx = lineW.roundToInt()
         val bodyCap = with(density) { 16.dp.toPx() }
-        var bodyPx = (slot * 0.74f).coerceAtMost(bodyCap).roundToInt().coerceAtLeast(wickPx)
+        // Tighter bodies for replay low timeframes: 1m-5m looked gapped with 26% white.
+        var bodyPx = (slot * 0.86f).coerceAtMost(bodyCap).roundToInt().coerceAtLeast(wickPx)
         if ((bodyPx - wickPx) % 2 != 0) bodyPx += 1
         val axisScale = priceTicks(low, high, priceHeight, with(density) { 44.dp.toPx() }, precision)
 

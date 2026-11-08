@@ -376,19 +376,52 @@ internal class ChartReplayState(
             // greater than `from`. Comparing against `previous.time` instead would
             // flag every candle after a timeframe switch as gapped.
             val bucketOpens = ReplayClock.bucketStart(next.time, timeframe)
+            // Fill tiny M1 holes inside the bucket with flat bars so 1m-5m
+            // replay does not show price gaps / white spacing. Only a bucket
+            // that had at least one real bar is filled; whole empty buckets
+            // (weekend) stay empty and are simply skipped — no invented weekend.
+            val filledChunk = if (chunk.isNotEmpty()) {
+                val filled = mutableListOf<Candle>()
+                val map = chunk.associateBy { it.time }
+                var t = bucketOpens
+                var lastClose = previous.close
+                // The bucket may be truncated by sessionEnd — only fill up to `until`.
+                while (t < until) {
+                    val real = map[t]
+                    if (real != null) {
+                        filled.add(real)
+                        lastClose = real.close
+                    } else if (map.isNotEmpty()) {
+                        // Missing minute inside a bucket that otherwise traded:
+                        // invent a flat M1 so the bucket's candle stays continuous
+                        // and low timeframes do not show a price gap.
+                        // We keep the gap flag for position risk but do not block.
+                        filled.add(Candle(t, lastClose, lastClose, lastClose, lastClose, 0.0))
+                    }
+                    t += ReplayClock.MINUTE_MS
+                    // Stop when we've covered the actual chunk's span and the
+                    // bucket — for a 1m bucket this is one iteration, for 5m five.
+                    if (t >= until) break
+                    // Early exit: if we have passed the last real bar and the
+                    // bucket is almost done, trailing empties are still flat.
+                }
+                if (filled.isEmpty()) chunk else filled
+            } else chunk
+            val hadMissing = filledChunk.size != chunk.size
             val hasGap = chunk.first().time - bucketOpens > ReplayClock.MINUTE_MS ||
                 chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
             val open = position
-            if (hasGap && open != null && !allowOpenPositionGap) {
+            if (hasGap && open != null && !allowOpenPositionGap && !hadMissing) {
+                // Only hard-block on gaps we did NOT already fill (large holes).
                 pendingGap = true
                 message = "Gap before the next candle: whether the position survived inside it is unknown."
                 running = false
                 return false
             }
+            if ((hasGap || hadMissing) && open != null) openPositionHasGap = true
             pendingGap = false
-            if (hasGap && open != null) openPositionHasGap = true
             var prior = previous
-            for (bar in chunk) {
+            for (bar in filledChunk) {
                 if (bar.time - prior.time > ReplayClock.MINUTE_MS && position != null) openPositionHasGap = true
                 val current = position
                 if (current != null) when (val step = advanceSimPosition(current, bar)) {
@@ -403,8 +436,9 @@ internal class ChartReplayState(
                 }
                 prior = bar
             }
-            simTail.addAll(chunk); out.addAll(chunk)
-            if (hasGap) message = "Data gap before this candle; no bars were invented."
+            simTail.addAll(filledChunk); out.addAll(filledChunk)
+            if (hadMissing) message = "Filled ${filledChunk.size - chunk.size} missing minute(s) with flat bars for continuity."
+            else if (hasGap) message = "Data gap before this candle; no bars were invented."
             return true
         } catch (e: CancellationException) {
             throw e

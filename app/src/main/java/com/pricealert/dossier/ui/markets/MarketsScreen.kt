@@ -1600,12 +1600,8 @@ private fun MarketCard(
  * theme instead, point [menuSurface], [menuInk], [menuMuted], [menuDim],
  * [menuHairline] and [menuDanger] at the Dossier palette.
  */
-private val menuSurface = DayPalette.panel
-private val menuInk = DayPalette.bone
-private val menuMuted = DayPalette.muted
-private val menuDim = DayPalette.dim
-private val menuHairline = DayPalette.line
-private val menuDanger = DayPalette.red
+/** Floating menu now follows the app theme — Night/Day/Dawn/Navy all stay legible. */
+private val menuDanger: Color get() = Dossier.colors.red
 
 /** "4084.28 - 4071.16" — the drawing's high–low range in the pair's precision. */
 private fun drawingMenuSubtitle(drawing: ChartDrawing, precision: Int): String {
@@ -1634,6 +1630,7 @@ private fun DrawingMenuCard(
     val maxY = (bounds.height - cardSize.height).coerceAtLeast(0).toFloat()
     // The rows may be taller than a small chart; the list scrolls, the header stays.
     val itemsMaxHeight = with(density) { (bounds.height - 80).coerceAtLeast(140).toDp() }
+    val palette = Dossier.colors
     Column(
         Modifier
             .offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
@@ -1641,8 +1638,8 @@ private fun DrawingMenuCard(
             .shadow(18.dp, RoundedCornerShape(16.dp), clip = false)
             .width(232.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(menuSurface)
-            .border(1.dp, menuHairline, RoundedCornerShape(16.dp)),
+            .background(palette.panel)
+            .border(1.dp, palette.line, RoundedCornerShape(16.dp)),
     ) {
         // Only the header captures drags, so chart gestures and row taps stay independent.
         Row(
@@ -1665,7 +1662,7 @@ private fun DrawingMenuCard(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 10.sp,
                     letterSpacing = 1.4.sp,
-                    color = menuMuted,
+                    color = palette.muted,
                     maxLines = 1,
                 )
                 Spacer(Modifier.height(3.dp))
@@ -1674,7 +1671,7 @@ private fun DrawingMenuCard(
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
-                    color = menuInk,
+                    color = palette.bone,
                     maxLines = 1,
                 )
             }
@@ -1682,10 +1679,10 @@ private fun DrawingMenuCard(
                 Modifier.size(30.dp).semantics { contentDescription = dragContentDescription },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = menuDim, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp))
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(menuHairline))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
         Column(
             Modifier
                 .heightIn(max = itemsMaxHeight)
@@ -1709,7 +1706,8 @@ private fun DrawingMenuItem(
     tint: Color? = null,
     trailing: String? = null,
 ) {
-    val ink = tint ?: menuInk
+    val palette = Dossier.colors
+    val ink = tint ?: palette.bone
     Row(
         Modifier
             .fillMaxWidth()
@@ -1724,7 +1722,7 @@ private fun DrawingMenuItem(
         Text(label, modifier = Modifier.weight(1f), maxLines = 1,
             fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, color = ink)
         if (trailing != null) {
-            Text(trailing, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, color = menuMuted)
+            Text(trailing, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, color = palette.muted)
         }
     }
 }

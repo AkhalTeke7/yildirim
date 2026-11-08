@@ -1418,9 +1418,7 @@ td.mono-cell {
 .chart-layout-item__count { font: 600 10px 'JetBrains Mono', monospace; color: var(--muted); }
 .chart-card--split .chart-toolbar { margin-bottom: 10px; }
 
-.chart-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 14px; }
-.chart-toolbar select { min-width: min(200px, 100%); padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); }
-.chart-toolbar .field { flex: 1; }
+/* Legacy flex .chart-toolbar removed — single grid definition below is authoritative. */
 .journal-heading h1 { margin: 8px 0; font: 36px 'Fraunces', serif; }
 .journal-heading__row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 22px; }
 /* One dossier is one line of the journal, not a card in a grid: the header row carries
@@ -1865,6 +1863,15 @@ td.mono-cell {
 [data-theme='navy'] { --on-danger: #071725; }
 .button--red { color: var(--on-danger); }
 
+/* ---- Unified toolbar tokens — one radius / shadow / border for every floating panel ---- */
+:root {
+  --toolbar-bg: var(--panel);
+  --toolbar-border: var(--line-strong);
+  --toolbar-radius: 12px;
+  --toolbar-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  --toolbar-gap: 6px;
+}
+
 .settings-pane__body .chip--active { background: var(--filled); color: var(--on-filled); }
 
 /* Brand artwork stays white-backed and untinted in every theme. */
@@ -2064,25 +2071,23 @@ html.is-chart-full { overflow: hidden; }
   top: 10px;
   left: 10px;
   right: auto;
-  /* The palette is dragged by its own surface, on both axes, so the browser must
-     not claim the gesture for scrolling first — that is what made a touch drag
-     cancel halfway and the bar appear stuck to one axis. */
   touch-action: none;
   cursor: grab;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 2px;
+  gap: var(--toolbar-gap);
   max-width: calc(100% - 20px);
   padding: 5px;
   overflow-x: auto;
   overflow-y: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--panel);
+  border: 1px solid var(--toolbar-border);
+  border-radius: var(--toolbar-radius);
+  background: var(--toolbar-bg);
   color: var(--bone);
   font: 12px/1.35 'Inter', sans-serif;
-  box-shadow: 0 12px 30px #0006;
+  box-shadow: var(--toolbar-shadow);
+  will-change: left, top;
   /* The layer has to sit between the plot and the destinations drawer, not on
      top of everything: the palette floats *over the chart*, but an open menu
      must still cover it. Previously 100, while `.nav` is 60 and its scrim 55,
@@ -2800,7 +2805,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 /* Floating drawing inspector — the phone's FloatingDrawingToolbar: a compact
    card with a drag-only header (tool title + price range) and one tappable row
    per action. Metrics mirror the phone's DrawingMenuCard. */
-.chart-dmenu { position: absolute; z-index: 6; top: 8px; left: 8px; width: 232px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); color: var(--bone); box-shadow: 0 14px 34px #0007; font: 12px/1.4 'Inter', sans-serif; }
+.chart-dmenu { position: absolute; z-index: 6; top: 8px; left: 8px; width: 232px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); color: var(--bone); box-shadow: var(--toolbar-shadow); font: 12px/1.4 'Inter', sans-serif; }
 .chart-dmenu__head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 11px 6px 10px 14px; cursor: grab; touch-action: none; user-select: none; }
 .chart-dmenu__head:active { cursor: grabbing; }
 .chart-dmenu__heading { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
@@ -2845,11 +2850,11 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
   min-width: min(214px, 100%);
   max-width: min(280px, calc(100% - 12px));
   padding: 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--panel);
+  border: 1px solid var(--toolbar-border);
+  border-radius: var(--toolbar-radius);
+  background: var(--toolbar-bg);
   color: var(--bone);
-  box-shadow: 0 12px 30px #0006;
+  box-shadow: var(--toolbar-shadow);
   font: 12px/1.35 'Inter', sans-serif;
 }
 .chart-object-menu[hidden] { display: none; }
@@ -2936,7 +2941,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 /* The list — pill and open panel alike — hangs off the measured end of the canvas
    legend (`--chart-legend-right`); the open panel unfolds in place, right where
    the pill was, instead of jumping to a lower, stale offset. */
-.chart-active-indicators { position: absolute; z-index: 7; left: min(calc(var(--chart-legend-right, 120px) + 12px), 52%); top: 9px; width: min(280px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--bone); box-shadow: 0 3px 12px #0002; overflow: hidden; font: 12px/1.3 sans-serif; }
+.chart-active-indicators { position: absolute; z-index: 7; left: min(calc(var(--chart-legend-right, 120px) + 12px), 52%); top: 9px; width: min(280px, calc(100% - 24px)); border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); color: var(--bone); box-shadow: var(--toolbar-shadow); overflow: hidden; font: 12px/1.3 sans-serif; }
 .chart-active-indicators[hidden] { display: none; }
 /* Nothing to show yet: an empty list must not paint a bare panel for the frame or
    two between a pane appearing and its indicators being listed. */
@@ -2965,7 +2970,7 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart--pane .chart-active-indicators.is-collapsed { max-width: calc(100% - 24px); }
 
 /* Drawing rail shares the chart body in normal, split and fullscreen layouts. */
-.chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.chart-tool-sidebar { position: relative; grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius); background: var(--toolbar-bg); box-shadow: var(--toolbar-shadow); }
 .chart-tool-sidebar__scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; padding: 6px 5px; }
 .chart-tool-sidebar .chart-drawing-rail { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .chart-tool-sidebar .chart-drawing-group { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; padding: 4px 0; border: 0; border-radius: 0; background: transparent; }

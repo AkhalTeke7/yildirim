@@ -218,19 +218,30 @@ export function installTooltips() {
   }, { passive: true });
   // Touch: press and hold names the control. A tap that becomes a scroll or a
   // click cancels it, so the bubble never blocks the gesture it describes.
+  let tipDownX = 0; let tipDownY = 0;
   document.addEventListener('pointerdown', (event) => {
     const target = event.target.closest?.('[data-tip]');
     if (!target || event.pointerType !== 'touch') return;
+    tipDownX = event.clientX; tipDownY = event.clientY;
     window.clearTimeout(tipHold);
     tipHold = window.setTimeout(() => showTip(target), 320);
   }, { passive: true });
-  ['pointerup', 'pointercancel', 'pointermove', 'scroll'].forEach((type) => {
+  const TIP_MOVE_TOLERANCE = 10; // small finger jitter while holding should not kill the tip
+  ['pointerup', 'pointercancel', 'scroll'].forEach((type) => {
     document.addEventListener(type, () => {
-      if (type === 'pointermove' && !tipHold && !tipTarget) return;
       window.clearTimeout(tipHold);
       hideTip();
     }, { passive: true });
   });
+  document.addEventListener('pointermove', (event) => {
+    if (!tipHold && !tipTarget) return;
+    if (tipHold) {
+      const dx = event.clientX - tipDownX; const dy = event.clientY - tipDownY;
+      if (Math.hypot(dx, dy) < TIP_MOVE_TOLERANCE) return; // still holding in place
+    }
+    window.clearTimeout(tipHold);
+    hideTip();
+  }, { passive: true });
   document.addEventListener('focusin', (event) => {
     const target = event.target.closest?.('[data-tip]');
     if (target) window.setTimeout(() => showTip(target), 90);

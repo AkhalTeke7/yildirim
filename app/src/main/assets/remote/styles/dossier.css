@@ -125,6 +125,9 @@
 
 /* Accent is distinct from semantic loss/error, including in the navy theme. */
 :root { --accent: var(--red); --on-accent: #ffffff; }
+/* Dawn's accent is the orange #e67e22; white on it is 2.85:1, so its label is the
+   page's ink (6.41:1). Every other theme's accent is dark enough for white. */
+[data-theme='dawn'] { --on-accent: #121614; }
 [data-theme='navy'] {
   --bg: #071725;
   --panel: #0d2235;

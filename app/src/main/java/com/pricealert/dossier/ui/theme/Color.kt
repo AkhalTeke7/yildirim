@@ -90,6 +90,10 @@ val DawnPalette = DossierColors(
     lineFaint = Color(0x14E8E0C7),
     grainAlpha = 0.045f,
     dark = true,
+    // The accent is the dawn orange; white on it is 2.85:1, so the label on an
+    // accented control is the page's ink (6.41:1). Every other theme's accent is
+    // dark enough for white, and each one states its own pair below.
+    onAccent = Color(0xFF121614),
     filled = Color(0xFFE8E0C7),
     onFilled = Color(0xFF121614),
     feature = Color(0xFF1C332B),

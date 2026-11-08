@@ -91,7 +91,11 @@ fun customPalette(backgroundHex: String, filledHex: String): DossierColors? {
         grainAlpha = if (dark) 0.05f else 0.035f,
         dark = dark,
         accent = red,
-        onAccent = Color.White,
+        // A custom theme can pick any fill, but the accent is derived from the page's
+        // lightness, not the trader's pick — so its label is chosen by measurement,
+        // not assumed. White on the Day red is 5.44:1 and on the Night red 4.80:1;
+        // both pass, but a custom derivation must not be able to land under 4.5:1.
+        onAccent = bestInk(red, Color.White, Color(0xFF141413L)),
         filled = filled,
         onFilled = onFilled,
         feature = feature,

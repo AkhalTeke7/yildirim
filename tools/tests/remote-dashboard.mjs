@@ -333,7 +333,7 @@ dispose = await markets(ctx, root, {});
 assert(!root.textContent.includes('Watchlist'));
 assert.equal(root.querySelector('select').options.length, 2);
 assert(root.querySelectorAll('.chart-toolbar__tools > .button--icon').length >= 4, 'compact top-row chart actions remain available');
-assert(!root.querySelector('.chart-toolbar__tools [title="Select multiple drawings"]'), 'drawing selection is kept in the drawing rail');
+assert(!root.querySelector('.chart-toolbar__tools [title="Select multiple"]'), 'drawing selection is kept in the drawing rail');
 assert(!root.querySelector('[title="Candle look"]'), 'duplicate candle look control is removed');
 // Drawing tools live in a compact rail beside the chart, in normal and fullscreen modes.
 assert.equal(root.querySelector('.chart-head__ticker').textContent, 'XAUUSD');
@@ -350,7 +350,7 @@ assert(drawingRail, 'drawing rail is beside the plot');
 assert.equal(drawingRail.getAttribute('aria-orientation'), 'vertical');
 assert.equal(drawingRail.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
 assert(drawingRail.querySelector('[data-tool="long"]') && drawingRail.querySelector('[data-tool="short"]'), 'position tools are present');
-assert(root.querySelector('.chart-tool-sidebar [title="Select multiple drawings"]'));
+assert(root.querySelector('.chart-tool-sidebar [title="Select multiple"]'));
 assert(root.querySelector('.chart-tool-sidebar [aria-label="Drawing colour"]'));
 // Box alerts moved onto the drawings themselves: no toolbar mode, no top-of-chart button.
 assert(!root.querySelector('[title="Create box alert"]'), 'the box-alert toolbar button is gone');

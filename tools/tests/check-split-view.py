@@ -135,7 +135,7 @@ if screen:
         "private fun RowScope.FeedPane(",
         "fun selectPane(index: Int, symbol: String, interval: String)",
         "import androidx.compose.material.icons.filled.GridView",
-        'contentDescription = "Chart layout · ${paneLayout.label}"',
+
         "private fun SplitChartGrid(",
         "private fun RowScope.FeedPane(",
         "private fun RowScope.PaneChart(",

@@ -209,7 +209,9 @@ export function deriveCustomTheme(backgroundHex, filledHex) {
     '--grain': dark ? 0.05 : 0.035,
     '--shadow': dark ? '0 18px 50px rgba(0, 0, 0, 0.55)' : '0 18px 44px rgba(60, 52, 38, 0.16)',
     '--accent': red,
-    '--on-accent': '#ffffff',
+    // Measured, not assumed: the accent pill's label must clear 4.5:1 on whatever
+    // red this page derives, exactly as `CustomPalette.kt` does on the phone.
+    '--on-accent': bestInk(red, ['#ffffff', '#141413']),
     '--filled': filled,
     '--on-filled': onFilled,
     '--feature': feature,

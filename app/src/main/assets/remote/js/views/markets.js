@@ -370,7 +370,9 @@ export default async function marketsView(ctx, container, feature) {
   const settingsButton = iconButton('sliders', { title: 'Chart settings', onClick: openAppearance });
   const settingsBadge = el('span', { class: 'button__badge', hidden: true });
   settingsButton.appendChild(settingsBadge);
-  const expandButton = iconButton('expand', { title: 'Full screen', onClick: () => toggleFullChart() });
+  // The title is the one `toggleFullChart` restores when the window comes back, so
+  // the control says the same thing before and after a round trip.
+  const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
   expandButton.classList.add('chart-expand-button');
   const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');

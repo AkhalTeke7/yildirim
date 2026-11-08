@@ -1607,13 +1607,10 @@ export default async function marketsView(ctx, container, feature) {
     const sections = INTERVAL_FAMILY_ORDER
       .filter((family) => families.has(family))
       .map((family) => {
-        // Starred timeframes float to the top of their own family: the list stays
-        // scannable and a favourite is never below a fold.
-        const entries = [...families.get(family)].sort((a, b) => {
-          const aStar = starredIntervals.has(a.value) ? 0 : 1;
-          const bStar = starredIntervals.has(b.value) ? 0 : 1;
-          return aStar - bStar || (order.get(a.value) ?? 0) - (order.get(b.value) ?? 0);
-        });
+        // Keep the original timeframe order — starring must not move the row,
+        // otherwise the list jumps under the cursor and the user loses the
+        // spatial memory of where 5M/15M live.
+        const entries = [...families.get(family)];
         return el('section', { class: 'chart-interval-family' },
           el('div', { class: 'chart-interval-family__label', text: family.toUpperCase() }),
           ...entries.map((entry) => {

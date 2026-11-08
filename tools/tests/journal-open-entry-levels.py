@@ -45,12 +45,18 @@ def trade_block():
 print("journal: an open entry has no exit")
 block = trade_block()
 
-# The phantom fill: `exit = position.target`.
-exit_field = re.search(r'\bexit\s*=\s*"([^"]*)"', block)
+# The phantom fill was `exit = position.target`. Now the only exit a capture may
+# file is one the chart *decided*: the level that ended the box inside its own
+# clock. A target the trade never reached must still never become a fill.
 check(
-    "exit is filed blank, not filled from the plan's target",
-    exit_field is not None and exit_field.group(1) == "",
-    "an entry that has not closed cannot have a fill price",
+    "exit is never the plan's target",
+    "position?.target" not in re.search(r"\bexit\s*=\s*([^\n]*)", block).group(1),
+    "a target the price never reached cannot be a fill",
+)
+check(
+    "exit is the level the position clock decided on",
+    "verdict?.takeIf { it.closed }" in block,
+    "a decided box has a real exit; a running one stays blank",
 )
 check(
     "the plan's target goes to its own field",
@@ -58,9 +64,28 @@ check(
     "the number belongs somewhere the card can label TARGET",
 )
 check(
-    "positions sent from the chart are still marked OPEN",
-    'result = if (position == null) "ANALYSIS" else "OPEN"' in block,
-    "a position tool is an idea in progress, not a win",
+    "a running position is still OPEN",
+    'verdict?.closed != true -> "OPEN"' in block,
+    "a position tool still in progress is not a win",
+)
+check(
+    "a stopped position files as LOSS instead of OPEN",
+    'verdict.outcome == PositionOutcome.STOP -> "LOSS"' in block,
+    "this is the whole point: a stopped setup must not read as open",
+)
+
+# The clock itself is exercised in `tools/tests/native-position-trace/` and
+# `tools/tests/chart-position-trace.mjs`; this file only guards the capture wiring.
+capture_src = CAPTURE.read_text()
+check(
+    "the capture reads the box's own clock",
+    "positionTrace(" in capture_src and "endTime = it.t2" in capture_src,
+    "without the right edge the box has no clock and every trade stays open",
+)
+check(
+    "and measures bars with the timeframe the capture already records",
+    "intervalMsOf(capture)" in capture_src,
+    "the clock must read the same bars the chart drew",
 )
 
 print("\njournal: the target field exists end to end")
@@ -153,9 +178,9 @@ check(
 CAPTURE_JS = ROOT / "app/src/main/assets/remote/js/views/send-to-journal.js"
 capture_js = CAPTURE_JS.read_text()
 check(
-    "the web capture leaves exit blank too",
-    "exit: ''" in capture_js,
-    "it filled exit from the plan's target, so an open trade carried a fill",
+    "the web capture files a decided exit, and blank while it is running",
+    "exit: decided ? number(verdict.price) : ''" in capture_js,
+    "the chart's own verdict is the fill; a running box files no exit",
 )
 check(
     "the web capture files the target in its own field",
@@ -167,8 +192,9 @@ check(
     "the plan's reward is not a realised percentage",
 )
 check(
-    "the web capture files an empty pnl",
-    "pnl: ''" in capture_js,
+    "the web capture only files a P&L for a decided trade",
+    "pnl: decided && Number.isFinite(verdict.rMultiple)" in capture_js,
+    "a plan's reward is still not a realised percentage",
 )
 check(
     "the R:R still lands in the risk field",

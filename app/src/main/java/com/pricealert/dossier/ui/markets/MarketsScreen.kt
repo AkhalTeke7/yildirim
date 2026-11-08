@@ -826,6 +826,9 @@ private fun MarketCard(
             symbol = market.symbol,
             pair = market.pair,
             timeframeLabel = timeframeLabel,
+            // The bar length the capture stores as `tf:` — the sheet's verdict and
+            // the filed row read the position's clock off the same bars.
+            timeframeMinutes = if (replaying) replay?.timeframe ?: 0 else ReplayClock.minutesForInterval(railInterval),
             candles = if (replaying) replayCandles else chart.candles,
             drawings = drawings,
             repository = (context.applicationContext as PriceAlertApp).journal,

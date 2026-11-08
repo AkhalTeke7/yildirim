@@ -1906,6 +1906,7 @@ export default async function marketsView(ctx, container, feature) {
             class: 'chart-active-indicators__action', title: `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
             'aria-pressed': String(visible), onClick: () => toggleIndicator(pane, item, visible) },
             icon(visible ? 'eye' : 'eyeOff', 15)),
+          el('button', { type: 'button', class: 'chart-active-indicators__action', title: 'Indicator settings', 'aria-label': `Settings for ${item.title || 'indicator'}`, onClick: () => openIndicatorSettings(item, pane) }, icon('sliders', 15)),
           hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
             'aria-expanded': String(expandedDashboards.has(item.id)),
             'aria-label': `${expandedDashboards.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
@@ -1942,6 +1943,58 @@ export default async function marketsView(ctx, container, feature) {
       renderIndicatorList();
       toast(error.message, { tone: 'error', title: 'Indicators' });
     }
+  }
+
+  /** Phone's AttachedRow twin: edit the stored input.* values for this chart indicator. */
+  async function openIndicatorSettings(item, pane) {
+    let full = item;
+    try { full = await api.get(`/api/indicators/chart/${encodeURIComponent(item.id)}`); } catch (e) { toast(e.message, { tone: 'error', title: 'Could not load indicator' }); return; }
+    const draft = { settings: { ...(full.settings || {}) } };
+    let specs = [];
+    const inputsRoot = el('div', { class: 'stack indicator-settings__groups' });
+    const loading = mono('Reading the script inputs…');
+    const paintInputs = () => {
+      if (!specs.length) {
+        const keys = Object.keys(draft.settings);
+        render(inputsRoot, keys.length
+          ? el('div', { class: 'grid grid--2' }, keys.map((key) => field({ label: key, value: String(draft.settings[key] ?? ''), onInput: (next) => { draft.settings[key] = next; } })))
+          : el('p', { class: 'hint hint--dim', text: 'This script declares no input.* settings.' }));
+        return;
+      }
+      const groups = new Map();
+      specs.forEach((spec) => { const k = spec.group || 'Inputs'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(spec); });
+      render(inputsRoot, [...groups.entries()].map(([group, entries]) => el('section', { class: 'indicator-settings__group' },
+        el('div', { class: 'indicator-settings__group-label', text: group.toUpperCase() }),
+        el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))));
+    };
+    const inputControl = (spec) => {
+      const value = draft.settings[spec.id] ?? spec.default ?? '';
+      const commit = (next) => { draft.settings[spec.id] = String(next); paintInputs(); };
+      const label = el('div', { class: 'indicator-settings__label' }, el('span', { text: spec.title || spec.id }), spec.tooltip ? el('span', { class: 'indicator-settings__hint', text: spec.tooltip }) : null);
+      const kind = String(spec.kind || '').toUpperCase();
+      if (kind === 'BOOL') {
+        const on = String(value).toLowerCase() === 'true';
+        return el('div', { class: 'indicator-settings__row' }, label, el('button', { class: `indicator-switch${on ? ' is-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': spec.title || spec.id, onClick: () => commit(on ? 'false' : 'true') }, el('i')));
+      }
+      if (kind === 'COLOR') {
+        return el('div', { class: 'indicator-settings__row' }, label, el('div', { class: 'indicator-settings__colors' }, (spec.options || []).length
+          ? spec.options.map((hex) => el('button', { class: `indicator-swatch${String(value).toLowerCase() === String(hex).toLowerCase() ? ' is-on' : ''}`, type: 'button', title: hex, 'aria-label': hex, style: { background: hex }, onClick: () => commit(hex) }))
+          : [el('input', { class: 'indicator-settings__color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#2962ff', 'aria-label': spec.title || spec.id, onInput: (e) => commit(e.target.value) })]));
+      }
+      if (kind === 'TIMEFRAME') {
+        return el('div', { class: 'indicator-settings__row' }, label, el('div', { class: 'indicator-settings__chips' }, ['1','5','15','60','240','1D','1W'].map((tf) => el('button', { class: `indicator-chip${String(value) === tf ? ' is-on' : ''}`, type: 'button', text: tf, 'aria-pressed': String(String(value)===tf), onClick: () => commit(tf) }))));
+      }
+      if ((spec.options || []).length) {
+        return el('div', { class: 'indicator-settings__row' }, label, el('div', { class: 'indicator-settings__chips' }, spec.options.map((option) => el('button', { class: `indicator-chip${String(value)===String(option) ? ' is-on' : ''}`, type: 'button', text: String(option), 'aria-pressed': String(String(value)===String(option)), onClick: () => commit(option) }))));
+      }
+      const numeric = kind === 'INT' || kind === 'FLOAT';
+      return el('div', { class: 'indicator-settings__row' }, label, el('input', { class: 'indicator-settings__input', type: numeric ? 'number' : 'text', value: String(value), step: numeric ? String(spec.step ?? (kind==='INT'?1:0.1)) : null, 'aria-label': spec.title || spec.id, onInput: (e) => { draft.settings[spec.id] = e.target.value; } }));
+    };
+    const dialog = modal({ title: full.title || 'Indicator settings', rune: '◐', body: el('div', { class: 'stack indicator-settings' }, sectionLabel('', `${full.symbol || pane?.symbol || snapshot.symbol || ''} · all timeframes`), loading, inputsRoot), actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }), button('Save', { icon: 'check', onClick: async (e) => { e.currentTarget.disabled = true; try { await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}`, { settings: draft.settings }); dialog.close(); toast('Settings saved', { tone: 'ok' }); scheduleInsights(0); } catch (err) { toast(err.message, { tone: 'error' }); e.currentTarget.disabled = false; } } })] });
+    try {
+      const probe = await api.post('/api/indicators/run', { attachmentId: item.id, symbol: full.symbol || pane?.symbol || snapshot.symbol, interval: snapshot.interval, settings: draft.settings });
+      specs = probe.inputs || []; loading.remove(); paintInputs();
+    } catch { loading.textContent = 'No declared inputs — editing raw values.'; paintInputs(); }
   }
 
   async function loadInsights() {

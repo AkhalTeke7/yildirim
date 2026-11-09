@@ -8,6 +8,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.util.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -63,6 +66,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -400,6 +404,7 @@ fun JournalScreen(
     var strategyManagerOpen by remember { mutableStateOf(false) }
     val filters by viewModel.filters.collectAsState()
     var shareTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    var detailTradeId by remember { mutableStateOf<Long?>(null) }
     val requestedEditId by viewModel.requestedEditId.collectAsState()
 
     LaunchedEffect(requestedEditId, trades) {
@@ -598,6 +603,7 @@ fun JournalScreen(
                         onDelete = { pendingDeleteTrade = trade },
                         onViewImage = { lightboxSrc = it },
                         onShare = { shareTrade = trade },
+                        onOpen = { detailTradeId = trade.id },
                     )
                 }
             }
@@ -689,6 +695,20 @@ fun JournalScreen(
             onDismiss = { shareTrade = null },
         )
     }
+    trades.firstOrNull { it.id == detailTradeId }?.let { trade ->
+        val folderName = folders.firstOrNull { it.id == trade.journal }?.name ?: trade.journal
+        TradeDossierDialog(
+            trade = trade,
+            rank = ranks[trade.id],
+            folderName = folderName,
+            onDismiss = { detailTradeId = null },
+            onViewImage = { lightboxSrc = it },
+            onShare = { shareTrade = trade },
+            onDuplicate = { viewModel.duplicateTrade(trade) },
+            onEdit = { detailTradeId = null; editingTrade = trade; tradeSheetOpen = true },
+            onDelete = { detailTradeId = null; pendingDeleteTrade = trade },
+        )
+    }
     if (strategyManagerOpen) {
         StrategyManagerSheet(
             strategies = strategies,
@@ -707,6 +727,7 @@ fun JournalScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JournalAnalysisScreen(
     viewModel: JournalViewModel,
@@ -722,8 +743,14 @@ fun JournalAnalysisScreen(
     var page by remember { mutableStateOf(JournalAnalyzePage.OVERVIEW) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var calendarDay by remember { mutableStateOf<String?>(null) }
+    var calendarDaySheet by remember { mutableStateOf<String?>(null) }
+    var detailTradeId by remember { mutableStateOf<Long?>(null) }
+    var editingTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    var tradeSheetOpen by remember { mutableStateOf(false) }
+    var shareTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var lightboxSrc by remember { mutableStateOf<String?>(null) }
     var deleteTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    val ranks = remember(trades) { journalRanks(trades) }
     val journalScopedTrades = remember(trades, filters.journal) {
         trades.filter { filters.journal.isBlank() || it.journal == filters.journal }
     }
@@ -760,7 +787,7 @@ fun JournalAnalysisScreen(
                 onSelect = { viewModel.setFilters(filters.copy(journal = it)) },
             )
         }
-        item { AnalysisNavigation(selected = page, onSelect = { page = it; calendarDay = null }) }
+        item { AnalysisNavigation(selected = page, onSelect = { page = it; calendarDay = null; calendarDaySheet = null }) }
         item {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillSelect(filters.pair.ifBlank { "All pairs" }, listOf("") + JOURNAL_PAIRS, { it.ifBlank { "All pairs" } }, { viewModel.setFilters(filters.copy(pair = it)) })
@@ -777,12 +804,18 @@ fun JournalAnalysisScreen(
                 JournalAnalyzePage.STRATEGY -> StrategyAnalysis(filteredTrades, stats)
                 JournalAnalyzePage.CALENDAR -> CalendarAnalysis(
                     trades = filteredTrades,
-                    ranks = remember(trades) { journalRanks(trades) },
+                    ranks = ranks,
                     month = calendarMonth,
                     selectedDay = calendarDay,
-                    onMonth = { calendarMonth = it; calendarDay = null },
-                    onDay = { calendarDay = if (calendarDay == it) null else it },
-                    onEdit = { viewModel.requestEdit(it.id); onBack() },
+                    onMonth = { calendarMonth = it; calendarDay = null; calendarDaySheet = null },
+                    onDay = { day ->
+                        calendarDay = day
+                        calendarDaySheet = day
+                    },
+                    onClearDay = { calendarDay = null },
+                    onOpen = { detailTradeId = it.id },
+                    onShare = { shareTrade = it },
+                    onEdit = { editingTrade = it; tradeSheetOpen = true },
                     onDelete = { deleteTrade = it },
                     onDuplicate = viewModel::duplicateTrade,
                     onViewImage = { lightboxSrc = it },
@@ -798,6 +831,66 @@ fun JournalAnalysisScreen(
             confirmLabel = "Delete",
             onConfirm = { viewModel.deleteTrade(trade); deleteTrade = null },
             onDismiss = { deleteTrade = null },
+        )
+    }
+    calendarDaySheet?.let { day ->
+        val dayTrades = remember(filteredTrades, day) {
+            filteredTrades
+                .filter { journalTradeDate(it) == day }
+                .sortedWith(
+                    compareByDescending<TradeEntity> { journalTradeDate(it) }
+                        .thenByDescending { it.createdAt }
+                        .thenByDescending { it.id },
+                )
+        }
+        CalendarDayTradesDialog(
+            date = day,
+            trades = dayTrades,
+            ranks = ranks,
+            onDismiss = { calendarDaySheet = null },
+            onOpen = { detailTradeId = it.id },
+            onShare = { shareTrade = it },
+            onDuplicate = viewModel::duplicateTrade,
+            onEdit = { editingTrade = it; tradeSheetOpen = true },
+            onDelete = { deleteTrade = it },
+            onViewImage = { lightboxSrc = it },
+        )
+    }
+    trades.firstOrNull { it.id == detailTradeId }?.let { trade ->
+        val folderName = folders.firstOrNull { it.id == trade.journal }?.name ?: trade.journal
+        TradeDossierDialog(
+            trade = trade,
+            rank = ranks[trade.id],
+            folderName = folderName,
+            onDismiss = { detailTradeId = null },
+            onViewImage = { lightboxSrc = it },
+            onShare = { shareTrade = trade },
+            onDuplicate = { viewModel.duplicateTrade(trade) },
+            onEdit = { detailTradeId = null; editingTrade = trade; tradeSheetOpen = true },
+            onDelete = { detailTradeId = null; deleteTrade = trade },
+        )
+    }
+    if (tradeSheetOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { tradeSheetOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.panel, contentColor = palette.bone,
+        ) {
+            JournalTradeForm(
+                initial = editingTrade,
+                strategies = strategies,
+                journals = folders,
+                defaultJournal = filters.journal.ifBlank { "live" },
+                onAddStrategy = viewModel::addStrategy,
+                onStoreImage = { viewModel.storeImage(it) },
+                onSave = { trade -> viewModel.saveTrade(trade); tradeSheetOpen = false },
+            )
+        }
+    }
+    shareTrade?.let { trade ->
+        JournalShareDialog(
+            trade = trade,
+            onDismiss = { shareTrade = null },
         )
     }
     lightboxSrc?.let { src ->
@@ -1406,7 +1499,8 @@ private fun StreakSequence(streaks: List<JournalStreak>) {
 @Composable
 private fun CalendarAnalysis(
     trades: List<TradeEntity>, ranks: Map<Long, Int>, month: YearMonth, selectedDay: String?,
-    onMonth: (YearMonth) -> Unit, onDay: (String) -> Unit,
+    onMonth: (YearMonth) -> Unit, onDay: (String) -> Unit, onClearDay: () -> Unit = {},
+    onOpen: (TradeEntity) -> Unit = {}, onShare: (TradeEntity) -> Unit = {},
     onEdit: (TradeEntity) -> Unit, onDelete: (TradeEntity) -> Unit,
     onDuplicate: (TradeEntity) -> Unit, onViewImage: (String) -> Unit,
 ) {
@@ -1429,8 +1523,12 @@ private fun CalendarAnalysis(
             }
             Text("Today", Modifier.clickable { onMonth(YearMonth.now()) }.padding(5.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
             if (selectedDay != null) {
-                Text("Filtering: $selectedDay · tap the day again to clear", Modifier.clickable { onDay(selectedDay) },
-                    fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Selected: $selectedDay · tap to view cards", Modifier.clickable { onDay(selectedDay) },
+                        fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.bone)
+                    Text("Clear", Modifier.clickable { onClearDay() },
+                        fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.red)
+                }
             }
             val monthDays = dailyStats.values.filter { it.date.startsWith(month.toString()) }
             BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.feature).padding(14.dp)) {
@@ -1462,7 +1560,7 @@ private fun CalendarAnalysis(
             Spacer(Modifier.height(14.dp))
             CalendarGrid(month, dailyStats, selectedDay, onDay)
             Spacer(Modifier.height(6.dp))
-            Text("Tap a day with trades to filter the dossiers below.", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, color = palette.dim)
+            Text("Tap a day with trades to open that day's journal dossiers.", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, color = palette.dim)
         }
         AnalysisPanel {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1491,7 +1589,378 @@ private fun CalendarAnalysis(
                         Text(journalOutcome(trade), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
                     }
                 }
-                if (expanded) { Spacer(Modifier.height(12.dp)); JournalTradeCard(trade, onDuplicate = { onDuplicate(trade) }, onEdit = { onEdit(trade) }, onDelete = { onDelete(trade) }, onViewImage = onViewImage, rank = ranks[trade.id]) }
+                if (expanded) {
+                    Spacer(Modifier.height(12.dp))
+                    JournalTradeCard(
+                        trade = trade,
+                        onDuplicate = { onDuplicate(trade) },
+                        onEdit = { onEdit(trade) },
+                        onDelete = { onDelete(trade) },
+                        onViewImage = onViewImage,
+                        onShare = { onShare(trade) },
+                        onOpen = { onOpen(trade) },
+                        rank = ranks[trade.id],
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-screen slide-up page opened when tapping a day with trades in the Analyze
+ * calendar: displays only that day's trades using the exact same [JournalTradeCard]s
+ * as the Journal screen, with tap-to-open full dossier view, image lightbox, share,
+ * duplicate, edit and delete.
+ */
+@Composable
+private fun CalendarDayTradesDialog(
+    date: String,
+    trades: List<TradeEntity>,
+    ranks: Map<Long, Int>,
+    onDismiss: () -> Unit,
+    onOpen: (TradeEntity) -> Unit,
+    onShare: (TradeEntity) -> Unit,
+    onDuplicate: (TradeEntity) -> Unit,
+    onEdit: (TradeEntity) -> Unit,
+    onDelete: (TradeEntity) -> Unit,
+    onViewImage: (String) -> Unit,
+) {
+    val palette = Dossier.colors
+    val slide = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        slide.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+    }
+    val formattedDate = remember(date) {
+        runCatching {
+            LocalDate.parse(date).format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US))
+        }.getOrDefault(date)
+    }
+    val dayStats = remember(trades) { analyzeJournal(trades) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(palette.bg)
+                .graphicsLayer {
+                    translationY = slide.value * size.height * 0.14f
+                    alpha = 1f - slide.value * 0.25f
+                },
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back to calendar", tint = palette.bone)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            MonoLabel("CALENDAR · $date", palette.red)
+                            Text(
+                                formattedDate,
+                                fontFamily = Dossier.fonts.fraunces,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 26.sp,
+                                color = palette.bone,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.panel2)
+                                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close day dossiers", tint = palette.bone, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+                item {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.feature)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("DAY NET", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.5.sp, color = palette.onFeature.copy(alpha = 0.75f))
+                            Text(
+                                String.format(Locale.US, "%+.2f%%", dayStats.net),
+                                fontFamily = Dossier.fonts.fraunces,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = palette.onFeature,
+                                maxLines = 1,
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("DOSSIERS", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.5.sp, color = palette.onFeature.copy(alpha = 0.75f))
+                            Text(
+                                trades.size.toString(),
+                                fontFamily = Dossier.fonts.fraunces,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = palette.onFeature,
+                                maxLines = 1,
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("W / L / BE", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.5.sp, color = palette.onFeature.copy(alpha = 0.75f))
+                            Text(
+                                "${dayStats.wins} / ${dayStats.losses} / ${dayStats.breakeven}",
+                                fontFamily = Dossier.fonts.fraunces,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = palette.onFeature,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (trades.isEmpty()) {
+                    item {
+                        EmptyHint("No dossiers remaining for $date.")
+                        Spacer(Modifier.height(10.dp))
+                        DossierButton("Back to calendar", onDismiss, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    items(trades, key = { it.externalId.ifBlank { "day-trade-${it.id}" } }) { trade ->
+                        JournalTradeCard(
+                            trade = trade,
+                            rank = ranks[trade.id],
+                            onDuplicate = { onDuplicate(trade) },
+                            onEdit = { onEdit(trade) },
+                            onDelete = { onDelete(trade) },
+                            onViewImage = onViewImage,
+                            onShare = { onShare(trade) },
+                            onOpen = { onOpen(trade) },
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(20.dp)) }
+            }
+        }
+    }
+}
+
+/**
+ * Full trade dossier detail dialog — the phone counterpart of the web's `View dossier`
+ * modal, showing levels (Entry, Stop, Target/Exit, Risk), strategies, tags, full notes,
+ * and full-width high-resolution chart attachments.
+ */
+@Composable
+private fun TradeDossierDialog(
+    trade: TradeEntity,
+    rank: Int?,
+    folderName: String,
+    onDismiss: () -> Unit,
+    onViewImage: (String) -> Unit,
+    onShare: () -> Unit,
+    onDuplicate: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = Dossier.colors
+    val outcome = journalOutcome(trade)
+    val decided = outcome in DECIDED_OUTCOMES
+    val pnl = journalPnl(trade.pnl).takeIf { decided }
+    val strategies = journalStrategies(trade)
+    val images = remember(trade.imagesJson, trade.imagePath) { journalImageSlots(trade) }
+    val names = listOf("1 MIN", "15 MIN", "1 H")
+    val slide = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        slide.animateTo(0f, tween(durationMillis = 240, easing = FastOutSlowInEasing))
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(palette.bg)
+                .graphicsLayer {
+                    translationY = slide.value * size.height * 0.12f
+                    alpha = 1f - slide.value * 0.25f
+                },
+        ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back", tint = palette.bone)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        MonoLabel("DOSSIER · ${journalRankLabel(rank)} · ${folderName.uppercase(Locale.ROOT)}", palette.red)
+                        Text(
+                            "${trade.pair.singleLineDisplay()} · ${trade.direction}",
+                            fontFamily = Dossier.fonts.fraunces,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 25.sp,
+                            color = palette.bone,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.panel2)
+                            .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close dossier", tint = palette.bone, modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.panel2)
+                        .border(1.dp, palette.line, RoundedCornerShape(18.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutcomeTag(outcome)
+                        DirectionTag(trade.direction)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            pnl?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—",
+                            fontFamily = Dossier.fonts.fraunces,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp,
+                            color = when {
+                                pnl == null -> palette.dim
+                                pnl > 0 -> palette.up
+                                pnl < 0 -> palette.red
+                                else -> palette.muted
+                            },
+                        )
+                    }
+
+                    val fields = listOf(
+                        "Date" to journalTradeDate(trade),
+                        "Timeframe" to trade.timeframe.ifBlank { "—" },
+                        "Entry" to trade.entry.ifBlank { "—" },
+                        "Stop" to trade.stop.ifBlank { "—" },
+                        (if (decided) "Exit" else "Target") to (if (decided) trade.exit else trade.target).ifBlank { "—" },
+                        "Risk" to trade.risk.ifBlank { "—" },
+                        "Strategies" to strategies.joinToString(" · ").ifBlank { "—" },
+                        "Tags" to trade.tags.singleLineDisplay().ifBlank { "—" },
+                    )
+                    fields.chunked(2).forEach { pairRow ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pairRow.forEach { (k, v) ->
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.bg)
+                                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(k.uppercase(Locale.ROOT), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, letterSpacing = 1.sp, color = palette.dim)
+                                    Text(v, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.5.sp, color = palette.bone)
+                                }
+                            }
+                        }
+                    }
+
+                    val attached = images.mapIndexedNotNull { idx, img -> img?.let { idx to it } }
+                    Text("CHARTS · ${attached.size}", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp, letterSpacing = 1.6.sp, color = palette.dim)
+                    if (attached.isEmpty()) {
+                        EmptyHint("No charts attached to this dossier.")
+                    } else {
+                        attached.forEach { (slotIdx, image) ->
+                            val label = if (slotIdx in 0..2) "0${slotIdx + 1} · ${names[slotIdx]}" else "0${slotIdx + 1} · CHART"
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, letterSpacing = 1.2.sp, color = palette.muted)
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(210.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, palette.line, RoundedCornerShape(12.dp)),
+                                ) {
+                                    JournalImagePreview(image.src, Modifier.fillMaxSize(), highResolution = true) { onViewImage(image.src) }
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(8.dp)
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(palette.panel)
+                                            .border(1.dp, palette.line, RoundedCornerShape(8.dp))
+                                            .clickable { onViewImage(image.src) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Filled.Fullscreen, "Open image full screen", tint = palette.bone, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                if (image.caption.isNotBlank()) {
+                                    Text(image.caption, fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.muted)
+                                }
+                            }
+                        }
+                    }
+
+                    Text("NOTES", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp, letterSpacing = 1.6.sp, color = palette.dim)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.bg)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            trade.note.ifBlank { "—" },
+                            Modifier.fillMaxWidth(),
+                            fontFamily = Dossier.fonts.inter,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            color = if (trade.note.isBlank()) palette.dim else palette.bone,
+                            textAlign = if (isRtlText(trade.note)) TextAlign.Right else TextAlign.Left,
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        JournalActionButton("Share result", Icons.Filled.IosShare, palette.onFilled, palette.filled, onShare, Modifier.weight(1f))
+                        JournalActionButton("Duplicate", Icons.Filled.ContentCopy, palette.bone, palette.panel2, onDuplicate, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        JournalActionButton("Edit", Icons.Filled.Edit, palette.bone, palette.panel2, onEdit, Modifier.weight(1f))
+                        JournalActionButton("Delete", Icons.Filled.Delete, palette.red, palette.panel2, onDelete, Modifier.weight(1f))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -1989,7 +2458,8 @@ private fun Modifier.dashedBorder(width: androidx.compose.ui.unit.Dp, color: Col
 @Composable
 private fun JournalTradeCard(
     trade: TradeEntity, onDuplicate: () -> Unit, onEdit: () -> Unit,
-    onDelete: () -> Unit, onViewImage: (String) -> Unit, onShare: () -> Unit = {}, showActions: Boolean = true,
+    onDelete: () -> Unit, onViewImage: (String) -> Unit, onShare: () -> Unit = {},
+    onOpen: (() -> Unit)? = null, showActions: Boolean = true,
     rank: Int? = null,
 ) {
     val palette = Dossier.colors
@@ -2007,7 +2477,9 @@ private fun JournalTradeCard(
     var reloadTick by remember { mutableStateOf(0) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(18.dp)).padding(16.dp),
+            .border(1.dp, palette.line, RoundedCornerShape(18.dp))
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+            .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutcomeTag(outcome)
@@ -2133,8 +2605,17 @@ private fun JournalTradeCard(
         }
         if (showActions) {
             Spacer(Modifier.height(14.dp))
-            JournalActionButton("Share result", Icons.Filled.IosShare, palette.onFilled, palette.filled,
-                onShare, Modifier.fillMaxWidth())
+            if (onOpen != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JournalActionButton("View dossier", Icons.Filled.Visibility, palette.onFilled, palette.filled,
+                        onOpen, Modifier.weight(1f))
+                    JournalActionButton("Share result", Icons.Filled.IosShare, palette.bone, palette.panel2,
+                        onShare, Modifier.weight(1f))
+                }
+            } else {
+                JournalActionButton("Share result", Icons.Filled.IosShare, palette.onFilled, palette.filled,
+                    onShare, Modifier.fillMaxWidth())
+            }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 JournalActionButton("Edit", Icons.Filled.Edit, palette.bone, palette.panel2,

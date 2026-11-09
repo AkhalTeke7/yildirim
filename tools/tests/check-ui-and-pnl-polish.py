@@ -147,4 +147,14 @@ between_title_and_scope = main_list[title_pos:scope_pos]
 if "Box(Modifier.weight(1f))" in between_title_and_scope:
     fail('JournalScopeChips is still squeezed inline beside "Trade dossiers"')
 
+# 5. Analyze Calendar day-dossiers page on both Phone and Web
+if "private fun CalendarDayTradesDialog(" not in journal_screen or "private fun TradeDossierDialog(" not in journal_screen:
+    fail("JournalScreen.kt must provide CalendarDayTradesDialog and TradeDossierDialog when tapping a calendar day or card")
+if "calendarDaySheet = day" not in journal_screen:
+    fail("Tapping a calendar day with trades on Phone must open CalendarDayTradesDialog")
+analysis_js = (ROOT / "app/src/main/assets/remote/js/views/analysis.js").read_text(encoding="utf-8")
+day_modal_js = (ROOT / "app/src/main/assets/remote/js/views/calendar-day-modal.js").read_text(encoding="utf-8")
+if "openCalendarDayModal(" not in analysis_js or "export function openCalendarDayModal(" not in day_modal_js:
+    fail("Clicking a calendar day with trades on Web must open openCalendarDayModal with full journal cards")
+
 print("OK — chart modes, top-level Test phone sound, 1R=1% Journal P&L, and Journal header/folder bar verified")

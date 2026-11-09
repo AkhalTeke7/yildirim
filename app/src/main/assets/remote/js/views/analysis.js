@@ -24,6 +24,7 @@ import { api, query } from '../api.js';
 import {
   button, download, el, field, fmt, iconButton, mono, render, renderKeepingPlace, state, toast,
 } from '../ui.js';
+import { openCalendarDayModal } from './calendar-day-modal.js';
 
 /** The ranges the header offers; `0` means all time. */
 const RANGES = [[7, '7D'], [30, '30D'], [90, '90D'], [0, 'ALL']];
@@ -51,8 +52,22 @@ export default async function analysisView(ctx, container, feature) {
   let trades = [];
   let month = monthKey(new Date());
   let selectedDay = '';
+  let activeDayModal = null;
   let generation = 0;
   let disposed = false;
+
+  function openDayDossiers(dayKeyStr) {
+    activeDayModal?.close();
+    activeDayModal = openCalendarDayModal({
+      date: dayKeyStr,
+      getDayTrades: () => matchingTrades().filter((trade) => tradeDate(trade) === dayKeyStr),
+      getAllTrades: () => trades,
+      getFolders: () => folders,
+      getJournal: () => journal,
+      bus: ctx.bus,
+      onChanged: () => load({ quiet: true }),
+    });
+  }
 
   render(container, page);
 
@@ -437,7 +452,11 @@ export default async function analysisView(ctx, container, feature) {
         'aria-pressed': String(selectedDay === key),
         'aria-label': `${key}: ${data ? `${pct(data.pnl)} over ${data.count} trades` : 'no trades'}`,
         style: data ? calendarTint(data.pnl, level) : null,
-        onClick: () => { selectedDay = selectedDay === key ? '' : key; paint(); },
+        onClick: () => {
+          selectedDay = key;
+          paint();
+          openDayDossiers(key);
+        },
       },
       el('span', { class: 'analysis-calendar__day', text: String(day) }),
       data ? el('span', { class: 'analysis-calendar__pnl', text: fmt.signed(data.pnl, 0) }) : null));
@@ -664,7 +683,11 @@ export default async function analysisView(ctx, container, feature) {
           : el('span', { class: 'analysis-card__aside', text: 'pick a day in DAILY PNL' })),
       !selectedDay ? el('p', { class: 'analysis-empty', text: 'The calendar above is the fastest way into a single day.' })
         : !list.length ? el('p', { class: 'analysis-empty', text: 'The phone has no trade filed under that date.' })
-          : list.map((trade) => el('div', { class: 'analysis-day__row' },
+          : list.map((trade) => el('div', {
+            class: 'analysis-day__row',
+            style: { cursor: 'pointer' },
+            onClick: () => openDayDossiers(selectedDay),
+          },
             el('div', { class: 'analysis-day__main' },
               el('strong', { text: trade.pair }),
               mono(`${trade.direction || ''}${trade.strategy ? ` · ${trade.strategy}` : ''}`)),
@@ -674,7 +697,9 @@ export default async function analysisView(ctx, container, feature) {
                 text: realisedPnl(trade) == null ? '—' : pct(realisedPnl(trade)),
               }),
               el('span', { class: 'analysis-day__result', text: trade.outcome || '' })))),
-      selectedDay ? button('Open the journal', { icon: 'book', variant: 'quiet', onClick: () => { location.hash = '#/journal'; } }) : null);
+      selectedDay ? el('div', { class: 'row row--wrap' },
+        button('Open day dossiers', { icon: 'eye', variant: 'ghost', onClick: () => openDayDossiers(selectedDay) }),
+        button('Open the journal', { icon: 'book', variant: 'quiet', onClick: () => { location.hash = '#/journal'; } })) : null);
   }
 
   // ----------------------------------------------------------------- export
@@ -744,6 +769,8 @@ export default async function analysisView(ctx, container, feature) {
   return () => {
     disposed = true;
     generation++;
+    activeDayModal?.close();
+    activeDayModal = null;
     window.clearTimeout(filters.timer);
     off.forEach((dispose) => dispose());
   };

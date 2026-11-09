@@ -1757,6 +1757,8 @@ td.mono-cell {
 .analysis-calendar__cell.is-selected { outline: 2px solid var(--bone); outline-offset: 1px; }
 .analysis-calendar__day { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 9px; color: var(--muted); }
 .analysis-calendar__pnl { font-family: 'JetBrains Mono', 'Vazirmatn', monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.modal.modal--day-dossiers { width: min(980px, 100%); }
+.analysis-day-modal__summary { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 
 /* -------------------------------------------------------- table & insights */
 

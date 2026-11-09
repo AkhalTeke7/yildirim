@@ -367,5 +367,8 @@
   "New": "جدید",
   "Clear all": "پاک‌کردن همه",
   "No announcements yet.": "هنوز اعلانی نیست.",
-  "mirrors InboxScreen": "هم‌ارز InboxScreen"
+  "mirrors InboxScreen": "هم‌ارز InboxScreen",
+  "Open day dossiers": "باز کردن تریدهای این روز",
+  "No trades remaining on this day": "تریدی در این روز باقی نمانده است",
+  "View dossier": "مشاهده جزئیات ترید"
 }

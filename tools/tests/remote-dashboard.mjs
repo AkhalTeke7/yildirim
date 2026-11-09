@@ -983,11 +983,15 @@ assert(statsRequest.includes('journal=backtest'), 'the Backtest scope refetches 
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert(statsRequest.includes('journal=live'), 'switching back lands on Live');
 
-// A day in the calendar fills the day card and links back to the journal.
+// A day in the calendar pops up a modal of that day's full journal cards, and also fills the day card.
 root.querySelector('.analysis-calendar__cell.is-up').click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert(root.querySelector('.analysis-day__row'), 'the selected day lists its trades');
 assert.equal(root.querySelectorAll('.analysis-day__row').length, 2);
+const dayModal = document.querySelector('.modal--day-dossiers');
+assert(dayModal, 'clicking a calendar day with trades opens the day dossiers modal');
+assert.equal(dayModal.querySelectorAll('.journal-trade').length, 2, 'only that day’s journal cards are shown inside the modal');
+assert(dayModal.querySelector('.journal-trade .button')?.textContent, 'each day card carries the journal card actions');
 disposedAnalysis();
 window.close();
 

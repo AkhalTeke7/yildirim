@@ -734,9 +734,6 @@ private fun MarketCard(
         } else onInterval(chosen)
     }
 
-    if (replayPrompt && replay != null) {
-        ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
-    }
     val drawingKey = ChartDrawings.key(market.symbol, railInterval)
     val drawings = remember(settings.chartDrawings, drawingKey) {
         ChartDrawings.decode(settings.chartDrawings, drawingKey)
@@ -1054,37 +1051,38 @@ private fun MarketCard(
 
         Spacer(Modifier.height(10.dp))
         ChartSegmentedPair(
-            live = !replaying,
-            onLive = { if (replaying) replay?.exit() },
-            onReplay = { replayPrompt = true },
+            alertArmed = drawOpen,
+            replaying = replaying,
+            onAlert = { drawOpen = !drawOpen },
+            onReplay = { if (replaying) replay?.exit() else replayPrompt = true },
             enabled = replay != null,
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         ChartTimeframeRow(
             interval = railInterval,
             onInterval = onTimeframe,
-            trailing = {
-                // The card's one way into the whole window: the same corner the
-                // full window puts its close control in, so the two frames read as
-                // one place at two sizes.
-                ChartPillButton(
-                    icon = "expand",
-                    label = null,
-                    contentDescription = "Open the chart full screen",
-                    onClick = { fullscreen = true },
-                    variant = ChartPill.Outlined,
-                )
-            },
         )
 
-        Spacer(Modifier.height(4.dp))
-        // The command strip is the screenshot's single row: history, the two
-        // drawing modes, undo/redo and the pencil that opens the tool rail.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ChartBarsSelect(bars = chart.requestedBars, onBars = onBars)
-            Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(8.dp))
+        // The command strip is the reference frame's single rounded bar: history +
+        // appearance + multi-select on the left, undo/redo + pencil on the right.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.bone.copy(alpha = 0.045f))
+                .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ChartBarsSelect(
+                bars = chart.requestedBars,
+                onBars = onBars,
+                bordered = false,
+            )
+            Spacer(Modifier.width(2.dp))
             ChartIconButton(
                 icon = "sliders",
                 contentDescription = "Chart appearance",
@@ -1096,6 +1094,7 @@ private fun MarketCard(
                 onClick = toggleMultiSelection,
                 active = multiSelectMode,
             )
+            Spacer(Modifier.weight(1f))
             ChartIconButton(
                 icon = "undo",
                 contentDescription = "Undo drawing",
@@ -1117,11 +1116,50 @@ private fun MarketCard(
         }
 
         Spacer(Modifier.height(8.dp))
-        ChartIndicatorsChip(
-            count = indicatorCount,
-            onClick = onIndicators,
-            expanded = indicatorListExpanded,
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ChartIndicatorsChip(
+                count = indicatorCount,
+                onClick = onIndicators,
+                expanded = indicatorListExpanded,
+            )
+            Spacer(Modifier.weight(1f))
+            Box {
+                ChartIconButton(
+                    icon = "columns",
+                    contentDescription = "Chart layout · ${paneLayout.label}",
+                    onClick = { layoutMenuOpen = true },
+                    active = paneLayout.count > 1,
+                )
+                DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
+                    ChartPaneLayout.all.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "${option.label} · ${option.count}",
+                                    fontFamily = Dossier.fonts.inter,
+                                    fontSize = 13.sp,
+                                    color = if (option == paneLayout) palette.accent else palette.bone,
+                                )
+                            },
+                            onClick = {
+                                layoutMenuOpen = false
+                                onChooseLayout(option)
+                            },
+                        )
+                    }
+                }
+            }
+            ChartIconButton(
+                icon = "image",
+                contentDescription = "Save a picture of this chart",
+                onClick = { openJournalSheet() },
+            )
+            ChartIconButton(
+                icon = "expand",
+                contentDescription = "Open the chart full screen",
+                onClick = { fullscreen = true },
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
         val legendBar = chart.candles.lastOrNull()
@@ -1287,53 +1325,6 @@ private fun MarketCard(
                 }
             }
         }
-
-        Spacer(Modifier.height(4.dp))
-        // The card's bottom rail, the same eight actions the full window's vertical
-        // rail offers, laid out the way a wide short frame wants them: the two
-        // level tools, then the pointer and the two shapes, then `Alert line` at
-        // the far end — where the reference frame puts it.
-        ChartToolBar(
-            tool = tool,
-            onTool = { picked -> tool = picked; if (picked != DrawingTool.NONE) multiSelectMode = false },
-            onAlert = { drawOpen = !drawOpen },
-            alertArmed = drawOpen,
-            toolsOpen = toolsOpen,
-            onToggleTools = { toolsOpen = !toolsOpen },
-        )
-
-        // The chart's own last row: the layout menu, the camera, and the feed's
-        // state. In the reference it is the strip under the plot.
-        Spacer(Modifier.height(2.dp))
-        // The layout menu hangs off the strip's first control: a menu, not a
-        // cycle, so the trader picks the shape instead of pressing until it
-        // appears. It is the same list the browser offers.
-        Box {
-            ChartNavBar(
-                onGrid = { layoutMenuOpen = true },
-                layoutLabel = paneLayout.label,
-                onCamera = { openJournalSheet() },
-                live = market.online && !replaying,
-            )
-            DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
-                ChartPaneLayout.all.forEach { option ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                "${option.label} · ${option.count}",
-                                fontFamily = Dossier.fonts.inter,
-                                fontSize = 13.sp,
-                                color = if (option == paneLayout) palette.accent else palette.bone,
-                            )
-                        },
-                        onClick = {
-                            layoutMenuOpen = false
-                            onChooseLayout(option)
-                        },
-                    )
-                }
-            }
-        }
     }
 
     if (drawOpen) {
@@ -1427,10 +1418,14 @@ private fun MarketCard(
             onClose = { fullscreen = false },
             onSendToJournal = openJournalSheet,
             journalBusy = journalBusy,
-            onOpenReplay = { replayPrompt = true },
+            onOpenReplay = { if (replaying) replay?.exit() else replayPrompt = true },
+            replay = replay.takeIf { replaying },
             pinnedTools = pinnedTools,
             onTogglePin = onTogglePin,
         )
+    }
+    if (replayPrompt && replay != null) {
+        ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
     }
     if (colorSheet) {
         ChartLookDialog(
@@ -2264,6 +2259,7 @@ private fun FullscreenChartDialog(
     onSendToJournal: () -> Unit = {},
     journalBusy: Boolean = false,
     onOpenReplay: () -> Unit = {},
+    replay: ChartReplayState? = null,
     /** Tool ids the trader pinned in the drawing rail. */
     pinnedTools: List<String> = emptyList(),
     onTogglePin: (DrawingTool) -> Unit = {},
@@ -2374,8 +2370,7 @@ private fun FullscreenChartDialog(
         }
         Box(frameModifier.background(palette.bg)) {
             Column(Modifier.fillMaxSize()) {
-                // Row 1: the timeframe row, the pencil, the close. Exactly the card's
-                // row plus the two controls that only a whole window has.
+                // Row 1: the timeframe row, the historical-replay pill, and the close.
                 Row(
                     Modifier.fillMaxWidth().then(sideInsets).padding(start = 10.dp, end = 6.dp, top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2386,25 +2381,23 @@ private fun FullscreenChartDialog(
                         modifier = Modifier.weight(1f),
                         trailing = {
                             ChartPillButton(
-                                icon = "pencil",
+                                icon = "clock",
                                 label = null,
-                                contentDescription = if (toolsOpen) "Hide the drawing tools" else "Drawing tools",
-                                onClick = { toolsOpen = !toolsOpen },
+                                contentDescription = "Historical replay",
+                                onClick = onOpenReplay,
                                 variant = ChartPill.Accent,
                             )
-                            Spacer(Modifier.width(6.dp))
-                            ChartPillButton(
+                            Spacer(Modifier.width(4.dp))
+                            ChartIconButton(
                                 icon = "close",
-                                label = null,
                                 contentDescription = "Close the full screen chart",
                                 onClick = onClose,
-                                variant = ChartPill.Outlined,
+                                tint = palette.bone,
                             )
                         },
                     )
                 }
-                // Row 2 + 3: history, indicators, appearance — the same controls,
-                // the same order, as the card's strip and chip.
+                // Row 2: history, indicators, appearance + multi-select.
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2416,6 +2409,7 @@ private fun FullscreenChartDialog(
                     ChartIndicatorsChip(
                         count = quickIndicators.size,
                         onClick = onOpenIndicators,
+                        showChevron = false,
                     )
                     Spacer(Modifier.weight(1f))
                     Row(
@@ -2518,6 +2512,16 @@ private fun FullscreenChartDialog(
                         // strip the elapsed and the todo tools leave free, and it
                         // scrolls on its own so the clear action is never cut off by
                         // the gesture bar.
+                        if (replay != null) {
+                            ReplayOverlay(
+                                state = replay,
+                                fixed = precision,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 8.dp, end = 8.dp),
+                                onSendToJournal = onSendToJournal,
+                            )
+                        }
                         if (toolsOpen) {
                             ChartToolRail(
                                 tool = localTool,
@@ -2539,20 +2543,19 @@ private fun FullscreenChartDialog(
                                     }
                                 },
                                 alertArmed = alertArmed,
-                                onClose = { toolsOpen = false },
+                                onClose = null,
                                 pinnedTools = pinnedTools,
                                 onTogglePin = onTogglePin,
                                 allTools = ChartDrawingTools,
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
-                                    .padding(start = 8.dp, top = 8.dp),
+                                    .padding(start = 10.dp, top = 8.dp),
                             )
                         }
                         // Mode 2's floating pair, bottom-left: the pencil that opens
                         // the rail, and the alert bell beside it. When the rail is
-                        // open the pencil becomes the accent close button in the
-                        // same corner, so the two ways out of mode 3 are one tap
-                        // each and neither is hidden.
+                        // open the pencil becomes the accent close tile in the same
+                        // corner, matching Frame 3.
                         Row(
                             Modifier
                                 .align(Alignment.BottomStart)
@@ -2567,6 +2570,7 @@ private fun FullscreenChartDialog(
                                     contentDescription = "Close the drawing tools",
                                     onClick = { toolsOpen = false },
                                     variant = ChartPill.Accent,
+                                    square = true,
                                 )
                             } else {
                                 ChartPillButton(
@@ -2575,6 +2579,7 @@ private fun FullscreenChartDialog(
                                     contentDescription = "Drawing tools",
                                     onClick = { toolsOpen = true },
                                     variant = ChartPill.Filled,
+                                    square = true,
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 ChartPillButton(
@@ -2590,6 +2595,7 @@ private fun FullscreenChartDialog(
                                     },
                                     variant = ChartPill.Outlined,
                                     active = alertArmed,
+                                    square = true,
                                 )
                             }
                         }

@@ -269,11 +269,10 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             // looking like a winner: the row printed +2.37% next to OPEN, and the
             // net total counted profit from trades that had not closed. The
             // reward already has a home — `target`, next to `risk`.
-            // Only a closed trade carries a P&L. Reading the box's own R is the
-            // number the chart prints on the drawing, so the row and the picture
-            // agree; a running plan keeps the column empty.
+            // Only a closed trade carries a P&L. At 1R = 1%, 2R is +2.00% (not +200%);
+            // a running plan keeps the column empty.
             pnl: decided && Number.isFinite(verdict.rMultiple)
-              ? `${verdict.rMultiple >= 0 ? '+' : ''}${(verdict.rMultiple * 100).toFixed(2)}%` : '',
+              ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}%` : '',
             risk: ratio ? `1:${ratio.toFixed(2)}` : '',
             stop: stop != null ? number(stop) : '',
             timeframe: snapshot.intervalLabel || snapshot.interval || '',

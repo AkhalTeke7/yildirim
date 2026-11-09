@@ -174,9 +174,9 @@ object JournalCaptureService {
             // position on the chart as a win. The reward already has a home — the
             // target column and the risk column both describe it.
             pnl = capture.pnl.trim().ifBlank {
-                // Only a decided box earns a P&L, and it is the R the chart prints
-                // on the drawing — never a guess at a running trade's result.
-                verdict?.takeIf { it.closed }?.rMultiple?.let { r -> String.format(Locale.US, "%+.2f%%", r * 100.0) }.orEmpty()
+                // Only a decided box earns a P&L, and at the journal's 1R = 1%
+                // convention an R-multiple of 2.00R is +2.00% (never 2 * 100 = +200%).
+                verdict?.takeIf { it.closed }?.rMultiple?.let { r -> String.format(Locale.US, "%+.2f%%", r) }.orEmpty()
             },
             // No levels at all is analysis; any plan (a position tool *or* labelled
             // TP/SL lines) is an entry in progress. Never a breakeven close — that

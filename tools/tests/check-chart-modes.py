@@ -47,11 +47,11 @@ used = set(re.findall(r'(Chart\w+)\(', markets))
 assert declared, 'the chrome file declares its controls'
 assert not (declared - used), f'declared but never drawn: {sorted(declared - used)}'
 
-# Both surfaces draw the same declarations; no second copy of a control exists in
-# the card or the dialog.
-for name in ('ChartTimeframeRow(', 'ChartBarsSelect(',
-             'ChartIndicatorsChip(', 'ChartLegendLine('):
-    assert markets.count(name) == 2, (name, markets.count(name))
+# The timeframe selector is shared by the card and dialog; the immersive dialog
+# intentionally omits secondary controls and the OHLC legend to maximize the plot.
+assert markets.count('ChartTimeframeRow(') == 2
+for name in ('ChartBarsSelect(', 'ChartIndicatorsChip(', 'ChartLegendLine('):
+    assert markets.count(name) == 1, (name, markets.count(name))
 assert markets.count('ChartSegmentedPair(') == 1
 assert markets.count('ChartToolRail(') == 2, 'rail in the card and in the whole window'
 
@@ -91,21 +91,14 @@ assert '"TYPE PRICE"' in markets and '"CREATE"' in markets, 'placement supports 
 assert 'onSaved = {' in markets and 'drawOpen = false' in markets, 'saving clears the temporary line'
 assert '"multiselect"' not in markets, 'Select multiple button is removed from the phone chart'
 
-# Mode 2 (whole window): timeframes + close on Row 1; bars, indicators, sliders + replay clock on Row 2.
+# Mode 2: keep only the timeframe rail and close control above the plot.
 full = markets.split('private fun FullscreenChartDialog(', 1)[1]
 top = full.split('Box(Modifier.fillMaxWidth().weight(1f))', 1)[0]
-row1 = top.split('// Row 2:', 1)[0]
-row2 = top.split('// Row 2:', 1)[1]
-assert 'ChartTimeframeRow(' in row1 and 'icon = "clock"' not in row1, (
-    'the replay clock moved out of the timeframe row'
-)
-assert 'contentDescription = "Close the full screen chart"' in row1
-assert 'icon = "sliders"' in row2 and 'icon = "clock"' in row2, (
-    'the replay clock sits beside sliders in multiselect\'s former slot'
-)
-assert row2.index('icon = "sliders"') < row2.index('icon = "clock"')
-assert 'ChartBarsSelect(' in top and 'ChartIndicatorsChip(' in top and 'ChartLegendLine(' in top
-assert 'showChevron = false' in top, 'full screen indicators chip omits the chevron'
+assert 'ChartTimeframeRow(' in top
+assert 'contentDescription = "Close the full screen chart"' in top
+assert 'ChartBarsSelect(' not in top and 'ChartIndicatorsChip(' not in top
+assert 'ChartLegendLine(' not in top
+assert 'Keep the immersive view lean' in top
 assert 'ChartSegmentedPair(' not in top, 'the whole window is the chart: no top pair'
 
 # Mode 2's floating pair, bottom-left, and mode 3's accent close in the same corner.

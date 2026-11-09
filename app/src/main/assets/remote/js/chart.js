@@ -1871,7 +1871,9 @@ function buildDrawing(kind, a, b) {
           ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
           ctx.fillStyle = d.color || style.accent;
           ctx.globalAlpha = 0.95;
+          ctx.setLineDash(dashOf(d.dash));
           ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          ctx.setLineDash([]);
           // Optional equilibrium line through the middle of the box, in three
           // dash styles — the bit an FVG or a range actually wants marked.
           if (d.midLine) {

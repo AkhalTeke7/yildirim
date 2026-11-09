@@ -183,20 +183,6 @@ export default async function marketsView(ctx, container, feature) {
 
   function dmenuRow({ icon: iconName, dot = null, label, trailing = '', danger = false, disabled = false, onClick, choices = null, selectedChoice = null, onChoose = null }) {
     const row = el('div', { class: `chart-dmenu__row${choices?.length ? ' chart-dmenu__row--wheel' : ''}` });
-    if (choices?.length && onChoose) {
-      row.addEventListener('pointerenter', (event) => {
-        if (event.pointerType === 'touch') return;
-        row.dataset.hoverOpen = 'true';
-        row.classList.add('open');
-        row.querySelector('.chart-dmenu__item')?.setAttribute('aria-expanded', 'true');
-      });
-      row.addEventListener('pointerleave', (event) => {
-        if (event.pointerType === 'touch') return;
-        delete row.dataset.hoverOpen;
-        row.classList.remove('open');
-        row.querySelector('.chart-dmenu__item')?.setAttribute('aria-expanded', 'false');
-      });
-    }
     const item = el('button', { class: `chart-dmenu__item${danger ? ' chart-dmenu__item--danger' : ''}`, type: 'button', role: 'menuitem',
       'aria-haspopup': choices?.length ? 'menu' : null,
       'aria-expanded': choices?.length ? 'false' : null,
@@ -205,10 +191,14 @@ export default async function marketsView(ctx, container, feature) {
         event.stopPropagation();
         if (disabled) return;
         if (choices?.length && onChoose) {
-          if (event.pointerType === 'touch' || !row.dataset.hoverOpen) {
-            row.classList.toggle('open');
-            item.setAttribute('aria-expanded', String(row.classList.contains('open')));
-          }
+          const willOpen = !row.classList.contains('open');
+          drawingMenu.querySelectorAll('.chart-dmenu__row.open').forEach((other) => {
+            if (other === row) return;
+            other.classList.remove('open');
+            other.querySelector('.chart-dmenu__item')?.setAttribute('aria-expanded', 'false');
+          });
+          row.classList.toggle('open', willOpen);
+          item.setAttribute('aria-expanded', String(willOpen));
         } else onClick?.();
       } });
     if (dot) item.append(el('span', { class: 'chart-dmenu__dot', style: { background: dot } }));
@@ -230,7 +220,6 @@ export default async function marketsView(ctx, container, feature) {
             onChoose(choice.value);
             row.classList.remove('open');
             item.setAttribute('aria-expanded', 'false');
-            delete row.dataset.hoverOpen;
           },
         },
         choice.preview ? el('span', { class: `chart-dmenu__preview chart-dmenu__preview--${choice.preview}` }) : null,
@@ -284,14 +273,19 @@ export default async function marketsView(ctx, container, feature) {
       choices: WIDTH_STEPS.map(value => ({ value, label: `${value}px`, preview: 'width' })),
       selectedChoice: widthNow,
       onChoose: (value) => chart.setSelectedStyle({ width: value }) }));
-    rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
-      choices: [
-        { value: 'solid', label: 'SOLID', preview: 'solid' },
-        { value: 'dashed', label: 'DASH', preview: 'dashed' },
-        { value: 'dotted', label: 'DOT', preview: 'dotted' },
-      ],
-      selectedChoice: dashKey(firstDashSource?.dash),
-      onChoose: (value) => chart.setSelectedStyle({ dash: dashArg(value) }) }));
+    // Freehand and text strokes are continuous (or text-only), so do not show
+    // dash styles that cannot be meaningfully seen on those tools.
+    const supportsDashStyle = selection.some((item) => !['brush', 'ellipse', 'text'].includes(item.tool));
+    if (supportsDashStyle) {
+      rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
+        choices: [
+          { value: 'solid', label: 'SOLID', preview: 'solid' },
+          { value: 'dashed', label: 'DASH', preview: 'dashed' },
+          { value: 'dotted', label: 'DOT', preview: 'dotted' },
+        ],
+        selectedChoice: dashKey(firstDashSource?.dash),
+        onChoose: (value) => chart.setSelectedStyle({ dash: dashArg(value) }) }));
+    }
     // Equilibrium line through the box — tap cycles OFF → SOLID → DASH → DOT.
     if (single && drawing.tool === 'rect') {
       const midNow = midLineKey(drawing?.midLine);
@@ -2661,14 +2655,26 @@ export default async function marketsView(ctx, container, feature) {
 
   off.push(bus.on('alerts.changed', () => loadAlerts()));
 
-  // Escape leaves the full-screen chart, and the browser's own fullscreen exit
-  // has to put the card back too.
+  // Choice wheels are click/tap menus. Dismiss them on outside input or Escape
+  // before letting Escape leave fullscreen.
+  const closeDrawingChoiceMenus = () => {
+    drawingMenu.querySelectorAll('.chart-dmenu__row.open').forEach((row) => {
+      row.classList.remove('open');
+      row.querySelector('.chart-dmenu__item')?.setAttribute('aria-expanded', 'false');
+    });
+  };
+  const onOutsideMenuPointer = (event) => {
+    if (!drawingMenu.contains(event.target)) closeDrawingChoiceMenus();
+  };
   const onKey = (event) => {
     if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+    if (drawingMenu.querySelector('.chart-dmenu__row.open')) { closeDrawingChoiceMenus(); event.stopPropagation(); return; }
     if (!objectMenu.hidden) { closeObjectMenu(); return; }
     if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);
   };
   const onFullscreen = () => { if (!document.fullscreenElement) toggleFullChart(false); };
+  document.addEventListener('pointerdown', onOutsideMenuPointer, true);
+  off.push(() => document.removeEventListener('pointerdown', onOutsideMenuPointer, true));
   window.addEventListener('keydown', onKey);
   document.addEventListener('fullscreenchange', onFullscreen);
   off.push(() => window.removeEventListener('keydown', onKey));

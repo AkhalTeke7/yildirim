@@ -129,6 +129,7 @@ import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
+import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
 import com.pricealert.dossier.ui.components.SectionLabel
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.Dispatchers
@@ -1174,7 +1175,7 @@ private fun PillSelect(selected: String, options: List<String>, labelOf: (String
         Row(
             Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel2)
                 .border(1.dp, palette.line, RoundedCornerShape(999.dp))
-                .clickable { expanded = true }
+                .clickable { expanded = !expanded }
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1184,8 +1185,9 @@ private fun PillSelect(selected: String, options: List<String>, labelOf: (String
             Icon(Icons.Filled.ArrowDropDown, null, tint = palette.bone, modifier = Modifier.size(17.dp))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(labelOf(option)) },
+            val spotlight = remember { mutableStateOf(-1) }
+            options.forEachIndexed { index, option ->
+                SpotlightDropdownMenuItem(index, spotlight, text = { Text(labelOf(option)) },
                     onClick = { onSelect(option); expanded = false })
             }
         }
@@ -1198,7 +1200,7 @@ private fun MenuSelect(label: String, selected: String, options: List<String>, o
     var expanded by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.clip(RoundedCornerShape(5.dp)).background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(5.dp))
-            .clickable { expanded = true }.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            .clickable { expanded = !expanded }.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Column {
                 MonoLabel(label.uppercase(), palette.dim)
                 Text(selected, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone, maxLines = 1)
@@ -1207,14 +1209,16 @@ private fun MenuSelect(label: String, selected: String, options: List<String>, o
             Icon(Icons.Filled.SwapHoriz, null, tint = palette.muted, modifier = Modifier.size(15.dp))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
+            val spotlight = remember { mutableStateOf(-1) }
+            options.forEachIndexed { index, option ->
                 val text = when {
                     option.isBlank() && label == "Pair" -> "All pairs"
                     option.isBlank() && label == "Outcome" -> "All outcomes"
                     option.isBlank() -> "All strategies"
                     else -> option
                 }
-                DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(option); expanded = false })
+                SpotlightDropdownMenuItem(index, spotlight, text = { Text(text) },
+                    onClick = { onSelect(option); expanded = false })
             }
         }
     }

@@ -1956,8 +1956,11 @@ td.mono-cell {
 .chart-interval-list {
   display: flex; flex-direction: column;
   min-width: min(232px, 100%); max-height: 62vh; overflow-y: auto;
-  padding: 4px 0;
+  padding: 4px 0; overscroll-behavior: contain;
   scrollbar-width: thin;
+  /* V5: long timeframe lists scroll independently and soften at both edges. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
 }
 .chart-interval-family { display: flex; flex-direction: column; }
 .chart-interval-family + .chart-interval-family { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
@@ -3696,7 +3699,8 @@ button[data-tip], [role='button'][data-tip] { cursor: pointer; }
 .chart-dmenu__choice { min-height: 28px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 9px; position: relative; padding: 5px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--bone); cursor: pointer; font: 500 10.5px/1.2 'JetBrains Mono', monospace; transition: background .22s, opacity .28s ease, filter .3s ease, transform .3s cubic-bezier(.22,1,.3,1); }
 .chart-dmenu__row.open .chart-dmenu__choice { animation: chart-wheel-in .48s both; animation-delay: calc(var(--i, 0) * 32ms); }
 @keyframes chart-wheel-in { from { opacity: 0; filter: blur(7px); transform: translateY(-6px); } to { opacity: 1; filter: blur(0); transform: none; } }
-.chart-dmenu__choices:hover .chart-dmenu__choice:not(:hover) { filter: blur(2.6px); opacity: .42; transform: scale(.975); }
+.chart-dmenu__choices:has(.chart-dmenu__choice:hover) .chart-dmenu__choice:not(:hover),
+.chart-dmenu__choices:has(.chart-dmenu__choice:focus-visible) .chart-dmenu__choice:not(:focus-visible) { filter: blur(2.6px); opacity: .42; transform: scale(.975); }
 .chart-dmenu__choice:hover, .chart-dmenu__choice:focus-visible, .chart-dmenu__choice[data-selected='true'] { background: color-mix(in srgb, var(--bone) 9%, transparent); opacity: 1; outline: none; }
 .chart-dmenu__choice-label { text-align: center; }
 .chart-dmenu__choice-check { position: absolute; inset-inline-end: 8px; color: var(--accent); font: 700 11px/1 'JetBrains Mono', monospace; }

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Static wiring checks, not a substitute for a Compose/device UI test.
 
-The bar-count control moved out of the card's inline action row and into the
-shared chart chrome (`ChartBarsSelect` in `ui/markets/ChartModes.kt`), so these
-guards read that declaration instead of slicing the card's body — the same
-property (one compact single-line count with a menu) is still what is checked.
+The bar-count control is shared Compose UI (`ChartBarsSelect` in
+`ui/markets/ChartModes.kt`) but intentionally shown only in the normal card;
+the immersive view hides that secondary strip to maximize the plot. These
+guards read the declaration and ensure it remains a compact single-line menu.
 """
 import re
 from pathlib import Path
@@ -13,9 +13,9 @@ root = Path('app/src/main/java/com/pricealert/dossier/ui/markets')
 s = (root / 'MarketsScreen.kt').read_text()
 modes = (root / 'ChartModes.kt').read_text()
 
-# One select, used by the card, the full window and nothing else. A second copy
-# of the bars control is exactly how the two surfaces drifted apart before.
-assert s.count('ChartBarsSelect(') == 2, s.count('ChartBarsSelect(')
+# The bars selector stays in the ordinary card only; the fullscreen plot hides
+# this secondary control strip to occupy the viewport.
+assert s.count('ChartBarsSelect(') == 1, s.count('ChartBarsSelect(')
 selector = modes[modes.index('internal fun ChartBarsSelect('):modes.index('internal fun ChartIndicatorsChip(')]
 assert 'maxLines = 1' in selector
 # `1000` must not break across two lines in a narrow card, so the count is pinned

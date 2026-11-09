@@ -219,28 +219,25 @@ internal object JournalChartRenderer {
             val entryY = yOf(entry)
             val targetY = yOf(target)
             val stopY = stop?.let { yOf(it) }
+            val anchor1X = timeIndexX(position.t1)
+            val anchor2X = timeIndexX(position.t2)
+            val boxLeft = min(anchor1X, anchor2X)
+            val boxRight = max(anchor1X, anchor2X)
 
+            // Position zones follow the tool's time anchors, like the web chart;
+            // they must not become full-width price bands in the journal image.
             paint.style = Paint.Style.FILL
             paint.color = withAlpha(GREEN_ACCENT, 0.20f)
-            canvas.drawRect(plot.left, min(entryY, targetY), plot.right, max(entryY, targetY), paint)
+            canvas.drawRect(boxLeft, min(entryY, targetY), boxRight, max(entryY, targetY), paint)
             if (stopY != null) {
                 paint.color = withAlpha(RED_ACCENT, 0.20f)
-                canvas.drawRect(plot.left, min(entryY, stopY), plot.right, max(entryY, stopY), paint)
+                canvas.drawRect(boxLeft, min(entryY, stopY), boxRight, max(entryY, stopY), paint)
             }
 
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1.6f
             paint.color = INK
-            canvas.drawLine(plot.left, entryY, plot.right, entryY, paint)
-            paint.color = GREEN_ACCENT
-            canvas.drawLine(plot.left, targetY, plot.right, targetY, paint)
-            if (stopY != null) {
-                paint.color = RED_ACCENT
-                canvas.drawLine(plot.left, stopY, plot.right, stopY, paint)
-            }
-
-            val anchor1X = timeIndexX(position.t1)
-            val anchor2X = timeIndexX(position.t2)
+            canvas.drawLine(boxLeft, entryY, boxRight, entryY, paint)
 
             // The dashed diagonal is the tool's spine on the web view.
             paint.style = Paint.Style.STROKE
@@ -295,8 +292,9 @@ internal object JournalChartRenderer {
             paint.textSize = 13.5f
             paint.textAlign = Paint.Align.LEFT
             val chipWidth = chipItems.maxOf { paint.measureText(it.first) } + chipPad * 2f
-            var chipX = anchor2X + 16f
-            if (chipX + chipWidth > plot.right) chipX = anchor2X - 16f - chipWidth
+            var chipX = boxRight + 16f
+            if (chipX + chipWidth > plot.right) chipX = boxLeft - 16f - chipWidth
+            chipX = chipX.coerceIn(plot.left, max(plot.left, plot.right - chipWidth))
             chipItems.forEachIndexed { index, (label, _) ->
                 val rowTop = centers[index] - chipHeight / 2f
                 paint.style = Paint.Style.FILL

@@ -66,9 +66,12 @@ full_body = markets.split("private fun FullscreenChartDialog(", 1)[1]
 if "setFitInsetsTypes(0)" not in full_body or "setFitInsetsSides(0)" not in full_body:
     fail("FullscreenChartDialog must clear API 30+ fitInsetsTypes/fitInsetsSides so no bottom strip shows through")
 full_top = full_body.split("Box(Modifier.fillMaxWidth().weight(1f))", 1)[0]
-full_row1, full_row2 = full_top.split("// Row 2:", 1)
-if 'icon = "clock"' in full_row1 or 'icon = "clock"' not in full_row2 or 'icon = "sliders"' not in full_row2:
-    fail("FullscreenChartDialog must place the Replay clock button next to sliders in Row 2")
+if 'ChartBarsSelect(' in full_top or 'ChartIndicatorsChip(' in full_top or 'ChartLegendLine(' in full_top:
+    fail("FullscreenChartDialog must hide its secondary controls/OHLC strip")
+if 'FLAG_LAYOUT_NO_LIMITS' not in full_body or 'window.decorView.setBackgroundColor(bgArgb)' not in full_body:
+    fail("FullscreenChartDialog must cover the full window with an opaque background")
+if 'onFullscreenChange = { fullscreenChart = it }' not in markets:
+    fail("Fullscreen state must hide the underlying Markets page behind the dialog")
 
 card_body = markets.split("// ── The card: mode 1 of three", 1)[1].split("    if (drawOpen) {", 1)[0]
 if card_body.rindex("PriceChart(") > card_body.index("ChartSegmentedPair("):

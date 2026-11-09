@@ -155,14 +155,11 @@ object JournalCaptureService {
                 ?: capture.drawings.firstOrNull { it.note.isNotBlank() }?.note
                 ?: ""
         }
-        // An entry with no strategy cannot be grouped in Analyze, and the journal
-        // already knows which strategies this trader uses. Only fall back when the
-        // caller offered none — an explicit choice is never overridden.
-        val strategies = capture.strategies.filter { it.isNotBlank() }.ifEmpty {
-            withContext(Dispatchers.IO) {
-                runCatching { repository.strategiesOnce().map { it.name } }.getOrDefault(emptyList())
-            }.ifEmpty { DEFAULT_JOURNAL_STRATEGIES.take(1) }
-        }
+        // Never silently turn an empty choice into every journal strategy. The
+        // phone send sheet requires an explicit selection; older callers get one
+        // legacy default rather than an accidental all-strategy assignment.
+        val strategies = capture.strategies.filter { it.isNotBlank() }
+            .ifEmpty { DEFAULT_JOURNAL_STRATEGIES.take(1) }
         val bareSymbol = capture.symbol.substringAfter(':')
         val precision = TRACKED_PAIRS.firstOrNull {
             it.symbol == capture.symbol ||

@@ -100,6 +100,7 @@ internal fun SendToJournalSheet(
     var selected by remember { mutableStateOf(setOf<String>()) }
     val extras = remember { mutableStateListOf<Pair<android.net.Uri, Int>>() }
     var attachNotice by remember { mutableStateOf("") }
+    var strategyError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var folders by remember { mutableStateOf(emptyList<JournalFolderEntity>()) }
     var journalSel by remember { mutableStateOf(defaultJournal) }
@@ -402,6 +403,7 @@ internal fun SendToJournalSheet(
                                         .border(1.dp, if (chosen) palette.lineStrong else palette.line, RoundedCornerShape(999.dp))
                                         .clickable {
                                             selected = if (chosen) selected - name else selected + name
+                                            strategyError = ""
                                         }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                 ) {
@@ -414,6 +416,10 @@ internal fun SendToJournalSheet(
                                 }
                             }
                         }
+                    }
+                    if (strategyError.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(strategyError, color = palette.red, fontFamily = Dossier.fonts.inter, fontSize = 10.sp)
                     }
 
                     // Note
@@ -516,7 +522,11 @@ internal fun SendToJournalSheet(
                         DossierButton(
                             if (sending) "SAVING…" else "SEND TO JOURNAL",
                             {
-                                onSend(note.trim(), selected.toList(), extras.map { (uri, _) -> uri.toString() }, journalSel)
+                                if (selected.isEmpty()) {
+                                    strategyError = "Choose at least one strategy before sending."
+                                } else {
+                                    onSend(note.trim(), selected.toList(), extras.map { (uri, _) -> uri.toString() }, journalSel)
+                                }
                             },
                             enabled = !sending,
                             modifier = Modifier.fillMaxWidth(),

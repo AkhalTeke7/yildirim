@@ -95,7 +95,7 @@ export function openHistoricalBacktest(symbol, host = null) {
   const gapButton = button('Continue across gap', { variant: 'red', onClick: () => advance(true).then(() => paint()) });
   gapButton.hidden = true;
   // The same send-to-journal the chart rail offers — reachable from the replay.
-  const journalButton = button('Journal', { variant: 'ghost', icon: 'book', title: 'Send to journal · fills session and time for you', onClick: () => host?.onSendToJournal?.() });
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', title: 'Send to journal · fills session and time for you', onClick: () => host?.onSendToJournal?.() });
   const exitButton = button('Exit', { variant: 'ghost', onClick: () => exitReplay() });
 
   overlay.append(

@@ -78,6 +78,7 @@ import androidx.compose.material3.Icon
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,6 +114,7 @@ import android.widget.Toast
 import android.view.WindowManager
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -811,7 +813,6 @@ private fun MarketCard(
 
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
-    var multiSelectMode by remember(drawingKey) { mutableStateOf(false) }
     var duplicateSelectionIds by remember(drawingKey) { mutableStateOf<Set<String>?>(null) }
     var placementSelectionId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var positionEditorId by remember(drawingKey) { mutableStateOf<String?>(null) }
@@ -1006,10 +1007,6 @@ private fun MarketCard(
         val ids = selectedDrawingIds
         onDrawings(drawingKey) { current -> deleteDrawingUnits(current, ids) }
     }
-    val toggleMultiSelection: () -> Unit = {
-        multiSelectMode = !multiSelectMode
-        if (multiSelectMode) { tool = DrawingTool.NONE; drawOpen = false }
-    }
 
     // Rotating the phone is a request for the chart, whole screen. The activity
     // keeps its state across the rotation (configChanges), so opening the dialog
@@ -1067,7 +1064,7 @@ private fun MarketCard(
 
         Spacer(Modifier.height(8.dp))
         // The command strip is the reference frame's single rounded bar: history +
-        // appearance + multi-select on the left, undo/redo + pencil on the right.
+        // appearance on the left, undo/redo + pencil on the right.
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1087,12 +1084,6 @@ private fun MarketCard(
                 icon = "sliders",
                 contentDescription = "Chart appearance",
                 onClick = { colorSheet = true },
-            )
-            ChartIconButton(
-                icon = "multiselect",
-                contentDescription = "Select multiple drawings",
-                onClick = toggleMultiSelection,
-                active = multiSelectMode,
             )
             Spacer(Modifier.weight(1f))
             ChartIconButton(
@@ -1221,7 +1212,6 @@ private fun MarketCard(
                     onRemoveDrawing = removeDrawing,
                     selectedDrawingId = selectedDrawingId,
                     selectedDrawingIds = selectedDrawingIds,
-                    multiSelectMode = multiSelectMode,
                     onSelectDrawing = selectDrawing,
                     onToggleSelection = toggleSelection,
                     onUpdateDrawing = updateDrawing,
@@ -1235,6 +1225,7 @@ private fun MarketCard(
                     // A replay reveals bars without the live feed's close transition;
                     // ease each new tail in instead of letting it flash.
                     barReveal = replaying,
+                    legendStartOffset = if (toolsOpen) 56.dp else 0.dp,
                     // While the alert line is armed the chart places it on its own
                     // price scale; nothing is drawn in a separate overlay layer, so
                     // the line and the alert value always agree.
@@ -1263,7 +1254,7 @@ private fun MarketCard(
                 if (toolsOpen) {
                     ChartToolRail(
                         tool = tool,
-                        onTool = { picked -> tool = picked; if (picked != DrawingTool.NONE) multiSelectMode = false },
+                        onTool = { picked -> tool = picked },
                         onUndo = { onUndoDrawing(drawingKey) },
                         onRedo = { onRedoDrawing(drawingKey) },
                         onClear = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
@@ -1278,11 +1269,10 @@ private fun MarketCard(
                             .padding(start = 6.dp, top = 6.dp),
                     )
                 }
-                // Top-right: the rail owns the left edge while it is open, and the
-                // indicator list must never sit on top of it.
+                // Below the top-left OHLC legend, shifting clear of the left tool rail when open.
                 QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
                     indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
-                    Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 6.dp))
+                    Modifier.align(Alignment.TopStart).padding(start = if (toolsOpen) 62.dp else 10.dp, top = 26.dp))
                 if (selectedDrawings.size > 1 && tool == DrawingTool.NONE) {
                     MultipleDrawingToolbar(selectedDrawings, chartSize, precision = marketMeta.fixed, onGroup = groupSelected, onUngroup = ungroupSelected,
                         onDuplicate = duplicateSelection, onDelete = deleteSelection, onColor = groupColor, onFill = groupFill,
@@ -1374,8 +1364,6 @@ private fun MarketCard(
             onRemoveDrawing = removeDrawing,
             selectedDrawingId = selectedDrawingId,
             selectedDrawingIds = selectedDrawingIds,
-            multiSelectMode = multiSelectMode,
-            onToggleMultiSelect = toggleMultiSelection,
             onSelectDrawing = selectDrawing,
             onToggleSelection = toggleSelection,
             onUpdateDrawing = updateDrawing,
@@ -2218,8 +2206,6 @@ private fun FullscreenChartDialog(
     onRemoveDrawing: (ChartDrawing) -> Unit,
     selectedDrawingId: String?,
     selectedDrawingIds: Set<String>,
-    multiSelectMode: Boolean,
-    onToggleMultiSelect: () -> Unit,
     onSelectDrawing: (String?) -> Unit,
     onToggleSelection: (String) -> Unit,
     onUpdateDrawing: (ChartDrawing) -> Unit,
@@ -2310,38 +2296,83 @@ private fun FullscreenChartDialog(
         // re-applies a stale size — that loop was the flicker.
         val dialogView = LocalView.current
         val configuration = LocalConfiguration.current
-        DisposableEffect(dialogView, configuration) {
+        val bgArgb = palette.bg.toArgb()
+        fun configureFullscreenWindow() {
             val dialogRoot = dialogView.parent as? View
-            val window = (dialogRoot as? DialogWindowProvider)?.window
+            val dialogFrame = dialogRoot?.parent as? View
+            val window = (dialogView as? DialogWindowProvider)?.window
+                ?: (dialogRoot as? DialogWindowProvider)?.window
             // Compose's dialog root normally reserves elevation/shadow space. It
             // must not inset a chart that is intended to cover the whole window.
+            dialogView.elevation = 0f
             dialogRoot?.elevation = 0f
+            dialogRoot?.setPadding(0, 0, 0, 0)
+            dialogRoot?.layoutParams = dialogRoot?.layoutParams?.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
+            dialogFrame?.setPadding(0, 0, 0, 0)
+            dialogFrame?.layoutParams = dialogFrame?.layoutParams?.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
-                window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
+                window.setBackgroundDrawable(ColorDrawable(bgArgb))
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                // `FLAG_LAYOUT_IN_SCREEN` is what actually reaches the last row of
-                // pixels; without it the chart stops short of the gesture bar.
-                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+                // `FLAG_LAYOUT_IN_SCREEN` + clearing API 30+ `fitInsetsTypes`
+                // reaches the very last row of physical pixels on Compose 1.7's
+                // FloatingDialogWindowTheme; without `fitInsetsTypes = 0` the
+                // floating window stops above the gesture bar and exposes the
+                // page underneath.
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
+                        WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+                )
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = bgArgb
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
                 window.setDimAmount(0f)
-                window.setGravity(Gravity.TOP or Gravity.START)
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 window.decorView.setPadding(0, 0, 0, 0)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    window.attributes = window.attributes.apply {
+                window.decorView.findViewById<View>(android.R.id.content)?.setPadding(0, 0, 0, 0)
+                window.attributes = window.attributes.apply {
+                    width = WindowManager.LayoutParams.MATCH_PARENT
+                    height = WindowManager.LayoutParams.MATCH_PARENT
+                    gravity = Gravity.CENTER
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        setFitInsetsSides(0)
+                        setFitInsetsTypes(0)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     }
                 }
                 // MATCH_PARENT is resolved by the window manager against the
-                // display, so it is already correct after a rotation — and it is
-                // written exactly once here. The old code wrote it from an insets
-                // listener as well: setLayout moved the window, the window produced
-                // new insets, the listener wrote the size again. Rotating into the
-                // chart set that loop going, and the screen strobed.
+                // display, so it is already correct after a rotation.
+                window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            }
+        }
+        SideEffect {
+            configureFullscreenWindow()
+        }
+        DisposableEffect(dialogView, configuration) {
+            val dialogRoot = dialogView.parent as? View
+            val window = (dialogView as? DialogWindowProvider)?.window
+                ?: (dialogRoot as? DialogWindowProvider)?.window
+            configureFullscreenWindow()
+            if (window != null) {
                 window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             }
             val controller = if (window != null) WindowCompat.getInsetsController(window, dialogView) else null
             fun goImmersive() {
+                configureFullscreenWindow()
                 if (controller == null) return
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -2370,7 +2401,7 @@ private fun FullscreenChartDialog(
         }
         Box(frameModifier.background(palette.bg)) {
             Column(Modifier.fillMaxSize()) {
-                // Row 1: the timeframe row, the historical-replay pill, and the close.
+                // Row 1: the timeframe row and the close button.
                 Row(
                     Modifier.fillMaxWidth().then(sideInsets).padding(start = 10.dp, end = 6.dp, top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2380,14 +2411,6 @@ private fun FullscreenChartDialog(
                         onInterval = onInterval,
                         modifier = Modifier.weight(1f),
                         trailing = {
-                            ChartPillButton(
-                                icon = "clock",
-                                label = null,
-                                contentDescription = "Historical replay",
-                                onClick = onOpenReplay,
-                                variant = ChartPill.Accent,
-                            )
-                            Spacer(Modifier.width(4.dp))
                             ChartIconButton(
                                 icon = "close",
                                 contentDescription = "Close the full screen chart",
@@ -2397,7 +2420,7 @@ private fun FullscreenChartDialog(
                         },
                     )
                 }
-                // Row 2: history, indicators, appearance + multi-select.
+                // Row 2: history, indicators, appearance + replay/backtest.
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2427,10 +2450,11 @@ private fun FullscreenChartDialog(
                         )
                         Spacer(Modifier.width(2.dp))
                         ChartIconButton(
-                            icon = "multiselect",
-                            contentDescription = "Select multiple drawings",
-                            onClick = onToggleMultiSelect,
-                            active = multiSelectMode,
+                            icon = "clock",
+                            contentDescription = if (replay != null) "Exit replay" else "Backtest",
+                            onClick = onOpenReplay,
+                            active = replay != null,
+                            tint = palette.accent,
                             size = 28.dp,
                         )
                     }
@@ -2465,7 +2489,6 @@ private fun FullscreenChartDialog(
                             onRemoveDrawing = onRemoveDrawing,
                             selectedDrawingId = selectedDrawingId,
                             selectedDrawingIds = selectedDrawingIds,
-                            multiSelectMode = multiSelectMode,
                             onSelectDrawing = onSelectDrawing,
                             onToggleSelection = onToggleSelection,
                             onUpdateDrawing = onUpdateDrawing,
@@ -2476,6 +2499,7 @@ private fun FullscreenChartDialog(
                             skinId = settings.chartSkin,
                             backgroundColor = settings.chartBackground,
                             barReveal = barReveal,
+                            legendStartOffset = if (toolsOpen) 60.dp else 0.dp,
                             alertLine = if (alertArmed) targetText.toDoubleOrNull() else null,
                             onPlaceAlert = if (alertArmed) {
                                 { price -> targetText = String.format(Locale.US, "%.${precision}f", price) }
@@ -2485,7 +2509,7 @@ private fun FullscreenChartDialog(
                         )
                         QuickIndicatorList(quickIndicators, hiddenIndicatorIds, tableIndicatorIds, expandedIndicatorTables,
                             indicatorListExpanded, onIndicatorListExpanded, onQuickIndicator, onQuickTable,
-                            Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp))
+                            Modifier.align(Alignment.TopStart).padding(start = if (toolsOpen) 66.dp else 10.dp, top = 26.dp))
                         val selected = drawings.filter { it.id in selectedDrawingIds }
                         if (selected.size > 1 && localTool == DrawingTool.NONE && !alertArmed) {
                             MultipleDrawingToolbar(selected, chartSize, precision = precision, onGroup = onGroupSelected, onUngroup = onUngroupSelected,
@@ -2528,7 +2552,6 @@ private fun FullscreenChartDialog(
                                 onTool = { picked ->
                                     localTool = picked
                                     if (picked != DrawingTool.NONE) {
-                                        if (multiSelectMode) onToggleMultiSelect()
                                         alertArmed = false
                                     }
                                 },
@@ -3145,7 +3168,6 @@ private fun RowScope.PaneChart(
     val drawings = if (settings != null) remember(settings.chartDrawings, drawingKey) { ChartDrawings.decode(settings.chartDrawings, drawingKey) } else emptyList()
     var selectedDrawingId by remember(drawingKey) { mutableStateOf<String?>(null) }
     var selectedDrawingIds by remember(drawingKey) { mutableStateOf<Set<String>>(emptySet()) }
-    var multiSelectMode by remember(drawingKey) { mutableStateOf(false) }
     val selectDrawing: (String?) -> Unit = { id ->
         if (id == null) { selectedDrawingId = null; selectedDrawingIds = emptySet() }
         else {
@@ -3201,7 +3223,6 @@ private fun RowScope.PaneChart(
             onRemoveDrawing = { removed -> onDrawings?.invoke(drawingKey) { current -> deleteDrawingUnits(current, setOf(removed.id)) } },
             selectedDrawingId = selectedDrawingId,
             selectedDrawingIds = selectedDrawingIds,
-            multiSelectMode = multiSelectMode,
             onSelectDrawing = selectDrawing,
             onToggleSelection = toggleSelection,
             onUpdateDrawing = updateDrawing,

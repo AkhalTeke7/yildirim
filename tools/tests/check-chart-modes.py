@@ -75,21 +75,28 @@ assert positions == sorted(positions), 'the card stacks its controls in the refe
 
 pair = modes.split('internal fun ChartSegmentedPair(', 1)[1].split('\n}\n', 1)[0]
 assert 'label = "Alert line"' in pair, 'Alert line takes the left slot of the pair'
-assert '"Historical replay"' in pair, 'Historical replay takes the right slot of the pair'
-assert pair.index('label = "Alert line"') < pair.index('"Historical replay"'), (
-    'Alert line sits to the left of Historical replay, in the place of Live'
+assert '"Backtest"' in pair, 'Backtest takes the right slot of the pair'
+assert pair.index('label = "Alert line"') < pair.index('"Backtest"'), (
+    'Alert line sits to the left of Backtest, in the place of Live'
 )
 
 assert 'allTools = ChartDrawingTools' in card, 'the card rail lists every tool'
 assert 'onClose = { toolsOpen = false }' in card, 'and the card can put the rail away'
+assert '"multiselect"' not in markets, 'Select multiple button is removed from the phone chart'
 
-# Mode 2 (whole window): timeframes + replay clock + close, then the command rows.
+# Mode 2 (whole window): timeframes + close on Row 1; bars, indicators, sliders + replay clock on Row 2.
 full = markets.split('private fun FullscreenChartDialog(', 1)[1]
 top = full.split('Box(Modifier.fillMaxWidth().weight(1f))', 1)[0]
-assert 'ChartTimeframeRow(' in top and 'icon = "clock"' in top and 'variant = ChartPill.Accent' in top, (
-    'the full window puts the accent replay clock pill at the end of its timeframe row'
+row1 = top.split('// Row 2:', 1)[0]
+row2 = top.split('// Row 2:', 1)[1]
+assert 'ChartTimeframeRow(' in row1 and 'icon = "clock"' not in row1, (
+    'the replay clock moved out of the timeframe row'
 )
-assert 'contentDescription = "Close the full screen chart"' in top
+assert 'contentDescription = "Close the full screen chart"' in row1
+assert 'icon = "sliders"' in row2 and 'icon = "clock"' in row2, (
+    'the replay clock sits beside sliders in multiselect\'s former slot'
+)
+assert row2.index('icon = "sliders"') < row2.index('icon = "clock"')
 assert 'ChartBarsSelect(' in top and 'ChartIndicatorsChip(' in top and 'ChartLegendLine(' in top
 assert 'showChevron = false' in top, 'full screen indicators chip omits the chevron'
 assert 'ChartSegmentedPair(' not in top, 'the whole window is the chart: no top pair'

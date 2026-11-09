@@ -33,12 +33,42 @@ modes = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/markets/ChartModes.
 markets = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
 
 pair_body = modes.split("internal fun ChartSegmentedPair(", 1)[1].split("@Composable\nprivate fun PairActionPill(", 1)[0]
-if 'label = "Alert line"' not in pair_body or '"Historical replay"' not in pair_body:
-    fail("ChartSegmentedPair must place Alert line beside Historical replay")
+if 'label = "Alert line"' not in pair_body or '"Backtest"' not in pair_body:
+    fail("ChartSegmentedPair must place Alert line beside Backtest")
+if '"Historical replay"' in pair_body:
+    fail("ChartSegmentedPair still labels the button Historical replay instead of Backtest")
 if 'label = "Live"' in pair_body:
     fail("ChartSegmentedPair still renders Live instead of Alert line")
 if "ChartToolBar" in modes or "ChartToolBar" in markets:
     fail("Normal chart mode still carries the bottom ChartToolBar")
+if '"multiselect"' in markets:
+    fail("MarketsScreen.kt still renders the multiselect button")
+
+markets_js = (ROOT / "app/src/main/assets/remote/js/views/markets.js").read_text(encoding="utf-8")
+backtest_js = (ROOT / "app/src/main/assets/remote/js/views/historical-backtest.js").read_text(encoding="utf-8")
+price_chart = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/markets/PriceChart.kt").read_text(encoding="utf-8")
+
+if "multiselect" in markets_js or "multiSelectButton" in markets_js:
+    fail("markets.js still renders the Select multiple button")
+if "const layoutButton = iconButton('columns'" not in markets_js:
+    fail("markets.js layoutButton must use the phone's 'columns' icon")
+if "const journalButton = button('Journal', { variant: 'ghost', icon: 'image'" not in markets_js:
+    fail("markets.js journalButton must use the phone's 'image' icon")
+if "icon: 'image'" not in backtest_js:
+    fail("historical-backtest.js journalButton must use the phone's 'image' icon")
+
+if "val ly = plotTop + 12.dp.toPx()" not in price_chart or "val ly = priceTop + 12.dp.toPx()" in price_chart:
+    fail("PriceChart.kt must anchor the symbol/OHLC legend to plotTop, not priceTop")
+if markets.count("Modifier.align(Alignment.TopStart).padding(start = if (toolsOpen)") != 2:
+    fail("QuickIndicatorList in both card and fullscreen must sit at Alignment.TopStart below the top-left legend")
+
+full_body = markets.split("private fun FullscreenChartDialog(", 1)[1]
+if "setFitInsetsTypes(0)" not in full_body or "setFitInsetsSides(0)" not in full_body:
+    fail("FullscreenChartDialog must clear API 30+ fitInsetsTypes/fitInsetsSides so no bottom strip shows through")
+full_top = full_body.split("Box(Modifier.fillMaxWidth().weight(1f))", 1)[0]
+full_row1, full_row2 = full_top.split("// Row 2:", 1)
+if 'icon = "clock"' in full_row1 or 'icon = "clock"' not in full_row2 or 'icon = "sliders"' not in full_row2:
+    fail("FullscreenChartDialog must place the Replay clock button next to sliders in Row 2")
 
 card_body = markets.split("// ── The card: mode 1 of three", 1)[1].split("    if (drawOpen) {", 1)[0]
 if card_body.rindex("PriceChart(") > card_body.index("ChartSegmentedPair("):
@@ -116,5 +146,15 @@ if not (title_pos < scope_pos < new_pos < stats_pos):
 between_title_and_scope = main_list[title_pos:scope_pos]
 if "Box(Modifier.weight(1f))" in between_title_and_scope:
     fail('JournalScopeChips is still squeezed inline beside "Trade dossiers"')
+
+# 5. Analyze Calendar day-dossiers page on both Phone and Web
+if "private fun CalendarDayTradesDialog(" not in journal_screen or "private fun TradeDossierDialog(" not in journal_screen:
+    fail("JournalScreen.kt must provide CalendarDayTradesDialog and TradeDossierDialog when tapping a calendar day or card")
+if "calendarDaySheet = day" not in journal_screen:
+    fail("Tapping a calendar day with trades on Phone must open CalendarDayTradesDialog")
+analysis_js = (ROOT / "app/src/main/assets/remote/js/views/analysis.js").read_text(encoding="utf-8")
+day_modal_js = (ROOT / "app/src/main/assets/remote/js/views/calendar-day-modal.js").read_text(encoding="utf-8")
+if "openCalendarDayModal(" not in analysis_js or "export function openCalendarDayModal(" not in day_modal_js:
+    fail("Clicking a calendar day with trades on Web must open openCalendarDayModal with full journal cards")
 
 print("OK — chart modes, top-level Test phone sound, 1R=1% Journal P&L, and Journal header/folder bar verified")

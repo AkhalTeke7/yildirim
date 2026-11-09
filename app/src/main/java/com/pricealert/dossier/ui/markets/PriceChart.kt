@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.CandleAppearance
@@ -119,6 +120,8 @@ internal fun PriceChart(
     onPlaceAlert: ((Double) -> Unit)? = null,
     /** Replay only: newly revealed candles grow/fade in instead of popping onto the plot. */
     barReveal: Boolean = false,
+    /** Horizontal inset pushed onto the top-left OHLC legend when a left tool rail is open. */
+    legendStartOffset: Dp = 0.dp,
 ) {
     val density = LocalDensity.current
     // Scales and legend use the system sans (Roboto) like TradingView, with
@@ -1412,8 +1415,8 @@ internal fun PriceChart(
         val legendBar = window[legendBarIndex.coerceIn(window.indices)]
         val legendUp = legendBar.close >= legendBar.open
         val legendColor = if (legendUp) bull else bear
-        var lx = plotLeft + 7.dp.toPx()
-        val ly = priceTop + 12.dp.toPx()
+        var lx = plotLeft + (7.dp + legendStartOffset).toPx()
+        val ly = plotTop + 12.dp.toPx()
         fun legendCell(paint: Paint, text: String, gap: Float = 8f): Boolean {
             val width = paint.measureText(text)
             if (lx + width > plotRight - 2.dp.toPx()) return false

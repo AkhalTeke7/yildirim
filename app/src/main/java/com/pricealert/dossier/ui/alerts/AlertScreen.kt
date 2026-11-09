@@ -108,21 +108,12 @@ class AlertViewModel(app: Application) : AndroidViewModel(app) {
         targetRaw: String,
         note: String,
         channel: String,
-        minPivotAtr: String,
+        confirmationConfig: StructureConfirmationConfig,
         confirmationMode: String,
         onDone: () -> Unit,
     ) = viewModelScope.launch {
         _busy.value = true
-        val separation = minPivotAtr.toDoubleOrNull()
-        if (confirmationMode == StructureConfirmationConfig.MODE_MSS_1M &&
-            (separation == null || !separation.isFinite() || separation < 0.0 || separation > 10.0)) {
-            _message.value = "Pivot separation must be between 0 and 10 ATR"
-            _busy.value = false
-            return@launch
-        }
-        val old = editingId?.let { container.db.alertDao().byId(it) }
-        val config = (old?.let { StructureCodec.config(it.confirmationConfig) } ?: StructureConfirmationConfig.MSS_1M)
-            .copy(minPivotAtr = separation ?: 0.75)
+        val config = confirmationConfig.normalized()
         val result = AlertFactory.create(container, pair, targetRaw, note, channel, editingId, config, confirmationMode)
         result.onSuccess {
             _message.value = if (editingId == null) "Alert saved — engine armed" else "Alert updated"
@@ -198,7 +189,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
     var pair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var target by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    var minPivotAtr by remember { mutableStateOf("0.75") }
+    var confirmationConfig by remember { mutableStateOf(StructureConfirmationConfig.MSS_1M) }
     var confirmationMode by remember { mutableStateOf(StructureConfirmationConfig.MODE_NONE) }
     var channel by remember { mutableStateOf(CHANNELS.first()) }
     var editingId by remember { mutableStateOf<String?>(null) }
@@ -329,16 +320,12 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                 )
 
                 Spacer(Modifier.height(12.dp))
-                AlertConditionPicker(confirmationMode) { confirmationMode = it }
-                if (confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
-                    Spacer(Modifier.height(12.dp))
-                    DossierTextField(
-                        value = minPivotAtr,
-                        onValueChange = { minPivotAtr = it },
-                        label = "Minimum pivot separation (ATR)",
-                        placeholder = "0.75",
-                    )
-                }
+                AlertConditionPicker(
+                    mode = confirmationMode,
+                    config = confirmationConfig,
+                    onConfig = { confirmationConfig = it },
+                    onMode = { confirmationMode = it },
+                )
                 Spacer(Modifier.height(12.dp))
                 DossierTextField(
                     value = note,
@@ -378,11 +365,11 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                     DossierButton(
                         text = if (editingId == null) "Save" else "Update",
                         onClick = {
-                            viewModel.save(editingId, pair, target, note, channel, minPivotAtr, confirmationMode) {
+                            viewModel.save(editingId, pair, target, note, channel, confirmationConfig, confirmationMode) {
                                 editingId = null
                                 target = ""
                                 note = ""
-                                minPivotAtr = "0.75"
+                                confirmationConfig = StructureConfirmationConfig.MSS_1M
                                 confirmationMode = StructureConfirmationConfig.MODE_NONE
                             }
                         },
@@ -393,7 +380,9 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                         DossierButton(
                             text = "Cancel",
                             onClick = {
-                                editingId = null; target = ""; note = ""; confirmationMode = StructureConfirmationConfig.MODE_NONE
+                                editingId = null; target = ""; note = ""
+                                confirmationConfig = StructureConfirmationConfig.MSS_1M
+                                confirmationMode = StructureConfirmationConfig.MODE_NONE
                             },
                             variant = ButtonVariant.GHOST,
                         )
@@ -433,7 +422,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                             target = alert.targetInputValue.ifBlank { alert.target.toString() }
                             note = alert.note
                             channel = alert.channel
-                            minPivotAtr = StructureCodec.config(alert.confirmationConfig).minPivotAtr.toString()
+                            confirmationConfig = StructureCodec.config(alert.confirmationConfig)
                             confirmationMode = alert.confirmationMode
                         },
                         onDelete = { viewModel.delete(alert.id) },
@@ -571,11 +560,13 @@ private fun AlertRow(
             )
             AlertMeta("Channel", alert.channel, Modifier.weight(1f))
         }
+        val condSummary = remember(alert.confirmationConfig) { StructureCodec.config(alert.confirmationConfig).summary() }
         Text(
             if (alert.enabled != 1) "Paused" else if (timeAlert) {
                 "Rings when the clock reaches ${alert.targetInputValue.ifBlank { "the chosen moment" }}"
             } else if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
-                if (alert.armedAt > 0) "Zone reached · waiting for 1m MSS" else "Waiting for zone · 1m MSS"
+                if (alert.armedAt > 0) alert.lastStructureEvent.ifBlank { "Zone reached · waiting for $condSummary" }
+                else "Waiting for zone · $condSummary"
             } else "Waiting for target",
             fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted,
         )
@@ -668,11 +659,12 @@ private fun AlertDetailsDialog(alert: AlertEntity, onDismiss: () -> Unit) {
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 20.sp, color = palette.muted)
             }
             Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val detailSummary = remember(alert.confirmationConfig) { StructureCodec.config(alert.confirmationConfig).summary() }
                 AlertDetailLine(if (alert.isTimeAlert) "FIRES AT" else "TARGET", alert.targetInputValue.ifBlank { alert.target.toString() })
                 AlertDetailLine("CHANNEL", alert.channel)
-                AlertDetailLine("CONDITION", if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) "Market structure shift · 1M" else "None")
+                AlertDetailLine("CONDITION", if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) detailSummary else "None")
                 if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M) {
-                    AlertDetailLine("CONFIRMATION", if (alert.armedAt > 0) alert.lastStructureEvent.ifBlank { "Waiting for closed 1m MSS" } else "Waiting for zone")
+                    AlertDetailLine("CONFIRMATION", if (alert.armedAt > 0) alert.lastStructureEvent.ifBlank { "Waiting for $detailSummary" } else "Waiting for zone · $detailSummary")
                 }
                 if (alert.isTimeAlert) {
                     AlertDetailLine("KIND", "⏱ Time alert — the clock fires it, no price is watched")

@@ -156,6 +156,13 @@ internal fun PriceChart(
     // Wall clock, only while a countdown is on screen.
     var nowTick by remember(resetKey) { mutableStateOf(System.currentTimeMillis()) }
 
+    val barIntervalMs = when {
+        intervalMs > 0L -> intervalMs
+        else -> parseBarIntervalMs(timeframeLabel)
+            ?: if (candles.size >= 2) (candles.last().time - candles[candles.lastIndex - 1].time).coerceAtLeast(60_000L) else 60_000L
+    }
+    val barIntervalMsState by rememberUpdatedState(barIntervalMs)
+
     LaunchedEffect(intervalMs, candles.lastOrNull()?.time, loading) {
         nowTick = System.currentTimeMillis()
         val start = candles.lastOrNull()?.time ?: return@LaunchedEffect
@@ -170,7 +177,7 @@ internal fun PriceChart(
     // for scales, legends, indicators, alerts and historical candles.
     val liveTransition = remember(resetKey) { LiveCandleTransition() }
     var visualClose by remember(resetKey) { mutableStateOf<Pair<Long, Double>?>(null) }
-    val positionTraceCache = remember(candles, intervalMs) { mutableMapOf<List<Any?>, PositionTrace?>() }
+    val positionTraceCache = remember(candles, barIntervalMs, barReveal) { mutableMapOf<List<Any?>, PositionTrace?>() }
     val liveCandle = candles.lastOrNull()
     LaunchedEffect(resetKey, liveCandle?.time, liveCandle?.close) {
         if (liveCandle == null || !liveCandle.close.isFinite()) {
@@ -423,7 +430,7 @@ internal fun PriceChart(
         val shift = panShift(count, start)
         val (low, span) = activeRange()
         val band = priceBand(box, hasPanes)
-        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, barIntervalMsState) - start + 0.5f + shift)
         fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
         val slop = with(density) { 16.dp.toPx() }
         var best: Pair<ChartDrawing, String>? = null
@@ -456,7 +463,7 @@ internal fun PriceChart(
         val shift = panShift(count, start)
         val (low, span) = activeRange()
         val band = priceBand(box, hasPanes)
-        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, barIntervalMsState) - start + 0.5f + shift)
         fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
         val slop = with(density) { 16.dp.toPx() }
         var best: Pair<ChartDrawing, String>? = null
@@ -496,7 +503,7 @@ internal fun PriceChart(
         val shift = panShift(count, start)
         val (low, span) = activeRange()
         val band = priceBand(box, hasPanes)
-        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, barIntervalMsState) - start + 0.5f + shift)
         fun yOf(price: Double): Float = band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
         val slop = with(density) { 16.dp.toPx() }
         var best: Pair<ChartDrawing, String>? = null
@@ -526,7 +533,7 @@ internal fun PriceChart(
         val slot = slotOf(box, count)
         val shift = panShift(count, start)
         val index = start + ((position.x - box.left) / slot) - 0.5f - shift
-        val time = drawingTimeAtIndex(total, { candles[it].time }, index.toDouble(), intervalMs)
+        val time = drawingTimeAtIndex(total, { candles[it].time }, index.toDouble(), barIntervalMsState)
         val band = priceBand(box, hasPanes)
         val (low, span) = activeRange()
         val y = position.y.coerceIn(box.top, pricePlotBottom(box, hasPanes))
@@ -560,7 +567,7 @@ internal fun PriceChart(
         val (low, span) = activeRange()
         val band = priceBand(box, hasPanes)
         val shift = panShift(count, start)
-        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
+        fun xOf(time: Long): Float = box.left + slot * (indexOfTime(candles, time, barIntervalMsState) - start + 0.5f + shift)
         fun yOf(price: Double): Float =
             band.bottom - (((price - low) / span).toFloat() * (band.bottom - band.top))
 
@@ -642,7 +649,7 @@ internal fun PriceChart(
         val shift = panShift(count, start)
         val (low, span) = activeRange()
         val band = priceBand(box, hasPanes)
-        fun x(t: Long) = box.left + slot * (indexOfTime(candles, t, intervalMs) - start + 0.5f + shift)
+        fun x(t: Long) = box.left + slot * (indexOfTime(candles, t, barIntervalMsState) - start + 0.5f + shift)
         fun y(p: Double) = band.bottom - (((p - low) / span).toFloat() * (band.bottom - band.top))
         val x1 = x(d.t1); val x2 = x(d.t2); val y1 = y(d.p1); val y2 = y(d.p2)
         return when (d.tool) {
@@ -681,7 +688,7 @@ internal fun PriceChart(
         val shift = panShift(count, start)
         val (low, span) = activeRange()
         val band = priceBand(box, hasPanes)
-        fun x(t: Long) = box.left + slot * (indexOfTime(candles, t, intervalMs) - start + 0.5f + shift)
+        fun x(t: Long) = box.left + slot * (indexOfTime(candles, t, barIntervalMsState) - start + 0.5f + shift)
         fun y(p: Double) = band.bottom - (((p - low) / span).toFloat() * (band.bottom - band.top))
         val left = x(bounds.minT); val right = x(bounds.maxT)
         val top = y(bounds.maxP); val bottom = y(bounds.minP)
@@ -838,7 +845,7 @@ internal fun PriceChart(
                         if (completed && !multiTouch && (pointTool || (hasExtent && (moved || secondTap)))) {
                             pendingDrawingStart = null
                             if (isPosition(current.tool) && !moved) current = buildDrawing(tool, downPoint, downPoint)
-                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + intervalMs.coerceAtLeast(1L) * 14)
+                            if (isPosition(current.tool) && current.t1 == current.t2) current = current.copy(t2 = current.t1 + barIntervalMsState.coerceAtLeast(1L) * 14)
                             addDrawingState(current)
                             // One placement completes the selected tool on touch.
                             toolChangeState(DrawingTool.NONE)
@@ -1096,7 +1103,7 @@ internal fun PriceChart(
             startIndex = start.toFloat() - shift,
             barWidth = slot,
             candles = candles,
-            intervalMs = intervalMs,
+            intervalMs = barIntervalMs,
             yOfPrice = { value -> yOf(value) },
         )
 
@@ -1196,16 +1203,24 @@ internal fun PriceChart(
             visibleDrawings.forEach { drawing ->
                 val trace = if (isPosition(drawing.tool) && drawing.id != draft?.id) {
                     if (positionTraceCache.size > 512) positionTraceCache.clear()
-                    // `t2` is the box's right edge: the trade is measured inside its
-                    // own window, and the candle closing there is its mark.
-                    val key = listOf(drawing.t1, drawing.t2, drawing.p1, drawing.p2, drawing.stopPrice)
-                    if (!positionTraceCache.containsKey(key)) positionTraceCache[key] = positionTrace(candles, drawing.t1, drawing.p1, drawing.p2, drawing.stopPrice ?: Double.NaN, intervalMs, drawing.t2)
+                    // In live/static mode `t2` bounds the box's clock; in replay the
+                    // tape is revealed forward bar-by-bar, so the setup stays active
+                    // past its initial 14-bar rectangle width until SL or TP hits.
+                    val traceStart = if (barReveal) minOf(drawing.t1, drawing.t2) else drawing.t1
+                    val traceEnd = if (barReveal) null else drawing.t2
+                    val key = listOf(traceStart, traceEnd, drawing.p1, drawing.p2, drawing.stopPrice)
+                    if (!positionTraceCache.containsKey(key)) {
+                        positionTraceCache[key] = positionTrace(
+                            candles, traceStart, drawing.p1, drawing.p2,
+                            drawing.stopPrice ?: Double.NaN, barIntervalMs, traceEnd,
+                        )
+                    }
                     positionTraceCache[key]
                 } else null
                 drawOneDrawing(
                     drawing = drawing,
                     candles = candles,
-                    intervalMs = intervalMs,
+                    intervalMs = barIntervalMs,
                     start = start,
                     shift = shift,
                     slot = slot,
@@ -1492,7 +1507,7 @@ internal fun PriceChart(
                         startIndex = start.toFloat() - shift,
                         barWidth = slot,
                         candles = candles,
-                        intervalMs = intervalMs,
+                        intervalMs = barIntervalMs,
                         yOfPrice = { value ->
                             plotBottom - (((value - paneLow) / paneSpan).toFloat() * paneExtent)
                         },
@@ -2041,4 +2056,19 @@ private fun compactVolume(value: Double): String = when {
     value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000)
     value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000)
     else -> String.format(Locale.US, "%.0f", value)
+}
+
+/** Nominal bar duration from labels like `M5 REPLAY`, `H1 REPLAY`, `45m`, `1D`, `30s`. */
+private fun parseBarIntervalMs(label: String): Long? {
+    val head = label.trim().split(Regex("\\s+")).firstOrNull()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return null
+    Regex("^M(\\d+)$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 60_000L }
+    Regex("^(\\d+)M$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 60_000L }
+    Regex("^H(\\d+)$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 3_600_000L }
+    Regex("^(\\d+)H$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 3_600_000L }
+    Regex("^D(\\d+)$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 86_400_000L }
+    Regex("^(\\d+)D$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 86_400_000L }
+    Regex("^S(\\d+)$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 1_000L }
+    Regex("^(\\d+)S$").matchEntire(head)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 1_000L }
+    head.toLongOrNull()?.takeIf { it > 0 }?.let { return it * 60_000L }
+    return null
 }

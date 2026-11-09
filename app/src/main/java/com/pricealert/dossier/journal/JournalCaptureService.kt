@@ -98,19 +98,54 @@ object JournalCaptureService {
         // What the chart already decided. A position box carries its own clock
         // (`t1`..`t2`): the candles inside that window say whether the stop or the
         // target came first, and the price at the right edge is the mark when
-        // neither did. The web canvas prints exactly this on the drawing, and the
-        // rules live in `positionTrace` so the two surfaces cannot disagree.
+        // neither did. In historical replay (`backtest` / `REPLAY`) the tape is
+        // revealed forward bar-by-bar, so a position or labelled TP/SL setup stays
+        // active past any initial 14-bar rectangle width until SL or TP hits.
+        val isReplayCapture = capture.journal.equals("backtest", ignoreCase = true) ||
+            capture.timeframeLabel.contains("REPLAY", ignoreCase = true)
+        val barInterval = intervalMsOf(capture)
         val box = capture.drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null }
-        val verdict = box?.let {
-            positionTrace(
-                candles = capture.candles,
-                startTime = it.t1,
-                entry = it.p1,
-                target = it.p2,
-                stop = it.stopPrice ?: Double.NaN,
-                intervalMs = intervalMsOf(capture),
-                endTime = it.t2,
-            )
+        val verdict = when {
+            box != null -> box.let {
+                if (isReplayCapture) {
+                    positionTrace(
+                        candles = capture.candles,
+                        startTime = minOf(it.t1, it.t2),
+                        entry = it.p1,
+                        target = it.p2,
+                        stop = it.stopPrice ?: Double.NaN,
+                        intervalMs = barInterval,
+                    )
+                } else {
+                    positionTrace(
+                        candles = capture.candles,
+                        startTime = it.t1,
+                        entry = it.p1,
+                        target = it.p2,
+                        stop = it.stopPrice ?: Double.NaN,
+                        intervalMs = barInterval,
+                        endTime = it.t2,
+                    )
+                }
+            }
+            isReplayCapture && position != null && position.entry > 0.0 &&
+                position.target > 0.0 && position.stop != null -> {
+                val planStart = capture.drawings
+                    .filter { it.note.isNotBlank() }
+                    .minOfOrNull { minOf(it.t1, it.t2) }
+                    ?: capture.candles.firstOrNull()?.time
+                planStart?.let { start ->
+                    positionTrace(
+                        candles = capture.candles,
+                        startTime = start,
+                        entry = position.entry,
+                        target = position.target,
+                        stop = position.stop,
+                        intervalMs = barInterval,
+                    )
+                }
+            }
+            else -> null
         }
         // The note may come from the sheet the trader typed in, or from the drawing
         // itself when the capture carried none. The position tool's own text wins,
@@ -128,14 +163,19 @@ object JournalCaptureService {
                 runCatching { repository.strategiesOnce().map { it.name } }.getOrDefault(emptyList())
             }.ifEmpty { DEFAULT_JOURNAL_STRATEGIES.take(1) }
         }
-        val precision = TRACKED_PAIRS.firstOrNull { it.symbol == capture.symbol }?.fixed ?: 2
+        val bareSymbol = capture.symbol.substringAfter(':')
+        val precision = TRACKED_PAIRS.firstOrNull {
+            it.symbol == capture.symbol ||
+                it.symbol.substringAfter(':').equals(bareSymbol, ignoreCase = true) ||
+                it.pair.equals(capture.pair, ignoreCase = true)
+        }?.fixed ?: 2
 
         // Encoding a 2400x1360 PNG and writing it is tens of milliseconds of real
-        // work; it must not run on the frame the button was tapped on. The picture
-        // comes from the web dashboard's own canvas — the very frame the web/other
-        // devices see — and falls back to the native reference renderer when the
-        // phone's server is not running.
-        val imagePath = JournalWebExporter.captureOrFallback(context) {
+        // work; it must not run on the frame the button was tapped on. On the live
+        // chart the picture comes from the web dashboard's own canvas when running;
+        // during phone replay we render `capture.candles` directly so the loopback
+        // live feed never replaces the replay tape.
+        val renderReplayOrFallback: suspend () -> String? = {
             withContext(Dispatchers.IO) {
                 JournalChartRenderer.render(
                     context = context,
@@ -146,6 +186,8 @@ object JournalCaptureService {
                 )
             }
         }
+        val imagePath = if (isReplayCapture) renderReplayOrFallback()
+        else JournalWebExporter.captureOrFallback(context, renderReplayOrFallback)
 
         // A chart with a position tool is an idea in progress, not a closed trade:
         // the result stays blank and `pnl` carries the reward the tool measured, so
@@ -185,7 +227,10 @@ object JournalCaptureService {
                 position == null -> "ANALYSIS"
                 verdict?.closed != true -> "OPEN"
                 verdict.outcome == PositionOutcome.STOP -> "LOSS"
-                else -> "WIN"
+                verdict.outcome == PositionOutcome.TARGET -> "WIN"
+                (verdict.rMultiple ?: 0.0) < 0.0 -> "LOSS"
+                (verdict.rMultiple ?: 0.0) > 0.0 -> "WIN"
+                else -> "BE"
             },
             note = noteText(note, session, time),
             imagePath = imagePath,

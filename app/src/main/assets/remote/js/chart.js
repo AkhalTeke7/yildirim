@@ -310,8 +310,8 @@ function saveDrawingStyles() {
     if (hours && Number(hours[1]) > 0) return Number(hours[1]) * HOUR;
     const days = interval.match(/^(\d+)D$/);
     if (days && Number(days[1]) > 0) return Number(days[1]) * 24 * HOUR;
-    const minutes = Number(interval);
-    if (Number.isFinite(minutes) && minutes > 0) return minutes * 60_000;
+    const mins = interval.match(/^(\d+)M?$/);
+    if (mins && Number(mins[1]) > 0) return Number(mins[1]) * 60_000;
     const all = snapshot.candles || [];
     return all.length > 1 ? Math.max(1, all[all.length - 1].t - all[all.length - 2].t) : 900_000;
   };
@@ -324,8 +324,10 @@ function saveDrawingStyles() {
     if (seconds && Number(seconds[1]) > 0) return Number(seconds[1]) * 1000;
     const hours = interval.match(/^(\d+)H$/);
     if (hours) return Number(hours[1]) * HOUR;
-    const minutes = Number(interval);
-    return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : intervalMs();
+    const days = interval.match(/^(\d+)D$/);
+    if (days && Number(days[1]) > 0) return Number(days[1]) * 24 * HOUR;
+    const mins = interval.match(/^(\d+)M?$/);
+    return mins && Number(mins[1]) > 0 ? Number(mins[1]) * 60_000 : intervalMs();
   }
 
   function visibleCount() {
@@ -1939,9 +1941,11 @@ function buildDrawing(kind, a, b) {
           ctx.fillRect(left, Math.min(y1, y2), width, Math.abs(y2 - y1));
           ctx.fillStyle = zoneFillOf(d.stopColor, '#e34f57');
           ctx.fillRect(left, Math.min(y1, ys), width, Math.abs(ys - y1));
-          const cacheKey = `${d.t1}|${d.t2}|${d.p1}|${d.p2}|${d.stopPrice}`;
+          const traceStart = snapshot.replay ? Math.min(d.t1, d.t2) : d.t1;
+          const traceEnd = snapshot.replay ? undefined : d.t2;
+          const cacheKey = `${traceStart}|${traceEnd ?? ''}|${d.p1}|${d.p2}|${d.stopPrice}`;
           if (positionTraceCache.size > 512) positionTraceCache.clear();
-          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, d.t1, d.p1, d.p2, d.stopPrice, positionIntervalMs(), d.t2));
+          if (!positionTraceCache.has(cacheKey)) positionTraceCache.set(cacheKey, positionTrace(snapshot.candles, traceStart, d.p1, d.p2, d.stopPrice, positionIntervalMs(), traceEnd));
           const trace = d === draft ? null : positionTraceCache.get(cacheKey);
           if (trace) {
             const shownPrice = !trace.closed && Number.isFinite(liveClose) ? liveClose : trace.price;
@@ -2519,7 +2523,9 @@ function buildDrawing(kind, a, b) {
       const out = {};
       for (const d of drawings) {
         if (!isPosition(d.tool) || !Number.isFinite(d.stopPrice)) continue;
-        const trace = positionTrace(snapshot.candles, d.t1, d.p1, d.p2, d.stopPrice, positionIntervalMs(), d.t2);
+        const traceStart = snapshot.replay ? Math.min(d.t1, d.t2) : d.t1;
+        const traceEnd = snapshot.replay ? undefined : d.t2;
+        const trace = positionTrace(snapshot.candles, traceStart, d.p1, d.p2, d.stopPrice, positionIntervalMs(), traceEnd);
         if (trace) out[d.id] = trace;
       }
       return out;

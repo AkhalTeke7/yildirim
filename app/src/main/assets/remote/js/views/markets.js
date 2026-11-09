@@ -11,7 +11,9 @@ import { t } from '../i18n.js';
 
 import { api, query } from '../api.js';
 import { openSendToJournal } from './send-to-journal.js';
-import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
+import {
+  ALERT_CONDITIONS, buildConfirmationFields, conditionHelp, DEFAULT_CONFIRMATION_CONFIG,
+} from '../alert-condition.js';
 import {
   button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -383,8 +385,28 @@ export default async function marketsView(ctx, container, feature) {
   // the floating control strip drawn over the candles; the module fills it.
   const replayOverlay = el('div', { class: 'chart-replay-host' });
   let replaying = false;
+  function snapshotForJournal(replayFlag) {
+    const rawSymbol = snapshot.liveSymbol || snapshot.symbol || '';
+    const bare = String(rawSymbol).split(':').pop().toUpperCase();
+    const matched = pairs.find((entry) =>
+      entry.symbol === snapshot.symbol ||
+      entry.symbol === rawSymbol ||
+      String(entry.symbol || '').split(':').pop().toUpperCase() === bare
+    );
+    return {
+      ...snapshot,
+      pair: matched?.pair || snapshot.pair || rawSymbol || snapshot.symbol,
+      precision: Number.isInteger(matched?.fixed) ? matched.fixed : snapshot.precision,
+      intervalLabel: replayFlag
+        ? (snapshot.timeframeLabel || `${intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval} REPLAY`)
+        : (intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval),
+      replay: replayFlag === true,
+    };
+  }
   const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
+    const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^HISTDATA:/i, '');
+    snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
     historyDialog?.close();
     historyDialog = openHistoricalBacktest(snapshot.symbol, {
       overlay: replayOverlay,
@@ -392,18 +414,13 @@ export default async function marketsView(ctx, container, feature) {
       onSendToJournal: () => {
         openSendToJournal({
           chart,
-          snapshot: {
-            ...snapshot,
-            pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
-            intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
-            replay: true,
-          },
+          snapshot: snapshotForJournal(true),
         });
       },
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
         replaying = true;
-        snapshot = { ...snapshot, ...payload };
+        snapshot = { ...snapshot, ...payload, liveSymbol };
         chart.update(snapshot);
         renderIntervals();
         renderHead();
@@ -429,12 +446,7 @@ export default async function marketsView(ctx, container, feature) {
   const journalButton = button('Journal', { variant: 'ghost', icon: 'image', title: 'Send to journal', onClick: () => {
     openSendToJournal({
       chart,
-      snapshot: {
-        ...snapshot,
-        pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
-        intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
-        replay: replaying === true,
-      },
+      snapshot: snapshotForJournal(replaying === true),
     });
   } });
   journalButton.classList.add('chart-journal-button');
@@ -1114,13 +1126,31 @@ export default async function marketsView(ctx, container, feature) {
     alertButton.setAttribute('aria-pressed', 'false');
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
     if (!pair) { chart.setAlertMode(false); return; }
-    const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '', confirmationMode: 'none' };
-    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode) });
+    const draft = {
+      pair: pair.pair,
+      target: price.toFixed(pair.fixed ?? 5),
+      channel: alertChannels[0],
+      note: '',
+      confirmationMode: 'none',
+      confirmationConfig: { ...DEFAULT_CONFIRMATION_CONFIG },
+    };
+    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode, draft.confirmationConfig) });
+    const configFields = buildConfirmationFields(draft, {
+      onSummaryChange: () => {
+        help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+      },
+    });
+    const syncCondition = () => {
+      configFields.style.display = draft.confirmationMode === 'mss1m' ? '' : 'none';
+      help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+    };
+    syncCondition();
     const dialog = modal({ title: 'Create price alert', onClose: () => { alertDialog = null; chart.setAlertMode(false); }, body: [
       mono(pair.pair), field({ label: 'Target price', value: draft.target, onInput: (v) => { draft.target = v; } }),
       field({ label: 'Channel', value: draft.channel, options: alertChannels.map((c) => [c, c]), onChange: (v) => { draft.channel = v; } }),
-      field({ label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS, onChange: (v) => { draft.confirmationMode = v; help.textContent = conditionHelp(v); } }),
+      field({ label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS, onChange: (v) => { draft.confirmationMode = v; syncCondition(); } }),
       help,
+      configFields,
       field({ label: 'Note', value: '', onInput: (v) => { draft.note = v; } }),
     ], actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }), button('Save alert', { icon: 'check', onClick: async (event) => {
       const target = Number(draft.target);

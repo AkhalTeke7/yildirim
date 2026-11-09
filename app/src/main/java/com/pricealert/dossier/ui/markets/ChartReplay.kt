@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.backtest.HistDataDownload
 import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.backtest.HistDataStore
@@ -24,6 +25,8 @@ import com.pricealert.dossier.backtest.closeSimPosition
 import com.pricealert.dossier.backtest.importHistDataPeriod
 import com.pricealert.dossier.backtest.openSimPosition
 import com.pricealert.dossier.backtest.replayChartCandles
+import com.pricealert.dossier.data.journal.JournalRepository
+import com.pricealert.dossier.data.journal.JournalResolver
 import com.pricealert.dossier.data.local.Candle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +69,7 @@ internal class ChartReplayState(
     val symbol: String,
     private val store: HistDataStore,
     private val cacheDir: File,
+    private val journal: JournalRepository? = null,
 ) {
     var active by mutableStateOf(false); private set
     var available by mutableStateOf(false); private set
@@ -454,7 +458,10 @@ internal class ChartReplayState(
     suspend fun advance(allowOpenPositionGap: Boolean = false, fixedDigits: Int = 2): Boolean {
         val out = mutableListOf<Candle>()
         if (!advanceInternal(out, allowOpenPositionGap, fixedDigits)) return false
-        if (out.isNotEmpty()) candles = candles + out
+        if (out.isNotEmpty()) {
+            candles = candles + out
+            settleBacktestJournal(out)
+        }
         updateProgress()
         return true
     }
@@ -479,13 +486,30 @@ internal class ChartReplayState(
                     }
                     // One snapshot per tick: the chart redraws once, the candles list
                     // is rebuilt once — 60 candles per tick costs what one used to.
-                    if (out.isNotEmpty()) candles = candles + out
+                    if (out.isNotEmpty()) {
+                        candles = candles + out
+                        settleBacktestJournal(out)
+                    }
                     updateProgress()
                     if (!ok) break
                     delay(STEP_MS)
                 }
             } finally {
                 running = false
+            }
+        }
+    }
+
+    private suspend fun settleBacktestJournal(revealed: List<Candle>) {
+        val repo = journal ?: return
+        withContext(Dispatchers.IO) {
+            runCatching {
+                JournalResolver.settleBacktestBars(
+                    providerSymbol = symbol,
+                    bars = revealed,
+                    openTrades = { repo.tradesOnce() },
+                    save = { trade -> repo.saveTrade(trade) },
+                )
             }
         }
     }
@@ -613,8 +637,9 @@ internal class ChartReplayState(
 internal fun rememberChartReplay(marketSymbol: String): ChartReplayState? {
     val provider = HistDataProtocol.providerSymbol(marketSymbol) ?: return null
     val context = LocalContext.current
+    val journal = (context.applicationContext as? PriceAlertApp)?.journal
     val state = remember(provider, context) {
-        ChartReplayState(provider, HistDataStore.instance(context), context.cacheDir)
+        ChartReplayState(provider, HistDataStore.instance(context), context.cacheDir, journal)
     }
     DisposableEffect(state) { onDispose { state.dispose() } }
     LaunchedEffect(state) { state.refreshAvailability() }

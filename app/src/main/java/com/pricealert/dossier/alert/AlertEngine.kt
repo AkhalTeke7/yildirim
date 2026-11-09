@@ -67,8 +67,9 @@ class AlertEngine(private val app: PriceAlertApp) {
             if (!quote.price.isFinite() || quote.price <= 0.0) continue
             // Only the explicit structure condition has a zone radius. Ordinary
             // alerts use the original target crossing with no second stage.
-            val radius = if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M)
-                StructureCodec.config(alert.confirmationConfig).zoneRadius else 0.0
+            val parsedCfg = if (alert.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M)
+                StructureCodec.config(alert.confirmationConfig) else null
+            val radius = parsedCfg?.zoneRadius ?: 0.0
             val compared = BigDecimal.valueOf(quote.price)
                 .setScale(alert.targetPrecision.coerceIn(0, 8), RoundingMode.HALF_UP).toDouble()
             val touched = if (alert.state == "down") compared <= alert.target + radius
@@ -77,9 +78,15 @@ class AlertEngine(private val app: PriceAlertApp) {
             when (alert.confirmationMode) {
                 StructureConfirmationConfig.MODE_NONE ->
                     if (fire(alert, quote.price, "price", conditional = false)) fired++
-                StructureConfirmationConfig.MODE_MSS_1M ->
-                    dao.arm(alert.id, System.currentTimeMillis(), "Zone reached · waiting for closed 1m MSS",
+                StructureConfirmationConfig.MODE_MSS_1M -> {
+                    val armStatus = if (parsedCfg == null || parsedCfg.isPlain1mMssOnly) {
+                        "Zone reached · waiting for closed 1m MSS"
+                    } else {
+                        "Zone reached · waiting for ${parsedCfg.summary()}"
+                    }
+                    dao.arm(alert.id, System.currentTimeMillis(), armStatus,
                         alert.target, alert.state, alert.confirmationConfig)
+                }
                 // Unknown modes fail closed rather than accidentally notifying.
             }
         }
@@ -96,6 +103,20 @@ class AlertEngine(private val app: PriceAlertApp) {
         for (alert in dao.enabledOnce().filter { it.symbol == symbol && it.armedAt > 0L && it.confirmationMode == StructureConfirmationConfig.MODE_MSS_1M }) {
             val cfg = StructureCodec.config(alert.confirmationConfig)
             val expected = if (alert.state == "down") 1 else -1
+            if (!cfg.isPlain1mMssOnly) {
+                if (bars.first().time > alert.armedAt) {
+                    if (alert.lastStructureEvent != "1m history unavailable · waiting")
+                        dao.saveStructure(alert.id, alert.armedAt, 0L, "", "1m history unavailable · waiting")
+                    continue
+                }
+                val eval = PostTouchConditionEvaluator.evaluateAll(bars, cfg, expected, alert.armedAt)
+                if (eval.allMet) {
+                    if (fire(alert, eval.close, eval.source, conditional = true)) fired++
+                } else if (bars.last().time > alert.lastClosedBarTime || alert.lastStructureEvent != eval.statusText) {
+                    dao.saveStructure(alert.id, alert.armedAt, bars.last().time, "", eval.statusText)
+                }
+                continue
+            }
             var state = StructureCodec.decode(alert.structureState)
             if (alert.structureState.isNotEmpty() && (state == null || state.configKey != cfg.fingerprint())) {
                 if (alert.lastStructureEvent != "Detector checkpoint invalid · edit alert to restart")

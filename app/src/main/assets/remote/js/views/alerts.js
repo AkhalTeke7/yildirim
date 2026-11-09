@@ -11,7 +11,9 @@
  */
 
 import { api } from '../api.js';
-import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
+import {
+  ALERT_CONDITIONS, buildConfirmationFields, conditionHelp, confirmationSummary, DEFAULT_CONFIRMATION_CONFIG,
+} from '../alert-condition.js';
 import {
   button, card, chip, el, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast, field,
 } from '../ui.js';
@@ -146,8 +148,8 @@ export default async function alertsView(ctx, container, feature) {
             onClick: () => toggle(alert),
             text: !alert.enabled ? 'paused'
               : timeAlert ? 'waiting for its time'
-                : alert.phase === 'confirmation' ? 'waiting for 1m MSS'
-                  : alert.confirmationMode === 'mss1m' ? 'waiting for zone' : 'waiting for target',
+                : alert.phase === 'confirmation' ? `waiting for ${confirmationSummary(alert.confirmationConfig)}`
+                  : alert.confirmationMode === 'mss1m' ? `waiting for zone · ${confirmationSummary(alert.confirmationConfig)}` : 'waiting for target',
             title: alert.structureStatus || 'Click to pause or resume',
           }),
           actions: el('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '6px' } },
@@ -202,44 +204,17 @@ export default async function alertsView(ctx, container, feature) {
       note: alert?.note || '',
       channel: alert?.channel || channels[0] || 'Phone',
       confirmationMode: alert?.confirmationMode || 'none',
-      confirmationConfig: { zoneRadius: 0, pivotLength: 5, displacementLookback: 10, minPivotAtr: 0.75, minPivotBars: 5, minBreakAtr: 0.10, requireDisplacement: true, ...(alert?.confirmationConfig || {}) },
+      confirmationConfig: { ...DEFAULT_CONFIRMATION_CONFIG, ...(alert?.confirmationConfig || {}) },
     };
-    const configFields = el('div', { class: 'stack' },
-      field({
-        label: 'Zone radius (price units)',
-        value: String(draft.confirmationConfig.zoneRadius),
-        onInput: (value) => { draft.confirmationConfig.zoneRadius = value; },
-      }),
-      field({
-        label: 'Pivot length (1m bars)',
-        value: String(draft.confirmationConfig.pivotLength),
-        onInput: (value) => { draft.confirmationConfig.pivotLength = value; },
-      }),
-      field({
-        label: 'Minimum pivot separation (ATR)',
-        value: String(draft.confirmationConfig.minPivotAtr),
-        onInput: (value) => { draft.confirmationConfig.minPivotAtr = value; },
-      }),
-      field({
-        label: 'Minimum pivot separation (bars)',
-        value: String(draft.confirmationConfig.minPivotBars),
-        onInput: (value) => { draft.confirmationConfig.minPivotBars = value; },
-      }),
-      field({
-        label: 'Minimum break distance (ATR)',
-        value: String(draft.confirmationConfig.minBreakAtr),
-        onInput: (value) => { draft.confirmationConfig.minBreakAtr = value; },
-      }),
-      field({
-        label: 'FVG displacement lookback (bars)',
-        value: String(draft.confirmationConfig.displacementLookback),
-        onInput: (value) => { draft.confirmationConfig.displacementLookback = value; },
-      }),
-    );
-    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode) });
+    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode, draft.confirmationConfig) });
+    const configFields = buildConfirmationFields(draft, {
+      onSummaryChange: () => {
+        help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+      },
+    });
     function updateCondition() {
       configFields.style.display = draft.confirmationMode === 'mss1m' ? '' : 'none';
-      help.textContent = conditionHelp(draft.confirmationMode);
+      help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
     }
     updateCondition();
     const body = el('div', { class: 'stack' },

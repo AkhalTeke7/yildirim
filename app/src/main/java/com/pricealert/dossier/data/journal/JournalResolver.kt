@@ -1,6 +1,8 @@
 package com.pricealert.dossier.data.journal
 
+import com.pricealert.dossier.backtest.HistDataProtocol
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.normalizeNumber
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.ui.journal.journalOutcome
@@ -54,13 +56,18 @@ object JournalResolver {
     fun symbolFor(trade: TradeEntity): String? {
         val pair = trade.pair.trim()
         if (pair.isEmpty()) return null
-        TRACKED_PAIRS.firstOrNull { it.pair.equals(pair, ignoreCase = true) }?.let { return it.symbol }
-        // The journal is free text and a trader types "XAUUSD" as readily as
-        // "Gold / USD"; match the symbol's own tail too so both spellings settle.
-        val compact = pair.replace(" ", "").uppercase(Locale.US)
+        TRACKED_PAIRS.firstOrNull {
+            it.pair.equals(pair, ignoreCase = true) || it.symbol.equals(pair, ignoreCase = true)
+        }?.let { return it.symbol }
+        // The journal is free text and a trader types "XAUUSD" (or a replay capture
+        // sends "HISTDATA:XAUUSD") as readily as "Gold / USD"; match the symbol's
+        // own tail too so every spelling settles.
+        val compact = pair.substringAfter(':').replace(" ", "").uppercase(Locale.US)
         return TRACKED_PAIRS.firstOrNull { meta ->
             val tail = meta.symbol.substringAfter(':').uppercase(Locale.US)
-            tail == compact || meta.pair.replace(" ", "").equals(compact, ignoreCase = true)
+            tail == compact ||
+                HistDataProtocol.providerSymbol(meta.symbol)?.equals(compact, ignoreCase = true) == true ||
+                meta.pair.replace(" ", "").equals(compact, ignoreCase = true)
         }?.symbol
     }
 
@@ -134,6 +141,84 @@ object JournalResolver {
         else -> null
     }
 
+    /**
+     * Evaluates one revealed historical OHLC bar against an `OPEN` backtest [trade].
+     *
+     * Uses the journal's `1R = 1%` convention (matching `JournalCaptureService` and
+     * `send-to-journal.js`): a stopped trade records `-1.00%` (`-1R`), and a target
+     * hit records `+R%` (`|target - entry| / |entry - stop|`). When one OHLC bar
+     * spans both levels, the conservative stop wins.
+     */
+    fun evaluateReplayBar(trade: TradeEntity, low: Double, high: Double): Verdict {
+        if (!low.isFinite() || !high.isFinite() || high < low || low <= 0.0) {
+            return Verdict.Unsettleable("no usable bar")
+        }
+        if (journalOutcome(trade) != "OPEN") return Verdict.Waiting
+
+        val entry = priceOf(trade.entry) ?: return Verdict.Unsettleable("entry is not a number")
+        val stop = priceOf(trade.stop)
+            ?: return Verdict.Unsettleable("no stop to measure the risk against")
+        if (entry <= 0.0 || stop <= 0.0) return Verdict.Unsettleable("entry or stop is zero")
+        if (stop == entry) return Verdict.Unsettleable("stop sits on the entry")
+        val risk = abs(entry - stop)
+        if (risk <= 0.0) return Verdict.Unsettleable("risk is zero")
+
+        val reward = priceOf(trade.target)?.takeIf { it > 0.0 }
+        val direction = trade.direction.trim().lowercase(Locale.ROOT)
+        val isLong = when (direction) {
+            "long", "buy" -> true
+            "short", "sell" -> false
+            else -> stop < entry
+        }
+        val usableReward = reward?.takeIf { if (isLong) it > entry else it < entry }
+
+        val stopHit = if (isLong) low <= stop else high >= stop
+        val targetHit = usableReward != null && (if (isLong) high >= usableReward else low <= usableReward)
+        if (!stopHit && !targetHit) return Verdict.Waiting
+        if (stopHit && targetHit) {
+            return Verdict.Stopped(stop, -1.0)
+        }
+        return if (stopHit) Verdict.Stopped(stop, -1.0)
+        else Verdict.Target(usableReward!!, abs(usableReward - entry) / risk)
+    }
+
+    /**
+     * Settles any `OPEN` entries in the `backtest` journal for [providerSymbol]
+     * against newly revealed replay [bars] in chronological order.
+     */
+    suspend fun settleBacktestBars(
+        providerSymbol: String,
+        bars: List<Candle>,
+        openTrades: suspend () -> List<TradeEntity>,
+        save: suspend (TradeEntity) -> TradeEntity,
+    ): List<TradeEntity> {
+        if (bars.isEmpty() || providerSymbol.isBlank()) return emptyList()
+        val candidates = openTrades().filter { trade ->
+            trade.journal.equals("backtest", ignoreCase = true) &&
+                journalOutcome(trade) == "OPEN" &&
+                matchesProviderSymbol(trade, providerSymbol)
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        val settled = mutableListOf<TradeEntity>()
+        for (trade in candidates) {
+            for (bar in bars) {
+                val verdict = evaluateReplayBar(trade, bar.low, bar.high)
+                val next = settle(trade, verdict) ?: continue
+                runCatching { save(next) }.onSuccess { settled += it }
+                break
+            }
+        }
+        return settled
+    }
+
+    private fun matchesProviderSymbol(trade: TradeEntity, providerSymbol: String): Boolean {
+        val sym = symbolFor(trade) ?: return false
+        val mapped = HistDataProtocol.providerSymbol(sym)
+        if (mapped != null && mapped.equals(providerSymbol, ignoreCase = true)) return true
+        return sym.substringAfter(':').equals(providerSymbol.substringAfter(':'), ignoreCase = true)
+    }
+
     /** Signed percentage move from [entry] to [level], given the trade's side. */
     fun percent(entry: Double, level: Double, isLong: Boolean): Double {
         val move = (level - entry) / entry * 100.0
@@ -150,9 +235,9 @@ object JournalResolver {
     internal fun priceOf(raw: String): Double? =
         normalizeNumber(raw).trim().toDoubleOrNull()?.takeIf { it.isFinite() }
 
-    /** A price as the journal stores one: plain, no trailing zeros beyond need. */
+    /** A price as the journal stores one: plain, up to 5 decimals for FX pipettes, no trailing zeros. */
     internal fun format(value: Double): String =
-        BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
+        BigDecimal.valueOf(value).setScale(5, RoundingMode.HALF_UP).stripTrailingZeros()
             .toPlainString()
 
     internal fun formatPercent(value: Double): String =

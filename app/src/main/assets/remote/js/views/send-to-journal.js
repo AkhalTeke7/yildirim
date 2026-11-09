@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { button, chip as uiChip, el, field, modal, toast } from '../ui.js';
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
+import { positionTrace } from '../drawing/position-trace.js';
 import { downscaleImage } from '../image-downscale.js';
 
 /**
@@ -36,13 +37,29 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
   // came first. Filing every plan as OPEN is what left a stopped trade reading
   // "open" in the journal — the trader had to notice by eye and correct it.
   const chartVerdicts = typeof chart.getPositionVerdicts === 'function' ? chart.getPositionVerdicts() : {};
-  const verdict = (position && chartVerdicts[position.id]) || null;
-  const decided = !!verdict && verdict.closed && verdict.outcome !== 'open';
   const isShort = (plan?.direction || '').toLowerCase() === 'short';
   const stop = plan && Number.isFinite(plan.stop) ? plan.stop : null;
   const entry = plan && Number.isFinite(plan.entry) ? plan.entry : null;
   const target = plan && Number.isFinite(plan.target) ? plan.target : null;
   const ratio = plan && Number.isFinite(plan.riskReward) ? plan.riskReward : null;
+  const number = (value) => formatJournalPrice(value, snapshot?.precision);
+  let verdict = (position && chartVerdicts[position.id]) || null;
+  if (!verdict && snapshot?.replay === true && entry != null && entry > 0 && target != null && target > 0 && stop != null) {
+    const labelledTimes = drawings
+      .filter((d) => String(d?.note || '').trim() && Number.isFinite(d?.t1))
+      .map((d) => (Number.isFinite(d.t2) ? Math.min(d.t1, d.t2) : d.t1));
+    const planStart = labelledTimes.length ? Math.min(...labelledTimes) : snapshot?.candles?.[0]?.t;
+    const barMs = snapshotIntervalMsForJournal(snapshot);
+    if (Number.isFinite(planStart) && barMs > 0) {
+      verdict = positionTrace(snapshot.candles, planStart, entry, target, stop, barMs);
+    }
+  }
+  const decided = !!verdict && verdict.closed && verdict.outcome !== 'open';
+  const decidedResult = !decided ? null
+    : verdict.outcome === 'stop' ? 'LOSS'
+      : verdict.outcome === 'target' ? 'WIN'
+        : Number(verdict.rMultiple) < 0 ? 'LOSS'
+          : Number(verdict.rMultiple) > 0 ? 'WIN' : 'BE';
   // A plan (position tool *or* labelled levels) is an idea in progress: it is
   // filed as OPEN with its levels, not as a breakeven trade.
   const hasPlan = !!(plan && (entry != null || target != null || stop != null));
@@ -255,7 +272,7 @@ export function openSendToJournal({ chart, snapshot, onSaved } = {}) {
             // A decided box files its verdict; a plan still running is OPEN; a
             // snapshot with no levels is ANALYSIS. None of them is a breakeven
             // close — `BE` is only ever chosen by the trader.
-            result: decided ? (verdict.outcome === 'stop' ? 'LOSS' : 'WIN') : hasPlan ? 'OPEN' : 'ANALYSIS',
+            result: decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS',
             entry: entry != null ? number(entry) : '',
             // The plan's target goes to `target`, never to `exit`. `exit` is the
             // fill, and writing the target there claimed the take-profit had been
@@ -306,10 +323,27 @@ function chip(text, tone) {
   return node;
 }
 
-/** Prices keep the precision the chart reads at, without trailing zeros. */
-function number(value) {
+/** Prices keep the precision the chart reads at, without collapsing FX pipettes. */
+function formatJournalPrice(value, preferredPrecision) {
   if (!Number.isFinite(value)) return '—';
-  return Number(value).toFixed(2);
+  const decimals = Number.isInteger(preferredPrecision) && preferredPrecision >= 0
+    ? Math.max(2, preferredPrecision)
+    : Math.abs(value) < 10 ? 5 : Math.abs(value) < 1000 ? 3 : 2;
+  return Number(value).toFixed(decimals);
+}
+
+function snapshotIntervalMsForJournal(snapshot) {
+  const raw = String(snapshot?.interval || '').toUpperCase();
+  const seconds = raw.match(/^(\d+)S$/);
+  if (seconds && Number(seconds[1]) > 0) return Number(seconds[1]) * 1000;
+  const hours = raw.match(/^(\d+)H$/);
+  if (hours && Number(hours[1]) > 0) return Number(hours[1]) * 3_600_000;
+  const days = raw.match(/^(\d+)D$/);
+  if (days && Number(days[1]) > 0) return Number(days[1]) * 86_400_000;
+  const mins = raw.match(/^(\d+)M?$/);
+  if (mins && Number(mins[1]) > 0) return Number(mins[1]) * 60_000;
+  const bars = snapshot?.candles || [];
+  return bars.length > 1 ? Math.max(1, bars[bars.length - 1].t - bars[bars.length - 2].t) : 60_000;
 }
 
 function tagsFor(stamp, direction) {

@@ -44,6 +44,7 @@ import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.pine.PineBar
 import com.pricealert.dossier.pine.PineCompatibility
 import com.pricealert.dossier.pine.PineEngine
+import com.pricealert.dossier.data.journal.JournalResolver
 import com.pricealert.dossier.ui.journal.analyzeJournal
 import com.pricealert.dossier.ui.journal.decodeJournalImage
 import com.pricealert.dossier.ui.journal.journalOutcome
@@ -376,6 +377,16 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                         val withhold = gap && body.optBoolean("positionOpen", false) &&
                                             !body.optBoolean("allowGap", false)
                                         val revealed: List<Candle> = if (withhold) emptyList() else chunk
+                                        if (revealed.isNotEmpty()) {
+                                            runCatching {
+                                                JournalResolver.settleBacktestBars(
+                                                    providerSymbol = symbol,
+                                                    bars = revealed,
+                                                    openTrades = { deps.app.journal.tradesOnce() },
+                                                    save = { trade -> deps.app.journal.saveTrade(trade) },
+                                                )
+                                            }
+                                        }
                                         JSONObject().put("found", true).put("gap", withhold)
                                             .put("candles", jsonArray(revealed, RemoteJson::candle))
                                     }
@@ -439,6 +450,16 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     if (!servedAny && !gapStop) {
                                         JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
                                     } else {
+                                        if (revealed.isNotEmpty()) {
+                                            runCatching {
+                                                JournalResolver.settleBacktestBars(
+                                                    providerSymbol = symbol,
+                                                    bars = revealed,
+                                                    openTrades = { deps.app.journal.tradesOnce() },
+                                                    save = { trade -> deps.app.journal.saveTrade(trade) },
+                                                )
+                                            }
+                                        }
                                         JSONObject().put("found", true).put("gap", gapStop)
                                             .put("candles", jsonArray(revealed, RemoteJson::candle))
                                     }

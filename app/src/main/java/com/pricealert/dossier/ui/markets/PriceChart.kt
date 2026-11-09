@@ -1795,9 +1795,28 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             textSize = 12.sp.toPx()
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
-        val noteX = if (drawing.tool == DrawingTool.HLINE) xOf(drawing.t1).coerceIn(plotLeft, maxOf(plotLeft, plotRight - 20.dp.toPx())) else xOf(drawing.t1)
-        val noteY = if (drawing.tool == DrawingTool.VLINE) yOf(drawing.p1).coerceIn(minOf(plotBottom, plotTop + 20.dp.toPx()), plotBottom) else yOf(drawing.p1)
-        drawContext.canvas.nativeCanvas.drawText(drawing.note, noteX + 6.dp.toPx(), noteY - 8.dp.toPx(), paint)
+        val position = ChartDrawings.notePosition(drawing.notePosition).split('-')
+        val vertical = position[0]
+        val horizontal = position[1]
+        val left = if (drawing.tool == DrawingTool.HLINE) plotLeft else minOf(xOf(drawing.t1), xOf(drawing.t2))
+        val right = if (drawing.tool == DrawingTool.HLINE) plotRight else maxOf(xOf(drawing.t1), xOf(drawing.t2))
+        val top = if (drawing.tool == DrawingTool.VLINE) plotTop else minOf(yOf(drawing.p1), yOf(drawing.p2))
+        val bottom = if (drawing.tool == DrawingTool.VLINE) plotBottom else maxOf(yOf(drawing.p1), yOf(drawing.p2))
+        val textWidth = paint.measureText(drawing.note)
+        val noteX = if (drawing.tool == DrawingTool.VLINE) {
+            val lineX = xOf(drawing.t1)
+            when (horizontal) { "left" -> lineX - textWidth - 6.dp.toPx(); "right" -> lineX + 6.dp.toPx(); else -> lineX - textWidth / 2f }
+        } else when (horizontal) {
+            "center" -> (left + right - textWidth) / 2f
+            "right" -> right - textWidth - 4.dp.toPx()
+            else -> left + 4.dp.toPx()
+        }
+        val noteY = when (vertical) {
+            "middle" -> (top + bottom) / 2f + paint.textSize * 0.35f
+            "bottom" -> bottom + paint.textSize + 4.dp.toPx()
+            else -> top - 4.dp.toPx()
+        }
+        drawContext.canvas.nativeCanvas.drawText(drawing.note, noteX, noteY, paint)
     }
 }
 

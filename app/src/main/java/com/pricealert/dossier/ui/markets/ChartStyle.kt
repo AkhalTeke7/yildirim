@@ -83,6 +83,7 @@ data class ChartDrawing(
     val t2: Long,
     val p2: Double,
     val note: String = "",
+    val notePosition: String = "top-left",
     // Null preserves the original theme-dependent appearance of legacy drawings.
     val color: String? = null,
     val width: Float? = null,
@@ -132,6 +133,10 @@ object ChartDrawings {
     fun channelWidth(value: Double): Float? =
         value.takeIf { it.isFinite() && it > 0.0 && it < 1.0e9 }?.toFloat()
 
+    private val NOTE_POSITIONS = setOf("top-left", "top-center", "top-right", "middle-left", "middle-center", "middle-right", "bottom-left", "bottom-center", "bottom-right")
+
+    fun notePosition(value: String?): String = value?.trim()?.lowercase()?.takeIf { it in NOTE_POSITIONS } ?: "top-left"
+
     /** Only the three supported styles survive a round trip; anything else means off. */
     fun midLine(value: String?): String? =
         value?.trim()?.lowercase().takeIf { it == "solid" || it == "dash" || it == "dot" }
@@ -158,7 +163,7 @@ object ChartDrawings {
                     val originalId = o.optString("id").ifBlank { "legacy-$keyIndex-$index" }
                     var item = ChartDrawing(
                         id = originalId, tool = tool, t1 = o.optLong("t1"), p1 = o.optDouble("p1"),
-                        t2 = o.optLong("t2"), p2 = o.optDouble("p2"), note = o.optString("note").take(160),
+                        t2 = o.optLong("t2"), p2 = o.optDouble("p2"), note = o.optString("note").take(160), notePosition = notePosition(o.optString("notePosition")),
                         color = color(o.optString("color")), width = width(o.optDouble("width")),
                         fillColor = color(o.optString("fillColor")), fillOpacity = opacity(o.optDouble("fillOpacity")),
                         locked = o.optBoolean("locked", false),
@@ -205,6 +210,7 @@ object ChartDrawings {
                     .put("t2", d.t2)
                     .put("p2", d.p2)
                     .put("note", d.note.take(160))
+                    .put("notePosition", notePosition(d.notePosition))
                     .put("color", color(d.color))
                     .put("width", d.width?.toString()?.toDouble())
                     .put("fillColor", color(d.fillColor))

@@ -962,6 +962,11 @@ private fun MarketCard(
             current.map { if (it.id == selected.id && it.tool == DrawingTool.RECT) it.copy(midLine = midLine) else it }
         }
     }
+    val updateNotePosition: (ChartDrawing, String?) -> Unit = { selected, choice ->
+        val value = choice?.trim()?.lowercase()?.replace(' ', '-')
+            ?.takeIf { it in NOTE_POSITION_VALUES } ?: ChartDrawings.notePosition(selected.notePosition)
+        onDrawings(drawingKey) { current -> current.map { if (it.id == selected.id) it.copy(notePosition = value) else it } }
+    }
     val updateChannelWidth: (ChartDrawing, String?) -> Unit = { selected, choice ->
         val channelWidth = choice?.removePrefix("CH ")?.removeSuffix("%")?.toFloatOrNull()?.let { percent ->
             val span = abs(selected.p2 - selected.p1).takeIf { it > 0.0 }
@@ -1371,6 +1376,7 @@ private fun MarketCard(
                         onDash = { updateDash(selectedDrawing, it) },
                         onMidLine = { updateMidLine(selectedDrawing, it) },
                         onChannelWidth = { updateChannelWidth(selectedDrawing, it) },
+                        onNotePosition = { updateNotePosition(selectedDrawing, it) },
                         onEditText = { noteEditorId = selectedDrawing.id },
                         onEditPosition = { positionEditorId = selectedDrawing.id },
                         onTargetColor = { drawingTargetId = selectedDrawing.id },
@@ -1517,6 +1523,7 @@ private fun MarketCard(
             onDash = updateDash,
             onMidLine = updateMidLine,
             onChannelWidth = updateChannelWidth,
+            onNotePosition = updateNotePosition,
             onGroupDash = groupDash,
             onGroupChannelWidth = groupChannelWidth,
             onEditText = { noteEditorId = it.id },
@@ -1995,6 +2002,7 @@ private fun FloatingDrawingToolbar(
     onDash: (String?) -> Unit,
     onMidLine: ((String?) -> Unit)? = null,
     onChannelWidth: (String?) -> Unit,
+    onNotePosition: (String?) -> Unit,
     onEditText: () -> Unit,
     onEditPosition: () -> Unit,
     onTargetColor: () -> Unit,
@@ -2070,6 +2078,11 @@ private fun FloatingDrawingToolbar(
             DrawingMenuItem(Icons.Filled.Tune, "Edit position levels", onClick = onEditPosition)
         }
         DrawingMenuItem(Icons.Filled.Edit, "Edit note", onClick = onEditText)
+        DrawingMenuItem(
+            Icons.Filled.Edit, "Text position", trailing = notePositionLabel(drawing.notePosition), onClick = { onNotePosition(null) },
+            options = NOTE_POSITION_OPTIONS,
+            selectedOption = notePositionLabel(drawing.notePosition), onOptionSelected = onNotePosition,
+        )
         DrawingMenuItem(Icons.Filled.ContentCopy, "Duplicate", onClick = onDuplicate)
         if (drawing.groupId.isNotBlank()) {
             DrawingMenuItem(Icons.Filled.LinkOff, "Ungroup", onClick = onUngroup)
@@ -2535,6 +2548,7 @@ private fun FullscreenChartDialog(
     onDash: (ChartDrawing, String?) -> Unit,
     onMidLine: (ChartDrawing, String?) -> Unit,
     onChannelWidth: (ChartDrawing, String?) -> Unit,
+    onNotePosition: (ChartDrawing, String?) -> Unit,
     onGroupDash: (String?) -> Unit,
     onGroupChannelWidth: (String?) -> Unit,
     onEditText: (ChartDrawing) -> Unit,
@@ -2805,7 +2819,7 @@ private fun FullscreenChartDialog(
                                 FloatingDrawingToolbar(selected, chartSize, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
                                     onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected, it) }, onWidth = { onWidth(selected, it) },
                                     onTargetColor = { onEditTargetColor(selected) }, onStopColor = { onEditStopColor(selected) },
-                                    onDash = { onDash(selected, it) }, onMidLine = { onMidLine(selected, it) }, onChannelWidth = { onChannelWidth(selected, it) }, onEditText = { onEditText(selected) },
+                                    onDash = { onDash(selected, it) }, onMidLine = { onMidLine(selected, it) }, onChannelWidth = { onChannelWidth(selected, it) }, onNotePosition = { onNotePosition(selected, it) }, onEditText = { onEditText(selected) },
                                     onEditPosition = { onEditPosition(selected) },
                                     onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },
                                     onDelete = { onRemoveDrawing(selected) },
@@ -3556,6 +3570,13 @@ private fun RowScope.PaneChart(
         }
     }
 }
+
+private val NOTE_POSITION_VALUES = setOf(
+    "top-left", "top-center", "top-right", "middle-left", "middle-center", "middle-right",
+    "bottom-left", "bottom-center", "bottom-right",
+)
+private val NOTE_POSITION_OPTIONS = NOTE_POSITION_VALUES.map { it.split('-').joinToString(" ") { part -> part.uppercase() } }
+private fun notePositionLabel(value: String): String = ChartDrawings.notePosition(value).split('-').joinToString(" ") { it.uppercase() }
 
 /** Solid -> dashed -> dotted -> solid, matching the browser's three-way control. */
 private fun nextDash(current: List<Float>): List<Float> = when {

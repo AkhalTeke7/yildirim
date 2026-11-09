@@ -7,9 +7,20 @@ import android.os.Build
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -79,8 +90,8 @@ import androidx.compose.material3.Icon
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -89,9 +100,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -893,28 +908,48 @@ private fun MarketCard(
             else current.map { item -> byId[item.id]?.let { item.copy(t1 = it.t1, p1 = it.p1, t2 = it.t2, p2 = it.p2, stopPrice = it.stopPrice) } ?: item }
         }
     }
-    val updateWidth: (ChartDrawing) -> Unit = { selected ->
+    val updateWidth: (ChartDrawing, String?) -> Unit = { selected, choice ->
         val widths = listOf(1f, 1.6f, 2f, 2.4f, 3.2f, 4f, 6f)
-        val next = widths[(widths.indexOf(selected.width ?: 2f).coerceAtLeast(0) + 1) % widths.size]
+        val next = choice?.removeSuffix("px")?.toFloatOrNull()
+            ?: widths[(widths.indexOf(selected.width ?: 2f).coerceAtLeast(0) + 1) % widths.size]
         onDrawings(drawingKey) { current -> current.map { if (it.id == selected.id) it.copy(width = next) else it } }
     }
-    val updateOpacity: (ChartDrawing) -> Unit = { selected ->
-        val options = listOf(0f, 0.15f, 0.3f, 0.5f, 0.75f, 1f)
+    val updateOpacity: (ChartDrawing, String?) -> Unit = { selected, choice ->
+        val values = listOf(0f, 0.15f, 0.3f, 0.5f, 0.75f, 1f)
         val current = selected.fillOpacity ?: if (selected.tool == DrawingTool.RECT) 0.1f else 0f
-        val next = options.firstOrNull { it > current + 0.001f } ?: 0f
+        val next = choice?.removeSuffix("%")?.toFloatOrNull()?.div(100f)
+            ?: values.firstOrNull { it > current + 0.001f } ?: 0f
         onDrawings(drawingKey) { currentDrawings -> currentDrawings.map { if (it.id == selected.id) it.copy(fillOpacity = next) else it } }
     }
-    val updateDash: (ChartDrawing) -> Unit = { selected ->
-        onDrawings(drawingKey) { current -> current.map { if (it.id == selected.id) it.copy(dash = nextDash(it.dash)) else it } }
+    val updateDash: (ChartDrawing, String?) -> Unit = { selected, choice ->
+        val dash = when (choice?.uppercase()) {
+            "SOLID" -> emptyList()
+            "DASHED" -> listOf(5f, 3f)
+            "DOTTED" -> listOf(2f, 2f)
+            else -> nextDash(selected.dash)
+        }
+        onDrawings(drawingKey) { current -> current.map { if (it.id == selected.id) it.copy(dash = dash) else it } }
     }
-    val updateMidLine: (ChartDrawing) -> Unit = { selected ->
+    val updateMidLine: (ChartDrawing, String?) -> Unit = { selected, choice ->
+        val midLine = when (choice?.uppercase()) {
+            "OFF" -> null
+            "SOLID" -> "solid"
+            "DASHED" -> "dash"
+            "DOTTED" -> "dot"
+            else -> nextMidLine(selected.midLine)
+        }
         onDrawings(drawingKey) { current ->
-            current.map { if (it.id == selected.id && it.tool == DrawingTool.RECT) it.copy(midLine = nextMidLine(it.midLine)) else it }
+            current.map { if (it.id == selected.id && it.tool == DrawingTool.RECT) it.copy(midLine = midLine) else it }
         }
     }
-    val updateChannelWidth: (ChartDrawing) -> Unit = { selected ->
+    val updateChannelWidth: (ChartDrawing, String?) -> Unit = { selected, choice ->
+        val channelWidth = choice?.removePrefix("CH ")?.removeSuffix("%")?.toFloatOrNull()?.let { percent ->
+            val span = abs(selected.p2 - selected.p1).takeIf { it > 0.0 }
+                ?: (abs(selected.p1) * 0.002).takeIf { it > 0.0 } ?: 1.0
+            (span * percent / 100f).toFloat()
+        } ?: nextChannelWidth(selected)
         onDrawings(drawingKey) { current ->
-            current.map { if (it.id == selected.id && it.tool == DrawingTool.CHANNEL) it.copy(channelWidth = nextChannelWidth(it)) else it }
+            current.map { if (it.id == selected.id && it.tool == DrawingTool.CHANNEL) it.copy(channelWidth = channelWidth) else it }
         }
     }
     val addDrawing: (ChartDrawing) -> Unit = { added ->
@@ -962,33 +997,48 @@ private fun MarketCard(
 
     val groupColor: () -> Unit = { groupLineIds = selectedDrawingIds }
     val groupFill: () -> Unit = { groupFillIds = selectedDrawingIds }
-    val groupWidth: () -> Unit = {
+    val groupWidth: (String?) -> Unit = { choice ->
         val ids = selectedDrawingIds
         val widths = listOf(1f, 1.6f, 2f, 2.4f, 3.2f, 4f, 6f)
         val width = selectedDrawings.firstOrNull()?.width ?: 2f
-        val next = widths[(widths.indexOf(width).coerceAtLeast(0) + 1) % widths.size]
+        val next = choice?.removeSuffix("px")?.toFloatOrNull()
+            ?: widths[(widths.indexOf(width).coerceAtLeast(0) + 1) % widths.size]
         onDrawings(drawingKey) { current -> current.map { if (it.id in ids) it.copy(width = next) else it } }
     }
-    val groupOpacity: () -> Unit = {
+    val groupOpacity: (String?) -> Unit = { choice ->
         val ids = selectedDrawingIds
         val fillTools = setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
         val first = selectedDrawings.firstOrNull { it.tool in fillTools }
         if (first != null) {
             val values = listOf(0f, 0.15f, 0.3f, 0.5f, 0.75f, 1f)
             val opacity = first.fillOpacity ?: if (first.tool == DrawingTool.RECT) 0.1f else 0f
-            val next = values.firstOrNull { it > opacity + 0.001f } ?: 0f
+            val next = choice?.removeSuffix("%")?.toFloatOrNull()?.div(100f)
+                ?: values.firstOrNull { it > opacity + 0.001f } ?: 0f
             onDrawings(drawingKey) { current -> current.map { if (it.id in ids && it.tool in fillTools) it.copy(fillOpacity = next) else it } }
         }
     }
 
-    val groupDash: () -> Unit = {
+    val groupDash: (String?) -> Unit = { choice ->
         val ids = selectedDrawingIds
-        onDrawings(drawingKey) { current -> current.map { if (it.id in ids) it.copy(dash = nextDash(it.dash)) else it } }
+        val dash = when (choice?.uppercase()) {
+            "SOLID" -> emptyList()
+            "DASHED" -> listOf(5f, 3f)
+            "DOTTED" -> listOf(2f, 2f)
+            else -> selectedDrawings.firstOrNull()?.dash?.let(::nextDash) ?: emptyList()
+        }
+        onDrawings(drawingKey) { current -> current.map { if (it.id in ids) it.copy(dash = dash) else it } }
     }
-    val groupChannelWidth: () -> Unit = {
+    val groupChannelWidth: (String?) -> Unit = { choice ->
         val ids = selectedDrawingIds
+        val sample = selectedDrawings.firstOrNull { it.tool == DrawingTool.CHANNEL }
+        val channelWidth = choice?.removePrefix("CH ")?.removeSuffix("%")?.toFloatOrNull()?.let { percent ->
+            val source = sample ?: return@let null
+            val span = abs(source.p2 - source.p1).takeIf { it > 0.0 }
+                ?: (abs(source.p1) * 0.002).takeIf { it > 0.0 } ?: 1.0
+            (span * percent / 100f).toFloat()
+        } ?: sample?.let(::nextChannelWidth)
         onDrawings(drawingKey) { current ->
-            current.map { if (it.id in ids && it.tool == DrawingTool.CHANNEL) it.copy(channelWidth = nextChannelWidth(it)) else it }
+            current.map { if (it.id in ids && it.tool == DrawingTool.CHANNEL) it.copy(channelWidth = channelWidth) else it }
         }
     }
 
@@ -1286,11 +1336,11 @@ private fun MarketCard(
                         fallbackColor = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText,
                         onColor = { drawingColorId = selectedDrawing.id },
                         onFillColor = { drawingFillId = selectedDrawing.id },
-                        onOpacity = { updateOpacity(selectedDrawing) },
-                        onWidth = { updateWidth(selectedDrawing) },
-                        onDash = { updateDash(selectedDrawing) },
-                        onMidLine = { updateMidLine(selectedDrawing) },
-                        onChannelWidth = { updateChannelWidth(selectedDrawing) },
+                        onOpacity = { updateOpacity(selectedDrawing, it) },
+                        onWidth = { updateWidth(selectedDrawing, it) },
+                        onDash = { updateDash(selectedDrawing, it) },
+                        onMidLine = { updateMidLine(selectedDrawing, it) },
+                        onChannelWidth = { updateChannelWidth(selectedDrawing, it) },
                         onEditText = { noteEditorId = selectedDrawing.id },
                         onEditPosition = { positionEditorId = selectedDrawing.id },
                         onTargetColor = { drawingTargetId = selectedDrawing.id },
@@ -1686,25 +1736,162 @@ private fun DrawingMenuItem(
     /** Overrides both icon and label (e.g. the red delete row). */
     tint: Color? = null,
     trailing: String? = null,
+    /** Optional explicit wheel choices; replaces click-to-cycle for style controls. */
+    options: List<String> = emptyList(),
+    selectedOption: String? = null,
+    onOptionSelected: ((String) -> Unit)? = null,
 ) {
     val palette = Dossier.colors
     val ink = tint ?: palette.bone
+    var expanded by remember(label) { mutableStateOf(false) }
+    val selectedIndex = options.indexOf(selectedOption).takeIf { it >= 0 } ?: 0
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(9.dp))
+                .clickable {
+                    if (options.isNotEmpty() && onOptionSelected != null) expanded = !expanded else onClick()
+                }
+                .semantics { contentDescription = label }
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(label, modifier = Modifier.weight(1f), maxLines = 1,
+                fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, color = ink)
+            if (trailing != null) {
+                Text(trailing, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, color = palette.muted)
+            }
+            if (options.isNotEmpty() && onOptionSelected != null) {
+                Column(Modifier.padding(start = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("⌃", fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 8.sp, lineHeight = 7.sp, color = if (expanded) palette.bone else palette.dim)
+                    Text("⌄", fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 8.sp, lineHeight = 7.sp, color = if (expanded) palette.bone else palette.dim)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded && options.isNotEmpty() && onOptionSelected != null,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            WheelChoicePanel(
+                options = options,
+                selectedIndex = selectedIndex,
+                onSelect = { index ->
+                    options.getOrNull(index)?.let { onOptionSelected?.invoke(it) }
+                    expanded = false
+                },
+            )
+        }
+    }
+}
+
+/** Focus spotlight wheel: hover one choice to bring it forward and soften the rest. */
+@Composable
+private fun WheelChoicePanel(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val palette = Dossier.colors
+    var hoveredIndex by remember(options) { mutableStateOf<Int?>(null) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 38.dp, end = 8.dp, bottom = 7.dp)
+            .heightIn(max = 196.dp)
+            .verticalScroll(rememberScrollState())
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.panel2.copy(alpha = 0.96f))
+            .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+            .padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        options.forEachIndexed { index, option ->
+            WheelChoice(
+                label = option,
+                selected = index == selectedIndex,
+                spotlight = hoveredIndex,
+                onHoverChange = { hovering -> hoveredIndex = if (hovering) index else if (hoveredIndex == index) null else hoveredIndex },
+                onClick = { onSelect(index) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WheelChoice(
+    label: String,
+    selected: Boolean,
+    spotlight: Int?,
+    onHoverChange: (Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    val palette = Dossier.colors
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    LaunchedEffect(hovered) { onHoverChange(hovered) }
+    val focused = hovered || (spotlight == null && selected)
+    val alpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (focused) 1f else 0.42f,
+        animationSpec = tween(durationMillis = 240),
+        label = "wheel-choice-alpha",
+    )
+    val blur by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (focused) 0.dp else 2.6.dp,
+        animationSpec = tween(durationMillis = 240),
+        label = "wheel-choice-blur",
+    )
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (hovered) 1f else 0.975f,
+        animationSpec = tween(durationMillis = 240),
+        label = "wheel-choice-scale",
+    )
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = label }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 4.dp, vertical = 1.dp)
+            .height(31.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .blur(blur)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (focused) palette.panel.copy(alpha = 0.96f) else Color.Transparent)
+            .hoverable(interactions)
+            .clickable(interactionSource = interactions, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(label, modifier = Modifier.weight(1f), maxLines = 1,
-            fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, color = ink)
-        if (trailing != null) {
-            Text(trailing, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, color = palette.muted)
+        val style = label.uppercase()
+        if (style in setOf("SOLID", "DASHED", "DOTTED") || style.endsWith("PX")) {
+            Canvas(Modifier.width(34.dp).height(10.dp).padding(end = 6.dp)) {
+                val dash = when (style) {
+                    "DASHED" -> PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx()))
+                    "DOTTED" -> PathEffect.dashPathEffect(floatArrayOf(1.2.dp.toPx(), 2.1.dp.toPx()))
+                    else -> null
+                }
+                val lineWidth = style.removeSuffix("PX").toFloatOrNull()?.dp?.toPx() ?: 1.5.dp.toPx()
+                drawLine(
+                    color = (if (focused) palette.bone else palette.muted).copy(alpha = alpha),
+                    start = Offset(0f, size.height / 2f),
+                    end = Offset(size.width, size.height / 2f),
+                    strokeWidth = lineWidth.coerceAtLeast(1.dp.toPx()),
+                    pathEffect = dash,
+                )
+            }
         }
+        Text(
+            label,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = if (focused) 11.5.sp else 10.5.sp,
+            color = (if (focused) palette.bone else palette.muted).copy(alpha = alpha),
+        )
     }
 }
 
@@ -1717,11 +1904,11 @@ private fun FloatingDrawingToolbar(
     fallbackColor: Color,
     onColor: () -> Unit,
     onFillColor: () -> Unit,
-    onOpacity: () -> Unit,
-    onWidth: () -> Unit,
-    onDash: () -> Unit,
-    onMidLine: (() -> Unit)? = null,
-    onChannelWidth: () -> Unit,
+    onOpacity: (String?) -> Unit,
+    onWidth: (String?) -> Unit,
+    onDash: (String?) -> Unit,
+    onMidLine: ((String?) -> Unit)? = null,
+    onChannelWidth: (String?) -> Unit,
     onEditText: () -> Unit,
     onEditPosition: () -> Unit,
     onTargetColor: () -> Unit,
@@ -1760,15 +1947,34 @@ private fun FloatingDrawingToolbar(
         DrawingMenuItem(Icons.Filled.Circle, "Line color", iconTint = lineColor, onClick = onColor)
         if (fillable) {
             DrawingMenuItem(Icons.Filled.CropSquare, "Fill color", iconTint = fillColor, onClick = onFillColor)
-            DrawingMenuItem(Icons.Filled.Opacity, "Fill opacity", trailing = "${(opacity * 100).roundToInt()}%", onClick = onOpacity)
+            DrawingMenuItem(
+                Icons.Filled.Opacity, "Fill opacity", trailing = "${(opacity * 100).roundToInt()}%", onClick = { onOpacity(null) },
+                options = listOf("0%", "10%", "15%", "30%", "50%", "75%", "100%"),
+                selectedOption = "${(opacity * 100).roundToInt()}%", onOptionSelected = onOpacity,
+            )
         }
-        DrawingMenuItem(Icons.Filled.LineWeight, "Width", trailing = widthLabel, onClick = onWidth)
-        DrawingMenuItem(Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawing.dash), onClick = onDash)
+        DrawingMenuItem(
+            Icons.Filled.LineWeight, "Width", trailing = widthLabel, onClick = { onWidth(null) },
+            options = listOf("1px", "1.6px", "2px", "2.4px", "3.2px", "4px", "6px"),
+            selectedOption = widthLabel, onOptionSelected = onWidth,
+        )
+        DrawingMenuItem(
+            Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawing.dash), onClick = { onDash(null) },
+            options = listOf("SOLID", "DASHED", "DOTTED"), selectedOption = dashPickerLabel(drawing.dash), onOptionSelected = onDash,
+        )
         if (drawing.tool == DrawingTool.RECT && onMidLine != null) {
-            DrawingMenuItem(Icons.Filled.LineStyle, "Mid line", trailing = midLineLabel(drawing.midLine), onClick = onMidLine)
+            DrawingMenuItem(
+                Icons.Filled.LineStyle, "Mid line", trailing = midLineLabel(drawing.midLine), onClick = { onMidLine(null) },
+                options = listOf("OFF", "SOLID", "DASHED", "DOTTED"),
+                selectedOption = midLinePickerLabel(drawing.midLine), onOptionSelected = onMidLine,
+            )
         }
         if (drawing.tool == DrawingTool.CHANNEL) {
-            DrawingMenuItem(Icons.Filled.SwapHoriz, "Channel width", trailing = channelLabel(drawing), onClick = onChannelWidth)
+            val channelOptions = listOf("CH 25%", "CH 50%", "CH 100%", "CH 150%")
+            DrawingMenuItem(
+                Icons.Filled.SwapHoriz, "Channel width", trailing = channelLabel(drawing), onClick = { onChannelWidth(null) },
+                options = channelOptions, selectedOption = channelPickerLabel(drawing), onOptionSelected = onChannelWidth,
+            )
         }
         if (isPosition(drawing.tool)) {
             DrawingMenuItem(Icons.Filled.Circle, "Target color", iconTint = targetZone, onClick = onTargetColor)
@@ -1798,8 +2004,8 @@ private fun FloatingDrawingToolbar(
 private fun MultipleDrawingToolbar(
     drawings: List<ChartDrawing>, bounds: IntSize, precision: Int,
     onGroup: () -> Unit, onUngroup: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
-    onColor: () -> Unit, onFill: () -> Unit, onWidth: () -> Unit, onOpacity: () -> Unit,
-    onDash: () -> Unit, onChannelWidth: () -> Unit,
+    onColor: () -> Unit, onFill: () -> Unit, onWidth: (String?) -> Unit, onOpacity: (String?) -> Unit,
+    onDash: (String?) -> Unit, onChannelWidth: (String?) -> Unit,
 ) {
     val palette = Dossier.colors
     val menuDanger = palette.red
@@ -1816,15 +2022,35 @@ private fun MultipleDrawingToolbar(
         dragContentDescription = "Drag selection menu",
     ) {
         DrawingMenuItem(Icons.Filled.Palette, "Color", onClick = onColor)
-        DrawingMenuItem(Icons.Filled.LineWeight, "Width", onClick = onWidth)
+        val widthLabel = widthPickerLabel(drawings.first().width ?: 2f)
+        DrawingMenuItem(
+            Icons.Filled.LineWeight, "Width", trailing = widthLabel, onClick = { onWidth(null) },
+            options = listOf("1px", "1.6px", "2px", "2.4px", "3.2px", "4px", "6px"),
+            selectedOption = widthLabel, onOptionSelected = onWidth,
+        )
         if (drawings.any { it.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL) }) {
             DrawingMenuItem(Icons.Filled.CropSquare, "Fill color", onClick = onFill)
-            DrawingMenuItem(Icons.Filled.Opacity, "Fill opacity", onClick = onOpacity)
+            val firstFill = drawings.firstOrNull { it.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL) }
+            val fillOpacity = firstFill?.fillOpacity ?: if (firstFill?.tool == DrawingTool.RECT) 0.1f else 0f
+            val opacityLabel = "${(fillOpacity * 100).roundToInt()}%"
+            DrawingMenuItem(
+                Icons.Filled.Opacity, "Fill opacity", trailing = opacityLabel, onClick = { onOpacity(null) },
+                options = listOf("0%", "10%", "15%", "30%", "50%", "75%", "100%"),
+                selectedOption = opacityLabel, onOptionSelected = onOpacity,
+            )
         }
-        DrawingMenuItem(Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawings.first().dash), onClick = onDash)
+        DrawingMenuItem(
+            Icons.Filled.LineStyle, "Line style", trailing = dashLabel(drawings.first().dash), onClick = { onDash(null) },
+            options = listOf("SOLID", "DASHED", "DOTTED"),
+            selectedOption = dashPickerLabel(drawings.first().dash), onOptionSelected = onDash,
+        )
         if (drawings.any { it.tool == DrawingTool.CHANNEL }) {
-            DrawingMenuItem(Icons.Filled.SwapHoriz, "Channel width",
-                trailing = channelLabel(drawings.first { it.tool == DrawingTool.CHANNEL }), onClick = onChannelWidth)
+            val sampleChannel = drawings.first { it.tool == DrawingTool.CHANNEL }
+            DrawingMenuItem(
+                Icons.Filled.SwapHoriz, "Channel width", trailing = channelLabel(sampleChannel), onClick = { onChannelWidth(null) },
+                options = listOf("CH 25%", "CH 50%", "CH 100%", "CH 150%"),
+                selectedOption = channelPickerLabel(sampleChannel), onOptionSelected = onChannelWidth,
+            )
         }
         if (sameStorage) {
             DrawingMenuItem(Icons.Filled.Link, "Group", onClick = onGroup)
@@ -2218,21 +2444,21 @@ private fun FullscreenChartDialog(
     onDeleteSelection: () -> Unit,
     onGroupColor: () -> Unit,
     onGroupFill: () -> Unit,
-    onGroupWidth: () -> Unit,
-    onGroupOpacity: () -> Unit,
-    onDash: (ChartDrawing) -> Unit,
-    onMidLine: (ChartDrawing) -> Unit,
-    onChannelWidth: (ChartDrawing) -> Unit,
-    onGroupDash: () -> Unit,
-    onGroupChannelWidth: () -> Unit,
+    onGroupWidth: (String?) -> Unit,
+    onGroupOpacity: (String?) -> Unit,
+    onDash: (ChartDrawing, String?) -> Unit,
+    onMidLine: (ChartDrawing, String?) -> Unit,
+    onChannelWidth: (ChartDrawing, String?) -> Unit,
+    onGroupDash: (String?) -> Unit,
+    onGroupChannelWidth: (String?) -> Unit,
     onEditText: (ChartDrawing) -> Unit,
     onEditPosition: (ChartDrawing) -> Unit,
     onEditColor: (ChartDrawing) -> Unit,
     onEditFill: (ChartDrawing) -> Unit,
     onEditTargetColor: (ChartDrawing) -> Unit,
     onEditStopColor: (ChartDrawing) -> Unit,
-    onOpacity: (ChartDrawing) -> Unit,
-    onWidth: (ChartDrawing) -> Unit,
+    onOpacity: (ChartDrawing, String?) -> Unit,
+    onWidth: (ChartDrawing, String?) -> Unit,
     onClearDrawings: () -> Unit,
     onLockDrawing: (ChartDrawing) -> Unit,
     onDuplicateDrawing: (ChartDrawing) -> Unit,
@@ -2535,9 +2761,9 @@ private fun FullscreenChartDialog(
                         } else drawings.firstOrNull { it.id == selectedDrawingId }?.let { selected ->
                             if (localTool == DrawingTool.NONE && !alertArmed) {
                                 FloatingDrawingToolbar(selected, chartSize, precision = precision, fallbackColor = skin.axisText, onColor = { onEditColor(selected) },
-                                    onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected) }, onWidth = { onWidth(selected) },
+                                    onFillColor = { onEditFill(selected) }, onOpacity = { onOpacity(selected, it) }, onWidth = { onWidth(selected, it) },
                                     onTargetColor = { onEditTargetColor(selected) }, onStopColor = { onEditStopColor(selected) },
-                                    onDash = { onDash(selected) }, onMidLine = { onMidLine(selected) }, onChannelWidth = { onChannelWidth(selected) }, onEditText = { onEditText(selected) },
+                                    onDash = { onDash(selected, it) }, onMidLine = { onMidLine(selected, it) }, onChannelWidth = { onChannelWidth(selected, it) }, onEditText = { onEditText(selected) },
                                     onEditPosition = { onEditPosition(selected) },
                                     onLock = { onLockDrawing(selected) }, onUngroup = onUngroupSelected, onDuplicate = { onDuplicateDrawing(selected) },
                                     onDelete = { onRemoveDrawing(selected) },
@@ -3299,6 +3525,30 @@ private fun dashLabel(dash: List<Float>): String = when {
     dash.isEmpty() -> "SOLID"
     dash.first() >= 4f -> "DASH"
     else -> "DOT"
+}
+
+private fun dashPickerLabel(dash: List<Float>): String = when {
+    dash.isEmpty() -> "SOLID"
+    dash.first() >= 4f -> "DASHED"
+    else -> "DOTTED"
+}
+
+private fun widthPickerLabel(width: Float): String =
+    if (width % 1f == 0f) "${width.toInt()}px" else "${width}px"
+
+private fun midLinePickerLabel(midLine: String?): String = when (midLine) {
+    "solid" -> "SOLID"
+    "dash" -> "DASHED"
+    "dot" -> "DOTTED"
+    else -> "OFF"
+}
+
+private fun channelPickerLabel(drawing: ChartDrawing): String = when (channelLabel(drawing)) {
+    "CH 25%" -> "CH 25%"
+    "CH 50%" -> "CH 50%"
+    "CH 100%" -> "CH 100%"
+    "CH 150%" -> "CH 150%"
+    else -> "CH 50%"
 }
 
 /** Off -> solid -> dashed -> dotted -> off, matching the browser's four-way control. */

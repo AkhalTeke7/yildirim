@@ -3653,3 +3653,37 @@ button[data-tip], [role='button'][data-tip] { cursor: pointer; }
   padding: 4px 8px;
   font-size: 12px;
 }
+
+/* Focus spotlight wheel menus for chart drawing styles. */
+.chart-dmenu__row { min-width: 0; display: grid; grid-template-rows: auto 0fr; transition: grid-template-rows .42s cubic-bezier(.22,1,.3,1); }
+.chart-dmenu__row.open { grid-template-rows: auto 1fr; }
+.chart-dmenu__row--wheel .chart-dmenu__item { transition: background .22s, border-radius .22s; }
+.chart-dmenu__row--wheel.open .chart-dmenu__item { background: var(--panel-2); border-radius: 9px 9px 0 0; }
+.chart-dmenu__arrows { flex: 0 0 10px; display: grid; justify-items: center; align-content: center; color: var(--muted); font: 8px/7px 'JetBrains Mono', monospace; transition: color .2s, transform .3s; }
+.chart-dmenu__row.open .chart-dmenu__arrows { color: var(--bone); }
+.chart-dmenu__row.open .chart-dmenu__arrows span:first-child { transform: translateY(-1px); }
+.chart-dmenu__row.open .chart-dmenu__arrows span:last-child { transform: translateY(1px); }
+.chart-dmenu__choices { min-height: 0; overflow: hidden; display: grid; gap: 2px; padding: 0 8px; border-radius: 0 0 9px 9px; background: var(--panel-2); }
+.chart-dmenu__row.open .chart-dmenu__choices { padding: 0 8px 7px; }
+.chart-dmenu__choice { min-height: 28px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 9px; position: relative; padding: 5px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--bone); cursor: pointer; font: 500 10.5px/1.2 'JetBrains Mono', monospace; transition: background .22s, opacity .28s ease, filter .3s ease, transform .3s cubic-bezier(.22,1,.3,1); }
+.chart-dmenu__row.open .chart-dmenu__choice { animation: chart-wheel-in .48s both; animation-delay: calc(var(--i, 0) * 32ms); }
+@keyframes chart-wheel-in { from { opacity: 0; filter: blur(7px); transform: translateY(-6px); } to { opacity: 1; filter: blur(0); transform: none; } }
+.chart-dmenu__choices:hover .chart-dmenu__choice:not(:hover) { filter: blur(2.6px); opacity: .42; transform: scale(.975); }
+.chart-dmenu__choice:hover, .chart-dmenu__choice:focus-visible, .chart-dmenu__choice[data-selected='true'] { background: color-mix(in srgb, var(--bone) 9%, transparent); opacity: 1; outline: none; }
+.chart-dmenu__choice-label { text-align: center; }
+.chart-dmenu__choice-check { position: absolute; inset-inline-end: 8px; color: var(--accent); font: 700 11px/1 'JetBrains Mono', monospace; }
+.chart-dmenu__preview { width: 34px; height: 8px; position: absolute; inset-inline-start: 10px; top: 50%; transform: translateY(-50%); }
+.chart-dmenu__preview::after { content: ''; display: block; width: 100%; height: var(--preview-width, 1.5px); margin-top: 3px; background: var(--bone); border-radius: 9px; }
+.chart-dmenu__preview--dashed::after { background: repeating-linear-gradient(90deg, var(--bone) 0 6px, transparent 6px 10px); }
+.chart-dmenu__preview--dotted::after { background: repeating-linear-gradient(90deg, var(--bone) 0 2px, transparent 2px 5px); }
+.chart-dmenu__preview--width::after { height: 2.4px; }
+@media (prefers-reduced-motion: reduce) {
+  .chart-dmenu__row,
+  .chart-dmenu__item,
+  .chart-dmenu__choice {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0s !important;
+  }
+}

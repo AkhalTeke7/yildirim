@@ -133,7 +133,32 @@ chart.setTool('v');
 pointer('pointerdown', 320, 200); pointer('pointerup', 320, 200); await wait();
 assert.equal(lastDrawings.length, 1, 'a single click places a vertical level');
 assert.equal(lastDrawings[0].tool, 'v');
-assert.deepEqual(toolChanges, ['none'], 'placement returns to cursor mode');
+assert(toolChanges.length > 0 && toolChanges.every((id) => id === 'none'), 'one-shot line tools still return to cursor mode');
+// Freehand is a continuous drawing tool: commit a stroke without switching back
+// to cursor, then immediately draw a second stroke with the same selected tool.
+chart.setTool('brush');
+const brushToolChanges = toolChanges.length;
+async function drawBrush(x, y) {
+  pointer('pointerdown', x, y);
+  pointer('pointermove', x + 24, y + 12);
+  pointer('pointermove', x + 48, y + 20);
+  pointer('pointerup', x + 48, y + 20);
+  await wait();
+}
+await drawBrush(220, 160);
+assert.equal(lastDrawings.at(-1).tool, 'brush', 'the freehand stroke is saved');
+assert.equal(toolChanges.length, brushToolChanges, 'freehand remains selected after a completed stroke');
+await drawBrush(280, 190);
+assert.equal(lastDrawings.filter((item) => item.tool === 'brush').length, 2, 'a second stroke can be drawn without reselecting Freehand');
+assert.equal(toolChanges.length, brushToolChanges, 'the second stroke also keeps Freehand active');
+const brushRightClick = new window.MouseEvent('contextmenu', {
+  button: 2, clientX: 280, clientY: 190, bubbles: true, cancelable: true,
+});
+cv.dispatchEvent(brushRightClick);
+assert(brushRightClick.defaultPrevented, 'right-click cancels Freehand instead of opening the browser menu');
+assert.equal(toolChanges.at(-1), 'none', 'right-click exits Freehand to cursor mode');
+assert.equal(lastDrawings.filter((item) => item.tool === 'brush').length, 2, 'right-click keeps completed freehand strokes');
+chart.setTool('none');
 const placedTime = lastDrawings[0].t1;
 strokes.length = 0;
 pointer('pointermove', 500, 250); await wait();

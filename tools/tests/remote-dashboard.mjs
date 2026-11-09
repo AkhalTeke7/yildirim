@@ -376,6 +376,16 @@ assert(objectMenu.hidden, 'a tap on a drawing does not open the small object men
 assert.equal(drawingMenu.style.display, 'flex', 'the phone-style drawing menu opens instead');
 assert(drawingMenu.textContent.includes('Alert from box'), 'the drawing menu offers the box alert');
 assert(drawingMenu.textContent.includes('Delete'), 'and acts on the drawing it belongs to');
+const dashRow = [...drawingMenu.querySelectorAll('.chart-dmenu__row--wheel')]
+  .find((row) => row.querySelector('.chart-dmenu__label')?.textContent === 'Line style');
+assert(dashRow, 'drawing style opens an explicit wheel menu rather than cycling through taps');
+dashRow.querySelector('.chart-dmenu__item').click();
+assert.equal(dashRow.querySelectorAll('.chart-dmenu__choice').length, 3, 'solid, dash, and dot are visible choices');
+assert(dashRow.textContent.includes('SOLID') && dashRow.textContent.includes('DASH') && dashRow.textContent.includes('DOT'));
+dashRow.querySelector('.chart-dmenu__choice[data-selected="false"]')?.dispatchEvent(new window.Event('pointerenter'));
+dashRow.querySelectorAll('.chart-dmenu__choice')[2].click();
+assert(!dashRow.classList.contains('open'), 'choosing a line style closes the small wheel');
+assert(drawingMenu.textContent.includes('DOT'), 'the chosen dotted style is reflected immediately');
 // An empty tap clears the selection, so the drawing menu closes.
 tap(5, 250);
 assert.equal(drawingMenu.style.display, 'none', 'an empty tap closes the drawing menu');

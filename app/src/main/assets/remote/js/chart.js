@@ -1168,9 +1168,13 @@ function buildDrawing(kind, a, b) {
         const placedPosition = isPosition(draft.tool);
         if (placedPosition) setSelection([draft.id], draft.id, 'draw');
         emitDrawings();
+        const reusableBrush = draft.tool === 'brush';
         draft = null;
         awaitingSecondPoint = false;
-        tool = 'none'; onToolChange?.('none');
+        if (!reusableBrush) {
+          tool = 'none';
+          onToolChange?.('none');
+        }
       } else if (!gesture.moved && !gesture.secondClick && draft.tool !== 'brush') {
         // First click: preview follows the cursor until the second click.
         awaitingSecondPoint = true;

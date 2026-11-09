@@ -143,7 +143,7 @@ export default async function marketsView(ctx, container, feature) {
   const FILL_TOOLS = new Set(['rect', 'ellipse', 'channel']);
   const SHARED_TOOLS = new Set(['trend', 'h', 'v', 'rect', 'long', 'short']);
   const WIDTH_STEPS = [1, 1.6, 2, 2.4, 3.2, 4, 6];
-  const OPACITY_STEPS = [0, 0.15, 0.3, 0.5, 0.75, 1];
+  const OPACITY_STEPS = [0, 0.1, 0.15, 0.16, 0.3, 0.5, 0.75, 1];
   const CHANNEL_RATIOS = [0.25, 0.5, 1, 1.5];
   const cssColor = (value) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : null);
   const cssColorOrDefault = (value, fallback = '#f0b90b') => cssColor(value) || fallback;
@@ -156,7 +156,6 @@ export default async function marketsView(ctx, container, feature) {
     return (text === 'dashed' || text === 'dash') ? 'dashed' : (text === 'dotted' || text === 'dot') ? 'dotted' : 'solid';
   };
   const dashLabel = (dash) => ({ solid: 'SOLID', dashed: 'DASH', dotted: 'DOT' }[dashKey(dash)]);
-  const nextDashKey = (key) => (key === 'solid' ? 'dashed' : key === 'dashed' ? 'dotted' : 'solid');
   const dashArg = (key) => (key === 'solid' ? null : key);
   const MID_LINE_ORDER = ['none', 'solid', 'dash', 'dot'];
   const MID_LINE_LABEL = { none: 'OFF', solid: 'SOLID', dash: 'DASH', dot: 'DOT' };
@@ -182,15 +181,66 @@ export default async function marketsView(ctx, container, feature) {
     return `${fmtPrice(Math.max(drawing.p1, drawing.p2))} - ${fmtPrice(Math.min(drawing.p1, drawing.p2))}`;
   }
 
-  function dmenuRow({ icon: iconName, dot = null, label, trailing = '', danger = false, disabled = false, onClick }) {
+  function dmenuRow({ icon: iconName, dot = null, label, trailing = '', danger = false, disabled = false, onClick, choices = null, selectedChoice = null, onChoose = null }) {
+    const row = el('div', { class: `chart-dmenu__row${choices?.length ? ' chart-dmenu__row--wheel' : ''}` });
+    if (choices?.length && onChoose) {
+      row.addEventListener('pointerenter', (event) => {
+        if (event.pointerType === 'touch') return;
+        row.dataset.hoverOpen = 'true';
+        row.classList.add('open');
+        row.querySelector('.chart-dmenu__item')?.setAttribute('aria-expanded', 'true');
+      });
+      row.addEventListener('pointerleave', (event) => {
+        if (event.pointerType === 'touch') return;
+        delete row.dataset.hoverOpen;
+        row.classList.remove('open');
+        row.querySelector('.chart-dmenu__item')?.setAttribute('aria-expanded', 'false');
+      });
+    }
     const item = el('button', { class: `chart-dmenu__item${danger ? ' chart-dmenu__item--danger' : ''}`, type: 'button', role: 'menuitem',
+      'aria-haspopup': choices?.length ? 'menu' : null,
+      'aria-expanded': choices?.length ? 'false' : null,
       disabled, title: label,
-      onClick: (event) => { event.stopPropagation(); if (disabled) return; onClick?.(); } });
+      onClick: (event) => {
+        event.stopPropagation();
+        if (disabled) return;
+        if (choices?.length && onChoose) {
+          if (event.pointerType === 'touch' || !row.dataset.hoverOpen) {
+            row.classList.toggle('open');
+            item.setAttribute('aria-expanded', String(row.classList.contains('open')));
+          }
+        } else onClick?.();
+      } });
     if (dot) item.append(el('span', { class: 'chart-dmenu__dot', style: { background: dot } }));
     else item.append(el('span', { class: 'chart-dmenu__icon' }, icon(iconName)));
     item.append(el('span', { class: 'chart-dmenu__label', text: label }));
     if (trailing) item.append(el('span', { class: 'chart-dmenu__trailing', text: trailing }));
-    return item;
+    if (choices?.length && onChoose) {
+      item.append(el('span', { class: 'chart-dmenu__arrows', 'aria-hidden': 'true' },
+        el('span', { text: '⌃' }), el('span', { text: '⌄' })));
+      const list = el('div', { class: 'chart-dmenu__choices', role: 'menu' });
+      choices.forEach((choice, choiceIndex) => {
+        const option = el('button', {
+          class: 'chart-dmenu__choice', type: 'button', role: 'menuitemradio',
+          style: { '--i': choiceIndex },
+          'aria-checked': String(choice.value === selectedChoice),
+          'data-selected': String(choice.value === selectedChoice),
+          onClick: (event) => {
+            event.stopPropagation();
+            onChoose(choice.value);
+            row.classList.remove('open');
+            item.setAttribute('aria-expanded', 'false');
+            delete row.dataset.hoverOpen;
+          },
+        },
+        choice.preview ? el('span', { class: `chart-dmenu__preview chart-dmenu__preview--${choice.preview}` }) : null,
+        el('span', { class: 'chart-dmenu__choice-label', text: choice.label }),
+        choice.value === selectedChoice ? el('span', { class: 'chart-dmenu__choice-check', text: '✓' }) : null);
+        list.append(option);
+      });
+      row.append(item, list);
+    } else row.append(item);
+    return row;
   }
 
   function buildDrawingMenu(drawing, selection) {
@@ -225,22 +275,34 @@ export default async function marketsView(ctx, container, feature) {
     if (fills.length) {
       rows.push(dmenuRow({ dot: cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => selectedFill.click() }));
       rows.push(dmenuRow({ icon: 'droplet', label: 'Fill opacity', trailing: opacityMixed ? 'Mixed' : `${Math.round(opacityNow * 100)}%`,
-        onClick: () => { const next = OPACITY_STEPS.find(step => step > fillOpacityOf(fills.at(-1) || drawing) + 0.001) ?? 0; chart.setSelectedStyle({ fillOpacity: next }); } }));
+        choices: OPACITY_STEPS.map(value => ({ value, label: `${Math.round(value * 100)}%` })),
+        selectedChoice: opacityNow,
+        onChoose: (value) => chart.setSelectedStyle({ fillOpacity: value }) }));
     }
-    // Width — tap cycles the phone's preset steps.
+    // Explicit vertical pickers make precise style selection quick on touch and desktop.
     rows.push(dmenuRow({ icon: 'lineWeight', label: 'Width', trailing: widthMixed ? 'Mixed' : `${widthNow}px`,
-      onClick: () => { const i = WIDTH_STEPS.indexOf(widthNow); chart.setSelectedStyle({ width: WIDTH_STEPS[(Math.max(0, i) + 1) % WIDTH_STEPS.length] }); } }));
-    // Dash style — tap cycles SOLID → DASH → DOT.
+      choices: WIDTH_STEPS.map(value => ({ value, label: `${value}px`, preview: 'width' })),
+      selectedChoice: widthNow,
+      onChoose: (value) => chart.setSelectedStyle({ width: value }) }));
     rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
-      onClick: () => chart.setSelectedStyle({ dash: dashArg(nextDashKey(dashKey(firstDashSource?.dash))) }) }));
+      choices: [
+        { value: 'solid', label: 'SOLID', preview: 'solid' },
+        { value: 'dashed', label: 'DASH', preview: 'dashed' },
+        { value: 'dotted', label: 'DOT', preview: 'dotted' },
+      ],
+      selectedChoice: dashKey(firstDashSource?.dash),
+      onChoose: (value) => chart.setSelectedStyle({ dash: dashArg(value) }) }));
     // Equilibrium line through the box — tap cycles OFF → SOLID → DASH → DOT.
     if (single && drawing.tool === 'rect') {
       const midNow = midLineKey(drawing?.midLine);
       rows.push(dmenuRow({ icon: 'lineStyle', label: 'Mid line', trailing: MID_LINE_LABEL[midNow],
-        onClick: () => {
-          const next = MID_LINE_ORDER[(MID_LINE_ORDER.indexOf(midNow) + 1) % MID_LINE_ORDER.length];
-          chart.setSelectedStyle({ midLine: next === 'none' ? null : next });
-        } }));
+        choices: MID_LINE_ORDER.map(value => ({
+          value,
+          label: MID_LINE_LABEL[value],
+          preview: value === 'none' ? null : value === 'dash' ? 'dashed' : value === 'dot' ? 'dotted' : 'solid',
+        })),
+        selectedChoice: midNow,
+        onChoose: (value) => chart.setSelectedStyle({ midLine: value === 'none' ? null : value }) }));
     }
     // Channel width — ratio of the channel span, like the phone.
     if (selection.some(d => d.tool === 'channel')) {
@@ -248,10 +310,9 @@ export default async function marketsView(ctx, container, feature) {
       const span = Math.abs((channel?.p2 ?? 0) - (channel?.p1 ?? 0)) || Math.abs(channel?.p1 ?? 1) * 0.002 || 1;
       const ratio = Number.isFinite(channel?.channelWidth) ? channel.channelWidth / span : null;
       rows.push(dmenuRow({ icon: 'channelWidth', label: 'Channel width', trailing: ratio == null ? 'CH 50%' : `CH ${Math.round(ratio * 100)}%`,
-        onClick: () => {
-          const step = ratio == null ? CHANNEL_RATIOS[0] : ratio < 0.4 ? CHANNEL_RATIOS[1] : ratio < 0.75 ? CHANNEL_RATIOS[2] : ratio < 1.25 ? CHANNEL_RATIOS[3] : CHANNEL_RATIOS[0];
-          chart.setSelectedStyle({ channelWidth: Math.min(400, Math.max(4, Math.round(span * step))) });
-        } }));
+        choices: CHANNEL_RATIOS.map(value => ({ value, label: `CH ${Math.round(value * 100)}%` })),
+        selectedChoice: ratio == null ? 0.5 : CHANNEL_RATIOS.reduce((nearest, value) => Math.abs(value - ratio) < Math.abs(nearest - ratio) ? value : nearest, CHANNEL_RATIOS[0]),
+        onChoose: (value) => chart.setSelectedStyle({ channelWidth: Math.min(400, Math.max(4, Math.round(span * value))) }) }));
     }
     // Target / stop zone colors — single long/short only, like the phone toolbar.
     if (single && ['long', 'short'].includes(drawing.tool)) {

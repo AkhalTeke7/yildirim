@@ -50,9 +50,13 @@ object AlertFactory {
                 ?: runCatching { app.priceApi.fetchPrices()[meta.symbol]?.price }.getOrNull()
             val state = if (livePrice == null || livePrice < target) "up" else "down"
             val existing = editingId?.let { app.db.alertDao().byId(it) }
-            val config = (confirmationConfig ?: existing?.let { StructureCodec.config(it.confirmationConfig) }
+            val rawMode = confirmationMode ?: existing?.confirmationMode ?: StructureConfirmationConfig.MODE_NONE
+            val inlineCfg = if (rawMode.startsWith("${StructureConfirmationConfig.MODE_MSS_1M}:")) {
+                StructureCodec.config(rawMode.removePrefix("${StructureConfirmationConfig.MODE_MSS_1M}:"))
+            } else null
+            val mode = if (inlineCfg != null) StructureConfirmationConfig.MODE_MSS_1M else rawMode
+            val config = (confirmationConfig ?: inlineCfg ?: existing?.let { StructureCodec.config(it.confirmationConfig) }
                 ?: StructureConfirmationConfig.MSS_1M).normalized()
-            val mode = confirmationMode ?: existing?.confirmationMode ?: StructureConfirmationConfig.MODE_NONE
             if (mode !in setOf(StructureConfirmationConfig.MODE_NONE, StructureConfirmationConfig.MODE_MSS_1M)) {
                 return Result.failure(IllegalArgumentException("Unknown alert condition: $mode"))
             }

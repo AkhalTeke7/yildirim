@@ -495,6 +495,7 @@ export function field({
   invalid = false,
   disabled = false,
   spellcheck = false,
+  hint = '',
 }) {
   let input;
   if (options) {
@@ -528,7 +529,8 @@ export function field({
   }
   const node = el('label', { class: `field${invalid ? ' field--invalid' : ''}` },
     label ? el('span', { class: 'field__label', text: label }) : null,
-    input);
+    input,
+    hint ? el('span', { class: 'hint hint--dim', text: hint }) : null);
   node.input = input;
   return node;
 }

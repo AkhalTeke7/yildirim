@@ -26,27 +26,98 @@ data class StructureConfirmationConfig(
     val minPivotBars: Int = 5,
     /** Close must finish this many ATR beyond the broken pivot. */
     val minBreakAtr: Double = 0.10,
+    /** Does the structure shift require an FVG in the break leg? */
     val requireDisplacement: Boolean = true,
+    /** Enable Market Structure Shift (MSS / CHoCH) confirmation after touching level. */
+    val enableMss: Boolean = true,
+    /** Timeframe (in minutes) for MSS detection: 1, 3, 5, 15, 30, 60. */
+    val mssTimeframe: Int = 1,
+    /** Must the same MSS pattern also appear on 5M? */
+    val requireMss5m: Boolean = false,
+    /** Must a 5M FVG also form in the reversal direction? */
+    val requireFvg5m: Boolean = false,
+    /** Wait for a standalone Fair Value Gap (FVG) after touching the target level. */
+    val enableFvg: Boolean = false,
+    /** Timeframe (in minutes) for standalone FVG detection: 1, 3, 5, 15, 30, 60. */
+    val fvgTimeframe: Int = 1,
+    /** Wait for an Inverse Fair Value Gap (IFVG — opposing FVG closed through) after touching level. */
+    val enableIfvg: Boolean = false,
+    /** Timeframe (in minutes) for IFVG detection: 1, 3, 5, 15, 30, 60. */
+    val ifvgTimeframe: Int = 1,
+    /** Require RSI cross in the reversal direction after touching level. */
+    val enableRsi: Boolean = false,
+    /** Timeframe (in minutes) for RSI confirmation: 1, 3, 5, 15, 30, 60. */
+    val rsiTimeframe: Int = 1,
+    /** Wilder RSI lookback period. */
+    val rsiLength: Int = 14,
+    /** Buy setup (falling into support): RSI must cross up to/above this level (e.g. 50 or 30). */
+    val rsiBullLevel: Double = 50.0,
+    /** Sell setup (rising into resistance): RSI must cross down to/below this level (e.g. 50 or 70). */
+    val rsiBearLevel: Double = 50.0,
 ) {
-    fun normalized(): StructureConfirmationConfig = copy(
-        zoneRadius = zoneRadius.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
-        pivotLength = pivotLength.coerceIn(2, 50),
-        displacementLookback = displacementLookback.coerceIn(1, 100),
-        minPivotAtr = minPivotAtr.takeIf { it.isFinite() }?.coerceIn(0.0, 10.0) ?: 0.75,
-        minPivotBars = minPivotBars.coerceIn(1, 200),
-        minBreakAtr = minBreakAtr.takeIf { it.isFinite() }?.coerceIn(0.0, 5.0) ?: 0.10,
-    )
+    val isPlain1mMssOnly: Boolean
+        get() = enableMss && mssTimeframe == 1 && !requireMss5m && !requireFvg5m &&
+            !enableFvg && !enableIfvg && !enableRsi
+
+    fun normalized(): StructureConfirmationConfig {
+        val anySelected = enableMss || enableFvg || enableIfvg || enableRsi
+        return copy(
+            zoneRadius = zoneRadius.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+            pivotLength = pivotLength.coerceIn(2, 50),
+            displacementLookback = displacementLookback.coerceIn(1, 100),
+            minPivotAtr = minPivotAtr.takeIf { it.isFinite() }?.coerceIn(0.0, 10.0) ?: 0.75,
+            minPivotBars = minPivotBars.coerceIn(1, 200),
+            minBreakAtr = minBreakAtr.takeIf { it.isFinite() }?.coerceIn(0.0, 5.0) ?: 0.10,
+            enableMss = if (anySelected) enableMss else true,
+            mssTimeframe = normalizeTimeframe(mssTimeframe),
+            fvgTimeframe = normalizeTimeframe(fvgTimeframe),
+            ifvgTimeframe = normalizeTimeframe(ifvgTimeframe),
+            rsiTimeframe = normalizeTimeframe(rsiTimeframe),
+            rsiLength = rsiLength.coerceIn(2, 100),
+            rsiBullLevel = rsiBullLevel.takeIf { it.isFinite() }?.coerceIn(1.0, 99.0) ?: 50.0,
+            rsiBearLevel = rsiBearLevel.takeIf { it.isFinite() }?.coerceIn(1.0, 99.0) ?: 50.0,
+        )
+    }
+
+    /** Short human-readable summary of all active post-touch conditions. */
+    fun summary(): String {
+        val cfg = normalized()
+        if (cfg.isPlain1mMssOnly) return "1m MSS"
+        val parts = mutableListOf<String>()
+        if (cfg.enableMss) {
+            parts += "${tfTag(cfg.mssTimeframe)} MSS" + (if (!cfg.requireDisplacement) " (no FVG)" else "")
+            if (cfg.requireMss5m && cfg.mssTimeframe != 5) parts += "5m MSS"
+            if (cfg.requireFvg5m) parts += "5m FVG"
+        }
+        if (cfg.enableFvg) parts += "${tfTag(cfg.fvgTimeframe)} FVG"
+        if (cfg.enableIfvg) parts += "${tfTag(cfg.ifvgTimeframe)} IFVG"
+        if (cfg.enableRsi) parts += "${tfTag(cfg.rsiTimeframe)} RSI(${cfg.rsiLength})"
+        return parts.distinct().joinToString(" + ").ifEmpty { "1m MSS" }
+    }
 
     /** Changing any structural input invalidates a persisted detector state. */
     fun fingerprint(): String = normalized().let {
-        "${it.pivotLength}|${it.displacementLookback}|${it.minPivotAtr}|${it.minPivotBars}|" +
+        val base = "${it.pivotLength}|${it.displacementLookback}|${it.minPivotAtr}|${it.minPivotBars}|" +
             "${it.minBreakAtr}|${it.requireDisplacement}"
+        if (it.isPlain1mMssOnly) base
+        else "$base|${it.enableMss}|${it.mssTimeframe}|${it.requireMss5m}|${it.requireFvg5m}|" +
+            "${it.enableFvg}|${it.fvgTimeframe}|${it.enableIfvg}|${it.ifvgTimeframe}|" +
+            "${it.enableRsi}|${it.rsiTimeframe}|${it.rsiLength}|${it.rsiBullLevel}|${it.rsiBearLevel}"
     }
 
     companion object {
         const val MODE_NONE = "none"
         const val MODE_MSS_1M = "mss1m"
+        val SUPPORTED_TIMEFRAMES = listOf(1, 3, 5, 15, 30, 60)
         val MSS_1M = StructureConfirmationConfig()
+
+        fun normalizeTimeframe(minutes: Int): Int = when {
+            minutes in SUPPORTED_TIMEFRAMES -> minutes
+            minutes <= 1 -> 1
+            else -> SUPPORTED_TIMEFRAMES.minBy { abs(it - minutes) }
+        }
+
+        fun tfTag(minutes: Int): String = if (minutes >= 60 && minutes % 60 == 0) "${minutes / 60}h" else "${minutes}m"
     }
 }
 
@@ -324,5 +395,288 @@ object MarketStructureDetector {
         if (index - previous.index < cfg.minPivotBars) return false
         if (cfg.minPivotAtr > 0.0 && atr > 0.0 && abs(price - previous.price) < cfg.minPivotAtr * atr) return false
         return true
+    }
+}
+
+/**
+ * Evaluates one or more post-touch confirmation conditions (MSS, FVG, IFVG, RSI,
+ * 5M alignment) across closed candles aggregated from the 1-minute stream.
+ *
+ * Every enabled condition in [StructureConfirmationConfig] must occur on a closed
+ * candle after [armedAt] before [MultiConditionResult.allMet] turns true.
+ */
+object PostTouchConditionEvaluator {
+
+    data class ConditionHit(
+        val time: Long,
+        val close: Double,
+    )
+
+    data class ConditionCheck(
+        val key: String,
+        val label: String,
+        val hit: ConditionHit?,
+    )
+
+    data class MultiConditionResult(
+        val allMet: Boolean,
+        val close: Double,
+        val source: String,
+        val statusText: String,
+        val checks: List<ConditionCheck>,
+    )
+
+    private data class OpposingFvg(
+        val formedIndex: Int,
+        val top: Double,
+        val bottom: Double,
+    )
+
+    /**
+     * Aggregates sorted closed 1m candles into closed [tfMinutes] candles.
+     * Any higher-timeframe bucket whose closing minute has not yet finished is
+     * excluded so an in-progress 5m/15m/1h candle can never fire prematurely.
+     */
+    fun aggregateClosedCandles(bars1m: List<Candle>, tfMinutes: Int): List<Candle> {
+        val ordered = bars1m.distinctBy { it.time }.sortedBy { it.time }
+        if (ordered.isEmpty()) return emptyList()
+        val minutes = StructureConfirmationConfig.normalizeTimeframe(tfMinutes)
+        if (minutes <= 1) return ordered
+        val stepMs = minutes * MarketStructureDetector.INTERVAL_MS
+        val newestClosedEnd = ordered.last().time + MarketStructureDetector.INTERVAL_MS
+        val buckets = LinkedHashMap<Long, MutableList<Candle>>()
+        for (bar in ordered) {
+            val bucketStart = Math.floorDiv(bar.time, stepMs) * stepMs
+            if (bucketStart + stepMs > newestClosedEnd) continue
+            buckets.getOrPut(bucketStart) { mutableListOf() }.add(bar)
+        }
+        return buckets.entries.map { (bucketStart, chunk) ->
+            Candle(
+                time = bucketStart,
+                open = chunk.first().open,
+                high = chunk.maxOf { it.high },
+                low = chunk.minOf { it.low },
+                close = chunk.last().close,
+                volume = chunk.sumOf { it.volume },
+            )
+        }
+    }
+
+    private fun isPostTouch(barTime: Long, stepMs: Long, armedAt: Long): Boolean =
+        if (stepMs <= MarketStructureDetector.INTERVAL_MS) barTime >= armedAt else barTime + stepMs > armedAt
+
+    fun detectMss(
+        bars: List<Candle>,
+        stepMs: Long,
+        armedAt: Long,
+        expectedDirection: Int,
+        cfg: StructureConfirmationConfig,
+    ): ConditionHit? {
+        if (bars.isEmpty()) return null
+        val norm = cfg.normalized()
+        var state = MarketStructureDetector.initialState(norm, expectedDirection)
+        for (bar in bars) {
+            val post = isPostTouch(bar.time, stepMs, armedAt)
+            val step = MarketStructureDetector.advance(
+                previous = state,
+                bar = bar,
+                config = norm,
+                emitEvents = post,
+                lockTrend = !post,
+            )
+            state = step.state
+            val hit = step.events.firstOrNull { it.kind == StructureEventKind.MSS && it.direction == expectedDirection }
+            if (hit != null) return ConditionHit(hit.time, hit.close)
+        }
+        return null
+    }
+
+    /** 3-candle ICT Fair Value Gap formed in [expectedDirection] after touching the level. */
+    fun detectFvg(
+        bars: List<Candle>,
+        stepMs: Long,
+        armedAt: Long,
+        expectedDirection: Int,
+    ): ConditionHit? {
+        if (bars.size < 3) return null
+        for (i in 2 until bars.size) {
+            val bar = bars[i]
+            if (!isPostTouch(bar.time, stepMs, armedAt)) continue
+            val twoBack = bars[i - 2]
+            val hit = if (expectedDirection > 0) bar.low > twoBack.high else bar.high < twoBack.low
+            if (hit) return ConditionHit(bar.time, bar.close)
+        }
+        return null
+    }
+
+    /**
+     * ICT Inverse Fair Value Gap (IFVG): an un-inverted opposing FVG (Bearish FVG
+     * for a bullish reversal, Bullish FVG for a bearish reversal) whose far boundary
+     * is closed through in [expectedDirection] after touching the target level.
+     */
+    fun detectIfvg(
+        bars: List<Candle>,
+        stepMs: Long,
+        armedAt: Long,
+        expectedDirection: Int,
+    ): ConditionHit? {
+        if (bars.size < 3) return null
+        val activeZones = mutableListOf<OpposingFvg>()
+        for (i in bars.indices) {
+            val bar = bars[i]
+            val post = isPostTouch(bar.time, stepMs, armedAt)
+            val inverted = activeZones.filter { zone ->
+                zone.formedIndex < i && (if (expectedDirection > 0) bar.close > zone.top else bar.close < zone.bottom)
+            }
+            if (inverted.isNotEmpty()) {
+                activeZones.removeAll(inverted.toSet())
+                if (post) return ConditionHit(bar.time, bar.close)
+            }
+            if (i >= 2) {
+                val twoBack = bars[i - 2]
+                if (expectedDirection > 0 && bar.high < twoBack.low) {
+                    activeZones += OpposingFvg(formedIndex = i, top = twoBack.low, bottom = bar.high)
+                } else if (expectedDirection < 0 && bar.low > twoBack.high) {
+                    activeZones += OpposingFvg(formedIndex = i, top = bar.low, bottom = twoBack.high)
+                }
+                while (activeZones.size > 32) activeZones.removeAt(0)
+            }
+        }
+        return null
+    }
+
+    /** Wilder RSI cross in [expectedDirection] after touching the target level. */
+    fun detectRsi(
+        bars: List<Candle>,
+        stepMs: Long,
+        armedAt: Long,
+        expectedDirection: Int,
+        length: Int,
+        bullLevel: Double,
+        bearLevel: Double,
+    ): ConditionHit? {
+        val period = length.coerceIn(2, 100)
+        if (bars.size <= period) return null
+        var avgGain = 0.0
+        var avgLoss = 0.0
+        for (i in 1..period) {
+            val delta = bars[i].close - bars[i - 1].close
+            if (delta > 0) avgGain += delta else avgLoss -= delta
+        }
+        avgGain /= period
+        avgLoss /= period
+        fun rsiOf(gain: Double, loss: Double): Double =
+            if (loss <= 1e-12) 100.0 else 100.0 - (100.0 / (1.0 + gain / loss))
+
+        var prevRsi = rsiOf(avgGain, avgLoss)
+        for (i in (period + 1) until bars.size) {
+            val bar = bars[i]
+            val delta = bar.close - bars[i - 1].close
+            val gain = if (delta > 0) delta else 0.0
+            val loss = if (delta < 0) -delta else 0.0
+            avgGain = (avgGain * (period - 1) + gain) / period
+            avgLoss = (avgLoss * (period - 1) + loss) / period
+            val rsi = rsiOf(avgGain, avgLoss)
+            if (isPostTouch(bar.time, stepMs, armedAt)) {
+                val crossed = if (expectedDirection > 0) {
+                    prevRsi < bullLevel && rsi >= bullLevel
+                } else {
+                    prevRsi > bearLevel && rsi <= bearLevel
+                }
+                if (crossed) return ConditionHit(bar.time, bar.close)
+            }
+            prevRsi = rsi
+        }
+        return null
+    }
+
+    fun evaluateAll(
+        bars1m: List<Candle>,
+        config: StructureConfirmationConfig,
+        expectedDirection: Int,
+        armedAt: Long,
+    ): MultiConditionResult {
+        val cfg = config.normalized()
+        val cache = mutableMapOf<Int, List<Candle>>()
+        fun series(tf: Int): List<Candle> = cache.getOrPut(StructureConfirmationConfig.normalizeTimeframe(tf)) {
+            aggregateClosedCandles(bars1m, tf)
+        }
+        fun stepOf(tf: Int): Long = StructureConfirmationConfig.normalizeTimeframe(tf) * MarketStructureDetector.INTERVAL_MS
+        val checks = mutableListOf<ConditionCheck>()
+
+        if (cfg.enableMss) {
+            val tf = cfg.mssTimeframe
+            val tag = StructureConfirmationConfig.tfTag(tf)
+            checks += ConditionCheck(
+                key = "mss_$tag",
+                label = "$tag MSS",
+                hit = detectMss(series(tf), stepOf(tf), armedAt, expectedDirection, cfg),
+            )
+            if (cfg.requireMss5m && tf != 5) {
+                val mss5Cfg = if (cfg.requireFvg5m) cfg.copy(requireDisplacement = true) else cfg
+                checks += ConditionCheck(
+                    key = "mss_5m",
+                    label = "5m MSS",
+                    hit = detectMss(series(5), stepOf(5), armedAt, expectedDirection, mss5Cfg),
+                )
+            }
+            if (cfg.requireFvg5m) {
+                checks += ConditionCheck(
+                    key = "fvg_5m_mss",
+                    label = "5m FVG",
+                    hit = detectFvg(series(5), stepOf(5), armedAt, expectedDirection),
+                )
+            }
+        }
+        if (cfg.enableFvg) {
+            val tf = cfg.fvgTimeframe
+            val tag = StructureConfirmationConfig.tfTag(tf)
+            checks += ConditionCheck(
+                key = "fvg_$tag",
+                label = "$tag FVG",
+                hit = detectFvg(series(tf), stepOf(tf), armedAt, expectedDirection),
+            )
+        }
+        if (cfg.enableIfvg) {
+            val tf = cfg.ifvgTimeframe
+            val tag = StructureConfirmationConfig.tfTag(tf)
+            checks += ConditionCheck(
+                key = "ifvg_$tag",
+                label = "$tag IFVG",
+                hit = detectIfvg(series(tf), stepOf(tf), armedAt, expectedDirection),
+            )
+        }
+        if (cfg.enableRsi) {
+            val tf = cfg.rsiTimeframe
+            val tag = StructureConfirmationConfig.tfTag(tf)
+            checks += ConditionCheck(
+                key = "rsi_$tag",
+                label = "$tag RSI(${cfg.rsiLength})",
+                hit = detectRsi(series(tf), stepOf(tf), armedAt, expectedDirection, cfg.rsiLength, cfg.rsiBullLevel, cfg.rsiBearLevel),
+            )
+        }
+
+        val allMet = checks.isNotEmpty() && checks.all { it.hit != null }
+        val latest = checks.mapNotNull { it.hit }.maxByOrNull { it.time }
+        val dirPrefix = if (expectedDirection < 0) "bearish" else "bullish"
+        val source = if (cfg.isPlain1mMssOnly) {
+            "${dirPrefix}_mss_1m"
+        } else {
+            "${dirPrefix}_" + checks.joinToString("+") { it.key }.take(48)
+        }
+        val done = checks.filter { it.hit != null }.map { "✓ ${it.label}" }
+        val pending = checks.filter { it.hit == null }.map { it.label }
+        val status = when {
+            allMet -> "Confirmed: ${checks.joinToString(" + ") { it.label }}"
+            done.isEmpty() -> "Waiting for ${pending.joinToString(" + ")}"
+            else -> "${done.joinToString(", ")} · waiting for ${pending.joinToString(" + ")}"
+        }
+        return MultiConditionResult(
+            allMet = allMet,
+            close = latest?.close ?: bars1m.lastOrNull()?.close ?: 0.0,
+            source = source,
+            statusText = status,
+            checks = checks,
+        )
     }
 }

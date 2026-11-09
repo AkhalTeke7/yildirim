@@ -2829,6 +2829,7 @@ private fun AlertDrawPanel(
     var note by remember(market.symbol) { mutableStateOf("") }
     var channel by remember(market.symbol) { mutableStateOf(AlertFactory.CHANNELS.first()) }
     var confirmationMode by remember(market.symbol) { mutableStateOf(StructureConfirmationConfig.MODE_NONE) }
+    var confirmationConfig by remember(market.symbol) { mutableStateOf(StructureConfirmationConfig.MSS_1M) }
     var status by remember(market.symbol) { mutableStateOf<String?>(null) }
     var statusOk by remember(market.symbol) { mutableStateOf(true) }
     val targetDouble = targetText.toDoubleOrNull()
@@ -2859,7 +2860,12 @@ private fun AlertDrawPanel(
             color = palette.muted,
         )
         Spacer(Modifier.height(10.dp))
-        AlertConditionPicker(confirmationMode) { confirmationMode = it }
+        AlertConditionPicker(
+            mode = confirmationMode,
+            config = confirmationConfig,
+            onConfig = { confirmationConfig = it },
+            onMode = { confirmationMode = it },
+        )
         Spacer(Modifier.height(10.dp))
         MonoLabel("Channel", palette.dim)
         Spacer(Modifier.height(6.dp))
@@ -2901,7 +2907,12 @@ private fun AlertDrawPanel(
                 text = "Create Alert",
                 onClick = {
                     val finalNote = note.ifBlank { "Chart $targetText" }
-                    onCreate(targetText, finalNote, channel, confirmationMode) { ok, msg ->
+                    val encodedCondition = if (confirmationMode == StructureConfirmationConfig.MODE_NONE) {
+                        StructureConfirmationConfig.MODE_NONE
+                    } else {
+                        "${StructureConfirmationConfig.MODE_MSS_1M}:${com.pricealert.dossier.alert.StructureCodec.config(confirmationConfig)}"
+                    }
+                    onCreate(targetText, finalNote, channel, encodedCondition) { ok, msg ->
                         statusOk = ok
                         status = msg
                     }

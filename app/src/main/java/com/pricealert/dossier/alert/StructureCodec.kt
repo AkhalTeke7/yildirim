@@ -6,6 +6,21 @@ import org.json.JSONObject
 
 /** Persistent settings and detector checkpoint; invalid data never produces an alert. */
 object StructureCodec {
+    private fun JSONObject.boolOr(key: String, fallback: Boolean): Boolean {
+        if (!has(key) || isNull(key)) return fallback
+        val raw = opt(key)
+        return when (raw) {
+            is Boolean -> raw
+            is Number -> raw.toInt() != 0
+            is String -> raw.trim().lowercase().let {
+                if (it in setOf("true", "1", "yes")) true
+                else if (it in setOf("false", "0", "no")) false
+                else fallback
+            }
+            else -> fallback
+        }
+    }
+
     fun config(raw: String): StructureConfirmationConfig {
         val o = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
         return StructureConfirmationConfig(
@@ -15,15 +30,46 @@ object StructureCodec {
             minPivotAtr = o.optDouble("minPivotAtr", 0.75),
             minPivotBars = o.optInt("minPivotBars", 5),
             minBreakAtr = o.optDouble("minBreakAtr", 0.10),
-            requireDisplacement = o.optBoolean("requireDisplacement", true),
+            requireDisplacement = o.boolOr("requireDisplacement", true),
+            enableMss = o.boolOr("enableMss", true),
+            mssTimeframe = o.optInt("mssTimeframe", 1),
+            requireMss5m = o.boolOr("requireMss5m", false),
+            requireFvg5m = o.boolOr("requireFvg5m", false),
+            enableFvg = o.boolOr("enableFvg", false),
+            fvgTimeframe = o.optInt("fvgTimeframe", 1),
+            enableIfvg = o.boolOr("enableIfvg", false),
+            ifvgTimeframe = o.optInt("ifvgTimeframe", 1),
+            enableRsi = o.boolOr("enableRsi", false),
+            rsiTimeframe = o.optInt("rsiTimeframe", 1),
+            rsiLength = o.optInt("rsiLength", 14),
+            rsiBullLevel = o.optDouble("rsiBullLevel", 50.0),
+            rsiBearLevel = o.optDouble("rsiBearLevel", 50.0),
         ).normalized()
     }
 
     fun config(c: StructureConfirmationConfig): String = c.normalized().let {
-        JSONObject().put("zoneRadius", it.zoneRadius).put("pivotLength", it.pivotLength)
-            .put("displacementLookback", it.displacementLookback).put("minPivotAtr", it.minPivotAtr)
-            .put("minPivotBars", it.minPivotBars).put("minBreakAtr", it.minBreakAtr)
-            .put("requireDisplacement", it.requireDisplacement).toString()
+        JSONObject()
+            .put("zoneRadius", it.zoneRadius)
+            .put("pivotLength", it.pivotLength)
+            .put("displacementLookback", it.displacementLookback)
+            .put("minPivotAtr", it.minPivotAtr)
+            .put("minPivotBars", it.minPivotBars)
+            .put("minBreakAtr", it.minBreakAtr)
+            .put("requireDisplacement", it.requireDisplacement)
+            .put("enableMss", it.enableMss)
+            .put("mssTimeframe", it.mssTimeframe)
+            .put("requireMss5m", it.requireMss5m)
+            .put("requireFvg5m", it.requireFvg5m)
+            .put("enableFvg", it.enableFvg)
+            .put("fvgTimeframe", it.fvgTimeframe)
+            .put("enableIfvg", it.enableIfvg)
+            .put("ifvgTimeframe", it.ifvgTimeframe)
+            .put("enableRsi", it.enableRsi)
+            .put("rsiTimeframe", it.rsiTimeframe)
+            .put("rsiLength", it.rsiLength)
+            .put("rsiBullLevel", it.rsiBullLevel)
+            .put("rsiBearLevel", it.rsiBearLevel)
+            .toString()
     }
 
     private fun pivot(p: StructurePivot?): Any = p?.let {

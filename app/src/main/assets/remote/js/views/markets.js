@@ -11,7 +11,9 @@ import { t } from '../i18n.js';
 
 import { api, query } from '../api.js';
 import { openSendToJournal } from './send-to-journal.js';
-import { ALERT_CONDITIONS, conditionHelp } from '../alert-condition.js';
+import {
+  ALERT_CONDITIONS, buildConfirmationFields, conditionHelp, DEFAULT_CONFIRMATION_CONFIG,
+} from '../alert-condition.js';
 import {
   button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -1124,13 +1126,31 @@ export default async function marketsView(ctx, container, feature) {
     alertButton.setAttribute('aria-pressed', 'false');
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
     if (!pair) { chart.setAlertMode(false); return; }
-    const draft = { pair: pair.pair, target: price.toFixed(pair.fixed ?? 5), channel: alertChannels[0], note: '', confirmationMode: 'none' };
-    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode) });
+    const draft = {
+      pair: pair.pair,
+      target: price.toFixed(pair.fixed ?? 5),
+      channel: alertChannels[0],
+      note: '',
+      confirmationMode: 'none',
+      confirmationConfig: { ...DEFAULT_CONFIRMATION_CONFIG },
+    };
+    const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode, draft.confirmationConfig) });
+    const configFields = buildConfirmationFields(draft, {
+      onSummaryChange: () => {
+        help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+      },
+    });
+    const syncCondition = () => {
+      configFields.style.display = draft.confirmationMode === 'mss1m' ? '' : 'none';
+      help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+    };
+    syncCondition();
     const dialog = modal({ title: 'Create price alert', onClose: () => { alertDialog = null; chart.setAlertMode(false); }, body: [
       mono(pair.pair), field({ label: 'Target price', value: draft.target, onInput: (v) => { draft.target = v; } }),
       field({ label: 'Channel', value: draft.channel, options: alertChannels.map((c) => [c, c]), onChange: (v) => { draft.channel = v; } }),
-      field({ label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS, onChange: (v) => { draft.confirmationMode = v; help.textContent = conditionHelp(v); } }),
+      field({ label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS, onChange: (v) => { draft.confirmationMode = v; syncCondition(); } }),
       help,
+      configFields,
       field({ label: 'Note', value: '', onInput: (v) => { draft.note = v; } }),
     ], actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }), button('Save alert', { icon: 'check', onClick: async (event) => {
       const target = Number(draft.target);

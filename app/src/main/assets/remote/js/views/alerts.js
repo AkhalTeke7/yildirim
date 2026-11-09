@@ -12,7 +12,8 @@
 
 import { api } from '../api.js';
 import {
-  ALERT_CONDITIONS, buildConfirmationFields, conditionHelp, confirmationSummary, DEFAULT_CONFIRMATION_CONFIG,
+  ALERT_CONDITIONS, applyConditionSelect, buildConfirmationFields, conditionHelp,
+  confirmationSummary, DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft,
 } from '../alert-condition.js';
 import {
   button, card, chip, el, fmt, iconButton, modal, mono, pill, render, sectionLabel, state, table, toast, field,
@@ -207,16 +208,22 @@ export default async function alertsView(ctx, container, feature) {
       confirmationConfig: { ...DEFAULT_CONFIRMATION_CONFIG, ...(alert?.confirmationConfig || {}) },
     };
     const help = el('div', { class: 'hint hint--dim', text: conditionHelp(draft.confirmationMode, draft.confirmationConfig) });
+    const conditionField = field({
+      label: 'Condition',
+      value: selectValueForDraft(draft),
+      options: ALERT_CONDITIONS,
+      onChange: (value) => {
+        applyConditionSelect(draft, value);
+        configFields.sync?.();
+        help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+      },
+    });
     const configFields = buildConfirmationFields(draft, {
+      selectNode: conditionField.input,
       onSummaryChange: () => {
         help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
       },
     });
-    function updateCondition() {
-      configFields.style.display = draft.confirmationMode === 'mss1m' ? '' : 'none';
-      help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
-    }
-    updateCondition();
     const body = el('div', { class: 'stack' },
       field({
         label: 'Instrument',
@@ -236,12 +243,9 @@ export default async function alertsView(ctx, container, feature) {
         options: channels.map((channel) => [channel, channel]),
         onChange: (value) => { draft.channel = value; },
       }),
-      field({
-        label: 'Condition', value: draft.confirmationMode, options: ALERT_CONDITIONS,
-        onChange: (value) => { draft.confirmationMode = value; updateCondition(); },
-      }),
-      help,
+      conditionField,
       configFields,
+      help,
       field({
         label: 'Note',
         value: draft.note,

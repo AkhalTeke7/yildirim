@@ -164,9 +164,9 @@ class AlertEngine(private val app: PriceAlertApp) {
             } else false
         }
         if (!claimed) return false
-        if (alert.channel == "Phone") AlarmPlayer.start(app, event)
+        if (alert.channel == "Phone") AlarmPlayer.start(app, event, alert.state)
         else if (alert.channel == "Telegram" || alert.channel == "Bale") deliveryScope.launch {
-            if (app.botDelivery.sendTriggered(alert.channel, event).isFailure) AlarmPlayer.start(app, event)
+            if (app.botDelivery.sendTriggered(alert.channel, event).isFailure) AlarmPlayer.start(app, event, alert.state)
         }
         if (!hasEnabledAlerts()) TradingViewStreamService.sync(app)
         return true
@@ -193,9 +193,9 @@ class AlertEngine(private val app: PriceAlertApp) {
             } else false
         }
         if (!claimed) return false
-        if (alert.channel == "Phone") AlarmPlayer.start(app, event)
+        if (alert.channel == "Phone") AlarmPlayer.start(app, event, alert.state)
         else if (alert.channel == "Telegram" || alert.channel == "Bale") deliveryScope.launch {
-            if (app.botDelivery.sendTriggered(alert.channel, event).isFailure) AlarmPlayer.start(app, event)
+            if (app.botDelivery.sendTriggered(alert.channel, event).isFailure) AlarmPlayer.start(app, event, alert.state)
         }
         if (!hasEnabledAlerts()) TradingViewStreamService.sync(app)
         return true
@@ -205,7 +205,7 @@ class AlertEngine(private val app: PriceAlertApp) {
         val event = TriggeredEntity(id = UUID.randomUUID().toString(), pair = pair, target = "TEST",
             note = "Test sound from phone", channel = "Phone", source = "test", triggeredAt = isoNow())
         app.db.triggeredDao().insert(event)
-        AlarmPlayer.start(app, event)
+        AlarmPlayer.start(app, event, "up")
     }
 
     private fun isoNow(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {

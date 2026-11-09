@@ -16,5 +16,5 @@ object AlertChartRenderer {
         beforeRender?.invoke(); beforeRender = null; return null
     }
 }
-object AlarmPlayer { val events = mutableListOf<TriggeredEntity>(); fun start(app: PriceAlertApp, event: TriggeredEntity) { events.add(event) } }
+object AlarmPlayer { val events = mutableListOf<TriggeredEntity>(); fun start(app: PriceAlertApp, event: TriggeredEntity, state: String = "") { events.add(event) } }
 object TradingViewStreamService { suspend fun sync(app: PriceAlertApp) {} }

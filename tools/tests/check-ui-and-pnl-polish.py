@@ -157,4 +157,10 @@ day_modal_js = (ROOT / "app/src/main/assets/remote/js/views/calendar-day-modal.j
 if "openCalendarDayModal(" not in analysis_js or "export function openCalendarDayModal(" not in day_modal_js:
     fail("Clicking a calendar day with trades on Web must open openCalendarDayModal with full journal cards")
 
+# 6. Full-screen phone alarm UI matches the Yildirim alarm design (live clock, bolt & rings, card, Snooze/Dismiss)
+alarm_activity = (ROOT / "app/src/main/java/com/pricealert/dossier/alert/AlertAlarmActivity.kt").read_text(encoding="utf-8")
+for token in ('"YILDIRIM  ·  ALERT"', '"Snooze"', '"Dismiss"', "LightningBoltGlyph", "rose to ", "fell to "):
+    if token not in alarm_activity:
+        fail(f"AlertAlarmActivity.kt missing Yildirim phone alarm UI token: {token}")
+
 print("OK — chart modes, top-level Test phone sound, 1R=1% Journal P&L, and Journal header/folder bar verified")

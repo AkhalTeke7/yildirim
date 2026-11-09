@@ -151,6 +151,13 @@ assert.equal(toolChanges.length, brushToolChanges, 'freehand remains selected af
 await drawBrush(280, 190);
 assert.equal(lastDrawings.filter((item) => item.tool === 'brush').length, 2, 'a second stroke can be drawn without reselecting Freehand');
 assert.equal(toolChanges.length, brushToolChanges, 'the second stroke also keeps Freehand active');
+const brushRightClick = new window.MouseEvent('contextmenu', {
+  button: 2, clientX: 280, clientY: 190, bubbles: true, cancelable: true,
+});
+cv.dispatchEvent(brushRightClick);
+assert(brushRightClick.defaultPrevented, 'right-click cancels Freehand instead of opening the browser menu');
+assert.equal(toolChanges.at(-1), 'none', 'right-click exits Freehand to cursor mode');
+assert.equal(lastDrawings.filter((item) => item.tool === 'brush').length, 2, 'right-click keeps completed freehand strokes');
 chart.setTool('none');
 const placedTime = lastDrawings[0].t1;
 strokes.length = 0;

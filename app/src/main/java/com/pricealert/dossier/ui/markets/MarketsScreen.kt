@@ -722,7 +722,17 @@ private fun MarketCard(
         chartHeightDp(configuration.screenWidthDp, configuration.screenHeightDp, paneLayout.count).dp
 
     var drawOpen by remember(market.symbol) { mutableStateOf(false) }
+    var alertEditorOpen by remember(market.symbol) { mutableStateOf(false) }
     var targetText by remember(market.symbol) { mutableStateOf("") }
+    val toggleAlertLine: () -> Unit = {
+        if (drawOpen) {
+            drawOpen = false
+            targetText = ""
+        } else {
+            drawOpen = true
+            targetText = ""
+        }
+    }
     var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol) { mutableStateOf(false) }
@@ -1101,7 +1111,7 @@ private fun MarketCard(
         ChartSegmentedPair(
             alertArmed = drawOpen,
             replaying = replaying,
-            onAlert = { drawOpen = !drawOpen },
+            onAlert = toggleAlertLine,
             onReplay = { if (replaying) replay?.exit() else replayPrompt = true },
             enabled = replay != null,
             modifier = Modifier.fillMaxWidth(),
@@ -1288,6 +1298,7 @@ private fun MarketCard(
                         null
                     },
                 )
+
                 if (replaying && replay != null) {
                     // Floating *over* the chart it drives: progress, play/pause, one bar.
                     ReplayOverlay(
@@ -1306,11 +1317,17 @@ private fun MarketCard(
                 if (toolsOpen) {
                     ChartToolRail(
                         tool = tool,
-                        onTool = { picked -> tool = picked },
+                        onTool = { picked ->
+                            tool = picked
+                            if (picked != DrawingTool.NONE && drawOpen) {
+                                drawOpen = false
+                                targetText = ""
+                            }
+                        },
                         onUndo = { onUndoDrawing(drawingKey) },
                         onRedo = { onRedoDrawing(drawingKey) },
                         onClear = { onDrawings(drawingKey) { current -> clearUnlockedDrawingUnits(current) } },
-                        onAlert = { drawOpen = !drawOpen },
+                        onAlert = toggleAlertLine,
                         alertArmed = drawOpen,
                         onClose = { toolsOpen = false },
                         pinnedTools = pinnedTools,
@@ -1365,19 +1382,75 @@ private fun MarketCard(
                         color = palette.muted,
                     )
                 }
+                if (drawOpen) {
+                    val canCreateAlert = targetText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(palette.panel.copy(alpha = 0.96f))
+                            .border(1.dp, palette.lineStrong, RoundedCornerShape(9.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                if (canCreateAlert) "ALERT LINE PLACED" else "PLACE ALERT LINE",
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                                fontSize = 9.sp,
+                                color = palette.bone,
+                            )
+                            Text(
+                                if (canCreateAlert) targetText else "Tap or drag on the chart",
+                                fontFamily = Dossier.fonts.inter,
+                                fontSize = 10.5.sp,
+                                color = palette.muted,
+                                maxLines = 1,
+                            )
+                        }
+                        Text(
+                            "TYPE PRICE",
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { alertEditorOpen = true }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 9.sp,
+                            color = palette.bone,
+                        )
+                        Text(
+                            "CREATE",
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (canCreateAlert) palette.filled else palette.panel2)
+                                .clickable(enabled = canCreateAlert) { alertEditorOpen = true }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 9.sp,
+                            color = if (canCreateAlert) palette.onFilled else palette.dim,
+                        )
+                    }
+                }
             }
         }
     }
 
-    if (drawOpen) {
+    if (alertEditorOpen) {
         AlertSheet(
             market = market,
             targetText = targetText,
             precision = marketMeta.fixed,
             onTargetText = { targetText = it },
-            // Closing the sheet drops the line and the value: reopening it must not
-            // inherit the level of an alert that was cancelled.
-            onClose = { drawOpen = false; targetText = "" },
+            // Dismissing the editor keeps the armed line in place so it can still be adjusted.
+            onClose = { alertEditorOpen = false },
+            onSaved = {
+                alertEditorOpen = false
+                drawOpen = false
+                targetText = ""
+            },
             onCreate = { target, note, channel, condition, cb ->
                 onCreate(market.pair, target, note, channel, condition, cb)
             },
@@ -2973,6 +3046,7 @@ private fun AlertSheet(
     precision: Int,
     onTargetText: (String) -> Unit,
     onClose: () -> Unit,
+    onSaved: () -> Unit,
     onCreate: (target: String, note: String, channel: String, condition: String, cb: (Boolean, String) -> Unit) -> Unit,
 ) {
     val palette = Dossier.colors
@@ -3016,9 +3090,9 @@ private fun AlertSheet(
                     onClose = onClose,
                     onCreate = { target, note, channel, condition, callback ->
                         onCreate(target, note, channel, condition) { ok, message ->
-                            // A saved alert drops the line so the chart returns to a
-                            // clean plot; the panel itself already reports the result.
-                            if (ok) onClose()
+                            // The saved alert drops the line; dismissing without saving
+                            // leaves it armed so the user can return and adjust it.
+                            if (ok) onSaved()
                             callback(ok, message)
                         }
                     },

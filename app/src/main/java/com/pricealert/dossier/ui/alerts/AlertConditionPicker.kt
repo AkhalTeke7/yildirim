@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -462,19 +467,18 @@ private fun TopConditionItem(
         ) {
             Box(
                 Modifier
-                    .size(14.dp)
-                    .clip(RoundedCornerShape(3.5.dp))
+                    .size(15.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(if (checked) palette.bone else palette.panel)
-                    .border(1.dp, if (checked) palette.bone else palette.muted, RoundedCornerShape(3.5.dp)),
+                    .border(1.dp, if (checked) palette.bone else palette.muted, RoundedCornerShape(4.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (checked) {
-                    Text(
-                        "✓",
-                        fontFamily = Dossier.fonts.jetbrainsMono,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.bg,
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = palette.bg,
+                        modifier = Modifier.size(10.dp),
                     )
                 }
             }
@@ -673,19 +677,21 @@ private fun InfoTip(text: String) {
     Box {
         Box(
             Modifier
-                .size(16.dp)
+                .size(18.dp)
                 .clip(CircleShape)
-                .background(if (open) palette.bone else palette.panel)
-                .border(1.dp, if (open) palette.bone else palette.lineStrong, CircleShape)
-                .clickable { open = !open },
+                .background(if (open) palette.panel2 else palette.panel)
+                .clickable { open = !open }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "More information"
+                },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                "?",
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (open) palette.bg else palette.muted,
+            Icon(
+                imageVector = Icons.Filled.HelpOutline,
+                contentDescription = null,
+                tint = if (open) palette.bone else palette.muted,
+                modifier = Modifier.size(16.dp),
             )
         }
         DropdownMenu(

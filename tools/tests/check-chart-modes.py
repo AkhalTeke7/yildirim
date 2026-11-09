@@ -82,6 +82,13 @@ assert pair.index('label = "Alert line"') < pair.index('"Backtest"'), (
 
 assert 'allTools = ChartDrawingTools' in card, 'the card rail lists every tool'
 assert 'onClose = { toolsOpen = false }' in card, 'and the card can put the rail away'
+assert 'onAlert = toggleAlertLine' in card, 'Alert line arms placement instead of opening the editor'
+assert 'alertLine = if (drawOpen) targetText.toDoubleOrNull() else null' in card
+assert 'onPlaceAlert = if (drawOpen)' in card, 'touching the chart sets the armed line price'
+assert 'if (alertEditorOpen) {\n        AlertSheet(' in markets, 'the create form is separate from placement mode'
+assert 'if (drawOpen) {\n                    val canCreateAlert' in markets, 'placement controls wait for a line price'
+assert '"TYPE PRICE"' in markets and '"CREATE"' in markets, 'placement supports both manual price and placed-line flows'
+assert 'onSaved = {' in markets and 'drawOpen = false' in markets, 'saving clears the temporary line'
 assert '"multiselect"' not in markets, 'Select multiple button is removed from the phone chart'
 
 # Mode 2 (whole window): timeframes + close on Row 1; bars, indicators, sliders + replay clock on Row 2.

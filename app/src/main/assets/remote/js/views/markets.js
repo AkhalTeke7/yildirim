@@ -374,7 +374,7 @@ export default async function marketsView(ctx, container, feature) {
   // the control says the same thing before and after a round trip.
   const expandButton = iconButton('expand', { title: 'Full screen chart', onClick: () => toggleFullChart() });
   expandButton.classList.add('chart-expand-button');
-  const layoutButton = iconButton('group', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
+  const layoutButton = iconButton('columns', { title: 'Chart layout · One chart', onClick: () => openLayoutMenu() });
   layoutButton.setAttribute('aria-label', 'Chart layout · One chart');
   layoutButton.setAttribute('aria-haspopup', 'menu');
   let historyDialog = null;
@@ -426,7 +426,7 @@ export default async function marketsView(ctx, container, feature) {
   historyButton.setAttribute('aria-label', 'Replay backtest');
   // Send to journal: the same action the phone puts on the chart rail. The chart
   // argument is resolved lazily because the canvas is created further down.
-  const journalButton = button('Journal', { variant: 'ghost', icon: 'book', title: 'Send to journal', onClick: () => {
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', title: 'Send to journal', onClick: () => {
     openSendToJournal({
       chart,
       snapshot: {
@@ -921,35 +921,14 @@ export default async function marketsView(ctx, container, feature) {
   const undoButton = iconButton('undo', { title: 'Undo drawing', onClick: () => chart.undo() });
   const redoButton = iconButton('redo', { title: 'Redo drawing', onClick: () => chart.redo() });
   const clearDrawingsButton = iconButton('trash', { title: 'Clear drawings', onClick: () => chart.clearDrawings() });
-  let multiSelecting = false;
-  const multiSelectButton = iconButton('multiselect', { title: 'Select multiple', onClick: () => {
-    multiSelecting = !multiSelecting;
-    if (multiSelecting) {
-      selectDrawingTool('none');
-      alertPicking = false;
-      chart.setAlertMode(false);
-      alertButton.setAttribute('aria-pressed', 'false');
-    }
-    multiSelectButton.setAttribute('aria-pressed', String(multiSelecting));
-    chart.setMultiSelectMode(multiSelecting);
-    toast(multiSelecting ? 'Tap drawings to add or remove them from the selection.' : 'Multiple selection mode off');
-    appearanceDialog?.close();
-  } });
-  multiSelectButton.setAttribute('aria-pressed', 'false');
   const drawingSidebar = el('aside', { class: 'chart-tool-sidebar', 'aria-label': 'Drawing tools' },
     el('div', { class: 'chart-tool-sidebar__scroll' },
       drawingRail,
       el('div', { class: 'chart-tool-sidebar__actions', role: 'group', 'aria-label': 'Drawing actions' },
-        multiSelectButton, undoButton, redoButton, clearDrawingsButton,
+        undoButton, redoButton, clearDrawingsButton,
         el('div', { class: 'chart-tool-sidebar__style', role: 'group', 'aria-label': 'Drawing style' }, drawingColor, drawingWidth))));
   const chartBody = el('div', { class: 'chart-body' }, drawingSidebar, paneGrid);
   function selectDrawingTool(id) {
-    if (id !== 'none' && multiSelecting) {
-      multiSelecting = false;
-      multiSelectButton.setAttribute('aria-pressed', 'false');
-      chart.setMultiSelectMode(false);
-      for (const e of paneCharts.values()) e.chart.setMultiSelectMode(false);
-    }
     chart.setTool(id);
     for (const e of paneCharts.values()) e.chart.setTool(id);
     drawingButtons.forEach((node, key) => node.setAttribute('aria-pressed', String(key === id)));

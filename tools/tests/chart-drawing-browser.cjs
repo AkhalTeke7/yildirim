@@ -28,13 +28,13 @@ let copied=await page.evaluate(()=>window.puts.at(-1).b.drawings.at(-1));assert(
 await page.getByTitle('Delete selected drawing').click();await page.waitForFunction(()=>window.puts.at(-1)?.b.drawings?.length===2);
 await page.mouse.click(bounds.x+rect.x+rect.w/2,bounds.y+rect.y+rect.h);
 await page.getByTitle('Unlock drawing position').click();await page.waitForFunction(()=>window.puts.at(-1)?.b.drawings?.find(d=>d.id==='box')?.locked===false);
-// Touch-friendly multi-select groups the box and level and persists the shared group ID.
-await page.getByTitle('Select multiple drawings').click();
+// Shift-click additive selection groups the box and level and persists the shared group ID.
 const groupLineY=bounds.y+rect.y+(106-108)/10*rect.h;
-if(mobile){await page.touchscreen.tap(bounds.x+rect.x+rect.w/2,groupLineY)}else{await page.mouse.click(bounds.x+rect.x+rect.w/2,groupLineY)}
+await page.keyboard.down('Shift');
+await page.mouse.click(bounds.x+rect.x+rect.w/2,groupLineY);
+await page.keyboard.up('Shift');
 await page.getByTitle('Group selected drawings', {exact:true}).click();
 await page.waitForFunction(()=>{const d=window.puts.at(-1)?.b.drawings;return d?.length===2 && d[0].groupId && d[0].groupId===d[1].groupId});
-await page.getByTitle('Select multiple drawings').click();
 await page.reload();await page.waitForFunction(()=>window.ready&&window.rects.length);await page.getByRole('button',{name:'Full screen chart'}).click();await page.waitForTimeout(150);
 rect=await page.evaluate(()=>window.rects.at(-1));bounds=await canvas.boundingBox();
 await page.mouse.click(bounds.x+rect.x+rect.w/2,bounds.y+rect.y+rect.h);

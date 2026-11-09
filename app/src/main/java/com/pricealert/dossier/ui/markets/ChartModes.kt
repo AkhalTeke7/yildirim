@@ -58,7 +58,7 @@ import com.pricealert.dossier.ui.theme.Dossier
  *    [ChartTimeframeRow] / [ChartBarsSelect] / [ChartIndicatorsChip] /
  *    [ChartLegendLine] / [ChartPillButton] / [ChartIconButton] / [ChartToolRail]
  *    are declared once here and shared across both surfaces;
- *  - in the card, `Alert line` sits in the left slot beside `Historical replay`
+ *  - in the card, `Alert line` sits in the left slot beside `Backtest`
  *    and there is no bottom tool bar beneath the plot.
  *
  * Colours are theme tokens only — Night, Day, Dawn, Navy and custom palettes
@@ -79,7 +79,7 @@ internal object ChartModeSpec {
 }
 
 /**
- * `Alert line | Historical replay` — the card's two primary actions side by side.
+ * `Alert line | Backtest` — the card's two primary actions side by side.
  *
  * Placed inside a subtle tinted track matching the reference frame: the left pill
  * wears `filled`/`onFilled` and arms or cancels the alert line on the plot; the
@@ -121,8 +121,8 @@ internal fun ChartSegmentedPair(
         )
         Spacer(Modifier.width(6.dp))
         PairActionPill(
-            label = if (replaying) "Exit replay" else "Historical replay",
-            contentDescription = if (replaying) "Exit historical replay" else "Historical replay",
+            label = if (replaying) "Exit replay" else "Backtest",
+            contentDescription = if (replaying) "Exit backtest" else "Backtest",
             icon = {
                 LineIcon(
                     "clock",

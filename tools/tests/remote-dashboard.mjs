@@ -350,7 +350,7 @@ assert(drawingRail, 'drawing rail is beside the plot');
 assert.equal(drawingRail.getAttribute('aria-orientation'), 'vertical');
 assert.equal(drawingRail.querySelectorAll('[data-tool]').length, 16, 'all drawing tools remain available');
 assert(drawingRail.querySelector('[data-tool="long"]') && drawingRail.querySelector('[data-tool="short"]'), 'position tools are present');
-assert(root.querySelector('.chart-tool-sidebar [title="Select multiple"]'));
+assert(!root.querySelector('[title="Select multiple"]'), 'Select multiple button is removed from web');
 assert(root.querySelector('.chart-tool-sidebar [aria-label="Drawing colour"]'));
 // Box alerts moved onto the drawings themselves: no toolbar mode, no top-of-chart button.
 assert(!root.querySelector('[title="Create box alert"]'), 'the box-alert toolbar button is gone');

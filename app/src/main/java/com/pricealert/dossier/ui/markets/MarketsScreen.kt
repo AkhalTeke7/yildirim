@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,7 +79,6 @@ import androidx.compose.material3.Icon
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,6 +115,7 @@ import android.view.WindowManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -2273,11 +2274,17 @@ private fun FullscreenChartDialog(
     // The dialog owns the whole window in both orientations — the chart reaches the
     // glass edge and only the controls keep the cutout/status-bar insets.
     val frameModifier = Modifier.fillMaxSize()
+    // Use hardware `displayCutout` (from the already-attached edge-to-edge Activity
+    // window) instead of `safeDrawing`: `safeDrawing` unions `systemBars`, which
+    // starts at ~48dp while the status bar is still visible and then collapses to
+    // 0dp as soon as immersive `hide(systemBars())` finishes — causing the whole
+    // fullscreen layout to drop down on open and jump back up ~120ms later.
+    val cutoutInsets = WindowInsets.displayCutout
     val sideInsets = Modifier.windowInsetsPadding(
-        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+        cutoutInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     )
     val bottomInsets = Modifier.windowInsetsPadding(
-        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        cutoutInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     )
 
     Dialog(
@@ -2290,41 +2297,46 @@ private fun FullscreenChartDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        // The window is configured from its own configuration, and only once per
-        // configuration. Rotating tears this effect down and builds the next one
-        // against the new metrics, so no insets callback survives the rotation and
-        // re-applies a stale size — that loop was the flicker.
+        // The window is configured synchronously during initial composition (inside
+        // `DialogWrapper.setContent -> createComposition()`, BEFORE `dialog.show()`
+        // calls `WindowManager.addView`), and only once per `(dialogView, configuration)`.
+        // That way Frame 1 already has `MATCH_PARENT`, `fitInsetsTypes = 0`,
+        // `FLAG_LAYOUT_IN_SCREEN` and `windowAnimations = 0` — never starting offset
+        // below the status bar or playing a floating-dialog slide/bounce animation.
         val dialogView = LocalView.current
         val configuration = LocalConfiguration.current
         val bgArgb = palette.bg.toArgb()
         fun configureFullscreenWindow() {
             val dialogRoot = dialogView.parent as? View
-            val dialogFrame = dialogRoot?.parent as? View
             val window = (dialogView as? DialogWindowProvider)?.window
                 ?: (dialogRoot as? DialogWindowProvider)?.window
-            // Compose's dialog root normally reserves elevation/shadow space. It
-            // must not inset a chart that is intended to cover the whole window.
+            // Compose's dialog root normally reserves elevation/shadow space and
+            // wraps `dialogView` in `WRAP_CONTENT` inside its centering FrameLayout.
             dialogView.elevation = 0f
+            dialogView.layoutParams?.let { lp ->
+                if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+                    lp.height != ViewGroup.LayoutParams.MATCH_PARENT
+                ) {
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    dialogView.layoutParams = lp
+                }
+            }
             dialogRoot?.elevation = 0f
             dialogRoot?.setPadding(0, 0, 0, 0)
-            dialogRoot?.layoutParams = dialogRoot?.layoutParams?.apply {
-                width = ViewGroup.LayoutParams.MATCH_PARENT
-                height = ViewGroup.LayoutParams.MATCH_PARENT
-            }
-            dialogFrame?.setPadding(0, 0, 0, 0)
-            dialogFrame?.layoutParams = dialogFrame?.layoutParams?.apply {
-                width = ViewGroup.LayoutParams.MATCH_PARENT
-                height = ViewGroup.LayoutParams.MATCH_PARENT
+            dialogRoot?.layoutParams?.let { lp ->
+                if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+                    lp.height != ViewGroup.LayoutParams.MATCH_PARENT
+                ) {
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    dialogRoot.layoutParams = lp
+                }
             }
             if (window != null) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
                 window.setBackgroundDrawable(ColorDrawable(bgArgb))
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                // `FLAG_LAYOUT_IN_SCREEN` + clearing API 30+ `fitInsetsTypes`
-                // reaches the very last row of physical pixels on Compose 1.7's
-                // FloatingDialogWindowTheme; without `fitInsetsTypes = 0` the
-                // floating window stops above the gesture bar and exposes the
-                // page underneath.
                 @Suppress("DEPRECATION")
                 window.addFlags(
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -2339,13 +2351,17 @@ private fun FullscreenChartDialog(
                     window.isNavigationBarContrastEnforced = false
                 }
                 window.setDimAmount(0f)
-                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    @Suppress("DEPRECATION")
+                    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                }
                 window.decorView.setPadding(0, 0, 0, 0)
                 window.decorView.findViewById<View>(android.R.id.content)?.setPadding(0, 0, 0, 0)
                 window.attributes = window.attributes.apply {
                     width = WindowManager.LayoutParams.MATCH_PARENT
                     height = WindowManager.LayoutParams.MATCH_PARENT
                     gravity = Gravity.CENTER
+                    windowAnimations = 0
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                         setFitInsetsSides(0)
@@ -2354,13 +2370,11 @@ private fun FullscreenChartDialog(
                         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     }
                 }
-                // MATCH_PARENT is resolved by the window manager against the
-                // display, so it is already correct after a rotation.
-                window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             }
         }
-        SideEffect {
+        remember(dialogView, configuration) {
             configureFullscreenWindow()
+            true
         }
         DisposableEffect(dialogView, configuration) {
             val dialogRoot = dialogView.parent as? View
@@ -2372,28 +2386,29 @@ private fun FullscreenChartDialog(
             }
             val controller = if (window != null) WindowCompat.getInsetsController(window, dialogView) else null
             fun goImmersive() {
-                configureFullscreenWindow()
                 if (controller == null) return
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             }
-            // A transient swipe from the edge shows the bars for a moment. When the
-            // dialog regains focus they are hidden again — otherwise the strip
-            // stayed on screen until the trader touched the chart.
+            // Hide system bars as soon as the dialog window acquires window focus
+            // (Android's InsetsController ignores `hide()` before window focus), and
+            // re-hide whenever focus returns after a transient edge swipe.
             goImmersive()
-            val focusListener = View.OnFocusChangeListener { _, hasFocus -> if (hasFocus) goImmersive() }
-            window?.decorView?.onFocusChangeListener = focusListener
+            val windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+                if (hasFocus) goImmersive()
+            }
+            val decorView = window?.decorView
+            decorView?.viewTreeObserver?.addOnWindowFocusChangeListener(windowFocusListener)
             // A rotation makes Android show the bars again for a moment. Re-hide
-            // them *once*, on the next configuration, not from an insets callback:
-            // calling hide() while insets are being dispatched starts another
-            // dispatch, and that is the other half of the strobe.
+            // them *once*, on the next configuration, without re-writing window
+            // attributes or layoutParams.
             val rehide = Runnable { goImmersive() }
-            window?.decorView?.postDelayed(rehide, 120L)
+            decorView?.postDelayed(rehide, 120L)
             onDispose {
-                if (window != null) {
-                    window.decorView.removeCallbacks(rehide)
-                    if (window.decorView.onFocusChangeListener === focusListener) {
-                        window.decorView.onFocusChangeListener = null
+                if (window != null && decorView != null) {
+                    decorView.removeCallbacks(rehide)
+                    if (decorView.viewTreeObserver.isAlive) {
+                        decorView.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusListener)
                     }
                     WindowCompat.getInsetsController(window, dialogView).show(WindowInsetsCompat.Type.systemBars())
                 }

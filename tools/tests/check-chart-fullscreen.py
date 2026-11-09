@@ -20,6 +20,13 @@ full = markets.split('private fun FullscreenChartDialog(', 1)[1].split('/**\n * 
 
 assert 'usePlatformDefaultWidth = false' in full and 'decorFitsSystemWindows = false' in full
 assert 'dialogRoot?.elevation = 0f' in full
+assert 'WindowInsets.displayCutout' in full and 'WindowInsets.safeDrawing' not in full, (
+    'fullscreen immersive layout must pad only for the hardware displayCutout, never '
+    'safeDrawing/systemBars (which drops down ~48dp while statusBars is visible and jumps up when hidden)'
+)
+assert 'windowAnimations = 0' in full, 'disable floating-dialog enter/exit slide animation on fullscreen chart'
+assert 'SideEffect' not in full, 'do not re-apply window attributes on every recomposition'
+assert 'OnWindowFocusChangeListener' in full, 'hide system bars immediately when the dialog window receives focus'
 # One window setup, keyed on the configuration: a rotation tears it down instead of
 # leaving an insets callback behind that writes a size from the old orientation.
 assert 'val configuration = LocalConfiguration.current' in full

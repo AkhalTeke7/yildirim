@@ -5,11 +5,22 @@ import com.pricealert.dossier.PriceAlertApp
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.BindException
 import java.net.InetSocketAddress
-import java.net.ServerSocket
+import java.net.StandardSocketOptions
+import java.nio.channels.ServerSocketChannel
 
 /**
  * The embedded HTTP server: one Ktor CIO engine bound to the local network.
@@ -21,97 +32,162 @@ import java.net.ServerSocket
  *
  * Lifecycle notes that matter on Android:
  *  - `CIO.start()` blocks until the socket is bound and `stop()` blocks while
- *    connections drain, so both are called on [Dispatchers.IO] and never from the
- *    main thread;
- *  - a busy port is detected *before* Ktor is constructed, and the next free port
- *    is tried, so the phone always ends up serving something reachable;
- *  - `stop()` always nulls the engine reference, even when shutdown threw, so a
- *    failed stop cannot leave the manager believing a dead socket is live.
+ *    connections drain, so both are serialized under [lifecycleMutex] on
+ *    [Dispatchers.IO] and never run on the main thread;
+ *  - Ktor CIO's internal `serverJob` is a `LazyStandaloneCoroutine` that both
+ *    completes `startupJob` exceptionally *and* rethrows on bind failure; without
+ *    a [CoroutineExceptionHandler] in its parent context, a `BindException`
+ *    during fallback probing reaches Android's uncaught handler and kills the
+ *    process even when `start()` is wrapped in `runCatching`;
+ *  - a busy port is detected *before* Ktor is constructed using the same NIO
+ *    [ServerSocketChannel] and `SO_REUSEADDR` option CIO uses, and the next free
+ *    port is tried so the phone ends up serving something reachable;
+ *  - `stop()` always clears the engine reference and joins its root job, so a
+ *    failed or slow stop cannot leave a dead or duplicate listener behind.
  */
 class LocalServer(
     private val app: PriceAlertApp,
     private val manager: ServerManager,
 ) {
 
-    private val lock = Any()
-    private var engine: ApplicationEngine? = null
-    private var boundPort: Int = 0
+    private data class RunningEngine(
+        val engine: ApplicationEngine,
+        val job: CompletableJob,
+        val port: Int,
+    )
 
-    val running: Boolean get() = synchronized(lock) { engine != null }
+    private val lock = Any()
+    private val lifecycleMutex = Mutex()
+    private var active: RunningEngine? = null
+
+    /**
+     * Absorbs uncaught exceptions rethrown by CIO's internal `LazyStandaloneCoroutine`
+     * (such as a `BindException` in `HttpServer.acceptJob`) after `startupJob` has
+     * already delivered the same failure to [start]'s caller.
+     */
+    private val engineExceptionHandler = CoroutineExceptionHandler { _, error ->
+        if (error !is CancellationException) {
+            Log.w(TAG, "CIO engine coroutine reported an error: ${error.message}")
+        }
+    }
+
+    val running: Boolean get() = synchronized(lock) { active != null }
 
     /** Binds [requestedPort] (or the next free one) and returns the port in use. */
-    suspend fun start(requestedPort: Int): Result<Int> = withContext(Dispatchers.IO) {
-        releaseEngine()
-        val candidates = candidatePorts(requestedPort)
-        var lastFailure: Throwable? = null
-        for (port in candidates) {
-            val probeError = probePort(port)
-            if (probeError != null) {
-                Log.w(TAG, "port $port unavailable: $probeError")
-                lastFailure = BindException(probeError)
-                continue
+    suspend fun start(requestedPort: Int): Result<Int> = lifecycleMutex.withLock {
+        withContext(Dispatchers.IO) {
+            releaseEngine()
+            val candidates = candidatePorts(requestedPort)
+            var lastFailure: Throwable? = null
+            for (port in candidates) {
+                if (!isActive) throw CancellationException("Server start cancelled")
+                val probeError = probePort(port)
+                if (probeError != null) {
+                    Log.w(TAG, "port $port unavailable: $probeError")
+                    lastFailure = BindException(probeError)
+                    continue
+                }
+                val engineJob = SupervisorJob()
+                var built: ApplicationEngine? = null
+                val attempt = runCatching {
+                    val candidate = buildEngine(port, engineJob)
+                    built = candidate
+                    candidate.start(wait = false)
+                }
+                attempt.fold(
+                    onSuccess = { started ->
+                        if (!isActive) {
+                            shutdownEngine(RunningEngine(started, engineJob, port))
+                            throw CancellationException("Server start cancelled")
+                        }
+                        synchronized(lock) {
+                            active = RunningEngine(started, engineJob, port)
+                        }
+                        return@withContext Result.success(port)
+                    },
+                    onFailure = { error ->
+                        val failed = built
+                        if (failed != null) {
+                            shutdownEngine(RunningEngine(failed, engineJob, port))
+                        } else {
+                            withContext(NonCancellable) {
+                                engineJob.cancel()
+                                withTimeoutOrNull(SHUTDOWN_JOIN_MS) { engineJob.join() }
+                            }
+                        }
+                        // Only propagate CancellationException when *our* caller was
+                        // cancelled. Ktor CIO's `startupJob.await()` throws its own
+                        // internal `JobCancellationException` (wrapping `BindException`)
+                        // when `acceptJob` fails to bind while our scope is still active.
+                        if (!isActive && error is CancellationException) throw error
+                        val rootFailure = generateSequence(error) { it.cause }
+                            .firstOrNull { it !is CancellationException }
+                            ?: error
+                        Log.w(TAG, "could not start on port $port", rootFailure)
+                        lastFailure = rootFailure
+                    },
+                )
             }
-            val attempt = runCatching { buildEngine(port).start(wait = false) }
-            attempt.fold(
-                onSuccess = { started ->
-                    synchronized(lock) {
-                        engine = started
-                        boundPort = port
-                    }
-                    return@withContext Result.success(port)
-                },
-                onFailure = { error ->
-                    Log.w(TAG, "could not start on port $port", error)
-                    lastFailure = error
-                    runCatching { synchronized(lock) { engine }?.stop(GRACE_MS, TIMEOUT_MS) }
-                    synchronized(lock) {
-                        engine = null
-                        boundPort = 0
-                    }
-                },
+            Result.failure(
+                lastFailure ?: BindException("No free port in ${candidates.first()}..${candidates.last()}"),
             )
         }
-        Result.failure(lastFailure ?: BindException("No free port in ${candidates.first()}..${candidates.last()}"))
     }
 
     /**
      * Constructs the Ktor engine for one candidate port.
      *
-     * This is a plain function on purpose. `embeddedServer` also exists as a
-     * `CoroutineScope` extension that parents the engine's jobs to the calling
-     * scope; inside `withContext(Dispatchers.IO)` that overload would win and the
-     * server would be cancelled the moment `start()` returned. Called from here,
-     * with no scope in scope, the top-level overload is selected and the engine
-     * lives until [stop] releases it.
+     * Uses the `CoroutineScope.embeddedServer` overload on an explicit scope
+     * backed by [job] (a standalone [SupervisorJob], *not* the caller's
+     * `withContext` scope) plus [engineExceptionHandler]. That keeps the engine
+     * alive after [start] returns while ensuring CIO's internal root coroutine
+     * never forwards a bind or socket error to `Thread.defaultUncaughtExceptionHandler`.
      */
-    private fun buildEngine(port: Int): ApplicationEngine = embeddedServer(
-        CIO,
-        port = port,
-        host = BIND_HOST,
-        configure = {
-            // Long-lived dashboard tabs must not be cut off by the engine's 45 s
-            // idle default; WebSockets keep themselves alive with plugin pings.
-            connectionIdleTimeoutSeconds = 300
-        },
-    ) {
-        remoteModule(ServerDeps(app, manager))
+    private fun buildEngine(port: Int, job: CompletableJob): ApplicationEngine {
+        val engineScope = CoroutineScope(job + Dispatchers.IO + engineExceptionHandler)
+        return engineScope.embeddedServer(
+            CIO,
+            port = port,
+            host = BIND_HOST,
+            watchPaths = emptyList(),
+            configure = {
+                // Reclaim our port immediately when closed client sockets from an
+                // earlier session are still in TIME_WAIT; Linux still rejects an
+                // active LISTEN conflict with EADDRINUSE.
+                reuseAddress = true
+                // Long-lived dashboard tabs must not be cut off by the engine's 45 s
+                // idle default; WebSockets keep themselves alive with plugin pings.
+                connectionIdleTimeoutSeconds = 300
+            },
+        ) {
+            remoteModule(ServerDeps(app, manager))
+        }
     }
 
     /** Stops the engine and closes every connection it still holds. */
-    suspend fun stop() = withContext(Dispatchers.IO) { releaseEngine() }
-
-    private fun releaseEngine() {
-        val current = synchronized(lock) {
-            val existing = engine
-            engine = null
-            boundPort = 0
-            existing
-        } ?: return
-        runCatching { current.stop(GRACE_MS, TIMEOUT_MS) }
-            .onFailure { Log.w(TAG, "engine shutdown reported an error", it) }
+    suspend fun stop() = withContext(NonCancellable + Dispatchers.IO) {
+        lifecycleMutex.withLock {
+            releaseEngine()
+        }
     }
 
-    /** The requested port plus a few neighbours, so a conflict is survivable. */
+    private suspend fun releaseEngine() {
+        val current = synchronized(lock) {
+            val existing = active
+            active = null
+            existing
+        } ?: return
+        shutdownEngine(current)
+    }
+
+    private suspend fun shutdownEngine(target: RunningEngine) = withContext(NonCancellable) {
+        runCatching { target.engine.stop(GRACE_MS, TIMEOUT_MS) }
+            .onFailure { Log.w(TAG, "engine shutdown reported an error", it) }
+        target.job.cancel()
+        withTimeoutOrNull(SHUTDOWN_JOIN_MS) { target.job.join() }
+    }
+
+    /** The requested port plus neighbours, so a local conflict is survivable. */
     private fun candidatePorts(requested: Int): List<Int> {
         val safe = requested.coerceIn(RemoteStore.PORT_RANGE.first, RemoteStore.PORT_RANGE.last)
         return (0..PORT_FALLBACKS)
@@ -120,14 +196,15 @@ class LocalServer(
     }
 
     /**
-     * Cheap pre-flight: can anything bind this port right now?
+     * Cheap pre-flight using the exact NIO [ServerSocketChannel] and
+     * `SO_REUSEADDR` option that Ktor CIO binds with.
      *
-     * Returns null when the port looks free, otherwise the reason it does not. The
-     * socket is closed immediately; CIO then binds it for real.
+     * Returns null when the port can be bound and listened on right now,
+     * otherwise the reason it cannot.
      */
     private fun probePort(port: Int): String? = runCatching {
-        ServerSocket().use { probe ->
-            probe.reuseAddress = false
+        ServerSocketChannel.open().use { probe ->
+            probe.setOption(StandardSocketOptions.SO_REUSEADDR, true)
             probe.bind(InetSocketAddress(BIND_HOST, port), 8)
         }
         null
@@ -142,8 +219,9 @@ class LocalServer(
          * network, so this stays a LAN-only server.
          */
         const val BIND_HOST = "0.0.0.0"
-        const val PORT_FALLBACKS = 5
+        const val PORT_FALLBACKS = 16
         const val GRACE_MS = 400L
         const val TIMEOUT_MS = 1_500L
+        const val SHUTDOWN_JOIN_MS = 2_000L
     }
 }

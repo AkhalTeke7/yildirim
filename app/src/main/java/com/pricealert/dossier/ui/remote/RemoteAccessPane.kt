@@ -214,7 +214,7 @@ fun RemoteAccessPane(
                     text = if (status.boundPort > 0) "Restart" else "Start server",
                     onClick = viewModel::start,
                     variant = ButtonVariant.BONE,
-                    enabled = !busy,
+                    enabled = !busy && status.state != ServerState.STARTING,
                     leadingIcon = Icons.Filled.PlayArrow,
                     modifier = Modifier.weight(1f),
                 )

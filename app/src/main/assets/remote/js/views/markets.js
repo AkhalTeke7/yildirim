@@ -21,6 +21,11 @@ import {
 import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
 
+const NOTE_POSITION_CHOICES = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
+const NOTE_POSITION_LABELS = Object.fromEntries(NOTE_POSITION_CHOICES.map(value => [value, value.split('-').map(part => part.toUpperCase()).join(' ')]));
+const TEXT_FONT_CHOICES = ['Vazirmatn', 'Inter', 'JetBrains Mono', 'Serif'];
+const TEXT_SIZE_CHOICES = [12, 14, 16, 18, 22, 26, 32];
+
 export default async function marketsView(ctx, container, feature) {
   const { bus } = ctx;
   const off = [];
@@ -96,6 +101,18 @@ export default async function marketsView(ctx, container, feature) {
       actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
         button('Save text', { onClick: () => {
           if (selectedDrawing?.id === id) chart.setSelectedNote(note);
+          dialog.close();
+        } })] });
+  };
+  const editDrawingText = () => {
+    if (selectedDrawing?.tool !== 'text') return;
+    const id = selectedDrawing.id;
+    let text = selectedDrawing.text || '';
+    const dialog = modal({ title: 'Edit text', body: field({ label: 'Chart text', value: text,
+      placeholder: 'Write a label (Persian supported)', onInput: value => { text = value.slice(0, 160); } }),
+      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
+        button('Save text', { onClick: () => {
+          if (selectedDrawing?.id === id) chart.setSelectedText(text);
           dialog.close();
         } })] });
   };
@@ -259,7 +276,7 @@ export default async function marketsView(ctx, container, feature) {
       rows.push(dmenuRow({ icon: 'clock', label: 'New time alert', onClick: () => reviewTimeAlert(drawing.t1) }));
     }
     // Line colour — a filled dot standing in for the phone's tinted circle icon.
-    rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => selectedColor.click() }));
+    rows.push(dmenuRow({ dot: cssColorOrDefault(drawing?.color || selection[0]?.color), label: drawing?.tool === 'text' ? 'Text color' : colorMixed ? 'Line color (mixed)' : 'Line color', onClick: () => selectedColor.click() }));
     // Fill colour + opacity, fillable tools only.
     if (fills.length) {
       rows.push(dmenuRow({ dot: cssColorOrDefault(fills.at(-1)?.fillColor || fills.at(-1)?.color), label: fillMixed ? 'Fill color (mixed)' : 'Fill color', onClick: () => selectedFill.click() }));
@@ -268,23 +285,43 @@ export default async function marketsView(ctx, container, feature) {
         selectedChoice: opacityNow,
         onChoose: (value) => chart.setSelectedStyle({ fillOpacity: value }) }));
     }
-    // Explicit vertical pickers make precise style selection quick on touch and desktop.
-    rows.push(dmenuRow({ icon: 'lineWeight', label: 'Width', trailing: widthMixed ? 'Mixed' : `${widthNow}px`,
-      choices: WIDTH_STEPS.map(value => ({ value, label: `${value}px`, preview: 'width' })),
-      selectedChoice: widthNow,
-      onChoose: (value) => chart.setSelectedStyle({ width: value }) }));
-    // Freehand and text strokes are continuous (or text-only), so do not show
-    // dash styles that cannot be meaningfully seen on those tools.
-    const supportsDashStyle = selection.some((item) => !['brush', 'ellipse', 'text'].includes(item.tool));
-    if (supportsDashStyle) {
-      rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
+    if (drawing?.tool !== 'text') {
+      // Explicit vertical pickers make precise stroke selection quick on touch and desktop.
+      rows.push(dmenuRow({ icon: 'lineWeight', label: 'Width', trailing: widthMixed ? 'Mixed' : `${widthNow}px`,
+        choices: WIDTH_STEPS.map(value => ({ value, label: `${value}px`, preview: 'width' })),
+        selectedChoice: widthNow,
+        onChoose: (value) => chart.setSelectedStyle({ width: value }) }));
+      // Freehand and ellipse paths are not suitable for a dash control.
+      const supportsDashStyle = selection.some((item) => !['brush', 'ellipse', 'text'].includes(item.tool));
+      if (supportsDashStyle) {
+        rows.push(dmenuRow({ icon: 'lineStyle', label: 'Line style', trailing: dashLabel(firstDashSource?.dash),
+          choices: [
+            { value: 'solid', label: 'SOLID', preview: 'solid' },
+            { value: 'dashed', label: 'DASH', preview: 'dashed' },
+            { value: 'dotted', label: 'DOT', preview: 'dotted' },
+          ],
+          selectedChoice: dashKey(firstDashSource?.dash),
+          onChoose: (value) => chart.setSelectedStyle({ dash: dashArg(value) }) }));
+      }
+    }
+    if (single && drawing.tool === 'text') {
+      const family = TEXT_FONT_CHOICES.includes(drawing.fontFamily) ? drawing.fontFamily : 'Vazirmatn';
+      const size = TEXT_SIZE_CHOICES.includes(Number(drawing.fontSize)) ? Number(drawing.fontSize) : 16;
+      const weight = Number(drawing.fontWeight) || 500;
+      const italic = drawing.fontStyle === 'italic';
+      rows.push(dmenuRow({ icon: 'text', label: 'Font family', trailing: family,
+        choices: TEXT_FONT_CHOICES.map(value => ({ value, label: value })), selectedChoice: family,
+        onChoose: value => chart.setSelectedStyle({ fontFamily: value }) }));
+      rows.push(dmenuRow({ icon: 'lineWeight', label: 'Font size', trailing: `${size}px`,
+        choices: TEXT_SIZE_CHOICES.map(value => ({ value, label: `${value}px` })), selectedChoice: size,
+        onChoose: value => chart.setSelectedStyle({ fontSize: value }) }));
+      rows.push(dmenuRow({ icon: 'lineStyle', label: 'Font style', trailing: italic ? (weight >= 600 ? 'BOLD ITALIC' : 'ITALIC') : (weight >= 600 ? 'BOLD' : 'REGULAR'),
         choices: [
-          { value: 'solid', label: 'SOLID', preview: 'solid' },
-          { value: 'dashed', label: 'DASH', preview: 'dashed' },
-          { value: 'dotted', label: 'DOT', preview: 'dotted' },
+          { value: 'regular', label: 'REGULAR' }, { value: 'bold', label: 'BOLD' },
+          { value: 'italic', label: 'ITALIC' }, { value: 'bold-italic', label: 'BOLD ITALIC' },
         ],
-        selectedChoice: dashKey(firstDashSource?.dash),
-        onChoose: (value) => chart.setSelectedStyle({ dash: dashArg(value) }) }));
+        selectedChoice: italic ? (weight >= 600 ? 'bold-italic' : 'italic') : (weight >= 600 ? 'bold' : 'regular'),
+        onChoose: value => chart.setSelectedStyle({ fontWeight: value.includes('bold') ? 700 : 500, fontStyle: value.includes('italic') ? 'italic' : 'normal' }) }));
     }
     // Equilibrium line through the box — tap cycles OFF → SOLID → DASH → DOT.
     if (single && drawing.tool === 'rect') {
@@ -319,8 +356,18 @@ export default async function marketsView(ctx, container, feature) {
     if (single && ['long', 'short'].includes(drawing.tool) && !drawing.locked) {
       rows.push(dmenuRow({ icon: 'sliders', label: 'Edit position levels', onClick: editPosition }));
     }
-    // Note (single only, like the phone).
-    if (single) rows.push(dmenuRow({ icon: 'text', label: 'Edit note', onClick: editDrawingNote }));
+    // Attached labels can be positioned around lines/boxes; free text has its
+    // own editor and is movable as a separate chart drawing.
+    if (single && drawing.tool === 'text') {
+      rows.push(dmenuRow({ icon: 'text', label: 'Edit text', onClick: editDrawingText }));
+    } else if (single) {
+      rows.push(dmenuRow({ icon: 'text', label: 'Edit note', onClick: editDrawingNote }));
+      const notePosition = NOTE_POSITION_CHOICES.includes(drawing.notePosition) ? drawing.notePosition : 'top-left';
+      rows.push(dmenuRow({ icon: 'text', label: 'Text position', trailing: NOTE_POSITION_LABELS[notePosition],
+        choices: NOTE_POSITION_CHOICES.map(value => ({ value, label: NOTE_POSITION_LABELS[value] })),
+        selectedChoice: notePosition,
+        onChoose: value => chart.setSelectedStyle({ notePosition: value }) }));
+    }
     // Duplicate.
     rows.push(dmenuRow({ icon: 'copy', label: multi ? 'Duplicate all' : 'Duplicate',
       onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } }));

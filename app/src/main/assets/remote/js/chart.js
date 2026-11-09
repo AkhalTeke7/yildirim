@@ -114,6 +114,15 @@ export function fibLevelY(y1, y2, level) {
 }
 const DRAWING_STYLE_KEY = 'yildirim.chart.drawingStyles.v1';
 const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !== 'none' && id !== 'erase'));
+const TEXT_FONTS = ['Vazirmatn', 'Inter', 'JetBrains Mono', 'Serif'];
+const TEXT_SIZES = [12, 14, 16, 18, 22, 26, 32];
+function textFont(drawing) {
+  const family = TEXT_FONTS.includes(drawing?.fontFamily) ? drawing.fontFamily : 'Vazirmatn';
+  const style = drawing?.fontStyle === 'italic' ? 'italic ' : '';
+  const weight = [400, 500, 600, 700].includes(Number(drawing?.fontWeight)) ? Number(drawing.fontWeight) : 500;
+  const size = Math.min(48, Math.max(10, Number(drawing?.fontSize) || 16));
+  return `${style}${weight} ${size}px "${family}", sans-serif`;
+}
 function cleanDrawingStyle(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out = {};
@@ -121,12 +130,17 @@ function cleanDrawingStyle(value) {
     if (typeof value[key] === 'string' && /^#[0-9a-f]{6}$/i.test(value[key])) out[key] = value[key].toLowerCase();
   }
   if (Number.isFinite(value.width)) out.width = Math.min(6, Math.max(1, value.width));
+  if (TEXT_FONTS.includes(value.fontFamily)) out.fontFamily = value.fontFamily;
+  if (Number.isFinite(value.fontSize)) out.fontSize = Math.min(48, Math.max(10, value.fontSize));
+  if ([400, 500, 600, 700].includes(Number(value.fontWeight))) out.fontWeight = Number(value.fontWeight);
+  if (value.fontStyle === 'italic' || value.fontStyle === 'normal') out.fontStyle = value.fontStyle;
   if (Number.isFinite(value.fillOpacity)) out.fillOpacity = Math.min(1, Math.max(0, value.fillOpacity));
   if (value.dash === null || value.dash === undefined) out.dash = null;
   else if (value.dash === 'dashed') out.dash = [5, 3];
   else if (value.dash === 'dotted') out.dash = [2, 2];
   else if (Array.isArray(value.dash)) out.dash = value.dash;
   out.midLine = isMidLine(value.midLine);
+  if (['top-left', 'top-center', 'top-right', 'middle-left', 'middle-center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'].includes(value.notePosition)) out.notePosition = value.notePosition;
   return out;
 }
 /**
@@ -587,7 +601,13 @@ function buildDrawing(kind, a, b) {
       { part: 'position-stop', x: (x1 + x2) / 2, y: yAt(d.stopPrice) },
       { part: 'position-start', x: x1, y: y1 }, { part: 'position-end', x: x2, y: y1 },
     ];
-    if (d.tool === 'text') return [{ part: 'move', x: x1, y: y1 }];
+    if (d.tool === 'text') {
+      ctx.save(); ctx.font = textFont(d);
+      const width = ctx.measureText(d.text || '').width;
+      ctx.restore();
+      const rtl = /[\u0590-\u08ff]/.test(d.text || '');
+      return [{ part: 'move', x: x1 + (rtl ? -width / 2 : width / 2), y: y1 - (Number(d.fontSize) || 16) / 2 }];
+    }
     if (d.tool === 'brush') {
       const points = d.points || [];
       if (!points.length) return [];
@@ -912,13 +932,30 @@ function buildDrawing(kind, a, b) {
     }
     if (tool === 'text') {
       const anchor = pointOf(p.x, p.y);
-      if (!anchor) return;
+      const resetTextTool = () => {
+        tool = 'none';
+        awaitingSecondPoint = false;
+        onToolChange?.('none');
+      };
+      if (!anchor) { resetTextTool(); return; }
       const text = window.prompt('Text note');
       if (text && text.trim()) {
         pushHistory();
-        drawings.push({ ...buildDrawing('text', anchor, anchor), text: text.trim().slice(0, 160) });
+        const drawing = {
+          ...buildDrawing('text', anchor, anchor),
+          text: text.trim().slice(0, 160),
+          fontFamily: drawingStyles.tools.text?.fontFamily || 'Vazirmatn',
+          fontSize: drawingStyles.tools.text?.fontSize || 16,
+          fontWeight: drawingStyles.tools.text?.fontWeight || 500,
+          fontStyle: drawingStyles.tools.text?.fontStyle || 'normal',
+        };
+        drawings.push(drawing);
+        setSelection([drawing.id], drawing.id, 'draw');
         emitDrawings();
       }
+      // Text is a one-shot placement tool: after this click it always returns
+      // to the cursor, including when the user cancels the text dialog.
+      resetTextTool();
       return;
     }
     if (tool !== 'none') {
@@ -1331,7 +1368,17 @@ function buildDrawing(kind, a, b) {
             geometry.xOfTime(pts[i].t), geometry.yAt(pts[i].p)));
         }
       } else if (d.tool === 'text') {
-        distance = Math.hypot(x - x1, y - y1);
+        ctx.save(); ctx.font = textFont(d);
+        const width = ctx.measureText(d.text || '').width;
+        ctx.restore();
+        const rtl = /[\u0590-\u08ff]/.test(d.text || '');
+        const textLeft = rtl ? x1 - width : x1;
+        const textRight = rtl ? x1 : x1 + width;
+        const textTop = y1 - (Number(d.fontSize) || 16);
+        const textBottom = y1 + 5;
+        const dx = Math.max(textLeft - x, 0, x - textRight);
+        const dy = Math.max(textTop - y, 0, y - textBottom);
+        distance = Math.hypot(dx, dy);
       } else if (d.tool === 'ray' || d.tool === 'line') {
         const dx = x2 - x1, dy = y2 - y1;
         const reach = Math.max(geometry.plot.width, geometry.plot.height) / Math.max(1, Math.hypot(dx, dy));
@@ -1935,10 +1982,18 @@ function buildDrawing(kind, a, b) {
           });
           break;
         }
-        case 'text':
-          ctx.font = '12px "JetBrains Mono", monospace';
-          ctx.fillText(d.text || '', x1, y1);
+        case 'text': {
+          const text = String(d.text || '');
+          ctx.font = textFont(d);
+          const rtl = /[\u0590-\u08ff]/.test(text);
+          ctx.direction = rtl ? 'rtl' : 'ltr';
+          ctx.textAlign = 'start';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText(text, x1, y1);
+          ctx.textAlign = 'left';
+          ctx.direction = 'inherit';
           break;
+        }
         case 'long': case 'short': {
           if (!Number.isFinite(d.stopPrice)) break;
           const ys = yAt(d.stopPrice), left = Math.min(x1, x2), right = Math.max(x1, x2), width = right - left;
@@ -2087,9 +2142,18 @@ function buildDrawing(kind, a, b) {
       ctx.setLineDash([]);
       if (d.note) {
         ctx.font = '12px "JetBrains Mono", monospace';
-        const noteX = d.tool === 'h' ? clamp(x1, plot.left, plot.right - 20) : x1;
-        const noteY = d.tool === 'v' ? clamp(y1, plot.top + 20, plot.bottom) : y1;
-        ctx.fillText(d.note, noteX + 6, noteY - 8);
+        const [vertical = 'top', horizontal = 'left'] = String(d.notePosition || 'top-left').split('-');
+        const left = d.tool === 'h' ? plot.left : Math.min(x1, x2);
+        const right = d.tool === 'h' ? plot.right : Math.max(x1, x2);
+        const top = d.tool === 'v' ? plot.top : Math.min(y1, y2);
+        const bottom = d.tool === 'v' ? plot.bottom : Math.max(y1, y2);
+        const width = ctx.measureText(d.note).width;
+        let noteX = horizontal === 'center' ? (left + right - width) / 2
+          : horizontal === 'right' ? right - width - 4 : left + 4;
+        if (d.tool === 'v') noteX = horizontal === 'left' ? x1 - width - 6 : horizontal === 'right' ? x1 + 6 : x1 - width / 2;
+        const noteY = vertical === 'top' ? top - 6
+          : vertical === 'bottom' ? bottom + 14 : (top + bottom) / 2 + 4;
+        ctx.fillText(d.note, noteX, noteY);
       }
     });
     const chosen = all.filter(d => selectedIds.has(d.id));
@@ -2455,7 +2519,16 @@ function buildDrawing(kind, a, b) {
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       notifySelection(); emitDrawings();
     },
-    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth, targetColor, stopColor, midLine } = {}) {
+    setSelectedText(text) {
+      const selected = selectedDrawing();
+      if (!selected || selected.tool !== 'text' || selectedIds.size !== 1) return;
+      const value = String(text ?? '').trim().slice(0, 160);
+      if (value === (selected.text || '')) return;
+      pushHistory();
+      drawings = drawings.map(d => d.id === selectedId ? { ...d, text: value } : d);
+      notifySelection(); emitDrawings();
+    },
+    setSelectedStyle({ color, width, dash, fillColor, fillOpacity, channelWidth, targetColor, stopColor, midLine, notePosition, fontFamily, fontSize, fontWeight, fontStyle } = {}) {
       const selected = selectedDrawings();
       if (!selected.length) return;
       // `dash` arrives as a style name ('solid' | 'dashed' | 'dotted') from the
@@ -2482,7 +2555,14 @@ function buildDrawing(kind, a, b) {
         if (isPositionTool && typeof targetColor === 'string' && /^#[0-9a-f]{6}$/i.test(targetColor)) next.targetColor = targetColor.toLowerCase();
         if (isPositionTool && typeof stopColor === 'string' && /^#[0-9a-f]{6}$/i.test(stopColor)) next.stopColor = stopColor.toLowerCase();
         if (d.tool === 'rect' && midLine !== undefined) next.midLine = isMidLine(midLine);
-        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor', 'midLine'];
+        if (['top-left', 'top-center', 'top-right', 'middle-left', 'middle-center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'].includes(notePosition)) next.notePosition = notePosition;
+        if (d.tool === 'text') {
+          if (TEXT_FONTS.includes(fontFamily)) next.fontFamily = fontFamily;
+          if (Number.isFinite(fontSize)) next.fontSize = clamp(fontSize, 10, 48);
+          if ([400, 500, 600, 700].includes(Number(fontWeight))) next.fontWeight = Number(fontWeight);
+          if (fontStyle === 'normal' || fontStyle === 'italic') next.fontStyle = fontStyle;
+        }
+        const keys = ['color', 'width', 'dash', 'fillColor', 'fillOpacity', 'channelWidth', 'targetColor', 'stopColor', 'midLine', 'notePosition', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle'];
         const patch = {};
         for (const key of keys) if (next[key] !== d[key]) patch[key] = next[key];
         if (!Object.keys(patch).length) continue;

@@ -28,14 +28,14 @@ window.cancelAnimationFrame = (id) => window.clearTimeout(id);
 let strokes = [];
 const raw = {
   _saved: [],
-  measureText: () => ({ width: 40 }),
+  measureText: (text) => ({ width: String(text).length * 10 }),
   getImageData: () => ({ data: [0, 0, 0, 255] }),
   strokeRect: (x, y, width, height) => {
     strokes.push({ dash: raw._dash || [], width: raw.lineWidth, color: raw.strokeStyle, extent: Math.max(width, height) });
   },
   fillRect: () => {},
   arc: () => {},
-  fillText: () => {},
+  fillText: (text, x, y) => { (raw._texts ||= []).push({ text: String(text), x, y, font: raw.font, direction: raw.direction }); },
   setLineDash: (value) => { raw._dash = Array.isArray(value) ? value.slice() : []; },
   // Track the path's extent so a handle (an arc, no moveTo) is not mistaken for
   // the line itself — both are painted in the drawing's colour.
@@ -69,7 +69,8 @@ Object.defineProperties(root, { clientWidth: { value: 900 }, clientHeight: { val
 document.body.append(root);
 
 const levels = [];
-const chart = createChart(root, { onLevel: (target) => levels.push(target) });
+const toolChanges = [];
+const chart = createChart(root, { onLevel: (target) => levels.push(target), onToolChange: (tool) => toolChanges.push(tool) });
 const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
 const bars = Array.from({ length: 300 }, (_, i) => ({
   t: 1700000000000 + i * 60000, o: 100, c: 100, h: 110, l: 90, v: 0,
@@ -136,9 +137,62 @@ const restyled = strokes.filter((stroke) => stroke.color === '#654321' && stroke
 assert(restyled, 'the colour reached the level');
 assert.equal(restyled.width, 6, 'the width reached the level');
 
-// 3. Nothing a level could do was taken away: it is still the thing the menu
-//    finds under the pointer, with its own kind of alert.
+// 3. A note's position is a persisted 3×3 setting on the line, not a fixed
+//    attachment to its first anchor. Moving it from top-left to bottom-right
+//    visibly moves it across and below the horizontal line.
+const noteLine = level('h', { id: 'note-line', note: 'POSITION', notePosition: 'top-left', p2: 101, t2: bars[290].t });
+raw._texts = [];
+chart.setDrawings([noteLine]);
+await wait();
+const topLeftText = raw._texts.find((entry) => entry.text === 'POSITION');
+assert(topLeftText, 'the drawing note is rendered');
+chart.setSelectionById('note-line');
+chart.setSelectedStyle({ notePosition: 'bottom-right' });
+await wait();
+assert.equal(chart.getDrawings()[0].notePosition, 'bottom-right', 'the chosen note position is stored on the drawing');
+const bottomRightText = raw._texts.filter((entry) => entry.text === 'POSITION').at(-1);
+assert(bottomRightText.x > topLeftText.x, 'right alignment moves the label to the line’s right');
+assert(bottomRightText.y > topLeftText.y, 'bottom alignment moves the label below the line');
+
+// 4. Text is one-shot, Persian-friendly and draggable. Its toolbar-facing style
+//    properties change the canvas font without enabling any alert action.
 const canvas = root.querySelector('canvas');
+window.prompt = () => 'سلام بازار';
+chart.setTool('text');
+press(300, 200);
+await wait();
+let textDrawing = chart.getDrawings().find((drawing) => drawing.tool === 'text');
+assert(textDrawing, 'one click creates the text drawing');
+assert.equal(textDrawing.fontFamily, 'Vazirmatn', 'Persian-friendly family is the default');
+assert.equal(textDrawing.fontSize, 16, 'text starts at a readable size');
+assert.equal(toolChanges.at(-1), 'none', 'placing one text item returns to cursor mode');
+chart.setSelectionById(textDrawing.id);
+chart.setSelectedStyle({ fontFamily: 'Vazirmatn', fontSize: 22, fontWeight: 700, fontStyle: 'italic' });
+await wait();
+textDrawing = chart.getDrawings().find((drawing) => drawing.id === textDrawing.id);
+assert.equal(textDrawing.fontSize, 22);
+assert.equal(textDrawing.fontWeight, 700);
+assert.equal(textDrawing.fontStyle, 'italic');
+const paintedPersian = raw._texts.filter((entry) => entry.text === 'سلام بازار').at(-1);
+assert.match(paintedPersian.font, /italic 700 22px "Vazirmatn"/);
+assert.equal(paintedPersian.direction, 'rtl', 'Persian text is painted right-to-left');
+const originalTime = textDrawing.t1;
+function dragText(fromX, fromY, toX, toY) {
+  const event = (type, x, y) => {
+    const value = new window.MouseEvent(type, { button: 0, clientX: x, clientY: y, bubbles: true });
+    Object.defineProperty(value, 'pointerId', { value: 9 });
+    canvas.dispatchEvent(value);
+  };
+  event('pointerdown', fromX, fromY);
+  event('pointermove', toX, toY);
+  event('pointerup', toX, toY);
+}
+dragText(300, 200, 350, 230);
+await wait();
+textDrawing = chart.getDrawings().find((drawing) => drawing.id === textDrawing.id);
+assert.notEqual(textDrawing.t1, originalTime, 'dragging the label moves its chart anchor');
+// 5. Nothing a level could do was taken away: it is still the thing the menu
+//    finds under the pointer, with its own kind of alert.
 function press(x, y) {
   const down = new window.MouseEvent('pointerdown', { button: 0, clientX: x, clientY: y, bubbles: true });
   Object.defineProperty(down, 'pointerId', { value: 1 });
@@ -161,4 +215,4 @@ assert(levels.length, 'a level can still be found under the pointer');
 assert.equal(levels.at(-1).kind, 'vertical', 'a vertical level still reports itself as one');
 assert(Number.isFinite(levels.at(-1).time), 'a vertical level still carries its time, so it can arm a time alert');
 
-console.log(`OK — ${STYLEABLE.length} drawings (levels included) are styled by the panel, and a level still arms its own alert`);
+console.log(`OK — ${STYLEABLE.length} drawings are styled, notes retain their 3×3 anchor, and Persian text is one-shot, editable and draggable`);

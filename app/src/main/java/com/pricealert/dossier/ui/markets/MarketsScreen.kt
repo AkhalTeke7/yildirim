@@ -1154,10 +1154,10 @@ private fun MarketCard(
         }
 
         Spacer(Modifier.height(8.dp))
-        val legendBar = chart.candles.lastOrNull()
+        val legendBar = (if (replaying) replayCandles else chart.candles).lastOrNull()
         ChartLegendLine(
             symbol = if (replaying) "HISTDATA:" + (replay?.symbol ?: market.symbol) else market.symbol,
-            timeframeLabel = intervalLabel(railInterval),
+            timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
             high = legendBar?.high,
             low = legendBar?.low,
             precision = marketMeta.fixed,
@@ -1219,7 +1219,8 @@ private fun MarketCard(
                     onUpdateDrawingGroup = updateDrawingGroup,
                     symbol = if (replaying) "HISTDATA:" + replay.symbol else market.symbol,
                     timeframeLabel = if (replaying) "${replay?.timeframeLabel ?: "M1"} REPLAY" else intervalLabel(railInterval),
-                    // A replay has no live bar close, so the countdown is switched off.
+                    // Replay bars are closed history; `0L` disables the live countdown
+                    // while `PriceChart` derives the bar duration from `timeframeLabel`.
                     intervalMs = if (replaying) 0L else intervalMillis(railInterval),
                     skinId = settings.chartSkin,
                     backgroundColor = settings.chartBackground,
@@ -2509,8 +2510,8 @@ private fun FullscreenChartDialog(
                             onUpdateDrawing = onUpdateDrawing,
                             onUpdateDrawingGroup = onUpdateDrawingGroup,
                             symbol = market.symbol,
-                            timeframeLabel = intervalLabel(interval),
-                            intervalMs = intervalMillis(interval),
+                            timeframeLabel = if (barReveal && replay != null) "${replay.timeframeLabel} REPLAY" else intervalLabel(interval),
+                            intervalMs = if (barReveal) 0L else intervalMillis(interval),
                             skinId = settings.chartSkin,
                             backgroundColor = settings.chartBackground,
                             barReveal = barReveal,

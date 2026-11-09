@@ -383,8 +383,28 @@ export default async function marketsView(ctx, container, feature) {
   // the floating control strip drawn over the candles; the module fills it.
   const replayOverlay = el('div', { class: 'chart-replay-host' });
   let replaying = false;
+  function snapshotForJournal(replayFlag) {
+    const rawSymbol = snapshot.liveSymbol || snapshot.symbol || '';
+    const bare = String(rawSymbol).split(':').pop().toUpperCase();
+    const matched = pairs.find((entry) =>
+      entry.symbol === snapshot.symbol ||
+      entry.symbol === rawSymbol ||
+      String(entry.symbol || '').split(':').pop().toUpperCase() === bare
+    );
+    return {
+      ...snapshot,
+      pair: matched?.pair || snapshot.pair || rawSymbol || snapshot.symbol,
+      precision: Number.isInteger(matched?.fixed) ? matched.fixed : snapshot.precision,
+      intervalLabel: replayFlag
+        ? (snapshot.timeframeLabel || `${intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval} REPLAY`)
+        : (intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval),
+      replay: replayFlag === true,
+    };
+  }
   const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
+    const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^HISTDATA:/i, '');
+    snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
     historyDialog?.close();
     historyDialog = openHistoricalBacktest(snapshot.symbol, {
       overlay: replayOverlay,
@@ -392,18 +412,13 @@ export default async function marketsView(ctx, container, feature) {
       onSendToJournal: () => {
         openSendToJournal({
           chart,
-          snapshot: {
-            ...snapshot,
-            pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
-            intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
-            replay: true,
-          },
+          snapshot: snapshotForJournal(true),
         });
       },
       /** Draw revealed history where the live feed normally goes. */
       paint: (payload) => {
         replaying = true;
-        snapshot = { ...snapshot, ...payload };
+        snapshot = { ...snapshot, ...payload, liveSymbol };
         chart.update(snapshot);
         renderIntervals();
         renderHead();
@@ -429,12 +444,7 @@ export default async function marketsView(ctx, container, feature) {
   const journalButton = button('Journal', { variant: 'ghost', icon: 'image', title: 'Send to journal', onClick: () => {
     openSendToJournal({
       chart,
-      snapshot: {
-        ...snapshot,
-        pair: pairs.find((entry) => entry.symbol === snapshot.symbol)?.pair || snapshot.symbol,
-        intervalLabel: intervals.find((entry) => entry.value === snapshot.interval)?.label || snapshot.interval,
-        replay: replaying === true,
-      },
+      snapshot: snapshotForJournal(replaying === true),
     });
   } });
   journalButton.classList.add('chart-journal-button');

@@ -113,34 +113,58 @@ internal fun SendToJournalSheet(
     }
 
     val position = rememberedPosition(drawings)
-    val precision = TRACKED_PAIRS.firstOrNull { it.symbol == symbol }?.fixed ?: 2
+    val bareSymbol = symbol.substringAfter(':')
+    val precision = TRACKED_PAIRS.firstOrNull {
+        it.symbol == symbol ||
+            it.symbol.substringAfter(':').equals(bareSymbol, ignoreCase = true) ||
+            it.pair.equals(pair, ignoreCase = true)
+    }?.fixed ?: 2
+    val isReplay = journalSel.equals("backtest", ignoreCase = true) ||
+        defaultJournal.equals("backtest", ignoreCase = true) ||
+        timeframeLabel.contains("REPLAY", ignoreCase = true)
     // The same clock the chart draws and the capture service files: entry at `t1`,
-    // exit inside the box, mark at `t2`. Preview and stored row share one verdict.
-    val verdict = remember(drawings, candles, timeframeMinutes) {
-        val box = drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null } ?: return@remember null
-        // `timeframeMinutes` is the bar length the capture already records, so the
-        // previewed verdict and the filed one read the same bars. A replay's own
-        // minutes are the right unit there too.
+    // exit inside the box, mark at `t2` on static charts, or open-ended across all
+    // revealed replay bars during a backtest so SL/TP is detected past 14 bars.
+    val verdict = remember(drawings, candles, timeframeMinutes, isReplay) {
         val intervalMs = if (timeframeMinutes > 0) timeframeMinutes * 60_000L
             else candles.zipWithNext().lastOrNull()?.let { (a, b) -> b.time - a.time }?.coerceAtLeast(0L) ?: 0L
-        positionTrace(
-            candles = candles,
-            startTime = box.t1,
-            entry = box.p1,
-            target = box.p2,
-            stop = box.stopPrice ?: return@remember null,
-            intervalMs = intervalMs,
-            endTime = box.t2,
-        )
+        val box = drawings.firstOrNull { it.isPositionTool() && it.stopPrice != null }
+        when {
+            box != null -> positionTrace(
+                candles = candles,
+                startTime = if (isReplay) minOf(box.t1, box.t2) else box.t1,
+                entry = box.p1,
+                target = box.p2,
+                stop = box.stopPrice ?: return@remember null,
+                intervalMs = intervalMs,
+                endTime = if (isReplay) null else box.t2,
+            )
+            isReplay && position != null && position.entry > 0.0 &&
+                position.target > 0.0 && position.stop != null -> {
+                val planStart = drawings
+                    .filter { it.note.isNotBlank() }
+                    .minOfOrNull { minOf(it.t1, it.t2) }
+                    ?: candles.firstOrNull()?.time
+                    ?: return@remember null
+                positionTrace(
+                    candles = candles,
+                    startTime = planStart,
+                    entry = position.entry,
+                    target = position.target,
+                    stop = position.stop,
+                    intervalMs = intervalMs,
+                )
+            }
+            else -> null
+        }
     }
 
     // Snapshot preview: the web chart's own canvas rendered to the journal folder
-    // and then decoded. The file is ours and is deleted on dispose — the send
-    // itself renders a fresh one. Web-true when the phone's server is running;
-    // the native reference renderer otherwise.
+    // and then decoded. During replay we render `candles` directly so the loopback
+    // live feed never replaces the replay candles.
     val previewPathState = remember { mutableStateOf<String?>(null) }
-    val previewBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, candles, drawings) {
-        val bitmap = JournalWebExporter.captureOrFallback(context) {
+    val previewBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, candles, drawings, isReplay) {
+        val renderLocal: suspend () -> String? = {
             withContext(Dispatchers.IO) {
                 JournalChartRenderer.render(
                     context = context,
@@ -150,9 +174,11 @@ internal fun SendToJournalSheet(
                     timeframeLabel = timeframeLabel,
                 )
             }
-        }?.let { path ->
-            previewPathState.value = path
-            BitmapFactory.decodeFile(path)?.asImageBitmap()
+        }
+        val path = if (isReplay) renderLocal() else JournalWebExporter.captureOrFallback(context, renderLocal)
+        val bitmap = path?.let { savedPath ->
+            previewPathState.value = savedPath
+            BitmapFactory.decodeFile(savedPath)?.asImageBitmap()
         }
         value = bitmap
     }
@@ -278,7 +304,11 @@ internal fun SendToJournalSheet(
                         val tone = when (decided.outcome) {
                             PositionOutcome.STOP -> palette.red
                             PositionOutcome.TARGET -> palette.up
-                            PositionOutcome.EXPIRED -> palette.muted
+                            PositionOutcome.EXPIRED -> when {
+                                (decided.rMultiple ?: 0.0) < 0.0 -> palette.red
+                                (decided.rMultiple ?: 0.0) > 0.0 -> palette.up
+                                else -> palette.muted
+                            }
                             PositionOutcome.OPEN -> palette.dim
                         }
                         Text(

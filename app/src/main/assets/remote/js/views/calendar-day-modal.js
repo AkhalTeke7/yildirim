@@ -30,7 +30,9 @@ export function openCalendarDayModal({
   const formatPnlRaw = (raw) => {
     const text = String(raw == null ? '' : raw).trim();
     if (!text) return '—';
-    return /[%٪]\s*$/.test(text) ? text : `${text}%`;
+    const num = Number(text.replace(/[%٪\s,]/g, ''));
+    const signed = /^[+-]/.test(text) ? text : (Number.isFinite(num) && num > 0 ? `+${text}` : text);
+    return /[%٪]\s*$/.test(signed) ? signed : `${signed}%`;
   };
   const decidedPnl = (trade) => {
     const out = String(trade.outcome || trade.result || '').toUpperCase();

@@ -30,6 +30,9 @@ class JournalTracker(
 ) {
     private val lock = Mutex()
 
+    private fun isLiveEntry(trade: TradeEntity): Boolean =
+        !trade.journal.equals("backtest", ignoreCase = true)
+
     /**
      * True while an entry still waits for its stop or target.
      *
@@ -37,11 +40,11 @@ class JournalTracker(
      * open journal entry needs the same live feed an armed alert does.
      */
     suspend fun hasOpenEntries(): Boolean =
-        openTrades().any { journalOutcome(it) == "OPEN" && JournalResolver.symbolFor(it) != null }
+        openTrades().any { isLiveEntry(it) && journalOutcome(it) == "OPEN" && JournalResolver.symbolFor(it) != null }
 
     /** Symbols that currently have at least one open row — the only quotes worth reading. */
     suspend fun watchedSymbols(): Set<String> =
-        openTrades().filter { journalOutcome(it) == "OPEN" }
+        openTrades().filter { isLiveEntry(it) && journalOutcome(it) == "OPEN" }
             .mapNotNull { JournalResolver.symbolFor(it) }
             .toSet()
 
@@ -54,7 +57,7 @@ class JournalTracker(
      */
     suspend fun onQuote(quote: PriceQuote): List<TradeEntity> = lock.withLock {
         val rows = openTrades().filter { trade ->
-            journalOutcome(trade) == "OPEN" && JournalResolver.symbolFor(trade) == quote.symbol
+            isLiveEntry(trade) && journalOutcome(trade) == "OPEN" && JournalResolver.symbolFor(trade) == quote.symbol
         }
         if (rows.isEmpty()) return@withLock emptyList()
 

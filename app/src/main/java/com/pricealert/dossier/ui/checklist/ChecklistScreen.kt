@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import com.pricealert.dossier.ui.i18n.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +64,7 @@ import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.SectionLabel
+import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -158,10 +158,13 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
-                    Chip(view.pairLabel) { pairOpen = true }
+                    Chip(view.pairLabel) { pairOpen = !pairOpen }
                     DropdownMenu(expanded = pairOpen, onDismissRequest = { pairOpen = false }) {
-                        TRACKED_PAIRS.forEach { meta ->
-                            DropdownMenuItem(
+                        val spotlight = remember { mutableStateOf(-1) }
+                        TRACKED_PAIRS.forEachIndexed { index, meta ->
+                            SpotlightDropdownMenuItem(
+                                index = index,
+                                spotlight = spotlight,
                                 text = {
                                     Text(
                                         meta.pair,
@@ -176,18 +179,21 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
                     }
                 }
                 Box {
-                    Chip(view.setupLabel) { planOpen = true }
+                    Chip(view.setupLabel) { planOpen = !planOpen }
                     DropdownMenu(expanded = planOpen, onDismissRequest = { planOpen = false }) {
-                        setups.forEach { name ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(name, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp, color = palette.bone)
-                                },
+                        val spotlight = remember { mutableStateOf(-1) }
+                        setups.forEachIndexed { index, name ->
+                            SpotlightDropdownMenuItem(
+                                index = index,
+                                spotlight = spotlight,
+                                text = { Text(name, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 12.sp, color = palette.bone) },
                                 onClick = { viewModel.setSetup(name); setupDraft = name; planOpen = false },
                             )
                         }
-                        PreTradeChecklist.TIMEFRAMES.forEach { timeframe ->
-                            DropdownMenuItem(
+                        PreTradeChecklist.TIMEFRAMES.forEachIndexed { index, timeframe ->
+                            SpotlightDropdownMenuItem(
+                                index = setups.size + index,
+                                spotlight = spotlight,
                                 text = {
                                     Text(
                                         timeframe,

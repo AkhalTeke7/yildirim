@@ -174,6 +174,7 @@ import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.SectionLabel
+import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
 import com.pricealert.dossier.ui.indicators.IndicatorLayer
 import com.pricealert.dossier.ui.indicators.IndicatorsPanel
 import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
@@ -388,6 +389,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     var interval by remember { mutableStateOf(DEFAULT_CHART_INTERVAL) }
     var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
     var indicatorsOpen by remember { mutableStateOf(false) }
+    var fullscreenChart by remember { mutableStateOf(false) }
     val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
     // Pinned drawing tools: comma-separated ids in settings, read once here so the
     // card strip and the full-screen rail see the same list. This must stay in the
@@ -430,9 +432,11 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(palette.bg)) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize()
+            .graphicsLayer { alpha = if (fullscreenChart) 0f else 1f }
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -496,6 +500,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                             focusedPane = 0
                         },
                         onIndicators = { indicatorsOpen = true },
+                        onFullscreenChange = { fullscreenChart = it },
                         onCandleAppearance = viewModel::updateCandleAppearance,
                         onSkin = viewModel::setChartSkin,
                         onBackground = viewModel::setChartBackground,
@@ -673,6 +678,7 @@ private fun MarketCard(
     settings: AppSettings,
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
+    onFullscreenChange: (Boolean) -> Unit,
     onCandleAppearance: ((CandleAppearance) -> CandleAppearance) -> Unit,
     onSkin: (ChartSkinColors) -> Unit,
     onBackground: (Long) -> Unit = {},
@@ -736,6 +742,10 @@ private fun MarketCard(
     var tool by remember(market.symbol) { mutableStateOf(DrawingTool.NONE) }
     var colorSheet by remember(market.symbol) { mutableStateOf(false) }
     var fullscreen by remember(market.symbol) { mutableStateOf(false) }
+    fun setFullscreen(open: Boolean) {
+        fullscreen = open
+        onFullscreenChange(open)
+    }
     var layoutMenuOpen by remember { mutableStateOf(false) }
     // The pencil's two states: the rail is open, and it does not close itself when
     // a tool is picked — that is how the reference frame behaves, and it means the
@@ -1080,7 +1090,7 @@ private fun MarketCard(
     LaunchedEffect(landscape) {
         val turned = landscape != wasLandscape
         wasLandscape = landscape
-        if (turned && landscape) fullscreen = true
+        if (turned && landscape) setFullscreen(true)
     }
     // The full-window chart has its own window and hides *its* own bars, so this
     // page-level effect is disabled outright: two windows both answering a
@@ -1179,12 +1189,15 @@ private fun MarketCard(
                 ChartIconButton(
                     icon = "columns",
                     contentDescription = "Chart layout · ${paneLayout.label}",
-                    onClick = { layoutMenuOpen = true },
+                    onClick = { layoutMenuOpen = !layoutMenuOpen },
                     active = paneLayout.count > 1,
                 )
                 DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
-                    ChartPaneLayout.all.forEach { option ->
-                        DropdownMenuItem(
+                    val spotlight = remember { mutableStateOf(-1) }
+                    ChartPaneLayout.all.forEachIndexed { index, option ->
+                        SpotlightDropdownMenuItem(
+                            index = index,
+                            spotlight = spotlight,
                             text = {
                                 Text(
                                     "${option.label} · ${option.count}",
@@ -1209,7 +1222,7 @@ private fun MarketCard(
             ChartIconButton(
                 icon = "expand",
                 contentDescription = "Open the chart full screen",
-                onClick = { fullscreen = true },
+                onClick = { setFullscreen(true) },
             )
         }
 
@@ -1523,12 +1536,12 @@ private fun MarketCard(
             // first — otherwise it would open behind the dialog.
             onOpenAppearance = { colorSheet = true },
             onOpenIndicators = {
-                fullscreen = false
+                setFullscreen(false)
                 onIndicators()
             },
             onCreate = onCreate,
             onBars = onBars,
-            onClose = { fullscreen = false },
+            onClose = { setFullscreen(false) },
             onSendToJournal = openJournalSheet,
             journalBusy = journalBusy,
             onOpenReplay = { if (replaying) replay?.exit() else replayPrompt = true },
@@ -2640,6 +2653,7 @@ private fun FullscreenChartDialog(
                 @Suppress("DEPRECATION")
                 window.addFlags(
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                         WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
                         WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
                 )
@@ -2656,6 +2670,7 @@ private fun FullscreenChartDialog(
                     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 }
                 window.decorView.setPadding(0, 0, 0, 0)
+                window.decorView.setBackgroundColor(bgArgb)
                 window.decorView.findViewById<View>(android.R.id.content)?.setPadding(0, 0, 0, 0)
                 window.attributes = window.attributes.apply {
                     width = WindowManager.LayoutParams.MATCH_PARENT
@@ -2735,54 +2750,8 @@ private fun FullscreenChartDialog(
                         },
                     )
                 }
-                // Row 2: history, indicators, appearance + replay/backtest.
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ChartBarsSelect(bars = chart.requestedBars, onBars = onBars)
-                    Spacer(Modifier.width(8.dp))
-                    // The same count the card's chip shows: one number, computed in
-                    // one place, so the two modes cannot disagree.
-                    ChartIndicatorsChip(
-                        count = quickIndicators.size,
-                        onClick = onOpenIndicators,
-                        showChevron = false,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .border(1.dp, palette.lineStrong, RoundedCornerShape(9.dp))
-                            .padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ChartIconButton(
-                            icon = "sliders",
-                            contentDescription = "Chart appearance",
-                            onClick = onOpenAppearance,
-                            size = 28.dp,
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        ChartIconButton(
-                            icon = "clock",
-                            contentDescription = if (replay != null) "Exit replay" else "Backtest",
-                            onClick = onOpenReplay,
-                            active = replay != null,
-                            tint = palette.accent,
-                            size = 28.dp,
-                        )
-                    }
-                }
-                // Row 4: the one line of numbers, in the page's own type.
-                ChartLegendLine(
-                    symbol = market.symbol,
-                    timeframeLabel = intervalLabel(interval),
-                    high = chart.candles.lastOrNull()?.high,
-                    low = chart.candles.lastOrNull()?.low,
-                    precision = precision,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
+                // Keep the immersive view lean: hide the bars/indicator/settings
+                // strip and duplicate OHLC legend so the plot fills the remaining screen.
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     var chartSize by remember { mutableStateOf(IntSize.Zero) }
                     Box(Modifier.fillMaxSize().onSizeChanged { chartSize = it }) {

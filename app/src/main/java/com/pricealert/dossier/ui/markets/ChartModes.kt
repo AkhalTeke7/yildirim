@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +44,7 @@ import com.pricealert.dossier.data.PairMeta
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.ChartTimeframe
 import com.pricealert.dossier.ui.components.LineIcon
+import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
 
@@ -267,7 +267,7 @@ internal fun ChartMarketSelect(
                 .clip(RoundedCornerShape(10.dp))
                 .background(palette.bone.copy(alpha = 0.045f))
                 .border(1.dp, palette.line, RoundedCornerShape(10.dp))
-                .clickable { open = true }
+                .clickable { open = !open }
                 .semantics { contentDescription = "Choose the market, $pair" }
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -293,8 +293,11 @@ internal fun ChartMarketSelect(
             LineIcon("chevron", size = 13.dp, tint = palette.muted, modifier = Modifier.rotate(90f))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            TRACKED_PAIRS.forEach { meta ->
-                DropdownMenuItem(
+            val spotlight = remember { mutableStateOf(-1) }
+            TRACKED_PAIRS.forEachIndexed { index, meta ->
+                SpotlightDropdownMenuItem(
+                    index = index,
+                    spotlight = spotlight,
                     text = {
                         Text(
                             meta.pair,
@@ -333,7 +336,7 @@ internal fun ChartBarsSelect(
                 .then(
                     if (bordered) Modifier.border(1.dp, palette.lineStrong, shape) else Modifier
                 )
-                .clickable { open = true }
+                .clickable { open = !open }
                 .semantics { contentDescription = "Requested candle history, $count" }
                 .padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -355,8 +358,11 @@ internal fun ChartBarsSelect(
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            BAR_CHOICES_LIST.forEach { choice ->
-                DropdownMenuItem(
+            val spotlight = remember { mutableStateOf(-1) }
+            BAR_CHOICES_LIST.forEachIndexed { index, choice ->
+                SpotlightDropdownMenuItem(
+                    index = index,
+                    spotlight = spotlight,
                     text = {
                         Text(
                             "$choice bars",

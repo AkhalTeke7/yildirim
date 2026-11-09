@@ -658,7 +658,7 @@ private fun ImportanceSelector(
         modifier
             .background(palette.bg)
             .border(1.dp, palette.line)
-            .clickable { expanded = true }
+            .clickable { expanded = !expanded }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -780,7 +780,7 @@ private fun CountrySelector(selected: String, countries: List<String>, onSelect:
             .fillMaxWidth()
             .background(palette.bg)
             .border(1.dp, palette.line)
-            .clickable { expanded = true }
+            .clickable { expanded = !expanded }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

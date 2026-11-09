@@ -30,7 +30,9 @@ const raw = {
   _saved: [],
   measureText: () => ({ width: 40 }),
   getImageData: () => ({ data: [0, 0, 0, 255] }),
-  strokeRect: () => {},
+  strokeRect: (x, y, width, height) => {
+    strokes.push({ dash: raw._dash || [], width: raw.lineWidth, color: raw.strokeStyle, extent: Math.max(width, height) });
+  },
   fillRect: () => {},
   arc: () => {},
   fillText: () => {},
@@ -93,7 +95,7 @@ function levelStroke() {
 
 // 1. No stored dash means a solid line, for every tool whose line style the
 //    panel offers (markets.js `supportsDash`).
-const STYLEABLE = ['h', 'v', 'trend', 'ray', 'line', 'measure', 'fib', 'channel', 'long', 'short'];
+const STYLEABLE = ['h', 'v', 'rect', 'trend', 'ray', 'line', 'measure', 'fib', 'channel', 'long', 'short'];
 for (const tool of STYLEABLE) {
   strokes = [];
   const drawing = level(tool, { dash: null, p2: 109, t2: bars[290].t });

@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -75,6 +74,7 @@ import com.pricealert.dossier.ui.components.DossierTextField
 import com.pricealert.dossier.ui.components.FadeUp
 import com.pricealert.dossier.ui.components.MonoLabel
 import com.pricealert.dossier.ui.components.SectionLabel
+import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -302,8 +302,11 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                         onIcon = { pairExpanded = !pairExpanded },
                     )
                     ExposedDropdownMenu(expanded = pairExpanded, onDismissRequest = { pairExpanded = false }) {
-                        TRACKED_PAIRS.forEach { meta ->
-                            DropdownMenuItem(
+                        val spotlight = remember { mutableStateOf(-1) }
+                        TRACKED_PAIRS.forEachIndexed { index, meta ->
+                            SpotlightDropdownMenuItem(
+                                index = index,
+                                spotlight = spotlight,
                                 text = { DropdownText(meta.pair) },
                                 onClick = { pair = meta.pair; pairExpanded = false },
                             )
@@ -351,8 +354,11 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                         onIcon = { channelExpanded = !channelExpanded },
                     )
                     ExposedDropdownMenu(expanded = channelExpanded, onDismissRequest = { channelExpanded = false }) {
-                        CHANNELS.forEach { c ->
-                            DropdownMenuItem(
+                        val spotlight = remember { mutableStateOf(-1) }
+                        CHANNELS.forEachIndexed { index, c ->
+                            SpotlightDropdownMenuItem(
+                                index = index,
+                                spotlight = spotlight,
                                 text = { DropdownText(c) },
                                 onClick = { channel = c; channelExpanded = false },
                             )

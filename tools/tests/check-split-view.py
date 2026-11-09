@@ -130,7 +130,7 @@ if screen:
         "val paneLayout: StateFlow<ChartPaneLayout> = container.chartPanes.layout",
         "val paneFeeds: StateFlow<List<TradingViewChartFeed>> = container.chartPanes.extra",
         "fun setPaneLayout(layout: ChartPaneLayout)",
-        "ChartPaneLayout.all.forEach { option ->",
+        "ChartPaneLayout.all.forEachIndexed { index, option ->",
         "DropdownMenu(expanded = layoutMenuOpen",
         "private fun RowScope.FeedPane(",
         "fun selectPane(index: Int, symbol: String, interval: String)",

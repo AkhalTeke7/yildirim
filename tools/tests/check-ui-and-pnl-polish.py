@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Regression guard for the 4 follow-up UI & Journal P&L fixes:
+
+  1. Markets chart modes: `Alert line` sits in `Live`'s slot beside
+     `Historical replay`, the card's bottom tool bar is gone, and fullscreen
+     modes 2 & 3 match the reference frames (`clock` + `close` top-right,
+     chevron-less `Indicators` chip, floating `square = true` bottom-left tiles).
+  2. Alert screen: `"Test phone sound"` sits near the top of the screen above
+     `Create Alert` and `History`, never buried beneath the alert history list.
+  3. Journal P&L: a decided `2R` position box files `+2.00%` (never `r * 100` =
+     `+200.00%`) on both phone and web, and legacy 100x rows are repaired on load.
+  4. Journal screen: `"ON DEVICE"` is removed from the top bar, and `+ New` +
+     `JournalScopeChips` sit on their own full-width row between `"Trade dossiers"`
+     and `JournalStatsCard` (`NET RESULT`).
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def fail(msg: str) -> None:
+    print(f"FAIL: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+# 1. Markets chart modes
+modes = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/markets/ChartModes.kt").read_text(encoding="utf-8")
+markets = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
+
+pair_body = modes.split("internal fun ChartSegmentedPair(", 1)[1].split("@Composable\nprivate fun PairActionPill(", 1)[0]
+if 'label = "Alert line"' not in pair_body or '"Historical replay"' not in pair_body:
+    fail("ChartSegmentedPair must place Alert line beside Historical replay")
+if 'label = "Live"' in pair_body:
+    fail("ChartSegmentedPair still renders Live instead of Alert line")
+if "ChartToolBar" in modes or "ChartToolBar" in markets:
+    fail("Normal chart mode still carries the bottom ChartToolBar")
+
+card_body = markets.split("// ── The card: mode 1 of three", 1)[1].split("    if (drawOpen) {", 1)[0]
+if card_body.rindex("PriceChart(") > card_body.index("ChartSegmentedPair("):
+    tail_after_plot = card_body.split("if (chart.candles.isEmpty())", 1)[1]
+    if "ChartIconButton(" in tail_after_plot or "ChartPillButton(" in tail_after_plot:
+        fail("Controls still appear below the candlestick plot in normal card mode")
+
+# 2. Alert screen: "Test phone sound" near the top, above Create Alert and History
+alert_screen = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/alerts/AlertScreen.kt").read_text(encoding="utf-8")
+if alert_screen.count('"Test phone sound"') != 1:
+    fail(f'Expected 1 "Test phone sound" button in AlertScreen.kt, found {alert_screen.count(chr(34) + "Test phone sound" + chr(34))}')
+sound_pos = alert_screen.index('"Test phone sound"')
+create_pos = alert_screen.index('"Create Alert"')
+history_pos = alert_screen.index('"History"')
+if not (sound_pos < create_pos < history_pos):
+    fail('"Test phone sound" must appear above Create Alert and History on AlertScreen')
+
+# 3. Journal 2R -> +2.00% (never 100x = +200.00%)
+capture_kt = (ROOT / "app/src/main/java/com/pricealert/dossier/journal/JournalCaptureService.kt").read_text(encoding="utf-8")
+capture_js = (ROOT / "app/src/main/assets/remote/js/views/send-to-journal.js").read_text(encoding="utf-8")
+repo_kt = (ROOT / "app/src/main/java/com/pricealert/dossier/data/journal/JournalRepository.kt").read_text(encoding="utf-8")
+
+if re.search(r"r\s*\*\s*100", capture_kt):
+    fail("JournalCaptureService.kt still multiplies rMultiple by 100")
+if 'String.format(Locale.US, "%+.2f%%", r)' not in capture_kt:
+    fail("JournalCaptureService.kt must format decided rMultiple directly as %+.2f%%")
+
+if re.search(r"rMultiple\s*\*\s*100", capture_js):
+    fail("send-to-journal.js still multiplies verdict.rMultiple by 100")
+if "${verdict.rMultiple.toFixed(2)}%" not in capture_js:
+    fail("send-to-journal.js must format decided verdict.rMultiple directly as fixed(2)%")
+
+if "repairInflatedRMultiplePnl(" not in repo_kt:
+    fail("JournalRepository.kt must repair legacy 100x R-multiple P&L rows on startup")
+
+# Execute the actual JS formatting logic on 2R, -1R and 0.5R via Node if available
+expr_match = re.search(r"pnl:\s*(decided && Number\.isFinite\(verdict\.rMultiple\)\s*\?[^,]+),", capture_js)
+if not expr_match:
+    fail("Could not locate pnl expression in send-to-journal.js")
+js_expr = expr_match.group(1)
+node_check = subprocess.run(
+    [
+        "node",
+        "-e",
+        f"""
+        const fmt = (decided, rMultiple) => {{
+          const verdict = {{ rMultiple }};
+          return ({js_expr});
+        }};
+        if (fmt(true, 2) !== '+2.00%') process.exit(11);
+        if (fmt(true, -1) !== '-1.00%') process.exit(12);
+        if (fmt(true, 0.5) !== '+0.50%') process.exit(13);
+        if (fmt(false, 2) !== '') process.exit(14);
+        """,
+    ],
+    capture_output=True,
+    text=True,
+)
+if node_check.returncode != 0:
+    fail(f"JS R-multiple formatting failed with exit code {node_check.returncode}: {node_check.stderr}")
+
+# 4. Journal screen: no "ON DEVICE", and folder bar between "Trade dossiers" and NET RESULT
+journal_screen = (ROOT / "app/src/main/java/com/pricealert/dossier/ui/journal/JournalScreen.kt").read_text(encoding="utf-8")
+if '"ON DEVICE"' in journal_screen:
+    fail('JournalScreen.kt still renders the "ON DEVICE" badge')
+
+main_list = journal_screen.split("LazyColumn(", 1)[1].split("deleteTrade?.let", 1)[0]
+title_pos = main_list.index('"Trade dossiers"')
+scope_pos = main_list.index("JournalScopeChips(")
+new_pos = main_list.index('StrategyFilterChip("+ New"')
+stats_pos = main_list.index("JournalStatsCard(")
+if not (title_pos < scope_pos < new_pos < stats_pos):
+    fail('JournalScopeChips and "+ New" must sit between "Trade dossiers" and JournalStatsCard')
+
+between_title_and_scope = main_list[title_pos:scope_pos]
+if "Box(Modifier.weight(1f))" in between_title_and_scope:
+    fail('JournalScopeChips is still squeezed inline beside "Trade dossiers"')
+
+print("OK — chart modes, top-level Test phone sound, 1R=1% Journal P&L, and Journal header/folder bar verified")

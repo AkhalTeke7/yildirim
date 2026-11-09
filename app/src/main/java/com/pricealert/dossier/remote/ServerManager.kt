@@ -10,9 +10,14 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.pricealert.dossier.BuildConfig
 import com.pricealert.dossier.PriceAlertApp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,8 +88,14 @@ class ServerManager(private val app: PriceAlertApp) {
     val sync = RemoteSync(app, sockets, store)
 
     private val server = LocalServer(app, this)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeGuard = CoroutineExceptionHandler { _, error ->
+        if (error !is CancellationException) {
+            Log.e(TAG, "remote server background job failed", error)
+        }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeGuard)
     private val requestCount = AtomicLong()
+    private val engineMutex = Mutex()
     private val configMutex = Mutex()
 
     /** Live while the engine is up: a network change re-reads the address list. */
@@ -107,15 +118,27 @@ class ServerManager(private val app: PriceAlertApp) {
     /**
      * Binds the HTTP listener. Called from [ServerService] on a worker thread —
      * CIO's `start()` blocks until the socket is bound and must never run on the
-     * main thread.
+     * main thread. Serialized under [engineMutex] so overlapping service intents
+     * (`START_STICKY` + `resumeIfEnabled`, rapid start/stop taps) never race two
+     * engines onto the same port.
      */
     suspend fun startEngine(portOverride: Int? = null): StartOutcome = withContext(Dispatchers.IO) {
-        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("remote_access")) {
-            return@withContext StartOutcome.Failed(com.pricealert.dossier.data.admin.FeatureGate.message("remote_access"))
+        engineMutex.withLock {
+            startEngineLocked(portOverride)
         }
-        if (_status.value.state == ServerState.RUNNING) {
-            val current = _status.value
-            return@withContext StartOutcome.Started(current.boundPort, current.url)
+    }
+
+    private suspend fun startEngineLocked(portOverride: Int?): StartOutcome {
+        if (!com.pricealert.dossier.data.admin.FeatureGate.isEnabled("remote_access")) {
+            return StartOutcome.Failed(com.pricealert.dossier.data.admin.FeatureGate.message("remote_access"))
+        }
+        val existing = _status.value
+        if (existing.state == ServerState.RUNNING && server.running) {
+            val target = portOverride?.coerceIn(RemoteStore.PORT_RANGE.first, RemoteStore.PORT_RANGE.last)
+            if (target == null || target == existing.configuredPort || target == existing.boundPort) {
+                return StartOutcome.Started(existing.boundPort, existing.url)
+            }
+            stopEngineLocked("Restarting on port $target")
         }
         val config = runCatching { store.configOnce() }.getOrDefault(RemoteConfig())
         val requested = (portOverride ?: config.port).coerceIn(RemoteStore.PORT_RANGE.first, RemoteStore.PORT_RANGE.last)
@@ -132,52 +155,79 @@ class ServerManager(private val app: PriceAlertApp) {
                 addresses = LocalNetwork.addresses(app),
             )
         }
-        val outcome = server.start(requested)
-        outcome.fold(
-            onSuccess = { boundPort ->
-                val primary = LocalNetwork.primary(app)
-                val url = primary?.url(boundPort)
-                _status.update {
-                    it.copy(
-                        state = ServerState.RUNNING,
-                        configuredPort = requested,
-                        boundPort = boundPort,
-                        address = primary?.host,
-                        ipUrl = url,
-                        addresses = LocalNetwork.addresses(app),
-                        transport = primary?.transport.orEmpty(),
-                        url = url,
-                        startedAt = System.currentTimeMillis(),
-                        error = if (boundPort != requested) {
-                            "Port $requested was busy — serving on $boundPort instead"
-                        } else null,
-                        devices = runCatching { auth.devices().size }.getOrDefault(0),
-                    )
+        return try {
+            val outcome = server.start(requested)
+            outcome.fold(
+                onSuccess = { boundPort ->
+                    val primary = LocalNetwork.primary(app)
+                    val url = primary?.url(boundPort)
+                    _status.update {
+                        it.copy(
+                            state = ServerState.RUNNING,
+                            configuredPort = requested,
+                            boundPort = boundPort,
+                            address = primary?.host,
+                            ipUrl = url,
+                            addresses = LocalNetwork.addresses(app),
+                            transport = primary?.transport.orEmpty(),
+                            url = url,
+                            startedAt = System.currentTimeMillis(),
+                            error = if (boundPort != requested) {
+                                "Port $requested was busy — serving on $boundPort instead"
+                            } else null,
+                            devices = runCatching { auth.devices().size }.getOrDefault(0),
+                        )
+                    }
+                    sync.start()
+                    watchNetwork()
+                    refreshNetwork()
+                    Log.i(TAG, "remote server listening on ${url ?: "port $boundPort"}")
+                    StartOutcome.Started(boundPort, url)
+                },
+                onFailure = { error ->
+                    if (!currentCoroutineContext().isActive && error is CancellationException) throw error
+                    val message = describe(error)
+                    hostnames.stop()
+                    _status.update {
+                        it.copy(
+                            state = ServerState.FAILED, boundPort = 0, url = null, ipUrl = null,
+                            hostnameUrl = null, hostnameError = null, hostnameState = HostnameState.STOPPED,
+                            error = message,
+                        )
+                    }
+                    Log.e(TAG, "remote server failed to start", error)
+                    StartOutcome.Failed(message)
+                },
+            )
+        } catch (cancelled: CancellationException) {
+            if (!currentCoroutineContext().isActive) {
+                withContext(NonCancellable) {
+                    stopEngineLocked("Start cancelled")
                 }
-                sync.start()
-                watchNetwork()
-                refreshNetwork()
-                Log.i(TAG, "remote server listening on ${url ?: "port $boundPort"}")
-                StartOutcome.Started(boundPort, url)
-            },
-            onFailure = { error ->
-                val message = describe(error)
-                hostnames.stop()
-                _status.update {
-                    it.copy(
-                        state = ServerState.FAILED, boundPort = 0, url = null, ipUrl = null,
-                        hostnameUrl = null, hostnameError = null, hostnameState = HostnameState.STOPPED,
-                        error = message,
-                    )
-                }
-                Log.e(TAG, "remote server failed to start", error)
-                StartOutcome.Failed(message)
-            },
-        )
+                throw cancelled
+            }
+            val message = describe(cancelled)
+            hostnames.stop()
+            _status.update {
+                it.copy(
+                    state = ServerState.FAILED, boundPort = 0, url = null, ipUrl = null,
+                    hostnameUrl = null, hostnameError = null, hostnameState = HostnameState.STOPPED,
+                    error = message,
+                )
+            }
+            Log.e(TAG, "remote server failed to start", cancelled)
+            StartOutcome.Failed(message)
+        }
     }
 
     /** Releases the socket, the WebSocket clients and every collector. */
-    suspend fun stopEngine(reason: String = "Server stopped") = withContext(Dispatchers.IO) {
+    suspend fun stopEngine(reason: String = "Server stopped") = withContext(NonCancellable + Dispatchers.IO) {
+        engineMutex.withLock {
+            stopEngineLocked(reason)
+        }
+    }
+
+    private suspend fun stopEngineLocked(reason: String) {
         unwatchNetwork()
         hostnames.stop()
         sync.stop()
@@ -203,10 +253,12 @@ class ServerManager(private val app: PriceAlertApp) {
     }
 
     /** Restarts on a new port (used by the Remote Access pane after a port change). */
-    suspend fun restartEngine(port: Int): StartOutcome {
-        stopEngine("Restarting on port $port")
-        store.setPort(port)
-        return startEngine(port)
+    suspend fun restartEngine(port: Int): StartOutcome = withContext(Dispatchers.IO) {
+        engineMutex.withLock {
+            stopEngineLocked("Restarting on port $port")
+            store.setPort(port)
+            startEngineLocked(port)
+        }
     }
 
     // ------------------------------------------------------- foreground service
@@ -255,7 +307,7 @@ class ServerManager(private val app: PriceAlertApp) {
     fun resumeIfEnabled(context: Context) {
         scope.launch {
             runCatching { refreshConfiguration() }.getOrNull() ?: return@launch
-            val config = store.configOnce()
+            val config = runCatching { store.configOnce() }.getOrNull() ?: return@launch
             if (config.autoStart) requestStart(context, config.port)
         }
     }

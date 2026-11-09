@@ -486,41 +486,33 @@ fun JournalScreen(
                     color = if (message.contains("✓")) palette.up else palette.dim,
                 )
             }
-        }
-        item {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(16.dp).height(2.dp).background(palette.red))
-                Spacer(Modifier.width(9.dp))
-                Text("JOURNAL", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
-                    letterSpacing = 2.2.sp, color = palette.muted)
-            }
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(4.dp))
             var showCreate by remember { mutableStateOf(false) }
             var newJournalName by remember { mutableStateOf("") }
             val selectedIsCustom = folders.firstOrNull { it.id == filters.journal }?.builtin == 0
-            // The title row reads: Trade dossiers  [ + New ][ …folders… ][ All ][ Delete? ]
-            // — the scope switch sits inline right after the title, as on the web.
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Trade dossiers", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
-                    fontSize = 30.sp, color = palette.bone)
-                Box(Modifier.weight(1f)) {
-                    JournalScopeChips(
-                        folders = folders,
-                        selected = filters.journal,
-                        onSelect = { viewModel.setFilters(filters.copy(journal = it)) },
-                        leadingContent = {
-                            StrategyFilterChip("+ New", showCreate) { showCreate = !showCreate }
-                        },
-                        trailingContent = {
-                            if (selectedIsCustom) {
-                                StrategyFilterChip("Delete", false) { pendingDeleteFolder = filters.journal }
-                            }
-                        },
-                    )
-                }
-            }
+            Text(
+                "Trade dossiers",
+                fontFamily = Dossier.fonts.fraunces,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+                color = palette.bone,
+            )
+            Spacer(Modifier.height(12.dp))
+            // Placed on its own full-width row between "Trade dossiers" and the
+            // NET RESULT card so "+ New" and every journal folder remain visible.
+            JournalScopeChips(
+                folders = folders,
+                selected = filters.journal,
+                onSelect = { viewModel.setFilters(filters.copy(journal = it)) },
+                leadingContent = {
+                    StrategyFilterChip("+ New", showCreate) { showCreate = !showCreate }
+                },
+                trailingContent = {
+                    if (selectedIsCustom) {
+                        StrategyFilterChip("Delete", false) { pendingDeleteFolder = filters.journal }
+                    }
+                },
+            )
             if (showCreate) {
                 Spacer(Modifier.height(9.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -822,27 +814,18 @@ fun JournalAnalysisScreen(
 }
 
 /**
- * The mockup's header row: an "ON DEVICE" status pill plus the overflow menu.
- *
- * The three dots carry everything the redesign does not draw but the journal
- * still needs: export, import and the destructive clear-all.
+ * The journal's header row: the `— JOURNAL` eyebrow on the left and the
+ * overflow menu (`Export JSON`, `Import JSON`, `Clear all dossiers`) on the right.
  */
 @Composable
 private fun JournalTopBar(onExport: () -> Unit, onImport: () -> Unit, onClearAll: () -> Unit) {
     val palette = Dossier.colors
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel2)
-                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(6.dp).clip(RoundedCornerShape(999.dp)).background(palette.up))
-            Spacer(Modifier.width(7.dp))
-            Text("ON DEVICE", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
-                letterSpacing = 1.6.sp, color = palette.muted)
-        }
+        Box(Modifier.width(16.dp).height(2.dp).background(palette.red))
+        Spacer(Modifier.width(9.dp))
+        Text("JOURNAL", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
+            letterSpacing = 2.2.sp, color = palette.muted)
         Spacer(Modifier.weight(1f))
         Box {
             IconButton(onClick = { menu = true }) {

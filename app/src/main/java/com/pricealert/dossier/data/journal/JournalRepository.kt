@@ -22,6 +22,7 @@ import com.pricealert.dossier.ui.journal.encodeJournalStrategies
 import com.pricealert.dossier.ui.journal.formatJournalCreatedAt
 import com.pricealert.dossier.ui.journal.journalImages
 import com.pricealert.dossier.ui.journal.journalOutcome
+import com.pricealert.dossier.ui.journal.journalPnl
 import com.pricealert.dossier.ui.journal.journalStrategies
 import com.pricealert.dossier.ui.journal.journalTradeDate
 import com.pricealert.dossier.ui.journal.parseJournalDate
@@ -132,8 +133,10 @@ class JournalRepository(
             }
             saved = strategyDao.allOnce()
         }
+        val allTrades = dao.allOnce()
+        repairInflatedRMultiplePnl(allTrades)
         val known = saved.map { it.name }.toMutableSet()
-        dao.allOnce().flatMap(::journalStrategies).distinct()
+        allTrades.flatMap(::journalStrategies).distinct()
             .filter { known.add(it) }
             .forEachIndexed { index, name ->
                 strategyDao.upsert(
@@ -143,6 +146,33 @@ class JournalRepository(
                     )
                 )
             }
+    }
+
+    /**
+     * Repairs decided position-box captures saved by an earlier build where `rMultiple`
+     * was multiplied by 100 (`2R` stored as `+200.00%` instead of `+2.00%`).
+     */
+    private suspend fun repairInflatedRMultiplePnl(trades: List<TradeEntity>) {
+        for (trade in trades) {
+            if (!trade.pnl.contains('%')) continue
+            val stored = journalPnl(trade.pnl) ?: continue
+            if (kotlin.math.abs(stored) < 5.0) continue
+            val entry = JournalResolver.priceOf(trade.entry) ?: continue
+            val stop = JournalResolver.priceOf(trade.stop) ?: continue
+            val exit = JournalResolver.priceOf(trade.exit) ?: continue
+            val risk = kotlin.math.abs(entry - stop)
+            if (risk <= 0.0) continue
+            val isLong = when (trade.direction.trim().lowercase(Locale.US)) {
+                "long", "buy" -> true
+                "short", "sell" -> false
+                else -> stop < entry
+            }
+            val r = (if (isLong) exit - entry else entry - exit) / risk
+            if (!r.isFinite() || kotlin.math.abs(r) < 0.05) continue
+            if (kotlin.math.abs(stored - r * 100.0) <= 0.02) {
+                dao.update(trade.copy(pnl = String.format(Locale.US, "%+.2f%%", r)))
+            }
+        }
     }
 
     suspend fun addStrategy(name: String) = withContext(Dispatchers.IO) {

@@ -15,6 +15,8 @@ import androidx.core.app.NotificationCompat
 import com.pricealert.dossier.MainActivity
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,10 +56,16 @@ class ServerService : Service() {
             Intent(context, ServerService::class.java).setAction(action)
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeGuard = CoroutineExceptionHandler { _, error ->
+        if (error !is CancellationException) {
+            Log.e(TAG, "server service job failed", error)
+        }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeGuard)
     private var promoted = false
 
-    /** One status collector, however often the OS redelivers the start intent. */
+    /** Latest start request and one status collector, however often the OS redelivers the intent. */
+    private var startJob: Job? = null
     private var statusJob: Job? = null
 
     private val manager: ServerManager?
@@ -79,6 +87,10 @@ class ServerService : Service() {
             // started with startForegroundService() without ever calling
             // startForeground() is a crash on Android 8+.
             promote("Stopping…")
+            startJob?.cancel()
+            startJob = null
+            statusJob?.cancel()
+            statusJob = null
             // Runs on the manager's scope: this service is about to be destroyed
             // and would cancel anything started on its own.
             server.shutdown("Stopped from the notification")
@@ -93,7 +105,7 @@ class ServerService : Service() {
         }
 
         val port = intent?.getIntExtra(EXTRA_PORT, 0)?.takeIf { it > 0 }
-        scope.launch {
+        startJob = scope.launch {
             val outcome = server.startEngine(port)
             when (outcome) {
                 is StartOutcome.Started -> {
@@ -212,6 +224,8 @@ class ServerService : Service() {
     override fun onDestroy() {
         // The engine, the WebSocket clients and every collector go down with the
         // service; a restart (START_STICKY) brings them back through onStartCommand.
+        startJob?.cancel()
+        startJob = null
         statusJob?.cancel()
         statusJob = null
         // The engine, its collectors and every WebSocket go down with the service.

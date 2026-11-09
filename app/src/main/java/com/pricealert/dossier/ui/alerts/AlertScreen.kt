@@ -247,6 +247,41 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            DossierButton(
+                text = "Test phone sound",
+                onClick = {
+                    if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission) {
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.testSound()
+                    }
+                },
+                variant = ButtonVariant.GHOST,
+                leadingIcon = Icons.Filled.NotificationsActive,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (currentMessage != null) {
+                Spacer(Modifier.height(10.dp))
+                AnimatedVisibility(visible = true) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.panel2)
+                            .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
+                            .padding(12.dp),
+                    ) {
+                        Text(
+                            currentMessage,
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 11.sp,
+                            color = palette.bone,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             DossierCard {
                 MonoLabel("New Alert", palette.red)
                 Spacer(Modifier.height(8.dp))
@@ -408,46 +443,7 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
             }
         }
 
-        item {
-            Spacer(Modifier.height(4.dp))
-            DossierButton(
-                text = "Test phone sound",
-                onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 && !hasNotifPermission) {
-                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        viewModel.testSound()
-                    }
-                },
-                variant = ButtonVariant.GHOST,
-                leadingIcon = Icons.Filled.NotificationsActive,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-        }
-
-        if (currentMessage != null) {
-            item {
-                AnimatedVisibility(visible = true) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(palette.panel2)
-                            .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
-                            .padding(12.dp),
-                    ) {
-                        Text(
-                            currentMessage,
-                            fontFamily = Dossier.fonts.jetbrainsMono,
-                            fontSize = 11.sp,
-                            color = palette.bone,
-                        )
-                    }
-                }
-            }
-        }
+        item { Spacer(Modifier.height(16.dp)) }
     }
 
     detailsAlert?.let { alert ->

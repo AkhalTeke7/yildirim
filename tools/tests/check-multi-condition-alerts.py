@@ -47,18 +47,24 @@ assert "if (bucketStart + stepMs > newestClosedEnd) continue" in ms, "Unclosed H
 assert "fun detectFvg(" in ms and "fun detectIfvg(" in ms and "fun detectRsi(" in ms
 assert "PostTouchConditionEvaluator.evaluateAll(" in engine
 
-# 2. Plain-language questions & multi-condition cards on both Phone and Web.
-for phrase in (
-    "Does structure shift require an FVG?",
-    "Must the same MSS pattern also appear on 5M?",
-    "Must a 5M FVG also form in the reversal direction?",
-    "Wait for Fair Value Gap (FVG)",
-    "Wait for Inverse FVG (IFVG)",
-    "Must RSI cross a threshold?",
-):
-    assert phrase in picker, f"Phone picker missing clear label: {phrase}"
-    assert phrase in web_cond, f"Web picker missing clear label: {phrase}"
+# 2. Top-level conditions & compact tooltip-driven UI on both Phone and Web.
+assert "Confirm after level touch" not in picker, "FVG/IFVG must be top-level, not nested under 'Confirm after level touch'"
+assert "Confirm after target touch" not in web_cond, "Web conditions must be top-level, not nested under 'Confirm after target touch'"
 
+for phrase in (
+    "Market structure shift",
+    "Fair Value Gap (FVG)",
+    "Inverse FVG (IFVG)",
+    "Require FVG for shift?",
+    "Also confirm 5M MSS?",
+    "Require 5M FVG?",
+    "Require RSI cross?",
+):
+    assert phrase in picker, f"Phone picker missing compact label: {phrase}"
+    assert phrase in web_cond, f"Web picker missing compact label: {phrase}"
+
+assert "InfoTip(" in picker, "Phone picker must use compact InfoTip tooltips"
+assert "data-tip" in web_cond, "Web picker must use compact data-tip tooltips"
 assert "buildConfirmationFields(" in web_alerts
 assert "buildConfirmationFields(" in web_markets
 

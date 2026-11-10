@@ -81,7 +81,7 @@ The design and the implementation notes live in `docs/chart-split-view.md`.
 | --- | --- | --- | --- |
 | Cursor, Trend, Ray, Extended line, Horizontal, Vertical, Box, Ellipse, Fibonacci, Parallel channel, Measure, Long, Short, Eraser | yes | yes | only Trend, Horizontal, Vertical, Box, Long, Short |
 | Freehand brush | — | yes | local to the browser |
-| Text note tool | note editing on a drawing only | yes (`text`) | local to the browser |
+| Text note tool | note editing on a drawing only | yes (`text`, typed in a card on the chart) | local to the browser |
 
 `sharedDrawingTools` in `FeatureRoutes.kt` is the six-tool whitelist; the browser
 mirrors it as `SUPPORTED_SYNC` in `chart.js` (`mergeDrawings` keeps everything else

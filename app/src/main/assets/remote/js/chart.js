@@ -14,6 +14,7 @@ import { tableLayout } from './pine-table-layout.js';
 import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
 import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
+import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
 
 const TOP_MARGIN = 0.06;
 const BOTTOM_MARGIN = 0.04;
@@ -116,12 +117,22 @@ const DRAWING_STYLE_KEY = 'yildirim.chart.drawingStyles.v1';
 const STYLE_TOOLS = new Set(DRAWING_TOOLS.map(({ id }) => id).filter(id => id !== 'none' && id !== 'erase'));
 const TEXT_FONTS = ['Vazirmatn', 'Inter', 'JetBrains Mono', 'Serif'];
 const TEXT_SIZES = [12, 14, 16, 18, 22, 26, 32];
+const TEXT_STYLE_KEYS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color'];
+/** Persian, Arabic and Hebrew notes are painted (and measured) right-to-left. */
+const isRtlText = (text) => /[\u0590-\u08ff]/.test(String(text || ''));
+const hexColor = (value) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null);
+/** A text drawing's typeface, with every missing or stale field defaulted. */
+function textStyle(drawing) {
+  return {
+    fontFamily: TEXT_FONTS.includes(drawing?.fontFamily) ? drawing.fontFamily : 'Vazirmatn',
+    fontSize: Math.min(48, Math.max(10, Number(drawing?.fontSize) || 16)),
+    fontWeight: [400, 500, 600, 700].includes(Number(drawing?.fontWeight)) ? Number(drawing.fontWeight) : 500,
+    fontStyle: drawing?.fontStyle === 'italic' ? 'italic' : 'normal',
+  };
+}
 function textFont(drawing) {
-  const family = TEXT_FONTS.includes(drawing?.fontFamily) ? drawing.fontFamily : 'Vazirmatn';
-  const style = drawing?.fontStyle === 'italic' ? 'italic ' : '';
-  const weight = [400, 500, 600, 700].includes(Number(drawing?.fontWeight)) ? Number(drawing.fontWeight) : 500;
-  const size = Math.min(48, Math.max(10, Number(drawing?.fontSize) || 16));
-  return `${style}${weight} ${size}px "${family}", sans-serif`;
+  const { fontFamily, fontSize, fontWeight, fontStyle } = textStyle(drawing);
+  return `${fontStyle === 'italic' ? 'italic ' : ''}${fontWeight} ${fontSize}px "${fontFamily}", sans-serif`;
 }
 function cleanDrawingStyle(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -212,7 +223,7 @@ export class LiveCandleTransition {
   running(now) { return this.time != null && this.from !== this.target && now - this.started < this.duration; }
 }
 
-export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onLevel = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null } = {}) {
+export function createChart(root, { onHover = null, onAlert = null, onBoxAlert = null, onLevel = null, onDrawingsChange = null, onToolChange = null, onSelectionChange = null, overlayHost = null } = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.width = '100%';
   canvas.style.height = '100%';
@@ -290,6 +301,31 @@ function saveDrawingStyles() {
   catch { /* Private browsing or storage denied: keep the choice for this session. */ }
   }
   const drawingHistory = new DrawingHistory();
+  // ---- Text notes ------------------------------------------------------------
+  // A note is typed in the card from `drawing/text-editor.js`, which replaced the
+  // browser's blocking prompt. While the card is open the note lives here and not
+  // in `drawings`: the chart paints it as a preview, and nothing is stored, sent
+  // to the phone or put on the undo stack until the user confirms it.
+  //   mode      'new' while placing a note, 'edit' while changing a stored one
+  //   draft     the note as typed so far — a complete text drawing
+  //   initial   what the card showed when it opened, to tell what was changed
+  //   ownColor  the colour stored on the note itself (none: it follows the theme)
+  //
+  // The card is mounted on `overlayHost` when the page offers one — the grid of
+  // split panes, so a note typed in a small pane is not squeezed into it — and
+  // on the chart's own root otherwise.
+  let textSession = null;
+  const textHost = overlayHost || root;
+  const textEditor = createTextEditor(textHost, {
+    fonts: TEXT_FONTS,
+    sizes: TEXT_SIZES,
+    limit: TEXT_NOTE_LIMIT,
+    focusTarget: canvas,
+    isRtl: isRtlText,
+    onInput: (value) => { if (textSession) { applyTextValue(textSession, value); schedule(); } },
+    onCommit: (value) => commitText(value),
+    onCancel: () => { textSession = null; schedule(); },
+  });
   let cursor = null;
   const positionTraceCache = new Map();
   let ratio = 1;
@@ -551,6 +587,7 @@ function saveDrawingStyles() {
   }
   function pushHistory() { drawingHistory.record(drawings); }
   function emitDrawings() {
+    dropOrphanText();
     onDrawingsChange?.(drawings.map((d) => ({ ...d })));
     schedule();
   }
@@ -563,6 +600,101 @@ function buildDrawing(kind, a, b) {
     if (kind === 'h') return { ...base, t2: a.t, p1: b.p, p2: b.p };
     if (kind === 'v') return { ...base, t1: b.t, t2: b.t };
     return base;
+  }
+
+  /** The start of a note's baseline, in the coordinates of the editor's host. */
+  function textAnchor(d) {
+    if (!geometry) return null;
+    const x = geometry.xOfTime(d.t1), y = geometry.yAt(d.p1);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const box = canvas.getBoundingClientRect(), frame = textHost.getBoundingClientRect();
+    return {
+      x: x + box.left - frame.left - textHost.clientLeft + textHost.scrollLeft,
+      y: y + box.top - frame.top - textHost.clientTop + textHost.scrollTop,
+    };
+  }
+  /** Copies what the card holds onto the note being typed. */
+  function applyTextValue(session, value) {
+    const d = session.draft;
+    d.text = String(value.text ?? '').slice(0, TEXT_NOTE_LIMIT);
+    Object.assign(d, textStyle(value));
+    // The swatch has to show some colour for a note that only follows the theme
+    // accent. Showing it is not choosing it: the colour is stored only once the
+    // user picks a different one.
+    const picked = hexColor(value.color);
+    if (picked && picked !== session.initial.color) d.color = picked;
+    else if (session.ownColor === undefined) delete d.color;
+    else d.color = session.ownColor;
+  }
+  /** A fresh session around `draft` (a copy the card is free to change). */
+  function textSessionFor(mode, draft) {
+    const color = hexColor(draft.color) || hexColor(style.accent) || hexColor(drawColor) || '#f0b90b';
+    return { mode, id: draft.id, draft, ownColor: draft.color, initial: { text: String(draft.text || ''), ...textStyle(draft), color } };
+  }
+  /** Opens the card on `session`; a note still being typed is kept first. */
+  function beginText(session, { autofocus = true } = {}) {
+    finishText();
+    const at = textAnchor(session.draft);
+    if (!at) return false;
+    textSession = session;
+    textEditor.open({ ...session.initial, x: at.x, y: at.y, mode: session.mode, autofocus });
+    schedule();
+    return true;
+  }
+  /** Keeps the note being typed, or drops it when it is still blank. */
+  function finishText() {
+    if (textEditor.isOpen()) textEditor.finish();
+    textSession = null;
+  }
+  /** Drops the note being typed without storing anything. */
+  function discardText() {
+    if (!textSession && !textEditor.isOpen()) return;
+    textSession = null;
+    textEditor.dismiss();
+    schedule();
+  }
+  /** An edit cannot outlive its note (deleted, undone, or replaced by a sync). */
+  function dropOrphanText() {
+    if (textSession?.mode === 'edit' && !drawings.some(d => d.id === textSession.id && d.tool === 'text')) discardText();
+  }
+  function commitText(value) {
+    const session = textSession;
+    textSession = null;
+    if (!session) return;
+    applyTextValue(session, value);
+    const typed = session.draft;
+    const next = { text: typed.text.trim(), ...textStyle(typed), color: hexColor(value.color) || session.initial.color };
+    // Only what the user actually changed is written — onto the note, and as the
+    // style the next note starts with (the same rule as the drawing menu).
+    const patch = {};
+    for (const key of ['text', ...TEXT_STYLE_KEYS]) if (next[key] !== session.initial[key]) patch[key] = next[key];
+    const remembered = Object.fromEntries(TEXT_STYLE_KEYS.filter(key => key in patch).map(key => [key, patch[key]]));
+    if (Object.keys(remembered).length) {
+      drawingStyles.tools.text = { ...drawingStyles.tools.text, ...remembered };
+      saveDrawingStyles();
+    }
+    if (session.mode === 'new') {
+      if (!next.text) { schedule(); return; }
+      pushHistory();
+      const drawing = { ...typed, text: next.text };
+      drawings.push(drawing);
+      setSelection([drawing.id], drawing.id, 'draw');
+      emitDrawings();
+      return;
+    }
+    const current = drawings.find(d => d.id === session.id && d.tool === 'text');
+    if (!current || !next.text || !Object.keys(patch).length) { schedule(); return; }
+    pushHistory();
+    drawings = drawings.map(d => (d.id === current.id ? { ...d, ...patch } : d));
+    // `edit`, not `tap`: the note changed, but nobody asked for its menu.
+    if (selectedIds.has(current.id)) notifySelection('edit');
+    emitDrawings();
+  }
+  /** Opens the card on a stored note. */
+  function editTextById(id) {
+    const target = drawings.find(d => d.id === id && d.tool === 'text');
+    if (!target) return false;
+    return beginText(textSessionFor('edit', { ...target }));
   }
 
   function selectedDrawing() { return drawings.find((drawing) => drawing.id === selectedId) || null; }
@@ -824,15 +956,18 @@ function buildDrawing(kind, a, b) {
    * (alert, lock, delete) without guessing from price levels; indicator boxes
    * have no drawing behind them and only expose their levels.
    */
+  const boxOf = (d) => ({ top: Math.max(d.p1, d.p2), bottom: Math.min(d.p1, d.p2), source: 'drawing',
+    id: d.id, tool: d.tool, locked: !!d.locked });
+  const levelOf = (d) => (d.tool === 'h'
+    ? { kind: 'horizontal', price: d.p1, id: d.id, tool: 'h', locked: !!d.locked }
+    : { kind: 'vertical', time: d.t1, id: d.id, tool: 'v', locked: !!d.locked });
   function boxAtPoint(x, y) {
     if (!geometry || regionOf(x, y) !== 'plot') return null;
     const { xOfTime, yAt, plot } = geometry;
     const contains = (left, right, top, bottom) =>
       x >= Math.min(left, right) && x <= Math.max(left, right) && y >= Math.min(top, bottom) && y <= Math.max(top, bottom);
     for (const d of [...drawings].reverse()) {
-      if (d.tool === 'rect' && contains(xOfTime(d.t1), xOfTime(d.t2), yAt(d.p1), yAt(d.p2)))
-        return { top: Math.max(d.p1, d.p2), bottom: Math.min(d.p1, d.p2), source: 'drawing',
-          id: d.id, tool: d.tool, locked: !!d.locked };
+      if (d.tool === 'rect' && contains(xOfTime(d.t1), xOfTime(d.t2), yAt(d.p1), yAt(d.p2))) return boxOf(d);
     }
     for (const box of [...(insights.boxes || [])].reverse()) {
       const right = box.extendRight || box.rightTime >= Number.MAX_SAFE_INTEGER / 8 ? plot.right : xOfTime(box.rightTime);
@@ -855,12 +990,10 @@ function buildDrawing(kind, a, b) {
     for (const d of [...drawings].reverse()) {
       if (d.tool === 'h') {
         const ly = yAt(d.p1);
-        if (Math.abs(y - ly) <= near)
-          return { kind: 'horizontal', price: d.p1, id: d.id, tool: 'h', locked: !!d.locked };
+        if (Math.abs(y - ly) <= near) return levelOf(d);
       } else if (d.tool === 'v') {
         const lx = xOfTime(d.t1);
-        if (Math.abs(x - lx) <= near)
-          return { kind: 'vertical', time: d.t1, id: d.id, tool: 'v', locked: !!d.locked };
+        if (Math.abs(x - lx) <= near) return levelOf(d);
       }
     }
     return null;
@@ -937,25 +1070,22 @@ function buildDrawing(kind, a, b) {
         awaitingSecondPoint = false;
         onToolChange?.('none');
       };
-      if (!anchor) { resetTextTool(); return; }
-      const text = window.prompt('Text note');
-      if (text && text.trim()) {
-        pushHistory();
-        const drawing = {
-          ...buildDrawing('text', anchor, anchor),
-          text: text.trim().slice(0, 160),
-          fontFamily: drawingStyles.tools.text?.fontFamily || 'Vazirmatn',
-          fontSize: drawingStyles.tools.text?.fontSize || 16,
-          fontWeight: drawingStyles.tools.text?.fontWeight || 500,
-          fontStyle: drawingStyles.tools.text?.fontStyle || 'normal',
-        };
-        drawings.push(drawing);
-        setSelection([drawing.id], drawing.id, 'draw');
-        emitDrawings();
-      }
-      // Text is a one-shot placement tool: after this click it always returns
-      // to the cursor, including when the user cancels the text dialog.
+      // Text is a one-shot placement tool: this click always returns it to the
+      // cursor, whether the note that follows is kept or cancelled. The reset
+      // comes first on purpose — the tool rail answers it by putting every chart
+      // back on the cursor, which must not happen to an editor that is open.
       resetTextTool();
+      canvas.style.cursor = 'grab';
+      if (!anchor) return;
+      // The note is typed in a card beside this spot, not in a browser dialog.
+      // The press must not hand the keyboard to the canvas behind that card.
+      event.preventDefault();
+      const blank = buildDrawing('text', anchor, anchor);
+      const session = textSessionFor('new', { ...blank, text: '', ...textStyle(blank) });
+      // A finger gets the keyboard on release: browsers only raise it from a
+      // completed tap, and a caret that opens under a moving finger is useless.
+      session.awaitingRelease = true;
+      beginText(session, { autofocus: event.pointerType !== 'touch' });
       return;
     }
     if (tool !== 'none') {
@@ -1032,7 +1162,16 @@ function buildDrawing(kind, a, b) {
         const start = pointOf(p.x, p.y);
         const originals = selectedDrawings();
         if (!originals.some(d => d.locked)) gesture = { mode: 'edit', originals, part: handle?.part || 'move', start, x: p.x, y: p.y, moved: false,
-          reopen };
+          reopen, pressed: hit.id };
+        // A locked drawing does not follow the pointer, but it still answers a
+        // tap: its menu is the only way back to "Unlock position". With no
+        // gesture at all it swallowed every press, so a locked note could not be
+        // moved, deleted or unlocked again, and the chart under it would not
+        // pan. Dragging from it pans the chart like dragging empty space.
+        else {
+          gesture = { mode: 'pick', x: p.x, y: p.y, moved: false, box: null, level: null, locked: true, pressed: hit.id };
+          canvas.style.cursor = 'pointer';
+        }
         canvas.focus({ preventScroll: true });
         schedule();
         return;
@@ -1144,6 +1283,8 @@ function buildDrawing(kind, a, b) {
     if (event.button !== undefined && event.button !== 0) return;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
+    // The press that placed a note is over: the caret belongs in its editor.
+    if (textSession?.awaitingRelease) textEditor.focus();
     if (gesture?.mode === 'edit' && editDraft) {
       pushHistory();
       const changed = new Map(editDraft.map(d => [d.id, d]));
@@ -1157,8 +1298,13 @@ function buildDrawing(kind, a, b) {
     // with it. This is the whole replacement for the old "box alert" mode.
     if (gesture?.mode === 'edit' && !gesture.moved && gesture.start) {
       const at = localPoint(event);
-      const box = boxAtPoint(at.x, at.y);
-      const level = box ? null : levelAtPoint(at.x, at.y);
+      // The menu belongs to the drawing that was pressed. A note or a line that
+      // lies over a rectangle used to open the rectangle's menu here (and hand
+      // it the selection), so its own menu could not be reached.
+      const pressed = gesture.pressed ? drawings.find(d => d.id === gesture.pressed) : null;
+      const ownsObjectMenu = !pressed || pressed.tool === 'rect' || pressed.tool === 'h' || pressed.tool === 'v';
+      const box = ownsObjectMenu ? boxAtPoint(at.x, at.y) : null;
+      const level = !ownsObjectMenu || box ? null : levelAtPoint(at.x, at.y);
       if (level || box) {
         gesture = null;
         canvas.style.cursor = 'grab';
@@ -1183,10 +1329,19 @@ function buildDrawing(kind, a, b) {
       draftPrice = null;
     }
     if (gesture?.mode === 'pick') {
-      if (gesture.level) onLevel?.(gesture.level);
-      else if (gesture.box) onBoxAlert?.(gesture.box);
+      const held = gesture.locked ? drawings.find(d => d.id === gesture.pressed) : null;
+      const { level, box } = gesture;
       gesture = null;
       canvas.style.cursor = 'grab';
+      if (held) {
+        // The tap on a locked selection: a box or a level opens its object menu
+        // where the page has one, everything else opens the selection menu —
+        // at once, because there is no drag for a first tap to wait for.
+        if (held.tool === 'rect' && onBoxAlert) onBoxAlert(boxOf(held));
+        else if ((held.tool === 'h' || held.tool === 'v') && onLevel) onLevel(levelOf(held));
+        else if (!multiSelectMode) notifySelection('tap');
+      } else if (level) onLevel?.(level);
+      else if (box) onBoxAlert?.(box);
       schedule();
       return;
     }
@@ -1271,8 +1426,9 @@ function buildDrawing(kind, a, b) {
       schedule();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && selectedDrawing()) {
       event.preventDefault(); deleteSelected();
-    } else if (event.key === 'Escape' && (gesture || draft || selectedId || tool !== 'none')) {
+    } else if (event.key === 'Escape' && (textSession || gesture || draft || selectedId || tool !== 'none')) {
       event.preventDefault();
+      discardText();
       for (const id of pointers.keys()) if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
       cancelGesture();
       if (tool !== 'none') { tool = 'none'; onToolChange?.('none'); }
@@ -1290,6 +1446,12 @@ function buildDrawing(kind, a, b) {
   };
   document.addEventListener('keydown', onWorkspaceKey);
   canvas.addEventListener('pointerup', endPointer);
+  // Some browsers move focus to the canvas only when the click completes.
+  canvas.addEventListener('click', () => {
+    if (!textSession?.awaitingRelease) return;
+    textSession.awaitingRelease = false;
+    textEditor.focus();
+  });
   canvas.addEventListener('pointercancel', () => { cancelGesture(); schedule(); });
   canvas.addEventListener('lostpointercapture', (event) => {
     pointers.delete(event.pointerId);
@@ -1622,6 +1784,11 @@ function buildDrawing(kind, a, b) {
     }
     clampOffset();
     geometry = makeGeometry(width, height);
+    // The note's editor stays beside its anchor through a zoom or a resize.
+    if (textSession && !forcedRatio) {
+      const at = textAnchor(textSession.draft);
+      if (at) textEditor.moveTo(at.x, at.y);
+    }
     const { plot, start, end, slot, low, span, xAt, yAt } = geometry;
     const candles = snapshot.candles.slice(start, end);
     // One bad drawing must not end the frame half-painted. The layer helpers
@@ -1883,9 +2050,15 @@ function buildDrawing(kind, a, b) {
   function drawDrawings(liveClose) {
     if (!geometry) return;
     const changed = editDraft ? new Map(editDraft.map(d => [d.id, d])) : null;
-    const base = changed ? drawings.map(d => changed.get(d.id) || d) : drawings;
+    let base = changed ? drawings.map(d => changed.get(d.id) || d) : drawings;
+    // The note in the editor is painted as it is typed: in place of the stored
+    // one while it is edited, as one more drawing while it is placed.
+    const typing = textSession?.draft || null;
+    if (typing && textSession.mode === 'edit') {
+      base = base.map(d => (d.id === typing.id ? { ...d, text: typing.text, ...textStyle(typing), color: typing.color } : d));
+    } else if (typing && typing.text.trim()) base = [...base, typing];
     const all = draft ? [...base, draft] : base;
-    if (!all.length) return;
+    if (!all.length && !typing) return;
     const { plot, xOfTime, yAt } = geometry;
     const hoveredId = cursor && tool === 'none' && !gesture && regionOf(cursor.x, cursor.y) === 'plot' ? hitTest(cursor.x, cursor.y)?.id : null;
     ctx.save();
@@ -1985,7 +2158,7 @@ function buildDrawing(kind, a, b) {
         case 'text': {
           const text = String(d.text || '');
           ctx.font = textFont(d);
-          const rtl = /[\u0590-\u08ff]/.test(text);
+          const rtl = isRtlText(text);
           ctx.direction = rtl ? 'rtl' : 'ltr';
           ctx.textAlign = 'start';
           ctx.textBaseline = 'alphabetic';
@@ -2164,6 +2337,44 @@ function buildDrawing(kind, a, b) {
       ctx.beginPath(); ctx.rect(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top); ctx.stroke();
       ctx.setLineDash([]);
     }
+    // Never in an exported picture: the marker is an editing aid, not a drawing.
+    if (typing && !forcedRatio) drawTextMarker(typing);
+    ctx.restore();
+  }
+
+  /**
+   * Marks the note in the editor: a caret where the text will start while it is
+   * blank, a dashed frame around it once there is something to frame.
+   */
+  function drawTextMarker(d) {
+    const x = geometry.xOfTime(d.t1), y = geometry.yAt(d.p1);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const { fontSize } = textStyle(d);
+    const text = String(d.text || '');
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = style.accent;
+    ctx.beginPath();
+    if (!text.trim()) {
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([]);
+      ctx.moveTo(x, y - fontSize * 0.92); ctx.lineTo(x, y + fontSize * 0.24);
+    } else {
+      const rtl = isRtlText(text);
+      ctx.font = textFont(d);
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = 'start';
+      ctx.textBaseline = 'alphabetic';
+      const metrics = ctx.measureText(text);
+      // Ink bounds where the browser reports them (italics lean past the advance).
+      const before = Number.isFinite(metrics.actualBoundingBoxLeft) ? metrics.actualBoundingBoxLeft : (rtl ? metrics.width : 0);
+      const after = Number.isFinite(metrics.actualBoundingBoxRight) ? metrics.actualBoundingBoxRight : (rtl ? 0 : metrics.width);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.rect(x - before - 6, y - fontSize * 1.05 - 2, before + after + 12, fontSize * 1.5 + 4);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
   }
 
@@ -2355,7 +2566,9 @@ function buildDrawing(kind, a, b) {
       const changed = next && (symbolChanged || next.interval !== snapshot.interval);
       if (changed) {
         if (!symbolChanged && pendingOffset === null) pendingOffset = offsetBars;
-        // Never carry an unfinished gesture into another set of candles.
+        // Never carry an unfinished gesture into another set of candles — nor a
+        // half-typed note: storing it now could file it under the wrong chart.
+        discardText();
         cancelGesture();
         selectDrawing(null);
         cursor = null;
@@ -2459,10 +2672,16 @@ function buildDrawing(kind, a, b) {
       // Undo snapshots must never overwrite newer changes from another device.
       if (!sameDrawings(incoming, drawings)) drawingHistory.clear();
       drawings = incoming;
+      dropOrphanText();
       setSelection([...selectedIds], selectedId);
       schedule();
     },
-    setTool(next) { cancelGesture(); tool = next || 'none'; if (tool !== 'none') selectDrawing(null); canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule(); },
+    setTool(next) {
+      // Arming another tool keeps the note being typed. Returning to the cursor
+      // must not touch it: placing a note is exactly what sends the rail there.
+      if ((next || 'none') !== 'none') finishText();
+      cancelGesture(); tool = next || 'none'; if (tool !== 'none') selectDrawing(null); canvas.style.cursor = tool === 'none' ? 'grab' : 'crosshair'; schedule();
+    },
     getTool() { return tool; },
     deleteSelected,
     setMultiSelectMode(active) { multiSelectMode = !!active; },
@@ -2519,10 +2738,21 @@ function buildDrawing(kind, a, b) {
       drawings = drawings.map(d => d.id === selectedId ? { ...d, note } : d);
       notifySelection(); emitDrawings();
     },
+    /**
+     * Open the in-chart editor on a stored text note: the same card that places
+     * a new one, beside the note, with its text, typeface and colour.
+     */
+    editText(id) { return editTextById(id); },
+    editSelectedText() {
+      const selected = selectedDrawing();
+      return !!selected && selectedIds.size === 1 && editTextById(selected.id);
+    },
+    /** True while a note is being typed in the editor. */
+    isEditingText() { return textEditor.isOpen(); },
     setSelectedText(text) {
       const selected = selectedDrawing();
       if (!selected || selected.tool !== 'text' || selectedIds.size !== 1) return;
-      const value = String(text ?? '').trim().slice(0, 160);
+      const value = String(text ?? '').trim().slice(0, TEXT_NOTE_LIMIT);
       if (value === (selected.text || '')) return;
       pushHistory();
       drawings = drawings.map(d => d.id === selectedId ? { ...d, text: value } : d);
@@ -2667,6 +2897,8 @@ function buildDrawing(kind, a, b) {
       return selected ? handles(selected).map(({ part, x, y }) => ({ part, x, y })) : [];
     },
     destroy() {
+      textSession = null;
+      textEditor.destroy();
       observer.disconnect();
       document.removeEventListener('keydown', onWorkspaceKey);
       document.removeEventListener('visibilitychange', onVisibilityChange);

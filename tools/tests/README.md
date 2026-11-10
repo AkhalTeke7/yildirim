@@ -958,3 +958,45 @@ indicator layers and quick list instead of gating overlays on the focused pane;
 starts at 100% and ends at 0%, with the standard retracement levels between.
 `run-native-drawing.sh` compiles the same `fibLevelY()` math against a JVM stub;
 neither is an Android build or an on-device test.
+
+### Text notes typed on the chart
+
+```sh
+node --experimental-default-type=module tools/tests/chart-text-editor.mjs
+python3 tools/tests/check-chart-text-tool.py
+```
+
+The text tool used to ask for its note with `window.prompt('Text note')` — a
+browser dialog that froze the page, ignored the theme and covered the spot being
+labelled. It now opens a small card beside the click (`js/drawing/text-editor.js`)
+and the chart paints the note behind it as it is typed. `chart-text-editor.mjs`
+drives the real `chart.js` in jsdom: a click opens the card and stores nothing
+yet; Enter, **Place** and a press elsewhere keep the note, Escape drops it; keys
+typed in the card never reach the chart's shortcuts; font, size, weight, slant
+and colour land on the drawing and seed the next note; **Edit text** reopens the
+same card on a stored note as one undo step; a half-typed note is dropped, not
+moved, when the symbol or interval changes. `window.prompt` is replaced by a
+counter and must stay at zero. jsdom has no layout, so where the card sits and
+how it looks is a browser question — `node tools/preview-dashboard.mjs`.
+
+### Locked drawings, and whose menu a tap opens
+
+```sh
+node --experimental-default-type=module tools/tests/chart-locked-drawing.mjs
+```
+
+**Lock position** sits right above **Delete** in the drawing menu. A locked
+drawing then started no gesture at all, and the menu only opened at the end of a
+gesture — so the one row that could unlock it was out of reach, while dragging,
+the Delete key, the eraser and **Clear drawings** all skip locked drawings and
+nothing on the canvas shows a lock. A note locked by one stray click was stuck
+for good. The test pins the way back: one tap on a locked drawing opens its menu,
+a drag from it pans the chart, it still resists move/Delete/eraser/clear-all
+while locked, and it moves and deletes again once unlocked. The same file covers
+the neighbouring complaint: a note lying over a rectangle used to open the
+*rectangle's* menu, so **Delete** removed the box and left the note; the tap now
+belongs to the drawing that was pressed.
+
+Not covered here, and only checked in a real browser: in the split view the menu
+rows of a side pane's drawing used to act on the main chart. `views/markets.js`
+now sends them to the chart that owns the selection (`menuChart()`).

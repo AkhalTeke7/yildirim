@@ -22,4 +22,19 @@ assert "label: 'Font size'" in text_menu
 assert "label: 'Font style'" in text_menu
 assert "Alert" not in text_menu and "alert" not in text_menu.lower()
 assert "font-family: 'Vazirmatn'" in styles
-print("OK — Text is one-shot, draggable, Persian RTL, and has a non-alert font/color toolbar")
+
+# The note is typed in the chart's own editor card, never in a browser prompt:
+# `window.prompt` blocks the page, ignores the theme and cannot style the note.
+editor = (ROOT / "app/src/main/assets/remote/js/drawing/text-editor.js").read_text()
+assert "window.prompt" not in chart, "the text tool must not fall back to a browser prompt"
+assert "from './drawing/text-editor.js'" in chart and "createTextEditor(" in chart
+assert "export function createTextEditor(" in editor
+assert "export const TEXT_NOTE_LIMIT = 160" in editor
+# The editor stays a leaf module: no component kit, no view code.
+assert "import " not in editor, "drawing/text-editor.js must not import other dashboard modules"
+assert ".chart-text-editor {" in styles
+# "Edit text" reopens that same card on the stored note instead of a modal.
+assert "editText(id)" in chart
+edit_text = menu.split("const editDrawingText = () => {", 1)[1].split("const editPosition", 1)[0]
+assert ".editText(id)" in edit_text and "modal(" not in edit_text
+print("OK — Text is one-shot, typed in its own editor, draggable, Persian RTL, and has a non-alert font/color toolbar")

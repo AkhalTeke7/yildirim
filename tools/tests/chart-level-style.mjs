@@ -156,13 +156,25 @@ assert(bottomRightText.y > topLeftText.y, 'bottom alignment moves the label belo
 
 // 4. Text is one-shot, Persian-friendly and draggable. Its toolbar-facing style
 //    properties change the canvas font without enabling any alert action.
+//    The note is typed in the chart's own editor card (drawing/text-editor.js);
+//    a browser prompt here would block the page, so it must never be asked for.
 const canvas = root.querySelector('canvas');
-window.prompt = () => 'سلام بازار';
+window.prompt = () => { throw new Error('the text tool must not open a browser prompt'); };
 chart.setTool('text');
 press(300, 200);
 await wait();
+const noteInput = root.querySelector('.chart-text-editor__input');
+assert(noteInput, 'one click opens the in-chart text editor');
+assert.equal(chart.getDrawings().some((drawing) => drawing.tool === 'text'), false, 'nothing is stored until the note is confirmed');
+assert.equal(toolChanges.at(-1), 'none', 'the click itself returns the tool to the cursor');
+noteInput.value = 'سلام بازار';
+noteInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+noteInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+await wait();
+assert.equal(root.querySelector('.chart-text-editor'), null, 'Enter closes the editor');
 let textDrawing = chart.getDrawings().find((drawing) => drawing.tool === 'text');
-assert(textDrawing, 'one click creates the text drawing');
+assert(textDrawing, 'Enter places the text drawing');
+assert.equal(textDrawing.text, 'سلام بازار');
 assert.equal(textDrawing.fontFamily, 'Vazirmatn', 'Persian-friendly family is the default');
 assert.equal(textDrawing.fontSize, 16, 'text starts at a readable size');
 assert.equal(toolChanges.at(-1), 'none', 'placing one text item returns to cursor mode');

@@ -92,6 +92,12 @@ export default async function marketsView(ctx, container, feature) {
   });
   let objectMenuTarget = null;
   let selectedDrawing = null;
+  /** The chart (shared or pane) that reported `selectedDrawing`. */
+  let selectedDrawingChart = null;
+  // The drawing menu acts on the chart that owns the selection. A split pane
+  // has a chart of its own: sent to the shared chart, "Delete" or "Unlock
+  // position" on a pane's drawing did nothing — or hit another drawing.
+  const menuChart = () => selectedDrawingChart || chart;
   const editDrawingNote = () => {
     if (!selectedDrawing) return;
     const id = selectedDrawing.id;
@@ -100,21 +106,23 @@ export default async function marketsView(ctx, container, feature) {
       placeholder: 'Add a note', onInput: value => { note = value.slice(0, 160); } }),
       actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
         button('Save text', { onClick: () => {
-          if (selectedDrawing?.id === id) chart.setSelectedNote(note);
+          if (selectedDrawing?.id === id) menuChart().setSelectedNote(note);
           dialog.close();
         } })] });
   };
+  // A text note is edited where it sits, in the chart's own editor card — the
+  // same one that places a new note — instead of a dialog over the chart. The
+  // note may live on the shared chart or on a split pane, so ask whichever
+  // chart reported the selection.
   const editDrawingText = () => {
     if (selectedDrawing?.tool !== 'text') return;
     const id = selectedDrawing.id;
-    let text = selectedDrawing.text || '';
-    const dialog = modal({ title: 'Edit text', body: field({ label: 'Chart text', value: text,
-      placeholder: 'Write a label (Persian supported)', onInput: value => { text = value.slice(0, 160); } }),
-      actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
-        button('Save text', { onClick: () => {
-          if (selectedDrawing?.id === id) chart.setSelectedText(text);
-          dialog.close();
-        } })] });
+    const charts = [selectedDrawingChart, chart, ...[...paneCharts.values()].map(entry => entry.chart)];
+    const owner = charts.find(candidate => candidate?.findDrawing?.(id)?.tool === 'text');
+    if (!owner) return;
+    // The menu steps aside so it does not cover the note being rewritten.
+    drawingMenu.style.display = 'none';
+    owner.editText(id);
   };
   const editPosition = () => {
     if (!selectedDrawing || !['long', 'short'].includes(selectedDrawing.tool) || selectedDrawing.locked) return;
@@ -128,7 +136,7 @@ export default async function marketsView(ctx, container, feature) {
       actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }),
         button('Save levels', { onClick: () => {
           if (selectedDrawing?.id !== id || ![entry, target, stop].every(v => v.trim()) ||
-              !chart.setSelectedPosition({ entry: Number(entry), target: Number(target), stop: Number(stop) })) {
+              !menuChart().setSelectedPosition({ entry: Number(entry), target: Number(target), stop: Number(stop) })) {
             error.textContent = 'Enter finite prices with stop and target on the correct sides of entry.'; return;
           }
           dialog.close();
@@ -147,14 +155,14 @@ export default async function marketsView(ctx, container, feature) {
     el('span', { class: 'chart-dmenu__grip', 'aria-hidden': 'true', text: '⠿' }));
   drawingMenu.append(dmenuHead, el('div', { class: 'chart-dmenu__sep' }), dmenuList);
   const selectedColor = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Line color',
-    onInput: event => chart.setSelectedStyle({ color: event.target.value }) });
+    onInput: event => menuChart().setSelectedStyle({ color: event.target.value }) });
   const selectedFill = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#f0b90b', 'aria-label': 'Fill color',
-    onInput: event => chart.setSelectedStyle({ fillColor: event.target.value }) });
+    onInput: event => menuChart().setSelectedStyle({ fillColor: event.target.value }) });
   drawingMenu.append(selectedColor, selectedFill);
   const targetColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#22a86d', 'aria-label': 'Target zone color',
-    onInput: event => chart.setSelectedStyle({ targetColor: event.target.value }) });
+    onInput: event => menuChart().setSelectedStyle({ targetColor: event.target.value }) });
   const stopColorProbe = el('input', { class: 'chart-dmenu__colorprobe', type: 'color', value: '#e34f57', 'aria-label': 'Stop zone color',
-    onInput: event => chart.setSelectedStyle({ stopColor: event.target.value }) });
+    onInput: event => menuChart().setSelectedStyle({ stopColor: event.target.value }) });
   drawingMenu.append(targetColorProbe, stopColorProbe);
 
   const FILL_TOOLS = new Set(['rect', 'ellipse', 'channel']);
@@ -283,14 +291,14 @@ export default async function marketsView(ctx, container, feature) {
       rows.push(dmenuRow({ icon: 'droplet', label: 'Fill opacity', trailing: opacityMixed ? 'Mixed' : `${Math.round(opacityNow * 100)}%`,
         choices: OPACITY_STEPS.map(value => ({ value, label: `${Math.round(value * 100)}%` })),
         selectedChoice: opacityNow,
-        onChoose: (value) => chart.setSelectedStyle({ fillOpacity: value }) }));
+        onChoose: (value) => menuChart().setSelectedStyle({ fillOpacity: value }) }));
     }
     if (drawing?.tool !== 'text') {
       // Explicit vertical pickers make precise stroke selection quick on touch and desktop.
       rows.push(dmenuRow({ icon: 'lineWeight', label: 'Width', trailing: widthMixed ? 'Mixed' : `${widthNow}px`,
         choices: WIDTH_STEPS.map(value => ({ value, label: `${value}px`, preview: 'width' })),
         selectedChoice: widthNow,
-        onChoose: (value) => chart.setSelectedStyle({ width: value }) }));
+        onChoose: (value) => menuChart().setSelectedStyle({ width: value }) }));
       // Freehand and ellipse paths are not suitable for a dash control.
       const supportsDashStyle = selection.some((item) => !['brush', 'ellipse', 'text'].includes(item.tool));
       if (supportsDashStyle) {
@@ -301,7 +309,7 @@ export default async function marketsView(ctx, container, feature) {
             { value: 'dotted', label: 'DOT', preview: 'dotted' },
           ],
           selectedChoice: dashKey(firstDashSource?.dash),
-          onChoose: (value) => chart.setSelectedStyle({ dash: dashArg(value) }) }));
+          onChoose: (value) => menuChart().setSelectedStyle({ dash: dashArg(value) }) }));
       }
     }
     if (single && drawing.tool === 'text') {
@@ -311,17 +319,17 @@ export default async function marketsView(ctx, container, feature) {
       const italic = drawing.fontStyle === 'italic';
       rows.push(dmenuRow({ icon: 'text', label: 'Font family', trailing: family,
         choices: TEXT_FONT_CHOICES.map(value => ({ value, label: value })), selectedChoice: family,
-        onChoose: value => chart.setSelectedStyle({ fontFamily: value }) }));
+        onChoose: value => menuChart().setSelectedStyle({ fontFamily: value }) }));
       rows.push(dmenuRow({ icon: 'lineWeight', label: 'Font size', trailing: `${size}px`,
         choices: TEXT_SIZE_CHOICES.map(value => ({ value, label: `${value}px` })), selectedChoice: size,
-        onChoose: value => chart.setSelectedStyle({ fontSize: value }) }));
+        onChoose: value => menuChart().setSelectedStyle({ fontSize: value }) }));
       rows.push(dmenuRow({ icon: 'lineStyle', label: 'Font style', trailing: italic ? (weight >= 600 ? 'BOLD ITALIC' : 'ITALIC') : (weight >= 600 ? 'BOLD' : 'REGULAR'),
         choices: [
           { value: 'regular', label: 'REGULAR' }, { value: 'bold', label: 'BOLD' },
           { value: 'italic', label: 'ITALIC' }, { value: 'bold-italic', label: 'BOLD ITALIC' },
         ],
         selectedChoice: italic ? (weight >= 600 ? 'bold-italic' : 'italic') : (weight >= 600 ? 'bold' : 'regular'),
-        onChoose: value => chart.setSelectedStyle({ fontWeight: value.includes('bold') ? 700 : 500, fontStyle: value.includes('italic') ? 'italic' : 'normal' }) }));
+        onChoose: value => menuChart().setSelectedStyle({ fontWeight: value.includes('bold') ? 700 : 500, fontStyle: value.includes('italic') ? 'italic' : 'normal' }) }));
     }
     // Equilibrium line through the box — tap cycles OFF → SOLID → DASH → DOT.
     if (single && drawing.tool === 'rect') {
@@ -333,7 +341,7 @@ export default async function marketsView(ctx, container, feature) {
           preview: value === 'none' ? null : value === 'dash' ? 'dashed' : value === 'dot' ? 'dotted' : 'solid',
         })),
         selectedChoice: midNow,
-        onChoose: (value) => chart.setSelectedStyle({ midLine: value === 'none' ? null : value }) }));
+        onChoose: (value) => menuChart().setSelectedStyle({ midLine: value === 'none' ? null : value }) }));
     }
     // Channel width — ratio of the channel span, like the phone.
     if (selection.some(d => d.tool === 'channel')) {
@@ -343,7 +351,7 @@ export default async function marketsView(ctx, container, feature) {
       rows.push(dmenuRow({ icon: 'channelWidth', label: 'Channel width', trailing: ratio == null ? 'CH 50%' : `CH ${Math.round(ratio * 100)}%`,
         choices: CHANNEL_RATIOS.map(value => ({ value, label: `CH ${Math.round(value * 100)}%` })),
         selectedChoice: ratio == null ? 0.5 : CHANNEL_RATIOS.reduce((nearest, value) => Math.abs(value - ratio) < Math.abs(nearest - ratio) ? value : nearest, CHANNEL_RATIOS[0]),
-        onChoose: (value) => chart.setSelectedStyle({ channelWidth: Math.min(400, Math.max(4, Math.round(span * value))) }) }));
+        onChoose: (value) => menuChart().setSelectedStyle({ channelWidth: Math.min(400, Math.max(4, Math.round(span * value))) }) }));
     }
     // Target / stop zone colors — single long/short only, like the phone toolbar.
     if (single && ['long', 'short'].includes(drawing.tool)) {
@@ -366,29 +374,35 @@ export default async function marketsView(ctx, container, feature) {
       rows.push(dmenuRow({ icon: 'text', label: 'Text position', trailing: NOTE_POSITION_LABELS[notePosition],
         choices: NOTE_POSITION_CHOICES.map(value => ({ value, label: NOTE_POSITION_LABELS[value] })),
         selectedChoice: notePosition,
-        onChoose: value => chart.setSelectedStyle({ notePosition: value }) }));
+        onChoose: value => menuChart().setSelectedStyle({ notePosition: value }) }));
     }
     // Duplicate.
     rows.push(dmenuRow({ icon: 'copy', label: multi ? 'Duplicate all' : 'Duplicate',
-      onClick: () => { if (!chart.duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } }));
+      onClick: () => { if (!menuChart().duplicateSelected()) toast('The phone supports up to 400 shared drawings per instrument.', { tone: 'error' }); } }));
     // Ungroup — only when something in the selection is grouped.
-    if (selection.some(d => d.groupId)) rows.push(dmenuRow({ icon: 'ungroup', label: 'Ungroup', onClick: () => chart.ungroupSelected() }));
+    if (selection.some(d => d.groupId)) rows.push(dmenuRow({ icon: 'ungroup', label: 'Ungroup', onClick: () => menuChart().ungroupSelected() }));
     // Group — multi only, and only when every selected drawing lives in the same storage bucket.
     if (multi) {
       const buckets = new Set(selection.map(d => (SHARED_TOOLS.has(d.tool) ? 'shared' : 'local')));
       if (buckets.size <= 1) {
         rows.push(dmenuRow({ icon: 'group', label: 'Group',
-          onClick: () => { if (!chart.groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' }); } }));
+          onClick: () => { if (!menuChart().groupSelected()) toast('Group shared tools together, or browser-only tools together.', { tone: 'error' }); } }));
       } else {
         rows.push(el('div', { class: 'chart-dmenu__hint', text: 'Group works on shared or local tools separately.' }));
       }
     }
+    // A locked drawing looks like any other on the canvas, so the menu says why
+    // it will not move and why Delete is greyed out.
+    if (selection.some(d => d.locked)) {
+      rows.push(el('div', { class: 'chart-dmenu__hint chart-dmenu__hint--locked', role: 'note',
+        text: single ? 'Locked. Unlock to move or delete.' : 'Includes a locked drawing. Select it on its own to unlock it.' }));
+    }
     // Lock — single selection only, like the phone.
     if (single) {
-      rows.push(dmenuRow({ icon: drawing.locked ? 'unlock' : 'lock', label: drawing.locked ? 'Unlock position' : 'Lock position', onClick: () => chart.toggleSelectedLock() }));
+      rows.push(dmenuRow({ icon: drawing.locked ? 'unlock' : 'lock', label: drawing.locked ? 'Unlock position' : 'Lock position', onClick: () => menuChart().toggleSelectedLock() }));
     }
     // Delete — disabled while any locked drawing is selected (existing behaviour).
-    rows.push(dmenuRow({ icon: 'trash', label: 'Delete', danger: true, disabled: selection.some(d => d.locked), onClick: () => chart.deleteSelected() }));
+    rows.push(dmenuRow({ icon: 'trash', label: 'Delete', danger: true, disabled: selection.some(d => d.locked), onClick: () => menuChart().deleteSelected() }));
     dmenuList.replaceChildren(...rows);
   }
 
@@ -1491,6 +1505,8 @@ export default async function marketsView(ctx, container, feature) {
 
   chartRoot.append(replayOverlay);
   chart = createChart(chartRoot, {
+    // The text-note editor floats over the whole pane grid, not one pane.
+    overlayHost: paneGrid,
     onAlert: reviewAlert,
     onBoxAlert: (box) => openObjectMenu(box ? { ...box, kind: 'box' } : null),
     onLevel: (level) => openObjectMenu(level),
@@ -1498,6 +1514,7 @@ export default async function marketsView(ctx, container, feature) {
     onToolChange: selectDrawingTool,
     onSelectionChange: (drawing, selection = [], reason = 'tap') => {
       selectedDrawing = drawing;
+      if (drawing) selectedDrawingChart = chart;
       if (!drawing) { drawingMenu.style.display = 'none'; return; }
       // The menu is a deliberate-click affordance. A first draw, a drag or a
       // resize selects the tool but must not cover the candles mid-gesture;
@@ -2260,12 +2277,14 @@ export default async function marketsView(ctx, container, feature) {
     paneGrid.appendChild(root);
     entry = { root, label, chart: null, indicatorList: paneIndicatorList, snapshot: { symbol: '', interval: '' } };
     const paneChart = createChart(root, {
+      overlayHost: paneGrid,
       onBoxAlert: box => openObjectMenu(box ? { ...box, kind: 'box', pane: index } : null),
       onDrawingsChange: (list) => persistDrawingsForPane(entry.snapshot, list),
       onToolChange: selectDrawingTool,
       onSelectionChange: (drawing, selection = [], reason = 'tap') => {
         // Share global selection but show menu per pane
         selectedDrawing = drawing;
+        if (drawing && entry.chart) selectedDrawingChart = entry.chart;
         if (!drawing) { drawingMenu.style.display = 'none'; return; }
         if (reason !== 'tap') { if (drawingMenu.style.display !== 'none') drawingMenu.style.display = 'none'; return; }
         buildDrawingMenu(drawing, selection);
@@ -2313,6 +2332,12 @@ export default async function marketsView(ctx, container, feature) {
       entry.chart.destroy?.();
     } catch (error) {
       // A pane that never finished building has nothing to release.
+    }
+    // The menu must not keep acting on a chart that is gone.
+    if (selectedDrawingChart === entry.chart) {
+      selectedDrawingChart = null;
+      selectedDrawing = null;
+      drawingMenu.style.display = 'none';
     }
     insightGeneration += 1;
     entry.root.remove();

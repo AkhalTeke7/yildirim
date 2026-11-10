@@ -1359,7 +1359,9 @@ td.mono-cell {
 
 /* Remote chart workspace and the app's trade-dossier layout. */
 /* Split view: one grid holds 1 or 2 charts; each one owns its canvas. */
-.chart-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+/* Positioned: the text-note editor floats over the whole grid, so a note typed
+   in a small split pane still gets a full-size card (see .chart-text-editor). */
+.chart-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); position: relative; }
 .chart-grid > .chart { min-width: 0; }
 .chart-grid[data-layout='split-v'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 /* Pane rows breathe with the window instead of pinning one pixel count. */
@@ -2837,6 +2839,9 @@ html[dir='rtl'] .ai-composer textarea { unicode-bidi: plaintext; }
 .chart-dmenu__label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-dmenu__trailing { flex: 0 0 auto; font: 500 10.5px/1 'JetBrains Mono', monospace; color: var(--muted); }
 .chart-dmenu__hint { padding: 7px 10px; font: 10px/1.5 'Inter', sans-serif; color: var(--muted); }
+/* A locked drawing looks like any other on the canvas, so its menu says why it
+   stays put and why Delete is greyed out. */
+.chart-dmenu__hint--locked { margin: 4px 6px 2px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--bone); font-size: 10.5px; }
 .chart-dmenu__colorprobe { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 @media (max-width: 480px) { .chart-dmenu { width: min(208px, calc(100% - 12px)); } .chart-dmenu__item { padding: 10px; } }
 
@@ -3719,3 +3724,104 @@ button[data-tip], [role='button'][data-tip] { cursor: pointer; }
     transition-delay: 0s !important;
   }
 }
+
+/* ---- Chart text-note editor (js/drawing/text-editor.js) --------------------
+   The card the text tool opens in place of the browser's prompt. It sits on the
+   same toolbar tokens as the drawing menu, so every theme styles it for free,
+   and it is positioned by the chart beside the note being typed. It is mounted
+   on the pane grid rather than inside one pane, so a small split pane cannot
+   clip it. 52 keeps it over the pinned palette (50) and under the menu scrim
+   (55) and drawer (60). */
+.chart-text-editor {
+  position: absolute; z-index: 52; top: 6px; left: 6px;
+  width: min(332px, calc(100% - 12px)); max-height: calc(100% - 12px);
+  display: flex; flex-direction: column;
+  border: 1px solid var(--toolbar-border); border-radius: var(--toolbar-radius);
+  background: var(--toolbar-bg); color: var(--bone); box-shadow: var(--toolbar-shadow);
+  font: 12px/1.4 'Inter', sans-serif; text-align: start;
+  animation: chart-text-editor-in .14s ease-out;
+}
+@keyframes chart-text-editor-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* The pointer that ties the card to the note. The chart switches it off when the
+   card had to be pushed away from the note or was dragged by hand. */
+.chart-text-editor::before {
+  content: ''; position: absolute; left: var(--chart-text-editor-arrow, 50%);
+  width: 10px; height: 10px; margin-left: -5px;
+  background: var(--toolbar-bg); border: 1px solid var(--toolbar-border); transform: rotate(45deg);
+}
+.chart-text-editor[data-side='below']::before { top: -6px; border-right: 0; border-bottom: 0; }
+.chart-text-editor[data-side='above']::before { bottom: -6px; border-left: 0; border-top: 0; }
+/* Beside the note (a chart too short for the card above or below it). */
+.chart-text-editor[data-side='left']::before,
+.chart-text-editor[data-side='right']::before { top: var(--chart-text-editor-arrow, 50%); margin: -5px 0 0; }
+.chart-text-editor[data-side='left']::before { left: auto; right: -6px; border-left: 0; border-bottom: 0; }
+.chart-text-editor[data-side='right']::before { left: -6px; border-right: 0; border-top: 0; }
+.chart-text-editor[data-arrow='off']::before { display: none; }
+.chart-text-editor__head { position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 6px 4px 12px; cursor: grab; touch-action: none; user-select: none; }
+.chart-text-editor__head:active { cursor: grabbing; }
+.chart-text-editor__badge { flex: 0 0 20px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--bone) 10%, transparent); color: var(--bone); }
+.chart-text-editor__title { flex: 1 1 auto; min-width: 0; font: 600 10px/1.2 'Inter', sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-text-editor__close { flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.chart-text-editor__close:hover { background: var(--panel-2); color: var(--bone); }
+.chart-text-editor__body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; padding: 4px 12px 12px; }
+.chart-text-editor__input {
+  width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-2); color: var(--bone); font: 500 15px/1.2 'Vazirmatn', 'Inter', sans-serif;
+  outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.chart-text-editor__input::placeholder { color: var(--dim); font-style: normal; font-weight: 400; }
+.chart-text-editor__input:focus { border-color: var(--line-strong); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bone) 9%, transparent); }
+.chart-text-editor__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chart-text-editor__family {
+  flex: 1 1 96px; min-width: 0; height: 32px; padding: 0 24px 0 10px;
+  border: 1px solid var(--line); border-radius: 9px; background-color: var(--panel-2); color: var(--bone);
+  font: 500 12px/1 'Inter', sans-serif; cursor: pointer; appearance: none; -webkit-appearance: none;
+  /* A caret drawn in the text colour, so it follows the theme without an image. */
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+/* Segmented controls: the 1px gaps show the frame colour as hairline dividers,
+   which stay visible between two pressed (filled) segments as well. */
+.chart-text-editor__stepper,
+.chart-text-editor__toggles { flex: 0 0 auto; display: flex; align-items: stretch; gap: 1px; height: 32px; border: 1px solid var(--line); border-radius: 9px; background: var(--line); overflow: hidden; }
+.chart-text-editor__step,
+.chart-text-editor__toggle { width: 30px; display: grid; place-items: center; padding: 0; border: 0; background: var(--panel-2); color: var(--muted); font: 600 13px/1 'Inter', sans-serif; cursor: pointer; }
+.chart-text-editor__step:hover,
+.chart-text-editor__toggle:hover { background: color-mix(in srgb, var(--bone) 9%, var(--panel-2)); color: var(--bone); }
+.chart-text-editor__step[aria-disabled='true'],
+.chart-text-editor__step[aria-disabled='true']:hover { background: var(--panel-2); color: color-mix(in srgb, var(--muted) 40%, transparent); cursor: not-allowed; }
+.chart-text-editor__size { min-width: 32px; display: grid; place-items: center; padding: 0 2px; background: var(--panel-2); color: var(--bone); font: 500 12px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+.chart-text-editor__toggle--bold { font-weight: 800; }
+.chart-text-editor__toggle--italic { font: italic 600 14px/1 Georgia, 'Times New Roman', serif; }
+.chart-text-editor__toggle[aria-pressed='true'],
+.chart-text-editor__toggle[aria-pressed='true']:hover { background: var(--filled); color: var(--on-filled); }
+.chart-text-editor__color { flex: 0 0 32px; width: 32px; height: 32px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); cursor: pointer; appearance: none; -webkit-appearance: none; }
+.chart-text-editor__color::-webkit-color-swatch-wrapper { padding: 0; }
+.chart-text-editor__color::-webkit-color-swatch { border: 1px solid var(--line-strong); border-radius: 6px; }
+.chart-text-editor__color::-moz-color-swatch { border: 1px solid var(--line-strong); border-radius: 6px; }
+.chart-text-editor__foot { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.chart-text-editor__count { flex: 0 0 auto; color: var(--dim); font: 500 10.5px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+.chart-text-editor__count[data-full] { color: var(--red); }
+.chart-text-editor__hint { flex: 1 1 auto; min-width: 0; color: var(--dim); font: 10.5px/1.6 'Inter', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-text-editor__hint kbd { padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); color: var(--muted); font: 9.5px/1 'JetBrains Mono', monospace; }
+.chart-text-editor__submit {
+  flex: 0 0 auto; height: 32px; margin-inline-start: auto; padding: 0 16px;
+  border: 1px solid var(--filled); border-radius: 9px; background: var(--filled); color: var(--on-filled);
+  font: 600 10.5px/1 'JetBrains Mono', 'Vazirmatn', monospace; letter-spacing: .12em; text-transform: uppercase; cursor: pointer;
+}
+.chart-text-editor__submit:hover { filter: brightness(1.08); }
+.chart-text-editor__submit[aria-disabled='true'] { opacity: .4; cursor: not-allowed; filter: none; }
+.chart-text-editor__close:focus-visible,
+.chart-text-editor__family:focus-visible,
+.chart-text-editor__step:focus-visible,
+.chart-text-editor__toggle:focus-visible,
+.chart-text-editor__color:focus-visible,
+.chart-text-editor__submit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-text-editor__submit:focus-visible { outline-offset: 2px; }
+/* Touch: no keyboard hints, and 16px so a phone does not zoom into the field. */
+@media (pointer: coarse) {
+  .chart-text-editor__input { font-size: 16px; }
+  .chart-text-editor__hint { display: none; }
+  .chart-text-editor__step, .chart-text-editor__toggle { width: 36px; }
+}
+@media (prefers-reduced-motion: reduce) { .chart-text-editor { animation: none; } }

@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -40,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -50,8 +50,6 @@ import com.pricealert.dossier.data.journal.DEFAULT_JOURNAL_STRATEGIES
 import com.pricealert.dossier.data.journal.JournalRepository
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.data.db.JournalFolderEntity
-import com.pricealert.dossier.journal.JournalChartRenderer
-import com.pricealert.dossier.journal.JournalWebExporter
 import com.pricealert.dossier.journal.hasLevels
 import com.pricealert.dossier.journal.isPositionTool
 import com.pricealert.dossier.journal.tradePlan
@@ -160,34 +158,21 @@ internal fun SendToJournalSheet(
         }
     }
 
-    // Snapshot preview: the web chart's own canvas rendered to the journal folder
-    // and then decoded. During replay we render `candles` directly so the loopback
-    // live feed never replaces the replay candles.
-    val previewPathState = remember { mutableStateOf<String?>(null) }
-    val previewBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, candles, drawings, isReplay) {
-        val renderLocal: suspend () -> String? = {
-            withContext(Dispatchers.IO) {
-                JournalChartRenderer.render(
-                    context = context,
-                    candles = candles,
-                    drawings = drawings,
-                    symbol = symbol,
-                    timeframeLabel = timeframeLabel,
-                )
-            }
-        }
-        val path = if (isReplay) renderLocal() else JournalWebExporter.captureOrFallback(context, renderLocal)
-        val bitmap = path?.let { savedPath ->
-            previewPathState.value = savedPath
-            BitmapFactory.decodeFile(savedPath)?.asImageBitmap()
-        }
-        value = bitmap
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            previewPathState.value?.let(JournalChartRenderer::discard)
-        }
-    }
+    // Snapshot preview: the native picture first, then the web chart's own canvas
+    // when the loopback page can paint it. During replay only `candles` are drawn,
+    // so the loopback live feed never replaces the replay candles.
+    //
+    // `candles` is passed along but is deliberately not what restarts the preview:
+    // on a live chart the list changes with every tick, and a preview keyed on it
+    // was cancelled before it ever drew. See JournalSnapshotPreview.kt.
+    val preview = rememberSnapshotPreview(
+        context = context,
+        symbol = symbol,
+        timeframeLabel = timeframeLabel,
+        candles = candles,
+        drawings = drawings,
+        replay = isReplay,
+    )
 
     // The strategy list is the journal's own — same source of truth as the web
     // sheet and the Analyze page. Seeded defaults cover a fresh install.
@@ -266,7 +251,7 @@ internal fun SendToJournalSheet(
                             .border(1.dp, palette.line, RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val bmp = previewBitmap
+                        val bmp = preview.image
                         if (bmp != null) {
                             Image(
                                 bmp,
@@ -275,7 +260,18 @@ internal fun SendToJournalSheet(
                                 contentScale = ContentScale.Fit,
                             )
                         } else {
-                            Text("Rendering…", color = palette.dim, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 11.sp)
+                            // "Rendering…" is a promise that a picture is coming. Once the
+                            // pass has ended without one, say what will be filed instead —
+                            // the same sentence the web sheet uses.
+                            Text(
+                                if (preview.settled) "The chart is not paintable right now — the note alone will be filed."
+                                else "Rendering…",
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = palette.dim,
+                                fontFamily = Dossier.fonts.jetbrainsMono,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                     if (position != null && position.hasLevels()) {

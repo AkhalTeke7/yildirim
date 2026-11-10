@@ -34,6 +34,13 @@ import kotlin.coroutines.resume
  * **When the server is off, the capture returns null** and the caller falls
  * back to [JournalChartRenderer]. The send never fails because of the capture.
  *
+ * **So does a web view that is not paired.** Every dashboard route needs a
+ * pairing token, loopback included, and the token lives in the storage of the
+ * browser that was paired. This web view has storage of its own and nothing in
+ * the app pairs it, so as things stand the page it loads is the pairing gate:
+ * the capture reports null as soon as the page has loaded and the picture that
+ * gets filed is the native renderer's.
+ *
  * Lifecycle: the web view exists only for the duration of [capture]. Everything
  * runs on the main thread as WebView demands; the file write happens on the
  * bridge callback's thread; a hard timeout bounds the whole operation.
@@ -45,9 +52,23 @@ internal object JournalWebExporter {
     private const val VIEW_HEIGHT = 879
     private const val TIMEOUT_MS = 12_000L
 
-    /** Calls the chart's snapshot hook (installed by the web markets view) and reports back once. */
+    /**
+     * Calls the chart's snapshot hook (installed by the web markets view) and reports back once.
+     *
+     * The hook only ever appears in a paired browser: without a token the dashboard
+     * stops at its pairing gate. A web view that holds none is told apart up front,
+     * so it answers at once instead of polling until [TIMEOUT_MS] — with desktop
+     * mode on, that wait was twelve seconds of "SAVING…" on every live send. The
+     * key is the one `js/api.js` keeps the token under.
+     */
     private const val CAPTURE_JS = """
         (function () {
+          var token = 'unreadable';
+          try { token = window.localStorage.getItem('yildirim.remote.token'); } catch (error) { /* let the poll decide */ }
+          if (!token) {
+            try { window.JournalCapture.ready(null); } catch (error) { /* the page is gone */ }
+            return;
+          }
           var attempts = 0;
           var timer = setInterval(function () {
             attempts += 1;

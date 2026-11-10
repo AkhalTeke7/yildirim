@@ -1000,3 +1000,54 @@ belongs to the drawing that was pressed.
 Not covered here, and only checked in a real browser: in the split view the menu
 rows of a side pane's drawing used to act on the main chart. `views/markets.js`
 now sends them to the chart that owns the selection (`menuChart()`).
+
+### Journal snapshot preview (the box that said “Rendering…”)
+
+```sh
+python3 tools/tests/check-journal-snapshot-preview.py
+JAVA_HOME=... KOTLINC=... bash tools/tests/run-native-journal-preview.sh
+```
+
+On the phone, the SNAPSHOT box of **Send to journal** said “Rendering…” and never
+showed the chart. (SEND is a separate path: it waits for the web capture once and
+then files the native renderer's picture, so an entry could still get one.) Two
+causes, both in Kotlin:
+
+1. The preview was a `produceState` keyed on the sheet's `candles`. On a live
+   chart that list is replaced on every tick, so the producer was cancelled and
+   restarted several times a second and never reached the line that set the
+   picture. (A replay left playing did the same, every 80 ms.)
+2. The picture was asked of an offscreen web view first. Every dashboard route
+   needs a pairing token, loopback included, and nothing pairs the app's own web
+   view, so the page it loaded was the pairing gate; `CAPTURE_JS` polled twelve
+   seconds for a hook that could not appear. With desktop mode on, that was
+   twelve seconds a tick had to stay away for — and twelve seconds of “SAVING…”
+   on every live send.
+
+The preview now lives in `ui/journal/JournalSnapshotPreview.kt`: keyed on symbol,
+timeframe, drawings, replay and *whether there are bars to draw* — nothing a tick
+changes; the native picture goes up first and the web's replaces it if one ever
+comes; every PNG is decoded and deleted in the same breath. `CAPTURE_JS` reports
+null at once when the web view holds no token.
+
+`run-native-journal-preview.sh` compiles that production file — not a copy —
+against small stand-ins for Android and Compose (`native-journal-preview/`) and
+runs it with real coroutines and real IO threads: 400 live ticks start one effect
+and one render; a superseded render cannot paint over the newer picture; a chart
+with no bars says so instead of promising a picture; a failing source does not
+take the sheet down; closing the sheet mid-render, or just as the web picture
+lands, leaves `files/journal/` empty. `LaunchedEffect` and `remember` in the
+stand-in are a few lines that mimic the two rules the file relies on (restart on
+key change, cancel on dispose) — it is **not** the Compose runtime, and none of
+this has run on a device.
+
+`check-journal-snapshot-preview.py` is the part that runs without a compiler: no
+effect in the sheet or the preview may be keyed on the candles, the key may not
+hold them, and the token key in `CAPTURE_JS` must be the one `js/api.js` stores
+the token under. When `node` is on the path it also executes `CAPTURE_JS` itself
+(unpaired → one null, no timer; paired → the hook's picture, once).
+
+Still true after this change: on a live chart the picture that gets filed is the
+native renderer's, because the web capture cannot succeed until something pairs
+that web view. That is a product decision (an internal token for loopback), not
+a bug fixed here.

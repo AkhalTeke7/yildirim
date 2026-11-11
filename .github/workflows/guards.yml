@@ -37,13 +37,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: :app:compileDebugKotlin
-        run: set -o pipefail; ./gradlew :app:compileDebugKotlin --no-daemon --console=plain 2>&1 | tee /tmp/compile.log
-      - name: Upload compile log
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: compile-log
-          path: /tmp/compile.log
+        run: ./gradlew :app:compileDebugKotlin --no-daemon --console=plain
 
   guards:
     name: guards

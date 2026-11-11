@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui
+import com.pricealert.dossier.ui.theme.corner
 
 import android.content.Intent
 import androidx.compose.foundation.background

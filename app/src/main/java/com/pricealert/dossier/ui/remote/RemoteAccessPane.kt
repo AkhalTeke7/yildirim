@@ -1,4 +1,5 @@
-package com.pricealert.dossier.ui.remote
+package com.pricealert.dossier.ui.remoteimport com.pricealert.dossier.ui.theme.corner
+
 import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.content.ClipData

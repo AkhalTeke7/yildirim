@@ -1249,6 +1249,9 @@ internal fun PriceChart(
                     selected = drawing.id in selectedDrawingIds,
                     trace = trace,
                     visualPrice = visualClose?.takeIf { it.first == candles.lastOrNull()?.time }?.second,
+                    rewardDefault = rewardDefault,
+                    riskDefault = riskDefault,
+                    chartFurniture = chartFurniture,
                 )
                 if (drawing.id in selectedDrawingIds && selectedDrawingIds.size == 1 && tool == DrawingTool.NONE && !drawing.locked) {
                     drawingHandles(drawing, box).forEach { (_, handle) ->
@@ -1604,6 +1607,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     selected: Boolean,
     trace: PositionTrace?,
     visualPrice: Double?,
+    rewardDefault: Color,
+    riskDefault: Color,
+    chartFurniture: Color,
 ) {
     fun xOf(time: Long): Float =
         plotLeft + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)

@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.nav
+import com.pricealert.dossier.ui.theme.corner
 
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.Animatable

@@ -25,6 +25,7 @@ bento_icons = read("ui/components/BentoIcons.kt")
 line_icons = read("ui/components/LineIcons.kt")
 chart_style = read("ui/markets/ChartStyle.kt")
 price_chart = read("ui/markets/PriceChart.kt")
+markdown = read("ui/ai/MarkdownContent.kt")
 markets = read("ui/markets/MarketsScreen.kt")
 indicator_render = read("ui/indicators/IndicatorRender.kt")
 indicators_panel = read("ui/indicators/IndicatorsPanel.kt")
@@ -61,6 +62,18 @@ shape_offenders = [
     if p.name != "Theme.kt" and re.search(r"(?<![A-Za-z])RoundedCornerShape\(", p.read_text())
 ]
 assert not shape_offenders, f"Classic-only corners remain: {shape_offenders}"
+# Dossier.corner / Dossier.corners are top-level extensions: importing the
+# Dossier object alone is not enough, the extension itself must be imported.
+corner_import_offenders = []
+for p in K.rglob("*.kt"):
+    source = p.read_text(encoding="utf-8")
+    if "package com.pricealert.dossier.ui.theme" in source or p.name == "Theme.kt":
+        continue
+    if "Dossier.corner(" in source and "import com.pricealert.dossier.ui.theme.corner" not in source:
+        corner_import_offenders.append(p.relative_to(K).as_posix() + " (corner)")
+    if "Dossier.corners(" in source and "import com.pricealert.dossier.ui.theme.corners" not in source:
+        corner_import_offenders.append(p.relative_to(K).as_posix() + " (corners)")
+assert not corner_import_offenders, f"missing corner extension imports: {corner_import_offenders}"
 icon_offenders = [
     p.relative_to(K).as_posix()
     for p in K.rglob("*.kt")
@@ -116,6 +129,9 @@ assert "rememberChartSkin(" in price_chart
 assert "indicatorBg" in price_chart and "chartFurniture" in price_chart
 assert "rewardDefault" in price_chart and "riskDefault" in price_chart
 assert "drawIndicatorOverlay(" in price_chart and "indicatorBg)" in price_chart
+assert "rewardDefault: Color" in price_chart and "riskDefault: Color" in price_chart
+assert "chartFurniture: Color" in price_chart
+assert "fonts: com.pricealert.dossier.ui.theme.AppFontFaces" in markdown
 assert "labelBg: Color" in indicator_render
 assert "scrim" in indicators_panel and "swatchFallback" in indicators_panel
 for token in ("rememberChartSkin", "chartSkinOptions", "candleThemeOptions", "autoInk", "chartSkin"):

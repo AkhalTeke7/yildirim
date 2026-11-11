@@ -1,4 +1,5 @@
-package com.pricealert.dossier.ui.alerts
+package com.pricealert.dossier.ui.alertsimport com.pricealert.dossier.ui.theme.corner
+
 import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Application

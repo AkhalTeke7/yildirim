@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.ai
+import com.pricealert.dossier.ui.theme.corner
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -425,7 +426,7 @@ private fun inlineMarkdown(source: String, interactive: Boolean = true): Annotat
 private fun buildInline(
     source: String,
     palette: com.pricealert.dossier.ui.theme.DossierColors,
-    fonts: com.pricealert.dossier.ui.theme.AppFonts,
+    fonts: com.pricealert.dossier.ui.theme.AppFontFaces,
     interactive: Boolean,
     revealedSpoilers: List<Int>,
     baseStyle: SpanStyle?,

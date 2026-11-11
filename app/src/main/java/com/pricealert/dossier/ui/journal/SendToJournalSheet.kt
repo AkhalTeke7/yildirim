@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.journal
+import com.pricealert.dossier.ui.theme.corner
 
 import android.content.Context
 import android.graphics.BitmapFactory

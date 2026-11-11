@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.admin
+import com.pricealert.dossier.ui.theme.corner
 
 import android.content.Context
 import android.content.Intent

@@ -88,6 +88,7 @@ import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.DossierColors
+import com.pricealert.dossier.ui.theme.UiStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -131,6 +132,12 @@ fun AppScaffold(appViewModel: AppViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     // A tapped announcement notification asks to open a screen (the inbox).
     val adminRoute by AdminNav.route.collectAsState()
+    // The second UI is a whole shell, not a theme: its own header, floating nav,
+    // destination sheet and tile language. Classic below is left exactly as it was.
+    if (settings.uiStyle == UiStyle.BENTO) {
+        BentoAppScaffold(appViewModel, nav, currentRoute, settings)
+        return
+    }
     LaunchedEffect(adminRoute) {
         adminRoute?.let { nav.switchTo(it); AdminNav.consume() }
     }
@@ -238,7 +245,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
     }
 }
 
-private fun androidx.navigation.NavHostController.switchTo(route: String) {
+internal fun androidx.navigation.NavHostController.switchTo(route: String) {
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -246,7 +253,7 @@ private fun androidx.navigation.NavHostController.switchTo(route: String) {
     }
 }
 
-private fun welcomeFor(route: String): String = when {
+internal fun welcomeFor(route: String): String = when {
     route == "sessions" -> "Market Sessions"
     route == "checklist" -> "Pre-trade Checklist"
     route == "journal" || route.startsWith("journal/") -> "Trading Journal"

@@ -64,6 +64,7 @@ import com.pricealert.dossier.data.ai.maskKey
 import com.pricealert.dossier.data.ai.validateKey
 import com.pricealert.dossier.data.db.SkillEntity
 import com.pricealert.dossier.remote.ServerStatus
+import com.pricealert.dossier.ui.components.BentoUiStyleCard
 import com.pricealert.dossier.ui.components.ButtonVariant
 import com.pricealert.dossier.ui.components.ColorPickerDialog
 import com.pricealert.dossier.ui.components.ColorSwatch
@@ -79,6 +80,7 @@ import com.pricealert.dossier.ui.i18n.tr
 import com.pricealert.dossier.data.ThemePreview
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
+import com.pricealert.dossier.ui.theme.UiStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -108,6 +110,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTheme(mode: ThemeMode) = viewModelScope.launch {
         container.settings.setTheme(mode)
+    }
+
+    fun setUiStyle(style: UiStyle) = viewModelScope.launch {
+        container.settings.setUiStyle(style)
     }
 
     fun saveTelegram(token: String, chat: String) = viewModelScope.launch {
@@ -306,6 +312,32 @@ fun SettingsScreen(
                 },
                 onToggle = { openPane = if (openPane == SettingsPane.APPEARANCE) null else SettingsPane.APPEARANCE },
             ) {
+                MonoLabel("INTERFACE STYLE", palette.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BentoUiStyleCard(
+                        label = "Classic",
+                        hint = "The original dossier layout",
+                        selected = settings.uiStyle == UiStyle.CLASSIC,
+                        onClick = { viewModel.setUiStyle(UiStyle.CLASSIC) },
+                        bento = false,
+                    )
+                    BentoUiStyleCard(
+                        label = "Bento",
+                        hint = "Rounded tiles, lime ink, flower marks",
+                        selected = settings.uiStyle == UiStyle.BENTO,
+                        onClick = { viewModel.setUiStyle(UiStyle.BENTO) },
+                        bento = true,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Two UIs, side by side. Each keeps its own five themes. Bento is the mobile-first shell.",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 11.sp,
+                    color = palette.dim,
+                )
+                Spacer(Modifier.height(18.dp))
                 MonoLabel("THEME", palette.muted)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.clip(RoundedCornerShape(14.dp)).background(palette.panel2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

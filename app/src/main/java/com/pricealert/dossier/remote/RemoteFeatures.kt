@@ -467,7 +467,7 @@ object RemoteFeatures {
                     title = "Application settings",
                     operations = listOf(
                         op("get", "Current settings (secrets masked)", "GET", "/api/settings", "read"),
-                        op("update", "Change settings (theme, language, watchlist, bots)", "PUT", "/api/settings", "write"),
+                        op("update", "Change settings (theme, UI style, watchlist, bots)", "PUT", "/api/settings", "write"),
                         op("themes", "Available themes", "GET", "/api/settings/themes", "read"),
                     ),
                 ),

@@ -184,6 +184,31 @@ fun AmbientBackground(
 @Composable
 fun SectionLabel(rune: String, text: String, modifier: Modifier = Modifier) {
     val palette = Dossier.colors
+    if (Dossier.bentoMode) {
+        val b = Dossier.bento
+        Row(
+            modifier = modifier.fillMaxWidth().padding(vertical = 10.dp).revealed(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BentoFlower(Modifier.size(18.dp), color = b.action, glyphColor = b.onAction)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "· ${tr(text)}",
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                color = b.inkDim,
+                fontSize = 10.sp,
+                letterSpacing = 2.sp,
+            )
+            Spacer(Modifier.width(12.dp))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(Brush.horizontalGradient(listOf(b.hairline, Color.Transparent)))
+            )
+        }
+        return
+    }
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 10.dp).revealed(),
         verticalAlignment = Alignment.CenterVertically,
@@ -214,6 +239,17 @@ fun SectionLabel(rune: String, text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun MonoLabel(text: String, color: Color = Dossier.colors.dim, modifier: Modifier = Modifier) {
+    if (Dossier.bentoMode) {
+        Text(
+            text.uppercase(),
+            modifier = modifier,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontSize = 10.sp,
+            letterSpacing = 2.sp,
+            color = color,
+        )
+        return
+    }
     Text(
         text.uppercase(),
         modifier = modifier,
@@ -344,6 +380,56 @@ fun DossierButton(
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
     val palette = Dossier.colors
+    if (Dossier.bentoMode) {
+        val b = Dossier.bento
+        val bg = when (variant) {
+            ButtonVariant.BONE -> b.action
+            ButtonVariant.GHOST -> Color.Transparent
+            ButtonVariant.RED -> b.rose
+        }
+        val fg = when (variant) {
+            ButtonVariant.BONE -> b.onAction
+            ButtonVariant.GHOST -> b.ink
+            ButtonVariant.RED -> Color.White
+        }
+        val shape = RoundedCornerShape(999.dp)
+        val label: @Composable () -> Unit = {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text,
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                color = fg,
+            )
+        }
+        if (variant == ButtonVariant.GHOST) {
+            OutlinedButton(
+                onClick = onClick,
+                modifier = modifier.height(48.dp),
+                enabled = enabled,
+                shape = shape,
+                border = BorderStroke(1.dp, b.hairline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = fg),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            ) { label() }
+        } else {
+            Button(
+                onClick = onClick,
+                modifier = modifier.height(48.dp),
+                enabled = enabled,
+                shape = shape,
+                colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            ) { label() }
+        }
+        return
+    }
     val bg = when (variant) {
         ButtonVariant.BONE -> palette.filled
         ButtonVariant.GHOST -> Color.Transparent
@@ -419,6 +505,49 @@ fun DossierTextField(
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val palette = Dossier.colors
+    if (Dossier.bentoMode) {
+        val b = Dossier.bento
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier.fillMaxWidth(),
+            label = {
+                Text(
+                    label,
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontSize = 10.sp,
+                    letterSpacing = 2.sp,
+                    color = b.inkDim,
+                )
+            },
+            placeholder = {
+                Text(
+                    placeholder,
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 13.sp,
+                    color = b.inkDim,
+                )
+            },
+            singleLine = singleLine,
+            minLines = minLines,
+            textStyle = TextStyle(textDirection = TextDirection.Content, color = b.ink),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            trailingIcon = trailing,
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = b.action,
+                unfocusedBorderColor = b.hairline,
+                cursorColor = b.ink,
+                focusedLabelColor = b.inkSoft,
+                unfocusedLabelColor = b.inkDim,
+                focusedTextColor = b.ink,
+                unfocusedTextColor = b.ink,
+                focusedContainerColor = b.surface2,
+                unfocusedContainerColor = b.surface,
+            ),
+        )
+        return
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -466,6 +595,12 @@ fun DossierCard(
     content: @Composable () -> Unit,
 ) {
     val palette = Dossier.colors
+    if (Dossier.bentoMode) {
+        // The same card call every native screen already makes becomes a Bento
+        // tile: 28dp corners, clipped blob art and the tile's own content ink.
+        BentoTile(modifier.revealed()) { content() }
+        return
+    }
     Column(
         modifier
             .revealed()

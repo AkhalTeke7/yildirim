@@ -167,6 +167,11 @@ fun RemoteAccessPane(
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text(
+                "This opens the browser dashboard. To draw the phone's own screens in Bento, use Settings → Appearance → Interface style.",
+                fontSize = 11.sp,
+                color = palette.dim,
+            )
         }
         if (status.running && status.url == null) {
             Text("Connect to Wi-Fi to get an address.", fontSize = 11.sp, color = palette.muted)

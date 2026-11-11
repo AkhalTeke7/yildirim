@@ -35,6 +35,8 @@ const FONTS = {
 
 /** Per-chart hidden overlay ids, so the preview behaves like the phone. */
 const HIDDEN_INDICATORS = new Map();
+/** The phone-wide UI-style axis, mirrored from SettingsStore.kt. */
+let uiStyle = 'CLASSIC';
 
 /** Dossiers filed in this preview session, so delete can be exercised. */
 const JOURNAL_TRADES = [
@@ -321,10 +323,15 @@ function api(pathname, method, body, url) {
     return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
   }
   if (pathname === '/api/features') return { features: FEATURES };
-  // The UI-style choice is browser-local (js/ui-style.js), so it deliberately
-  // does not appear here: PUT /api/settings is the phone-wide *theme* axis.
+  // The phone-wide axis lives in SettingsStore.kt; the remote document also has
+  // a browser-local switch (js/ui-style.js) so one browser can differ from the
+  // handset itself. Both are Classic/Bento, and both keep their own themes.
   if (pathname === '/api/settings') {
-    return { themeMode: 'NIGHT', themeBackground: '#0A0A0A', themeFilled: '#FFFFFF', themes: ['NIGHT', 'DAY', 'DAWN', 'NAVY', 'CUSTOM'].map((name) => ({ id: name, label: name.charAt(0) + name.slice(1).toLowerCase() })), skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
+    if (method === 'PUT' && typeof body?.uiStyle === 'string') {
+      const wanted = body.uiStyle.toUpperCase();
+      if (wanted === 'CLASSIC' || wanted === 'BENTO') uiStyle = wanted;
+    }
+    return { uiStyle, themeMode: 'NIGHT', themeBackground: '#0A0A0A', themeFilled: '#FFFFFF', themes: ['NIGHT', 'DAY', 'DAWN', 'NAVY', 'CUSTOM'].map((name) => ({ id: name, label: name.charAt(0) + name.slice(1).toLowerCase() })), skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
   }
   // Send to journal reads both of these: the session stamp it fills in, and the
   // strategy list its picker offers.

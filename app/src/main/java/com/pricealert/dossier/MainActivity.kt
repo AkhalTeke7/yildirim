@@ -100,7 +100,12 @@ class MainActivity : ComponentActivity() {
                 val effectiveMode = if (preview != null) ThemeMode.CUSTOM else settings.themeMode
                 val effectiveBackground = preview?.first ?: settings.themeBackground
                 val effectiveFilled = preview?.second ?: settings.themeFilled
-                PriceAlertTheme(mode = effectiveMode, customBackground = effectiveBackground, customFilled = effectiveFilled) {
+                PriceAlertTheme(
+                    mode = effectiveMode,
+                    uiStyle = settings.uiStyle,
+                    customBackground = effectiveBackground,
+                    customFilled = effectiveFilled,
+                ) {
                     // NOTE: no try/catch here on purpose. The Compose compiler
                     // rejects "try catch around composable function invocations",
                     // so a composition failure cannot be caught at this level. The

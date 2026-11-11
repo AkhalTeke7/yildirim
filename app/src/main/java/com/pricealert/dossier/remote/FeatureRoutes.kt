@@ -70,6 +70,7 @@ import com.pricealert.dossier.ui.news.defaultWeekOffset
 import com.pricealert.dossier.ui.news.weekdayMidnights
 import com.pricealert.dossier.ui.news.currentWeekRange
 import com.pricealert.dossier.ui.theme.ThemeMode
+import com.pricealert.dossier.ui.theme.UiStyle
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -2920,6 +2921,22 @@ private fun Route.settingsRoutes(deps: ServerDeps) {
                     deps.app.settings.setTheme(mode)
                 }
                 applied.put("themeMode")
+            }
+
+            // The second UI is a phone-wide choice too: the Settings screen on the
+            // handset and a paired dashboard both write the same stored axis.
+            if (body.has("uiStyle")) {
+                val wanted = body.text("uiStyle", 12).uppercase(Locale.ROOT)
+                val style = UiStyle.entries.firstOrNull { it.name == wanted }
+                if (style == null) {
+                    call.fail(
+                        HttpStatusCode.BadRequest,
+                        "Unknown UI style '$wanted' — use ${UiStyle.entries.joinToString { it.name }}",
+                    )
+                    return@put
+                }
+                deps.app.settings.setUiStyle(style)
+                applied.put("uiStyle")
             }
 
             if (body.has("themeBackground") || body.has("themeFilled")) {

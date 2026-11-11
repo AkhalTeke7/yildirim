@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.pricealert.dossier.data.indicators.HiddenIndicators
 import com.pricealert.dossier.ui.i18n.AppLanguage
 import com.pricealert.dossier.ui.theme.ThemeMode
+import com.pricealert.dossier.ui.theme.UiStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
@@ -27,6 +28,8 @@ data class ProviderConfig(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
+    /** Which of the two coexisting UIs the phone itself draws. */
+    val uiStyle: UiStyle = UiStyle.CLASSIC,
     /** `#RRGGBB` of the page when themeMode == CUSTOM; empty until picked. */
     val themeBackground: String = "",
     /** `#RRGGBB` of the filled controls when themeMode == CUSTOM; empty until picked. */
@@ -74,6 +77,7 @@ class SettingsStore(private val context: Context) {
 
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
+        val UI_STYLE = stringPreferencesKey("ui_style")
         val THEME_BACKGROUND = stringPreferencesKey("theme_background_hex")
         val THEME_FILLED = stringPreferencesKey("theme_filled_hex")
         val LANGUAGE = stringPreferencesKey("ui_language")
@@ -100,6 +104,9 @@ class SettingsStore(private val context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(p[Keys.THEME] ?: ThemeMode.NIGHT.name)
             }.getOrDefault(ThemeMode.NIGHT),
+            uiStyle = runCatching {
+                UiStyle.valueOf(p[Keys.UI_STYLE] ?: UiStyle.CLASSIC.name)
+            }.getOrDefault(UiStyle.CLASSIC),
             themeBackground = p[Keys.THEME_BACKGROUND].orEmpty(),
             themeFilled = p[Keys.THEME_FILLED].orEmpty(),
             language = AppLanguage.fromTag(p[Keys.LANGUAGE]),
@@ -125,6 +132,11 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    /** The phone-wide choice between the two UIs; both keep their own themes. */
+    suspend fun setUiStyle(style: UiStyle) {
+        context.dataStore.edit { it[Keys.UI_STYLE] = style.name }
     }
 
     /** The custom pair: both colors, one write, and the mode flip to CUSTOM. */

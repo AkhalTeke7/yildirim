@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.pricealert.dossier.PriceAlertApp
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.ui.theme.ThemeMode
+import com.pricealert.dossier.ui.theme.UiStyle
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,6 +39,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCustomTheme(backgroundHex: String, filledHex: String) = viewModelScope.launch {
         container.settings.setCustomTheme(backgroundHex, filledHex)
+    }
+
+    fun setUiStyle(style: UiStyle) = viewModelScope.launch {
+        container.settings.setUiStyle(style)
     }
 
     fun setHiddenPairs(pairs: List<String>) = viewModelScope.launch {

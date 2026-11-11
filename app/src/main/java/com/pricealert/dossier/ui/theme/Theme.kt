@@ -16,22 +16,28 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 
 val LocalDossier = staticCompositionLocalOf { NightPalette }
+/** True while the second UI's shell and shared components are on screen. */
+val LocalBentoMode = staticCompositionLocalOf { false }
+val LocalBentoColors = staticCompositionLocalOf { BentoNight }
 
 @Composable
 fun PriceAlertTheme(
     mode: ThemeMode,
+    uiStyle: UiStyle = UiStyle.CLASSIC,
     language: AppLanguage = AppLanguage.EN,
     customBackground: String = "",
     customFilled: String = "",
     content: @Composable () -> Unit,
 ) {
-    val palette = when (mode) {
+    val bento = bentoPalette(mode, customBackground, customFilled)
+    val classicPalette = when (mode) {
         ThemeMode.NIGHT -> NightPalette
         ThemeMode.DAY -> DayPalette
         ThemeMode.DAWN -> DawnPalette
         ThemeMode.NAVY -> NavyPalette
         ThemeMode.CUSTOM -> customPalette(customBackground, customFilled) ?: NightPalette
     }
+    val palette = if (uiStyle == UiStyle.BENTO) bentoDossierColors(bento) else classicPalette
     val scheme = if (palette.dark) {
         darkColorScheme(
             primary = palette.filled,
@@ -78,7 +84,9 @@ fun PriceAlertTheme(
         labelMedium = TextStyle(fontFamily = labelFont, fontSize = 12.sp, lineHeight = 17.sp),
     )
     CompositionLocalProvider(
-        LocalDossier provides palette,
+        LocalDossier provides classicPalette,
+        LocalBentoMode provides (uiStyle == UiStyle.BENTO),
+        LocalBentoColors provides bento,
         LocalAppLanguage provides language,
         LocalLayoutDirection provides language.layoutDirection,
     ) {
@@ -91,8 +99,14 @@ fun PriceAlertTheme(
 }
 
 object Dossier {
+    /** Classic palette, or the Bento bridge when the second UI is active. */
     val colors: DossierColors
-        @Composable get() = LocalDossier.current
+        @Composable get() = if (LocalBentoMode.current) bentoDossierColors(LocalBentoColors.current) else LocalDossier.current
+    /** The full tile palette, used only by Bento's own composables. */
+    val bento: BentoColors
+        @Composable get() = LocalBentoColors.current
+    val bentoMode: Boolean
+        @Composable get() = LocalBentoMode.current
     val fonts
         @Composable get() = AppFonts
 }

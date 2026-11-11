@@ -1,35 +1,41 @@
 # Bento — the second UI
 
-Bento is a **second, coexisting UI** for Yildirim's remote dashboard. It is not a
-reskin of the classic dashboard and it does not replace `index.html`. The two
-documents are served side by side from the phone:
+Bento is a **second, coexisting UI** for Yildirim — both on the phone's own
+Compose screens and on the remote dashboard it serves. It is not a reskin of the
+classic UI and it does not replace `index.html` or `AppScaffold`.
 
-| Style | Document | Stylesheet | View tree | Theme store |
+| Style | Native app | Remote document | Stylesheet | View tree |
 | --- | --- | --- | --- | --- |
-| Classic | `/` (`index.html`) | `styles/dossier.css` | `js/views/` | phone `themeMode` / custom pair, via `/api/settings` |
-| Bento | `/bento.html` | `styles/bento.css` | `js/bento/views/` | `yildirim.ui.bento.theme` / `.custom`, browser-local |
+| Classic | `AppScaffold.kt` + classic `Dossier` components | `/` (`index.html`) | `styles/dossier.css` | `js/views/` |
+| Bento | `BentoAppScaffold.kt` + `BentoKit.kt` | `/bento.html` | `styles/bento.css` | `js/bento/views/` |
 
 Both styles have their own themes. Classic keeps the phone-wide night / day /
-dawn / navy / custom setting. Bento keeps five independent palettes in this
-browser; `js/bento/theme.js` never writes `/api/settings`, so switching a Bento
-theme never recolours the classic dashboard, and vice versa.
+dawn / navy / custom setting. Bento maps the *same* five `ThemeMode` values to
+its own violet / lime / teal / plum / navy tile palettes in `BentoPalette.kt`;
+the remote Bento document additionally keeps a browser-local five-palette axis
+in `js/bento/theme.js`. Changing a Bento theme never recolours Classic, and
+vice versa.
 
 ## Choosing a style
 
-`js/ui-style.js` owns a browser-local `yildirim.ui.style` value:
+There are two switches, because there are two surfaces:
 
-- Classic **Settings → Appearance** has Classic / Bento chips.
-- The Bento drawer has the same chips plus its five theme swatches.
-- On a window ≤ 720px, visiting classic `/` follows a saved Bento choice and
-  redirects to `/bento.html`. Desktop keeps Classic until Bento has a desktop
-  shape. A direct visit to `/bento.html` is always honoured.
-- Route names `remote` ↔ `server` are translated when switching documents, so
-  the destination survives the change.
-- Settings → Remote Access on the phone has an **Open Bento UI** button that
-  opens `/bento.html` on the loopback address in the phone's browser.
+**On the phone itself** — `SettingsStore.kt` persists `uiStyle`
+(`CLASSIC` / `BENTO`) alongside `themeMode`. `PUT /api/settings` accepts it,
+`RemoteJson.settings` broadcasts it, and `MainActivity` passes it to
+`PriceAlertTheme`. `SettingsScreen → Appearance` has two Bento-style cards;
+`BentoMoreSheet` has the same switch plus five theme swatches. Choosing Bento
+mounts `BentoAppScaffold` for **all ten native destinations**. Classic remains
+one tap away and is never removed.
 
-The choice is deliberately per browser, not phone-wide: it describes how *this
-screen* is drawn. The phone's data and both themes are unaffected by it.
+**In a remote browser** — `js/ui-style.js` owns a separate
+`yildirim.ui.style` value, so one browser can differ from the handset. Classic
+**Settings → Appearance** and the Bento drawer both switch it. On a window
+≤ 720px, visiting classic `/` follows a saved Bento choice; desktop keeps
+Classic until Bento has a desktop shape; a direct `/bento.html` is always
+honoured. Route names `remote` ↔ `server` are translated on switching.
+Settings → Remote Access still has an **Open Bento UI** button that opens
+`/bento.html` on the loopback address.
 
 ## Mobile-only scope, for now
 
@@ -37,8 +43,15 @@ screen* is drawn. The phone's data and both themes are unaffected by it.
 maximum plate, floating bottom navigation, sheets and dense two-column tile
 grids. On a wide window it is presented as a phone-sized plate rather than
 claiming a desktop layout. No Bento desktop or tablet navigation was invented.
-The native Compose screens are unchanged; the only native addition is the
-Remote Access link above, so the second UI is reachable from the phone itself.
+
+The native side is phone-sized too: `BentoAppScaffold` replaces the classic
+hidden drawer with a flower header, a floating pill nav and a bottom sheet of
+tiled destinations. `Dossier.bentoMode` makes the *existing* shared components
+(`DossierCard`, `DossierButton`, `DossierTextField`, `SectionLabel`,
+`MonoLabel`) draw 28dp tiles, pill controls, rounded fields and flower section
+marks instead of hairline 4dp cards — so every screen inherits the second
+graphic language, not just a new palette. Native business logic, ViewModels,
+gates, charts and data are untouched.
 
 ## Kit source
 
@@ -103,22 +116,48 @@ blob art, figures, control pills and sheets.
 - `js/bento/views/*.js` — 15 route modules.
 
 Transport primitives (`js/api.js`, `bus.js`, `socket.js`, `router.js`,
-`i18n.js`) are shared because both UIs talk to the same phone; no view or
+`i18n.js`) are shared because both UIs talk to the same phone; no remote view or
 stylesheet is shared.
+
+### Native Compose
+
+- `ui/theme/BentoPalette.kt` — `UiStyle`, five Bento palettes, custom derivation
+  and the `bentoDossierColors()` bridge.
+- `ui/theme/Theme.kt` — `LocalBentoMode` / `LocalBentoColors`; `Dossier.colors`
+  returns the bridge in Bento mode.
+- `ui/components/BentoKit.kt` — flower, tile, label, value, chip, circle button,
+  header, floating nav, style cards, theme swatches and destination sheet.
+- `ui/nav/BentoAppScaffold.kt` — the second shell for all ten destinations.
+- `ui/components/DossierComponents.kt` — shared cards / buttons / fields /
+  labels switch to Bento shapes under `Dossier.bentoMode`.
+- `data/SettingsStore.kt`, `remote/RemoteJson.kt`, `remote/FeatureRoutes.kt`,
+  `ui/settings/SettingsScreen.kt`, `MainActivity.kt` — the phone-wide
+  `uiStyle` axis, its API and its switch.
 
 ## Verification
 
 ```
 node tools/tests/check-modules.mjs
 python3 tools/check-remote-endpoints.py
+python3 tools/tests/check-native-bento.py
 python3 tools/tests/run-guards.py
 PORT=8080 node tools/preview-dashboard.mjs
 ```
 
 `tools/preview-dashboard.mjs` serves both documents and answers the endpoints
-Bento reads. A real Chromium mobile pass covers all 15 routes and the five
-themes; `tools/tests/guards-baseline.txt` still records the ten pre-existing
+Bento reads, including the new `uiStyle` sample. A real Chromium mobile pass
+covers all 15 remote routes, the five remote themes and the Classic↔Bento style
+round trip; `tools/tests/guards-baseline.txt` still records the ten pre-existing
 guard failures, none introduced here. The inbox read route was corrected from
 the accidental absolute `POST /read` to the declared `POST /api/inbox/read`,
 and four served-but-undeclared AI / indicator operations were added to
 `RemoteFeatures.kt` so the capabilities page matches the real registry.
+
+`tools/tests/check-native-bento.py` guards the acceptance criterion directly:
+all ten native destinations plus `journal/analyze` in both shells, Classic's
+hidden drawer preserved, the persisted style switch in Settings, the API, the
+theme bridge and the shared components' Bento branch. The native additions are
+also checked by the repository's other source guards and by balanced-delimiter
+inspection; this sandbox has no Android SDK or `kotlinc`, so a Gradle/Compose
+compile is the one check that still has to run on a machine with the Android
+toolchain.

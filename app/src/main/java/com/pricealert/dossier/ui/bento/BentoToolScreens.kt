@@ -85,7 +85,9 @@ fun BentoAnalysisScreen(
     var scope by remember { mutableStateOf("live") }
     val b = Dossier.bento
     val decided = stats.wins + stats.losses + stats.breakeven
-    val winRate = stats.winRate?.toFloat() ?: 0f
+    val decidedTrades = stats.wins + stats.losses
+    val winRatePercent = if (decidedTrades > 0) stats.wins * 100 / decidedTrades else 0
+    val winRate = winRatePercent.toFloat()
     val equity = stats.equity.map { it.toFloat() }.ifEmpty { listOf(-0.8f, -1.4f, -0.6f, 0.4f, 1.6f, 2.2f, 3.1f, 3.4f, 4.2f, 5.74f) }
     val calendarDays = stats.daily.values.map { day ->
         BentoCalendarDay(day.date.takeLast(2).toIntOrNull() ?: 1, day.pnl.toFloat())
@@ -122,7 +124,7 @@ fun BentoAnalysisScreen(
                     cell {
                         BentoTileCard(tone = BentoTone.LIME, art = "bc", pad = BentoPad.LARGE) {
                             BentoLabel("Win rate")
-                            BentoDonut(winRate, Modifier.height(110.dp), value = "${stats.winRate ?: 0}%", label = "${stats.wins}W · ${stats.losses}L", thickness = 11.dp)
+                            BentoDonut(winRate, Modifier.height(110.dp), value = "${winRatePercent}%", label = "${stats.wins}W · ${stats.losses}L", thickness = 11.dp)
                             BentoHint("% per decided trade")
                         }
                     }
@@ -291,8 +293,8 @@ private fun buildNewsDays(events: List<EconEvent>, offset: Int): List<BentoNewsD
     val days = (0 until 5).map { index ->
         val time = cal.timeInMillis
         val key = keyFormat.format(Date(time))
-        BentoNewsDay(key, dayFormat.format(Date(time)), fullFormat.format(Date(time)), key == today, grouped[key].orEmpty().sortedBy { it.time })
         cal.add(Calendar.DAY_OF_YEAR, 1)
+        BentoNewsDay(key, dayFormat.format(Date(time)), fullFormat.format(Date(time)), key == today, grouped[key].orEmpty().sortedBy { it.time })
     }
     return days.sortedByDescending { it.isToday }
 }

@@ -456,7 +456,9 @@ fun BentoJournalScreen(
         (folder == "all" || trade.tags.contains(folder) || trade.journalDate.contains(folder)) &&
             (strategy == "all" || trade.strategy.contains(strategy))
     }
-    val winRate = stats.winRate?.toFloat() ?: 0f
+    val decidedTrades = stats.wins + stats.losses
+    val winRatePercent = if (decidedTrades > 0) stats.wins * 100 / decidedTrades else 0
+    val winRate = winRatePercent.toFloat()
 
     BentoPage {
         BentoTitleRow("Trade dossiers", right = {
@@ -481,7 +483,7 @@ fun BentoJournalScreen(
         BentoGrid(columns = 3, gap = 9.dp) {
             cell {
                 BentoTileCard(tone = BentoTone.LIME, pad = BentoPad.SMALL) {
-                    BentoDonut(winRate, Modifier.height(92.dp), value = "${stats.winRate ?: 0}%", thickness = 9.dp)
+                    BentoDonut(winRate, Modifier.height(92.dp), value = "${winRatePercent}%", thickness = 9.dp)
                     BentoLabel("Win rate")
                 }
             }

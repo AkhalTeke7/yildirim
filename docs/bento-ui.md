@@ -149,8 +149,8 @@ state and measurement**, not a missing backend:
 - the Analysis Live / Backtest / All chips now filter `JournalViewModel.trades`
   by `TradeEntity.journal` before computing `analyzeJournal()`, instead of
   repainting the same unfiltered statistics;
-- the Markets day-range / volume tiles now derive from the shared
-  `ChartSnapshot` candles instead of hardcoded `1.84%` / `868`;
+- Markets' decorative Day range / Volume tiles were removed altogether after
+  the follow-up report (see the chart parity section below);
 - Feedback's screenshot tiles now open the real image picker / clipboard and
   send an encoded `FeedbackRelay` image, instead of setting a boolean that was
   never sent.
@@ -164,6 +164,52 @@ than full Classic editors; their deep tools remain behind the bounded Advanced
 sheet. **The web remains untouched** in accordance with the standing
 instruction; contract mismatches in the remote Bento views are deferred until
 later instructions.
+
+## Bento Markets chart: Classic parity, one by one
+
+The follow-up report was specific: "the chart section is not good at all; the
+boxed tile section is extra; the first hero is too big; it has none of the
+Classic features — no tools, the alert line does not work, no full mode, no
+journal document. Check one by one."
+
+**Visual fixes**
+
+- The 218dp `hero = true` instrument card (which clipped `Gold / USD` at the
+  right edge) is now a `heightIn(max = 96.dp)` header with a 42dp flower, a
+  single ellipsised instrument line and the live quote.
+- Everything inside the first screenshot's red box is gone: the duplicate
+  watchlist chips, the Day range / Volume tiles, `Refresh quotes`, `Chart
+  style`, `Advanced chart tools`, the long `Steel surface · 0 bars ·
+  TradingView socket unavailable…` paragraph and the fake full-screen tool rail.
+- The bottom pill nav is the shell's global 15-route navigation, so it stays;
+  the immersive full-screen dialog covers it while full mode is open.
+
+**Functional fixes — one chart, not a lookalike**
+
+`BentoMarketsScreen` now mounts `BentoChartWorkspace(viewModel)`, which calls
+Classic's own `MarketCard` against the same hoisted `MarketsViewModel`. While
+Bento is active `Dossier.colors` and `DossierCard` resolve to the Bento palette
+and tile, so this is the shared chart in Bento chrome, not a second chart. A
+`ChartCommand` `SharedFlow` on the view model lets Bento's compact quick-action
+row drive that card's own states without hoisting twenty local variables.
+
+| Classic chart feature | Bento implementation |
+| --- | --- |
+| Real candles, crosshair, pinch/drag, price scale | `PriceChart` inside `MarketCard` (no `BentoCandleChart` / `sampleBentoCandles`) |
+| Drawing tools: pinned tools, trend, rectangle, horizontal/vertical levels, long/short, text, eraser, undo, redo, clear | `ChartToolRail` + `Tools` chip → `ChartCommand.OPEN_TOOLS` |
+| Alert line: arm it, tap/drag the plot to place the price, type a price, create the alert | `alertLine` / `onPlaceAlert` / `AlertSheet` + `Alert line` chip → `ChartCommand.ARM_ALERT_LINE`; creation goes through `MarketsViewModel.createChartAlert` |
+| Full mode | `FullscreenChartDialog` (immersive window, its own rail and alert line) + `Full` chip → `ChartCommand.OPEN_FULLSCREEN`; `markets/fullscreen` shows the chart without chrome |
+| Journal document | `SendToJournalSheet` → `JournalCaptureService.send` with the chart snapshot, drawings and live/backtest journal + `Journal` chip → `ChartCommand.OPEN_JOURNAL` |
+| Chart appearance | `ChartLookDialog` (skins, candle colours, background) + `Style` chip |
+| Historical replay | `ReplayStartDialog` / `ReplayOverlay` + `Replay` chip |
+| Split panes | `SplitChartGrid` and `viewModel.setPaneLayout()` in the card's layout dropdown |
+| Timeframes, bars, indicators | `ChartTimeframeRow`, `ChartBarsSelect`, `ChartIndicatorsChip`; the indicators panel opens on Bento's own `indicators` route because a full-window `IndicatorsPanel` cannot be measured inside Bento's scrolling page |
+| Instrument selection | `ChartMarketSelect` and the Bento watchlist sheet both call `viewModel.selectChart()` on the shared feed |
+
+`tools/tests/check-bento-chart-parity.py` audits all eleven rows and assert that
+the removed decorative elements stay removed; `check-bento-backend.py` pins the
+shared graph, hoisted ViewModels and the `ChartCommand` bridge. The web files
+remain untouched.
 
 ## Exact mobile rebuild
 

@@ -30,6 +30,7 @@ native_design = read(K / "ui/bento/BentoDesign.kt")
 native_trade = read(K / "ui/bento/BentoTradeScreens.kt")
 native_tools = read(K / "ui/bento/BentoToolScreens.kt")
 native_system = read(K / "ui/bento/BentoSystemScreens.kt")
+classic_chart = read(K / "ui/markets/MarketsScreen.kt")
 classic_shell = read(K / "ui/nav/AppScaffold.kt")
 
 bento_app = read(W / "app.js")
@@ -79,14 +80,21 @@ assert ".heightIn(max = 640.dp)" in native_design
 assert "Box(Modifier.weight(1f)) { columnScope.content() }" in native_design
 
 # Controls that used to be decorative now change the shared phone state/data.
-assert "ChartPaneLayout.entries" in native_trade
-assert "viewModel.setPaneLayout(" in native_trade
-assert "val paneLayout by viewModel.paneLayout.collectAsState()" in native_trade
+# The Markets decorative tile wall is gone entirely; Bento mounts Classic's own
+# chart card through BentoChartWorkspace and drives it with ChartCommand.
+assert "fun BentoChartWorkspace(" in classic_chart
+assert "MarketCard(" in classic_chart and "actions = viewModel.chartActions" in classic_chart
+assert "enum class ChartCommand" in classic_chart
+assert "LaunchedEffect(actions)" in classic_chart
+assert "BentoChartWorkspace(" in native_trade
+assert "ChartCommand.ARM_ALERT_LINE" in native_trade
+assert "ChartCommand.OPEN_FULLSCREEN" in native_trade
+assert "ChartCommand.OPEN_JOURNAL" in native_trade
+assert "BentoCandleChart(" not in native_trade
+assert "Day range" not in native_trade and "Advanced chart tools" not in native_trade
 assert "val trades = remember(allTrades, scope)" in native_tools
 assert "trade.journal.equals(\"live\", ignoreCase = true)" in native_tools
 assert "trade.journal.equals(\"backtest\", ignoreCase = true)" in native_tools
-assert "val dayRangePercent = if (dayLow > 0)" in native_trade
-assert "chart.candles.sumOf { it.volume }" in native_trade
 assert "FeedbackRelay.encodeFeedbackImage(context, it)" in native_system
 assert "clipboardImageUri(context)" in native_system
 

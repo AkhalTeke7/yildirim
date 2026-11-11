@@ -1,6 +1,5 @@
 package com.pricealert.dossier.ui.bento
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,9 +21,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.PriceAlertApp
@@ -32,11 +32,12 @@ import com.pricealert.dossier.alert.TradingViewStreamService
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.TradeEntity
-import com.pricealert.dossier.data.local.ChartPaneLayout
-import com.pricealert.dossier.data.local.ChartTimeframe
+import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.journal.analyzeJournal
+import com.pricealert.dossier.ui.markets.BentoChartWorkspace
+import com.pricealert.dossier.ui.markets.ChartCommand
 import com.pricealert.dossier.ui.markets.MarketsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.alerts.AlertViewModel
@@ -62,145 +63,89 @@ fun BentoMarketsScreen(
 ) {
     val markets by viewModel.state.collectAsState()
     val chart by viewModel.chartState.collectAsState()
-    val settings by viewModel.settings.collectAsState()
-    val feedStatus by viewModel.feedStatus.collectAsState()
-    val paneLayout by viewModel.paneLayout.collectAsState()
-    val parts = bentoRouteParts(route)
-    val fullscreen = "fullscreen" in parts
+    val fullscreen = "fullscreen" in bentoRouteParts(route)
     var selected by remember { mutableStateOf(TRACKED_PAIRS.first()) }
-    var interval by remember { mutableStateOf("2") }
     var pairSheet by remember { mutableStateOf(false) }
-    var splitSheet by remember { mutableStateOf(false) }
-    var replaySheet by remember { mutableStateOf(false) }
-
-    LaunchedEffect(selected.symbol, interval) {
-        viewModel.selectChart(selected.symbol, interval)
-    }
-
-    val candles = remember(chart.candles) {
-        chart.candles.map { BentoOhlc(it.open, it.high, it.low, it.close) }
-            .ifEmpty { sampleBentoCandles() }
-    }
-    val quote = markets.firstOrNull { it.symbol == selected.symbol }?.quote
-    val lastPrice = quote?.price ?: candles.last().c
-    // The range and volume tiles used to be hardcoded decoration. They now read
-    // the same chart feed the candle plot and Classic Markets screen use.
-    val dayHigh = candles.maxOfOrNull { it.h } ?: lastPrice
-    val dayLow = candles.minOfOrNull { it.l } ?: lastPrice
-    val dayRangePercent = if (dayLow > 0) (dayHigh - dayLow) / dayLow * 100.0 else 0.0
-    val volume = chart.candles.sumOf { it.volume }.takeIf { it > 0 } ?: candles.size.toDouble()
-    val intervalLabel = ChartTimeframe.label(interval)
+    var chromeHidden by remember { mutableStateOf(false) }
     val b = Dossier.bento
+    val quote = markets.firstOrNull { it.symbol == selected.symbol }?.quote
+
+    // One chart feed for Classic, Bento and the web. The compact header follows
+    // the instrument the phone actually opened instead of keeping its own copy.
+    LaunchedEffect(chart.symbol) {
+        if (chart.symbol.isNotBlank()) {
+            TRACKED_PAIRS.firstOrNull { it.symbol == chart.symbol }?.let { selected = it }
+        }
+    }
 
     BentoPage {
-        if (!fullscreen) {
+        if (!fullscreen && !chromeHidden) {
+            // A compact instrument header: the 218dp hero used to swallow half the
+            // first screen and clip "Gold / USD" at the right edge.
             BentoTileCard(
                 wide = true,
                 tone = BentoTone.VIOLET,
-                hero = true,
-                art = "ab",
-                pad = BentoPad.LARGE,
+                pad = BentoPad.SMALL,
+                modifier = Modifier.heightIn(max = 96.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     BentoFlowerMark(
-                        size = 58.dp,
+                        size = 42.dp,
                         color = b.accent,
                         glyph = selected.pair.take(2).uppercase(),
                         glyphColor = b.onAccent,
                     )
-                    Spacer(Modifier.width(13.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         BentoLabel("Market")
-                        BentoTitle(selected.pair, fontSize = 24.sp)
+                        Text(
+                            selected.pair,
+                            Modifier.fillMaxWidth(),
+                            fontFamily = Dossier.fonts.spaceGrotesk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = b.onViolet,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         if (quote != null) BentoMono(quote.display, color = b.onViolet.copy(alpha = 0.8f))
                     }
                     BentoChip("Live", active = true, sm = true)
-                    Spacer(Modifier.width(8.dp))
-                    BentoCircleButton("chevronDown", { pairSheet = true }, size = 42.dp, variant = BentoCircleVariant.ACCENT)
+                    Spacer(Modifier.width(6.dp))
+                    BentoCircleButton("chevronDown", { pairSheet = true }, size = 36.dp, variant = BentoCircleVariant.ACCENT)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                BentoPillButton("Alert line", { onNavigate("alerts/new") }, Modifier.weight(1f), BentoButtonVariant.VIOLET, "bell")
-                BentoPillButton("Backtest", { replaySheet = true }, Modifier.weight(1f), BentoButtonVariant.ACTION, "clock")
+            // Every chip drives a real Classic chart state through the shared
+            // MarketsViewModel — no decorative buttons, no fake tool rail.
+            BentoScrollRow {
+                BentoChip("Alert line", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.ARM_ALERT_LINE) })
+                BentoChip("Tools", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_TOOLS) })
+                BentoChip("Full", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_FULLSCREEN) })
+                BentoChip("Journal", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_JOURNAL) })
+                BentoChip("Replay", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_REPLAY) })
+                BentoChip("Style", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_STYLE) })
+                BentoChip("Indicators", sm = true, onClick = { onNavigate("indicators") })
+                BentoChip("Chart style", sm = true, onClick = { onNavigate("chart-style") })
+                BentoChip("Classic", sm = true, onClick = { onOpenAdvanced("markets") })
             }
         }
-
-        BentoScrollRow {
-            ChartTimeframe.all.take(if (fullscreen) 7 else 9).forEach { frame ->
-                BentoChip(
-                    frame.label,
-                    active = frame.value == interval,
-                    sm = true,
-                    onClick = { interval = frame.value },
-                )
-            }
-            if (fullscreen) BentoCircleButton("close", { onNavigate("markets") }, size = 42.dp)
-        }
-
-        BentoTileCard(wide = true, pad = BentoPad.SMALL, art = "c") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                BentoMono("$intervalLabel · ${chart.status}", color = b.inkDim)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BentoCircleButton("levels", { splitSheet = true }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
-                    BentoCircleButton("sliders", { onNavigate("chart-style") }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
-                    BentoCircleButton("pencil", { onNavigate("indicators") }, size = 38.dp, variant = BentoCircleVariant.ACCENT)
-                    BentoCircleButton("fullscreen", { onNavigate("markets/fullscreen") }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
-                }
-            }
-        }
-
-        BentoCandleChart(
-            candles = candles,
-            symbol = selected.pair.replace(" / ", ""),
-            interval = intervalLabel,
-            price = lastPrice,
-            alertLevel = lastPrice + 7.0,
-            height = if (fullscreen) 330.dp else 216.dp,
+        // The phone's one chart card. Drawing tools, alert-line placement,
+        // full-screen mode, replay, split panes, appearance and Send-to-Journal
+        // are the real Classic implementations, not Bento lookalikes.
+        BentoChartWorkspace(
+            viewModel = viewModel,
+            modifier = Modifier.fillMaxWidth(),
+            onFullscreenChange = { chromeHidden = it },
+            onIndicators = { onNavigate("indicators") },
         )
-
-        if (!fullscreen) {
-            BentoScrollRow {
-                markets.take(6).forEach { market ->
-                    val change = market.quote?.change ?: 0.0
-                    BentoChip(
-                        "${market.pair} ${if (change >= 0) "+" else ""}${"%.2f".format(change)}%",
-                        active = market.symbol == selected.symbol,
-                        sm = true,
-                        onClick = {
-                            TRACKED_PAIRS.firstOrNull { it.symbol == market.symbol }?.let { selected = it }
-                        },
-                    )
-                }
-            }
-            BentoGrid {
-                cell {
-                    BentoTileCard(tone = BentoTone.TEAL, art = "b") {
-                        BentoLabel("Day range")
-                        BentoValue("${"%.2f".format(dayRangePercent)}%", fontSize = 30.sp)
-                        BentoHint("High ${"%.2f".format(dayHigh)} · Low ${"%.2f".format(dayLow)}")
-                    }
-                }
-                cell {
-                    BentoTileCard(tone = BentoTone.NAVY, art = "c") {
-                        BentoLabel("Volume")
-                        BentoValue("%.0f".format(volume), fontSize = 30.sp)
-                        BentoHint("${chart.candles.size} bars · shared chart feed")
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                BentoPillButton("Refresh quotes", { viewModel.refresh() }, Modifier.weight(1f), BentoButtonVariant.GHOST, "refresh")
-                BentoPillButton("Chart style", { onNavigate("chart-style") }, Modifier.weight(1f), BentoButtonVariant.QUIET, "palette")
-            }
-            BentoPillButton("Advanced chart tools", { onOpenAdvanced("markets") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "layers")
-            BentoHint("${settings.chartSkin.replaceFirstChar { it.uppercase() }} surface · ${chart.candles.size} bars · $feedStatus")
-        } else {
-            BentoScrollRow {
-                listOf("arrowUp", "arrowDown", "hline", "cursor", "line", "rect", "pencil", "bell", "undo", "redo", "trash").forEach { name ->
-                    BentoCircleButton(name, { onOpenAdvanced("markets") }, size = 42.dp, variant = BentoCircleVariant.DEFAULT)
-                }
-            }
-            BentoPillButton("Leave fullscreen", { onNavigate("markets") }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "close")
+        if (fullscreen) {
+            BentoPillButton(
+                "Leave full mode",
+                { onNavigate("markets") },
+                Modifier.fillMaxWidth(),
+                BentoButtonVariant.VIOLET,
+                "close",
+            )
         }
     }
 
@@ -209,6 +154,7 @@ fun BentoMarketsScreen(
             markets.take(14).forEach { market ->
                 BentoListRow(onClick = {
                     TRACKED_PAIRS.firstOrNull { it.symbol == market.symbol }?.let { selected = it }
+                    viewModel.selectChart(market.symbol, chart.interval.ifBlank { DEFAULT_CHART_INTERVAL })
                     pairSheet = false
                 }) {
                     BentoFlowerMark(size = 42.dp, color = b.accent, glyph = market.pair.take(2).uppercase(), glyphColor = b.onAccent)
@@ -219,43 +165,6 @@ fun BentoMarketsScreen(
                     BentoMono(market.quote?.display ?: "—", color = b.accent)
                 }
             }
-        }
-    }
-    if (splitSheet) {
-        BentoSheet("Split view", "Live market chart", { splitSheet = false }) {
-            BentoGrid(columns = 3, gap = 9.dp) {
-                val layouts = ChartPaneLayout.entries
-                val activeLayout = layouts.indexOf(paneLayout).coerceAtLeast(0)
-                listOf("One chart", "Two columns", "Two rows", "Four panes", "Six panes", "Nine panes").forEachIndexed { index, name ->
-                    cell {
-                        BentoTileCard(tone = if (index == activeLayout) BentoTone.LIME else BentoTone.SURFACE, selected = index == activeLayout, onClick = {
-                            viewModel.setPaneLayout(layouts.getOrNull(index) ?: ChartPaneLayout.SINGLE)
-                            splitSheet = false
-                        }) {
-                            BentoMono("0${index + 1}", color = b.inkDim)
-                            BentoValue(name.substringBefore(' '), fontSize = 22.sp)
-                            BentoHint(name)
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (replaySheet) {
-        BentoSheet("Replay a session", "Historical simulation", { replaySheet = false }) {
-            BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-                BentoLabel("One bar at a time")
-                BentoValue("2 Jan 2024", fontSize = 28.sp)
-                BentoHint("The chart walks the phone's stored candles. Every replay bar is the real feed, replayed.")
-            }
-            BentoGrid {
-                cell { BentoTileCard(tone = BentoTone.LIME) { BentoLabel("Timeframe"); BentoValue("15M", fontSize = 26.sp) } }
-                cell { BentoTileCard(tone = BentoTone.NAVY) { BentoLabel("Lookback"); BentoValue("3 mo", fontSize = 26.sp) } }
-            }
-            BentoScrollRow {
-                listOf("1M", "5M", "15M", "1H").forEach { BentoChip(it, active = it == "15M", sm = true) }
-            }
-            BentoPillButton("Open the replay", { replaySheet = false; onOpenAdvanced("markets") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "play")
         }
     }
 }

@@ -148,10 +148,14 @@ Compose:
   AdminNav deep links, bottom nav, drawer, grain and the advanced shared-panel
   sheet.
 
-The Settings style switch is visible on the Bento index, Appearance and Desktop
-mode pages and in the drawer, answering the earlier "there is no button"
-complaint. Web instructions will be handled in a later pass; no web file was
-changed here.
+The earlier "there is no button" complaint came from the first native pass:
+`AppScaffold` early-returns into `BentoAppScaffold` when `uiStyle == BENTO`, so
+the Classic `SettingsScreen` holding the only native switch was never mounted.
+The exact Bento document now puts the switch on its first-paint Settings index,
+Appearance and Desktop-mode pages and in the drawer. A jsdom smoke check also
+renders both web Settings documents and finds their Classic/Bento chips on first
+paint; `check-native-bento.py` guards all of these placements. Web instructions
+will be handled in a later pass; no web file was changed here.
 
 ### Native Compose
 

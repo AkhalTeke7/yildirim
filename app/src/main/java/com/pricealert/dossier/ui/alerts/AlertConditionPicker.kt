@@ -1,4 +1,7 @@
 package com.pricealert.dossier.ui.alerts
+import com.pricealert.dossier.ui.theme.corner
+
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -144,9 +147,9 @@ fun AlertConditionPicker(
             if (confirming) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(Dossier.corner(4.dp))
                         .background(palette.panel2)
-                        .border(1.dp, palette.lineStrong, RoundedCornerShape(4.dp))
+                        .border(1.dp, palette.lineStrong, Dossier.corner(4.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
@@ -163,9 +166,9 @@ fun AlertConditionPicker(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(7.dp))
+                .clip(Dossier.corner(7.dp))
                 .background(if (!confirming) palette.panel2 else palette.panel)
-                .border(1.dp, if (!confirming) palette.bone else palette.lineStrong, RoundedCornerShape(7.dp))
+                .border(1.dp, if (!confirming) palette.bone else palette.lineStrong, Dossier.corner(7.dp))
                 .semantics { role = Role.RadioButton; selected = !confirming }
                 .clickable { onMode(StructureConfirmationConfig.MODE_NONE) }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -233,9 +236,9 @@ fun AlertConditionPicker(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(Dossier.corner(6.dp))
                             .background(palette.panel)
-                            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+                            .border(1.dp, palette.line, Dossier.corner(6.dp))
                             .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -288,7 +291,7 @@ fun AlertConditionPicker(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(Dossier.corner(5.dp))
                         .clickable { advancedOpen = !advancedOpen }
                         .padding(horizontal = 2.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -452,9 +455,9 @@ private fun TopConditionItem(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(7.dp))
+            .clip(Dossier.corner(7.dp))
             .background(if (checked) palette.panel2 else palette.panel)
-            .border(1.dp, if (checked) palette.bone else palette.lineStrong, RoundedCornerShape(7.dp)),
+            .border(1.dp, if (checked) palette.bone else palette.lineStrong, Dossier.corner(7.dp)),
     ) {
         Row(
             Modifier
@@ -468,13 +471,13 @@ private fun TopConditionItem(
             Box(
                 Modifier
                     .size(15.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(Dossier.corner(4.dp))
                     .background(if (checked) palette.bone else palette.panel)
-                    .border(1.dp, if (checked) palette.bone else palette.muted, RoundedCornerShape(4.dp)),
+                    .border(1.dp, if (checked) palette.bone else palette.muted, Dossier.corner(4.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (checked) {
-                    Icon(
+                    BentoIcon(
                         imageVector = Icons.Filled.Check,
                         contentDescription = null,
                         tint = palette.bg,
@@ -493,9 +496,9 @@ private fun TopConditionItem(
             if (badge != null) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(Dossier.corner(4.dp))
                         .background(palette.panel)
-                        .border(1.dp, palette.lineStrong, RoundedCornerShape(4.dp))
+                        .border(1.dp, palette.lineStrong, Dossier.corner(4.dp))
                         .padding(horizontal = 6.dp, vertical = 1.5.dp),
                 ) {
                     Text(
@@ -546,9 +549,9 @@ private fun CompactTimeframeBar(
                 Modifier
                     .weight(1f)
                     .height(25.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .clip(Dossier.corner(5.dp))
                     .background(if (active) palette.bone else palette.panel)
-                    .border(1.dp, if (active) palette.bone else palette.lineStrong, RoundedCornerShape(5.dp))
+                    .border(1.dp, if (active) palette.bone else palette.lineStrong, Dossier.corner(5.dp))
                     .clickable { onSelect(tf) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -575,9 +578,9 @@ private fun CompactToggleRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(5.5.dp))
+            .clip(Dossier.corner(5.5.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(5.5.dp))
+            .border(1.dp, palette.line, Dossier.corner(5.5.dp))
             .clickable { onChange(!yes) }
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -594,9 +597,9 @@ private fun CompactToggleRow(
         Spacer(Modifier.width(2.dp))
         Box(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
+                .clip(Dossier.corner(999.dp))
                 .background(if (yes) palette.up.copy(alpha = 0.16f) else palette.panel2)
-                .border(1.dp, if (yes) palette.up else palette.lineStrong, RoundedCornerShape(999.dp))
+                .border(1.dp, if (yes) palette.up else palette.lineStrong, Dossier.corner(999.dp))
                 .padding(horizontal = 8.dp, vertical = 2.5.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -649,9 +652,9 @@ private fun CompactParamField(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(29.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(Dossier.corner(5.dp))
                 .background(palette.panel)
-                .border(1.dp, palette.lineStrong, RoundedCornerShape(5.dp))
+                .border(1.dp, palette.lineStrong, Dossier.corner(5.dp))
                 .padding(horizontal = 8.dp),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
@@ -687,7 +690,7 @@ private fun InfoTip(text: String) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            BentoIcon(
                 imageVector = Icons.Filled.HelpOutline,
                 contentDescription = null,
                 tint = if (open) palette.bone else palette.muted,

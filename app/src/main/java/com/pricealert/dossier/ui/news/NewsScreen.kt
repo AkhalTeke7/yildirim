@@ -1,4 +1,7 @@
 package com.pricealert.dossier.ui.news
+import com.pricealert.dossier.ui.theme.corner
+
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Application
 import android.content.Intent
@@ -680,7 +683,7 @@ private fun ImportanceSelector(
             color = palette.red,
         )
         Spacer(Modifier.width(6.dp))
-        Icon(Icons.Filled.ExpandMore, "Choose importance", tint = palette.muted, modifier = Modifier.size(16.dp))
+        BentoIcon(Icons.Filled.ExpandMore, "Choose importance", tint = palette.muted, modifier = Modifier.size(16.dp))
     }
 
     if (!expanded) return
@@ -736,7 +739,7 @@ private fun ImportanceSelector(
                         color = palette.dim,
                     )
                     Spacer(Modifier.width(8.dp))
-                    if (active) Icon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
+                    if (active) BentoIcon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -760,7 +763,7 @@ private fun ReloadChip(loading: Boolean, onReload: () -> Unit) {
             .clickable(enabled = !loading, onClick = onReload)
             .padding(9.dp),
     ) {
-        Icon(
+        BentoIcon(
             Icons.Filled.Refresh,
             contentDescription = "Reload events",
             tint = palette.muted,
@@ -793,7 +796,7 @@ private fun CountrySelector(selected: String, countries: List<String>, onSelect:
             color = palette.bone,
             maxLines = 1,
         )
-        Icon(Icons.Filled.ExpandMore, "Choose country", tint = palette.muted, modifier = Modifier.size(16.dp))
+        BentoIcon(Icons.Filled.ExpandMore, "Choose country", tint = palette.muted, modifier = Modifier.size(16.dp))
     }
 
     if (!expanded) return
@@ -837,7 +840,7 @@ private fun CountrySelector(selected: String, countries: List<String>, onSelect:
                 placeholder = {
                     Text("Type a country code", fontFamily = Dossier.fonts.inter, fontSize = 12.sp, color = palette.dim)
                 },
-                shape = RoundedCornerShape(3.dp),
+                shape = Dossier.corner(3.dp),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = palette.lineStrong,
                     unfocusedBorderColor = palette.line,
@@ -872,7 +875,7 @@ private fun CountrySelector(selected: String, countries: List<String>, onSelect:
                             color = if (selected == code) palette.bone else palette.muted,
                         )
                         if (selected == code) {
-                            Icon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
+                            BentoIcon(Icons.Filled.Check, "Selected", tint = palette.up, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1089,9 +1092,9 @@ private fun ReleasedPill() {
     Text(
         "RELEASED",
         Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
             .background(palette.red.copy(alpha = 0.14f))
-            .border(1.dp, palette.red.copy(alpha = 0.32f), RoundedCornerShape(999.dp))
+            .border(1.dp, palette.red.copy(alpha = 0.32f), Dossier.corner(999.dp))
             .padding(horizontal = 8.dp, vertical = 2.dp),
         fontFamily = Dossier.fonts.jetbrainsMono,
         fontSize = 8.sp,

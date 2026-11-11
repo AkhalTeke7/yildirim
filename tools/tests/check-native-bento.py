@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Bento is a second native UI, not just a second remote document.
+
+The user's acceptance criterion is phone-wide: every AppScaffold destination must
+have both styles, switched from the app's own Settings; Classic must stay. This
+guard checks the wiring that a browser-only implementation would miss.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+K = ROOT / "app/src/main/java/com/pricealert/dossier"
+
+def read(relative: str) -> str:
+    return (K / relative).read_text(encoding="utf-8")
+
+palette = read("ui/theme/BentoPalette.kt")
+theme = read("ui/theme/Theme.kt")
+store = read("data/SettingsStore.kt")
+activity = read("MainActivity.kt")
+view_model = read("ui/nav/AppViewModel.kt")
+classic_shell = read("ui/nav/AppScaffold.kt")
+bento_shell = read("ui/nav/BentoAppScaffold.kt")
+bento_kit = read("ui/components/BentoKit.kt")
+components = read("ui/components/DossierComponents.kt")
+settings = read("ui/settings/SettingsScreen.kt")
+remote_json = read("remote/RemoteJson.kt")
+routes = read("remote/FeatureRoutes.kt")
+registry = read("remote/RemoteFeatures.kt")
+preview = (ROOT / "tools/preview-dashboard.mjs").read_text(encoding="utf-8")
+docs = (ROOT / "docs/bento-ui.md").read_text(encoding="utf-8")
+
+DESTINATIONS = (
+    "markets", "alerts", "journal", "news", "sessions",
+    "checklist", "ai", "inbox", "feedback", "settings",
+)
+
+# ---------------------------------------------------------------- the style axis
+assert "enum class UiStyle { CLASSIC, BENTO }" in palette
+assert "val uiStyle: UiStyle = UiStyle.CLASSIC" in store
+assert 'stringPreferencesKey("ui_style")' in store
+assert "suspend fun setUiStyle(style: UiStyle)" in store
+assert "uiStyle = settings.uiStyle" in activity
+assert "uiStyle: UiStyle = UiStyle.CLASSIC" in theme
+assert "LocalBentoMode" in theme and "LocalBentoColors" in theme
+assert "bentoPalette(mode, customBackground, customFilled)" in theme
+assert "fun setUiStyle(style: UiStyle)" in view_model
+assert 'if (settings.uiStyle == UiStyle.BENTO)' in classic_shell
+assert "BentoAppScaffold(appViewModel, nav, currentRoute, settings)" in classic_shell
+
+# ------------------------------------------------------ both styles keep themes
+for mode in ("NIGHT", "DAY", "DAWN", "NAVY", "CUSTOM"):
+    assert f"ThemeMode.{mode} ->" in palette, mode
+assert "fun bentoPalette(mode: ThemeMode" in palette
+assert "fun bentoDossierColors(b: BentoColors): DossierColors" in palette
+assert "bentoDossierColors(LocalBentoColors.current)" in theme
+assert "BentoThemeSwatches" in bento_kit
+assert "BentoThemeSwatches(themeMode, onTheme)" in bento_kit
+
+# ------------------------------------------ every destination, in both styles
+assert "private fun AppDrawer(" in classic_shell, "the classic hidden drawer stays"
+assert "fun BottomNav(" not in classic_shell and "fun NavRail(" not in classic_shell
+for route in DESTINATIONS:
+    assert f'composable("{route}")' in classic_shell, f"Classic lost {route}"
+    assert f'composable("{route}")' in bento_shell, f"Bento lacks {route}"
+# The eleventh route is Journal's analysis page, reachable from Journal.
+assert 'composable("journal/analyze")' in classic_shell
+assert 'composable("journal/analyze")' in bento_shell
+assert bento_shell.count("TabReveal {") == len(DESTINATIONS) + 1
+for name in ("BentoHeader", "BentoFloatingNav", "BentoMoreSheet", "AdminOverlay", "GrainOverlay"):
+    assert name in bento_shell, name
+assert "SettingsScreen(" in bento_shell, "the native switch is reachable inside Bento"
+
+# --------------------------------------------------- a second graphic language
+for name in ("BentoTile", "BentoFlower", "BentoHeader", "BentoFloatingNav", "BentoMoreSheet", "BentoUiStyleCard"):
+    assert f"fun {name}(" in bento_kit or f"fun RowScope.{name}(" in bento_kit, name
+assert "Dossier.corner(28.dp)" in bento_kit
+for component in ("DossierCard", "DossierButton", "DossierTextField", "SectionLabel", "MonoLabel"):
+    block = components.split(f"fun {component}(", 1)[1].split("\n@Composable", 1)[0]
+    assert "Dossier.bentoMode" in block, f"{component} is Classic-only"
+
+# -------------------------------------------------- switched from app Settings
+assert "INTERFACE STYLE" in settings
+assert "settings.uiStyle == UiStyle.CLASSIC" in settings
+assert "settings.uiStyle == UiStyle.BENTO" in settings
+assert "viewModel.setUiStyle(UiStyle.CLASSIC)" in settings
+assert "viewModel.setUiStyle(UiStyle.BENTO)" in settings
+assert "fun setUiStyle(style: UiStyle)" in settings
+assert "onUiStyle = appViewModel::setUiStyle" in bento_shell
+
+# --------------------------------------------------- API and preview parity
+assert '.put("uiStyle", settings.uiStyle.name)' in remote_json
+assert 'if (body.has("uiStyle"))' in routes
+assert "deps.app.settings.setUiStyle(style)" in routes
+assert "applied.put(\"uiStyle\")" in routes
+assert "theme, UI style, watchlist, bots" in registry
+assert "let uiStyle = 'CLASSIC'" in preview
+assert "body?.uiStyle" in preview
+assert "return { uiStyle, themeMode:" in preview
+assert "### Native Compose" in docs and "all ten native destinations" in docs
+
+print(f"OK — native Bento covers {len(DESTINATIONS)} destinations plus "
+      f"journal/analyze, Classic is preserved, and the phone-wide style "
+      f"switch is in Settings, the API and the preview")

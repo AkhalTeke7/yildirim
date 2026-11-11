@@ -1,8 +1,13 @@
 package com.pricealert.dossier.ui.remote
+import com.pricealert.dossier.ui.theme.corner
+
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,6 +105,17 @@ fun RemoteAccessPane(
         viewModel.note("Copied $label")
     }
 
+    /** Open the second, mobile-only dashboard straight from the phone. */
+    fun openBento() {
+        val base = status.loopbackUrl ?: status.url ?: return
+        val target = base.trimEnd('/') + "/bento.html"
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onSuccess { viewModel.note("Opening Bento UI") }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
         StatusBlock(status)
@@ -108,9 +124,9 @@ fun RemoteAccessPane(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(Dossier.corner(4.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.red, RoundedCornerShape(4.dp))
+                    .border(1.dp, palette.red, Dossier.corner(4.dp))
                     .padding(12.dp),
             ) {
                 Text(
@@ -144,6 +160,20 @@ fun RemoteAccessPane(
                 value = loop,
                 hint = "Works even with a VPN on — loopback never enters the tunnel.",
                 onCopy = { copy("the phone-browser address", loop) },
+            )
+        }
+        if (status.running && url != null) {
+            DossierButton(
+                text = "Open Bento UI",
+                onClick = { openBento() },
+                variant = ButtonVariant.GHOST,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "This opens the browser dashboard. To draw the phone's own screens in Bento, use Settings → Appearance → Interface style.",
+                fontSize = 11.sp,
+                color = palette.dim,
             )
         }
         if (status.running && status.url == null) {
@@ -277,16 +307,16 @@ private fun CopyRow(label: String, value: String, hint: String?, onCopy: () -> U
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(Dossier.corner(4.dp))
             .background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+            .border(1.dp, palette.line, Dossier.corner(4.dp))
             .clickable(onClick = onCopy)
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel(text = label.uppercase(Locale.ROOT), color = palette.dim)
             Spacer(Modifier.weight(1f))
-            Icon(
+            BentoIcon(
                 Icons.Filled.ContentCopy,
                 contentDescription = "Copy $label",
                 tint = palette.muted,
@@ -326,9 +356,9 @@ private fun PairingBlock(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(Dossier.corner(4.dp))
             .background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+            .border(1.dp, palette.line, Dossier.corner(4.dp))
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -337,7 +367,7 @@ private fun PairingBlock(
             Box(
                 Modifier
                     .size(184.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(Dossier.corner(4.dp))
                     .background(palette.bone)
                     .padding(10.dp),
             ) {
@@ -530,9 +560,9 @@ private fun DeviceBlock(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(Dossier.corner(4.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+                    .border(1.dp, palette.line, Dossier.corner(4.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -559,11 +589,11 @@ private fun DeviceBlock(
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(Dossier.corner(999.dp))
                         .clickable(enabled = !busy) { onRevoke(device) }
                         .padding(6.dp),
                 ) {
-                    Icon(
+                    BentoIcon(
                         Icons.Filled.Delete,
                         contentDescription = "Revoke ${device.name}",
                         tint = palette.red,

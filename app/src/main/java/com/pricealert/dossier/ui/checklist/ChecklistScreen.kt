@@ -1,4 +1,7 @@
 package com.pricealert.dossier.ui.checklist
+import com.pricealert.dossier.ui.theme.corner
+
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Application
 import androidx.compose.animation.animateColorAsState
@@ -255,8 +258,8 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
             Text(
                 "Restore the default nine",
                 Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
+                    .clip(Dossier.corner(6.dp))
+                    .border(1.dp, palette.lineStrong, Dossier.corner(6.dp))
                     .clickable { viewModel.restoreDefaults() }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 fontFamily = Dossier.fonts.jetbrainsMono,
@@ -285,7 +288,7 @@ fun ChecklistSection(viewModel: ChecklistViewModel = viewModel(), showHeader: Bo
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(Dossier.corner(8.dp))
                     .background(palette.line.copy(alpha = 0.45f))
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
@@ -312,9 +315,9 @@ private fun SheetAction(label: String, icon: String, active: Boolean, onClick: (
     val palette = Dossier.colors
     Row(
         Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
             .background(if (active) palette.accent.copy(alpha = 0.16f) else Color.Transparent)
-            .border(1.dp, if (active) palette.accent else palette.lineStrong, RoundedCornerShape(6.dp))
+            .border(1.dp, if (active) palette.accent else palette.lineStrong, Dossier.corner(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -372,7 +375,7 @@ private fun CheckRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(Dossier.corner(4.dp))
             .clickable(onClick = onToggle)
             .padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -380,13 +383,13 @@ private fun CheckRow(
         Box(
             Modifier
                 .size(20.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .clip(Dossier.corner(6.dp))
                 .background(boxColor)
-                .border(1.dp, borderColor, RoundedCornerShape(6.dp)),
+                .border(1.dp, borderColor, Dossier.corner(6.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (tick > 0.01f) {
-                Icon(
+                BentoIcon(
                     Icons.Filled.Check,
                     contentDescription = null,
                     tint = palette.bg,
@@ -456,7 +459,7 @@ private fun ChecklistEditorDialog(
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.panel)
+            Modifier.fillMaxWidth().clip(Dossier.corner(12.dp)).background(palette.panel)
                 .verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -565,7 +568,7 @@ private fun RowIcon(name: String, description: String, tint: Color, onClick: () 
     Box(
         Modifier
             .size(32.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -603,7 +606,7 @@ private fun ScoreCard(done: Int, total: Int, ready: Boolean) {
             )
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(Dossier.corner(999.dp))
                     .background(if (ready) palette.up.copy(alpha = 0.2f) else palette.line.copy(alpha = 0.6f))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -629,14 +632,14 @@ private fun ScoreCard(done: Int, total: Int, ready: Boolean) {
             Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(Dossier.corner(999.dp))
                 .background(palette.line.copy(alpha = 0.6f))
         ) {
             Box(
                 Modifier
                     .fillMaxWidth(fraction = if (total == 0) 0f else done.toFloat() / total)
                     .height(6.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(Dossier.corner(999.dp))
                     .background(if (ready) palette.up else palette.bone)
             )
         }
@@ -649,8 +652,8 @@ private fun Chip(text: String, onClick: () -> Unit) {
     val palette = Dossier.colors
     Box(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
+            .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {

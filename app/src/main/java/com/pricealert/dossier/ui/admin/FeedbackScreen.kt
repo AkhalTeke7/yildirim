@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.admin
+import com.pricealert.dossier.ui.theme.corner
 
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -136,8 +137,8 @@ fun FeedbackScreen() {
         if (imageUri == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
-                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, p.lineStrong, RoundedCornerShape(8.dp))
+                    Modifier.weight(1f).clip(Dossier.corner(8.dp))
+                        .border(1.dp, p.lineStrong, Dossier.corner(8.dp))
                         .clickable { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -151,8 +152,8 @@ fun FeedbackScreen() {
                     )
                 }
                 Row(
-                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, p.lineStrong, RoundedCornerShape(8.dp))
+                    Modifier.weight(1f).clip(Dossier.corner(8.dp))
+                        .border(1.dp, p.lineStrong, Dossier.corner(8.dp))
                         .clickable { pasteScreenshot() }
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -168,8 +169,8 @@ fun FeedbackScreen() {
             }
         } else {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel)
-                    .border(1.dp, p.line, RoundedCornerShape(12.dp)),
+                Modifier.fillMaxWidth().clip(Dossier.corner(12.dp)).background(p.panel)
+                    .border(1.dp, p.line, Dossier.corner(12.dp)),
             ) {
                 preview?.let {
                     Image(
@@ -199,8 +200,8 @@ fun FeedbackScreen() {
         }
         if (sent) {
             Column(
-                Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(8.dp))
-                    .background(p.panel2).border(1.dp, p.up, RoundedCornerShape(8.dp)).padding(14.dp),
+                Modifier.fillMaxWidth().padding(top = 12.dp).clip(Dossier.corner(8.dp))
+                    .background(p.panel2).border(1.dp, p.up, Dossier.corner(8.dp)).padding(14.dp),
             ) {
                 BasicText(
                     "Received — thank you!",
@@ -218,7 +219,7 @@ fun FeedbackScreen() {
         val ready = message.trim().length >= 3 && !sending
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Row(
-                Modifier.clip(RoundedCornerShape(6.dp))
+                Modifier.clip(Dossier.corner(6.dp))
                     .background(if (ready) p.filled else p.panel2)
                     .clickable(enabled = ready) {
                         sending = true; error = ""
@@ -268,9 +269,9 @@ private fun KindChip(
     val p = Dossier.colors
     Row(
         modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
             .background(if (on) p.panel2 else androidx.compose.ui.graphics.Color.Transparent)
-            .border(1.dp, if (on) p.lineStrong else p.line, RoundedCornerShape(999.dp))
+            .border(1.dp, if (on) p.lineStrong else p.line, Dossier.corner(999.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.Center,

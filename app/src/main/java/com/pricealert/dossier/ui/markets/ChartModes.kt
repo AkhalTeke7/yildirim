@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.markets
+import com.pricealert.dossier.ui.theme.corner
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -97,9 +98,9 @@ internal fun ChartSegmentedPair(
     val palette = Dossier.colors
     Row(
         modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(Dossier.corner(12.dp))
             .background(palette.bone.copy(alpha = 0.045f))
-            .border(1.dp, palette.line, RoundedCornerShape(12.dp))
+            .border(1.dp, palette.line, Dossier.corner(12.dp))
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -156,7 +157,7 @@ private fun PairActionPill(
     Row(
         modifier
             .height(ChartModeSpec.controlHeight)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(Dossier.corner(9.dp))
             .background(background)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
@@ -211,7 +212,7 @@ internal fun ChartTimeframeRow(
                     val active = frame.value == interval
                     Column(
                         Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(Dossier.corner(6.dp))
                             .clickable(role = Role.Tab) { onInterval(frame.value) }
                             .semantics {
                                 selected = active
@@ -235,7 +236,7 @@ internal fun ChartTimeframeRow(
                             Modifier
                                 .width(20.dp)
                                 .height(2.dp)
-                                .background(if (active) palette.accent else Color.Transparent, RoundedCornerShape(1.dp))
+                                .background(if (active) palette.accent else Color.Transparent, Dossier.corner(1.dp))
                         )
                     }
                 }
@@ -264,9 +265,9 @@ internal fun ChartMarketSelect(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(Dossier.corner(10.dp))
                 .background(palette.bone.copy(alpha = 0.045f))
-                .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                .border(1.dp, palette.line, Dossier.corner(10.dp))
                 .clickable { open = !open }
                 .semantics { contentDescription = "Choose the market, $pair" }
                 .padding(horizontal = 12.dp, vertical = 11.dp),
@@ -327,7 +328,7 @@ internal fun ChartBarsSelect(
     val palette = Dossier.colors
     var open by remember { mutableStateOf(false) }
     val count = if (bars in BAR_CHOICES_LIST) bars else BAR_CHOICES_LIST.firstOrNull { it >= bars } ?: BAR_CHOICES_LIST.first()
-    val shape = RoundedCornerShape(9.dp)
+    val shape = Dossier.corner(9.dp)
     Box {
         Row(
             modifier
@@ -391,8 +392,8 @@ internal fun ChartIndicatorsChip(
     Row(
         modifier
             .height(ChartModeSpec.controlHeight)
-            .clip(RoundedCornerShape(9.dp))
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(9.dp))
+            .clip(Dossier.corner(9.dp))
+            .border(1.dp, palette.lineStrong, Dossier.corner(9.dp))
             .clickable(onClick = onClick)
             .semantics { contentDescription = "Indicators, $count attached" }
             .padding(horizontal = 10.dp),
@@ -532,7 +533,7 @@ internal fun ChartPillButton(
         ChartPill.Accent -> palette.onAccent
         ChartPill.Outlined -> if (active) palette.onFilled else if (square) palette.bone else palette.muted
     }
-    val shape = if (square) RoundedCornerShape(12.dp) else RoundedCornerShape(side / 2)
+    val shape = if (square) Dossier.corner(12.dp) else Dossier.corner(side / 2)
     Row(
         modifier
             .height(side)
@@ -589,7 +590,7 @@ internal fun ChartIconButton(
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(Dossier.corner(8.dp))
             .background(if (active) palette.filled else Color.Transparent)
             .clickable(onClick = onClick)
             .semantics { this.contentDescription = description },
@@ -634,9 +635,9 @@ internal fun ChartToolRail(
     Column(
         modifier
             .width(48.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .clip(Dossier.corner(24.dp))
             .background(palette.panel)
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(24.dp))
+            .border(1.dp, palette.lineStrong, Dossier.corner(24.dp))
             .padding(vertical = 8.dp)
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -701,7 +702,7 @@ private fun ToolRow(
     Box(
         Modifier
             .size(ChartModeSpec.activeTile)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .background(if (active) palette.filled else Color.Transparent)
             .then(
                 if (onLongClick != null) {
@@ -761,9 +762,9 @@ internal fun ChartCardHeader(
         Spacer(Modifier.width(8.dp))
         Row(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
+                .clip(Dossier.corner(999.dp))
                 .background(palette.bone.copy(alpha = 0.045f))
-                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                .border(1.dp, palette.line, Dossier.corner(999.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

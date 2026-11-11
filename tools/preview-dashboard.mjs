@@ -35,6 +35,8 @@ const FONTS = {
 
 /** Per-chart hidden overlay ids, so the preview behaves like the phone. */
 const HIDDEN_INDICATORS = new Map();
+/** The phone-wide UI-style axis, mirrored from SettingsStore.kt. */
+let uiStyle = 'CLASSIC';
 
 /** Dossiers filed in this preview session, so delete can be exercised. */
 const JOURNAL_TRADES = [
@@ -321,8 +323,15 @@ function api(pathname, method, body, url) {
     return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
   }
   if (pathname === '/api/features') return { features: FEATURES };
+  // The phone-wide axis lives in SettingsStore.kt; the remote document also has
+  // a browser-local switch (js/ui-style.js) so one browser can differ from the
+  // handset itself. Both are Classic/Bento, and both keep their own themes.
   if (pathname === '/api/settings') {
-    return { themeMode: 'NIGHT', themeBackground: '#0A0A0A', themeFilled: '#FFFFFF', themes: ['NIGHT', 'DAY', 'DAWN', 'NAVY', 'CUSTOM'].map((name) => ({ id: name, label: name.charAt(0) + name.slice(1).toLowerCase() })), skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
+    if (method === 'PUT' && typeof body?.uiStyle === 'string') {
+      const wanted = body.uiStyle.toUpperCase();
+      if (wanted === 'CLASSIC' || wanted === 'BENTO') uiStyle = wanted;
+    }
+    return { uiStyle, themeMode: 'NIGHT', themeBackground: '#0A0A0A', themeFilled: '#FFFFFF', themes: ['NIGHT', 'DAY', 'DAWN', 'NAVY', 'CUSTOM'].map((name) => ({ id: name, label: name.charAt(0) + name.slice(1).toLowerCase() })), skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
   }
   // Send to journal reads both of these: the session stamp it fills in, and the
   // strategy list its picker offers.
@@ -611,6 +620,32 @@ function api(pathname, method, body, url) {
     AI_THREADS[skillId] = [...(AI_THREADS[skillId] || []), userMessage, assistantMessage];
     return { messages: AI_THREADS[skillId], proposals: [] };
   }
+
+  // ------------------------------------------------------------ Bento additions
+  // The second UI reads the same phone endpoints, plus a few the Markets-only
+  // preview never needed. Return honest sample shapes rather than 404s so a
+  // missing screen is visible as a design gap, not as a broken transport.
+  if (pathname === '/api/app/info' && method === 'GET') {
+    return { app: 'Yildirim', device: 'Browser preview', version: 'preview' };
+  }
+  // Empty shapes are intentional: Bento's data layer fills omitted fields with
+  // the designed kit fixture, so the preview shows the composed screen rather
+  // than a second, competing set of invented market data.
+  if (pathname === '/api/devices' && method === 'GET') return { devices: [] };
+  if (pathname === '/api/checklist') {
+    return method === 'PUT' ? { ok: true, applied: Object.keys(body || {}) } : {};
+  }
+  if (pathname === '/api/news/events' && method === 'GET') return {};
+  if (pathname === '/api/news/countries' && method === 'GET') return { countries: [] };
+  if (pathname === '/api/indicators/library' && method === 'GET') return { scripts: [] };
+  if (pathname.startsWith('/api/indicators/library/') && method === 'GET') return { script: {}, code: '// preview' };
+  if (pathname === '/api/indicators/library' && method === 'POST') return { ok: true, saved: body };
+  if (pathname === '/api/ai/providers' && method === 'POST') return { ok: true, saved: body };
+  if (pathname === '/api/remote/hostname' && method === 'PUT') return { ok: true, hostname: body?.hostname || 'preview' };
+  if (pathname === '/api/alerts/check' && method === 'POST') return { checked: ALERTS.length, triggered: [] };
+  if (pathname === '/api/alerts/test-sound' && method === 'POST') return { ok: true };
+  if (pathname.startsWith('/api/alerts/') && (method === 'PUT' || method === 'DELETE')) return { ok: true };
+  if (pathname.startsWith('/api/indicators/chart/') && method === 'PUT' && !pathname.endsWith('/hidden')) return { ok: true };
   return null;
 }
 
@@ -642,6 +677,16 @@ function upgrade(request, socket) {
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
   const pathname = url.pathname;
+  // The pairing QR is a binary endpoint on the phone. Serve a real PNG here so
+  // Bento's server tile can be checked in the preview without a 404 fallback.
+  if (pathname === '/api/remote/qr.png' && request.method === 'GET') {
+    const qr = join(root, 'images/app-icon.png');
+    if (existsSync(qr)) {
+      console.log(`GET ${pathname} → 200 (preview PNG)`);
+      response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+      return createReadStream(qr).pipe(response);
+    }
+  }
   if (pathname.startsWith('/api/')) {
     const body = request.method === 'GET' || request.method === 'HEAD' ? {} : await readBody(request);
     const payload = api(pathname, request.method, body, url);

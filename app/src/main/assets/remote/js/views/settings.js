@@ -11,6 +11,7 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { createProviderPanel } from '../providers.js';
 import { applyCustomTheme, clearCustomTheme, deriveCustomTheme, isValidHex } from '../theme-custom.js';
+import { getUiStyle, switchUi } from '../ui-style.js';
 import {
   button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -160,7 +161,18 @@ export default async function settingsView(ctx, container, feature) {
       onClick: () => { lastPreset = String(theme.id).toLowerCase(); save({ themeMode: theme.id }, `Theme set to ${theme.label}`); },
     }));
     if (activeIsCustom) presetChips.push(chip('Custom', { active: true, onClick: () => {} }));
+    // The second UI. Both documents read this one setting; the choice is about
+    // how *this* screen looks, so it lives in this browser. Each style keeps its
+    // own theme: the classic one below, and Bento's own palettes in bento.html.
+    const styleChips = [
+      chip('Classic', { active: getUiStyle() === 'classic', onClick: () => switchUi('classic') }),
+      chip('Bento · mobile', { active: getUiStyle() === 'bento', onClick: () => switchUi('bento') }),
+    ];
     render(themeRoot,
+      sectionLabel('', 'Interface style'),
+      el('div', { class: 'row row--wrap' }, ...styleChips),
+      el('p', { class: 'hint hint--dim', text: 'Two UIs, side by side. Bento is the new mobile UI with its own five themes; the classic dashboard keeps the phone-wide theme below. This choice is saved in this browser, and switching does not change the other style\'s theme.' }),
+      sectionLabel('', 'Theme'),
       el('div', { class: 'row row--wrap' }, ...presetChips),
       sectionLabel('', 'Custom theme'),
       el('p', { class: 'hint hint--dim', text: 'Two colours drive the whole page. Text, panels, lines and shadows derive from them automatically, and the label on a filled button always keeps strong contrast — it can never blend into the surface.' }),

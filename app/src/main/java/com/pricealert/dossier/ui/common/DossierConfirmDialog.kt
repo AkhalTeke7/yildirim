@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.common
+import com.pricealert.dossier.ui.theme.corner
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +45,7 @@ fun DossierConfirmDialog(
     destructive: Boolean = true,
 ) {
     val palette = Dossier.colors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = Dossier.corner(14.dp)
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier

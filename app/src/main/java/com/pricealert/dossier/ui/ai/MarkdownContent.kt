@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.ai
+import com.pricealert.dossier.ui.theme.corner
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -173,8 +174,8 @@ private fun MarkdownCodeBlock(language: String, code: String) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(palette.bg)
-            .border(1.dp, palette.line, RoundedCornerShape(8.dp)),
+        Modifier.fillMaxWidth().clip(Dossier.corner(8.dp)).background(palette.bg)
+            .border(1.dp, palette.line, Dossier.corner(8.dp)),
     ) {
         Row(
             Modifier.fillMaxWidth().background(palette.panel2).padding(horizontal = 10.dp, vertical = 5.dp),
@@ -188,7 +189,7 @@ private fun MarkdownCodeBlock(language: String, code: String) {
                 "COPY",
                 fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
                 letterSpacing = 1.sp, color = palette.muted,
-                modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable {
+                modifier = Modifier.clip(Dossier.corner(4.dp)).clickable {
                     clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
                     Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
                 }.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -229,9 +230,9 @@ private fun TaskRow(checked: Boolean, item: String) {
     val palette = Dossier.colors
     Row(verticalAlignment = Alignment.Top) {
         Box(
-            Modifier.size(17.dp).clip(RoundedCornerShape(4.dp))
+            Modifier.size(17.dp).clip(Dossier.corner(4.dp))
                 .background(if (checked) palette.filled else palette.panel2)
-                .border(1.dp, if (checked) palette.filled else palette.lineStrong, RoundedCornerShape(4.dp)),
+                .border(1.dp, if (checked) palette.filled else palette.lineStrong, Dossier.corner(4.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) Text("\u2713", color = palette.onFilled, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -298,7 +299,7 @@ private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpe
     val width = if (columns <= 2) 136.dp else 112.dp
     Column(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(6.dp)).border(1.dp, palette.line, RoundedCornerShape(6.dp)),
+            .clip(Dossier.corner(6.dp)).border(1.dp, palette.line, Dossier.corner(6.dp)),
     ) {
         rows.forEachIndexed { rowIndex, row ->
             Row {
@@ -307,7 +308,7 @@ private fun MarkdownTable(rows: List<List<String>>, alignment: List<TextAlignSpe
                     val align = alignment.getOrNull(columnIndex) ?: TextAlignSpec.Start
                     Box(
                         Modifier.width(width).background(if (rowIndex == 0) palette.panel2 else palette.panel)
-                            .border(.5.dp, palette.line, RoundedCornerShape(0.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
+                            .border(.5.dp, palette.line, Dossier.corner(0.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
                     ) {
                         Text(
                             inlineMarkdown(value, interactive = false),
@@ -363,11 +364,11 @@ private fun MarkdownCallout(lines: List<String>) {
         if (idx == 0) line.replace(Regex("^(?:tip|note|warning|caution|important|risk|\u0646\u06A9\u062A\u0647|\u062A\u0648\u062C\u0647|\u0647\u0634\u062F\u0627\u0631|\u0631\u06CC\u0633\u06A9)\\s*[:\uFF1A-]?\\s*", RegexOption.IGNORE_CASE), "") else line
     }.filter(String::isNotBlank).joinToString(" ").ifBlank { lines.joinToString(" ") }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = .09f))
-            .border(1.dp, accent.copy(alpha = .4f), RoundedCornerShape(6.dp)).padding(10.dp),
+        Modifier.fillMaxWidth().clip(Dossier.corner(6.dp)).background(accent.copy(alpha = .09f))
+            .border(1.dp, accent.copy(alpha = .4f), Dossier.corner(6.dp)).padding(10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.size(4.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+        Box(Modifier.size(4.dp).clip(Dossier.corner(2.dp)).background(accent))
         Spacer(Modifier.width(8.dp))
         Column {
             Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.Bold,
@@ -425,7 +426,7 @@ private fun inlineMarkdown(source: String, interactive: Boolean = true): Annotat
 private fun buildInline(
     source: String,
     palette: com.pricealert.dossier.ui.theme.DossierColors,
-    fonts: com.pricealert.dossier.ui.theme.AppFonts,
+    fonts: com.pricealert.dossier.ui.theme.AppFontFaces,
     interactive: Boolean,
     revealedSpoilers: List<Int>,
     baseStyle: SpanStyle?,

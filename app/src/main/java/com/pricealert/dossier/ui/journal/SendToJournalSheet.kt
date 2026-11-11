@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.journal
+import com.pricealert.dossier.ui.theme.corner
 
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -246,9 +247,9 @@ internal fun SendToJournalSheet(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 160.dp, max = 280.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(Dossier.corner(10.dp))
                             .background(palette.panel)
-                            .border(1.dp, palette.line, RoundedCornerShape(10.dp)),
+                            .border(1.dp, palette.line, Dossier.corner(10.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         val bmp = preview.image
@@ -329,9 +330,9 @@ internal fun SendToJournalSheet(
                     ) {
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(Dossier.corner(999.dp))
                                 .background(palette.panel2)
-                                .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                                .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
                                 .clickable { creatingJournal = !creatingJournal }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
@@ -341,9 +342,9 @@ internal fun SendToJournalSheet(
                             val chosen = folder.id == journalSel
                             Box(
                                 Modifier
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(Dossier.corner(999.dp))
                                     .background(if (chosen) palette.filled else palette.panel2)
-                                    .border(1.dp, if (chosen) palette.lineStrong else palette.line, RoundedCornerShape(999.dp))
+                                    .border(1.dp, if (chosen) palette.lineStrong else palette.line, Dossier.corner(999.dp))
                                     .clickable { journalSel = folder.id }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                             ) {
@@ -394,9 +395,9 @@ internal fun SendToJournalSheet(
                                 val chosen = name in selected
                                 Box(
                                     Modifier
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(Dossier.corner(999.dp))
                                         .background(if (chosen) palette.filled else palette.panel2)
-                                        .border(1.dp, if (chosen) palette.lineStrong else palette.line, RoundedCornerShape(999.dp))
+                                        .border(1.dp, if (chosen) palette.lineStrong else palette.line, Dossier.corner(999.dp))
                                         .clickable {
                                             selected = if (chosen) selected - name else selected + name
                                             strategyError = ""
@@ -441,15 +442,15 @@ internal fun SendToJournalSheet(
                             Box(
                                 Modifier
                                     .size(120.dp, 96.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, palette.line, RoundedCornerShape(8.dp)),
+                                    .clip(Dossier.corner(8.dp))
+                                    .border(1.dp, palette.line, Dossier.corner(8.dp)),
                             ) {
                                 AttachmentThumb(context = context, uri = uri, modifier = Modifier.fillMaxSize())
                                 Box(
                                     Modifier
                                         .padding(4.dp)
                                         .size(22.dp)
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(Dossier.corner(999.dp))
                                         .background(palette.bg.copy(alpha = 0.75f))
                                         .align(Alignment.TopEnd)
                                         .clickable { extras.removeAt(index) },
@@ -463,9 +464,9 @@ internal fun SendToJournalSheet(
                             Box(
                                 Modifier
                                     .size(120.dp, 96.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(Dossier.corner(8.dp))
                                     .background(palette.panel)
-                                    .border(1.dp, palette.lineStrong, RoundedCornerShape(8.dp))
+                                    .border(1.dp, palette.lineStrong, Dossier.corner(8.dp))
                                     .clickable { pasteIntoExtras() },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -477,9 +478,9 @@ internal fun SendToJournalSheet(
                             Box(
                                 Modifier
                                     .size(120.dp, 96.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(Dossier.corner(8.dp))
                                     .background(palette.panel)
-                                    .border(1.dp, palette.lineStrong, RoundedCornerShape(8.dp))
+                                    .border(1.dp, palette.lineStrong, Dossier.corner(8.dp))
                                     .clickable {
                                         pickMedia.launch(
                                             androidx.activity.result.PickVisualMediaRequest(
@@ -547,9 +548,9 @@ private fun LevelChip(text: String, color: androidx.compose.ui.graphics.Color) {
     val palette = Dossier.colors
     Box(
         Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
             .background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+            .border(1.dp, palette.line, Dossier.corner(6.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(text, color = color, fontSize = 10.sp, fontFamily = Dossier.fonts.jetbrainsMono)

@@ -1,4 +1,7 @@
 package com.pricealert.dossier.ui.markets
+import com.pricealert.dossier.ui.theme.corner
+
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Activity
 import android.app.Application
@@ -462,7 +465,7 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
                     Text(
                         if (refreshing) "Refreshing…" else "Retry",
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(Dossier.corner(4.dp))
                             .clickable(enabled = !refreshing) { viewModel.refresh() }
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         fontFamily = Dossier.fonts.jetbrainsMono,
@@ -548,12 +551,12 @@ private fun QuickIndicatorList(
 ) {
     if (indicators.isEmpty()) return
     val palette = Dossier.colors
-    Column(modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(8.dp))
-        .background(palette.panel.copy(alpha = 0.96f)).border(1.dp, palette.line, RoundedCornerShape(8.dp))) {
+    Column(modifier.widthIn(max = 260.dp).clip(Dossier.corner(8.dp))
+        .background(palette.panel.copy(alpha = 0.96f)).border(1.dp, palette.line, Dossier.corner(8.dp))) {
         Row(Modifier.semantics { contentDescription = if (expanded) "Collapse indicators" else "Expand indicators" }
             .clickable { onExpanded(!expanded) }.padding(horizontal = 9.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Timeline, contentDescription = null, tint = palette.muted, modifier = Modifier.size(15.dp))
+            BentoIcon(Icons.Filled.Timeline, contentDescription = null, tint = palette.muted, modifier = Modifier.size(15.dp))
             Text("Indicators · ${indicators.size}  ${if (expanded) "⌃" else "⌄"}",
                 Modifier.padding(start = 6.dp), fontSize = 11.sp, color = palette.bone)
         }
@@ -565,16 +568,16 @@ private fun QuickIndicatorList(
                     Text(item.title.ifBlank { "Indicator" }, Modifier.weight(1f), maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontSize = 11.sp,
                         color = if (visible) palette.bone else palette.muted)
-                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(5.dp))
+                    Box(Modifier.size(36.dp).clip(Dossier.corner(5.dp))
                         .clickable { onVisibility(item.id) }, contentAlignment = Alignment.Center) {
-                        Icon(if (visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        BentoIcon(if (visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                             contentDescription = "${if (visible) "Hide" else "Show"} ${item.title}",
                             tint = if (visible) palette.bone else palette.muted, modifier = Modifier.size(17.dp))
                     }
-                    if (item.id in tables) Box(Modifier.size(36.dp).clip(RoundedCornerShape(5.dp))
+                    if (item.id in tables) Box(Modifier.size(36.dp).clip(Dossier.corner(5.dp))
                         .background(if (item.id in expandedTables) palette.panel2 else Color.Transparent)
                         .clickable { onTable(item.id) }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.GridView, contentDescription = "${if (item.id in expandedTables) "Collapse" else "Show"} table for ${item.title}",
+                        BentoIcon(Icons.Filled.GridView, contentDescription = "${if (item.id in expandedTables) "Collapse" else "Show"} table for ${item.title}",
                             tint = palette.bone, modifier = Modifier.size(17.dp))
                     }
                 }
@@ -718,6 +721,9 @@ private fun MarketCard(
     val onQuickTable: (String) -> Unit = { primaryUi?.onTable?.invoke(it) }
     val paneUi = paneIndicators.map { it.ui }
     val palette = Dossier.colors
+    // One Bento-aware skin for every nested chart control, legend and drawing
+    // fallback in this card; Classic still gets its steel / night / custom pair.
+    val chartSkin = rememberChartSkin(settings.chartSkin, settings.chartBackground)
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
@@ -1144,9 +1150,9 @@ private fun MarketCard(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(Dossier.corner(10.dp))
                 .background(palette.bone.copy(alpha = 0.045f))
-                .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                .border(1.dp, palette.line, Dossier.corner(10.dp))
                 .padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1368,7 +1374,7 @@ private fun MarketCard(
                 } else if (selectedDrawing != null && tool == DrawingTool.NONE) {
                     FloatingDrawingToolbar(selectedDrawing, chartSize,
                         precision = marketMeta.fixed,
-                        fallbackColor = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText,
+                        fallbackColor = chartSkin.axisText,
                         onColor = { drawingColorId = selectedDrawing.id },
                         onFillColor = { drawingFillId = selectedDrawing.id },
                         onOpacity = { updateOpacity(selectedDrawing, it) },
@@ -1394,7 +1400,7 @@ private fun MarketCard(
                 if (chart.candles.isEmpty()) {
                     Text(
                         if (chart.failed) "Reconnecting to the candle feed…" else "Loading candles…",
-                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(4.dp))
+                        Modifier.align(Alignment.Center).clip(Dossier.corner(4.dp))
                             .background(palette.panel.copy(alpha = 0.92f)).padding(horizontal = 10.dp, vertical = 6.dp),
                         fontFamily = Dossier.fonts.jetbrainsMono,
                         fontSize = 9.sp,
@@ -1408,9 +1414,9 @@ private fun MarketCard(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 10.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(Dossier.corner(9.dp))
                             .background(palette.panel.copy(alpha = 0.96f))
-                            .border(1.dp, palette.lineStrong, RoundedCornerShape(9.dp))
+                            .border(1.dp, palette.lineStrong, Dossier.corner(9.dp))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1433,7 +1439,7 @@ private fun MarketCard(
                         Text(
                             "TYPE PRICE",
                             Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(Dossier.corner(6.dp))
                                 .clickable { alertEditorOpen = true }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             fontFamily = Dossier.fonts.jetbrainsMono,
@@ -1443,7 +1449,7 @@ private fun MarketCard(
                         Text(
                             "CREATE",
                             Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(Dossier.corner(6.dp))
                                 .background(if (canCreateAlert) palette.filled else palette.panel2)
                                 .clickable(enabled = canCreateAlert) { alertEditorOpen = true }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1579,7 +1585,7 @@ private fun MarketCard(
     }
 
     groupLineIds?.let { ids ->
-        val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
+        val fallback = chartSkin.axisText.toArgb().toLong() and 0xFFFFFFFFL
         val color = drawings.firstOrNull { it.id in ids }?.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
         ColorPickerDialog(value = color, title = "Selected drawings color", onDismiss = { groupLineIds = null }, onPick = { selectedColor ->
             val hex = String.format(Locale.US, "#%06x", selectedColor and 0xFFFFFF)
@@ -1590,7 +1596,7 @@ private fun MarketCard(
     groupFillIds?.let { ids ->
         val fillTools = setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
         val first = drawings.firstOrNull { it.id in ids && it.tool in fillTools }
-        val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
+        val fallback = chartSkin.axisText.toArgb().toLong() and 0xFFFFFFFFL
         val color = (first?.fillColor ?: first?.color)?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
         ColorPickerDialog(value = color, title = "Selected drawings fill color", onDismiss = { groupFillIds = null }, onPick = { selectedColor ->
             val hex = String.format(Locale.US, "#%06x", selectedColor and 0xFFFFFF)
@@ -1604,7 +1610,7 @@ private fun MarketCard(
 
     val colorDrawing = drawings.firstOrNull { it.id == drawingColorId }
     if (colorDrawing != null) {
-        val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
+        val fallback = chartSkin.axisText.toArgb().toLong() and 0xFFFFFFFFL
         val currentColor = colorDrawing.color?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
         ColorPickerDialog(value = currentColor, title = "Drawing color", onDismiss = { drawingColorId = null }, onPick = { color ->
             val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
@@ -1614,7 +1620,7 @@ private fun MarketCard(
     }
     val fillDrawing = drawings.firstOrNull { it.id == drawingFillId }
     if (fillDrawing != null) {
-        val fallback = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground).axisText.toArgb().toLong() and 0xFFFFFFFFL
+        val fallback = chartSkin.axisText.toArgb().toLong() and 0xFFFFFFFFL
         val currentColor = (fillDrawing.fillColor ?: fillDrawing.color)?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L) ?: fallback
         ColorPickerDialog(value = currentColor, title = "Drawing fill color", onDismiss = { drawingFillId = null }, onPick = { color ->
             val hex = String.format(Locale.US, "#%06x", color and 0xFFFFFF)
@@ -1648,7 +1654,7 @@ private fun MarketCard(
         var stop by remember(positionDrawing.id) { mutableStateOf(positionDrawing.stopPrice?.toString() ?: "") }
         var invalid by remember(positionDrawing.id) { mutableStateOf(false) }
         Dialog(onDismissRequest = { positionEditorId = null }) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel)
+            Column(Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(palette.panel)
                 .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Position levels", fontFamily = Dossier.fonts.inter, color = palette.bone)
                 DossierTextField(value = entry, onValueChange = { entry = it }, label = "Entry price")
@@ -1680,7 +1686,7 @@ private fun MarketCard(
     if (noteDrawing != null) {
         var note by remember(noteDrawing.id) { mutableStateOf(noteDrawing.note) }
         Dialog(onDismissRequest = { noteEditorId = null }) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel)
+            Column(Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(palette.panel)
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Drawing text", fontFamily = Dossier.fonts.inter, color = palette.bone)
                 DossierTextField(value = note, onValueChange = { note = it.take(160) }, label = "Text on drawing", placeholder = "Add a note")
@@ -1759,11 +1765,11 @@ private fun DrawingMenuCard(
         Modifier
             .offset { IntOffset(x.coerceIn(0f, maxX).roundToInt(), y.coerceIn(0f, maxY).roundToInt()) }
             .onSizeChanged { cardSize = it }
-            .shadow(18.dp, RoundedCornerShape(16.dp), clip = false)
+            .shadow(18.dp, Dossier.corner(16.dp), clip = false)
             .width(232.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(Dossier.corner(16.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(16.dp)),
+            .border(1.dp, palette.line, Dossier.corner(16.dp)),
     ) {
         // Only the header captures drags, so chart gestures and row taps stay independent.
         Row(
@@ -1803,7 +1809,7 @@ private fun DrawingMenuCard(
                 Modifier.size(30.dp).semantics { contentDescription = dragContentDescription },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp))
+                BentoIcon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp))
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
@@ -1842,7 +1848,7 @@ private fun DrawingMenuItem(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(9.dp))
+                .clip(Dossier.corner(9.dp))
                 .clickable {
                     if (options.isNotEmpty() && onOptionSelected != null) expanded = !expanded else onClick()
                 }
@@ -1850,7 +1856,7 @@ private fun DrawingMenuItem(
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
+            BentoIcon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Text(label, modifier = Modifier.weight(1f), maxLines = 1,
                 fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, color = ink)
@@ -1898,9 +1904,9 @@ private fun WheelChoicePanel(
             .padding(start = 38.dp, end = 8.dp, bottom = 7.dp)
             .heightIn(max = 196.dp)
             .verticalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .background(palette.panel2.copy(alpha = 0.96f))
-            .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+            .border(1.dp, palette.line, Dossier.corner(10.dp))
             .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1952,7 +1958,7 @@ private fun WheelChoice(
             .height(31.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .blur(blur)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(Dossier.corner(7.dp))
             .background(if (focused) palette.panel.copy(alpha = 0.96f) else Color.Transparent)
             .hoverable(interactions)
             .clickable(interactionSource = interactions, indication = null, onClick = onClick)
@@ -2019,8 +2025,10 @@ private fun FloatingDrawingToolbar(
     val lineColor = swatch?.let { Color(it) } ?: fallbackColor
     val fillSwatch = drawing.fillColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)
     val fillColor = fillSwatch?.let { Color(it) } ?: swatch?.let { Color(it) } ?: fallbackColor
-    val targetZone = drawing.targetColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)?.let { Color(it) } ?: Color(0xFF22A86DL)
-    val stopZone = drawing.stopColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)?.let { Color(it) } ?: Color(0xFFE34F57L)
+    val targetZone = drawing.targetColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)?.let { Color(it) }
+        ?: if (Dossier.bentoMode) Dossier.bento.action else Color(0xFF22A86DL)
+    val stopZone = drawing.stopColor?.removePrefix("#")?.toLongOrNull(16)?.or(0xFF000000L)?.let { Color(it) }
+        ?: if (Dossier.bentoMode) Dossier.bento.rose else Color(0xFFE34F57L)
     val fillable = drawing.tool in setOf(DrawingTool.RECT, DrawingTool.ELLIPSE, DrawingTool.CHANNEL)
     val opacity = drawing.fillOpacity ?: if (drawing.tool == DrawingTool.RECT) 0.1f else 0f
     val widthValue = drawing.width ?: 2f
@@ -2184,7 +2192,7 @@ private fun ChartAction(
         Modifier
             .padding(start = 2.dp)
             .size(34.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
             .background(if (active) palette.panel2 else Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -2291,7 +2299,7 @@ private fun ChartLookDialog(
     Dialog(onDismissRequest = onClose) {
         Column(
             Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(Dossier.corner(10.dp))
                 .background(palette.panel)
                 .heightIn(max = 430.dp)
                 .verticalScroll(rememberScrollState())
@@ -2299,11 +2307,11 @@ private fun ChartLookDialog(
         ) {
             MonoLabel("CHART SURFACE")
             Spacer(Modifier.height(8.dp))
-            OpenChartSkin.all.forEach { skin ->
+            chartSkinOptions().forEach { skin ->
                 val selected = skin.id == skinId
                 Row(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(Dossier.corner(6.dp))
                         .background(if (selected) palette.panel2 else Color.Transparent)
                         .clickable { onPickSkin(skin) }
                         .padding(horizontal = 8.dp, vertical = 9.dp),
@@ -2314,7 +2322,7 @@ private fun ChartLookDialog(
                     Box(
                         Modifier
                             .size(width = 30.dp, height = 18.dp)
-                            .clip(RoundedCornerShape(3.dp))
+                            .clip(Dossier.corner(3.dp))
                             .background(skin.background),
                     ) {
                         Box(
@@ -2339,7 +2347,7 @@ private fun ChartLookDialog(
                         modifier = Modifier.weight(1f),
                     )
                     if (selected) {
-                        Icon(Icons.Filled.Check, null, tint = palette.red, modifier = Modifier.size(16.dp))
+                        BentoIcon(Icons.Filled.Check, null, tint = palette.red, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -2347,6 +2355,7 @@ private fun ChartLookDialog(
             MonoLabel("BACKGROUND")
             Spacer(Modifier.height(8.dp))
             // Swatches: the first clears the override (the skin's own surface).
+            val defaultSurface = rememberChartSkin(skinId).background
             CHART_BACKGROUNDS.chunked(5).forEach { rowItems ->
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -2354,17 +2363,22 @@ private fun ChartLookDialog(
                 ) {
                     rowItems.forEach { option ->
                         val selected = option.color == backgroundColor
-                        val shown = if (option.color == 0L) OpenChartSkin.of(skinId).background else Color(option.color)
+                        val shown = if (option.color == 0L) defaultSurface else Color(option.color)
+                        val autoInk = if (Dossier.bentoMode) {
+                            if (shown.luminance() > 0.4f) Dossier.bento.onAction else Dossier.bento.ink
+                        } else {
+                            if (shown.luminance() > 0.4f) Color(0xFF15181A) else Color(0xFFE9ECF2)
+                        }
                         Box(
                             Modifier
                                 .weight(1f)
                                 .height(36.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(Dossier.corner(6.dp))
                                 .background(shown)
                                 .border(
                                     width = if (selected) 2.dp else 1.dp,
                                     color = if (selected) palette.red else palette.bone.copy(alpha = 0.25f),
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = Dossier.corner(6.dp),
                                 )
                                 .clickable { onPickBackground(option.color) },
                             contentAlignment = Alignment.Center,
@@ -2374,13 +2388,13 @@ private fun ChartLookDialog(
                                     "AUTO",
                                     fontFamily = Dossier.fonts.inter,
                                     fontSize = 9.sp,
-                                    color = if (shown.luminance() > 0.4f) Color(0xFF15181A) else Color(0xFFE9ECF2),
+                                    color = autoInk,
                                 )
                             } else if (selected) {
-                                Icon(
+                                BentoIcon(
                                     Icons.Filled.Check,
                                     null,
-                                    tint = if (shown.luminance() > 0.4f) Color(0xFF15181A) else Color(0xFFE9ECF2),
+                                    tint = autoInk,
                                     modifier = Modifier.size(14.dp),
                                 )
                             }
@@ -2416,19 +2430,19 @@ private fun ChartLookDialog(
             Spacer(Modifier.height(8.dp))
             MonoLabel("CANDLE PRESETS")
             Spacer(Modifier.height(8.dp))
-            CANDLE_THEMES.forEach { theme ->
+            candleThemeOptions().forEach { theme ->
                 val selected = theme.matches(appearance)
                 Row(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(Dossier.corner(6.dp))
                         .background(if (selected) palette.panel2 else Color.Transparent)
                         .clickable { onAppearance { theme.applyTo(it) } }
                         .padding(horizontal = 8.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(Color(theme.bull)))
+                    Box(Modifier.size(12.dp).clip(Dossier.corner(2.dp)).background(Color(theme.bull)))
                     Spacer(Modifier.width(4.dp))
-                    Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(Color(theme.bear)))
+                    Box(Modifier.size(12.dp).clip(Dossier.corner(2.dp)).background(Color(theme.bear)))
                     Spacer(Modifier.width(12.dp))
                     Text(
                         theme.label,
@@ -2438,7 +2452,7 @@ private fun ChartLookDialog(
                         modifier = Modifier.weight(1f),
                     )
                     if (selected) {
-                        Icon(Icons.Filled.Check, null, tint = palette.red, modifier = Modifier.size(16.dp))
+                        BentoIcon(Icons.Filled.Check, null, tint = palette.red, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -2581,7 +2595,7 @@ private fun FullscreenChartDialog(
     barReveal: Boolean = false,
 ) {
     val palette = Dossier.colors
-    val skin = OpenChartSkin.of(settings.chartSkin).withBackground(settings.chartBackground)
+    val skin = rememberChartSkin(settings.chartSkin, settings.chartBackground)
     var localTool by remember(tool) { mutableStateOf(tool) }
     LaunchedEffect(localTool) { onTool(localTool) }
 
@@ -2938,7 +2952,7 @@ private fun FullscreenChartDialog(
                         Text(
                             "NEW ALERT",
                             Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(Dossier.corner(6.dp))
                                 .background(palette.filled)
                                 .clickable { alertEditorOpen = true }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -2966,7 +2980,7 @@ private fun FullscreenChartDialog(
                 ) {
                     Column(
                         Modifier.widthIn(max = 560.dp).fillMaxWidth().fillMaxHeight(0.95f)
-                            .clip(RoundedCornerShape(12.dp)).background(palette.bg)
+                            .clip(Dossier.corner(12.dp)).background(palette.bg)
                             .verticalScroll(rememberScrollState()).padding(16.dp),
                     ) {
                         SectionLabel("", "New alert")
@@ -3059,7 +3073,7 @@ private fun AlertSheet(
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .fillMaxHeight(0.95f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(Dossier.corner(12.dp))
                     .background(palette.bg)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
@@ -3158,9 +3172,9 @@ private fun AlertDrawPanel(
                 Box(
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(Dossier.corner(999.dp))
                         .background(if (active) palette.bone else palette.panel)
-                        .border(1.dp, if (active) palette.bone else palette.lineStrong, RoundedCornerShape(999.dp))
+                        .border(1.dp, if (active) palette.bone else palette.lineStrong, Dossier.corner(999.dp))
                         .clickable { channel = c }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center,
@@ -3265,9 +3279,9 @@ private fun DrawingAlertDialog(
                     .widthIn(max = 430.dp)
                     .fillMaxWidth()
                     .fillMaxHeight(0.92f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(Dossier.corner(16.dp))
                     .background(palette.panel)
-                    .border(1.dp, palette.line, RoundedCornerShape(16.dp))
+                    .border(1.dp, palette.line, Dossier.corner(16.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
@@ -3343,8 +3357,8 @@ private fun BoxBoundaryOption(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, if (selected) palette.red else palette.lineStrong, RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
+            .border(1.dp, if (selected) palette.red else palette.lineStrong, Dossier.corner(10.dp))
             .background(if (selected) palette.panel2 else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -3507,11 +3521,11 @@ private fun RowScope.PaneChart(
     }
     Box(
         Modifier.weight(1f).fillMaxHeight().padding(1.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
             .border(
                 width = 1.dp,
                 color = if (focused) palette.red else palette.line,
-                shape = RoundedCornerShape(6.dp),
+                shape = Dossier.corner(6.dp),
             )
             .clickable { style.onFocus(index) },
     ) {

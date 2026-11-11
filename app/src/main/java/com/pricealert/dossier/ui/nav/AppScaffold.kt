@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.nav
+import com.pricealert.dossier.ui.theme.corner
 
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.Animatable
@@ -88,6 +89,7 @@ import com.pricealert.dossier.ui.sessions.SessionsSection
 import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.DossierColors
+import com.pricealert.dossier.ui.theme.UiStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -131,6 +133,12 @@ fun AppScaffold(appViewModel: AppViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     // A tapped announcement notification asks to open a screen (the inbox).
     val adminRoute by AdminNav.route.collectAsState()
+    // The second UI is a whole shell, not a theme: its own header, floating nav,
+    // destination sheet and tile language. Classic below is left exactly as it was.
+    if (settings.uiStyle == UiStyle.BENTO) {
+        BentoAppScaffold(appViewModel, nav, currentRoute, settings)
+        return
+    }
     LaunchedEffect(adminRoute) {
         adminRoute?.let { nav.switchTo(it); AdminNav.consume() }
     }
@@ -238,7 +246,7 @@ fun AppScaffold(appViewModel: AppViewModel) {
     }
 }
 
-private fun androidx.navigation.NavHostController.switchTo(route: String) {
+internal fun androidx.navigation.NavHostController.switchTo(route: String) {
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -246,7 +254,7 @@ private fun androidx.navigation.NavHostController.switchTo(route: String) {
     }
 }
 
-private fun welcomeFor(route: String): String = when {
+internal fun welcomeFor(route: String): String = when {
     route == "sessions" -> "Market Sessions"
     route == "checklist" -> "Pre-trade Checklist"
     route == "journal" || route.startsWith("journal/") -> "Trading Journal"
@@ -267,7 +275,7 @@ private fun Header(welcome: String, onOpenMenu: () -> Unit) {
             .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             MenuButton(palette, onOpenMenu)
             Spacer(Modifier.width(12.dp))
-            Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)))
+            Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(42.dp).clip(Dossier.corner(13.dp)))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Yildirim", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
@@ -288,7 +296,7 @@ private fun Header(welcome: String, onOpenMenu: () -> Unit) {
     ) {
         MenuButton(palette, onOpenMenu)
         Spacer(Modifier.width(12.dp))
-        Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+        Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(Dossier.corner(8.dp)))
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
@@ -331,9 +339,9 @@ private fun MenuButton(palette: DossierColors, onOpenMenu: () -> Unit) {
     Box(
         Modifier
             .size(38.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .background(palette.panel2)
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(10.dp))
+            .border(1.dp, palette.lineStrong, Dossier.corner(10.dp))
             .clickable(onClick = onOpenMenu)
             .semantics { contentDescription = "Open the menu" },
         contentAlignment = Alignment.Center,
@@ -429,7 +437,7 @@ private fun AppDrawer(
                     .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+                Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(Dossier.corner(9.dp)))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -452,9 +460,9 @@ private fun AppDrawer(
                 Box(
                     Modifier
                         .size(30.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(Dossier.corner(9.dp))
                         .background(palette.panel2)
-                        .border(1.dp, palette.line, RoundedCornerShape(9.dp))
+                        .border(1.dp, palette.line, Dossier.corner(9.dp))
                         .clickable { settle(false) }
                         .semantics { contentDescription = "Close the menu" },
                     contentAlignment = Alignment.Center,
@@ -497,7 +505,7 @@ private fun DrawerItem(d: Dest, active: Boolean, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .background(if (active) palette.panel2 else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -514,7 +522,7 @@ private fun DrawerItem(d: Dest, active: Boolean, onClick: () -> Unit) {
             maxLines = 1,
         )
         if (active) {
-            Box(Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(palette.accent))
+            Box(Modifier.width(3.dp).height(16.dp).clip(Dossier.corner(2.dp)).background(palette.accent))
         }
     }
 }

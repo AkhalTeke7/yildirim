@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.markets
+import com.pricealert.dossier.ui.theme.corner
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,9 +48,9 @@ internal fun ReplayOverlay(
     Column(
         modifier
             .widthIn(max = 520.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .background(palette.bg.copy(alpha = 0.94f))
-            .border(1.dp, palette.red.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .border(1.dp, palette.red.copy(alpha = 0.55f), Dossier.corner(10.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -141,7 +142,7 @@ private fun OverlayButton(
         fontSize = 10.sp,
         color = if (!enabled) palette.muted.copy(alpha = 0.5f) else if (accent) palette.bg else palette.bone,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
             .background(background)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -167,9 +168,9 @@ internal fun ReplayStartDialog(
     androidx.compose.ui.window.Dialog(onDismissRequest = { if (!state.downloading) onDismiss() }) {
         Column(
             Modifier
-                .clip(RoundedCornerShape(14.dp))
+                .clip(Dossier.corner(14.dp))
                 .background(palette.bg)
-                .border(1.dp, palette.muted.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                .border(1.dp, palette.muted.copy(alpha = 0.3f), Dossier.corner(14.dp))
                 .padding(16.dp)
                 .heightIn(max = 620.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

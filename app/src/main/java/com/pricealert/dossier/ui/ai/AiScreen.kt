@@ -1,4 +1,7 @@
 package com.pricealert.dossier.ui.ai
+import com.pricealert.dossier.ui.theme.corner
+
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Application
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -326,9 +329,9 @@ fun AiScreen(
                             item {
                                 Box(
                                     Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(Dossier.corner(6.dp))
                                         .background(palette.up.copy(alpha = 0.12f))
-                                        .border(1.dp, palette.up.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, palette.up.copy(alpha = 0.5f), Dossier.corner(6.dp))
                                         .padding(12.dp)
                                         .fillMaxWidth(),
                                 ) {
@@ -345,9 +348,9 @@ fun AiScreen(
                             item {
                                 Box(
                                     Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(Dossier.corner(6.dp))
                                         .background(palette.red.copy(alpha = 0.12f))
-                                        .border(1.dp, palette.red.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, palette.red.copy(alpha = 0.5f), Dossier.corner(6.dp))
                                         .padding(12.dp)
                                         .fillMaxWidth(),
                                 ) {
@@ -428,12 +431,12 @@ private fun SkillChips(
                 val active = skill.id == selected
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(Dossier.corner(999.dp))
                         .background(if (active) palette.filled else palette.panel)
                         .border(
                             1.dp,
                             if (active) palette.filled else palette.lineStrong,
-                            RoundedCornerShape(999.dp),
+                            Dossier.corner(999.dp),
                         )
                         .clickable { onSelect(skill.id) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -454,11 +457,11 @@ private fun SkillChips(
         }
         Box(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                .clip(Dossier.corner(999.dp))
+                .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
                 .clickable(onClick = onNewChat)
                 .padding(9.dp),
-        ) { Icon(Icons.Filled.Edit, "New chat", tint = palette.muted, modifier = Modifier.size(15.dp)) }
+        ) { BentoIcon(Icons.Filled.Edit, "New chat", tint = palette.muted, modifier = Modifier.size(15.dp)) }
     }
 }
 
@@ -468,12 +471,12 @@ private fun SkillItem(skill: Skill, active: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(Dossier.corner(8.dp))
             .background(if (active) palette.panel2 else Color.Transparent)
             .border(
                 1.dp,
                 if (active) palette.lineStrong else Color.Transparent,
-                RoundedCornerShape(8.dp),
+                Dossier.corner(8.dp),
             )
             .clickable(onClick = onClick)
             .padding(10.dp),
@@ -503,14 +506,14 @@ private fun RailAction(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(8.dp))
+            .clip(Dossier.corner(8.dp))
+            .border(1.dp, palette.lineStrong, Dossier.corner(8.dp))
             .clickable(onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, null, tint = palette.muted, modifier = Modifier.size(14.dp))
+        BentoIcon(icon, null, tint = palette.muted, modifier = Modifier.size(14.dp))
         Spacer(Modifier.size(7.dp))
         Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
     }
@@ -605,9 +608,9 @@ private fun SuggestionCard(s: Suggestion, onClick: (String) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(Dossier.corner(16.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(16.dp))
+            .border(1.dp, palette.line, Dossier.corner(16.dp))
             .clickable { onClick(s.title) }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -628,9 +631,9 @@ private fun MessageBubble(msg: AiMessageEntity) {
         val label = msg.content.substringBefore(":").take(28)
         Box(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
+                .clip(Dossier.corner(999.dp))
                 .background(palette.panel2)
-                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                .border(1.dp, palette.line, Dossier.corner(999.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
             Text(
@@ -656,12 +659,12 @@ private fun MessageBubble(msg: AiMessageEntity) {
         Box(
             Modifier
                 .fillMaxWidth(if (isUser) 0.88f else 1f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(Dossier.corner(8.dp))
                 .background(if (isUser) palette.bone else palette.panel)
                 .border(
                     1.dp,
                     if (isUser) palette.bone else palette.line,
-                    RoundedCornerShape(8.dp),
+                    Dossier.corner(8.dp),
                 )
                 .padding(14.dp),
         ) {
@@ -759,9 +762,9 @@ private fun StreamingBubble(stream: StreamUi) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(Dossier.corner(8.dp))
                 .background(palette.panel)
-                .border(1.dp, palette.lineStrong, RoundedCornerShape(8.dp))
+                .border(1.dp, palette.lineStrong, Dossier.corner(8.dp))
                 .drawWithContent {
                     drawContent()
                     drawRect(
@@ -775,7 +778,7 @@ private fun StreamingBubble(stream: StreamUi) {
         ) {
             if (stream.text.isBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Circle, null, tint = palette.red, modifier = Modifier.size(8.dp))
+                    BentoIcon(Icons.Filled.Circle, null, tint = palette.red, modifier = Modifier.size(8.dp))
                     Spacer(Modifier.size(8.dp))
                     Text(
                         stream.tool?.let { "running $it…" } ?: "thinking…",
@@ -821,9 +824,9 @@ private fun Composer(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(Dossier.corner(999.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                    .border(1.dp, palette.line, Dossier.corner(999.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -839,14 +842,14 @@ private fun Composer(
             }
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(Dossier.corner(999.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                    .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
                     .clickable(onClick = onOpenSettings)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Memory, null, tint = palette.muted, modifier = Modifier.size(12.dp))
+                    BentoIcon(Icons.Filled.Memory, null, tint = palette.muted, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.size(5.dp))
                     Text(
                         modelLabel,
@@ -855,7 +858,7 @@ private fun Composer(
                         color = palette.bone,
                     )
                     Spacer(Modifier.size(5.dp))
-                    Icon(Icons.Filled.Settings, null, tint = palette.dim, modifier = Modifier.size(12.dp))
+                    BentoIcon(Icons.Filled.Settings, null, tint = palette.dim, modifier = Modifier.size(12.dp))
                 }
             }
         }
@@ -875,7 +878,7 @@ private fun Composer(
                         color = palette.dim,
                     )
                 },
-                shape = RoundedCornerShape(18.dp),
+                shape = Dossier.corner(18.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = palette.panel2,
                     unfocusedContainerColor = palette.panel2,
@@ -892,12 +895,12 @@ private fun Composer(
             Box(
                 Modifier
                     .size(54.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(Dossier.corner(18.dp))
                     .background(if (sending) palette.panel2 else palette.accent)
                     .clickable(enabled = !sending && value.isNotBlank(), onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
+                BentoIcon(
                     Icons.AutoMirrored.Filled.Send,
                     "Send",
                     tint = if (sending) palette.dim else palette.onAccent,
@@ -931,9 +934,9 @@ private fun QuickPrompts(enabled: Boolean, onPick: (String) -> Unit) {
                 letterSpacing = 0.4.sp,
                 color = palette.muted,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(Dossier.corner(999.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                    .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
                     .clickable(enabled = enabled) { onPick(prompt) }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
             )

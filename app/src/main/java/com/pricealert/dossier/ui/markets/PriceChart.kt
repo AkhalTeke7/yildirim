@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.pricealert.dossier.ui.theme.Dossier
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -128,7 +129,7 @@ internal fun PriceChart(
     // tabular figures so prices keep their column while they tick.
     val mono = remember { Typeface.create("sans-serif", Typeface.NORMAL) }
     val monoBold = remember { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
-    val skin = remember(skinId, backgroundColor) { OpenChartSkin.of(skinId).withBackground(backgroundColor) }
+    val skin = rememberChartSkin(skinId, backgroundColor)
     val bull = bullColor?.let { Color(it) } ?: skin.bull.let { Color(it) }
     val bear = bearColor?.let { Color(it) } ?: skin.bear.let { Color(it) }
     val candleStyle = candleAppearance ?: CandleAppearance(bodyUp = bullColor ?: skin.bull, bodyDown = bearColor ?: skin.bear)
@@ -800,6 +801,19 @@ internal fun PriceChart(
         }
     }
     val overlayBgPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    // Indicator labels/tables are chart furniture, so in Bento they sit on a
+    // translucent tile colour instead of the classic brown scrim.
+    val indicatorBg = if (Dossier.bentoMode) {
+        Dossier.bento.surface2.copy(alpha = 0.82f)
+    } else {
+        Color(0xCC14110DL.toInt())
+    }
+    // Error chips, position traces and the default reward/risk pair are chart
+    // furniture too: Bento uses its own tile / lime / rose voices for them.
+    val chartFurniture = if (Dossier.bentoMode) Dossier.bento.surface2 else Color(0xFF20242A)
+    val errorChip = if (Dossier.bentoMode) Dossier.bento.surface2.copy(alpha = 0.88f) else Color(0xDD222222)
+    val rewardDefault = if (Dossier.bentoMode) Dossier.bento.action else Color(0xFF22A86D)
+    val riskDefault = if (Dossier.bentoMode) Dossier.bento.rose else Color(0xFFE34F57)
 
     Canvas(
         modifier
@@ -1193,7 +1207,7 @@ internal fun PriceChart(
             }
 
             // Overlays use the same transform as the candles.
-            drawIndicatorOverlay(layers, geometry, overlayPaint, overlayBgPaint)
+            drawIndicatorOverlay(layers, geometry, overlayPaint, overlayBgPaint, indicatorBg)
 
             // User drawings, including the one being dragged right now.
             val groupDrafts = groupEditDraft?.associateBy { it.id }
@@ -1235,6 +1249,9 @@ internal fun PriceChart(
                     selected = drawing.id in selectedDrawingIds,
                     trace = trace,
                     visualPrice = visualClose?.takeIf { it.first == candles.lastOrNull()?.time }?.second,
+                    rewardDefault = rewardDefault,
+                    riskDefault = riskDefault,
+                    chartFurniture = chartFurniture,
                 )
                 if (drawing.id in selectedDrawingIds && selectedDrawingIds.size == 1 && tool == DrawingTool.NONE && !drawing.locked) {
                     drawingHandles(drawing, box).forEach { (_, handle) ->
@@ -1477,7 +1494,7 @@ internal fun PriceChart(
             val top = plotTop + 24.dp.toPx()
             val width = (legendLabelPaint.measureText(message) + 12.dp.toPx()).coerceAtMost((plotRight - x).coerceAtLeast(1f))
             val height = legendLabelPaint.textSize + 8.dp.toPx()
-            drawRoundRect(Color(0xDD222222), Offset(x, top), Size(width, height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            drawRoundRect(errorChip, Offset(x, top), Size(width, height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
             val priorColor = legendLabelPaint.color
             legendLabelPaint.color = android.graphics.Color.WHITE
             clipRect(left = x, top = top, right = x + width, bottom = top + height) {
@@ -1513,7 +1530,7 @@ internal fun PriceChart(
                         },
                     )
                     paneLayers.forEach { layer ->
-                        drawLayerBody(layer.drawings, paneGeometry, overlayPaint, overlayBgPaint, paneMode = true)
+                        drawLayerBody(layer.drawings, paneGeometry, overlayPaint, overlayBgPaint, indicatorBg, paneMode = true)
                     }
                 }
             }
@@ -1590,6 +1607,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
     selected: Boolean,
     trace: PositionTrace?,
     visualPrice: Double?,
+    rewardDefault: Color,
+    riskDefault: Color,
+    chartFurniture: Color,
 ) {
     fun xOf(time: Long): Float =
         plotLeft + slot * (indexOfTime(candles, time, intervalMs) - start + 0.5f + shift)
@@ -1637,15 +1657,15 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
             val entry = yOf(drawing.p1); val target = yOf(drawing.p2); val stopY = yOf(stop)
             val width = (right - left).coerceAtLeast(1f)
             val rewardColor = drawing.targetColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                ?: Color(0xFF22A86D)
+                ?: rewardDefault
             val riskColor = drawing.stopColor?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-                ?: Color(0xFFE34F57)
+                ?: riskDefault
             drawRect(rewardColor.copy(alpha = 0.2f), Offset(left, minOf(entry, target)), Size(width, abs(target - entry)))
             drawRect(riskColor.copy(alpha = 0.2f), Offset(left, minOf(entry, stopY)), Size(width, abs(stopY - entry)))
             if (trace != null) {
                 val price = if (trace.closed) trace.price else visualPrice?.takeIf { it.isFinite() } ?: trace.price
                 val progress = yOf(price.coerceIn(minOf(drawing.p2, stop), maxOf(drawing.p2, stop)))
-                drawRect(Color(0xFF20242A).copy(alpha = 0.16f), Offset(left, minOf(entry, progress)), Size(width, abs(progress - entry)))
+                drawRect(chartFurniture.copy(alpha = 0.16f), Offset(left, minOf(entry, progress)), Size(width, abs(progress - entry)))
                 val from = Offset(xOf(trace.touchTime), entry); val to = Offset(xOf(trace.priceTime), yOf(price))
                 val arrowColor = Color.White.copy(alpha = 0.95f)
                 drawLine(arrowColor, from, to, strokeWidth = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
@@ -1672,7 +1692,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 val tone = when (trace.outcome) {
                     PositionOutcome.STOP -> riskColor
                     PositionOutcome.TARGET -> rewardColor
-                    PositionOutcome.EXPIRED -> Color(0xFF20242A)
+                    PositionOutcome.EXPIRED -> chartFurniture
                     PositionOutcome.OPEN -> color
                 }
                 val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1695,7 +1715,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawOneDrawing(
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     this.color = Color.White.toArgb(); textSize = 11.sp.toPx(); typeface = Typeface.create("monospace", Typeface.NORMAL)
                 }
-                val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color(0xFF20242A).toArgb() }
+                val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = chartFurniture.toArgb() }
                 val risk = abs(drawing.p1 - stop)
                 val ratio = if (risk > 0.0) abs(drawing.p2 - drawing.p1) / risk else 0.0
                 val labels = listOf("Target ${formatPrice(drawing.p2, pricePrecision)}",

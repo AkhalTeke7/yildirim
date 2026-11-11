@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.components
+import com.pricealert.dossier.ui.theme.corner
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,9 +35,9 @@ import java.util.Locale
 fun ColorSwatch(value: Long, description: String, onClick: () -> Unit) {
     val palette = Dossier.colors
     Box(
-        Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)).border(1.dp, palette.lineStrong, RoundedCornerShape(7.dp))
+        Modifier.size(38.dp).clip(Dossier.corner(7.dp)).border(1.dp, palette.lineStrong, Dossier.corner(7.dp))
             .semantics { contentDescription = description }.clickable(onClick = onClick).padding(4.dp)
-            .background(Color(value), RoundedCornerShape(4.dp)),
+            .background(Color(value), Dossier.corner(4.dp)),
     )
 }
 
@@ -61,7 +62,7 @@ fun ColorPickerDialog(
     val parsed = hex.removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.toLongOrNull(16)?.or(0xFF000000L)
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel).padding(16.dp),
+            Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(palette.panel).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(title, fontFamily = Dossier.fonts.inter, color = palette.bone)

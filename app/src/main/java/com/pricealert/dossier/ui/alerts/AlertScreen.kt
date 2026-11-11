@@ -1,4 +1,7 @@
 package com.pricealert.dossier.ui.alerts
+import com.pricealert.dossier.ui.theme.corner
+
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Application
 import android.Manifest
@@ -258,9 +261,9 @@ fun AlertScreen(viewModel: AlertViewModel = androidx.lifecycle.viewmodel.compose
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(Dossier.corner(6.dp))
                             .background(palette.panel2)
-                            .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
+                            .border(1.dp, palette.lineStrong, Dossier.corner(6.dp))
                             .padding(12.dp),
                     ) {
                         Text(
@@ -464,11 +467,11 @@ private fun DropdownField(value: String, label: String, modifier: Modifier, onIc
         },
         trailingIcon = {
             IconButton(onClick = onIcon) {
-                Icon(Icons.Filled.ArrowDropDown, null, tint = palette.muted)
+                BentoIcon(Icons.Filled.ArrowDropDown, null, tint = palette.muted)
             }
         },
         modifier = modifier,
-        shape = RoundedCornerShape(4.dp),
+        shape = Dossier.corner(4.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = palette.lineStrong,
             unfocusedBorderColor = palette.line,
@@ -650,8 +653,8 @@ private fun AlertDetailsDialog(alert: AlertEntity, onDismiss: () -> Unit) {
         Column(
             Modifier.widthIn(max = 540.dp).fillMaxWidth().heightIn(max = 700.dp)
                 .padding(horizontal = 22.dp, vertical = 34.dp)
-                .clip(RoundedCornerShape(2.dp)).background(palette.panel)
-                .border(1.dp, palette.lineStrong, RoundedCornerShape(2.dp))
+                .clip(Dossier.corner(2.dp)).background(palette.panel)
+                .border(1.dp, palette.lineStrong, Dossier.corner(2.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -712,8 +715,8 @@ private fun EmptyHint(text: String) {
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
+            .border(1.dp, palette.line, Dossier.corner(6.dp))
             .padding(18.dp),
         contentAlignment = Alignment.Center,
     ) {

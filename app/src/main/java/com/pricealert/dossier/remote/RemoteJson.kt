@@ -504,6 +504,7 @@ object RemoteJson {
         }
         return JSONObject()
             .put("themeMode", settings.themeMode.name)
+            .put("uiStyle", settings.uiStyle.name)
             // The custom pair (ThemeMode.CUSTOM): derivation math on both
             // clients turns these two hexes into the full palette.
             .put("themeBackground", settings.themeBackground)

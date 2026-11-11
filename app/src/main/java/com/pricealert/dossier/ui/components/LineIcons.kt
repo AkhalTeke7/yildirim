@@ -174,3 +174,25 @@ fun LineIcon(
         }
     }
 }
+
+/**
+ * As [LineIcon], but the caller's modifier owns the size. Needed where a Material
+ * `Icon` was called with `Modifier.size(14.dp)` and the Bento replacement has to
+ * keep that exact box instead of forcing the default 20dp.
+ */
+@Composable
+fun LineIconAt(
+    name: String,
+    modifier: Modifier = Modifier,
+    tint: Color = Dossier.colors.muted,
+    strokeWidth: Float = 1.6f,
+) {
+    val paths = remember(name) { LineIconPaths.paths(name) }
+    Canvas(modifier) {
+        val factor = this.size.minDimension / 24f
+        scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
+            val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            paths.forEach { path -> drawPath(path = path, color = tint, style = stroke) }
+        }
+    }
+}

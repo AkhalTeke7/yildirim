@@ -105,7 +105,7 @@ fun SessionsSection(showHeader: Boolean = true) {
                 Box(
                     Modifier
                         .size(width = 18.dp, height = 12.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(Dossier.corner(3.dp))
                         .background(palette.up.copy(alpha = 0.22f))
                 )
                 Spacer(Modifier.width(8.dp))
@@ -157,9 +157,9 @@ private fun StatusPill(
     val palette = Dossier.colors
     Row(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
             .background(mix(palette.panel2, tone, 0.16f))
-            .border(1.dp, mix(palette.panel2, tone, 0.55f), RoundedCornerShape(999.dp))
+            .border(1.dp, mix(palette.panel2, tone, 0.55f), Dossier.corner(999.dp))
             .padding(horizontal = horizontal, vertical = vertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.journal
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Application
 import android.content.Context
@@ -524,7 +525,7 @@ fun JournalScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DossierTextField(newJournalName, { newJournalName = it }, "Journal name",
                         placeholder = "e.g. Scalp live", modifier = Modifier.weight(1f))
-                    Text("ADD", Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                    Text("ADD", Modifier.clip(Dossier.corner(8.dp)).clickable {
                         val clean = newJournalName.trim()
                         if (clean.isNotBlank()) {
                             viewModel.createFolder(clean)
@@ -557,7 +558,7 @@ fun JournalScreen(
                 Spacer(Modifier.weight(1f))
                 Text(
                     "MANAGE",
-                    Modifier.clip(RoundedCornerShape(6.dp)).clickable { strategyManagerOpen = true }
+                    Modifier.clip(Dossier.corner(6.dp)).clickable { strategyManagerOpen = true }
                         .padding(horizontal = 4.dp, vertical = 3.dp),
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.5.sp,
                     letterSpacing = 1.6.sp, color = palette.red,
@@ -771,13 +772,13 @@ fun JournalAnalysisScreen(
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardArrowLeft, "Back to journal", tint = palette.bone) }
+                IconButton(onClick = onBack) { BentoIcon(Icons.Filled.KeyboardArrowLeft, "Back to journal", tint = palette.bone) }
                 Column(Modifier.weight(1f)) {
                     MonoLabel("JOURNAL", palette.muted)
                     Text("Analyze", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = palette.bone)
                 }
-                Text("${filteredTrades.size} trades", Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel)
-                    .border(1.dp, palette.line, RoundedCornerShape(999.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                Text("${filteredTrades.size} trades", Modifier.clip(Dossier.corner(999.dp)).background(palette.panel)
+                    .border(1.dp, palette.line, Dossier.corner(999.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
                     fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.muted)
             }
         }
@@ -923,22 +924,22 @@ private fun JournalTopBar(onExport: () -> Unit, onImport: () -> Unit, onClearAll
         Spacer(Modifier.weight(1f))
         Box {
             IconButton(onClick = { menu = true }) {
-                Icon(Icons.Filled.MoreVert, "Journal options", tint = palette.bone)
+                BentoIcon(Icons.Filled.MoreVert, "Journal options", tint = palette.bone)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text("Export JSON") },
-                    leadingIcon = { Icon(Icons.Filled.FileDownload, null) },
+                    leadingIcon = { BentoIcon(Icons.Filled.FileDownload, null) },
                     onClick = { menu = false; onExport() },
                 )
                 DropdownMenuItem(
                     text = { Text("Import JSON") },
-                    leadingIcon = { Icon(Icons.Filled.FileUpload, null) },
+                    leadingIcon = { BentoIcon(Icons.Filled.FileUpload, null) },
                     onClick = { menu = false; onImport() },
                 )
                 DropdownMenuItem(
                     text = { Text("Clear all dossiers", color = Dossier.colors.red) },
-                    leadingIcon = { Icon(Icons.Filled.Delete, null, tint = Dossier.colors.red) },
+                    leadingIcon = { BentoIcon(Icons.Filled.Delete, null, tint = Dossier.colors.red) },
                     onClick = { menu = false; onClearAll() },
                 )
             }
@@ -961,7 +962,7 @@ private fun JournalStatsCard(stats: JournalStats, count: Int) {
     val decided = stats.wins + stats.losses
     val winRate = if (decided == 0) null else stats.wins * 100 / decided
     val hasPnl = stats.pnlTrades.isNotEmpty()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(card).padding(20.dp)) {
+    Column(Modifier.fillMaxWidth().clip(Dossier.corner(20.dp)).background(card).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "NET RESULT · $count ${if (count == 1) "TRADE" else "TRADES"}",
@@ -987,10 +988,10 @@ private fun JournalStatsCard(stats: JournalStats, count: Int) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)).background(hairline)) {
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(Dossier.corner(999.dp)).background(hairline)) {
             if (winRate != null) {
                 Box(Modifier.fillMaxWidth((winRate / 100f).coerceIn(.02f, 1f)).height(6.dp)
-                    .clip(RoundedCornerShape(999.dp)).background(accent))
+                    .clip(Dossier.corner(999.dp)).background(accent))
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -1035,9 +1036,9 @@ private fun StrategyChipRow(strategies: List<String>, selected: String, onSelect
 private fun StrategyFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val palette = Dossier.colors
     Box(
-        Modifier.clip(RoundedCornerShape(999.dp))
+        Modifier.clip(Dossier.corner(999.dp))
             .background(if (selected) palette.filled else palette.panel2)
-            .border(1.dp, if (selected) palette.filled else palette.line, RoundedCornerShape(999.dp))
+            .border(1.dp, if (selected) palette.filled else palette.line, Dossier.corner(999.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
     ) {
@@ -1080,15 +1081,15 @@ private fun StrategyManagerSheet(
             if (strategies.isEmpty()) EmptyHint("No strategies yet — add the first one below.")
             strategies.forEach { name ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.panel2)
-                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                    Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(palette.panel2)
+                        .border(1.dp, palette.line, Dossier.corner(10.dp))
                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(name, Modifier.weight(1f), fontFamily = Dossier.fonts.jetbrainsMono,
                         fontSize = 10.5.sp, color = palette.bone, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = { onDelete(name) }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Filled.Close, "Remove $name", tint = palette.dim, modifier = Modifier.size(15.dp))
+                        BentoIcon(Icons.Filled.Close, "Remove $name", tint = palette.dim, modifier = Modifier.size(15.dp))
                     }
                 }
             }
@@ -1139,12 +1140,12 @@ private fun JournalFilterBar(
 private fun JournalSearchField(value: String, onValue: (String) -> Unit) {
     val palette = Dossier.colors
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().clip(Dossier.corner(14.dp)).background(palette.panel2)
+            .border(1.dp, palette.line, Dossier.corner(14.dp))
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Search, "Search dossiers", tint = palette.dim, modifier = Modifier.size(17.dp))
+        BentoIcon(Icons.Filled.Search, "Search dossiers", tint = palette.dim, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(10.dp))
         BasicTextField(
             value = value,
@@ -1173,8 +1174,8 @@ private fun PillSelect(selected: String, options: List<String>, labelOf: (String
     var expanded by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.clip(RoundedCornerShape(999.dp)).background(palette.panel2)
-                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+            Modifier.clip(Dossier.corner(999.dp)).background(palette.panel2)
+                .border(1.dp, palette.line, Dossier.corner(999.dp))
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1182,7 +1183,7 @@ private fun PillSelect(selected: String, options: List<String>, labelOf: (String
             Text(selected, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp,
                 color = palette.bone, maxLines = 1)
             Spacer(Modifier.width(4.dp))
-            Icon(Icons.Filled.ArrowDropDown, null, tint = palette.bone, modifier = Modifier.size(17.dp))
+            BentoIcon(Icons.Filled.ArrowDropDown, null, tint = palette.bone, modifier = Modifier.size(17.dp))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             val spotlight = remember { mutableStateOf(-1) }
@@ -1199,14 +1200,14 @@ private fun MenuSelect(label: String, selected: String, options: List<String>, o
     val palette = Dossier.colors
     var expanded by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.clip(RoundedCornerShape(5.dp)).background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(5.dp))
+        Row(Modifier.clip(Dossier.corner(5.dp)).background(palette.panel).border(1.dp, palette.line, Dossier.corner(5.dp))
             .clickable { expanded = !expanded }.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Column {
                 MonoLabel(label.uppercase(), palette.dim)
                 Text(selected, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.bone, maxLines = 1)
             }
             Spacer(Modifier.width(5.dp))
-            Icon(Icons.Filled.SwapHoriz, null, tint = palette.muted, modifier = Modifier.size(15.dp))
+            BentoIcon(Icons.Filled.SwapHoriz, null, tint = palette.muted, modifier = Modifier.size(15.dp))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             val spotlight = remember { mutableStateOf(-1) }
@@ -1227,15 +1228,15 @@ private fun MenuSelect(label: String, selected: String, options: List<String>, o
 @Composable
 private fun AnalysisPanel(content: @Composable ColumnScope.() -> Unit) {
     val palette = Dossier.colors
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(palette.panel)
-        .border(1.dp, palette.line, RoundedCornerShape(22.dp)).padding(18.dp), content = content)
+    Column(Modifier.fillMaxWidth().clip(Dossier.corner(22.dp)).background(palette.panel)
+        .border(1.dp, palette.line, Dossier.corner(22.dp)).padding(18.dp), content = content)
 }
 
 @Composable
 private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
     val palette = Dossier.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.feature).padding(22.dp)) {
+        Column(Modifier.fillMaxWidth().clip(Dossier.corner(24.dp)).background(palette.feature).padding(22.dp)) {
             MonoLabel("NET RESULT · ALL TIME", palette.onFeature.copy(alpha = .75f))
             Spacer(Modifier.height(14.dp))
             Text(String.format(Locale.US, "%+.2f", stats.net) + " %", fontFamily = Dossier.fonts.fraunces,
@@ -1260,7 +1261,7 @@ private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
                 Spacer(Modifier.height(14.dp))
                 Row { MonoLabel("$label · $count trades", palette.bone, Modifier.weight(1f)); MonoLabel("${rate?.let { "$it%" } ?: "—"} win", palette.up) }
                 Spacer(Modifier.height(7.dp))
-                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(palette.panel2)) {
+                Box(Modifier.fillMaxWidth().height(7.dp).clip(Dossier.corner(99.dp)).background(palette.panel2)) {
                     Box(Modifier.fillMaxWidth(((rate ?: 0) / 100f).coerceIn(0f, 1f)).height(7.dp).background(palette.up))
                 }
             }
@@ -1275,7 +1276,7 @@ private fun OverviewAnalysis(trades: List<TradeEntity>, stats: JournalStats) {
 @Composable
 private fun AnalysisKpi(title: String, value: String, modifier: Modifier, detail: String = "") {
     val palette = Dossier.colors
-    Column(modifier.clip(RoundedCornerShape(20.dp)).background(palette.panel).border(1.dp, palette.line, RoundedCornerShape(20.dp)).padding(14.dp)) {
+    Column(modifier.clip(Dossier.corner(20.dp)).background(palette.panel).border(1.dp, palette.line, Dossier.corner(20.dp)).padding(14.dp)) {
         Text(title, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, letterSpacing = 1.sp, color = palette.muted)
         Spacer(Modifier.height(10.dp))
         Text(value, fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 29.sp,
@@ -1491,7 +1492,7 @@ private fun StreakSequence(streaks: List<JournalStreak>) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEach { code ->
                     val color = when (code) { "W" -> palette.up; "L" -> palette.red; else -> palette.dim }
-                    Box(Modifier.size(21.dp).clip(RoundedCornerShape(5.dp)).background(color.copy(alpha = .2f)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(21.dp).clip(Dossier.corner(5.dp)).background(color.copy(alpha = .2f)), contentAlignment = Alignment.Center) {
                         Text(code, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = color)
                     }
                 }
@@ -1519,10 +1520,10 @@ private fun CalendarAnalysis(
         AnalysisPanel {
             Row(verticalAlignment = Alignment.CenterVertically) {
 
-                IconButton(onClick = { onMonth(month.minusMonths(1)) }) { Icon(Icons.Filled.KeyboardArrowLeft, "Previous month", tint = palette.bone) }
+                IconButton(onClick = { onMonth(month.minusMonths(1)) }) { BentoIcon(Icons.Filled.KeyboardArrowLeft, "Previous month", tint = palette.bone) }
                 Text(month.atDay(1).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)), Modifier.weight(1f), textAlign = TextAlign.Center,
                     fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = palette.bone)
-                IconButton(onClick = { onMonth(month.plusMonths(1)) }) { Icon(Icons.Filled.KeyboardArrowRight, "Next month", tint = palette.bone) }
+                IconButton(onClick = { onMonth(month.plusMonths(1)) }) { BentoIcon(Icons.Filled.KeyboardArrowRight, "Next month", tint = palette.bone) }
 
             }
             Text("Today", Modifier.clickable { onMonth(YearMonth.now()) }.padding(5.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.muted)
@@ -1535,7 +1536,7 @@ private fun CalendarAnalysis(
                 }
             }
             val monthDays = dailyStats.values.filter { it.date.startsWith(month.toString()) }
-            BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.feature).padding(14.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().clip(Dossier.corner(18.dp)).background(palette.feature).padding(14.dp)) {
                 // Four equal columns leave NET too narrow on phones. Keep values on
                 // one line and use two columns when width/font scaling needs more room.
                 val columns = if (maxWidth / androidx.compose.ui.platform.LocalDensity.current.fontScale < 360.dp) 2 else 4
@@ -1666,7 +1667,7 @@ private fun CalendarDayTradesDialog(
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back to calendar", tint = palette.bone)
+                            BentoIcon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back to calendar", tint = palette.bone)
                         }
                         Column(Modifier.weight(1f)) {
                             MonoLabel("CALENDAR · $date", palette.red)
@@ -1683,13 +1684,13 @@ private fun CalendarDayTradesDialog(
                         Box(
                             Modifier
                                 .size(40.dp)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(Dossier.corner(999.dp))
                                 .background(palette.panel2)
-                                .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                                .border(1.dp, palette.line, Dossier.corner(999.dp))
                                 .clickable(onClick = onDismiss),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close day dossiers", tint = palette.bone, modifier = Modifier.size(18.dp))
+                            BentoIcon(Icons.Filled.Close, contentDescription = "Close day dossiers", tint = palette.bone, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1697,7 +1698,7 @@ private fun CalendarDayTradesDialog(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(Dossier.corner(16.dp))
                             .background(palette.feature)
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1815,7 +1816,7 @@ private fun TradeDossierDialog(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back", tint = palette.bone)
+                        BentoIcon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Back", tint = palette.bone)
                     }
                     Column(Modifier.weight(1f)) {
                         MonoLabel("DOSSIER · ${journalRankLabel(rank)} · ${folderName.uppercase(Locale.ROOT)}", palette.red)
@@ -1832,22 +1833,22 @@ private fun TradeDossierDialog(
                     Box(
                         Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(Dossier.corner(999.dp))
                             .background(palette.panel2)
-                            .border(1.dp, palette.line, RoundedCornerShape(999.dp))
+                            .border(1.dp, palette.line, Dossier.corner(999.dp))
                             .clickable(onClick = onDismiss),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close dossier", tint = palette.bone, modifier = Modifier.size(18.dp))
+                        BentoIcon(Icons.Filled.Close, contentDescription = "Close dossier", tint = palette.bone, modifier = Modifier.size(18.dp))
                     }
                 }
 
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(Dossier.corner(18.dp))
                         .background(palette.panel2)
-                        .border(1.dp, palette.line, RoundedCornerShape(18.dp))
+                        .border(1.dp, palette.line, Dossier.corner(18.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -1885,9 +1886,9 @@ private fun TradeDossierDialog(
                                 Column(
                                     Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(Dossier.corner(10.dp))
                                         .background(palette.bg)
-                                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+                                        .border(1.dp, palette.line, Dossier.corner(10.dp))
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -1911,8 +1912,8 @@ private fun TradeDossierDialog(
                                     Modifier
                                         .fillMaxWidth()
                                         .height(210.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, palette.line, RoundedCornerShape(12.dp)),
+                                        .clip(Dossier.corner(12.dp))
+                                        .border(1.dp, palette.line, Dossier.corner(12.dp)),
                                 ) {
                                     JournalImagePreview(image.src, Modifier.fillMaxSize(), highResolution = true) { onViewImage(image.src) }
                                     Box(
@@ -1920,13 +1921,13 @@ private fun TradeDossierDialog(
                                             .align(Alignment.BottomEnd)
                                             .padding(8.dp)
                                             .size(30.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(Dossier.corner(8.dp))
                                             .background(palette.panel)
-                                            .border(1.dp, palette.line, RoundedCornerShape(8.dp))
+                                            .border(1.dp, palette.line, Dossier.corner(8.dp))
                                             .clickable { onViewImage(image.src) },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(Icons.Filled.Fullscreen, "Open image full screen", tint = palette.bone, modifier = Modifier.size(16.dp))
+                                        BentoIcon(Icons.Filled.Fullscreen, "Open image full screen", tint = palette.bone, modifier = Modifier.size(16.dp))
                                     }
                                 }
                                 if (image.caption.isNotBlank()) {
@@ -1940,7 +1941,7 @@ private fun TradeDossierDialog(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(Dossier.corner(10.dp))
                             .background(palette.bg)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
@@ -2003,8 +2004,8 @@ private fun CalendarGrid(
                         data != null && data.pnl < 0 -> palette.red.copy(alpha = .25f)
                         else -> palette.panel
                     }
-                    Column(Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(11.dp))
-                        .background(bg).border(1.dp, if (chosen) palette.bone else if (key == LocalDate.now().toString()) palette.red else Color.Transparent, RoundedCornerShape(11.dp))
+                    Column(Modifier.weight(1f).height(54.dp).clip(Dossier.corner(11.dp))
+                        .background(bg).border(1.dp, if (chosen) palette.bone else if (key == LocalDate.now().toString()) palette.red else Color.Transparent, Dossier.corner(11.dp))
                         .clickable(enabled = hasTrades) { onDay(key) }.padding(3.dp),
                         verticalArrangement = Arrangement.SpaceBetween) {
                         Text(day.toString(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.muted)
@@ -2206,7 +2207,7 @@ private fun JournalTradeForm(
                     Spacer(Modifier.height(7.dp))
                     val ref = images[index]
                     if (ref?.src?.isNotBlank() == true) JournalImagePreview(ref.src, Modifier.fillMaxWidth().height(140.dp)) { }
-                    else Box(Modifier.fillMaxWidth().height(120.dp).background(palette.bg).border(1.dp, palette.line, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                    else Box(Modifier.fillMaxWidth().height(120.dp).background(palette.bg).border(1.dp, palette.line, Dossier.corner(4.dp)), contentAlignment = Alignment.Center) {
                         Text("no image", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim)
                     }
                     Spacer(Modifier.height(7.dp))
@@ -2307,7 +2308,7 @@ private fun ExportJournalDialog(
     onDismiss: () -> Unit,
 ) {
     val palette = Dossier.colors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = Dossier.corner(14.dp)
     val total = tradesByJournal.values.sum()
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -2341,10 +2342,10 @@ private fun ExportScopeRow(name: String, count: Int, onPick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .clickable(onClick = onPick)
             .background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(10.dp))
+            .border(1.dp, palette.line, Dossier.corner(10.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2389,8 +2390,8 @@ private fun emptyTrade() = TradeEntity(
 private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
                        accent: androidx.compose.ui.graphics.Color = Dossier.colors.bone) {
     val palette = Dossier.colors
-    Box(modifier.clip(RoundedCornerShape(999.dp)).background(if (selected) accent else palette.panel)
-        .border(1.dp, if (selected) accent else palette.line, RoundedCornerShape(999.dp))
+    Box(modifier.clip(Dossier.corner(999.dp)).background(if (selected) accent else palette.panel)
+        .border(1.dp, if (selected) accent else palette.line, Dossier.corner(999.dp))
         .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(label, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
             color = if (selected) palette.onFilled else palette.muted, maxLines = 1)
@@ -2401,7 +2402,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, mo
 private fun OutcomeTag(outcome: String) {
     val palette = Dossier.colors
     val tint = when (outcome) { "WIN" -> palette.up; "LOSS" -> palette.red; else -> palette.muted }
-    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(tint.copy(alpha = .16f))
+    Box(Modifier.clip(Dossier.corner(999.dp)).background(tint.copy(alpha = .16f))
         .padding(horizontal = 12.dp, vertical = 6.dp)) {
         Text(outcome, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
             letterSpacing = 1.4.sp, fontWeight = FontWeight.Medium, color = tint)
@@ -2413,11 +2414,11 @@ private fun DirectionTag(direction: String) {
     val palette = Dossier.colors
     val short = direction.equals("Short", true)
     Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, palette.line, RoundedCornerShape(999.dp))
+        Modifier.clip(Dossier.corner(999.dp)).border(1.dp, palette.line, Dossier.corner(999.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (short) Icons.Filled.TrendingDown else Icons.Filled.TrendingUp, null,
+        BentoIcon(if (short) Icons.Filled.TrendingDown else Icons.Filled.TrendingUp, null,
             tint = palette.bone, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(5.dp))
         Text(if (short) "SHORT" else "LONG", fontFamily = Dossier.fonts.jetbrainsMono,
@@ -2433,12 +2434,12 @@ private fun JournalActionButton(
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = Dossier.corner(12.dp),
         border = BorderStroke(1.dp, Dossier.colors.line),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = fg, containerColor = ground),
         contentPadding = PaddingValues(horizontal = 10.dp),
     ) {
-        Icon(icon, null, Modifier.size(15.dp))
+        BentoIcon(icon, null, Modifier.size(15.dp))
         Spacer(Modifier.width(8.dp))
         Text(text, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, letterSpacing = 1.sp,
             fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
@@ -2480,8 +2481,8 @@ private fun JournalTradeCard(
     val filled = slots.count { it != null }
     var reloadTick by remember { mutableStateOf(0) }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().clip(Dossier.corner(18.dp)).background(palette.panel2)
+            .border(1.dp, palette.line, Dossier.corner(18.dp))
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
             .padding(16.dp),
     ) {
@@ -2494,7 +2495,7 @@ private fun JournalTradeCard(
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             if (showActions) {
                 IconButton(onClick = onDuplicate, modifier = Modifier.size(26.dp)) {
-                    Icon(Icons.Filled.ContentCopy, "Duplicate dossier", tint = palette.dim,
+                    BentoIcon(Icons.Filled.ContentCopy, "Duplicate dossier", tint = palette.dim,
                         modifier = Modifier.size(13.dp))
                 }
             }
@@ -2547,23 +2548,23 @@ private fun JournalTradeCard(
                                 },
                                 modifier = Modifier.size(22.dp),
                             ) {
-                                Icon(Icons.Filled.Refresh, "Reload image from its link",
+                                BentoIcon(Icons.Filled.Refresh, "Reload image from its link",
                                     tint = palette.dim, modifier = Modifier.size(13.dp))
                             }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
                     if (image != null) {
-                        Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(10.dp))) {
+                        Box(Modifier.fillMaxWidth().height(104.dp).clip(Dossier.corner(10.dp))) {
                             JournalImagePreview(image.src, Modifier.fillMaxSize(), reloadTick) { onViewImage(image.src) }
                             Box(
                                 Modifier.align(Alignment.BottomEnd).padding(6.dp).size(26.dp)
-                                    .clip(RoundedCornerShape(7.dp)).background(palette.panel)
-                                    .border(1.dp, palette.line, RoundedCornerShape(7.dp))
+                                    .clip(Dossier.corner(7.dp)).background(palette.panel)
+                                    .border(1.dp, palette.line, Dossier.corner(7.dp))
                                     .clickable { onViewImage(image.src) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Filled.Fullscreen, "Open image full screen",
+                                BentoIcon(Icons.Filled.Fullscreen, "Open image full screen",
                                     tint = palette.bone, modifier = Modifier.size(14.dp))
                             }
                         }
@@ -2576,12 +2577,12 @@ private fun JournalTradeCard(
                         Box(
                             Modifier.fillMaxWidth().height(104.dp)
                                 .dashedBorder(1.4.dp, palette.lineStrong, 10.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(Dossier.corner(10.dp))
                                 .clickable(enabled = showActions, onClick = onEdit),
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Filled.Add, null, tint = palette.dim, modifier = Modifier.size(18.dp))
+                                BentoIcon(Icons.Filled.Add, null, tint = palette.dim, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.height(4.dp))
                                 Text("Add image", fontFamily = Dossier.fonts.jetbrainsMono,
                                     fontSize = 9.sp, color = palette.dim)
@@ -2596,7 +2597,7 @@ private fun JournalTradeCard(
             letterSpacing = 1.6.sp, color = palette.dim)
         Spacer(Modifier.height(8.dp))
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.bg)
+            Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(palette.bg)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Text(
@@ -2640,7 +2641,7 @@ private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, relo
         bitmap.value = withContext(Dispatchers.IO) { loadCachedJournalImage(context, src, highResolution) }
         finished = true
     }
-    Box(modifier.clip(RoundedCornerShape(4.dp)).background(Dossier.colors.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(Dossier.corner(4.dp)).background(Dossier.colors.bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         bitmap.value?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize()) }
             ?: Text(
                 when {
@@ -2688,13 +2689,13 @@ private fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () -
                     Box(
                         Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(Dossier.corner(999.dp))
                             .background(palette.panel2)
-                            .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+                            .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
                             .clickable { onDismiss() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close image", tint = palette.bone)
+                        BentoIcon(Icons.Filled.Close, contentDescription = "Close image", tint = palette.bone)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -2702,7 +2703,7 @@ private fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () -
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(Dossier.corner(6.dp))
                         .background(Color.Black),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2811,7 +2812,7 @@ private fun ZoomableImage(src: String, modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyHint(text: String) {
     val palette = Dossier.colors
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, palette.line, RoundedCornerShape(6.dp)).padding(22.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().clip(Dossier.corner(6.dp)).border(1.dp, palette.line, Dossier.corner(6.dp)).padding(22.dp), contentAlignment = Alignment.Center) {
         Text(text, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, color = palette.dim, textAlign = TextAlign.Center)
     }
 }
@@ -2827,9 +2828,9 @@ private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(Dossier.corner(10.dp))
             .background(palette.panel)
-            .border(1.dp, if (filled) palette.up else palette.lineStrong, RoundedCornerShape(10.dp))
+            .border(1.dp, if (filled) palette.up else palette.lineStrong, Dossier.corner(10.dp))
             .clickable(onClick = onPick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2838,12 +2839,12 @@ private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
         Box(
             Modifier
                 .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(Dossier.corner(8.dp))
                 .background(palette.bg)
-                .border(1.dp, palette.line, RoundedCornerShape(8.dp)),
+                .border(1.dp, palette.line, Dossier.corner(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            BentoIcon(
                 if (filled) Icons.Filled.Check else Icons.Filled.FileUpload,
                 contentDescription = if (filled) "Chart image attached" else "Choose chart image",
                 tint = if (filled) palette.up else palette.bone,

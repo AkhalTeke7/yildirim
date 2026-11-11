@@ -76,7 +76,7 @@ assert "SettingsScreen(" in bento_shell, "the native switch is reachable inside 
 # --------------------------------------------------- a second graphic language
 for name in ("BentoTile", "BentoFlower", "BentoHeader", "BentoFloatingNav", "BentoMoreSheet", "BentoUiStyleCard"):
     assert f"fun {name}(" in bento_kit or f"fun RowScope.{name}(" in bento_kit, name
-assert "RoundedCornerShape(28.dp)" in bento_kit
+assert "Dossier.corner(28.dp)" in bento_kit
 for component in ("DossierCard", "DossierButton", "DossierTextField", "SectionLabel", "MonoLabel"):
     block = components.split(f"fun {component}(", 1)[1].split("\n@Composable", 1)[0]
     assert "Dossier.bentoMode" in block, f"{component} is Classic-only"

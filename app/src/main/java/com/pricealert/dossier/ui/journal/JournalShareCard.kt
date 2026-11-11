@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.journal
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.content.ContentValues
 import android.content.Context
@@ -847,7 +848,7 @@ fun JournalShareDialog(
                     MonoLabel("JOURNAL / SHARE RESULT", palette.red)
                     Text("Trade card", fontFamily = Dossier.fonts.fraunces, fontSize = 23.sp, color = palette.bone)
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close", tint = palette.muted) }
+                IconButton(onClick = onDismiss) { BentoIcon(Icons.Filled.Close, "Close", tint = palette.muted) }
             }
             rendered?.let { bitmap ->
                 // The whole card, never half of it. Filling the width made a 1200×934
@@ -864,8 +865,8 @@ fun JournalShareDialog(
                         modifier = Modifier
                             .heightIn(max = cap)
                             .aspectRatio(TradeCard.WIDTH / TradeCard.HEIGHT.toFloat())
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, palette.line, RoundedCornerShape(10.dp)),
+                            .clip(Dossier.corner(10.dp))
+                            .border(1.dp, palette.line, Dossier.corner(10.dp)),
                     )
                 }
             } ?: Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
@@ -897,9 +898,9 @@ fun JournalShareDialog(
                         else -> "JOURNAL IMAGE ${index + 1}"
                     }
                     Box(
-                        Modifier.clip(RoundedCornerShape(7.dp))
+                        Modifier.clip(Dossier.corner(7.dp))
                             .background(palette.panel)
-                            .border(1.dp, if (selected) palette.red else palette.line, RoundedCornerShape(7.dp))
+                            .border(1.dp, if (selected) palette.red else palette.line, Dossier.corner(7.dp))
                             .clickable { selectedChart = image.src }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
@@ -986,9 +987,9 @@ fun JournalShareDialog(
 private fun TradeCardChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val palette = Dossier.colors
     Box(
-        Modifier.clip(RoundedCornerShape(7.dp))
+        Modifier.clip(Dossier.corner(7.dp))
             .background(palette.panel)
-            .border(1.dp, if (selected) palette.red else palette.line, RoundedCornerShape(7.dp))
+            .border(1.dp, if (selected) palette.red else palette.line, Dossier.corner(7.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
@@ -1066,14 +1067,14 @@ private fun ShareArtworkPicker(items: org.json.JSONArray, selected: String, onSe
                 }
             }
             Column(
-                Modifier.width(92.dp).clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, if (source == selected) palette.red else palette.line, RoundedCornerShape(10.dp))
+                Modifier.width(92.dp).clip(Dossier.corner(10.dp))
+                    .border(1.dp, if (source == selected) palette.red else palette.line, Dossier.corner(10.dp))
                     .clickable { onSelect(source) }.padding(6.dp),
             ) {
                 thumb?.let {
                     Image(
                         it.asImageBitmap(), label,
-                        Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(6.dp)),
+                        Modifier.fillMaxWidth().height(72.dp).clip(Dossier.corner(6.dp)),
                         contentScale = ContentScale.Crop,
                     )
                 }

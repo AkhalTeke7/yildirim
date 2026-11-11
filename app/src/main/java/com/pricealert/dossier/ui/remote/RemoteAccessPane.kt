@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.remote
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -121,9 +122,9 @@ fun RemoteAccessPane(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(Dossier.corner(4.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.red, RoundedCornerShape(4.dp))
+                    .border(1.dp, palette.red, Dossier.corner(4.dp))
                     .padding(12.dp),
             ) {
                 Text(
@@ -304,16 +305,16 @@ private fun CopyRow(label: String, value: String, hint: String?, onCopy: () -> U
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(Dossier.corner(4.dp))
             .background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+            .border(1.dp, palette.line, Dossier.corner(4.dp))
             .clickable(onClick = onCopy)
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MonoLabel(text = label.uppercase(Locale.ROOT), color = palette.dim)
             Spacer(Modifier.weight(1f))
-            Icon(
+            BentoIcon(
                 Icons.Filled.ContentCopy,
                 contentDescription = "Copy $label",
                 tint = palette.muted,
@@ -353,9 +354,9 @@ private fun PairingBlock(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(Dossier.corner(4.dp))
             .background(palette.panel2)
-            .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+            .border(1.dp, palette.line, Dossier.corner(4.dp))
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -364,7 +365,7 @@ private fun PairingBlock(
             Box(
                 Modifier
                     .size(184.dp)
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(Dossier.corner(4.dp))
                     .background(palette.bone)
                     .padding(10.dp),
             ) {
@@ -557,9 +558,9 @@ private fun DeviceBlock(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(Dossier.corner(4.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+                    .border(1.dp, palette.line, Dossier.corner(4.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -586,11 +587,11 @@ private fun DeviceBlock(
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(Dossier.corner(999.dp))
                         .clickable(enabled = !busy) { onRevoke(device) }
                         .padding(6.dp),
                 ) {
-                    Icon(
+                    BentoIcon(
                         Icons.Filled.Delete,
                         contentDescription = "Revoke ${device.name}",
                         tint = palette.red,

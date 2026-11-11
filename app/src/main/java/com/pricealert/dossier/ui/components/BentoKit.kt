@@ -117,12 +117,12 @@ fun BentoTile(
     }
     Box(
         modifier
-            .clip(RoundedCornerShape(28.dp))
+            .clip(Dossier.corner(28.dp))
             .background(bg)
             .border(
                 width = if (selected) 2.dp else 1.dp,
                 color = if (selected) b.action else b.hairline,
-                shape = RoundedCornerShape(28.dp),
+                shape = Dossier.corner(28.dp),
             )
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
@@ -195,9 +195,9 @@ fun BentoChip(text: String, active: Boolean = false, onClick: () -> Unit = {}) {
     val b = Dossier.bento
     Row(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
             .background(if (active) b.action else b.surface)
-            .border(1.dp, if (active) b.action else b.hairline, RoundedCornerShape(999.dp))
+            .border(1.dp, if (active) b.action else b.hairline, Dossier.corner(999.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -274,9 +274,9 @@ fun BentoFloatingNav(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
             .background(b.surface)
-            .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
+            .border(1.dp, b.hairline, Dossier.corner(999.dp))
             .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -286,7 +286,7 @@ fun BentoFloatingNav(
             Row(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(Dossier.corner(999.dp))
                     .background(if (active) b.action else Color.Transparent)
                     .clickable { onSelect(item.route) }
                     .padding(vertical = 12.dp),
@@ -310,7 +310,7 @@ fun BentoFloatingNav(
         Box(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(Dossier.corner(999.dp))
                 .clickable(onClick = onMore)
                 .padding(vertical = 12.dp),
             contentAlignment = Alignment.Center,
@@ -361,12 +361,12 @@ fun BentoThemeSwatches(active: ThemeMode, onTheme: (ThemeMode) -> Unit) {
             Column(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(Dossier.corner(18.dp))
                     .background(if (active == mode) b.surface2 else Color.Transparent)
                     .border(
                         width = if (active == mode) 2.dp else 1.dp,
                         color = if (active == mode) b.action else b.hairline,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = Dossier.corner(18.dp),
                     )
                     .clickable { onTheme(mode) }
                     .padding(vertical = 12.dp),
@@ -415,7 +415,7 @@ fun BentoMoreSheet(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(32.dp))
+                .clip(Dossier.corner(32.dp))
                 .background(b.surface)
                 .clickable { }
                 .padding(22.dp)
@@ -425,7 +425,7 @@ fun BentoMoreSheet(
                 Modifier
                     .width(44.dp)
                     .height(5.dp)
-                    .clip(RoundedCornerShape(99.dp))
+                    .clip(Dossier.corner(99.dp))
                     .background(b.hairline)
                     .align(Alignment.CenterHorizontally),
             )

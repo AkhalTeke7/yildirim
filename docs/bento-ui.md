@@ -124,9 +124,12 @@ stylesheet is shared.
 - `ui/theme/BentoPalette.kt` — `UiStyle`, five Bento palettes, custom derivation
   and the `bentoDossierColors()` bridge.
 - `ui/theme/Theme.kt` — `LocalBentoMode` / `LocalBentoColors`; `Dossier.colors`
-  returns the bridge in Bento mode.
+  returns the bridge in Bento mode. It also supplies `Dossier.corner()`,
+  `Dossier.corners()`, Bento Material `Shapes`, and the Bento font faces.
 - `ui/components/BentoKit.kt` — flower, tile, label, value, chip, circle button,
   header, floating nav, style cards, theme swatches and destination sheet.
+- `ui/components/BentoIcons.kt` + `LineIcons.kt` — one `BentoIcon()` call site per
+  icon: Material's filled glyph in Classic, a 1.6-stroke line glyph in Bento.
 - `ui/nav/BentoAppScaffold.kt` — the second shell for all ten destinations.
 - `ui/components/DossierComponents.kt` — shared cards / buttons / fields /
   labels switch to Bento shapes under `Dossier.bentoMode`.
@@ -134,12 +137,42 @@ stylesheet is shared.
   `ui/settings/SettingsScreen.kt`, `MainActivity.kt` — the phone-wide
   `uiStyle` axis, its API and its switch.
 
+## Nested sections
+
+The ten destinations are only the top of the tree. Every screen underneath them
+answers the same style axis, so a nested indicator editor, chart control, article
+sheet or dialog cannot fall back to a Classic hairline card:
+
+- **Shapes / fonts / icons** — all `RoundedCornerShape(...)` call sites in the app
+  go through `Dossier.corner()` / `Dossier.corners()`, all Material `Icon(...)`
+  call sites go through `BentoIcon()`, Material `Shapes` and the six named fonts
+  swap to Bento voices. That covers the indicator panel, alert condition picker,
+  chart mode strips, drawing toolbars, replay overlay, AI markdown, inbox article
+  sheet, journal share/export/send sheets, settings panes, remote access rows,
+  confirm dialogs and the crash screen.
+- **Charts** — `ChartStyle.kt` adds `forBento()`, `rememberChartSkin()`,
+  `chartSkinOptions()`, `BENTO_CANDLE_THEME` and `candleThemeOptions()`. Grid,
+  scale, crosshair, legend, chips, candle pair and background swatches come from
+  the active Bento palette; `PriceChart.kt` uses Bento tile colours for indicator
+  labels/tables, error chips, position traces and default reward/risk zones.
+- **Indicators** — `IndicatorsPanel.kt` uses a Bento page scrim and Bento swatch
+  fallback; `IndicatorRender.kt` receives the label/table background instead of
+  painting a fixed brown rectangle.
+- **Alarm and crash** — `AlertAlarmActivity` and the crash screen read the saved
+  `uiStyle` too, and the alarm swaps its whole warm palette for Bento tile colours.
+
+`tools/tests/check-bento-nested.py` guards this list mechanically: no
+`RoundedCornerShape(` or bare `Icon(` remains outside the theme/icon helpers,
+all ten screen trees and the named nested panels carry a Bento adaptation, and
+the chart / indicator / alarm / crash paths are wired.
+
 ## Verification
 
 ```
 node tools/tests/check-modules.mjs
 python3 tools/check-remote-endpoints.py
 python3 tools/tests/check-native-bento.py
+python3 tools/tests/check-bento-nested.py
 python3 tools/tests/run-guards.py
 PORT=8080 node tools/preview-dashboard.mjs
 ```
@@ -153,11 +186,11 @@ the accidental absolute `POST /read` to the declared `POST /api/inbox/read`,
 and four served-but-undeclared AI / indicator operations were added to
 `RemoteFeatures.kt` so the capabilities page matches the real registry.
 
-`tools/tests/check-native-bento.py` guards the acceptance criterion directly:
-all ten native destinations plus `journal/analyze` in both shells, Classic's
-hidden drawer preserved, the persisted style switch in Settings, the API, the
-theme bridge and the shared components' Bento branch. The native additions are
-also checked by the repository's other source guards and by balanced-delimiter
-inspection; this sandbox has no Android SDK or `kotlinc`, so a Gradle/Compose
-compile is the one check that still has to run on a machine with the Android
-toolchain.
+`tools/tests/check-native-bento.py` guards the ten native destinations plus
+`journal/analyze` in both shells, Classic's hidden drawer, the persisted style
+switch, the API, the theme bridge and the shared components' Bento branch.
+`tools/tests/check-bento-nested.py` guards the nested trees above. Both are part
+of `run-guards.py`; the rest of the repository's source guards and the
+balanced-delimiter inspection also pass. This sandbox has no Android SDK or
+`kotlinc`, so a Gradle/Compose compile is the one check that still has to run on
+a machine with the Android toolchain.

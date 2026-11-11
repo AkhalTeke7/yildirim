@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.settings
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import android.app.Application
 import androidx.compose.animation.AnimatedVisibility
@@ -340,18 +341,18 @@ fun SettingsScreen(
                 Spacer(Modifier.height(18.dp))
                 MonoLabel("THEME", palette.muted)
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.clip(RoundedCornerShape(14.dp)).background(palette.panel2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.clip(Dossier.corner(14.dp)).background(palette.panel2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ThemeMode.entries.forEach { m ->
                         val active = m == themeMode
                         Box(
                             Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(Dossier.corner(999.dp))
                                 .background(if (active) palette.filled else palette.panel2)
                                 .border(
                                     1.dp,
                                     if (active) palette.lineStrong else palette.panel2,
-                                    RoundedCornerShape(999.dp),
+                                    Dossier.corner(999.dp),
                                 )
                                 .clickable { onTheme(m) }
                                 .padding(vertical = 10.dp),
@@ -602,7 +603,7 @@ fun SettingsScreen(
                             Text(skill.tagline, fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim)
                         }
                         IconButton(onClick = { viewModel.deleteSkill(skill.id) }) {
-                            Icon(Icons.Filled.Delete, "Delete skill", tint = palette.red, modifier = Modifier.size(17.dp))
+                            BentoIcon(Icons.Filled.Delete, "Delete skill", tint = palette.red, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -646,9 +647,9 @@ fun SettingsScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(Dossier.corner(6.dp))
                         .background(palette.panel2)
-                        .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
+                        .border(1.dp, palette.lineStrong, Dossier.corner(6.dp))
                         .padding(12.dp),
                 ) {
                     Text(
@@ -688,9 +689,9 @@ private fun SettingsPaneCard(
 ) {
     val palette = Dossier.colors
     val shape = when (pane) {
-        SettingsPane.ENGINE, SettingsPane.PROVIDERS -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-        SettingsPane.BOTS, SettingsPane.SKILLS -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
-        else -> RoundedCornerShape(20.dp)
+        SettingsPane.ENGINE, SettingsPane.PROVIDERS -> Dossier.corners(topStart = 20.dp, topEnd = 20.dp)
+        SettingsPane.BOTS, SettingsPane.SKILLS -> Dossier.corners(bottomStart = 20.dp, bottomEnd = 20.dp)
+        else -> Dossier.corner(20.dp)
     }
     val symbol = when (pane) {
         SettingsPane.APPEARANCE -> Icons.Filled.LightMode
@@ -703,9 +704,9 @@ private fun SettingsPaneCard(
     Column(Modifier.fillMaxWidth().clip(shape).background(palette.panel).border(1.dp, palette.line, shape)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
+            Box(Modifier.size(42.dp).clip(Dossier.corner(13.dp))
                 .background(if (open) palette.filled else palette.panel2), contentAlignment = Alignment.Center) {
-                Icon(symbol, null, tint = if (open) palette.onFilled else palette.bone, modifier = Modifier.size(22.dp))
+                BentoIcon(symbol, null, tint = if (open) palette.onFilled else palette.bone, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -717,7 +718,7 @@ private fun SettingsPaneCard(
                         color = palette.muted, maxLines = 2)
                 }
             }
-            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            BentoIcon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 if (open) "Collapse" else "Expand", tint = palette.muted, modifier = Modifier.size(18.dp))
         }
         AnimatedVisibility(visible = open) {
@@ -755,9 +756,9 @@ private fun ProviderCard(
             open = !open
         }.fillMaxWidth()) {
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
+                Modifier.size(34.dp).clip(Dossier.corner(8.dp))
                     .background(palette.panel2)
-                    .border(1.dp, palette.line, RoundedCornerShape(8.dp)),
+                    .border(1.dp, palette.line, Dossier.corner(8.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -779,7 +780,7 @@ private fun ProviderCard(
                     )
                     if (isActive) {
                         Spacer(Modifier.size(7.dp))
-                        Icon(Icons.Filled.CheckCircle, "Active", tint = palette.up, modifier = Modifier.size(14.dp))
+                        BentoIcon(Icons.Filled.CheckCircle, "Active", tint = palette.up, modifier = Modifier.size(14.dp))
                     }
                 }
                 Text(catalog.hint, fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim)
@@ -792,7 +793,7 @@ private fun ProviderCard(
                     palette.dim,
                 )
                 Spacer(Modifier.size(8.dp))
-                Icon(
+                BentoIcon(
                     Icons.Filled.ExpandMore, null,
                     tint = palette.muted,
                     modifier = Modifier.rotate(if (open) 180f else 0f),
@@ -823,7 +824,7 @@ private fun ProviderCard(
                             ?: "Paste your ${catalog.name} API key",
                         trailing = {
                             IconButton(onClick = { reveal = !reveal }) {
-                                Icon(
+                                BentoIcon(
                                     if (reveal) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                     null, tint = palette.muted,
                                 )
@@ -910,17 +911,17 @@ private fun SkillCreator(onCreate: (String, String, String, String) -> Unit, bus
     Spacer(Modifier.height(12.dp))
     Row(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .border(1.dp, palette.lineStrong, RoundedCornerShape(999.dp))
+            .clip(Dossier.corner(999.dp))
+            .border(1.dp, palette.lineStrong, Dossier.corner(999.dp))
             .clickable { open = !open }
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Add, null, tint = palette.muted, modifier = Modifier.size(14.dp))
+        BentoIcon(Icons.Filled.Add, null, tint = palette.muted, modifier = Modifier.size(14.dp))
         Spacer(Modifier.size(7.dp))
         Text("New skill", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.5.sp, color = palette.muted)
         Spacer(Modifier.weight(1f))
-        Icon(Icons.Filled.ChevronRight, null, tint = palette.dim, modifier = Modifier.rotate(if (open) 90f else 0f))
+        BentoIcon(Icons.Filled.ChevronRight, null, tint = palette.dim, modifier = Modifier.rotate(if (open) 90f else 0f))
     }
     AnimatedVisibility(visible = open) {
         Column {
@@ -951,7 +952,7 @@ private fun CustomThemeColorRow(label: String, hex: String, onPick: () -> Unit) 
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(Dossier.corner(12.dp))
             .background(palette.panel2)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,

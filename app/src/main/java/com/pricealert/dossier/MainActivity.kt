@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.ui.CrashScreen
 import com.pricealert.dossier.ui.nav.AppScaffold
@@ -79,10 +80,17 @@ class MainActivity : ComponentActivity() {
             var crash by remember { mutableStateOf(previousCrash) }
             val report = crash
             if (report != null) {
-                // Deliberately independent of the app graph: no ViewModel, no
-                // DataStore, no database. Whatever failed on the way up, this screen
-                // still renders.
-                PriceAlertTheme(mode = ThemeMode.NIGHT) {
+                // Deliberately independent of the ViewModel / database graph; only
+                // the already-initialized settings store is read, so a crash on the
+                // way up still renders — in whichever UI style the phone chose.
+                val app = applicationContext as PriceAlertApp
+                val crashSettings by app.settings.settings.collectAsState(initial = AppSettings())
+                PriceAlertTheme(
+                    mode = crashSettings.themeMode,
+                    uiStyle = crashSettings.uiStyle,
+                    customBackground = crashSettings.themeBackground,
+                    customFilled = crashSettings.themeFilled,
+                ) {
                     CrashScreen(
                         report = report,
                         onDismiss = {

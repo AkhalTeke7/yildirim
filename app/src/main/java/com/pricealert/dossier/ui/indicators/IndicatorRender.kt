@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.data.local.Candle
 import com.pricealert.dossier.pine.PineBgColor
 import com.pricealert.dossier.pine.PineBox
@@ -105,9 +106,10 @@ internal fun DrawScope.drawIndicatorOverlay(
     geometry: PlotGeometry,
     textPaint: Paint,
     labelBgPaint: Paint,
+    labelBg: Color,
 ) {
     layers.filter { it.visible && it.overlay }.forEach { layer ->
-        drawLayerBody(layer.drawings, geometry, textPaint, labelBgPaint, paneMode = false)
+        drawLayerBody(layer.drawings, geometry, textPaint, labelBgPaint, labelBg, paneMode = false)
     }
 }
 
@@ -116,6 +118,7 @@ internal fun DrawScope.drawLayerBody(
     geometry: PlotGeometry,
     textPaint: Paint,
     labelBgPaint: Paint,
+    labelBg: Color,
     paneMode: Boolean,
 ) {
     // zones first, then lines, then plots, then labels on top
@@ -123,8 +126,8 @@ internal fun DrawScope.drawLayerBody(
     drawings.hlines.forEach { line -> drawHLine(line, geometry) }
     drawings.lines.forEach { line -> drawSeriesLine(line, geometry) }
     drawings.plots.forEach { plot -> drawPlot(plot, geometry, paneMode) }
-    drawings.labels.forEach { label -> drawLabel(label, geometry, textPaint, labelBgPaint) }
-    drawings.table?.let { table -> drawTable(table, geometry, textPaint, labelBgPaint) }
+    drawings.labels.forEach { label -> drawLabel(label, geometry, textPaint, labelBgPaint, labelBg) }
+    drawings.table?.let { table -> drawTable(table, geometry, textPaint, labelBgPaint, labelBg) }
 }
 
 private fun DrawScope.drawBox(box: PineBox, geometry: PlotGeometry, textPaint: Paint) {
@@ -262,6 +265,7 @@ private fun DrawScope.drawLabel(
     geometry: PlotGeometry,
     textPaint: Paint,
     bgPaint: Paint,
+    labelBg: Color,
 ) {
     val x = geometry.xOfTime(label.time) ?: return
     val y = geometry.yOfPrice(label.price)
@@ -274,9 +278,9 @@ private fun DrawScope.drawLabel(
     val padding = 3f
     val boxHeight = textPaint.textSize + padding * 2
     val top = if (label.above) y + 4f else y - boxHeight - 4f
-    bgPaint.color = 0xCC14110D.toInt()
+    bgPaint.color = labelBg.toArgb()
     drawRoundRect(
-        color = Color(0xCC14110DL.toInt()),
+        color = labelBg,
         topLeft = Offset(x - padding, top),
         size = Size(width + padding * 2, boxHeight),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(2f, 2f),
@@ -290,7 +294,13 @@ private fun DrawScope.drawLabel(
     textPaint.textSize = textSize.toFloat()
 }
 
-private fun DrawScope.drawTable(table: PineTable, geometry: PlotGeometry, textPaint: Paint, bgPaint: Paint) {
+private fun DrawScope.drawTable(
+    table: PineTable,
+    geometry: PlotGeometry,
+    textPaint: Paint,
+    bgPaint: Paint,
+    labelBg: Color,
+) {
     if (table.cells.isEmpty()) return
     val grid = PineTableLayout(table)
     val cellPad = 4f
@@ -324,8 +334,8 @@ private fun DrawScope.drawTable(table: PineTable, geometry: PlotGeometry, textPa
         table.position.contains("middle") -> geometry.top + (geometry.bottom - geometry.top - totalHeight) / 2f
         else -> geometry.top + 6f
     }
-    bgPaint.color = 0xE614110D.toInt()
-    drawRect(Color(0xE614110DL.toInt()), Offset(x0, y0), Size(totalWidth, totalHeight))
+    bgPaint.color = labelBg.toArgb()
+    drawRect(labelBg, Offset(x0, y0), Size(totalWidth, totalHeight))
     visible.forEach { cell ->
         val merge = grid.anchor(cell.column, cell.row)
         val endColumn = merge?.endColumn ?: cell.column

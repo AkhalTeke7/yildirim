@@ -1,4 +1,5 @@
 package com.pricealert.dossier.ui.indicators
+import com.pricealert.dossier.ui.components.BentoIcon
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -129,6 +130,7 @@ internal fun IndicatorsPanel(
     }
 
     val editorState = editor
+    val scrim = if (Dossier.bentoMode) Dossier.bento.page.copy(alpha = 0.94f) else Color(0xF2050403)
     // The panel is a page, not a floating card over a live chart: it eats every
     // touch in the window. Without the explicit `clickable` the scrim was only a
     // colour — a tap in it went through to the chart underneath, which then
@@ -136,7 +138,7 @@ internal fun IndicatorsPanel(
     Box(
         modifier
             .fillMaxSize()
-            .background(Color(0xF2050403))
+            .background(scrim)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -171,16 +173,16 @@ internal fun IndicatorsPanel(
                 // old bare glyph was both hard to hit and easy to miss.
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(Dossier.corner(6.dp))
                         .background(palette.panel2)
-                        .border(1.dp, palette.lineStrong, RoundedCornerShape(6.dp))
+                        .border(1.dp, palette.lineStrong, Dossier.corner(6.dp))
                         .clickable { onClose() }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                         .semantics { contentDescription = "Close indicator settings" },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = null, tint = palette.bone, modifier = Modifier.size(16.dp))
+                    BentoIcon(Icons.Filled.Close, contentDescription = null, tint = palette.bone, modifier = Modifier.size(16.dp))
                     Text(
                         "Close",
                         fontFamily = Dossier.fonts.jetbrainsMono,
@@ -425,9 +427,9 @@ private fun TabChip(label: String, count: Int, active: Boolean, onClick: () -> U
     val palette = Dossier.colors
     Row(
         Modifier
-            .clip(RoundedCornerShape(3.dp))
+            .clip(Dossier.corner(3.dp))
             .background(if (active) palette.bone else Color.Transparent)
-            .border(1.dp, if (active) palette.bone else palette.line, RoundedCornerShape(3.dp))
+            .border(1.dp, if (active) palette.bone else palette.line, Dossier.corner(3.dp))
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -456,13 +458,13 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     val palette = Dossier.colors
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(Dossier.corner(4.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+            .border(1.dp, palette.line, Dossier.corner(4.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Search, contentDescription = null, tint = palette.dim, modifier = Modifier.size(15.dp))
+        BentoIcon(Icons.Filled.Search, contentDescription = null, tint = palette.dim, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
@@ -510,9 +512,9 @@ private fun LibraryRow(
     val palette = Dossier.colors
     Column(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(5.dp))
+            .clip(Dossier.corner(5.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(5.dp))
+            .border(1.dp, palette.line, Dossier.corner(5.dp))
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -540,7 +542,7 @@ private fun LibraryRow(
                 fontSize = 8.5.sp,
                 color = palette.muted,
             )
-            Icon(
+            BentoIcon(
                 Icons.Filled.Delete,
                 contentDescription = "Delete from library",
                 tint = palette.dim,
@@ -569,9 +571,9 @@ private fun AttachedRow(
 
     Column(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(5.dp))
+            .clip(Dossier.corner(5.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(5.dp))
+            .border(1.dp, palette.line, Dossier.corner(5.dp))
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -610,16 +612,16 @@ private fun AttachedRow(
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(Dossier.corner(6.dp))
                         .background(if (expanded) palette.panel2 else Color.Transparent)
-                        .border(1.dp, if (expanded) palette.lineStrong else palette.line, RoundedCornerShape(6.dp))
+                        .border(1.dp, if (expanded) palette.lineStrong else palette.line, Dossier.corner(6.dp))
                         .clickable { onToggleExpand() }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                         .semantics { contentDescription = if (expanded) "Hide input settings" else "Show input settings" },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(
+                    BentoIcon(
                         Icons.Filled.Settings,
                         contentDescription = null,
                         tint = if (expanded) palette.bone else palette.muted,
@@ -640,12 +642,12 @@ private fun AttachedRow(
             Box(
                 Modifier
                     .size(32.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(Dossier.corner(6.dp))
                     .clickable { onRemove() }
                     .semantics { contentDescription = "Remove from chart" },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Delete, contentDescription = null, tint = palette.muted, modifier = Modifier.size(16.dp))
+                BentoIcon(Icons.Filled.Delete, contentDescription = null, tint = palette.muted, modifier = Modifier.size(16.dp))
             }
         }
 
@@ -730,9 +732,9 @@ private fun ErrorCard(line: Int, column: Int, message: String, hint: String) {
     val palette = Dossier.colors
     Column(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
+            .clip(Dossier.corner(4.dp))
             .background(palette.red.copy(alpha = 0.10f))
-            .border(1.dp, palette.red.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+            .border(1.dp, palette.red.copy(alpha = 0.45f), Dossier.corner(4.dp))
             .padding(10.dp),
     ) {
         Text(
@@ -754,6 +756,7 @@ private fun ErrorCard(line: Int, column: Int, message: String, hint: String) {
 @Composable
 private fun InputControl(spec: PineInputSpec, value: String, onChange: (String) -> Unit) {
     val palette = Dossier.colors
+    val swatchFallback = if (Dossier.bentoMode) Dossier.bento.inkDim else Color(0xFF787B86L.toInt())
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -779,12 +782,12 @@ private fun InputControl(spec: PineInputSpec, value: String, onChange: (String) 
                         val selected = value.equals(hex, ignoreCase = true)
                         Box(
                             Modifier.padding(end = 6.dp).size(20.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(parseHexColor(hex))
+                                .clip(Dossier.corner(3.dp))
+                                .background(parseHexColor(hex, swatchFallback))
                                 .border(
                                     if (selected) 2.dp else 1.dp,
                                     if (selected) palette.bone else palette.line,
-                                    RoundedCornerShape(3.dp),
+                                    Dossier.corner(3.dp),
                                 )
                                 .clickable { onChange(hex) },
                         )
@@ -805,7 +808,7 @@ private fun InputControl(spec: PineInputSpec, value: String, onChange: (String) 
                         Text(
                             tf,
                             Modifier.padding(end = 6.dp)
-                                .clip(RoundedCornerShape(3.dp))
+                                .clip(Dossier.corner(3.dp))
                                 .background(if (selected) palette.bone else palette.panel2)
                                 .clickable { onChange(tf) }
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -827,9 +830,9 @@ private fun InputControl(spec: PineInputSpec, value: String, onChange: (String) 
                             Text(
                                 option,
                                 Modifier.padding(end = 6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
+                                    .clip(Dossier.corner(3.dp))
                                     .background(if (selected) palette.bone else palette.panel2)
-                                    .border(1.dp, if (selected) palette.bone else palette.line, RoundedCornerShape(3.dp))
+                                    .border(1.dp, if (selected) palette.bone else palette.line, Dossier.corner(3.dp))
                                     .clickable { onChange(option) }
                                     .padding(horizontal = 9.dp, vertical = 4.dp),
                                 fontFamily = Dossier.fonts.jetbrainsMono,
@@ -856,7 +859,7 @@ private fun InputControl(spec: PineInputSpec, value: String, onChange: (String) 
                         Text(
                             symbol,
                             Modifier
-                                .clip(RoundedCornerShape(3.dp))
+                                .clip(Dossier.corner(3.dp))
                                 .background(palette.panel2)
                                 .clickable {
                                     onChange(stepValue(value, symbol, spec, spec.kind == PineInputKind.INT))
@@ -909,9 +912,9 @@ private fun EditorPanel(
         Spacer(Modifier.height(8.dp))
         Box(
             Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 330.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(Dossier.corner(4.dp))
                 .background(palette.panel2)
-                .border(1.dp, palette.line, RoundedCornerShape(4.dp))
+                .border(1.dp, palette.line, Dossier.corner(4.dp))
                 .padding(8.dp),
         ) {
             BasicTextField(
@@ -988,15 +991,15 @@ private val COLOR_SWATCHES = listOf(
     "#26a69a", "#ef5350", "#2962ff", "#ff9800", "#e8e4da", "#787b86", "#9c27b0", "#00bcd4",
 )
 
-private fun parseHexColor(value: String): Color {
+private fun parseHexColor(value: String, fallback: Color = Color(0xFF787B86L.toInt())): Color {
     val body = value.removePrefix("#").trim()
     return runCatching {
         when (body.length) {
             6 -> Color((0xFF000000L or body.toLong(16)).toInt())
             8 -> Color(body.toLong(16).toInt())
-            else -> Color(0xFF787B86L.toInt())
+            else -> fallback
         }
-    }.getOrDefault(Color(0xFF787B86L.toInt()))
+    }.getOrDefault(fallback)
 }
 
 private fun normalizeNumeric(text: String, integer: Boolean): String {

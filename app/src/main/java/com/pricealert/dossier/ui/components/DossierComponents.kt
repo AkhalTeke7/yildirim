@@ -392,10 +392,10 @@ fun DossierButton(
             ButtonVariant.GHOST -> b.ink
             ButtonVariant.RED -> Color.White
         }
-        val shape = RoundedCornerShape(999.dp)
+        val shape = Dossier.corner(999.dp)
         val label: @Composable () -> Unit = {
             if (leadingIcon != null) {
-                Icon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+                BentoIcon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
             }
             Text(
                 text,
@@ -445,13 +445,13 @@ fun DossierButton(
             onClick = onClick,
             modifier = modifier.height(46.dp),
             enabled = enabled,
-            shape = RoundedCornerShape(4.dp),
+            shape = Dossier.corner(4.dp),
             border = BorderStroke(1.dp, palette.lineStrong),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = fg),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             if (leadingIcon != null) {
-                Icon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+                BentoIcon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
             }
             Text(
                 text,
@@ -469,12 +469,12 @@ fun DossierButton(
             onClick = onClick,
             modifier = modifier.height(46.dp),
             enabled = enabled,
-            shape = RoundedCornerShape(4.dp),
+            shape = Dossier.corner(4.dp),
             colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             if (leadingIcon != null) {
-                Icon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+                BentoIcon(leadingIcon, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
             }
             Text(
                 text,
@@ -533,7 +533,7 @@ fun DossierTextField(
             textStyle = TextStyle(textDirection = TextDirection.Content, color = b.ink),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             trailingIcon = trailing,
-            shape = RoundedCornerShape(18.dp),
+            shape = Dossier.corner(18.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = b.action,
                 unfocusedBorderColor = b.hairline,
@@ -573,7 +573,7 @@ fun DossierTextField(
         textStyle = TextStyle(textDirection = TextDirection.Content),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = trailing,
-        shape = RoundedCornerShape(4.dp),
+        shape = Dossier.corner(4.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = palette.lineStrong,
             unfocusedBorderColor = palette.line,
@@ -604,9 +604,9 @@ fun DossierCard(
     Column(
         modifier
             .revealed()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Dossier.corner(6.dp))
             .background(palette.panel)
-            .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+            .border(1.dp, palette.line, Dossier.corner(6.dp))
             .padding(16.dp)
     ) { content() }
 }

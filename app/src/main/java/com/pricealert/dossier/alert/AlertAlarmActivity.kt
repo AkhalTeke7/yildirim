@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,10 +57,11 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.db.TriggeredEntity
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.PriceAlertTheme
-import com.pricealert.dossier.ui.theme.ThemeMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
@@ -141,7 +143,14 @@ class AlertAlarmActivity : ComponentActivity() {
         payloadState = readPayload(intent)
 
         setContent {
-            PriceAlertTheme(mode = ThemeMode.NIGHT) {
+            val app = applicationContext as PriceAlertApp
+            val settings by app.settings.settings.collectAsState(initial = AppSettings())
+            PriceAlertTheme(
+                mode = settings.themeMode,
+                uiStyle = settings.uiStyle,
+                customBackground = settings.themeBackground,
+                customFilled = settings.themeFilled,
+            ) {
                 val payload = payloadState
                 AlarmScreen(
                     pair = payload.pair,
@@ -216,20 +225,62 @@ class AlertAlarmActivity : ComponentActivity() {
     )
 }
 
-private val AlarmBg = Color(0xFF0B0806)
-private val AlarmGlowCore = Color(0xFF47230F)
-private val AlarmGlowMid = Color(0xFF241208)
-private val AlarmOrange = Color(0xFFEF8345)
-private val AlarmInk = Color(0xFF17100B)
-private val AlarmEyebrow = Color(0xFFCBB9A8)
-private val AlarmClockWhite = Color(0xFFFBF9F6)
-private val AlarmCardBg = Color(0xE01D1815)
-private val AlarmCardBorder = Color(0x2CF5E6D8)
-private val AlarmPairText = Color(0xFFF5F1EB)
-private val AlarmSubText = Color(0xFFD6CCC2)
-private val AlarmNoteText = Color(0xFFA89E94)
-private val AlarmSnoozeBg = Color(0xFF282320)
-private val AlarmSnoozeBorder = Color(0x22F5E6D8)
+/** The alarm's own palette; Bento swaps every token for its tile voices. */
+private data class AlarmColors(
+    val bg: Color,
+    val glowCore: Color,
+    val glowMid: Color,
+    val action: Color,
+    val onAction: Color,
+    val eyebrow: Color,
+    val clock: Color,
+    val cardBg: Color,
+    val cardBorder: Color,
+    val pair: Color,
+    val subtitle: Color,
+    val note: Color,
+    val snoozeBg: Color,
+    val snoozeBorder: Color,
+)
+
+private val ClassicAlarmColors = AlarmColors(
+    bg = Color(0xFF0B0806),
+    glowCore = Color(0xFF47230F),
+    glowMid = Color(0xFF241208),
+    action = Color(0xFFEF8345),
+    onAction = Color(0xFF17100B),
+    eyebrow = Color(0xFFCBB9A8),
+    clock = Color(0xFFFBF9F6),
+    cardBg = Color(0xE01D1815),
+    cardBorder = Color(0x2CF5E6D8),
+    pair = Color(0xFFF5F1EB),
+    subtitle = Color(0xFFD6CCC2),
+    note = Color(0xFFA89E94),
+    snoozeBg = Color(0xFF282320),
+    snoozeBorder = Color(0x22F5E6D8),
+)
+
+@Composable
+private fun alarmColors(): AlarmColors {
+    if (!Dossier.bentoMode) return ClassicAlarmColors
+    val b = Dossier.bento
+    return AlarmColors(
+        bg = b.page,
+        glowCore = b.violet,
+        glowMid = b.plum,
+        action = b.action,
+        onAction = b.onAction,
+        eyebrow = b.inkDim,
+        clock = b.ink,
+        cardBg = b.surface.copy(alpha = 0.88f),
+        cardBorder = b.hairline,
+        pair = b.ink,
+        subtitle = b.inkSoft,
+        note = b.inkDim,
+        snoozeBg = b.surface2,
+        snoozeBorder = b.hairline,
+    )
+}
 
 @Composable
 private fun AlarmScreen(
@@ -239,6 +290,7 @@ private fun AlarmScreen(
     onSnooze: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val c = alarmColors()
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -274,7 +326,7 @@ private fun AlarmScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AlarmBg),
+            .background(c.bg),
     ) {
         // Warm ambient radial glow centered on the alarm badge stage.
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -283,10 +335,10 @@ private fun AlarmScreen(
             drawCircle(
                 brush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0.0f to AlarmGlowCore.copy(alpha = 0.82f),
-                        0.42f to AlarmGlowMid.copy(alpha = 0.65f),
-                        0.78f to AlarmBg.copy(alpha = 0.95f),
-                        1.0f to AlarmBg,
+                        0.0f to c.glowCore.copy(alpha = 0.82f),
+                        0.42f to c.glowMid.copy(alpha = 0.65f),
+                        0.78f to c.bg.copy(alpha = 0.95f),
+                        1.0f to c.bg,
                     ),
                     center = glowCenter,
                     radius = glowRadius,
@@ -312,7 +364,7 @@ private fun AlarmScreen(
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.5.sp,
                 letterSpacing = 3.8.sp,
-                color = AlarmEyebrow,
+                color = c.eyebrow,
             )
 
             Spacer(Modifier.height(14.dp))
@@ -323,7 +375,7 @@ private fun AlarmScreen(
                 fontWeight = FontWeight.Bold,
                 fontSize = 72.sp,
                 letterSpacing = (-2).sp,
-                color = AlarmClockWhite,
+                color = c.clock,
             )
 
             // Central concentric ripple rings + orange Yildirim lightning disc.
@@ -347,7 +399,7 @@ private fun AlarmScreen(
                         val drift = 1f + (ringWave * 0.035f * (index + 1) * 0.45f)
                         val alphaBoost = 1f + (ringWave * 0.18f)
                         drawCircle(
-                            color = AlarmOrange.copy(alpha = (baseAlphas[index] * alphaBoost).coerceAtMost(0.42f)),
+                            color = c.action.copy(alpha = (baseAlphas[index] * alphaBoost).coerceAtMost(0.42f)),
                             radius = r * drift,
                             center = center,
                             style = Stroke(width = strokePx),
@@ -357,7 +409,7 @@ private fun AlarmScreen(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                AlarmOrange.copy(alpha = 0.28f),
+                                c.action.copy(alpha = 0.28f),
                                 Color.Transparent,
                             ),
                             center = center,
@@ -373,11 +425,11 @@ private fun AlarmScreen(
                         .size(92.dp)
                         .scale(badgeScale)
                         .clip(CircleShape)
-                        .background(AlarmOrange),
+                        .background(c.action),
                     contentAlignment = Alignment.Center,
                 ) {
                     LightningBoltGlyph(
-                        color = AlarmInk,
+                        color = c.onAction,
                         modifier = Modifier.size(46.dp),
                     )
                 }
@@ -387,9 +439,9 @@ private fun AlarmScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(AlarmCardBg)
-                    .border(1.dp, AlarmCardBorder, RoundedCornerShape(20.dp))
+                    .clip(Dossier.corner(20.dp))
+                    .background(c.cardBg)
+                    .border(1.dp, c.cardBorder, Dossier.corner(20.dp))
                     .padding(horizontal = 22.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -398,7 +450,7 @@ private fun AlarmScreen(
                     fontFamily = Dossier.fonts.inter,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 20.sp,
-                    color = AlarmPairText,
+                    color = c.pair,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -407,7 +459,7 @@ private fun AlarmScreen(
                     fontFamily = Dossier.fonts.jetbrainsMono,
                     fontWeight = FontWeight.Normal,
                     fontSize = 15.sp,
-                    color = AlarmSubText,
+                    color = c.subtitle,
                 )
                 if (note.isNotBlank()) {
                     Text(
@@ -416,7 +468,7 @@ private fun AlarmScreen(
                             fontFamily = Dossier.fonts.inter,
                             fontSize = 13.5.sp,
                             lineHeight = 19.sp,
-                            color = AlarmNoteText,
+                            color = c.note,
                             textDirection = TextDirection.Content,
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -437,9 +489,9 @@ private fun AlarmScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(AlarmSnoozeBg)
-                        .border(1.dp, AlarmSnoozeBorder, RoundedCornerShape(999.dp))
+                        .clip(Dossier.corner(999.dp))
+                        .background(c.snoozeBg)
+                        .border(1.dp, c.snoozeBorder, Dossier.corner(999.dp))
                         .clickable(onClick = onSnooze),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -448,7 +500,7 @@ private fun AlarmScreen(
                         fontFamily = Dossier.fonts.inter,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
-                        color = AlarmClockWhite,
+                        color = c.clock,
                     )
                 }
 
@@ -456,8 +508,8 @@ private fun AlarmScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(AlarmOrange)
+                        .clip(Dossier.corner(999.dp))
+                        .background(c.action)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -466,7 +518,7 @@ private fun AlarmScreen(
                         fontFamily = Dossier.fonts.inter,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
-                        color = AlarmInk,
+                        color = c.onAction,
                     )
                 }
             }

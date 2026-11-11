@@ -276,7 +276,7 @@ private fun TapTarget(description: String, onClick: () -> Unit, content: @Compos
     Box(
         Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(Dossier.corner(12.dp))
             .clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -299,7 +299,7 @@ private fun HeroBlock(hero: Article.Hero, level: String) {
         value = AdminImages.load(hero.imageUrl, maxDim = 1280)?.asImageBitmap()
     }
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(Dossier.corner(16.dp))
             .then(if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.heightIn(min = 180.dp, max = 260.dp))
             .background(p.panel2),
     ) {
@@ -331,8 +331,8 @@ private fun CriticalBanner() {
     val p = Dossier.colors
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp)).background(p.red.copy(alpha = 0.16f))
-            .border(1.dp, p.red.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .clip(Dossier.corner(16.dp)).background(p.red.copy(alpha = 0.16f))
+            .border(1.dp, p.red.copy(alpha = 0.45f), Dossier.corner(16.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,7 +397,7 @@ private fun ArticleChips(item: InboxItem, article: Article, accent: Color) {
 
 @Composable
 private fun SheetChip(text: String, tint: Color, on: Color) {
-    Box(Modifier.clip(RoundedCornerShape(7.dp)).background(on).padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Box(Modifier.clip(Dossier.corner(7.dp)).background(on).padding(horizontal = 8.dp, vertical = 4.dp)) {
         Text(text, style = TextStyle(color = tint, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp))
     }
 }
@@ -509,7 +509,7 @@ private fun ImageBlock(block: Block.Image, onOpen: (String) -> Unit) {
     Column {
         val ratio = ratioOf(block.aspect)
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Dossier.colors.panel2)
+            Modifier.fillMaxWidth().clip(Dossier.corner(12.dp)).background(Dossier.colors.panel2)
                 .then(if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.heightIn(min = 150.dp, max = 240.dp))
                 .then(if (block.link.isNotBlank()) Modifier.clickable { onOpen(block.link) } else Modifier),
         ) {
@@ -548,7 +548,7 @@ private fun GalleryBlock(block: Block.Gallery, onOpen: (String) -> Unit) {
             }
             Column(Modifier.width(220.dp)) {
                 Box(
-                    Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth().height(140.dp).clip(Dossier.corner(12.dp))
                         .background(p.panel2).clickable { onOpen(image.url) },
                 ) {
                     picture?.let {
@@ -584,9 +584,9 @@ private fun CalloutBlock(block: Block.Callout, accent: Color) {
         else -> accent
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().clip(Dossier.corner(12.dp))
             .background(tint.copy(alpha = 0.10f))
-            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .border(1.dp, tint.copy(alpha = 0.35f), Dossier.corner(12.dp))
             .padding(13.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -632,7 +632,7 @@ private fun StatsBlock(block: Block.Stats, accent: Color) {
                 else -> accent
             }
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(p.panel2).padding(11.dp),
+                Modifier.weight(1f).clip(Dossier.corner(12.dp)).background(p.panel2).padding(11.dp),
             ) {
                 Text(
                     stat.value,
@@ -659,16 +659,16 @@ private fun LinkCardBlock(block: Block.LinkCard, accent: Color, onOpen: (String)
         value = AdminImages.load(block.iconUrl, maxDim = 160)?.asImageBitmap()
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel2)
-            .border(1.dp, p.line, RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().clip(Dossier.corner(12.dp)).background(p.panel2)
+            .border(1.dp, p.line, Dossier.corner(12.dp))
             .clickable { onOpen(block.url) }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val icon = picture
         if (icon != null) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(p.panel), contentAlignment = Alignment.Center) {
-                Image(icon, contentDescription = null, modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)))
+            Box(Modifier.size(34.dp).clip(Dossier.corner(9.dp)).background(p.panel), contentAlignment = Alignment.Center) {
+                Image(icon, contentDescription = null, modifier = Modifier.size(30.dp).clip(Dossier.corner(8.dp)))
             }
             Spacer(Modifier.width(11.dp))
         }
@@ -698,8 +698,8 @@ private fun LinkCardBlock(block: Block.LinkCard, accent: Color, onOpen: (String)
 private fun CodeBlock(text: String) {
     val p = Dossier.colors
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.bg)
-            .border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(11.dp),
+        Modifier.fillMaxWidth().clip(Dossier.corner(10.dp)).background(p.bg)
+            .border(1.dp, p.line, Dossier.corner(10.dp)).padding(11.dp),
     ) {
         // A long line scrolls sideways instead of wrapping into an unreadable block.
         Box(Modifier.horizontalScroll(rememberScrollState())) {
@@ -754,8 +754,8 @@ private fun SheetButton(
         else -> p.onAccent
     }
     Box(
-        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(background)
-            .then(if (style == "secondary" || style == "ghost") Modifier.border(1.dp, p.line, RoundedCornerShape(12.dp)) else Modifier)
+        modifier.heightIn(min = 48.dp).clip(Dossier.corner(12.dp)).background(background)
+            .then(if (style == "secondary" || style == "ghost") Modifier.border(1.dp, p.line, Dossier.corner(12.dp)) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,

@@ -1,8 +1,13 @@
 package com.pricealert.dossier.ui.markets
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import com.pricealert.dossier.data.CandleAppearance
+import com.pricealert.dossier.ui.theme.BentoColors
+import com.pricealert.dossier.ui.theme.Dossier
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,6 +52,17 @@ val CANDLE_THEMES: List<CandleTheme> = listOf(
 
 val DEFAULT_CANDLE_BULL = CANDLE_THEMES.first().bull
 val DEFAULT_CANDLE_BEAR = CANDLE_THEMES.first().bear
+
+/** The kit's lime / rose candle pair, offered first in Bento mode. */
+val BENTO_CANDLE_THEME = CandleTheme(
+    "bento", "Bento · Lime / Rose", 0xFFC9FF36L, 0xFFFF5F7EL,
+    borderUp = 0xFF8AA800L, borderDown = 0xFFB3304AL,
+)
+
+/** Classic keeps its nine presets; Bento puts its own pair at the top. */
+@Composable
+fun candleThemeOptions(): List<CandleTheme> =
+    if (Dossier.bentoMode) listOf(BENTO_CANDLE_THEME) + CANDLE_THEMES else CANDLE_THEMES
 
 /** Tools offered by the drawing strip. */
 enum class DrawingTool(val id: String, val label: String) {
@@ -369,4 +385,43 @@ fun ChartSkinColors.withBackground(argb: Long?): ChartSkinColors {
             watermark = Color(0x0DFFFFFFL),
         )
     }
+}
+
+/**
+ * Bento's chart is still the same drawing code, but its grid, scale, crosshair,
+ * legend, chips and candle pair come from the active Bento palette. Classic
+ * keeps the steel / night / custom-background skins byte-for-byte.
+ */
+fun ChartSkinColors.forBento(b: BentoColors): ChartSkinColors = copy(
+    background = b.page,
+    grid = b.hairline,
+    axisText = b.inkDim,
+    crosshair = b.action,
+    crosshairChip = b.surface2,
+    chipText = b.ink,
+    legendTitle = b.ink,
+    legendLabel = b.inkDim,
+    watermark = b.hairline,
+    accent = b.action,
+    onAccent = b.onAction,
+    bull = b.action.toArgb().toLong() and 0xFFFFFFFFL,
+    bear = b.rose.toArgb().toLong() and 0xFFFFFFFFL,
+)
+
+/** One composable entry point for every nested chart skin lookup. */
+@Composable
+fun rememberChartSkin(skinId: String, backgroundColor: Long = 0L): ChartSkinColors {
+    val bento = if (Dossier.bentoMode) Dossier.bento else null
+    return remember(skinId, backgroundColor, bento) {
+        val base = OpenChartSkin.of(skinId).withBackground(backgroundColor)
+        if (bento != null) base.forBento(bento) else base
+    }
+}
+
+/** The chart-look picker still offers the same two skins, drawn in Bento ink. */
+@Composable
+fun chartSkinOptions(): List<ChartSkinColors> {
+    if (!Dossier.bentoMode) return OpenChartSkin.all
+    val b = Dossier.bento
+    return OpenChartSkin.all.map { it.forBento(b) }
 }

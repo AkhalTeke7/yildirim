@@ -44,7 +44,7 @@ fun DossierConfirmDialog(
     destructive: Boolean = true,
 ) {
     val palette = Dossier.colors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = Dossier.corner(14.dp)
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier

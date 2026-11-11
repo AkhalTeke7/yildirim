@@ -44,8 +44,8 @@ private fun Notice(title: String, message: String, action: String? = null, onAct
             BasicText(message, style = TextStyle(color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center))
             if (action != null) {
                 Box(
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(p.filled)
-                        .border(1.dp, p.lineStrong, RoundedCornerShape(10.dp))
+                    Modifier.clip(Dossier.corner(10.dp)).background(p.filled)
+                        .border(1.dp, p.lineStrong, Dossier.corner(10.dp))
                         .clickable(onClick = onAction).padding(horizontal = 20.dp, vertical = 10.dp),
                 ) { BasicText(action, style = TextStyle(color = p.onFilled, fontSize = 14.sp, fontWeight = FontWeight.Medium)) }
             }

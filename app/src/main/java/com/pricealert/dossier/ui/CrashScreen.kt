@@ -76,7 +76,7 @@ fun CrashScreen(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(Dossier.corner(10.dp))
                 .background(palette.panel)
                 .padding(12.dp),
         ) {

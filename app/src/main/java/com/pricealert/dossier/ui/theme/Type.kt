@@ -64,3 +64,31 @@ object AppFonts {
 
     val orkhon = FontFamily(Font(R.font.noto_sans_old_turkic))
 }
+
+/**
+ * The named faces the screens ask for. Classic keeps Fraunces and the Orkhon
+ * rune font; Bento swaps both for its own geometric / mono voices, so a nested
+ * heading or rune cannot drag the serif/Old-Turkic look into a tile screen.
+ */
+data class AppFontFaces(
+    val inter: FontFamily,
+    val spaceGrotesk: FontFamily,
+    val fraunces: FontFamily,
+    val jetbrainsMono: FontFamily,
+    val vazirmatn: FontFamily,
+    val orkhon: FontFamily,
+)
+
+val ClassicFonts = AppFontFaces(
+    inter = AppFonts.inter,
+    spaceGrotesk = AppFonts.spaceGrotesk,
+    fraunces = AppFonts.fraunces,
+    jetbrainsMono = AppFonts.jetbrainsMono,
+    vazirmatn = AppFonts.vazirmatn,
+    orkhon = AppFonts.orkhon,
+)
+
+val BentoFonts = ClassicFonts.copy(
+    fraunces = AppFonts.spaceGrotesk,
+    orkhon = AppFonts.jetbrainsMono,
+)

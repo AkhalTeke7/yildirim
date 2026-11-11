@@ -102,7 +102,7 @@ fun InboxScreen() {
             if (list.isNotEmpty()) {
                 BasicText(
                     "Clear all",
-                    Modifier.clip(RoundedCornerShape(8.dp)).clickable { InboxStore.clear(context) }.padding(8.dp),
+                    Modifier.clip(Dossier.corner(8.dp)).clickable { InboxStore.clear(context) }.padding(8.dp),
                     style = TextStyle(color = p.muted, fontSize = 13.sp),
                 )
             }
@@ -141,15 +141,15 @@ private fun InboxCard(item: InboxItem, onOpen: () -> Unit) {
     // where it is one of the article's own buttons and can be styled or omitted
     // by the server.
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel)
-            .border(1.dp, if (item.read) p.line else accent, RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().clip(Dossier.corner(14.dp)).background(p.panel)
+            .border(1.dp, if (item.read) p.line else accent, Dossier.corner(14.dp))
             .clickable(onClick = onOpen)
             .padding(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val thumb = picture
         if (thumb != null) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(p.panel2)) {
+            Box(Modifier.size(52.dp).clip(Dossier.corner(10.dp)).background(p.panel2)) {
                 Image(
                     thumb,
                     contentDescription = null,

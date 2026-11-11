@@ -56,10 +56,16 @@ assert not (used - mapped), f"unmapped Material icons: {sorted(used - mapped)}"
 # Every direct RoundedCornerShape / Icon call moved behind the Bento-aware
 # helpers. Only Theme.kt still constructs a shape, and only BentoIcons.kt
 # still calls Material's Icon (for Classic).
+# The exact mobile Bento document is a separate view tree. Its literal kit
+# radii (28dp tiles, 20dp fields, 999dp pills) are the source of truth, so they
+# are deliberately exempt from the shared Classic `Dossier.corner` bridge.
+BENTO_DOCUMENT = "ui/bento/"
 shape_offenders = [
     p.relative_to(K).as_posix()
     for p in K.rglob("*.kt")
-    if p.name != "Theme.kt" and re.search(r"(?<![A-Za-z])RoundedCornerShape\(", p.read_text())
+    if p.name != "Theme.kt"
+    and not p.relative_to(K).as_posix().startswith(BENTO_DOCUMENT)
+    and re.search(r"(?<![A-Za-z])RoundedCornerShape\(", p.read_text())
 ]
 assert not shape_offenders, f"Classic-only corners remain: {shape_offenders}"
 # Dossier.corner / Dossier.corners are top-level extensions: importing the
@@ -67,7 +73,10 @@ assert not shape_offenders, f"Classic-only corners remain: {shape_offenders}"
 corner_import_offenders = []
 for p in K.rglob("*.kt"):
     source = p.read_text(encoding="utf-8")
+    relative = p.relative_to(K).as_posix()
     if "package com.pricealert.dossier.ui.theme" in source or p.name == "Theme.kt":
+        continue
+    if relative.startswith(BENTO_DOCUMENT):
         continue
     if "Dossier.corner(" in source and "import com.pricealert.dossier.ui.theme.corner" not in source:
         corner_import_offenders.append(p.relative_to(K).as_posix() + " (corner)")
@@ -78,9 +87,25 @@ icon_offenders = [
     p.relative_to(K).as_posix()
     for p in K.rglob("*.kt")
     if p.name not in ("BentoIcons.kt", "LineIcons.kt")
+    and not p.relative_to(K).as_posix().startswith(BENTO_DOCUMENT)
     and re.search(r"(?<![A-Za-z])Icon\(", p.read_text(encoding="utf-8"))
 ]
 assert not icon_offenders, f"Classic-only icons remain: {icon_offenders}"
+
+# ------------------------------------------- the exact mobile Bento document
+bento_design = read(BENTO_DOCUMENT + "BentoDesign.kt")
+bento_glyphs = read(BENTO_DOCUMENT + "BentoGlyphs.kt")
+bento_screens = [
+    BENTO_DOCUMENT + "BentoNativeScreen.kt",
+    BENTO_DOCUMENT + "BentoTradeScreens.kt",
+    BENTO_DOCUMENT + "BentoToolScreens.kt",
+    BENTO_DOCUMENT + "BentoSystemScreens.kt",
+]
+assert "lobes: Int = 9" in bento_design, "the exact nine-lobe flower was lost"
+assert "val BENTO_ROUTES" in bento_design and "fun BentoDrawer(" in bento_design
+assert "BentoGlyphPaths" in bento_glyphs, "the web glyph paths are missing"
+for rel in bento_screens:
+    assert "BentoPage" in read(rel), f"{rel} is not a native Bento tile page"
 
 # ------------------------------------------------------ every screen under a tab
 SCREENS = {
@@ -149,5 +174,6 @@ adapted_files = sum(
     if any(token in p.read_text(encoding="utf-8") for token in ADAPTED)
 )
 print(f"OK — nested Bento reaches {len(SCREENS)} screen trees, "
-      f"{len(NESTED)} named panels, charts/indicators, alarm and crash "
-      f"({adapted_files} adapted Kotlin files, no Classic-only corners or icons)")
+      f"{len(NESTED)} named panels, the exact mobile document, charts/indicators, "
+      f"alarm and crash ({adapted_files} adapted Kotlin files, no Classic-only "
+      "corners or icons outside the kit package)")

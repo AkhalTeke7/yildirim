@@ -74,7 +74,7 @@ fun Dossier.corners(
 @Composable
 fun PriceAlertTheme(
     mode: ThemeMode,
-    uiStyle: UiStyle = UiStyle.CLASSIC,
+    uiStyle: UiStyle = UiStyle.BENTO,
     language: AppLanguage = AppLanguage.EN,
     customBackground: String = "",
     customFilled: String = "",

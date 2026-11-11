@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Bento and Classic are two front ends over one phone backend.
+
+The first exact-mobile rebuild looked right but the native router recreated its
+ViewModels per NavHost destination, the Advanced sheet measured Classic
+LazyColumns with an unbounded height, and a few controls only repainted their
+own tiles. This guard pins the single application graph and the native
+functional wiring. It deliberately does not edit or require changes to the
+remote web views: the web remains untouched until later instructions.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+K = ROOT / "app/src/main/java/com/pricealert/dossier"
+W = ROOT / "app/src/main/assets/remote/js/bento"
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+app = read(K / "PriceAlertApp.kt")
+server_routes = read(K / "remote/ServerRoutes.kt")
+feature_routes = read(K / "remote/FeatureRoutes.kt")
+native_router = read(K / "ui/bento/BentoNativeScreen.kt")
+native_shell = read(K / "ui/nav/BentoAppScaffold.kt")
+native_design = read(K / "ui/bento/BentoDesign.kt")
+native_trade = read(K / "ui/bento/BentoTradeScreens.kt")
+native_tools = read(K / "ui/bento/BentoToolScreens.kt")
+native_system = read(K / "ui/bento/BentoSystemScreens.kt")
+classic_shell = read(K / "ui/nav/AppScaffold.kt")
+
+bento_app = read(W / "app.js")
+bento_data = read(W / "data.js")
+
+# ------------------------------------------------------- one application graph
+assert "class PriceAlertApp" in app
+assert "lateinit var db: DossierDatabase" in app
+assert "lateinit var settings: SettingsStore" in app
+assert "lateinit var alertEngine: AlertEngine" in app
+assert "lateinit var journal: JournalRepository" in app
+assert (
+    "There is deliberately no second data layer here"
+    in server_routes
+), "the server documents its single application graph"
+assert "fun Application.remoteModule(deps: ServerDeps)" in server_routes
+assert "fun Route.featureRoutes(deps: ServerDeps)" in feature_routes
+assert "BentoAppScaffold(appViewModel, nav, currentRoute, settings)" in classic_shell
+
+# Both browser documents use the same transport; there is no Bento API client.
+assert "from '../api.js'" in bento_app
+assert "from '../api.js'" in bento_data
+for path in (W / "views").glob("*.js"):
+    text = read(path)
+    assert "fetch('/api/bento" not in text, f"{path.name} invents a Bento backend"
+    assert "from '../../bento-api.js'" not in text, f"{path.name} uses a second API client"
+
+# Native Bento hoists one ViewModel set above NavHost and shares it with the
+# advanced Classic panels. A destination-scoped viewModel() is a new instance.
+assert "data class BentoViewModels(" in native_router
+assert "fun rememberBentoViewModels()" in native_router
+assert "val viewModels = rememberBentoViewModels()" in native_shell
+assert "viewModels = viewModels" in native_shell
+for model in (
+    "viewModels.markets", "viewModels.alerts", "viewModels.journal",
+    "viewModels.news", "viewModels.ai", "viewModels.checklist",
+    "viewModels.settings", "viewModels.indicators", "viewModels.remote",
+):
+    assert model in native_router or model in native_shell, model
+assert "viewModel()" not in native_shell
+assert "JournalAnalysisScreen(viewModels.journal" in native_shell
+assert "RemoteAccessPane(viewModels.remote)" in native_shell
+
+# The shared Classic panels get a finite measurement box, not infinity inside
+# another vertical scroller.
+assert ".heightIn(max = 640.dp)" in native_design
+assert "Box(Modifier.weight(1f)) { columnScope.content() }" in native_design
+
+# Controls that used to be decorative now change the shared phone state/data.
+assert "ChartPaneLayout.entries" in native_trade
+assert "viewModel.setPaneLayout(" in native_trade
+assert "val paneLayout by viewModel.paneLayout.collectAsState()" in native_trade
+assert "val trades = remember(allTrades, scope)" in native_tools
+assert "trade.journal.equals(\"live\", ignoreCase = true)" in native_tools
+assert "trade.journal.equals(\"backtest\", ignoreCase = true)" in native_tools
+assert "val dayRangePercent = if (dayLow > 0)" in native_trade
+assert "chart.candles.sumOf { it.volume }" in native_trade
+assert "FeedbackRelay.encodeFeedbackImage(context, it)" in native_system
+assert "clipboardImageUri(context)" in native_system
+
+print(
+    "OK — Classic, native Bento and web Bento share PriceAlertApp / Ktor / "
+    "api.js; native ViewModels are hoisted and Bento controls write shared state"
+)

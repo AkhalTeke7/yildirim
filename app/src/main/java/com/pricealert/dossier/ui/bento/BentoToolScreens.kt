@@ -78,11 +78,24 @@ fun BentoAnalysisScreen(
     onNavigate: (String) -> Unit,
     onOpenAdvanced: (String) -> Unit,
 ) {
-    val trades by viewModel.trades.collectAsState()
+    val allTrades by viewModel.trades.collectAsState()
+    var scope by remember { mutableStateOf("live") }
+    // The Live / Backtest / All chips now change the data the analysis is built
+    // from, rather than only repainting themselves.
+    val trades = remember(allTrades, scope) {
+        when (scope) {
+            "live" -> allTrades.filter { trade ->
+                trade.journal.equals("live", ignoreCase = true) || trade.tags.contains("live", ignoreCase = true)
+            }
+            "backtest" -> allTrades.filter { trade ->
+                trade.journal.equals("backtest", ignoreCase = true) || trade.tags.contains("backtest", ignoreCase = true)
+            }
+            else -> allTrades
+        }
+    }
     val stats = remember(trades) { analyzeJournal(trades) }
     val parts = bentoRouteParts(route)
     var tab by remember { mutableStateOf(parts.firstOrNull { id -> ANALYSIS_TABS.any { it.id == id } } ?: "overview") }
-    var scope by remember { mutableStateOf("live") }
     val b = Dossier.bento
     val decided = stats.wins + stats.losses + stats.breakeven
     val decidedTrades = stats.wins + stats.losses

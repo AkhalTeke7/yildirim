@@ -124,14 +124,55 @@ Transport primitives (`js/api.js`, `bus.js`, `socket.js`, `router.js`,
 `i18n.js`) are shared because both UIs talk to the same phone; no remote view or
 stylesheet is shared.
 
+## One backend, two front ends
+
+**No separate backend was written for Bento.** Classic and Bento — both the
+native phone tree and the remote browser document — use the same
+`PriceAlertApp` service locator, Room database, DataStore settings, alert/AI/
+journal engines, `FeatureRoutes.kt` Ktor routes and `/api/*` endpoints. The
+remote Bento document imports the same `js/api.js` as Classic; the native Bento
+document uses the same `AndroidViewModel` classes and `PriceAlertApp` container.
+`ServerRoutes.kt` deliberately documents this as "no second data layer".
+
+The first exact-mobile pass nevertheless felt static because of **front-end
+state and measurement**, not a missing backend:
+
+- `BentoNativeScreen` created its ViewModels inside every NavHost destination,
+  so each route got a fresh screen-state instance. They are now hoisted into one
+  `rememberBentoViewModels()` above the NavHost and shared with the advanced
+  Classic panels (`SettingsScreen`, `MarketsScreen`, `JournalScreen`,
+  `JournalAnalysisScreen`, `RemoteAccessPane`, etc.);
+- `BentoAdvancedSheet` measured Classic `LazyColumn` screens with an unbounded
+  height. It now gives them a finite, weighted box;
+- the native pane-layout sheet now writes `MarketsViewModel.setPaneLayout()` and
+  reflects `paneLayout`, instead of only changing a tile highlight;
+- the Analysis Live / Backtest / All chips now filter `JournalViewModel.trades`
+  by `TradeEntity.journal` before computing `analyzeJournal()`, instead of
+  repainting the same unfiltered statistics;
+- the Markets day-range / volume tiles now derive from the shared
+  `ChartSnapshot` candles instead of hardcoded `1.84%` / `868`;
+- Feedback's screenshot tiles now open the real image picker / clipboard and
+  send an encoded `FeedbackRelay` image, instead of setting a boolean that was
+  never sent.
+
+`tools/tests/check-bento-backend.py` guards the single application graph, the
+shared `api.js`, the hoisted ViewModels, the bounded Advanced sheet and these
+real state writes. A jsdom smoke check also renders all 15 remote Bento views
+from the shared `api.js`; this is evidence of one transport, not a change to the
+web files. Some compact tiles and filter chips are still visual summaries rather
+than full Classic editors; their deep tools remain behind the bounded Advanced
+sheet. **The web remains untouched** in accordance with the standing
+instruction; contract mismatches in the remote Bento views are deferred until
+later instructions.
+
 ## Exact mobile rebuild
 
-The current task is **native mobile only**: `W/bento.html`, `W/styles/bento.css`,
-`W/js/bento/*` and the kit screenshots are the source of truth; the web assets
-were deliberately left untouched. The first native pass only changed colours
-and corner radii around shared Classic screens, which is why the phone looked
-awful next to the web. The rebuild transcribes the web composition into
-Compose:
+The rebuild is **native mobile only**: `W/bento.html`, `W/styles/bento.css`,
+`W/js/bento/*` and the kit screenshots are the source of truth, and the web
+assets remain untouched while the native tree is transcribed into Compose. The
+first native pass only changed colours and corner radii around shared Classic
+screens, which is why the phone looked awful next to the web. The rebuild
+transcribes the web composition into Compose:
 
 - `ui/bento/BentoPalette.kt`'s five palettes are literal `bento.css` tokens
   (night page `#0b0a10`, lime `#c9ff36`, violet `#5b34ee`, etc.).
@@ -154,8 +195,8 @@ the Classic `SettingsScreen` holding the only native switch was never mounted.
 The exact Bento document now puts the switch on its first-paint Settings index,
 Appearance and Desktop-mode pages and in the drawer. A jsdom smoke check also
 renders both web Settings documents and finds their Classic/Bento chips on first
-paint; `check-native-bento.py` guards all of these placements. Web instructions
-will be handled in a later pass; no web file was changed here.
+paint; `check-native-bento.py` guards all of these placements. The backend was
+not forked and no web file was changed by the functional-parity pass.
 
 ### Native Compose
 

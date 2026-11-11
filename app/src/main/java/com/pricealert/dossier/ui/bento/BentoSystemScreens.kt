@@ -1,5 +1,9 @@
 package com.pricealert.dossier.ui.bento
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +40,7 @@ import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
 import com.pricealert.dossier.data.ai.ProviderCatalog
 import com.pricealert.dossier.remote.RemoteFeatures
 import com.pricealert.dossier.remote.RemoteOperation
+import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.nav.AppViewModel
 import com.pricealert.dossier.ui.remote.RemoteAccessPane
@@ -372,7 +377,13 @@ fun BentoFeedbackScreen(onOpenAdvanced: (String) -> Unit) {
     var kind by remember { mutableStateOf("bug") }
     var message by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
-    var attachment by remember { mutableStateOf(false) }
+    var imageUri by remember { mutableStateOf<Uri?>(null) }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            imageUri = uri
+            status = "Screenshot attached"
+        }
+    }
 
     BentoPage {
         BentoEyebrow("Straight to the team")
@@ -401,19 +412,32 @@ fun BentoFeedbackScreen(onOpenAdvanced: (String) -> Unit) {
         }
         BentoGrid {
             cell {
-                BentoTileCard(tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE, onClick = { attachment = true }) {
+                BentoTileCard(tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE, onClick = {
+                    pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) {
                     BentoGlyph("image", size = 22.dp, tint = b.onNavy)
                     BentoValue("Attach a screenshot", fontSize = 18.sp)
-                    BentoHint(if (attachment) "Screenshot attached" else "PNG or JPEG")
+                    BentoHint(if (imageUri != null) "Screenshot attached" else "PNG or JPEG")
                 }
             }
             cell {
-                BentoTileCard(tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE, onClick = { attachment = true }) {
+                BentoTileCard(tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE, onClick = {
+                    val pasted = clipboardImageUri(context)
+                    if (pasted != null) {
+                        imageUri = pasted
+                        status = "Screenshot pasted"
+                    } else {
+                        status = "No image on the clipboard"
+                    }
+                }) {
                     BentoGlyph("copy", size = 22.dp, tint = b.onViolet)
                     BentoValue("Paste screenshot", fontSize = 18.sp)
                     BentoHint("From the clipboard")
                 }
             }
+        }
+        if (imageUri != null) {
+            BentoChip("Remove screenshot", sm = true, onClick = { imageUri = null; status = "" })
         }
         BentoHint("Only the team sees this — nobody else.")
         if (status.isNotBlank()) BentoTileCard(wide = true, tone = BentoTone.LIME) { BentoHint(status) }
@@ -421,11 +445,19 @@ fun BentoFeedbackScreen(onOpenAdvanced: (String) -> Unit) {
             "Send to the team",
             {
                 scope.launch {
+                    val image = imageUri?.let { FeedbackRelay.encodeFeedbackImage(context, it) }
+                    if (imageUri != null && image == null) {
+                        status = "The attached image could not be decoded — pick another screenshot."
+                        return@launch
+                    }
                     val failure = runCatching {
-                        FeedbackRelay.send(context, kind, message.trim(), null, platform = "android")
+                        FeedbackRelay.send(context, kind, message.trim(), image, platform = "android")
                     }.exceptionOrNull()
                     status = failure?.message ?: "Sent to the team"
-                    if (failure == null) message = ""
+                    if (failure == null) {
+                        message = ""
+                        imageUri = null
+                    }
                 }
             },
             Modifier.fillMaxWidth(),

@@ -64,6 +64,7 @@ fun BentoMarketsScreen(
     val chart by viewModel.chartState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val feedStatus by viewModel.feedStatus.collectAsState()
+    val paneLayout by viewModel.paneLayout.collectAsState()
     val parts = bentoRouteParts(route)
     val fullscreen = "fullscreen" in parts
     var selected by remember { mutableStateOf(TRACKED_PAIRS.first()) }
@@ -82,6 +83,12 @@ fun BentoMarketsScreen(
     }
     val quote = markets.firstOrNull { it.symbol == selected.symbol }?.quote
     val lastPrice = quote?.price ?: candles.last().c
+    // The range and volume tiles used to be hardcoded decoration. They now read
+    // the same chart feed the candle plot and Classic Markets screen use.
+    val dayHigh = candles.maxOfOrNull { it.h } ?: lastPrice
+    val dayLow = candles.minOfOrNull { it.l } ?: lastPrice
+    val dayRangePercent = if (dayLow > 0) (dayHigh - dayLow) / dayLow * 100.0 else 0.0
+    val volume = chart.candles.sumOf { it.volume }.takeIf { it > 0 } ?: candles.size.toDouble()
     val intervalLabel = ChartTimeframe.label(interval)
     val b = Dossier.bento
 
@@ -169,15 +176,15 @@ fun BentoMarketsScreen(
                 cell {
                     BentoTileCard(tone = BentoTone.TEAL, art = "b") {
                         BentoLabel("Day range")
-                        BentoValue("1.84%", fontSize = 30.sp)
-                        BentoHint("High ${"%.0f".format(lastPrice + 12)} · Low ${"%.0f".format(lastPrice - 12)}")
+                        BentoValue("${"%.2f".format(dayRangePercent)}%", fontSize = 30.sp)
+                        BentoHint("High ${"%.2f".format(dayHigh)} · Low ${"%.2f".format(dayLow)}")
                     }
                 }
                 cell {
                     BentoTileCard(tone = BentoTone.NAVY, art = "c") {
                         BentoLabel("Volume")
-                        BentoValue("868", fontSize = 30.sp)
-                        BentoHint("Above the 20-bar mean")
+                        BentoValue("%.0f".format(volume), fontSize = 30.sp)
+                        BentoHint("${chart.candles.size} bars · shared chart feed")
                     }
                 }
             }
@@ -217,10 +224,12 @@ fun BentoMarketsScreen(
     if (splitSheet) {
         BentoSheet("Split view", "Live market chart", { splitSheet = false }) {
             BentoGrid(columns = 3, gap = 9.dp) {
+                val layouts = ChartPaneLayout.entries
+                val activeLayout = layouts.indexOf(paneLayout).coerceAtLeast(0)
                 listOf("One chart", "Two columns", "Two rows", "Four panes", "Six panes", "Nine panes").forEachIndexed { index, name ->
                     cell {
-                        BentoTileCard(tone = if (index == 0) BentoTone.LIME else BentoTone.SURFACE, selected = index == 0, onClick = {
-                            viewModel.setPaneLayout(ChartPaneLayout.entries.getOrNull(index) ?: ChartPaneLayout.SINGLE)
+                        BentoTileCard(tone = if (index == activeLayout) BentoTone.LIME else BentoTone.SURFACE, selected = index == activeLayout, onClick = {
+                            viewModel.setPaneLayout(layouts.getOrNull(index) ?: ChartPaneLayout.SINGLE)
                             splitSheet = false
                         }) {
                             BentoMono("0${index + 1}", color = b.inkDim)

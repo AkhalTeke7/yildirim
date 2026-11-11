@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -1148,11 +1149,17 @@ fun BentoAdvancedSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                // A ModalBottomSheet measures its content with an unbounded
+                // height. Classic screens are LazyColumns/vertical scrollers and
+                // throw when measured inside infinity; give the shared panel a
+                // finite sheet-height box instead of a second scroll container.
+                .heightIn(max = 640.dp)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val columnScope = this
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     if (eyebrow != null) BentoEyebrow(eyebrow)
@@ -1160,7 +1167,7 @@ fun BentoAdvancedSheet(
                 }
                 BentoCircleButton("close", onDismiss, size = 42.dp)
             }
-            content()
+            Box(Modifier.weight(1f)) { columnScope.content() }
         }
     }
 }

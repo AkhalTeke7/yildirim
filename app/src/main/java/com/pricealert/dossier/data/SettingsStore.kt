@@ -28,8 +28,8 @@ data class ProviderConfig(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.NIGHT,
-    /** Which of the two coexisting UIs the phone itself draws. */
-    val uiStyle: UiStyle = UiStyle.CLASSIC,
+    /** Which of the two coexisting UIs the phone itself draws. Bento is the phone's default. */
+    val uiStyle: UiStyle = UiStyle.BENTO,
     /** `#RRGGBB` of the page when themeMode == CUSTOM; empty until picked. */
     val themeBackground: String = "",
     /** `#RRGGBB` of the filled controls when themeMode == CUSTOM; empty until picked. */
@@ -105,8 +105,8 @@ class SettingsStore(private val context: Context) {
                 ThemeMode.valueOf(p[Keys.THEME] ?: ThemeMode.NIGHT.name)
             }.getOrDefault(ThemeMode.NIGHT),
             uiStyle = runCatching {
-                UiStyle.valueOf(p[Keys.UI_STYLE] ?: UiStyle.CLASSIC.name)
-            }.getOrDefault(UiStyle.CLASSIC),
+                UiStyle.valueOf(p[Keys.UI_STYLE] ?: UiStyle.BENTO.name)
+            }.getOrDefault(UiStyle.BENTO),
             themeBackground = p[Keys.THEME_BACKGROUND].orEmpty(),
             themeFilled = p[Keys.THEME_FILLED].orEmpty(),
             language = AppLanguage.fromTag(p[Keys.LANGUAGE]),

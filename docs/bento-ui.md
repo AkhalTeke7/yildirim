@@ -21,12 +21,14 @@ vice versa.
 There are two switches, because there are two surfaces:
 
 **On the phone itself** — `SettingsStore.kt` persists `uiStyle`
-(`CLASSIC` / `BENTO`) alongside `themeMode`. `PUT /api/settings` accepts it,
-`RemoteJson.settings` broadcasts it, and `MainActivity` passes it to
-`PriceAlertTheme`. `SettingsScreen → Appearance` has two Bento-style cards;
-`BentoMoreSheet` has the same switch plus five theme swatches. Choosing Bento
-mounts `BentoAppScaffold` for **all ten native destinations**. Classic remains
-one tap away and is never removed.
+(`CLASSIC` / `BENTO`) alongside `themeMode`, with Bento as the phone's default.
+`PUT /api/settings` accepts it, `RemoteJson.settings` broadcasts it, and
+`MainActivity` passes it to `PriceAlertTheme`. The switch is in three obvious
+places: the Bento Settings index and Appearance page, the Desktop-mode page,
+and the left drawer (which also carries the five theme swatches). Classic
+`SettingsScreen → Appearance` still has its two style cards. Choosing Bento
+mounts `BentoAppScaffold` for **all ten native destinations** and the full
+15-route mobile document. Classic remains one tap away and is never removed.
 
 **In a remote browser** — `js/ui-style.js` owns a separate
 `yildirim.ui.style` value, so one browser can differ from the handset. Classic
@@ -44,14 +46,17 @@ maximum plate, floating bottom navigation, sheets and dense two-column tile
 grids. On a wide window it is presented as a phone-sized plate rather than
 claiming a desktop layout. No Bento desktop or tablet navigation was invented.
 
-The native side is phone-sized too: `BentoAppScaffold` replaces the classic
-hidden drawer with a flower header, a floating pill nav and a bottom sheet of
-tiled destinations. `Dossier.bentoMode` makes the *existing* shared components
-(`DossierCard`, `DossierButton`, `DossierTextField`, `SectionLabel`,
-`MonoLabel`) draw 28dp tiles, pill controls, rounded fields and flower section
-marks instead of hairline 4dp cards — so every screen inherits the second
-graphic language, not just a new palette. Native business logic, ViewModels,
-gates, charts and data are untouched.
+The native side is phone-sized too, and is now built from the same document
+rather than from a recoloured Classic screen. `ui/bento/` owns the 9-lobe polar
+flower, literal `bento.css` palettes, 28dp tiles, 19/22px padding, 12px grid
+gaps, pill segments/chips/buttons, 62×34 toggles, 34px-radius bottom sheets,
+the left drawer and the fixed pill bottom nav. `BentoAppScaffold` mounts native
+tile pages for all 15 web routes and their nested chart, indicator, analysis,
+settings, inbox, feedback, server and capabilities surfaces. The old
+`Dossier.bentoMode` bridge still gives the shared Classic components Bento ink
+inside an explicitly opened **Advanced tools** sheet; it is no longer the Bento
+page itself. Native business logic, ViewModels, gates, charts and data are
+reused, not replaced.
 
 ## Kit source
 
@@ -119,18 +124,49 @@ Transport primitives (`js/api.js`, `bus.js`, `socket.js`, `router.js`,
 `i18n.js`) are shared because both UIs talk to the same phone; no remote view or
 stylesheet is shared.
 
+## Exact mobile rebuild
+
+The current task is **native mobile only**: `W/bento.html`, `W/styles/bento.css`,
+`W/js/bento/*` and the kit screenshots are the source of truth; the web assets
+were deliberately left untouched. The first native pass only changed colours
+and corner radii around shared Classic screens, which is why the phone looked
+awful next to the web. The rebuild transcribes the web composition into
+Compose:
+
+- `ui/bento/BentoPalette.kt`'s five palettes are literal `bento.css` tokens
+  (night page `#0b0a10`, lime `#c9ff36`, violet `#5b34ee`, etc.).
+- `ui/bento/BentoGlyphs.kt` parses all 74 exact `js/bento/icons.js` paths.
+- `ui/bento/BentoDesign.kt` draws the nine-lobe polar-wave flower, tile voices,
+  organic blobs, brand header, 15-route left drawer, pill nav and bottom sheets.
+- `ui/bento/BentoFigures.kt` draws sparklines, donuts, candles, the 24-hour
+  session clock, the PnL calendar and win/loss streaks natively.
+- `BentoTradeScreens.kt`, `BentoToolScreens.kt` and `BentoSystemScreens.kt`
+  rebuild Markets, Alerts, Journal, Analyze, News, Sessions, Checklist, AI,
+  Indicators, Chart style, Settings, Inbox, Feedback, Desktop mode and Every
+  endpoint with the existing phone ViewModels and data.
+- `BentoNativeScreen.kt` routes the tree; `BentoAppScaffold.kt` owns the shell,
+  AdminNav deep links, bottom nav, drawer, grain and the advanced shared-panel
+  sheet.
+
+The Settings style switch is visible on the Bento index, Appearance and Desktop
+mode pages and in the drawer, answering the earlier "there is no button"
+complaint. Web instructions will be handled in a later pass; no web file was
+changed here.
+
 ### Native Compose
 
-- `ui/theme/BentoPalette.kt` — `UiStyle`, five Bento palettes, custom derivation
-  and the `bentoDossierColors()` bridge.
+- `ui/theme/BentoPalette.kt` — `UiStyle`, the exact five Bento palettes, custom
+  derivation and the `bentoDossierColors()` bridge for advanced shared panels.
 - `ui/theme/Theme.kt` — `LocalBentoMode` / `LocalBentoColors`; `Dossier.colors`
   returns the bridge in Bento mode. It also supplies `Dossier.corner()`,
   `Dossier.corners()`, Bento Material `Shapes`, and the Bento font faces.
-- `ui/components/BentoKit.kt` — flower, tile, label, value, chip, circle button,
-  header, floating nav, style cards, theme swatches and destination sheet.
+- `ui/components/BentoKit.kt` — the legacy bridge's flower, tile, header,
+  floating nav, style cards and theme swatches (kept for Classic/advanced use).
+- `ui/bento/*` — the exact native mobile document described above.
 - `ui/components/BentoIcons.kt` + `LineIcons.kt` — one `BentoIcon()` call site per
   icon: Material's filled glyph in Classic, a 1.6-stroke line glyph in Bento.
-- `ui/nav/BentoAppScaffold.kt` — the second shell for all ten destinations.
+- `ui/nav/BentoAppScaffold.kt` — the exact mobile shell for all ten classic
+  destinations, all 15 web routes and their nested surfaces.
 - `ui/components/DossierComponents.kt` — shared cards / buttons / fields /
   labels switch to Bento shapes under `Dossier.bentoMode`.
 - `data/SettingsStore.kt`, `remote/RemoteJson.kt`, `remote/FeatureRoutes.kt`,
@@ -143,10 +179,11 @@ The ten destinations are only the top of the tree. Every screen underneath them
 answers the same style axis, so a nested indicator editor, chart control, article
 sheet or dialog cannot fall back to a Classic hairline card:
 
-- **Shapes / fonts / icons** — all `RoundedCornerShape(...)` call sites in the app
-  go through `Dossier.corner()` / `Dossier.corners()`, all Material `Icon(...)`
-  call sites go through `BentoIcon()`, Material `Shapes` and the six named fonts
-  swap to Bento voices. That covers the indicator panel, alert condition picker,
+- **Shapes / fonts / icons** — outside the exact `ui/bento/` document, all
+  `RoundedCornerShape(...)` call sites go through `Dossier.corner()` /
+  `Dossier.corners()`, all Material `Icon(...)` call sites go through
+  `BentoIcon()`, Material `Shapes` and the six named fonts swap to Bento voices.
+  The exact document uses the kit's literal radii and its own line-glyph Canvas. That covers the indicator panel, alert condition picker,
   chart mode strips, drawing toolbars, replay overlay, AI markdown, inbox article
   sheet, journal share/export/send sheets, settings panes, remote access rows,
   confirm dialogs and the crash screen.
@@ -162,7 +199,8 @@ sheet or dialog cannot fall back to a Classic hairline card:
   `uiStyle` too, and the alarm swaps its whole warm palette for Bento tile colours.
 
 `tools/tests/check-bento-nested.py` guards this list mechanically: no
-`RoundedCornerShape(` or bare `Icon(` remains outside the theme/icon helpers,
+`RoundedCornerShape(` or bare `Icon(` remains outside the theme/icon helpers
+and the exact mobile document,
 all ten screen trees and the named nested panels carry a Bento adaptation, and
 the chart / indicator / alarm / crash paths are wired.
 
@@ -187,8 +225,9 @@ and four served-but-undeclared AI / indicator operations were added to
 `RemoteFeatures.kt` so the capabilities page matches the real registry.
 
 `tools/tests/check-native-bento.py` guards the ten native destinations plus
-`journal/analyze` in both shells, Classic's hidden drawer, the persisted style
-switch, the API, the theme bridge and the shared components' Bento branch.
+`journal/analyze` in both shells, all 15 web routes, the exact glyph/flower
+document, Classic's hidden drawer, the persisted style switch, the API, the
+theme bridge and the shared components' Bento branch.
 `tools/tests/check-bento-nested.py` guards the nested trees above. Both are part
 of `run-guards.py`; the rest of the repository's source guards and the
 balanced-delimiter inspection also pass. This sandbox has no Android SDK or

@@ -24,6 +24,9 @@ view_model = read("ui/nav/AppViewModel.kt")
 classic_shell = read("ui/nav/AppScaffold.kt")
 bento_shell = read("ui/nav/BentoAppScaffold.kt")
 bento_kit = read("ui/components/BentoKit.kt")
+bento_document = read("ui/bento/BentoDesign.kt")
+bento_glyphs = read("ui/bento/BentoGlyphs.kt")
+bento_router = read("ui/bento/BentoNativeScreen.kt")
 components = read("ui/components/DossierComponents.kt")
 settings = read("ui/settings/SettingsScreen.kt")
 remote_json = read("remote/RemoteJson.kt")
@@ -36,14 +39,21 @@ DESTINATIONS = (
     "markets", "alerts", "journal", "news", "sessions",
     "checklist", "ai", "inbox", "feedback", "settings",
 )
+# The mobile-first web document has fifteen routes; the native phone now owns
+# the same tree, including the nested chart / analysis / settings surfaces.
+WEB_ROUTES = (
+    "markets", "chart-style", "indicators", "analysis", "journal", "alerts",
+    "checklist", "sessions", "news", "ai", "settings", "inbox", "feedback",
+    "server", "capabilities",
+)
 
 # ---------------------------------------------------------------- the style axis
 assert "enum class UiStyle { CLASSIC, BENTO }" in palette
-assert "val uiStyle: UiStyle = UiStyle.CLASSIC" in store
+assert "val uiStyle: UiStyle = UiStyle.BENTO" in store
 assert 'stringPreferencesKey("ui_style")' in store
 assert "suspend fun setUiStyle(style: UiStyle)" in store
 assert "uiStyle = settings.uiStyle" in activity
-assert "uiStyle: UiStyle = UiStyle.CLASSIC" in theme
+assert "uiStyle: UiStyle = UiStyle.BENTO" in theme
 assert "LocalBentoMode" in theme and "LocalBentoColors" in theme
 assert "bentoPalette(mode, customBackground, customFilled)" in theme
 assert "fun setUiStyle(style: UiStyle)" in view_model
@@ -68,10 +78,18 @@ for route in DESTINATIONS:
 # The eleventh route is Journal's analysis page, reachable from Journal.
 assert 'composable("journal/analyze")' in classic_shell
 assert 'composable("journal/analyze")' in bento_shell
-assert bento_shell.count("TabReveal {") == len(DESTINATIONS) + 1
-for name in ("BentoHeader", "BentoFloatingNav", "BentoMoreSheet", "AdminOverlay", "GrainOverlay"):
+for route in WEB_ROUTES:
+    assert f'composable("{route}")' in bento_shell, f"Bento lacks web route {route}"
+for name in (
+    "BentoBrandHeader", "BentoBottomNav", "BentoDrawer", "BentoAdvancedSheet",
+    "AdminOverlay", "GrainOverlay", "BentoNativeScreen",
+):
     assert name in bento_shell, name
 assert "SettingsScreen(" in bento_shell, "the native switch is reachable inside Bento"
+assert "BENTO_ROUTES" in bento_document and "fun BentoDrawer(" in bento_document
+assert "lobes: Int = 9" in bento_document, "the exact nine-lobe flower was lost"
+assert "BentoGlyphPaths" in bento_glyphs, "the web glyph paths are missing"
+assert "BentoNativeScreen" in bento_router and "BentoMarketsScreen" in bento_router
 
 # --------------------------------------------------- a second graphic language
 for name in ("BentoTile", "BentoFlower", "BentoHeader", "BentoFloatingNav", "BentoMoreSheet", "BentoUiStyleCard"):
@@ -100,7 +118,9 @@ assert "let uiStyle = 'CLASSIC'" in preview
 assert "body?.uiStyle" in preview
 assert "return { uiStyle, themeMode:" in preview
 assert "### Native Compose" in docs and "all ten native destinations" in docs
+assert "Exact mobile rebuild" in docs
 
-print(f"OK — native Bento covers {len(DESTINATIONS)} destinations plus "
-      f"journal/analyze, Classic is preserved, and the phone-wide style "
-      f"switch is in Settings, the API and the preview")
+print(f"OK — native Bento covers {len(DESTINATIONS)} classic destinations, "
+      f"{len(WEB_ROUTES)} web routes plus the nested surfaces, Classic is "
+      "preserved, and the phone-wide style switch is in Settings, the API, "
+      "the drawer and the preview")

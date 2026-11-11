@@ -2,10 +2,9 @@
 """Bento and Classic are two front ends over one phone backend.
 
 The first exact-mobile rebuild looked right but the native router recreated its
-ViewModels per NavHost destination, the Advanced sheet measured Classic
-LazyColumns with an unbounded height, and a few controls only repainted their
-own tiles. This guard pins the single application graph and the native
-functional wiring. It deliberately does not edit or require changes to the
+ViewModels per NavHost destination, the shared Classic panels were measured
+with an unbounded height, and a few controls only repainted their own tiles.
+This guard pins the single application graph and the native functional wiring. It deliberately does not edit or require changes to the
 remote web views: the web remains untouched until later instructions.
 """
 from __future__ import annotations
@@ -30,6 +29,7 @@ native_design = read(K / "ui/bento/BentoDesign.kt")
 native_trade = read(K / "ui/bento/BentoTradeScreens.kt")
 native_tools = read(K / "ui/bento/BentoToolScreens.kt")
 native_system = read(K / "ui/bento/BentoSystemScreens.kt")
+native_workspace = read(K / "ui/bento/BentoWorkspaces.kt")
 classic_chart = read(K / "ui/markets/MarketsScreen.kt")
 classic_shell = read(K / "ui/nav/AppScaffold.kt")
 
@@ -59,7 +59,7 @@ for path in (W / "views").glob("*.js"):
     assert "from '../../bento-api.js'" not in text, f"{path.name} uses a second API client"
 
 # Native Bento hoists one ViewModel set above NavHost and shares it with the
-# advanced Classic panels. A destination-scoped viewModel() is a new instance.
+# in-page capability workspaces. A destination-scoped viewModel() is a new instance.
 assert "data class BentoViewModels(" in native_router
 assert "fun rememberBentoViewModels()" in native_router
 assert "val viewModels = rememberBentoViewModels()" in native_shell
@@ -71,11 +71,12 @@ for model in (
 ):
     assert model in native_router or model in native_shell, model
 assert "viewModel()" not in native_shell
-assert "JournalAnalysisScreen(viewModels.journal" in native_shell
-assert "RemoteAccessPane(viewModels.remote)" in native_shell
+assert "JournalAnalysisScreen(" in native_workspace
+assert "viewModel = scope.viewModels.journal" in native_workspace
+assert "RemoteAccessPane(viewModel = scope.viewModels.remote)" in native_workspace
 
-# The shared Classic panels get a finite measurement box, not infinity inside
-# another vertical scroller.
+# The shared capability surfaces get a finite measurement box, not infinity
+# inside another vertical scroller.
 assert ".heightIn(max = 640.dp)" in native_design
 assert "Box(Modifier.weight(1f)) { columnScope.content() }" in native_design
 
@@ -92,7 +93,7 @@ assert "ChartCommand.OPEN_FULLSCREEN" in native_trade
 assert "ChartCommand.OPEN_JOURNAL" in native_trade
 assert "BentoCandleChart(" not in native_trade
 assert "Day range" not in native_trade and "Advanced chart tools" not in native_trade
-assert "val trades = remember(allTrades, scope)" in native_tools
+assert "val trades = remember(allTrades, scope, filters)" in native_tools
 assert "trade.journal.equals(\"live\", ignoreCase = true)" in native_tools
 assert "trade.journal.equals(\"backtest\", ignoreCase = true)" in native_tools
 assert "FeedbackRelay.encodeFeedbackImage(context, it)" in native_system
@@ -100,5 +101,5 @@ assert "clipboardImageUri(context)" in native_system
 
 print(
     "OK — Classic, native Bento and web Bento share PriceAlertApp / Ktor / "
-    "api.js; native ViewModels are hoisted and Bento controls write shared state"
+    "api.js; native ViewModels are hoisted and Bento workspaces write shared state"
 )

@@ -1115,13 +1115,14 @@ fun BentoSheet(
 }
 
 /**
- * The advanced shared panels keep their own scrolling. Wrapping them in the
- * native sheet's vertical scroller would nest two same-direction scrollers, so
- * this variant gives them a plain Bento-styled column and lets each own its list.
+ * A full-height Bento workspace sheet. Shared capability surfaces keep their own
+ * scrolling; wrapping them in the native sheet's vertical scroller would nest
+ * two same-direction scrollers, so this variant gives them a plain Bento-styled
+ * column and lets each own its list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BentoAdvancedSheet(
+fun BentoWorkspaceSheet(
     title: String,
     eyebrow: String?,
     onDismiss: () -> Unit,
@@ -1150,7 +1151,7 @@ fun BentoAdvancedSheet(
             Modifier
                 .fillMaxWidth()
                 // A ModalBottomSheet measures its content with an unbounded
-                // height. Classic screens are LazyColumns/vertical scrollers and
+                // height. Shared screens are LazyColumns/vertical scrollers and
                 // throw when measured inside infinity; give the shared panel a
                 // finite sheet-height box instead of a second scroll container.
                 .heightIn(max = 640.dp)

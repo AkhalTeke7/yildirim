@@ -53,10 +53,10 @@ gaps, pill segments/chips/buttons, 62×34 toggles, 34px-radius bottom sheets,
 the left drawer and the fixed pill bottom nav. `BentoAppScaffold` mounts native
 tile pages for all 15 web routes and their nested chart, indicator, analysis,
 settings, inbox, feedback, server and capabilities surfaces. The old
-`Dossier.bentoMode` bridge still gives the shared Classic components Bento ink
-inside an explicitly opened **Advanced tools** sheet; it is no longer the Bento
-page itself. Native business logic, ViewModels, gates, charts and data are
-reused, not replaced.
+`Dossier.bentoMode` bridge now gives the shared capability components Bento ink
+inside each route's own **capability tile**; it is no longer a separate Classic
+page. Native business logic, ViewModels, gates, charts and data are reused, not
+replaced.
 
 ## Kit source
 
@@ -139,10 +139,10 @@ state and measurement**, not a missing backend:
 
 - `BentoNativeScreen` created its ViewModels inside every NavHost destination,
   so each route got a fresh screen-state instance. They are now hoisted into one
-  `rememberBentoViewModels()` above the NavHost and shared with the advanced
-  Classic panels (`SettingsScreen`, `MarketsScreen`, `JournalScreen`,
+  `rememberBentoViewModels()` above the NavHost and shared with the in-page
+  capability workspaces (`SettingsScreen`, `MarketsScreen`, `JournalScreen`,
   `JournalAnalysisScreen`, `RemoteAccessPane`, etc.);
-- `BentoAdvancedSheet` measured Classic `LazyColumn` screens with an unbounded
+- `BentoWorkspaceSheet` measured shared `LazyColumn` screens with an unbounded
   height. It now gives them a finite, weighted box;
 - the native pane-layout sheet now writes `MarketsViewModel.setPaneLayout()` and
   reflects `paneLayout`, instead of only changing a tile highlight;
@@ -156,14 +156,14 @@ state and measurement**, not a missing backend:
   never sent.
 
 `tools/tests/check-bento-backend.py` guards the single application graph, the
-shared `api.js`, the hoisted ViewModels, the bounded Advanced sheet and these
+shared `api.js`, the hoisted ViewModels, the bounded workspace sheet and these
 real state writes. A jsdom smoke check also renders all 15 remote Bento views
 from the shared `api.js`; this is evidence of one transport, not a change to the
-web files. Some compact tiles and filter chips are still visual summaries rather
-than full Classic editors; their deep tools remain behind the bounded Advanced
-sheet. **The web remains untouched** in accordance with the standing
-instruction; contract mismatches in the remote Bento views are deferred until
-later instructions.
+web files. The compact tiles are no longer summaries with a Classic escape
+hatch: every route carries its complete shared surface in a Bento capability
+tile, audited one by one below. **The web remains untouched** in accordance with
+the standing instruction; contract mismatches in the remote Bento views are
+deferred until later instructions.
 
 ## Bento Markets chart: Classic parity, one by one
 
@@ -211,6 +211,43 @@ the removed decorative elements stay removed; `check-bento-backend.py` pins the
 shared graph, hoisted ViewModels and the `ChartCommand` bridge. The web files
 remain untouched.
 
+## Bento capability parity: all 15 sections, one by one
+
+The next report showed a dark "Full analysis pages" pill and rejected the idea of
+leaving a half-built Bento section under every route with a link back to the
+Classic style: why should this style not be complete, and why not check each part
+one by one? Those pills are gone. `BentoCapabilityWorkspace` is now a Bento tile
+at the bottom of every route. It mounts the complete shared surface in the Bento
+palette against `BentoWorkspaceScope`'s hoisted ViewModels, and `Expand` reopens
+the same surface in a Bento `BentoWorkspaceSheet`. While Bento is active,
+`Dossier.colors`, `Dossier.corner()` and Material shapes already resolve to
+Bento, so these are shared capabilities inside Bento chrome, not a style switch.
+
+| Bento route | Complete surface inside the Bento tile | Native controls checked one by one |
+| --- | --- | --- |
+| Markets | `BentoChartWorkspace` → `MarketCard`, plus `BentoMarketDesk`'s watchlist and `SessionsSection` | Watchlist chip, instrument picker, `ChartCommand` tools/alert line/full mode/journal/style/replay, split panes, timeframes, indicators |
+| Alerts | `AlertScreen(viewModels.alerts)` | Armed list, enable/delete, check targets, test alarm, new-alert sheet, channels, notification permission, trigger history |
+| Journal | `JournalScreen(viewModels.journal)` | New dossier, native search/folder/strategy sheets, strategy and folder management, row edit/duplicate/delete, import/export in the shared surface |
+| Analysis | `JournalAnalysisScreen(viewModels.journal)` | Live / Backtest / All, `JournalFilters` search/pair/outcome/strategy, month navigation, all five analysis tabs, trade detail |
+| Chart style | `MarketsScreen(viewModels.markets)` + Bento surface/candle presets | Skins, background swatches, candle presets, persisted previous-close/body/border/wick switches, full chart look dialog |
+| Indicators | `IndicatorsPanel(viewModels.indicators, chart symbol, interval)` | Library, attach/detach, visibility, per-study settings, native Pine code editor and save-to-library |
+| Checklist | `ChecklistSection(viewModels.checklist)` | Ticks, reset, pair/setup/timeframe, native add/rename/remove/restore editor |
+| Sessions | `SessionsSection(showHeader = false)` | Clock, overlap, 24-hour bars, every session row and the Bento clock tile |
+| News | `NewsScreen(viewModels.news)` | Week navigation, impact/country filters, day detail sheet, refresh and cached calendar |
+| AI | `AiScreen(viewModels.ai)` | Skills, thread, prompt, streaming answer, proposed alerts, new chat, settings shortcut |
+| Settings | `SettingsScreen(viewModels.settings)` | First-paint UI-style switch, themes, Telegram/Bale bots, provider save/test/activate/remove, custom skills, hidden instruments |
+| Inbox | `InboxScreen()` | Unread/total, clear all, article sheet, mark-as-read, notification permission and receipt tracking |
+| Feedback | `FeedbackScreen()` | Bug/feature choice, 4000-character message, image picker, clipboard paste, encoded screenshot, send |
+| Server | `RemoteAccessPane(viewModels.remote)` | Start/stop, port, hostname, pairing code/QR, paired browsers, revoke, UI-style cards |
+| Capabilities | `BentoEndpointRegistry()` from `RemoteFeatures.all()` | Search every GET/POST/PUT endpoint, method, title, path and feature group |
+
+`tools/tests/check-bento-full-parity.py` audits all 15 rows, the exact shared
+composable behind each tile, the hoisted scope and the absence of any `Full …`,
+`Advanced …` or `onOpenAdvanced` redirect. `check-bento-chart-parity.py` still
+audits the 11 chart features. Classic remains available through the phone's
+UI-style switch, but no Bento feature depends on switching to it. The web files
+remain untouched.
+
 ## Exact mobile rebuild
 
 The rebuild is **native mobile only**: `W/bento.html`, `W/styles/bento.css`,
@@ -231,9 +268,9 @@ transcribes the web composition into Compose:
   rebuild Markets, Alerts, Journal, Analyze, News, Sessions, Checklist, AI,
   Indicators, Chart style, Settings, Inbox, Feedback, Desktop mode and Every
   endpoint with the existing phone ViewModels and data.
-- `BentoNativeScreen.kt` routes the tree; `BentoAppScaffold.kt` owns the shell,
-  AdminNav deep links, bottom nav, drawer, grain and the advanced shared-panel
-  sheet.
+- `BentoNativeScreen.kt` routes the tree and provides `BentoWorkspaceScope`;
+  `BentoAppScaffold.kt` owns the shell, AdminNav deep links, bottom nav,
+  drawer and grain. `BentoWorkspaces.kt` owns the per-route capability tiles.
 
 The earlier "there is no button" complaint came from the first native pass:
 `AppScaffold` early-returns into `BentoAppScaffold` when `uiStyle == BENTO`, so
@@ -247,12 +284,12 @@ not forked and no web file was changed by the functional-parity pass.
 ### Native Compose
 
 - `ui/theme/BentoPalette.kt` — `UiStyle`, the exact five Bento palettes, custom
-  derivation and the `bentoDossierColors()` bridge for advanced shared panels.
+  derivation and the `bentoDossierColors()` bridge for shared capability panels.
 - `ui/theme/Theme.kt` — `LocalBentoMode` / `LocalBentoColors`; `Dossier.colors`
   returns the bridge in Bento mode. It also supplies `Dossier.corner()`,
   `Dossier.corners()`, Bento Material `Shapes`, and the Bento font faces.
 - `ui/components/BentoKit.kt` — the legacy bridge's flower, tile, header,
-  floating nav, style cards and theme swatches (kept for Classic/advanced use).
+  floating nav, style cards and theme swatches (kept for Classic/shared use).
 - `ui/bento/*` — the exact native mobile document described above.
 - `ui/components/BentoIcons.kt` + `LineIcons.kt` — one `BentoIcon()` call site per
   icon: Material's filled glyph in Classic, a 1.6-stroke line glyph in Bento.

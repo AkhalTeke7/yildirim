@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -27,10 +28,10 @@ import com.pricealert.dossier.ui.theme.Dossier
  * These must be created above the NavHost, not inside each `composable(route)`
  * destination: a destination-scoped `viewModel()` is a different instance, so
  * navigating from Markets to Chart style would reset the chart selection, from
- * AI to Settings would lose the thread, and the advanced panels would edit a
- * second copy of the same phone state. The underlying `PriceAlertApp`, Room,
- * DataStore and Ktor graph is shared by both UIs; this container keeps the
- * screen-level state shared too.
+ * AI to Settings would lose the thread, and the in-page capability workspaces
+ * would edit a second copy of the same phone state. The underlying
+ * `PriceAlertApp`, Room, DataStore and Ktor graph is shared by both UIs; this
+ * container keeps the screen-level state shared too.
  */
 data class BentoViewModels(
     val markets: MarketsViewModel,
@@ -69,30 +70,34 @@ fun BentoNativeScreen(
     viewModels: BentoViewModels,
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenAdvanced: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val workspaceScope = remember(viewModels, settings, appViewModel, onNavigate) {
+        BentoWorkspaceScope(viewModels, settings, appViewModel, onNavigate)
+    }
     Box(modifier.fillMaxSize().background(Dossier.bento.page)) {
-        when (bentoRouteFor(route)) {
-            "markets" -> BentoMarketsScreen(viewModels.markets, route, onNavigate, onOpenAdvanced)
-            "alerts" -> BentoAlertsScreen(viewModels.alerts, route, onNavigate, onOpenAdvanced)
-            "journal" -> BentoJournalScreen(viewModels.journal, route, onNavigate, onOpenAdvanced)
-            "analysis" -> BentoAnalysisScreen(viewModels.journal, route, onNavigate, onOpenAdvanced)
-            "chart-style" -> BentoChartStyleScreen(viewModels.markets, route, onNavigate, onOpenAdvanced)
-            "indicators" -> BentoIndicatorsScreen(viewModels.indicators, viewModels.markets, route, onNavigate, onOpenAdvanced)
-            "checklist" -> BentoChecklistScreen(viewModels.checklist, onOpenAdvanced)
-            "sessions" -> BentoSessionsScreen(onOpenAdvanced)
-            "news" -> BentoNewsScreen(viewModels.news, route, onOpenAdvanced)
-            "ai" -> BentoAiScreen(viewModels.ai, onNavigate, onOpenAdvanced)
-            "settings" -> BentoSettingsScreen(route, settings, appViewModel, viewModels.settings, viewModels.remote, onNavigate, onOpenAdvanced)
-            "inbox" -> BentoInboxScreen(onOpenAdvanced)
-            "feedback" -> BentoFeedbackScreen(onOpenAdvanced)
-            "server" -> BentoServerScreen(settings, appViewModel, viewModels.remote, onNavigate, onOpenAdvanced)
-            "capabilities" -> BentoCapabilitiesScreen(onNavigate, onOpenAdvanced)
-            else -> BentoPage {
-                BentoTitleRow("Unknown destination")
-                BentoHint("That page is not in this UI yet. The phone's own endpoint registry is below.")
-                BentoPillButton("Every endpoint", { onNavigate("capabilities") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "database")
+        CompositionLocalProvider(LocalBentoWorkspaceScope provides workspaceScope) {
+            when (bentoRouteFor(route)) {
+                "markets" -> BentoMarketsScreen(viewModels.markets, route, onNavigate)
+                "alerts" -> BentoAlertsScreen(viewModels.alerts, route, onNavigate)
+                "journal" -> BentoJournalScreen(viewModels.journal, route, onNavigate)
+                "analysis" -> BentoAnalysisScreen(viewModels.journal, route, onNavigate)
+                "chart-style" -> BentoChartStyleScreen(viewModels.markets, route, onNavigate)
+                "indicators" -> BentoIndicatorsScreen(viewModels.indicators, viewModels.markets, route, onNavigate)
+                "checklist" -> BentoChecklistScreen(viewModels.checklist)
+                "sessions" -> BentoSessionsScreen()
+                "news" -> BentoNewsScreen(viewModels.news, route)
+                "ai" -> BentoAiScreen(viewModels.ai, onNavigate)
+                "settings" -> BentoSettingsScreen(route, settings, appViewModel, viewModels.settings, viewModels.remote, onNavigate)
+                "inbox" -> BentoInboxScreen()
+                "feedback" -> BentoFeedbackScreen()
+                "server" -> BentoServerScreen(settings, appViewModel, viewModels.remote, onNavigate)
+                "capabilities" -> BentoCapabilitiesScreen(onNavigate)
+                else -> BentoPage {
+                    BentoTitleRow("Unknown destination")
+                    BentoHint("That page is not in this UI yet. The phone's own endpoint registry is below.")
+                    BentoPillButton("Every endpoint", { onNavigate("capabilities") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "database")
+                }
             }
         }
     }

@@ -568,6 +568,12 @@ def main(argv: list[str]) -> int:
     problems: list[str] = []
     for path in targets:
         problems.extend(report(path))
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if lines and lines[0].startswith("package ") and "import " in lines[0]:
+            problems.append(
+                f"{path}:1: an import is glued to the package declaration "
+                "— kotlinc rejects imports that are not at the beginning of the file"
+            )
     problems.extend(integrity_problems(targets))
     problems.extend(structural_problems(targets))
     if problems:
@@ -578,7 +584,7 @@ def main(argv: list[str]) -> int:
         f"OK — {len(targets)} Kotlin files: brackets balanced, no merge markers or "
         "duplicated content, no duplicate locals, every internal import resolves, "
         "no foreign isInitialized, no TextStyle text params, no continue in a lambda, "
-        "no composable call in a module-level getter"
+        "no import glued to the package line, no composable call in a module-level getter"
     )
     return 0
 

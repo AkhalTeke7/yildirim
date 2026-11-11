@@ -1,4 +1,5 @@
-package com.pricealert.dossier.ui.settingsimport com.pricealert.dossier.ui.theme.corner
+package com.pricealert.dossier.ui.settings
+import com.pricealert.dossier.ui.theme.corner
 import com.pricealert.dossier.ui.theme.corners
 
 import com.pricealert.dossier.ui.components.BentoIcon

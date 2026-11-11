@@ -321,6 +321,8 @@ function api(pathname, method, body, url) {
     return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
   }
   if (pathname === '/api/features') return { features: FEATURES };
+  // The UI-style choice is browser-local (js/ui-style.js), so it deliberately
+  // does not appear here: PUT /api/settings is the phone-wide *theme* axis.
   if (pathname === '/api/settings') {
     return { themeMode: 'NIGHT', themeBackground: '#0A0A0A', themeFilled: '#FFFFFF', themes: ['NIGHT', 'DAY', 'DAWN', 'NAVY', 'CUSTOM'].map((name) => ({ id: name, label: name.charAt(0) + name.slice(1).toLowerCase() })), skins: [], pairs: PAIRS.map((pair) => pair.pair), providers: {}, hiddenPairs: [], drawingKeys: [] };
   }
@@ -611,6 +613,32 @@ function api(pathname, method, body, url) {
     AI_THREADS[skillId] = [...(AI_THREADS[skillId] || []), userMessage, assistantMessage];
     return { messages: AI_THREADS[skillId], proposals: [] };
   }
+
+  // ------------------------------------------------------------ Bento additions
+  // The second UI reads the same phone endpoints, plus a few the Markets-only
+  // preview never needed. Return honest sample shapes rather than 404s so a
+  // missing screen is visible as a design gap, not as a broken transport.
+  if (pathname === '/api/app/info' && method === 'GET') {
+    return { app: 'Yildirim', device: 'Browser preview', version: 'preview' };
+  }
+  // Empty shapes are intentional: Bento's data layer fills omitted fields with
+  // the designed kit fixture, so the preview shows the composed screen rather
+  // than a second, competing set of invented market data.
+  if (pathname === '/api/devices' && method === 'GET') return { devices: [] };
+  if (pathname === '/api/checklist') {
+    return method === 'PUT' ? { ok: true, applied: Object.keys(body || {}) } : {};
+  }
+  if (pathname === '/api/news/events' && method === 'GET') return {};
+  if (pathname === '/api/news/countries' && method === 'GET') return { countries: [] };
+  if (pathname === '/api/indicators/library' && method === 'GET') return { scripts: [] };
+  if (pathname.startsWith('/api/indicators/library/') && method === 'GET') return { script: {}, code: '// preview' };
+  if (pathname === '/api/indicators/library' && method === 'POST') return { ok: true, saved: body };
+  if (pathname === '/api/ai/providers' && method === 'POST') return { ok: true, saved: body };
+  if (pathname === '/api/remote/hostname' && method === 'PUT') return { ok: true, hostname: body?.hostname || 'preview' };
+  if (pathname === '/api/alerts/check' && method === 'POST') return { checked: ALERTS.length, triggered: [] };
+  if (pathname === '/api/alerts/test-sound' && method === 'POST') return { ok: true };
+  if (pathname.startsWith('/api/alerts/') && (method === 'PUT' || method === 'DELETE')) return { ok: true };
+  if (pathname.startsWith('/api/indicators/chart/') && method === 'PUT' && !pathname.endsWith('/hidden')) return { ok: true };
   return null;
 }
 
@@ -642,6 +670,16 @@ function upgrade(request, socket) {
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
   const pathname = url.pathname;
+  // The pairing QR is a binary endpoint on the phone. Serve a real PNG here so
+  // Bento's server tile can be checked in the preview without a 404 fallback.
+  if (pathname === '/api/remote/qr.png' && request.method === 'GET') {
+    const qr = join(root, 'images/app-icon.png');
+    if (existsSync(qr)) {
+      console.log(`GET ${pathname} → 200 (preview PNG)`);
+      response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+      return createReadStream(qr).pipe(response);
+    }
+  }
   if (pathname.startsWith('/api/')) {
     const body = request.method === 'GET' || request.method === 'HEAD' ? {} : await readBody(request);
     const payload = api(pathname, request.method, body, url);

@@ -3149,7 +3149,10 @@ private fun Route.inboxRoutes(deps: ServerDeps) {
             com.pricealert.dossier.data.admin.InboxStore.load(deps.app)
             call.json(inboxJson())
         }
-        post("/read") {
+        // Ktor treats a leading '/' as an absolute path, so it used to register
+        // POST /read instead of the declared POST /api/inbox/read that both
+        // dashboards call. Keep the nested segment relative to /api/inbox.
+        post("read") {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
             val store = com.pricealert.dossier.data.admin.InboxStore

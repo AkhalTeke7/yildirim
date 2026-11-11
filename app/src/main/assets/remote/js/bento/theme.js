@@ -1,0 +1,215 @@
+/**
+ * Bento themes — the second style's OWN palette set.
+ *
+ * The classic dashboard reads `themeMode` from the phone's SettingsStore. This
+ * document does not: it has five palettes of its own (bento.css), remembers the
+ * choice in this browser, and never writes `/api/settings`. That is what "each
+ * style has its theme" means here — two independent theme stacks, so switching
+ * the interface cannot recolour the other one.
+ *
+ * Custom is not a hue swap either: the two picked colours are expanded into the
+ * page, its surfaces, the ink, the hairlines and every coloured tile voice, with
+ * contrast floors checked while deriving (same arithmetic family as the classic
+ * custom theme, imported from theme-custom.js).
+ */
+
+import {
+  contrastRatio, hexToHsl, hexToRgb, hslToHex, isValidHex, mixHex, relativeLuminance, rgbToHex,
+} from '../theme-custom.js';
+
+const THEME_KEY = 'yildirim.ui.bento.theme';
+const CUSTOM_KEY = 'yildirim.ui.bento.custom';
+
+export const BENTO_THEMES = [
+  { id: 'night', label: 'Night', hint: 'Ink black · chartreuse action', page: '#0b0a10', pill: '#c9ff36', ink: '#f5f2ff', lines: '#39333f' },
+  { id: 'day', label: 'Day', hint: 'Paper ground · dark ink', page: '#f1efe8', pill: '#b6e927', ink: '#14121c', lines: '#c9c5bb' },
+  { id: 'dawn', label: 'Dawn', hint: 'Plum dusk · amber action', page: '#16101a', pill: '#ffb648', ink: '#fff3e9', lines: '#4a354a' },
+  { id: 'navy', label: 'Navy', hint: 'Blue instrument · cyan action', page: '#07121f', pill: '#4fe0ff', ink: '#ecf7ff', lines: '#2b445e' },
+  { id: 'custom', label: 'Custom', hint: 'Your page and your action colour', page: '#f2f8f2', pill: '#a28fff', ink: '#14121c', lines: '#c9c5bb' },
+];
+
+const INK_LIGHT = '#f7f4ff';
+const INK_DARK = '#101018';
+const PRESET_IDS = BENTO_THEMES.map((theme) => theme.id);
+
+function read(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function write(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* private mode: theme lasts for this page */ }
+}
+
+export function getBentoTheme() {
+  const value = String(read(THEME_KEY) || 'night').toLowerCase();
+  return PRESET_IDS.includes(value) ? value : 'night';
+}
+
+export function getCustomDraft() {
+  let draft = { background: '#0b0a10', filled: '#c9ff36' };
+  try {
+    const parsed = JSON.parse(read(CUSTOM_KEY) || 'null');
+    if (parsed && isValidHex(parsed.background) && isValidHex(parsed.filled)) draft = parsed;
+  } catch { /* keep the default pair */ }
+  return draft;
+}
+
+const bestInk = (surface, a = INK_LIGHT, b = INK_DARK) =>
+  (contrastRatio(a, surface) >= contrastRatio(b, surface) ? a : b);
+
+/** The set of tokens a custom pair is allowed to override. */
+const CUSTOM_TOKENS = [
+  '--page', '--page-2', '--surface', '--surface-2', '--hairline', '--hairline-strong',
+  '--ink', '--ink-soft', '--ink-dim', '--accent', '--on-accent', '--accent-deep',
+  '--violet', '--on-violet', '--violet-soft', '--plum', '--on-plum', '--teal', '--on-teal',
+  '--navy', '--on-navy', '--rose', '--on-rose', '--mint', '--gold', '--up', '--down',
+  '--ghost', '--ring', '--shadow', '--grain',
+];
+
+function clearTokens() {
+  const root = document.documentElement;
+  CUSTOM_TOKENS.forEach((key) => root.style.removeProperty(key));
+  root.style.removeProperty('color-scheme');
+}
+
+function rgba(hex, alpha) {
+  const c = hexToRgb(hex);
+  return c ? `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})` : hex;
+}
+
+/**
+ * Expand (page, action) into the whole Bento vocabulary. Tile voices are hue
+ * rotations of the action colour at deliberately different lightnesses, so the
+ * composition keeps the kit's five voices instead of collapsing to one tint.
+ */
+export function deriveBentoTheme(backgroundHex, filledHex) {
+  if (!isValidHex(backgroundHex) || !isValidHex(filledHex)) return null;
+  const bg = rgbToHex(hexToRgb(backgroundHex));
+  const accentHsl = hexToHsl(filledHex);
+  const bgHsl = hexToHsl(bg);
+  const dark = bgHsl.l <= 0.52;
+  const ink = bestInk(bg, hslToHex(bgHsl.h, Math.min(bgHsl.s, .12), .95), hslToHex(bgHsl.h, Math.min(bgHsl.s, .12), .09));
+
+  // The action colour must stand on the page *and* carry a readable label.
+  let accent = rgbToHex(hexToRgb(filledHex));
+  const hsl = { ...accentHsl };
+  for (let step = 0; step < 14 && (contrastRatio(bestInk(accent), accent) < 4.5 || contrastRatio(accent, bg) < 2.1); step += 1) {
+    hsl.l = Math.max(.06, Math.min(.94, hsl.l + (dark ? .05 : -.05)));
+    accent = hslToHex(hsl.h, Math.max(.35, hsl.s), hsl.l);
+  }
+  const onAccent = bestInk(accent);
+  const hue = accentHsl.h;
+
+  const surface = mixHex(bg, ink, dark ? .07 : .04);
+  const surface2 = mixHex(bg, ink, dark ? .12 : .08);
+  const page2 = mixHex(bg, ink, dark ? .04 : .025);
+  const hairline = rgba(ink, dark ? .12 : .13);
+  const hairlineStrong = rgba(ink, dark ? .26 : .28);
+
+  const voice = (rotation, saturation, lightness) => {
+    const hex = hslToHex(hue + rotation, saturation, lightness);
+    return { hex, on: bestInk(hex) };
+  };
+  const violet = voice(38, .76, dark ? .42 : .52);
+  const plum = voice(-32, .48, dark ? .28 : .44);
+  const teal = voice(148, .46, dark ? .25 : .33);
+  const navy = voice(196, .52, dark ? .28 : .38);
+  const rose = voice(-14, .72, dark ? .62 : .58);
+
+  return {
+    '--page': bg,
+    '--page-2': page2,
+    '--surface': surface,
+    '--surface-2': surface2,
+    '--hairline': hairline,
+    '--hairline-strong': hairlineStrong,
+    '--ink': ink,
+    '--ink-soft': mixHex(ink, bg, .28),
+    '--ink-dim': mixHex(ink, bg, .55),
+    '--accent': accent,
+    '--on-accent': onAccent,
+    '--accent-deep': mixHex(accent, bg, .28),
+    '--violet': violet.hex,
+    '--on-violet': violet.on,
+    '--violet-soft': mixHex(violet.hex, bg, .6),
+    '--plum': plum.hex,
+    '--on-plum': plum.on,
+    '--teal': teal.hex,
+    '--on-teal': teal.on,
+    '--navy': navy.hex,
+    '--on-navy': navy.on,
+    '--rose': rose.hex,
+    '--on-rose': rose.on,
+    '--mint': voice(158, .6, dark ? .68 : .4).hex,
+    '--gold': voice(48, .65, dark ? .66 : .46).hex,
+    '--up': accent,
+    '--down': rose.hex,
+    '--ghost': rgba(ink, dark ? .06 : .05),
+    '--ring': `0 0 0 2px ${accent}`,
+    '--shadow': dark ? '0 24px 60px rgba(0,0,0,.6)' : '0 22px 54px rgba(40,34,26,.18)',
+    '--grain': String(dark ? .045 : .025),
+    colorScheme: dark ? 'dark' : 'light',
+  };
+}
+
+function paintCustom(backgroundHex, filledHex) {
+  clearTokens();
+  const derived = deriveBentoTheme(backgroundHex, filledHex);
+  if (!derived) return false;
+  const root = document.documentElement;
+  for (const [key, value] of Object.entries(derived)) {
+    if (key === 'colorScheme') root.style.colorScheme = value;
+    else root.style.setProperty(key, String(value));
+  }
+  root.dataset.bentoTheme = 'custom';
+  syncMeta(derived['--page']);
+  return true;
+}
+
+function syncMeta(page) {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && page) meta.setAttribute('content', page);
+}
+
+/** Apply a stored/preview theme. `draft` previews a custom pair without saving. */
+export function applyBentoTheme(id = getBentoTheme(), draft = null) {
+  const value = PRESET_IDS.includes(String(id).toLowerCase()) ? String(id).toLowerCase() : 'night';
+  const root = document.documentElement;
+  if (value === 'custom') {
+    const pair = draft || getCustomDraft();
+    if (!paintCustom(pair.background, pair.filled)) {
+      root.dataset.bentoTheme = 'night';
+      return 'night';
+    }
+  } else {
+    clearTokens();
+    root.dataset.bentoTheme = value;
+    root.style.colorScheme = value === 'day' ? 'light' : 'dark';
+    const preset = BENTO_THEMES.find((theme) => theme.id === value);
+    syncMeta(preset?.page);
+  }
+  window.dispatchEvent(new CustomEvent('bento:theme', { detail: { theme: value } }));
+  return value;
+}
+
+export function setBentoTheme(id) {
+  const value = PRESET_IDS.includes(String(id).toLowerCase()) ? String(id).toLowerCase() : 'night';
+  write(THEME_KEY, value);
+  return applyBentoTheme(value);
+}
+
+export function previewBentoCustom(backgroundHex, filledHex) {
+  return applyBentoTheme('custom', { background: backgroundHex, filled: filledHex });
+}
+
+export function saveBentoCustom(backgroundHex, filledHex) {
+  if (!isValidHex(backgroundHex) || !isValidHex(filledHex)) return false;
+  write(CUSTOM_KEY, JSON.stringify({ background: backgroundHex, filled: filledHex }));
+  write(THEME_KEY, 'custom');
+  return applyBentoTheme('custom');
+}
+
+export function clearBentoCustom() {
+  clearTokens();
+}
+
+export { relativeLuminance };

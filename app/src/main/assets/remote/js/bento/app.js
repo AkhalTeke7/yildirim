@@ -1,0 +1,276 @@
+/**
+ * Yildirim · Bento — the second UI's shell.
+ *
+ * It is a separate document (bento.html), a separate stylesheet (bento.css), a
+ * separate view tree (js/bento/views) and its own theme stack (theme.js). The
+ * only things shared with the classic dashboard are transport primitives — the
+ * API client, the event bus, the socket — because both UIs talk to the same
+ * phone. Nothing here mounts into index.html and nothing there mounts here.
+ */
+
+import { api, pairDevice, session } from '../api.js';
+import { on } from '../bus.js';
+import { loadTranslations } from '../i18n.js';
+import { takePairingCode } from '../router.js';
+import { createSocket } from '../socket.js';
+import { getUiStyle, switchUi } from '../ui-style.js';
+import { applyBentoTheme, BENTO_THEMES, getBentoTheme, setBentoTheme } from './theme.js';
+import {
+  brand, bottomNav, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label,
+  loading, openSheet, closeSheet, render, tile, toast,
+} from './kit.js';
+
+const VIEWS = {
+  markets: () => import('./views/markets.js'),
+  'chart-style': () => import('./views/chart-style.js'),
+  indicators: () => import('./views/indicators.js'),
+  analysis: () => import('./views/analysis.js'),
+  journal: () => import('./views/journal.js'),
+  alerts: () => import('./views/alerts.js'),
+  checklist: () => import('./views/checklist.js'),
+  sessions: () => import('./views/sessions.js'),
+  news: () => import('./views/news.js'),
+  ai: () => import('./views/ai.js'),
+  settings: () => import('./views/settings.js'),
+  inbox: () => import('./views/inbox.js'),
+  feedback: () => import('./views/feedback.js'),
+  server: () => import('./views/server.js'),
+  capabilities: () => import('./views/capabilities.js'),
+};
+
+/** Destination registry: the brand subtitle is the native app's welcome line. */
+const ROUTES = [
+  { id: 'markets', title: 'Markets', sub: 'Markets', group: 'Trade', icon: 'trend' },
+  { id: 'alerts', title: 'Alerts', sub: 'Create & Track Alerts', group: 'Trade', icon: 'bell' },
+  { id: 'journal', title: 'Journal', sub: 'Trading Journal', group: 'Journal', icon: 'book' },
+  { id: 'analysis', title: 'Analyze', sub: 'Trading Journal', group: 'Journal', icon: 'activity' },
+  { id: 'checklist', title: 'Checklist', sub: 'Pre-trade Checklist', group: 'Journal', icon: 'checklist' },
+  { id: 'sessions', title: 'Sessions', sub: 'Market Sessions', group: 'Tools', icon: 'clock' },
+  { id: 'news', title: 'News', sub: 'Weekly Economic Pulse', group: 'Tools', icon: 'news' },
+  { id: 'indicators', title: 'Indicators', sub: 'Live market chart', group: 'Tools', icon: 'code' },
+  { id: 'chart-style', title: 'Chart style', sub: 'Live market chart', group: 'Tools', icon: 'palette' },
+  { id: 'ai', title: 'AI console', sub: 'AI Console · Dossier Mode', group: 'Tools', icon: 'sparkles' },
+  { id: 'settings', title: 'Settings', sub: 'Settings & API Keys', group: 'System', icon: 'sliders' },
+  { id: 'inbox', title: 'Inbox', sub: 'Announcements', group: 'System', icon: 'inbox' },
+  { id: 'feedback', title: 'Feedback', sub: 'Send Feedback', group: 'System', icon: 'send' },
+  { id: 'server', title: 'Desktop mode', sub: 'Settings & API Keys', group: 'System', icon: 'device' },
+  { id: 'capabilities', title: 'Every endpoint', sub: 'Settings & API Keys', group: 'System', icon: 'database' },
+];
+
+const GROUPS = ['Trade', 'Journal', 'Tools', 'System'];
+const ICON_BY_ID = Object.fromEntries(ROUTES.map((route) => [route.id, route.icon]));
+
+const root = document.getElementById('bento-root');
+const socket = createSocket();
+let appEl = null;
+let mainEl = null;
+let headerEl = null;
+let navEl = null;
+let drawerEl = null;
+let scrimEl = null;
+let menuOpen = false;
+let status = null;
+let features = [];
+let generation = 0;
+let disposeView = null;
+
+applyBentoTheme(getBentoTheme());
+boot();
+
+async function boot() {
+  await loadTranslations();
+  render(root, gate('Talking to the phone', 'The Bento UI reads the same local API as the classic dashboard.', null));
+  let answer;
+  try {
+    answer = await api.get('/api/status');
+  } catch (error) {
+    render(root, gate('The phone is not answering', error.message || 'No response from the local server.',
+      btn('Try again', { onClick: boot })));
+    return;
+  }
+  status = answer;
+  if (!answer.paired) {
+    render(root, pairingGate(answer));
+    return;
+  }
+  try {
+    const payload = await api.get('/api/features');
+    features = payload.features || [];
+  } catch {
+    features = [];
+  }
+  document.title = 'Yildirim · Bento';
+  mountShell();
+  socket.connect();
+  navigate();
+  window.addEventListener('hashchange', navigate);
+}
+
+on('auth:required', (reason) => {
+  socket.close();
+  render(root, pairingGate({ ...(status || {}), pairingHint: reason || 'This browser was unpaired — pair it again.' }));
+});
+
+/* ------------------------------------------------------------------ shell */
+
+function mountShell() {
+  headerEl = el('div');
+  mainEl = el('main', { class: 'b-screen' });
+  navEl = el('div');
+  appEl = el('div', { class: 'b-app' }, headerEl, mainEl, navEl);
+
+  scrimEl = el('div', { class: 'b-scrim', onClick: () => setMenu(false) });
+  drawerEl = el('aside', { class: 'b-drawer', 'aria-label': 'Destinations' });
+  render(root, appEl, scrimEl, drawerEl);
+  buildDrawer();
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { setMenu(false); closeSheet(); } });
+}
+
+function setMenu(open) {
+  menuOpen = Boolean(open);
+  drawerEl?.classList.toggle('is-open', menuOpen);
+  scrimEl?.classList.toggle('is-open', menuOpen);
+  drawerEl?.setAttribute('aria-hidden', String(!menuOpen));
+}
+
+function go(path) {
+  const target = `#/${String(path).replace(/^#?\/?/, '')}`;
+  if (location.hash === target) navigate();
+  else location.hash = target;
+}
+
+function currentRoute() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [path] = raw.split('?');
+  const parts = path.split('/').filter(Boolean);
+  return { id: parts[0] || 'markets', parts: parts.slice(1) };
+}
+
+function buildDrawer() {
+  const groups = GROUPS.map((group) => el('div', { class: 'b-drawer__group' },
+    eyebrow(group),
+    ...ROUTES.filter((route) => route.group === group).map((route) => el('button', {
+      class: 'b-drawer__item', type: 'button', dataset: { route: route.id },
+      onClick: () => { setMenu(false); go(route.id); },
+    }, icon(ICON_BY_ID[route.id] || 'info', 17), el('span', { text: route.title }),
+    el('span', { class: 'b-mono', text: route.id === 'capabilities' ? 'API' : '' })))));
+
+  const styleRow = el('div', { class: 'b-drawer__group' },
+    eyebrow('Interface style'),
+    el('div', { class: 'b-row b-row--wrap' },
+      chip('Classic', { active: getUiStyle() === 'classic', onClick: () => switchUi('classic') }),
+      chip('Bento', { active: getUiStyle() === 'bento', onClick: () => setMenu(false) })),
+    hint('Each style keeps its own theme. Bento is mobile-only for now.'),
+    eyebrow('Bento theme'),
+    el('div', { class: 'b-row b-row--wrap' },
+      ...BENTO_THEMES.map((theme) => el('button', {
+        class: 'b-swatch b-swatch--round', type: 'button', 'aria-label': `Theme ${theme.label}`,
+        style: { background: theme.pill, width: '34px', aspectRatio: '1' },
+        onClick: () => { setBentoTheme(theme.id); buildDrawer(); toast(`${theme.label} theme applied`, { tone: 'ok' }); },
+      }))));
+
+  render(drawerEl,
+    el('div', { class: 'b-drawer__head' },
+      flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 44 }),
+      el('div', { class: 'b-grow' }, el('div', { class: 'b-brand__name', text: 'Yildirim' }),
+        el('span', { class: 'b-brand__sub', text: 'Bento UI' })),
+      circleBtn('close', { onClick: () => setMenu(false), size: 'sm' })),
+    ...groups, styleRow,
+    el('div', { class: 'b-drawer__group' },
+      hint('Served by the phone. Nothing leaves this device except what the API already sends.')));
+}
+
+function paintChrome(routeId) {
+  const entry = ROUTES.find((route) => route.id === routeId) || ROUTES[0];
+  render(headerEl, brand(entry.sub, () => setMenu(true)));
+  render(navEl, bottomNav(['markets', 'alerts', 'journal', 'ai'].includes(routeId) ? routeId : '', go));
+  drawerEl?.querySelectorAll('.b-drawer__item').forEach((node) => {
+    node.classList.toggle('is-active', node.dataset.route === routeId);
+  });
+}
+
+async function navigate() {
+  if (!mainEl) return;
+  const { id, parts } = currentRoute();
+  const loader = VIEWS[id];
+  const ticket = ++generation;
+  if (disposeView) { try { disposeView(); } catch { /* a view may be gone */ } disposeView = null; }
+  closeSheet();
+  setMenu(false);
+  paintChrome(id);
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  render(mainEl, loading(ROUTES.find((route) => route.id === id)?.title || 'Yildirim'));
+
+  const ctx = {
+    go, parts, status, features, socket, on,
+    openSheet, closeSheet, toast,
+    applyTheme: (value) => { setBentoTheme(value); buildDrawer(); },
+    currentTheme: getBentoTheme(),
+    routeId: id,
+  };
+
+  try {
+    const module = await (loader ? loader() : VIEWS.capabilities());
+    if (ticket !== generation) return;
+    const result = await module.default(ctx);
+    if (ticket !== generation) return;
+    const node = result?.node || result;
+    render(mainEl, node);
+    if (typeof result?.dispose === 'function') disposeView = result.dispose;
+  } catch (error) {
+    if (ticket !== generation) return;
+    render(mainEl, tile({ wide: true, pad: 'lg' },
+      label('This page could not be drawn'),
+      el('p', { class: 'b-hint', text: error?.message || String(error) }),
+      btn('Reload', { icon: 'refresh', onClick: () => location.reload() })));
+  }
+}
+
+/* -------------------------------------------------------------- gates */
+
+function gate(title, text, action) {
+  return el('div', { class: 'b-gate' },
+    el('div', { class: 'b-gate__card' },
+      el('div', { class: 'b-row', style: { gap: '12px', marginBottom: '16px' } },
+        flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 44 }),
+        el('div', {}, eyebrow('Yildirim · Bento'), el('h1', { text: title }))),
+      el('p', { text }),
+      action || null));
+}
+
+function pairingGate(info) {
+  const draft = { code: takePairingCode(), name: (navigator.userAgentData?.platform || navigator.platform || 'Phone browser') };
+  const errorLine = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
+  const codeField = input({ value: draft.code, placeholder: '6 digits from the phone', label: 'Pairing code',
+    onInput: (value) => { draft.code = value; }, mono: true });
+  codeField.setAttribute('inputmode', 'numeric');
+  const nameField = input({ value: draft.name, placeholder: 'This device', label: 'This device',
+    onInput: (value) => { draft.name = value; } });
+  const pair = btn('Pair this browser', { icon: 'check', wide: true, onClick: async (event) => {
+    event.currentTarget.disabled = true;
+    errorLine.textContent = '';
+    if (!/^\d{6}$/.test(draft.code.trim())) {
+      errorLine.textContent = 'The code is six digits — find it under Settings → Desktop mode on the phone.';
+      event.currentTarget.disabled = false;
+      return;
+    }
+    try {
+      await pairDevice(draft.code.trim(), draft.name.trim());
+      toast('Paired — opening Bento', { tone: 'ok' });
+      await boot();
+    } catch (error) {
+      errorLine.textContent = error.message || 'Pairing was refused.';
+      event.currentTarget.disabled = false;
+    }
+  } });
+  return el('div', { class: 'b-gate' },
+    el('div', { class: 'b-gate__card' },
+      el('div', { class: 'b-row', style: { gap: '12px', marginBottom: '12px' } },
+        flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 48 }),
+        el('div', {}, eyebrow('Yildirim · Bento'), el('h1', { text: 'Pair this browser' }))),
+      el('p', { text: info?.pairingHint || 'Open Settings → Desktop mode on the phone, tap “New pairing code”, and type the six digits here.' }),
+      info?.url ? chip(info.url, { sm: true }) : null,
+      el('div', { class: 'b-stack', style: { margin: '18px 0' } }, codeField, nameField, errorLine),
+      pair,
+      hint('The token stays in this browser. The Bento UI reads the same endpoints as the classic dashboard.')));
+}

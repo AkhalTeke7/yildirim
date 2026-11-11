@@ -3,6 +3,8 @@ package com.pricealert.dossier.ui.remote
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,6 +102,17 @@ fun RemoteAccessPane(
         viewModel.note("Copied $label")
     }
 
+    /** Open the second, mobile-only dashboard straight from the phone. */
+    fun openBento() {
+        val base = status.loopbackUrl ?: status.url ?: return
+        val target = base.trimEnd('/') + "/bento.html"
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onSuccess { viewModel.note("Opening Bento UI") }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
         StatusBlock(status)
@@ -144,6 +157,15 @@ fun RemoteAccessPane(
                 value = loop,
                 hint = "Works even with a VPN on — loopback never enters the tunnel.",
                 onCopy = { copy("the phone-browser address", loop) },
+            )
+        }
+        if (status.running && url != null) {
+            DossierButton(
+                text = "Open Bento UI",
+                onClick = { openBento() },
+                variant = ButtonVariant.GHOST,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (status.running && status.url == null) {

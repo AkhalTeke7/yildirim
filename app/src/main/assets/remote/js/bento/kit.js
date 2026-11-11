@@ -1,0 +1,630 @@
+/**
+ * The Bento kit — a small design system, drawn from the kit's 25 screens.
+ *
+ * No framework and no classic components: `el()` makes real DOM nodes and the
+ * kit provides the composition primitives the screens are built from. Tiles,
+ * flower marks, the big-number type, the blob art, the donut/spark/candle/clock
+ * figures and the bottom sheet are all here, so a screen added later inherits
+ * the same graphics instead of inventing a new shade of the same idea.
+ */
+
+import { flower, icon } from './icons.js';
+
+export { flower, icon };
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/* ------------------------------------------------------------------ DOM core */
+
+export function el(tag, props = null, ...children) {
+  const node = document.createElement(tag);
+  Object.entries(props || {}).forEach(([key, value]) => {
+    if (value === null || value === undefined || value === false) return;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = String(value ?? '');
+    else if (key === 'html') node.innerHTML = String(value ?? '');
+    else if (key === 'style' && typeof value === 'object') {
+      Object.entries(value).forEach(([prop, raw]) => {
+        if (prop.startsWith('--')) node.style.setProperty(prop, String(raw));
+        else node.style[prop] = raw;
+      });
+    } else if (key === 'style') node.setAttribute('style', String(value));
+    else if (key.startsWith('on') && typeof value === 'function') {
+      node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (key === 'dataset') Object.assign(node.dataset, value);
+    else node.setAttribute(key, value === true ? '' : String(value));
+  });
+  append(node, children);
+  return node;
+}
+
+export function append(node, children) {
+  const flat = (items) => items.forEach((item) => {
+    if (item === null || item === undefined || item === false) return;
+    if (Array.isArray(item)) { flat(item); return; }
+    node.appendChild(item instanceof Node ? item : document.createTextNode(String(item)));
+  });
+  flat(children);
+  return node;
+}
+
+export function render(node, ...children) {
+  node.replaceChildren();
+  return append(node, children);
+}
+
+export function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  Object.entries(attrs).forEach(([key, value]) => {
+    if (value !== null && value !== undefined && value !== false) node.setAttribute(key, String(value));
+  });
+  append(node, children);
+  return node;
+}
+
+/* ------------------------------------------------------------- text helpers */
+
+export const label = (text, cls = '') => el('span', { class: `b-label ${cls}`.trim(), text });
+export const mono = (text, cls = '') => el('span', { class: `b-mono ${cls}`.trim(), text });
+export const hint = (text, cls = '') => el('p', { class: `b-hint ${cls}`.trim(), text });
+export const eyebrow = (text) => el('span', { class: 'b-eyebrow', text });
+export const stack = (...children) => el('div', { class: 'b-stack' }, ...children);
+export const row = (...children) => el('div', { class: 'b-row' }, ...children);
+export const grid = (...children) => el('div', { class: 'b-grid' }, ...children);
+export const scrollRow = (...children) => el('div', { class: 'b-scroll-x' }, ...children);
+
+export const pct = (value, digits = 2) => `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(digits)}%`;
+export const signed = (value, digits = 2) => `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(digits)}`;
+export const num = (value, digits = 2) => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+export const shortDate = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value || '—')
+    : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+export const clockNow = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/* --------------------------------------------------------------- brand/head */
+
+export function brand(subtitle, onMenu) {
+  return el('header', { class: 'b-brand' },
+    el('button', { class: 'b-menu', type: 'button', 'aria-label': 'Open the menu', onClick: onMenu }, icon('menu', 20)),
+    flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 48 }),
+    el('div', { class: 'b-grow' },
+      el('div', { class: 'b-brand__name', text: 'Yildirim' }),
+      el('span', { class: 'b-brand__sub', text: subtitle })),
+  );
+}
+
+export function crumb(text, onBack) {
+  return el('div', { class: 'b-crumb' },
+    onBack ? circleBtn('chevronLeft', { onClick: onBack, size: 'sm' }) : null,
+    el('span', { text }));
+}
+
+export function titleRow(title, opts = {}) {
+  return el('div', { class: 'b-title-row' },
+    opts.back ? circleBtn('chevronLeft', { onClick: opts.back, size: 'sm' }) : null,
+    el('h1', { class: `b-title${opts.serif ? ' b-title--serif' : ''}`, text: title }),
+    opts.right ? el('div', { class: 'b-title__right' }, opts.right) : null);
+}
+
+/* ------------------------------------------------------------------- shapes */
+
+export function art(variant = 'ab') {
+  const shapes = { a: 'b-blob--a', b: 'b-blob--b', c: 'b-blob--c' };
+  return el('div', { class: 'b-tile__art' },
+    ...[...variant].map((key, index) => el('span', {
+      class: `b-blob ${shapes[key] || shapes.a}${index > 0 ? ' b-blob--ink' : ''}`,
+    })));
+}
+
+/**
+ * A tile. `tone` picks one of the kit's five voices; `art` adds the organic
+ * blobs; everything else is content. Buttons get `click` and stay real buttons.
+ */
+export function tile(opts = {}, ...children) {
+  const classes = [
+    'b-tile', opts.tone ? `b-tile--${opts.tone}` : '', opts.wide ? 'b-span-2' : '',
+    opts.pad === 'sm' ? 'b-tile--pad-sm' : opts.pad === 'lg' ? 'b-tile--pad-lg' : '',
+    opts.tall ? 'b-tile--tall' : '', opts.hero ? 'b-tile--hero' : '',
+    opts.flat ? 'b-tile--flat' : '', opts.dashed ? 'b-tile--dashed' : '',
+    opts.selected ? 'b-tile--selected' : '', opts.click ? 'b-tile--click' : '',
+    opts.class || '',
+  ].filter(Boolean).join(' ');
+  const props = { class: classes };
+  if (opts.click) {
+    props.type = 'button';
+    props.onClick = opts.click;
+  }
+  if (opts.style) props.style = opts.style;
+  if (opts.attrs) Object.assign(props, opts.attrs);
+  return el(opts.click ? 'button' : 'div', props,
+    opts.art ? art(opts.art) : null,
+    ...children);
+}
+
+/** The workhorse card: a whisper label, one big number, one quiet note. */
+export function statTile(opts = {}) {
+  return tile(opts,
+    el('div', { class: 'b-tile__head' }, label(opts.label || '')),
+    el('span', { class: `b-tile__value${opts.xl ? ' b-tile__value--xl' : opts.md ? ' b-tile__value--md' : ''}` },
+      String(opts.value ?? '—'),
+      opts.unit ? el('span', { class: 'b-tile__unit', text: opts.unit }) : null),
+    opts.note ? el('span', { class: 'b-tile__note', text: opts.note }) : null,
+    opts.children || null);
+}
+
+/** A wide hero: eyebrow + huge result + a lime equity line over the blobs. */
+export function heroResult(opts = {}) {
+  const values = opts.values || SAMPLE_CURVE;
+  return tile({ tone: opts.tone || 'violet', wide: true, hero: true, art: 'ab', pad: 'lg' },
+    el('div', { class: 'b-tile__head' },
+      label(opts.label || 'Net result · all time'),
+      opts.badge ? el('span', { class: 'b-chip b-chip--active b-chip--sm', text: opts.badge }) : null),
+    el('div', { class: 'b-tile__spark' }, sparkline(values, { color: 'var(--accent)', fill: true })),
+    el('span', { class: 'b-tile__value b-tile__value--xl' },
+      signed(opts.value ?? 5.74), el('span', { class: 'b-tile__unit', text: opts.unit || '%' })));
+}
+
+const SAMPLE_CURVE = [-0.8, -1.4, -0.6, .4, 1.6, 2.2, 3.1, 3.4, 4.2, 5.74];
+
+/* ----------------------------------------------------------------- controls */
+
+export function segment(items, active, onChange, opts = {}) {
+  const list = items.map((item) => (typeof item === 'string' ? { id: item, label: item } : item));
+  const root = el('div', { class: `b-segment${opts.scroll ? ' b-segment--scroll' : ''}` });
+  const repaint = (current) => {
+    render(root, ...list.map((item) => el('button', {
+      class: `b-segment__item${item.id === current ? ' is-active' : ''}`,
+      type: 'button', text: item.label,
+      onClick: () => { repaint(item.id); onChange?.(item.id, item); },
+    })));
+  };
+  repaint(active);
+  return root;
+}
+
+export function chip(text, opts = {}) {
+  const classes = ['b-chip', opts.active ? 'b-chip--active' : '', opts.outline ? 'b-chip--outline' : '',
+    opts.dot ? 'b-chip--dot' : '', opts.sm ? 'b-chip--sm' : '', opts.class || ''].filter(Boolean).join(' ');
+  return el(opts.onClick ? 'button' : 'span', {
+    class: classes, type: opts.onClick ? 'button' : null, text, onClick: opts.onClick,
+  });
+}
+
+export function btn(text, opts = {}) {
+  const classes = ['b-btn', opts.wide ? 'b-btn--wide' : '',
+    opts.variant === 'ghost' ? 'b-btn--ghost' : opts.variant === 'quiet' ? 'b-btn--quiet'
+      : opts.variant === 'violet' ? 'b-btn--violet' : '',
+    opts.sm ? 'b-btn--sm' : '', opts.class || ''].filter(Boolean).join(' ');
+  return el('button', {
+    class: classes, type: 'button', disabled: opts.disabled,
+    onClick: opts.onClick, 'aria-label': opts.ariaLabel || null,
+  }, opts.icon ? icon(opts.icon, 17) : null, el('span', { text }));
+}
+
+export function circleBtn(name, opts = {}) {
+  const classes = ['b-circle', opts.size === 'sm' ? 'b-circle--sm' : '',
+    opts.variant === 'accent' ? 'b-circle--accent' : opts.variant === 'violet' ? 'b-circle--violet'
+      : opts.variant === 'plain' ? 'b-circle--plain' : '',
+    opts.class || ''].filter(Boolean).join(' ');
+  return el('button', {
+    class: classes, type: 'button', 'aria-label': opts.label || name,
+    onClick: opts.onClick,
+  }, typeof name === 'string' ? icon(name, opts.iconSize || 18) : name);
+}
+
+export function toggle(on, onChange) {
+  const node = el('button', { class: `b-toggle${on ? ' is-on' : ''}`, type: 'button', role: 'switch',
+    'aria-checked': String(Boolean(on)), 'aria-label': on ? 'On' : 'Off' });
+  node.addEventListener('click', () => {
+    const next = !node.classList.contains('is-on');
+    node.classList.toggle('is-on', next);
+    node.setAttribute('aria-checked', String(next));
+    onChange?.(next);
+  });
+  return node;
+}
+
+export function input(opts = {}) {
+  const node = el('input', {
+    class: `b-input${opts.mono ? ' b-input--mono' : ''}${opts.class ? ` ${opts.class}` : ''}`,
+    type: opts.type || 'text', value: opts.value ?? '', placeholder: opts.placeholder || '',
+    maxlength: opts.maxlength, 'aria-label': opts.label || opts.placeholder || 'Value',
+  });
+  if (opts.onInput) node.addEventListener('input', (event) => opts.onInput(event.target.value));
+  return node;
+}
+
+export function textarea(opts = {}) {
+  const node = el('textarea', {
+    class: 'b-textarea', placeholder: opts.placeholder || '', maxlength: opts.maxlength || 4000,
+    'aria-label': opts.label || 'Message',
+  });
+  node.value = opts.value || '';
+  if (opts.onInput) node.addEventListener('input', (event) => opts.onInput(event.target.value));
+  return node;
+}
+
+export function select(options, value, onChange) {
+  const node = el('select', { class: 'b-select', 'aria-label': 'Pick one' },
+    ...options.map((option) => {
+      const entry = typeof option === 'string' ? { id: option, label: option } : option;
+      return el('option', { value: entry.id, text: entry.label, selected: entry.id === value ? 'selected' : null });
+    }));
+  node.value = value;
+  if (onChange) node.addEventListener('change', () => onChange(node.value));
+  return node;
+}
+
+export function stepper(value, onChange, opts = {}) {
+  const valueNode = el('span', { class: 'b-tile__value b-tile__value--xl', text: num(value, opts.digits ?? 2) });
+  const step = (delta) => {
+    const next = Number((Number(value) + delta).toFixed(opts.digits ?? 2));
+    value = next;
+    valueNode.textContent = num(value, opts.digits ?? 2);
+    onChange?.(next);
+  };
+  return el('div', { class: 'b-stepper' },
+    el('button', { class: 'b-stepper__btn', type: 'button', 'aria-label': 'Decrease', text: '−', onClick: () => step(-(opts.step || 0.1)) }),
+    el('button', { class: 'b-stepper__btn b-stepper__btn--accent', type: 'button', 'aria-label': 'Increase', text: '+', onClick: () => step(opts.step || 0.1) }),
+    valueNode);
+}
+
+export function swatch(color, opts = {}) {
+  return el('button', {
+    class: `b-swatch${opts.round ? ' b-swatch--round' : ''}${opts.selected ? ' is-selected' : ''}`,
+    type: 'button', style: { background: color }, 'aria-label': opts.label || color,
+    onClick: opts.onClick,
+  }, opts.selected && opts.check ? el('span', { class: 'b-swatch__check' }, icon('check', 17)) : null);
+}
+
+export function search(placeholder, onInput) {
+  const field = input({ placeholder, onInput, label: placeholder });
+  return el('div', { class: 'b-search b-input' }, icon('search', 17), field);
+}
+
+export function bar(percent, opts = {}) {
+  return el('div', { class: 'b-bar' },
+    el('div', { class: `b-bar__fill${opts.down ? ' b-bar__fill--down' : ''}`,
+      style: { width: `${Math.max(0, Math.min(100, percent))}%`, background: opts.color || null } }));
+}
+
+export function listRow(opts = {}, ...children) {
+  return el(opts.onClick ? 'button' : 'div', {
+    class: `b-list-row${opts.dead ? ' b-list-row--dead' : ''}${opts.class ? ` ${opts.class}` : ''}`,
+    type: opts.onClick ? 'button' : null, onClick: opts.onClick,
+  }, ...children);
+}
+
+/* ------------------------------------------------------------------- figures */
+
+/** A lime line with a soft gradient apron, drawn to the tile's own box. */
+export function sparkline(values, opts = {}) {
+  const list = (values || []).map(Number).filter(Number.isFinite);
+  const data = list.length > 1 ? list : SAMPLE_CURVE;
+  const min = Math.min(...data), max = Math.max(...data);
+  const span = (max - min) || 1;
+  const points = data.map((value, index) => [
+    (index / (data.length - 1)) * 100,
+    38 - ((value - min) / span) * 30,
+  ]);
+  const line = points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  const color = opts.color || 'var(--accent)';
+  const id = `spark-${Math.random().toString(36).slice(2, 9)}`;
+  return svgEl('svg', { class: 'b-spark', viewBox: '0 0 100 40', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+    svgEl('defs', {}, svgEl('linearGradient', { id, x1: '0', y1: '0', x2: '0', y2: '1' },
+      svgEl('stop', { offset: '0%', 'stop-color': color, 'stop-opacity': '.34' }),
+      svgEl('stop', { offset: '100%', 'stop-color': color, 'stop-opacity': '0' }))),
+    opts.fill ? svgEl('path', { d: `${line} L100,40 L0,40 Z`, fill: `url(#${id})` }) : null,
+    svgEl('path', { d: line, fill: 'none', stroke: color, 'stroke-width': opts.width || 1.8,
+      'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }),
+    opts.dot === false ? null : svgEl('circle', {
+      cx: points.at(-1)[0], cy: points.at(-1)[1], r: 1.6, fill: color,
+    }));
+}
+
+/** Ring chart — the outcomes and win-rate cards. */
+export function donut(percent, opts = {}) {
+  const pctValue = Math.max(0, Math.min(100, Number(percent) || 0));
+  const radius = 40, circumference = 2 * Math.PI * radius;
+  const parts = opts.parts || [{ value: pctValue, color: opts.color || 'var(--accent)' }];
+  const total = parts.reduce((sum, part) => sum + Math.max(0, part.value), 0) || 100;
+  let offset = 0;
+  const root = svgEl('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' },
+    svgEl('circle', { cx: 50, cy: 50, r: radius, fill: 'none',
+      stroke: opts.track || 'var(--ghost)', 'stroke-width': opts.thickness || 12 }),
+    ...parts.map((part) => {
+      const length = (Math.max(0, part.value) / total) * circumference;
+      const circle = svgEl('circle', {
+        cx: 50, cy: 50, r: radius, fill: 'none', stroke: part.color,
+        'stroke-width': opts.thickness || 12, 'stroke-linecap': opts.gap ? 'round' : 'butt',
+        'stroke-dasharray': `${Math.max(0, length - (opts.gap || 0))} ${circumference}`,
+        'stroke-dashoffset': -offset,
+      });
+      offset += length;
+      return circle;
+    }));
+  return el('div', { class: 'b-donut' }, root,
+    el('div', { class: 'b-donut__center' },
+      el('div', { class: 'b-donut__value', text: opts.value ?? String(Math.round(pctValue)) }),
+      opts.label ? el('span', { class: 'b-donut__label', text: opts.label }) : null));
+}
+
+/** Seven vertical bars with caps — the weekday edge card. */
+export function hbars(items, opts = {}) {
+  const max = Math.max(1, ...items.map((item) => Math.abs(Number(item.value) || 0)));
+  return el('div', { class: 'b-hbars' },
+    ...items.map((item) => {
+      const height = Math.max(6, (Math.abs(Number(item.value) || 0) / max) * 96);
+      return el('div', { class: 'b-hbars__col' },
+        item.value > 0 && opts.caps ? el('span', { class: 'b-hbars__cap', text: `+${item.value}%` }) : null,
+        el('span', {
+          class: `b-hbars__bar${item.accent ? ' b-hbars__bar--accent' : item.muted ? ' b-hbars__bar--soft' : ''}`,
+          style: { height: `${height}%`, background: item.color || null },
+        }),
+        el('span', { class: 'b-hbars__name', text: item.name || '' }),
+        opts.sub ? el('span', { class: 'b-hbars__sub', text: `${item.sub ?? ''}` }) : null);
+    }));
+}
+
+export function histogram(items) {
+  const max = Math.max(1, ...items.map((item) => Number(item.count) || 0));
+  return el('div', { class: 'b-hbars' },
+    ...items.map((item) => el('div', { class: 'b-hbars__col' },
+      el('span', { class: 'b-hbars__cap', text: String(item.count || '0') }),
+      el('span', {
+        class: `b-hbars__bar${item.tone === 'up' ? ' b-hbars__bar--accent' : item.tone === 'down' ? '' : ' b-hbars__bar--soft'}`,
+        style: {
+          height: `${Math.max(3, (Number(item.count) / max) * 82)}%`,
+          background: item.tone === 'up' ? 'var(--accent)' : item.tone === 'down' ? 'var(--rose)' : null,
+          opacity: item.count ? 1 : .3,
+        },
+      }),
+      el('span', { class: 'b-hbars__name', text: item.label || '' }))));
+}
+
+export function streak(list) {
+  return el('div', { class: 'b-streak' },
+    ...list.map((entry) => el('span', {
+      class: `b-streak__cell${entry === 'W' ? ' b-streak__cell--w' : ' b-streak__cell--l'}`,
+      text: entry === 'W' ? 'W' : 'L',
+    })));
+}
+
+/**
+ * Candles — the live chart itself, not a picture of one. Grid, bodies, wicks,
+ * the dashed last price and a dashed alert level are all drawn from the bars.
+ */
+export function candlesSvg(candles, opts = {}) {
+  const list = (candles || []).filter((bar) => Number.isFinite(bar.h) && Number.isFinite(bar.l));
+  const data = list.length ? list : sampleBars();
+  const width = opts.width || 320, height = opts.height || 210;
+  const left = opts.left ?? 8, right = opts.right ?? (opts.labels ? 54 : 8);
+  const top = 8, bottom = height - (opts.timeAxis === false ? 8 : 22);
+  const hi = Math.max(...data.map((bar) => bar.h));
+  const lo = Math.min(...data.map((bar) => bar.l));
+  const pad = (hi - lo) * .12 || 1;
+  const max = hi + pad, min = lo - pad;
+  const plotW = width - left - right;
+  const step = plotW / data.length;
+  const toY = (price) => top + ((max - price) / (max - min)) * (bottom - top);
+  const upColor = opts.up || 'var(--accent)';
+  const downColor = opts.down || 'var(--rose)';
+
+  const gridLines = [];
+  for (let i = 0; i <= 4; i += 1) {
+    const y = top + (i / 4) * (bottom - top);
+    gridLines.push(svgEl('line', { x1: left, y1: y, x2: width - right, y2: y,
+      stroke: 'var(--hairline)', 'stroke-width': 1 }));
+    if (opts.priceLabels) {
+      const price = max - (i / 4) * (max - min);
+      gridLines.push(svgEl('text', { x: width - right + 6, y: y + 3, fill: 'var(--ink-dim)',
+        'font-size': 8, 'font-family': 'JetBrains Mono, monospace' }, String(price.toFixed(2))));
+    }
+  }
+
+  const bars = data.flatMap((bar, index) => {
+    const x = left + index * step + step / 2;
+    const rising = bar.c >= bar.o;
+    const color = rising ? upColor : downColor;
+    const bodyTop = toY(Math.max(bar.o, bar.c));
+    const bodyBottom = toY(Math.min(bar.o, bar.c));
+    return [
+      svgEl('line', { x1: x, y1: toY(bar.h), x2: x, y2: toY(bar.l), stroke: color, 'stroke-width': 1 }),
+      svgEl('rect', { x: x - Math.max(1, step * .28), y: bodyTop,
+        width: Math.max(2, step * .56), height: Math.max(1.5, bodyBottom - bodyTop),
+        rx: Math.min(1.5, step * .18), fill: color }),
+    ];
+  });
+
+  const last = data.at(-1);
+  const lastY = toY(last.c);
+  const dashed = svgEl('line', { x1: left, y1: lastY, x2: width - right, y2: lastY,
+    stroke: 'var(--accent)', 'stroke-width': 1, 'stroke-dasharray': '4 4', opacity: .9 });
+  const alertY = opts.alertLevel ? toY(opts.alertLevel) : null;
+  return svgEl('svg', {
+    class: 'b-candle-svg', viewBox: `0 0 ${width} ${height}`,
+    preserveAspectRatio: 'none', 'aria-hidden': 'true',
+  },
+    ...gridLines,
+    alertY !== null ? svgEl('line', { x1: left, y1: alertY, x2: width - right, y2: alertY,
+      stroke: 'var(--violet)', 'stroke-width': 1, 'stroke-dasharray': '5 4' }) : null,
+    ...bars,
+    dashed,
+    opts.timeAxis === false ? null : svgEl('text', { x: left + 8, y: height - 5, fill: 'var(--ink-dim)',
+      'font-size': 9, 'font-family': 'JetBrains Mono, monospace' }, '19:00'),
+    opts.timeAxis === false ? null : svgEl('text', { x: width / 2 - 12, y: height - 5, fill: 'var(--ink-dim)',
+      'font-size': 9, 'font-family': 'JetBrains Mono, monospace' }, '20:00'));
+}
+
+function sampleBars() {
+  let seed = 11, price = 4040;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  return Array.from({ length: 60 }, (_, index) => {
+    const open = price;
+    const close = open + (index < 14 ? 2.4 : index < 38 ? -2.1 : 1.3) + (random() - .5) * 3;
+    price = close;
+    return { o: open, c: close, h: Math.max(open, close) + random() * 2, l: Math.min(open, close) - random() * 2 };
+  });
+}
+
+/** The framed live chart, with the price chips the kit puts on the right edge. */
+export function candleChart(candles, opts = {}) {
+  const bars = candles || sampleBars();
+  const last = bars.at(-1);
+  const price = opts.price ?? last?.c ?? 4023.02;
+  const level = opts.alertLevel ?? 4030;
+  const frame = el('div', { class: 'b-chart-frame' },
+    el('div', { class: 'b-chart-frame__legend' },
+      el('b', { text: opts.symbol || 'XAUUSD' }), el('span', { text: `· ${opts.interval || '2M'}` }),
+      el('span', { text: `H ${num(4040 + 24, 2)}` }), el('span', { text: `L ${num(4020, 2)}` })),
+    el('div', { class: 'b-chart-watermark', text: opts.symbol || 'XAUUSD' }),
+    el('div', { class: 'b-candle-wrap' },
+      candlesSvg(bars, { priceLabels: true, alertLevel: level, height: opts.height || 210 }),
+      el('div', { class: 'b-price-chip b-price-chip--violet', style: { top: '42%' }, text: num(level, 2) }),
+      el('div', { class: 'b-price-chip', style: { top: '66%' } },
+        num(price, 2), el('span', { class: 'b-price-chip__sub', text: opts.countdown || '00:24' }))));
+  return frame;
+}
+
+/** The 24-hour session clock: three arcs plus a needle at the current hour. */
+export function radialClock(sessions = [], clock = '15:11') {
+  const [hours, minutes] = clock.split(':').map(Number);
+  const current = (Number.isFinite(hours) ? hours : 15) + (Number.isFinite(minutes) ? minutes : 0) / 60;
+  const angle = (current / 24) * Math.PI * 2 - Math.PI / 2;
+  const rings = [
+    { radius: 76, color: 'var(--accent)', from: 11.5, to: 20.5 },
+    { radius: 62, color: 'var(--mint)', from: 16.5, to: 20.5 },
+    { radius: 62, color: 'var(--rose)', from: 3.5, to: 7.5 },
+    { radius: 48, color: 'var(--ink-soft)', from: 0.5, to: 9.5 },
+  ];
+  const arcs = rings.map((ring) => {
+    const length = ((ring.to - ring.from + 24) % 24) / 24;
+    const circumference = 2 * Math.PI * ring.radius;
+    const rotation = (ring.from / 24) * 360 - 90;
+    return svgEl('circle', {
+      cx: 100, cy: 100, r: ring.radius, fill: 'none', stroke: ring.color,
+      'stroke-width': 10, 'stroke-linecap': 'round',
+      'stroke-dasharray': `${length * circumference} ${circumference}`,
+      transform: `rotate(${rotation} 100 100)`, opacity: .95,
+    });
+  });
+  return el('div', { class: 'b-clock' },
+    svgEl('svg', { viewBox: '0 0 200 200', 'aria-hidden': 'true' },
+      svgEl('circle', { cx: 100, cy: 100, r: 88, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1 }),
+      svgEl('circle', { cx: 100, cy: 100, r: 76, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 12 }),
+      svgEl('circle', { cx: 100, cy: 100, r: 62, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 12 }),
+      svgEl('circle', { cx: 100, cy: 100, r: 48, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 12 }),
+      ...arcs,
+      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 78, y2: 100 + Math.sin(angle) * 78,
+        stroke: 'var(--ink)', 'stroke-width': 1.4 }),
+      svgEl('circle', { cx: 100 + Math.cos(angle) * 78, cy: 100 + Math.sin(angle) * 78, r: 4, fill: 'var(--ink)' }),
+      svgEl('text', { x: 100, y: 16, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
+      svgEl('text', { x: 188, y: 104, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
+      svgEl('text', { x: 100, y: 194, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),
+      svgEl('text', { x: 12, y: 104, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '18')),
+    el('div', { class: 'b-clock__center' },
+      el('div', {}, label('24H'), el('div', { class: 'b-clock__time', text: clock }))));
+}
+
+/** Month grid with day tiles, a selected day and a loss→win gradient foot. */
+export function calendarGrid(opts = {}) {
+  const { year = 2026, month = 10, days = [{ day: 9, pnl: 6 }, { day: 10, pnl: 1 }], today = 10, onPick = null } = opts;
+  const first = new Date(year, month, 1).getDay();
+  const offset = (first + 6) % 7;
+  const count = new Date(year, month + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < offset; i += 1) cells.push(el('div', { class: 'b-calendar__day b-calendar__day--empty' }));
+  for (let dayNum = 1; dayNum <= count; dayNum += 1) {
+    const entry = days.find((item) => item.day === dayNum);
+    const win = entry && entry.pnl >= 0;
+    const cell = el('button', {
+      class: `b-calendar__day${entry && win ? ' b-calendar__day--win' : ''}${dayNum === today ? ' b-calendar__day--today' : ''}`,
+      type: 'button', onClick: () => onPick?.(dayNum, entry),
+    },
+      el('span', { text: String(dayNum) }),
+      entry ? el('small', { text: `${entry.pnl > 0 ? '+' : ''}${entry.pnl}%` }) : null,
+      dayNum === today ? el('span', { class: 'b-calendar__dot' }) : null);
+    cells.push(cell);
+  }
+  return el('div', { class: 'b-calendar' },
+    ...['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((name) => el('span', { class: 'b-calendar__head', text: name })),
+    ...cells);
+}
+
+/* ---------------------------------------------------------- sheets & toasts */
+
+let activeSheet = null;
+
+export function openSheet(opts = {}) {
+  closeSheet();
+  const body = el('div', { class: 'b-stack' }, opts.body || null, opts.actions || null);
+  const panel = el('div', { class: 'b-sheet', role: 'dialog', 'aria-modal': 'true' },
+    el('div', { class: 'b-sheet__handle' }),
+    el('div', { class: 'b-sheet__head' },
+      el('div', {}, opts.eyebrow ? el('div', { class: 'b-sheet__eyebrow', text: opts.eyebrow }) : null,
+        el('h2', { class: 'b-title', text: opts.title || '' })),
+      circleBtn('close', { onClick: () => closeSheet(), label: 'Close' })),
+    body);
+  const layer = el('div', { class: 'b-sheet-layer' },
+    el('div', { class: 'b-sheet-layer__scrim', onClick: () => closeSheet() }), panel);
+  document.body.appendChild(layer);
+  activeSheet = { layer, panel, body };
+  return { close: closeSheet, body, panel };
+}
+
+export function closeSheet() {
+  if (!activeSheet) return;
+  activeSheet.layer.remove();
+  activeSheet = null;
+}
+
+let toastLayer = null;
+export function toast(message, opts = {}) {
+  if (!toastLayer || !toastLayer.isConnected) {
+    toastLayer = el('div', { class: 'b-toast-layer' });
+    document.body.appendChild(toastLayer);
+  }
+  const node = el('div', { class: `b-toast${opts.tone ? ` b-toast--${opts.tone}` : ''}`, text: message });
+  toastLayer.appendChild(node);
+  window.setTimeout(() => node.remove(), 3200);
+}
+
+/* --------------------------------------------------------------- bottom nav */
+
+const TABS = [
+  { id: 'markets', icon: 'trend', label: 'Markets' },
+  { id: 'alerts', icon: 'bell', label: 'Alerts' },
+  { id: 'journal', icon: 'calendar', label: 'Journal' },
+  { id: 'ai', icon: 'sparkles', label: 'AI' },
+];
+
+export function bottomNav(active, go) {
+  return el('nav', { class: 'b-bottom-nav', 'aria-label': 'Main destinations' },
+    ...TABS.map((tab) => el('button', {
+      class: `b-bottom-nav__item${active === tab.id ? ' is-active' : ''}`,
+      type: 'button', 'aria-label': tab.label,
+      onClick: () => go(tab.id),
+    }, icon(tab.icon, 19), el('span', { text: tab.label }))));
+}
+
+/* ------------------------------------------------------------------- empties */
+
+export function emptyState(opts = {}) {
+  return el('div', { class: 'b-empty' },
+    el('div', { class: 'b-empty__art' },
+      flower({ glyphIcon: opts.icon || 'bell', color: 'var(--violet)', size: 130, glyphColor: 'var(--accent)' }),
+      flower({ color: 'var(--accent)', size: 44, class: 'b-empty__sat b-empty__sat--a' }),
+      flower({ color: 'var(--rose)', size: 30, class: 'b-empty__sat b-empty__sat--b' })),
+    el('div', { class: 'b-empty__title', text: opts.title || 'Nothing here yet' }),
+    hint(opts.text || ''),
+    opts.action || null);
+}
+
+export function loading(title = 'Reading the phone') {
+  return el('div', { class: 'b-stack', style: { gap: '12px' } },
+    tile({ wide: true, tall: true, art: 'a' }, label(title)),
+    tile({ tone: 'violet', art: 'b' }, label('···')),
+    tile({ tone: 'teal', art: 'c' }, label('···')));
+}

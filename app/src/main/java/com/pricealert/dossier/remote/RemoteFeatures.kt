@@ -386,6 +386,9 @@ object RemoteFeatures {
                     operations = listOf(
                         op("thread", "Messages of one skill", "GET", "/api/ai/threads/{skillId}", "read"),
                         op("clearThread", "Clear a thread", "DELETE", "/api/ai/threads/{skillId}", "write"),
+                        op("export", "Download every thread", "GET", "/api/ai/export", "read",
+                            "One JSON document; keys never leave the phone"),
+                        op("clearAll", "Wipe every thread", "DELETE", "/api/ai/messages", "write"),
                         op(
                             "chat", "Send a message", "POST", "/api/ai/chat", "action",
                             "Runs the on-device tool loop; tokens stream over /ws as ai.delta",
@@ -432,7 +435,10 @@ object RemoteFeatures {
                     operations = listOf(
                         op("list", "Indicators on a chart", "GET", "/api/indicators/chart", "read"),
                         op("attach", "Attach an indicator", "POST", "/api/indicators/chart", "write"),
+                        op("get", "One attachment with its code", "GET", "/api/indicators/chart/{id}", "read"),
                         op("update", "Change visibility, overlay or inputs", "PUT", "/api/indicators/chart/{id}", "write"),
+                        op("hide", "Show or hide on this chart", "PUT", "/api/indicators/chart/{id}/hidden", "write",
+                            "hidden: true | false, scoped to symbol|interval"),
                         op("detach", "Remove from the chart", "DELETE", "/api/indicators/chart/{id}", "write"),
                     ),
                 ),

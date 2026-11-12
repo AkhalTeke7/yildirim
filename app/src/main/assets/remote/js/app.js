@@ -16,7 +16,7 @@
 
 import * as bus from './bus.js';
 import { applyCustomTheme, clearCustomTheme, isValidHex } from './theme-custom.js';
-import { followSavedStyleOnMobile } from './ui-style.js';
+import { followSavedStyle } from './ui-style.js';
 import { loadTranslations, t } from './i18n.js';
 import { api, logoutDevice, pairDevice, session } from './api.js';
 import { createSocket } from './socket.js';
@@ -79,9 +79,8 @@ installTitleAdoption(document.body);
 // Views repaint their own subtrees; make the pass reachable without another import.
 window.adoptTitles = adoptTitles;
 pendingPairCode = takePairingCode();
-// A phone-sized window follows the saved Bento choice; a desktop window always
-// keeps the classic dashboard until the second UI grows a desktop shape.
-if (!followSavedStyleOnMobile()) boot();
+// Honour this browser’s saved UI choice on both desktop and handset.
+if (!followSavedStyle()) boot();
 
 // ---------------------------------------------------------------------- boot
 

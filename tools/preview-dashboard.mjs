@@ -245,6 +245,29 @@ const FEATURES = [
     ] }] },
 ];
 
+// Expose every real Bento destination in the local preview, not only Markets.
+// These are preview fixtures only; the shipped document still obeys /api/features.
+for (const [id, title] of Object.entries({
+  journal: 'Journal', analysis: 'Analysis', checklist: 'Checklist', sessions: 'Sessions',
+  news: 'News', indicators: 'Indicators', ai: 'AI console', settings: 'Settings',
+  inbox: 'Inbox', remote: 'Desktop mode',
+})) FEATURES.push({ id, title, capabilities: [] });
+
+const PREVIEW_CHECKLIST = {
+  pair: 'Gold / USD', setupLabel: 'BOS retest', timeframe: '5M',
+  groups: [
+    { id: 'market', title: 'Market', items: [{ id: 'trend', label: 'Higher-timeframe trend agrees', checked: true }, { id: 'news', label: 'No high-impact news soon', checked: false }, { id: 'session', label: 'Active session', checked: true }] },
+    { id: 'setup', title: 'Setup', items: [{ id: 'structure', label: 'Break of structure confirmed', checked: true }, { id: 'retest', label: 'Price retesting the order block', checked: false }] },
+    { id: 'risk', title: 'Risk', items: [{ id: 'stop', label: 'Stop-loss placed', checked: true }, { id: 'ratio', label: 'Reward-to-risk at least 1:2', checked: false }] },
+  ],
+};
+function checklistPayload() {
+  for (const group of PREVIEW_CHECKLIST.groups) { group.total = group.items.length; group.done = group.items.filter((item) => item.checked).length; }
+  const total = PREVIEW_CHECKLIST.groups.reduce((n, g) => n + g.total, 0);
+  const done = PREVIEW_CHECKLIST.groups.reduce((n, g) => n + g.done, 0);
+  return { ...PREVIEW_CHECKLIST, total, done, ready: done === total };
+}
+
 const MARKET = {
   pairs: { pairs: PAIRS },
   chart: (interval = '5') => ({
@@ -320,7 +343,7 @@ const STRATEGIES = ['BOS retest 15m', 'Breakout', 'Range', 'Liquidity sweep'];
 
 function api(pathname, method, body, url) {
   if (pathname === '/api/status') {
-    return { paired: true, url: `preview:${port}`, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
+    return { paired: true, running: true, hostname: 'yildirim', url: `http://preview:${port}`, port, requestsServed: 1248, clients: 1, device: { name: 'Browser preview' }, devices: 1, maxDevices: 24 };
   }
   if (pathname === '/api/features') return { features: FEATURES };
   // The phone-wide axis lives in SettingsStore.kt; the remote document also has
@@ -340,7 +363,7 @@ function api(pathname, method, body, url) {
       zone: 'UTC', utcOffset: 'UTC+0', clock: '14:00', date: 'Monday, 15 January',
       note: 'Hours move by 1h when daylight saving changes in each city.',
       now: 'London + New York', overlap: { label: 'London / New York', active: true, times: '13:00 – 17:00', segments: [] },
-      sessions: SESSIONS,
+      sessions: SESSIONS.map((entry) => ({ ...entry, opensAt: `${String(Math.floor(entry.start / 60)).padStart(2, '0')}:00`, closesAt: `${String(Math.floor(entry.end / 60)).padStart(2, '0')}:00` })),
     };
   }
   // Saving and deleting a dossier, so the journal's confirm flow can be driven
@@ -384,6 +407,13 @@ function api(pathname, method, body, url) {
     if (!saved.journal) saved.journal = 'live';
     JOURNAL_TRADES.unshift(saved);
     return { saved: true, trade: saved };
+  }
+  if (pathname.startsWith('/api/journal/trades/') && method === 'PUT') {
+    const id = decodeURIComponent(pathname.slice('/api/journal/trades/'.length));
+    const trade = JOURNAL_TRADES.find((entry) => entry.id === id);
+    if (!trade) return { error: 'No such preview trade' };
+    Object.assign(trade, body, { id });
+    return { saved: true, trade };
   }
   if (pathname.startsWith('/api/journal/trades/') && method === 'DELETE') {
     const id = decodeURIComponent(pathname.slice('/api/journal/trades/'.length));
@@ -577,6 +607,7 @@ function api(pathname, method, body, url) {
   if (pathname === '/api/ai/providers' && method === 'GET') {
     return { active: 'demo', providers: [{ id: 'demo', name: 'Demo channel', keyless: true }] };
   }
+  if (pathname === '/api/ai/providers' && method === 'POST') return { ok: true };
   if (pathname.startsWith('/api/ai/providers/')) {
     return { ok: true };
   }
@@ -631,13 +662,33 @@ function api(pathname, method, body, url) {
   // Empty shapes are intentional: Bento's data layer fills omitted fields with
   // the designed kit fixture, so the preview shows the composed screen rather
   // than a second, competing set of invented market data.
-  if (pathname === '/api/devices' && method === 'GET') return { devices: [] };
+  if (pathname === '/api/devices' && method === 'GET') return { devices: [{ id: 'preview', name: 'Studio desktop' }], sessions: [{ id: 'preview', name: 'Studio desktop', address: 'Preview only' }] };
+  if (pathname === '/api/remote/pairing-code') return { code: '482913', remainingSeconds: 180, url: `http://preview:${port}` };
+  if (pathname === '/api/alerts/channels') return { channels: [] };
+  if (pathname === '/api/alerts/triggered') return { events: [] };
+  if (pathname === '/api/indicators/compatibility') return { engine: 'Preview', versions: [5, 6] };
   if (pathname === '/api/checklist') {
-    return method === 'PUT' ? { ok: true, applied: Object.keys(body || {}) } : {};
+    if (method === 'PUT') {
+      for (const group of PREVIEW_CHECKLIST.groups) for (const item of group.items) {
+        if (item.id === body?.toggleItem) item.checked = !item.checked;
+        if (body?.reset) item.checked = false;
+      }
+    }
+    return checklistPayload();
   }
-  if (pathname === '/api/news/events' && method === 'GET') return {};
-  if (pathname === '/api/news/countries' && method === 'GET') return { countries: [] };
-  if (pathname === '/api/indicators/library' && method === 'GET') return { scripts: [] };
+  if (pathname === '/api/news/events' && method === 'GET') {
+    const day = Math.floor(Date.now() / 86400000) * 86400000;
+    const events = ['Consumer sentiment', 'CPI y/y', 'Central bank speech', 'Employment change'].map((title, i) => ({
+      id: `preview-event-${i}`, title, country: ['US', 'GB', 'EU', 'AU'][i], importance: i % 2,
+      time: day + (15 + i) * 3600000, actual: '', forecast: '2.0', previous: '1.9', unit: '%',
+    }));
+    const weekOffset = Number(url.searchParams.get('week') || 0);
+    const monday = day - ((new Date(day).getUTCDay() + 6) % 7) * 86400000 + weekOffset * 7 * 86400000;
+    if (weekOffset) for (const event of events) event.time += weekOffset * 7 * 86400000;
+    return { weekOffset, timeZone: 'UTC', serverTime: Date.now(), days: Array.from({ length: 7 }, (_, i) => monday + i * 86400000), events };
+  }
+  if (pathname === '/api/news/countries' && method === 'GET') return { countries: ['US', 'GB', 'EU', 'AU'] };
+  if (pathname === '/api/indicators/library' && method === 'GET') return { scripts: [{ id: 'preview-study', name: 'My study', builtin: true }] };
   if (pathname.startsWith('/api/indicators/library/') && method === 'GET') return { script: {}, code: '// preview' };
   if (pathname === '/api/indicators/library' && method === 'POST') return { ok: true, saved: body };
   if (pathname === '/api/ai/providers' && method === 'POST') return { ok: true, saved: body };

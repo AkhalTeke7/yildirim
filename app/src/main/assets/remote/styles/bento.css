@@ -841,3 +841,55 @@ p { margin: 0; }
 .b-replay-panel[hidden] { display: none; }
 .b-replay-panel .b-scroll-x { gap: 6px; }
 .b-replay-panel .b-hint { margin: 0; }
+
+/* Desktop composition adds no boxes or controls to the handset layout. */
+.b-region, .b-settings-layout { display: contents; }
+.b-desktop-only, .b-desktop-sidebar, .b-desktop-header { display: none; }
+
+/* Dossier, not a recoloured key/value dialog: evidence, execution, thesis and
+   review each have their own hierarchy. Same content on phone and desktop. */
+.b-dossier { display: grid; gap: 14px; min-width: 0; }
+.b-dossier h2 { margin: 12px 0 4px; font: 700 25px/1.15 'Space Grotesk', sans-serif; letter-spacing: -.04em; }
+.b-dossier .b-tile { min-width: 0; border-radius: 24px; }
+.b-dossier-hero { display: grid; gap: 8px; }
+.b-dossier-pnl { font: 700 clamp(27px, 7vw, 44px)/1.1 'Space Grotesk', sans-serif; letter-spacing: -.05em; overflow-wrap: anywhere; }
+.b-dossier-pnl.is-positive { color: var(--accent); }
+.b-dossier-pnl.is-negative { color: var(--rose); }
+.b-dossier-hero .b-mono { color: inherit; font-size: 10px; }
+.b-dossier-gallery { padding: 16px; background: var(--surface); border-radius: 24px; min-width: 0; }
+.b-dossier-image { margin-top: 12px; width: 100%; border: 0; background: var(--page); border-radius: 16px; overflow: hidden; cursor: zoom-in; padding: 0; }
+.b-dossier-image img { display: block; width: 100%; max-height: 250px; object-fit: contain; }
+.b-dossier-image.is-expanded img { max-height: none; }
+.b-dossier-image.is-expanded { cursor: zoom-out; }
+.b-dossier-no-image { min-height: 150px; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; }
+.b-dossier-thumbnails { display: flex; gap: 8px; overflow-x: auto; padding-top: 8px; }
+.b-dossier-thumbnails button { flex: 0 0 90px; background: var(--ghost); border: 1px solid var(--hairline); color: var(--ink-soft); border-radius: 12px; overflow: hidden; padding: 4px; font-size: 10px; }
+.b-dossier-thumbnails button[aria-pressed='true'] { border-color: var(--accent); }
+.b-dossier-thumbnails img { width: 100%; height: 45px; object-fit: contain; display: block; }
+.b-dossier-execution { display: grid; gap: 10px; }
+.b-dossier-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.b-dossier-level { display: grid; gap: 8px; }
+.b-dossier-level strong { font: 600 18px 'Space Grotesk', sans-serif; overflow-wrap: anywhere; }
+.b-dossier-prose { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: 13px; }
+.b-dossier-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.b-dossier-actions > :first-child { grid-column: 1 / -1; }
+.b-dossier-sheet { max-width: 650px; }
+.b-journal-inspector { display: none; }
+.b-ai-message { min-width: 0; display: grid; gap: 12px; }
+.b-ai-message-meta { font-size: 10px; padding-block: 6px; }
+.b-ai-message-meta .b-flower { width: 24px; height: 24px; }
+.b-ai-report { display: grid; gap: 12px; min-width: 0; }
+.b-ai-report-section, .b-ai-report-data, .b-ai-report-caveat { padding: 18px; border-radius: 22px; background: var(--surface-2); min-width: 0; overflow-wrap: anywhere; line-height: 1.65; }
+.b-ai-report-lead { background: var(--violet); color: var(--on-violet); }
+.b-ai-report-section :is(h1,h2,h3,h4) { font: 700 23px/1.2 'Space Grotesk', sans-serif; margin-bottom: 10px; }
+.b-ai-report-section p { margin-block: 8px; }
+.b-ai-report-data { overflow-x: auto; background: var(--teal); color: var(--on-teal); }
+.b-ai-report-data table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.b-ai-report-data :is(td,th) { padding: 12px 10px; text-align: start; border-bottom: 1px solid currentColor; }
+.b-ai-report-caveat { background: var(--plum); color: var(--on-plum); }
+.b-ai-report-caveat blockquote { margin: 10px 0 0; }
+.b-ai-report pre { max-width: 100%; overflow-x: auto; white-space: pre; }
+.b-ai-message--user { background: var(--surface-2); padding: 16px; border-radius: 20px; margin-left: 12%; }
+/* Author display rules must not reveal controls intentionally hidden by state. */
+[hidden] { display: none !important; }
+.b-dossier-sheet > .b-sheet__head { display: none; }

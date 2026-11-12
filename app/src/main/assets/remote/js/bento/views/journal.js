@@ -1,3 +1,5 @@
+import { journalImageUrl } from '../dossier.js';
+import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
 /**
  * Journal — Bento tiles, Classic's dossier behaviour.
  *
@@ -12,7 +14,7 @@ import {
   saveTrade, deleteTrade, duplicateTrade, createFolder, deleteFolder,
   createStrategy, deleteStrategy, importJournal, getJournalExport, clearTrades,
 } from '../actions.js';
-import { openTradeDetailSheet, openTradeEditorSheet } from '../flows.js';
+import { openTradeDetailSheet, openTradeEditorSheet, tradeDetailContent } from '../flows.js';
 import {
   bar, btn, chip, circleBtn, crumb, donut, el, heroResult, hint, input, label,
   mono, openSheet, render, scrollRow, select, signed, tile, titleRow,
@@ -68,6 +70,10 @@ function download(name, text) {
 
 export default async function journalView(ctx) {
   const page = el('div', { class: 'b-stack' });
+  let selectedId = ctx.parts[0] === 'trade' ? ctx.parts[1] : null;
+  let detailDismissed = false;
+  let disposed = false;
+  const detailHost = el('aside', { class: 'b-journal-inspector', 'aria-label': 'Selected trade dossier' });
   let journal = 'all';
   let search = '';
   let pair = '';
@@ -88,7 +94,7 @@ export default async function journalView(ctx) {
       strategies: (strategies.strategies || []).map((entry) => typeof entry === 'string' ? { id: entry, name: entry } : entry),
       pairs: pairs.pairs || [],
     };
-    paint();
+    if (!disposed) paint();
   }
 
   function ordered() {
@@ -103,7 +109,7 @@ export default async function journalView(ctx) {
       if (pair && trade.pair !== pair) return false;
       if (outcome && (trade.outcome || trade.result) !== outcome) return false;
       if (direction && record.dir !== direction) return false;
-      if (strategy && !record.strategy.split(' ').includes(strategy)) return false;
+      if (strategy && ![...(trade.strategies || []), trade.strategy].includes(strategy)) return false;
       if (journal !== 'all' && (trade.journal || 'live') !== journal) return false;
       return matchesSearch(trade, tokens);
     });
@@ -118,7 +124,15 @@ export default async function journalView(ctx) {
   function tradeRow(trade) {
     const positive = Number(trade.pnlValue ?? Number.parseFloat(trade.pnl)) >= 0;
     return el('button', { class: 'b-list-row', type: 'button',
-      onClick: () => openTradeDetailSheet(ctx, trade, null, reload) },
+      'aria-pressed': String(String(selectedId) === String(trade.id)),
+      onClick: () => {
+        selectedId = trade.id; detailDismissed = false;
+        if (window.matchMedia('(min-width: 721px)').matches) paint();
+        else openTradeDetailSheet(ctx, trade, null, reload);
+      } },
+      (trade.images || [])[0] ? el('img', { class: 'b-dossier-preview b-desktop-only',
+        src: journalImageUrl(trade.images[0]), alt: 'Trade snapshot', loading: 'lazy' })
+        : el('span', { class: 'b-dossier-preview b-dossier-preview--empty b-desktop-only', text: 'No snapshot attached' }),
       el('span', { class: 'b-tag', style: { background: positive ? 'var(--accent-deep)' : 'var(--plum)',
         color: positive ? 'var(--on-accent)' : 'var(--on-plum)' },
       text: String(trade.outcome || trade.result || (positive ? 'WIN' : 'LOSS')).slice(0, 4) }),
@@ -130,48 +144,64 @@ export default async function journalView(ctx) {
   }
 
   function paint() {
+    const focusedSearch = page.querySelector('.b-region--search input');
+    const restoreSearch = focusedSearch === document.activeElement ? focusedSearch.selectionStart : null;
     const rows = visible();
+    if (!rows.some((trade) => String(trade.id) === String(selectedId))) selectedId = detailDismissed ? null : rows[0]?.id;
     const stats = data.stats;
     const equity = stats.equity || [];
-    render(page,
-      titleRow('Trade dossiers', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New dossier', onClick: () => openTradeEditorSheet(ctx, null, reload) }) }),
-      scrollRow(
+    renderWorkspace(page, 'journal',
+      region('heading', titleRow('Trade dossiers', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New dossier', onClick: () => openTradeEditorSheet(ctx, null, reload) }) })),
+      region('folders', scrollRow(
         chip('+ New', { onClick: () => openTradeEditorSheet(ctx, null, reload) }),
         chip('All', { active: journal === 'all', onClick: () => { journal = 'all'; paint(); } }),
-        ...data.folders.map((entry) => chip(entry.name, { active: journal === entry.id, onClick: () => { journal = entry.id; paint(); } }))),
-      heroResult({ value: Number(stats.net ?? 0), label: `Net result · ${stats.trades ?? data.trades.length} trades`,
-        badge: journal === 'all' ? 'All time' : journal, values: equity, tone: 'violet' }),
-      el('div', { class: 'b-grid b-grid--three' },
+        ...data.folders.map((entry) => chip(entry.name, { active: journal === entry.id, onClick: () => { journal = entry.id; paint(); } })))),
+      region('hero', heroResult({ value: Number(stats.net ?? 0), label: `Net result · ${stats.trades ?? data.trades.length} trades`,
+        badge: journal === 'all' ? 'All time' : journal, values: equity, tone: 'violet' })),
+      region('metrics', el('div', { class: 'b-grid b-grid--three' },
         tile({ tone: 'lime', pad: 'sm' }, el('div', { style: { maxWidth: '92px', margin: '4px auto' } },
           donut(Number(stats.winRate ?? 0), { value: `${Math.round(Number(stats.winRate ?? 0))}%`, thickness: 11 })), label('Win rate')),
         tile({ tone: 'teal', pad: 'sm' }, label('W / L / BE'),
           el('span', { class: 'b-tile__value b-tile__value--md', text: `${stats.wins ?? 0}/${stats.losses ?? 0}/${stats.breakeven ?? 0}` }),
           bar(Number(stats.winRate ?? 0), { color: 'var(--accent)' })),
-        tile({ tone: 'navy', pad: 'sm' }, label('Trades'), el('span', { class: 'b-tile__value', text: String(stats.trades ?? data.trades.length) }))),
-      tile({ wide: true, pad: 'lg' }, label('Find a dossier'),
+        tile({ tone: 'navy', pad: 'sm' }, label('Trades'), el('span', { class: 'b-tile__value', text: String(stats.trades ?? data.trades.length) })))),
+      region('search', tile({ wide: true, pad: 'lg' }, label('Find a dossier'),
         input({ value: search, placeholder: 'Search a pair, strategy, tag, note…', label: 'Search',
           onInput: (value) => { search = value; paint(); } }),
-        hint(`${rows.length} of ${data.trades.length} shown · field:value, "phrase", -exclude`)),
-      el('div', { class: 'b-grid' },
+        hint(`${rows.length} of ${data.trades.length} shown · field:value, "phrase", -exclude`))),
+      region('filters', el('div', { class: 'b-grid' },
         tile({ pad: 'lg' }, label('Pair'), select([{ id: '', label: 'All pairs' }, ...[...new Set(data.trades.map((t) => t.pair))].map((p) => ({ id: p, label: p }))], pair, (v) => { pair = v; paint(); })),
         tile({ pad: 'lg' }, label('Outcome'), select([{ id: '', label: 'All' }, ...['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'].map((o) => ({ id: o, label: o }))], outcome, (v) => { outcome = v; paint(); })),
         tile({ pad: 'lg' }, label('Direction'), select([{ id: '', label: 'All' }, ...['Long', 'Short', 'Analysis'].map((d) => ({ id: d, label: d }))], direction, (v) => { direction = v; paint(); })),
         tile({ pad: 'lg' }, label('Strategy'), select([{ id: '', label: 'All' }, ...data.strategies.map((s) => ({ id: s.name, label: s.name }))], strategy, (v) => { strategy = v; paint(); })),
-        tile({ pad: 'lg' }, label('Sort'), select([{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], sort, (v) => { sort = v; paint(); }))),
-      el('div', { class: 'b-grid' },
+        tile({ pad: 'lg' }, label('Sort'), select([{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], sort, (v) => { sort = v; paint(); })))),
+      region('actions', el('div', { class: 'b-grid' },
         btn('New trade', { icon: 'plus', wide: true, onClick: () => openTradeEditorSheet(ctx, null, reload) }),
-        btn('Manage', { icon: 'sliders', variant: 'ghost', wide: true, onClick: manageSheet })),
-      el('div', { class: 'b-row b-row--wrap' },
+        btn('Manage', { icon: 'sliders', variant: 'ghost', wide: true, onClick: manageSheet }))),
+      region('transfer', el('div', { class: 'b-row b-row--wrap' },
         btn('Export JSON', { sm: true, variant: 'ghost', onClick: async () => {
           const answer = await report(ctx, () => getJournalExport(journal === 'all' ? '' : journal), 'Journal exported');
           if (answer.ok) download(`yildirim-journal-${new Date().toISOString().slice(0, 10)}.json`, answer.result);
         } }),
         btn('Import JSON', { sm: true, variant: 'ghost', onClick: () => importSheet() }),
-        btn('Analyze', { sm: true, variant: 'ghost', onClick: () => ctx.go('analysis') })),
-      rows.length ? el('div', { class: 'b-list' }, ...rows.map(tradeRow))
-        : tile({ wide: true, pad: 'lg' }, label('No dossiers match'), hint('Clear a filter or file the first one.')));
+        btn('Analyze', { sm: true, variant: 'ghost', onClick: () => ctx.go('analysis') }))),
+      region('dossiers', rows.length ? el('div', { class: 'b-list' }, ...rows.map(tradeRow))
+        : tile({ wide: true, pad: 'lg' }, label('No dossiers match'), hint('Clear a filter or file the first one.'))),
+      region('detail', detailHost));
+    paintDetail();
+    if (restoreSearch != null) { const field = page.querySelector('.b-region--search input'); field?.focus(); field?.setSelectionRange(restoreSearch, restoreSearch); }
   }
 
+
+  function paintDetail() {
+    const trade = data.trades.find((entry) => String(entry.id) === String(selectedId));
+    const desktop = window.matchMedia('(min-width: 721px)').matches;
+    page.classList.toggle('has-dossier', Boolean(trade && desktop));
+    render(detailHost, desktop && trade ? tradeDetailContent(ctx, trade, {
+      close: () => { selectedId = null; detailDismissed = true; paint(); }, reload,
+      onDeleted: () => { selectedId = null; detailDismissed = false; },
+    }) : null);
+  }
   function importSheet() {
     const picker = el('input', { type: 'file', accept: 'application/json,.json', hidden: true });
     picker.addEventListener('change', async () => {
@@ -223,10 +253,10 @@ export default async function journalView(ctx) {
   if (ctx.parts[0] === 'new' || ctx.params?.new === '1') openTradeEditorSheet(ctx, null, reload);
   if (ctx.parts[0] === 'trade' && ctx.parts[1]) {
     const trade = data.trades.find((entry) => String(entry.id) === decodeURIComponent(ctx.parts[1]));
-    if (trade) openTradeDetailSheet(ctx, trade, null, reload);
+    if (trade && !window.matchMedia('(min-width: 721px)').matches) openTradeDetailSheet(ctx, trade, null, reload);
   }
-  off = [
+  off = [onDesktopEnter(paint),
     ctx.on?.('journal.changed', () => reload()),
   ].filter(Boolean);
-  return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
+  return { node: page, dispose: () => { disposed = true; off.forEach((dispose) => dispose()); } };
 }

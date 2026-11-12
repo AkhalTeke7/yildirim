@@ -1,7 +1,7 @@
 /**
  * The UI-style switch — shared by the two documents, owned by neither.
  *
- * `index.html` is the classic dashboard; `bento.html` is the second, mobile UI.
+ * `index.html` is the classic dashboard; `bento.html` is the independent Bento UI.
  * Both import this tiny module so a choice made in one is honoured in the other,
  * but no view, stylesheet or route is shared. The value lives in this browser,
  * because the choice is about *how this screen looks*, not about the phone's data.
@@ -59,15 +59,14 @@ export function switchUi(style, hash = (typeof location !== 'undefined' ? locati
   return value;
 }
 
-/**
- * Only the classic document auto-follows a saved Bento choice, and only on a
- * phone-sized window: desktop keeps the classic dashboard until the second UI
- * grows a desktop shape. A direct visit to /bento.html is always honoured.
- */
-export function followSavedStyleOnMobile() {
-  if (getUiStyle() !== 'bento' || !isMobileViewport()) return false;
+/** Follow the browser's explicit style choice at every viewport size. */
+export function followSavedStyle() {
+  if (getUiStyle() !== 'bento') return false;
   if (typeof location !== 'undefined') {
     location.replace(`/bento.html${location.hash || ''}`);
   }
   return true;
 }
+
+// Keep the former export for integrations using the old name.
+export const followSavedStyleOnMobile = followSavedStyle;

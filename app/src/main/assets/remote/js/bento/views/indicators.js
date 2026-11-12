@@ -1,3 +1,4 @@
+import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
 /**
  * Indicators & Pine — the shared library, per-chart attachments and interpreter.
  *
@@ -19,6 +20,9 @@ const DEFAULT_CODE = '//@version=6\nindicator("My study", overlay = true)\nplot(
 
 export default async function indicatorsView(ctx) {
   const page = el('div', { class: 'b-stack' });
+  const editorHost = el('div', { class: 'b-desktop-only b-pine-editor' });
+  let disposed = false;
+  let editorGeneration = 0;
   let target = { symbol: '', interval: '' };
   let library = [];
   let attached = [];
@@ -83,14 +87,15 @@ export default async function indicatorsView(ctx) {
   function paint() {
     const attachedCards = attached.length ? attached.map(attachedCard) : [hint('Nothing attached to this chart.')];
     const libraryCards = library.length ? library.map(libraryCard) : [hint('The library is empty.')];
-    render(page,
-      crumb('Markets', () => ctx.go('markets')),
-      titleRow('Indicators', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New script', onClick: () => scriptEditor(null) }) }),
-      hint(`Engine ${compatibility.engine || '—'} · v${(compatibility.versions || []).join('/v') || '—'} · ${target.symbol || 'no chart open'} ${target.interval || ''}`),
-      issues.length ? tile({ tone: 'plum', wide: true, pad: 'lg' }, label('Run issues'), ...issues.map((issue) => hint(issue))) : null,
-      tile({ wide: true, pad: 'lg' }, label('On this chart'), ...attachedCards),
-      tile({ wide: true, pad: 'lg' }, label('Library'), ...libraryCards),
-      btn('New script', { icon: 'plus', wide: true, onClick: () => scriptEditor(null) }));
+    renderWorkspace(page, 'indicators',
+      region('crumb', crumb('Markets', () => ctx.go('markets'))),
+      region('heading', titleRow('Indicators', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New script', onClick: () => scriptEditor(null) }) })),
+      region('intro', hint(`Engine ${compatibility.engine || '—'} · v${(compatibility.versions || []).join('/v') || '—'} · ${target.symbol || 'no chart open'} ${target.interval || ''}`)),
+      region('issues', issues.length ? tile({ tone: 'plum', wide: true, pad: 'lg' }, label('Run issues'), ...issues.map((issue) => hint(issue))) : null),
+      region('attachments', tile({ wide: true, pad: 'lg' }, label('On this chart'), ...attachedCards)),
+      region('library', tile({ wide: true, pad: 'lg' }, label('Library'), ...libraryCards)),
+      region('editor', editorHost),
+      region('actions', btn('New script', { icon: 'plus', wide: true, onClick: () => scriptEditor(null) })));
   }
 
   async function attach(script) {
@@ -116,11 +121,13 @@ export default async function indicatorsView(ctx) {
   }
 
   async function scriptEditor(script) {
+    const ticket = ++editorGeneration;
     let full = script;
     if (script?.id) {
       try { full = { ...script, ...(await getScript(script.id)) }; }
       catch (error) { ctx.toast(error.message, { tone: 'error' }); }
     }
+    if (disposed || ticket !== editorGeneration) return;
     const builtin = Boolean(script?.builtin || script?.builtIn);
     const name = input({ value: full?.name || '', label: 'Name' });
     const code = textarea({ value: full?.code || DEFAULT_CODE, label: 'Pine Script' });
@@ -131,8 +138,7 @@ export default async function indicatorsView(ctx) {
       if (!picked) return;
       code.value = await picked.text();
     });
-    openSheet({ eyebrow: script ? 'Edit script' : 'New script', title: full?.name || 'Pine Script',
-      body: el('div', { class: 'b-stack' },
+    const body = el('div', { class: 'b-stack' },
         tile({ wide: true, pad: 'lg' }, label('Name'), name, label('Code'), code, file,
           btn('Import .pine', { sm: true, variant: 'ghost', onClick: () => file.click() }),
           hint(builtin ? 'A bundled sample: saving creates a copy and leaves the original untouched.'
@@ -145,7 +151,14 @@ export default async function indicatorsView(ctx) {
             code: code.value,
           }), 'Script saved');
           if (answer.ok) { ctx.closeSheet(); await reload(); }
-        } })) });
+        } }));
+    if (window.matchMedia('(min-width: 721px)').matches) {
+      render(editorHost, titleRow(full?.name || 'My study'), body,
+        btn('Run it now', { icon: 'trend', wide: true, onClick: async () => {
+          const answer = await report(ctx, () => runIndicator({ code: code.value, ...target }), 'Script evaluated');
+          if (answer.ok && answer.result?.error) ctx.toast(answer.result.error.message || 'Script failed', { tone: 'error' });
+        } }));
+    } else openSheet({ eyebrow: script ? 'Edit script' : 'New script', title: full?.name || 'Pine Script', body });
   }
 
   function rename(script) {
@@ -220,6 +233,7 @@ export default async function indicatorsView(ctx) {
   }
 
   await reload();
-  const off = [ctx.on?.('indicators.changed', () => reload().catch(() => {}))].filter(Boolean);
-  return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
+  if (window.matchMedia('(min-width: 721px)').matches) await scriptEditor(library[0] || null);
+  const off = [onDesktopEnter(() => { if (!editorHost.childElementCount) scriptEditor(library[0] || null); }),ctx.on?.('indicators.changed', () => reload().catch(() => {}))].filter(Boolean);
+  return { node: page, dispose: () => { disposed = true; ++editorGeneration; off.forEach((dispose) => dispose()); } };
 }

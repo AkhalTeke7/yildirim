@@ -1,3 +1,4 @@
+import { dossierContent } from './dossier.js';
 /**
  * Bento's shared flow sheets — Classic's behaviour, drawn with Bento tiles.
  *
@@ -23,7 +24,7 @@ import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { positionTrace } from '../drawing/position-trace.js';
 import { downscaleImage } from '../image-downscale.js';
 import {
-  aggregateHistory, mergeAggregated, advanceHistoryTrade,
+  aggregateHistory, mergeAggregated, advanceHistoryTrade, openHistoryTrade, closeHistoryTrade,
 } from '../historical-simulation.js';
 import {
   REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS, REPLAY_SEED_BARS, SUPPORTED_MINUTES,
@@ -129,11 +130,12 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null) {
   fields.note.value = draft.note;
 
   async function save(event) {
+    const button = event.currentTarget; // currentTarget is null after the first await.
     error.textContent = '';
     if (!validDate(draft.journalDate)) { error.textContent = 'Enter a valid date in YYYY-MM-DD format'; return; }
     if (!selected.size) { error.textContent = 'Pick at least one strategy'; return; }
     if (!draft.note.trim() && !draft.images.length) { error.textContent = 'Add notes or at least one chart'; return; }
-    event.currentTarget.disabled = true;
+    button.disabled = true;
     const payload = {
       ...draft, journalDate: draft.journalDate.trim(), strategies: [...selected],
       images: draft.images, pnl: draft.pnl.trim(), tags: draft.tags.trim(), note: draft.note.trim(),
@@ -141,7 +143,7 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null) {
     if (!trade) payload.createdAt = Date.now();
     const answer = await report(ctx, () => (trade ? updateTrade(trade.id, payload) : saveTrade(payload)),
       trade ? 'Trade saved' : 'Trade added');
-    if (!answer.ok) { event.currentTarget.disabled = false; return; }
+    if (!answer.ok) { button.disabled = false; return; }
     sheet.close();
     await reload?.();
   }
@@ -219,24 +221,25 @@ export function openCalendarDaySheet(ctx, date, trades, reload = null) {
   return sheet;
 }
 
+/** One dossier design; desktop mounts it inline, mobile uses the Bento sheet. */
+export function tradeDetailContent(ctx, trade, { close, reload, onDeleted } = {}) {
+  return dossierContent(trade, {
+    close,
+    edit: () => openTradeEditorSheet(ctx, trade, async () => { await reload?.(); }),
+    share: () => openShareCardSheet(ctx, trade),
+    copy: () => shareTradeText(ctx, trade),
+    duplicate: async () => { const answer = await report(ctx, () => duplicateTrade(trade.id), 'Trade duplicated'); if (answer.ok) await reload?.(); },
+    delete: async () => {
+      if (!window.confirm(`Delete ${trade.pair || 'this dossier'}? This cannot be undone.`)) return;
+      const answer = await report(ctx, () => deleteTrade(trade.id), 'Dossier deleted');
+      if (answer.ok) { close?.(); await onDeleted?.(); await reload?.(); }
+    },
+  });
+}
 export function openTradeDetailSheet(ctx, trade, reload = null, pageReload = null) {
-  const sheet = bentoSheet({ eyebrow: 'Dossier', title: trade.pair || 'Trade' });
-  const kv = (name, value) => tile({ pad: 'sm' }, label(name), mono(String(value ?? '—')));
-  sheet.repaint(
-    crumb('Journal', () => sheet.close()),
-    titleRow(`${trade.pair || 'Trade'} · ${trade.direction || ''}`),
-    el('div', { class: 'b-grid' },
-      kv('Date', trade.journalDate), kv('Result', trade.outcome || trade.result),
-      kv('Entry', trade.entry), kv('Stop', trade.stop), kv('Target', trade.target),
-      kv('Exit', trade.exit), kv('P&L', trade.pnl), kv('Risk', trade.risk),
-      kv('Strategies', (trade.strategies || []).join(', ') || trade.strategy), kv('Tags', trade.tags)),
-    tile({ wide: true, pad: 'lg' }, label('Notes'), hint(trade.note || '—')),
-    ...(trade.images || []).map((image) => tile({ wide: true, pad: 'sm' },
-      el('img', { src: imageSrc(image.url || image.src || ''), alt: image.caption || 'Chart', style: { width: '100%', borderRadius: '10px' } }))),
-    btn('Share card', { variant: 'ghost', wide: true, onClick: () => openShareCardSheet(ctx, trade) }),
-    btn('Copy summary', { variant: 'quiet', wide: true, onClick: () => shareTradeText(ctx, trade) }),
-    btn('Duplicate', { variant: 'ghost', wide: true, onClick: () => act(ctx, 'Duplicate', () => duplicateTrade(trade.id), 'Trade duplicated', async () => { await reload?.(); await pageReload?.(); }) }),
-    btn('Edit', { wide: true, onClick: () => openTradeEditorSheet(ctx, trade, async () => { await pageReload?.(); await reload?.(); sheet.close(); }) }));
+  const sheet = bentoSheet({ eyebrow: 'Trade journal', title: trade.pair || 'Dossier' });
+  sheet.panel.classList.add('b-dossier-sheet');
+  sheet.repaint(tradeDetailContent(ctx, trade, { close: sheet.close, reload: async () => { await reload?.(); await pageReload?.(); } }));
   return sheet;
 }
 
@@ -413,7 +416,7 @@ function snapshotIntervalMs(snapshot) {
 }
 
 /** Same plan detection, verdict, attachments and payload as Classic's sheet. */
-export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onSaved = null } = {}) {
+export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onSaved = null, simulation = null } = {}) {
   if (!snapshot?.symbol) { ctx.toast('Choose an instrument first', { tone: 'error' }); return null; }
   const drawings = chart?.getDrawings?.() || [];
   const plan = detectTradePlan(drawings);
@@ -480,7 +483,8 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
   }
   const newFolder = input({ label: 'New journal', placeholder: 'Scalp live' });
   async function save(event) {
-    event.currentTarget.disabled = true;
+    const button = event.currentTarget; // currentTarget is null after the first await.
+    button.disabled = true;
     error.textContent = 'Filing…';
     try {
       const [sessions] = await Promise.all([getSessions().catch(() => null)]);
@@ -506,6 +510,15 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
         images: [...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
           ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 }))],
         createdAt: Date.now(),
+        ...(simulation ? {
+          direction: simulation.position.side === 'LONG' ? 'Long' : 'Short',
+          entry: String(simulation.position.entry), stop: String(simulation.position.stop ?? ''),
+          target: String(simulation.position.target ?? ''), exit: simulation.open ? '' : String(simulation.exitPrice),
+          result: simulation.open ? 'OPEN' : simulation.net > 0 ? 'WIN' : simulation.net < 0 ? 'LOSS' : 'BE',
+          pnl: simulation.open ? '' : `${(100 * simulation.net / (simulation.position.entry * simulation.position.quantity)).toFixed(2)}%`,
+          journal: 'backtest', tags: 'replay,simulated',
+          note: `${typed}\nSIMULATED ONLY · ${simulation.position.quantity} units · spread ${simulation.position.spread} · fee ${simulation.position.fee} per side\nNet ${simulation.net.toFixed(2)} quote currency${simulation.ambiguous ? ' · ambiguous candle, conservative STOP' : ''}${simulation.uncertain ? ' · crossed a data gap; outcome uncertain' : ''}`,
+        } : {}),
       };
       const saved = await saveTrade(payload);
       sheet.close();
@@ -513,7 +526,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       await onSaved?.(saved);
     } catch (e) {
       error.textContent = e.message || 'Could not file the entry';
-      event.currentTarget.disabled = false;
+      button.disabled = false;
     }
   }
   sheet.repaint(
@@ -672,7 +685,9 @@ const utcMinus5 = (ms) => new Date(ms - 5 * 3600_000).toISOString().slice(0, 16)
  * modal or a second chart engine.
  */
 export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
-  const sheet = bentoSheet({ eyebrow: 'Historical replay', title: symbol });
+  const sheet = host?.createPrompt
+    ? host.createPrompt({ eyebrow: 'Historical replay', title: symbol })
+    : bentoSheet({ eyebrow: 'Historical replay', title: symbol });
   const overlay = el('div', { class: 'b-replay-panel', role: 'group',
     'aria-label': 'Historical replay controls', hidden: true });
   let observer = null;
@@ -750,6 +765,71 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     return { last, ratio: span > 0 && last
       ? Math.max(0, Math.min(1, (last.t - sessionStart) / span)) : 0 };
   }
+  const simulationDraft = { quantity: '1', stop: '', target: '', spread: '0', fee: '0' };
+  const simulationFields = Object.fromEntries(Object.entries(simulationDraft).map(([key, value]) => [key,
+    input({ value, label: `Simulated ${key}`, type: 'number', onInput: (text) => { simulationDraft[key] = text; } })]));
+  function currentSimulation() {
+    const last = bars.at(-1);
+    if (position && last) return { ...closeHistoryTrade(position, last), open: true, uncertain };
+    return trades.at(-1) || null;
+  }
+  function simulationAction(action) {
+    if (busy || running) return;
+    try { action(); } catch (error) { setMessage(error.message); }
+    paint();
+  }
+  function openPosition(side) {
+    position = openHistoryTrade(side, bars.at(-1), Number(simulationDraft.quantity),
+      simulationDraft.stop.trim() ? Number(simulationDraft.stop) : null,
+      simulationDraft.target.trim() ? Number(simulationDraft.target) : null,
+      Number(simulationDraft.spread), Number(simulationDraft.fee));
+    uncertain = false;
+    setMessage(`${side} simulated at ${position.entry}. No broker order is sent.`);
+  }
+  function closePosition() {
+    if (!position) return;
+    const trade = { ...closeHistoryTrade(position, bars.at(-1)), uncertain };
+    trades.push(trade); if (uncertain) uncertainCount += 1;
+    position = null; uncertain = false;
+    setMessage(`Closed simulated position · net ${trade.net.toFixed(2)} quote currency`);
+  }
+  function paintInspector() {
+    if (!host?.inspector || !started) return;
+    const simulation = currentSimulation();
+    const last = bars.at(-1);
+    const percent = simulation ? 100 * simulation.net / (simulation.position.entry * simulation.position.quantity) : null;
+    const numeric = (value) => Number.isFinite(value) ? Number(value).toFixed(2) : '—';
+    render(host.inspector,
+      tile({ tone: 'violet', wide: true, pad: 'sm' }, label('Historical replay · simulated only'),
+        mono(`${utcMinus5(last?.t || sessionStart)} · UTC−5`), hint(message)),
+      tile({ tone: 'teal', wide: true, pad: 'lg', class: 'b-replay-position' },
+        label(position ? `Simulated position · ${position.side}` : simulation ? `Last simulated trade · ${simulation.reason}` : 'Simulated position'),
+        el('strong', { class: 'b-tile__value', text: percent == null ? 'No position' : `${percent >= 0 ? '+' : ''}${percent.toFixed(2)}%` }),
+        hint(simulation ? `Net ${numeric(simulation.net)} quote currency · ${simulation.position.quantity} units · fees included` : 'Set size and optional protection, then open at the last revealed close.'),
+        simulation ? el('div', { class: 'b-replay-levels' },
+          mono(`Entry ${numeric(simulation.position.entry)}`), mono(`Stop ${numeric(simulation.position.stop)}`),
+          mono(`Target ${numeric(simulation.position.target)}`), mono(`Exit ${simulation.open ? 'Open' : numeric(simulation.exitPrice)}`)) : null,
+        uncertain || simulation?.uncertain || simulation?.ambiguous ? hint('Uncertain outcome: data gap or both levels touched. No clean win is inferred.') : null,
+        el('div', { class: 'b-replay-order-fields' }, ...Object.entries(simulationFields).map(([key, field]) =>
+          el('label', {}, label(key), field))),
+        el('div', { class: 'b-row b-row--wrap' },
+          position ? btn('Close now', { sm: true, disabled: busy || running, onClick: () => simulationAction(closePosition) }) :
+            [btn('Open long', { sm: true, disabled: busy || running, onClick: () => simulationAction(() => openPosition('LONG')) }),
+             btn('Open short', { sm: true, variant: 'ghost', disabled: busy || running, onClick: () => simulationAction(() => openPosition('SHORT')) })],
+          position ? btn('Move levels', { sm: true, variant: 'ghost', disabled: busy || running, onClick: () => simulationAction(() => {
+            const updated = openHistoryTrade(position.side, bars.at(-1), position.quantity,
+              simulationDraft.stop.trim() ? Number(simulationDraft.stop) : null,
+              simulationDraft.target.trim() ? Number(simulationDraft.target) : null, position.spread, position.fee);
+            position = { ...position, stop: updated.stop, target: updated.target };
+            setMessage('Simulated stop and target updated; entry and fees are unchanged.');
+          }) }) : null)),
+      tile({ tone: 'lime', wide: true, pad: 'lg' }, label('Replay journal'),
+        hint(`${trades.length} closed simulation(s) · ${uncertainCount} crossed a gap`),
+        ...trades.slice(-3).map((trade) => mono(`${trade.position.side} · ${trade.reason} · ${numeric(trade.net)}`)),
+        btn('Send simulation to journal', { wide: true, disabled: !simulation, onClick: sendJournal })),
+      tile({ tone: 'navy', wide: true, pad: 'sm' }, label('HistData bid M1 · fixed UTC−5'),
+        hint('Only revealed candles. Spread and per-side fees are explicit. Nothing here places a real trade.')));
+  }
   function paintOverlay(visible) {
     const { last, ratio } = progress(visible);
     render(overlay,
@@ -804,6 +884,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         timeframeLabel: `${labelForMinutes(timeframe)} REPLAY`,
       });
       paintOverlay(visible);
+      paintInspector();
       return;
     }
     paintPrompt(visible);
@@ -988,7 +1069,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         if (position) {
           const result = advanceHistoryTrade(position, bar);
           if (result.trade) {
-            trades.push(result.trade);
+            trades.push({ ...result.trade, uncertain });
             if (uncertain) uncertainCount += 1;
             uncertain = false; position = null;
             setMessage(result.trade.ambiguous
@@ -1048,7 +1129,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     }
   }
   function sendJournal() {
-    if (host?.onSendToJournal) { host.onSendToJournal(); return; }
+    if (host?.onSendToJournal) { host.onSendToJournal(currentSimulation()); return; }
     const visible = visibleCandles();
     openSendToJournalSheet(ctx, {
       snapshot: { symbol, interval: intervalForMinutes(timeframe),
@@ -1062,6 +1143,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     bars = []; context = []; position = null; trades = []; pendingGap = false;
     sessionStart = 0; sessionEnd = 0; contextCache.clear();
     overlay.remove();
+    host?.inspector?.replaceChildren();
     if (sheet.panel.isConnected) sheet.close();
     host?.exit?.();
     disposed = true;
@@ -1072,6 +1154,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     running = false; downloading = false; stopDownload = true;
     window.clearTimeout(timer); window.clearTimeout(progressTimer);
     overlay.remove();
+    host?.inspector?.replaceChildren();
     if (started) host?.exit?.();
     disposed = true;
     observer?.disconnect();

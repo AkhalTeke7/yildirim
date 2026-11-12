@@ -1,3 +1,4 @@
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * AI console — skills, threads, streaming turns, proposals and provider keys.
  *
@@ -14,7 +15,7 @@ import {
 } from '../actions.js';
 import {
   btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
-  select, textarea, tile, titleRow, toggle,
+  select, textarea, tile, titleRow, toggle, flower,
 } from '../kit.js';
 
 const STARTERS = [
@@ -26,6 +27,7 @@ const STARTERS = [
 export default async function aiView(ctx) {
   const page = el('div', { class: 'b-stack' });
   const threadRoot = el('div', { class: 'b-stack' });
+  const providerDetails = el('div', { class: 'b-desktop-only b-ai-provider-details' });
   const proposalRoot = el('div', { class: 'b-stack' });
   let skills = [];
   let providers = [];
@@ -38,6 +40,8 @@ export default async function aiView(ctx) {
   let draft = '';
   let composer = null;
   let disposed = false;
+  let usedTools = [];
+  let threadGeneration = 0;
 
   async function loadSkills() {
     const payload = await getSkills();
@@ -53,8 +57,9 @@ export default async function aiView(ctx) {
   }
   async function loadThread() {
     if (!active) { messages = []; paint(); return; }
+    const ticket = ++threadGeneration;
     const payload = await getThread(active);
-    if (disposed) return;
+    if (disposed || ticket !== threadGeneration) return;
     messages = payload.messages || [];
     proposals = [];
     paint();
@@ -62,7 +67,8 @@ export default async function aiView(ctx) {
 
   function skillCard(entry) {
     const builtin = Boolean(entry.builtin || entry.builtIn);
-    return tile({ wide: true, pad: 'sm' },
+    return tile({ wide: true, pad: 'sm', class: `b-ai-skill${entry.id === active ? ' is-active' : ''}` },
+      el('span', { class: 'b-desktop-only b-ai-skill-flower' }, flower({ glyphIcon: 'sparkles', color: 'var(--accent)', size: 32 })),
       chip(entry.name || entry.id, { active: entry.id === active, onClick: () => {
         active = entry.id;
         paint();
@@ -94,7 +100,7 @@ export default async function aiView(ctx) {
       text.value = prompt;
       text.focus();
     } }, hint(prompt)));
-    return el('div', { class: 'b-stack' }, ...starters, text, sendButton);
+    return el('div', { class: 'b-stack b-ai-composer' }, ...starters, text, sendButton);
   }
 
   function paint() {
@@ -102,9 +108,9 @@ export default async function aiView(ctx) {
     const skill = skills.find((entry) => entry.id === active);
     const provider = providers.find((entry) => entry.id === activeProvider);
     const skillCards = skills.length ? skills.map(skillCard) : [hint('No skills on this phone.')];
-    render(page,
-      titleRow('AI console', { right: circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'Provider keys', onClick: providerSheet }) }),
-      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+    renderWorkspace(page, 'ai',
+      region('heading', titleRow('AI console', { right: circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'Provider keys', onClick: providerSheet }) })),
+      region('provider', providerDetails, tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
         label(skill?.name || 'No skill selected'),
         el('span', { class: 'b-tile__value b-tile__value--md', text: skill?.tagline || 'Dossier Mode' }),
         hint(`${provider?.name || activeProvider} · ${provider?.model || provider?.defaultModel || 'default model'} · keys stay on the phone`),
@@ -112,33 +118,74 @@ export default async function aiView(ctx) {
           btn('New skill', { sm: true, variant: 'ghost', onClick: skillSheet }),
           btn('New chat', { sm: true, variant: 'quiet', onClick: newChat }),
           btn('Export', { sm: true, variant: 'quiet', onClick: exportHistory }),
-          btn('Wipe', { sm: true, variant: 'quiet', onClick: wipeHistory }))),
-      tile({ wide: true, pad: 'lg' }, label('Skills'), ...skillCards),
-      tile({ wide: true, pad: 'lg' }, label('Conversation'), threadRoot, proposalRoot, composerRoot()));
+          btn('Wipe', { sm: true, variant: 'quiet', onClick: wipeHistory })))),
+      region('skills', tile({ wide: true, pad: 'lg' }, label('Skills'), ...skillCards)),
+      region('conversation', tile({ wide: true, pad: 'lg' },
+        el('div', { class: 'b-desktop-only b-ai-conversation-head' }, el('strong', { text: skill?.name || 'Conversation' }),
+          chip(provider?.name || activeProvider, { sm: true, onClick: providerSheet }),
+          btn('New chat', { sm: true, variant: 'ghost', onClick: newChat })),
+        label('Conversation'), threadRoot, proposalRoot, composerRoot())));
     paintThread();
   }
 
-  function paintThread() {
-    const nodes = messages.map((message) => tile({ tone: message.role === 'user' ? 'violet' : '', wide: true, pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' }, mono(message.role || 'assistant'),
-        mono(new Date(message.time || Date.now()).toLocaleString())),
-      el('div', { style: { whiteSpace: 'pre-wrap', marginTop: '8px', lineHeight: '1.6' } }, markdown(message.content || ''))));
-    if (streaming) {
-      nodes.push(tile({ tone: 'teal', wide: true, pad: 'lg' },
-        label('Streaming'),
-        (streaming.tools || []).length ? mono(`tools · ${streaming.tools.join(', ')}`) : null,
-        el('div', { style: { whiteSpace: 'pre-wrap', marginTop: '8px', lineHeight: '1.6' } }, markdown(streaming.text || '…'))));
+  /** Lay out the model's actual Markdown as a report, not invented KPI tiles.
+   * The existing safe renderer still owns links, tables, code and escaping. */
+  function reportContent(content) {
+    const parsed = markdown(content || '');
+    const report = el('div', { class: 'b-ai-report' });
+    let section = null;
+    for (const node of [...parsed.childNodes]) {
+      if (!section || /^H[1-6]$/.test(node.nodeName)) {
+        section = el('section', { class: `b-ai-report-section${report.childElementCount === 0 ? ' b-ai-report-lead' : ''}` });
+        report.append(section);
+      }
+      if (node.nodeName === 'TABLE' || node.querySelector?.('table')) {
+        report.append(el('section', { class: 'b-ai-report-data', 'aria-label': 'Model report data' }, node));
+        section = null;
+      } else if (node.nodeName === 'BLOCKQUOTE') {
+        report.append(el('aside', { class: 'b-ai-report-caveat' }, label('Model note · verify independently'), node)); section = null;
+      } else section.append(node);
     }
-    render(threadRoot, ...(nodes.length ? nodes : [hint('Ask anything. The answer streams in from the phone.')]));
+    return report;
+  }
+  function paintProviderDetails() {
+    const provider = providers.find((entry) => entry.id === activeProvider);
+    render(providerDetails,
+      tile({ tone: 'lime', art: 'bc', pad: 'lg' }, label('Active provider'),
+        flower({ glyphIcon: 'sparkles', color: 'var(--on-accent)', size: 38 }),
+        el('h2', { text: provider?.name || activeProvider }),
+        mono(provider?.model || provider?.defaultModel || 'Phone default model'),
+        chip(provider?.keyless ? 'No key required' : provider?.hasKey ? 'Key saved on phone' : 'Key not configured', { sm: true }),
+        btn('Provider keys', { sm: true, variant: 'ghost', onClick: providerSheet })),
+      tile({ pad: 'lg' }, label('This turn · tools'),
+        usedTools.length ? el('div', { class: 'b-stack' }, ...usedTools.map((tool) => mono(`✓ ${tool}`))) : hint('No tool calls reported for this turn.'),
+        hint(sending ? 'Streaming from the phone…' : 'Ready for your next question')),
+      tile({ tone: 'navy', art: 'ab', pad: 'lg' }, label('Keys stay server-side'),
+        hint('The phone runs the provider and tools. Report values and proposals are model output, not independent market verification.')));
+  }
+  function paintThread() {
+    const nodes = messages.map((message) => el('article', { class: `b-ai-message b-ai-message--${message.role === 'user' ? 'user' : 'assistant'}` },
+      el('div', { class: 'b-ai-message-meta b-row b-row--between' },
+        el('div', { class: 'b-row' }, flower({ glyphIcon: message.role === 'user' ? 'sparkles' : 'bolt', color: 'var(--accent)', size: 24 }),
+          mono(message.role === 'user' ? 'You' : 'Yildirim AI')),
+        mono(new Date(message.time || Date.now()).toLocaleString())),
+      message.role === 'user' ? el('p', { class: 'b-dossier-prose', text: message.content || '' }) : reportContent(message.content)));
+    if (streaming) nodes.push(el('article', { class: 'b-ai-message b-ai-message--streaming', role: 'status' },
+      label('Streaming · phone response'), reportContent(streaming.text || 'Waiting for the provider…')));
+    render(threadRoot, ...(nodes.length ? nodes : [tile({ tone: 'violet', art: 'ab', pad: 'lg' },
+      flower({ glyphIcon: 'sparkles', color: 'var(--accent)', size: 44 }), titleRow('Ask the market'),
+      hint('Choose a skill and ask a question. Your real conversation and tool results will appear here.'))]));
     paintProposals();
+    paintProviderDetails();
   }
 
   function paintProposals() {
     render(proposalRoot, ...proposals.map((proposal, index) => tile({ tone: 'plum', wide: true, pad: 'lg' },
-      label('Proposed alert'), mono(`${proposal.pair || ''} ${proposal.direction || 'level'} ${proposal.level || ''}`),
+      el('div', { class: 'b-row b-row--between' }, flower({ glyphIcon: 'bell', color: 'var(--accent)', size: 32 }), label('Proposed alert · review before saving')),
+      el('strong', { class: 'b-tile__value b-tile__value--md', text: `${proposal.pair || 'No instrument'} · ${proposal.level ?? 'No level'}` }),
       hint(proposal.note || ''),
       el('div', { class: 'b-row b-row--wrap' },
-        btn('Save as alert', { sm: true, onClick: async () => {
+        btn('Save as alert', { sm: true, disabled: !proposal.pair || !Number.isFinite(Number(proposal.level)) || Number(proposal.level) <= 0, onClick: async () => {
           const answer = await report(ctx, () => saveAlert({
             pair: proposal.pair, target: proposal.level,
             note: proposal.note || `Proposed by the ${active} skill`,
@@ -153,6 +200,7 @@ export default async function aiView(ctx) {
     const message = (textNode?.value || draft || '').trim();
     if (!message || !active || sending) return;
     sending = true;
+    usedTools = [];
     draft = '';
     messages = [...messages, { role: 'user', content: message, time: Date.now() }];
     streaming = { runId: '', skillId: active, text: '', tools: [] };
@@ -301,9 +349,10 @@ export default async function aiView(ctx) {
       if (!data || data.skillId !== active) return;
       streaming = streaming || { runId: data.runId, skillId: data.skillId, text: '', tools: [] };
       streaming.tools = [...streaming.tools, data.tool].filter(Boolean);
+      usedTools = [...new Set([...usedTools, data.tool].filter(Boolean))];
       paintThread();
     }),
-    ctx.on('ai.proposal', (data) => { if (data?.proposal) { proposals.push(data.proposal); paintProposals(); } }),
+    ctx.on('ai.proposal', (data) => { if (data?.proposal && (!data.skillId || data.skillId === active)) { proposals.push(data.proposal); paintProposals(); } }),
     ctx.on('messages.changed', (data) => {
       if (!data || data.skillId !== active) return;
       messages = data.messages || messages;

@@ -578,29 +578,66 @@ export function calendarGrid(opts = {}) {
 /* ---------------------------------------------------------- sheets & toasts */
 
 let activeSheet = null;
-
+const sheetStack = [];
+let sheetSerial = 0;
+let savedBodyOverflow = '';
+function sheetKey(event) {
+  if (!activeSheet) return;
+  if (event.key === 'Escape') {
+    event.preventDefault(); event.stopPropagation(); closeSheet(); return;
+  }
+  if (event.key !== 'Tab') return;
+  const items = [...activeSheet.panel.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')]
+    .filter((node) => node.getClientRects().length);
+  const first = items[0], last = items.at(-1);
+  if (event.shiftKey && (document.activeElement === first || !activeSheet.panel.contains(document.activeElement))) {
+    event.preventDefault(); last?.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !activeSheet.panel.contains(document.activeElement))) {
+    event.preventDefault(); first?.focus();
+  }
+}
 export function openSheet(opts = {}) {
-  closeSheet();
+  const chart = opts.chart === true || Boolean(activeSheet?.panel.classList.contains('b-chart-sheet'));
+  if (!opts.stack && !chart) while (activeSheet) closeSheet();
+  const previousFocus = document.activeElement;
+  if (activeSheet) { activeSheet.layer.hidden = true; activeSheet.layer.inert = true; }
+  if (!sheetStack.length) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', sheetKey, true);
+  }
   const body = el('div', { class: 'b-stack' }, opts.body || null, opts.actions || null);
-  const panel = el('div', { class: 'b-sheet', role: 'dialog', 'aria-modal': 'true' },
+  const titleId = `b-sheet-title-${++sheetSerial}`;
+  const panel = el('div', { class: `b-sheet${chart ? ' b-chart-sheet' : ''}`, tabindex: '-1', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
     el('div', { class: 'b-sheet__handle' }),
     el('div', { class: 'b-sheet__head' },
       el('div', {}, opts.eyebrow ? el('div', { class: 'b-sheet__eyebrow', text: opts.eyebrow }) : null,
-        el('h2', { class: 'b-title', text: opts.title || '' })),
-      circleBtn('close', { onClick: () => closeSheet(), label: 'Close' })),
-    body);
-  const layer = el('div', { class: 'b-sheet-layer' },
-    el('div', { class: 'b-sheet-layer__scrim', onClick: () => closeSheet() }), panel);
+        el('h2', { id: titleId, class: 'b-title', text: opts.title || '' })),
+      circleBtn('close', { onClick: () => closeSheet(sheet), label: 'Close' })), body);
+  const layer = el('div', { class: `b-sheet-layer${chart ? ' b-chart-sheet-layer' : ''}`, style: { zIndex: String(1200 + sheetStack.length * 10) } },
+    el('div', { class: 'b-sheet-layer__scrim', onClick: () => closeSheet(sheet) }), panel);
+  const sheet = { layer, panel, body, previousFocus, onClose: opts.onClose };
   document.body.appendChild(layer);
-  activeSheet = { layer, panel, body };
-  return { close: closeSheet, body, panel };
+  sheetStack.push(sheet); activeSheet = sheet;
+  requestAnimationFrame(() => { if (activeSheet === sheet) (panel.querySelector('button') || panel).focus({ preventScroll: true }); });
+  return { node: layer, layer, panel, body, close: () => closeSheet(sheet) };
 }
 
-export function closeSheet() {
-  if (!activeSheet) return;
-  activeSheet.layer.remove();
-  activeSheet = null;
+export function closeSheet(target = activeSheet) {
+  // DOM event handlers sometimes pass their click event directly to closeSheet.
+  if (target instanceof Event) target = activeSheet;
+  if (!target || !sheetStack.includes(target)) return;
+  const removed = sheetStack.splice(sheetStack.indexOf(target));
+  activeSheet = sheetStack.at(-1) || null;
+  for (const sheet of removed.reverse()) { sheet.layer.remove(); sheet.onClose?.(); }
+  if (activeSheet) { activeSheet.layer.hidden = false; activeSheet.layer.inert = false; }
+  else {
+    document.body.style.overflow = savedBodyOverflow;
+    document.removeEventListener('keydown', sheetKey, true);
+  }
+  if (target.previousFocus?.isConnected) target.previousFocus.focus({ preventScroll: true });
 }
+export function closeAllSheets() { while (activeSheet) closeSheet(); }
 
 let toastLayer = null;
 export function toast(message, opts = {}) {

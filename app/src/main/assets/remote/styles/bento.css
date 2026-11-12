@@ -1011,3 +1011,142 @@ p { margin: 0; }
 .b-classic-chart-workspace { min-width: 0; width: 100%; }
 .b-screen:has(.b-classic-chart .chart-card--full) { animation: none; transform: none; }
 html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-chart) { overflow: hidden; }
+
+/* Chart actions use native Bento sheets, never Classic modal portals. Keep
+   them inside the viewport even in chart fullscreen and on handset browsers. */
+.b-sheet-layer[hidden] { display: none; }
+.b-sheet-layer:has(> .b-chart-sheet) { align-items: center; padding: 16px; }
+.b-chart-sheet { width: min(840px, 100%); max-height: calc(100dvh - 32px); border-radius: 28px; border-bottom: 1px solid var(--hairline); }
+.b-chart-sheet .b-sheet__handle { display: none; }
+.b-chart-sheet :is(.b-input, .b-select, .b-textarea) { min-width: 0; max-width: 100%; }
+.b-sheet.b-chart-sheet .b-textarea { min-height: 110px; }
+.b-chart-page { min-width: 0; }
+.b-chart-page :is(.b-region--crumb, .b-region--heading, .b-region--footer) { display: none; }
+.b-chart-page .b-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.b-chart-page .b-workspace > .b-region { grid-column: 1 / -1; grid-row: auto; min-width: 0; }
+.b-chart-dialog-content .b-chart-field { display: grid; gap: 10px; min-width: 0; }
+.b-chart-dialog-content .b-chart-field + .b-chart-field { margin-top: 16px; }
+.b-chart-dialog-content .b-row { flex-wrap: wrap; }
+.b-chart-dialog-content .hint { color: var(--ink-dim); }
+.b-chart-sheet .chart-layout-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.b-chart-sheet .chart-layout-item { display: flex; align-items: center; gap: 16px; text-align: start; padding: 20px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--surface); color: var(--ink); }
+.b-chart-sheet .chart-layout-item.is-active { background: var(--violet); color: var(--on-violet); }
+.b-chart-sheet .chart-layout-mini { display: grid; gap: 3px; width: 40px; height: 30px; flex-shrink: 0; }
+.b-chart-sheet .chart-layout-cell { border: 1px solid currentColor; border-radius: 3px; }
+.b-chart-sheet .chart-layout-item__label { flex: 1; }
+.b-chart-sheet .chart-layout-item__count { font-size: 11px; opacity: .6; }
+.b-chart-sheet .chart-interval-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; align-items: start; }
+.b-chart-sheet .chart-interval-family { border: 1px solid var(--hairline); border-radius: 20px; padding: 12px; background: var(--surface); }
+.b-chart-sheet .chart-interval-family__label { color: var(--ink-dim); font: 600 11px 'JetBrains Mono', monospace; padding: 8px; }
+.b-chart-sheet .chart-interval-item { display: flex; border-radius: 12px; }
+.b-chart-sheet .chart-interval-item--active { background: var(--accent); color: var(--on-accent); }
+.b-chart-sheet :is(.chart-interval-item__pick, .chart-interval-item__star) { border: 0; background: transparent; color: inherit; padding: 12px; }
+.b-chart-sheet .chart-interval-item__pick { flex: 1; text-align: start; }
+.b-chart-sheet .chart-interval-item__star { width: 42px; opacity: .5; }
+.b-chart-sheet .chart-interval-item__star.is-on { opacity: 1; }
+.b-chart-sheet .chart-interval-item__star-glyph svg { width: 16px; height: 16px; }
+.b-chart-sheet .chart-interval-item__star-glyph:not(.is-on) path { fill: transparent; }
+.b-toast-layer { z-index: 1500; }
+.b-chart-sheet .indicator-settings__row { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--surface); }
+.b-chart-sheet :is(.indicator-settings__chips, .indicator-settings__colors) { display: flex; flex-wrap: wrap; gap: 8px; }
+.b-chart-sheet :is(.indicator-swatch, .indicator-settings__color) { width: 36px; height: 36px; border-radius: 12px; border: 2px solid var(--hairline); padding: 3px; }
+.b-chart-sheet :is(.indicator-chip.is-on, .indicator-swatch.is-on) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Alerts: the reference's quick tiles, armed cards and level-led editor. */
+.b-alert-document .b-alert-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.b-alert-document .b-alert-quick > .b-tile { display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 18px; min-height: 190px; text-align: start; }
+.b-alert-quick__icons { display: flex; justify-content: space-between; align-items: center; }
+.b-alert-document .b-alert-quick strong { font: 700 23px/1.08 'Space Grotesk', sans-serif; letter-spacing: -.045em; max-width: 200px; }
+.b-alert-document .b-alert-quick .b-hint { color: inherit; opacity: .7; }
+.b-alert-document .b-armed-alerts { background: var(--surface); color: var(--ink); padding: 24px; }
+.b-armed-alerts__head { margin-bottom: 22px; flex-wrap: wrap; }
+.b-alert-list { display: grid; gap: 14px; }
+.b-alert-document .b-alert-compact { display: flex; gap: 14px; align-items: center; padding: 20px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface-2); min-width: 0; }
+.b-alert-compact > .b-flower { flex: 0 0 48px; }
+.b-alert-compact .b-grow { min-width: 0; }
+.b-alert-name { background: transparent; border: 0; color: var(--ink); text-align: start; padding: 0; font: 700 19px 'Space Grotesk', sans-serif; cursor: pointer; }
+.b-alert-document .b-alert-level-line { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; font-size: 12px; }
+.b-alert-direction { color: var(--ink-soft); font: 700 11px 'JetBrains Mono', monospace; }
+.b-alert-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; color: var(--ink-soft); margin: 12px 0 0; }
+.b-alert-row-actions { display: grid; justify-items: center; gap: 14px; margin-inline-start: auto; }
+.b-alert-document .b-alert-add { display: flex; gap: 12px; justify-content: center; align-items: center; padding: 22px; background: transparent; border: 2px dashed var(--hairline-strong); }
+.b-alert-document .b-empty { max-width: 580px; margin: auto; padding: 30px 10px; }
+.b-alert-document .b-empty__title { font-size: 27px; }
+.b-alert-document .b-empty .b-hint { font-size: 15px; line-height: 1.7; }
+.b-alert-form .b-alert-instrument { display: flex; align-items: center; gap: 16px; }
+.b-alert-instrument > .b-flower { flex: 0 0 48px; }
+.b-alert-instrument .b-label { color: inherit; opacity: .65; }
+.b-alert-instrument .b-select { font: 700 24px 'Space Grotesk', sans-serif; background-color: transparent; color: inherit; border: 0; border-radius: 0; padding-inline-start: 0; }
+.b-alert-instrument option { color: var(--ink); background: var(--surface); }
+.b-alert-form .b-alert-target { font: 700 clamp(26px, 3vw, 42px) 'Space Grotesk', sans-serif; letter-spacing: -.05em; background: transparent; border: 0; padding: 4px 0; min-width: 0; width: 100%; }
+.b-alert-level > .b-row { gap: 8px; align-items: center; }
+.b-alert-level > .b-row > .b-row { flex-shrink: 0; }
+.b-alert-level > .b-mono { margin-top: 12px; color: var(--ink-dim); font-size: 11px; }
+.b-alert-form .b-alert-note-field { background: transparent; border: 1px solid var(--hairline); }
+.b-alert-form .b-textarea { min-height: 70px; padding: 10px 0 0; border: 0; background: transparent; }
+.b-alert-delivery { display: flex; gap: 10px; flex-wrap: wrap; }
+.b-alert-delivery .b-chip { flex: 1; justify-content: center; padding: 14px; }
+.b-alert-delivery .b-chip--active { background: var(--violet); color: var(--on-violet); outline: 2px solid var(--accent); outline-offset: -2px; }
+.b-alert-confirmation > .b-chip { justify-self: start; }
+@media (max-width: 480px) {
+  .b-alert-document .b-alert-quick > .b-tile { padding: 22px; min-height: 170px; }
+  .b-alert-document .b-alert-quick .b-hint { display: none; }
+  .b-alert-document .b-armed-alerts { padding: 22px; }
+  .b-alert-document .b-alert-compact { padding: 14px; gap: 10px; }
+  .b-alert-name { font-size: 17px; }
+  .b-alert-level .b-circle { width: 38px; height: 38px; }
+}
+.b-alert-document .b-empty__art > .b-empty__sat--a { width: 44px; height: 44px; }
+.b-alert-document .b-empty__art > .b-empty__sat--b { width: 30px; height: 30px; }
+.b-alert-condition-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.b-alert-condition-chips .cond-pills { display: contents; }
+.b-alert-confirmation-details { border: 1px solid var(--hairline); border-radius: 18px; padding: 14px; }
+.b-alert-confirmation-details[hidden] { display: none; }
+.b-alert-confirmation-details > summary { color: var(--ink-soft); font-size: 12px; cursor: pointer; }
+.b-alert-confirmation-details[open] > summary { margin-bottom: 16px; }
+.b-alert-document .b-empty__art > .b-flower:not(.b-empty__sat) > g { transform: translate(26px, 26px) scale(2); }
+
+/* Bento chart instrument: one compact violet market card, not a native select.
+   Explicit styles also keep the canonical chart's scoped resets out of it. */
+.b-market-picker { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 16px; min-width: 0; width: min(580px, 100%); padding: 16px 22px; border: 0; border-radius: 28px; background: var(--violet); color: var(--on-violet); text-align: start; cursor: pointer; }
+.b-market-picker__art { position: absolute; z-index: -1; width: 240px; height: 180px; right: -50px; top: -60px; border-radius: 35% 65% 60% 40%; transform: rotate(-25deg); background: #fff1; pointer-events: none; }
+.b-market-picker__art::after { content: ''; position: absolute; inset: 50px 100px -20px -90px; border-radius: 40% 60% 45% 55%; background: #fff1; }
+.b-market-picker__mark { flex: 0 0 48px; display: grid; place-items: center; }
+.b-market-picker__copy { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.b-market-picker .b-label { color: inherit; opacity: .65; font-size: 10px; letter-spacing: .2em; }
+.b-market-picker__name { font: 700 clamp(19px, 2vw, 26px)/1.15 'Space Grotesk', sans-serif; letter-spacing: -.045em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.b-market-picker__status { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 10px 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); text-transform: uppercase; font: 700 10px 'JetBrains Mono', monospace; letter-spacing: .09em; }
+.b-market-picker__status::before { content: ''; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.b-market-picker__status[data-state='issue'] { background: var(--rose); color: var(--on-rose); }
+.b-market-picker__status[data-state='sync'], .b-market-picker__status[data-state='cached'] { background: #ffffff26; color: inherit; }
+.b-market-picker__arrow { flex: 0 0 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #0002; }
+.b-market-picker:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.b-market-picker:disabled { cursor: default; }
+.b-classic-chart .chart-head__market:has(.b-market-picker) .chart-head__details { display: none; }
+.b-instrument-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+.b-instrument-option { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; padding: 20px; border: 1px solid var(--hairline); border-radius: 24px; background: var(--surface); color: var(--ink); text-align: start; cursor: pointer; }
+.b-instrument-option__mark { flex: 0 0 48px; display: grid; place-items: center; }
+.b-instrument-option__copy { display: grid; gap: 7px; min-width: 0; flex: 1; }
+.b-instrument-option__copy strong { font: 700 17px 'Space Grotesk', sans-serif; }
+.b-instrument-option__copy .b-mono { color: var(--ink-dim); font-size: 9px; letter-spacing: .1em; overflow-wrap: anywhere; }
+.b-instrument-option__price { flex-shrink: 0; color: var(--ink-soft); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.b-instrument-option__check { display: none; color: var(--ink); }
+.b-instrument-option[aria-current='true'] { border-color: var(--accent); }
+.b-instrument-option[aria-current='true'] .b-instrument-option__check { display: flex; }
+.b-instrument-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.b-instrument-option:hover:not(:disabled) { background: var(--surface-2); }
+.b-instrument-option:disabled { cursor: wait; opacity: .7; }
+@media (max-width: 480px) {
+  .b-market-picker { padding: 14px; gap: 10px; border-radius: 24px; }
+  .b-market-picker__mark { flex-basis: 40px; }
+  .b-market-picker__mark .b-flower { width: 40px; height: 40px; }
+  .b-market-picker__arrow { flex-basis: 32px; height: 32px; }
+  .b-market-picker__status { padding: 8px; font-size: 8px; }
+  .b-instrument-option { padding: 16px; gap: 10px; }
+  .b-instrument-option__price { font-size: 11px; }
+}
+.b-instrument-option__copy strong { overflow-wrap: anywhere; }
+/* Resolve these aliases in the Bento document, before the shared chart's local
+   Classic palette can redefine --accent. Theme changes update them naturally. */
+:root { --b-market-accent: var(--accent); --b-market-on-accent: var(--on-accent); }
+.b-market-picker { --accent: var(--b-market-accent); --on-accent: var(--b-market-on-accent); }

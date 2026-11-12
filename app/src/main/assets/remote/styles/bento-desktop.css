@@ -785,3 +785,26 @@ body { background: var(--page); }
 .b-workspace--analysis .b-workspace-column > .b-region { width: 100%; }
 .b-workspace--analysis .b-workspace-column .b-result-card { min-height: 0; }
 .b-workspace--analysis .b-region--metrics .b-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* The alert reference is a desktop workspace, not a 390px phone enlarged. */
+.b-workspace--alerts.b-alert-document { grid-template-columns: minmax(0, 1fr); }
+.b-workspace--alerts.b-alert-document.has-alert-editor { grid-template-columns: minmax(0, 1.15fr) minmax(380px, .85fr); gap: 24px; }
+.b-alert-document > .b-region--feed { grid-column: 1; grid-row: 1; }
+.b-alert-document > .b-region--editor { grid-column: 2; grid-row: 1; }
+.b-alert-document .b-alert-editor { display: grid; gap: 18px; position: sticky; top: 18px; min-width: 0; }
+.b-alert-document .b-alert-editor[hidden] { display: none; }
+.b-alert-document .b-alert-quick > .b-tile > strong, .b-alert-document .b-alert-quick > .b-tile > .b-hint { grid-column: auto; }
+.b-alert-document:not(.has-alert-editor) .b-alert-list { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }
+.b-alert-document .b-alert-compact { flex-wrap: nowrap; }
+.b-alert-document .b-armed-alerts .b-empty { padding-block: 36px; }
+.b-alert-document .b-alert-editor > .b-title-row { display: flex; }
+.b-alert-document .b-alert-editor .b-title { display: block; font-size: 28px; }
+@media (max-width: 1100px) {
+  .b-workspace--alerts.b-alert-document.has-alert-editor { grid-template-columns: minmax(0, 1fr); }
+  .b-alert-document > .b-region--editor { grid-column: 1; grid-row: 1; }
+  .b-alert-document.has-alert-editor > .b-region--feed { grid-row: 2; }
+  .b-alert-document .b-alert-editor { position: static; }
+  .b-alert-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  .b-alert-form > :is(.b-alert-instrument, .b-alert-confirmation, .b-btn) { grid-column: 1 / -1; }
+}
+.b-alert-document .b-alert-editor .b-alert-form :is(.b-alert-target, .b-textarea, .b-select) { background: transparent; }

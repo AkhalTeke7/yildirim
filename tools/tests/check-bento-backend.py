@@ -99,8 +99,8 @@ assert "enum class ChartCommand" in classic_chart
 assert "LaunchedEffect(actions)" in classic_chart
 assert "BentoChartWorkspace(" in native_trade
 assert "ChartCommand.ARM_ALERT_LINE" in native_trade
-assert "ChartCommand.OPEN_FULLSCREEN" in native_trade
-assert "ChartCommand.OPEN_JOURNAL" in native_trade
+assert "onClick = { setFullscreen(true) }" in classic_chart
+assert "onClick = { openJournalSheet() }" in classic_chart
 assert "BentoCandleChart(" not in native_trade
 assert "Day range" not in native_trade and "Advanced chart tools" not in native_trade
 assert "val trades = remember(allTrades, scope, filters)" in native_tools

@@ -98,7 +98,11 @@ assert 'BentoChip("Expand"' not in workspaces, "the workspace must not expand in
 
 # ---------------------------------------------- every route, checked one by one
 for route, source in ROUTE_FILES.items():
-    assert f'BentoCapabilityWorkspace("{route}")' in source, f"{route} lost its in-page workspace"
+    if route == "markets":
+        # The requested picker is instrument-only; actions live on the actual chart.
+        assert "BentoChartWorkspace(" in source
+    else:
+        assert f'BentoCapabilityWorkspace("{route}")' in source, f"{route} lost its in-page workspace"
     assert f'"{route}" ->' in workspaces, f"{route} has no native capability mapping"
 assert len(ROUTE_FILES) == 15
 assert 'val key = bentoRouteFor(route)' in workspaces

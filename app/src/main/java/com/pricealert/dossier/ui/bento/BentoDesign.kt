@@ -436,7 +436,7 @@ fun BentoPage(
             .imePadding()
             .navigationBarsPadding()
             .padding(horizontal = 18.dp)
-            .padding(bottom = 112.dp),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) { content() }
 }
@@ -1056,6 +1056,7 @@ fun bentoPairGlyph(symbol: String, pair: String = ""): String = when {
     symbol.contains("EUR", ignoreCase = true) -> "€"
     symbol.contains("GBP", ignoreCase = true) -> "£"
     symbol.contains("JPY", ignoreCase = true) -> "¥"
+    symbol.contains("CHF", ignoreCase = true) -> "₣"
     symbol.contains("BTC", ignoreCase = true) -> "₿"
     symbol.contains("ETH", ignoreCase = true) -> "Ξ"
     else -> symbol.substringAfter(':').take(2).ifBlank { "FX" }

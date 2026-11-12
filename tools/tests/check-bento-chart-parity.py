@@ -52,7 +52,7 @@ checks = {
     ),
     "drawing tools rail (pinned, trend, rect, levels, position, undo/redo, trash)": (
         "internal fun ChartToolRail(" in modes
-        and "ChartCommand.OPEN_TOOLS" in bento
+        and ".clickable { toolsOpen = !toolsOpen }" in markets
         and "ChartCommand.OPEN_TOOLS -> toolsOpen = true" in markets
     ),
     "alert line armed on the chart, tap/drag to place the price": (
@@ -67,7 +67,7 @@ checks = {
     ),
     "full-screen / immersive chart mode": (
         "private fun FullscreenChartDialog(" in markets
-        and "ChartCommand.OPEN_FULLSCREEN" in bento
+        and 'onClick = { setFullscreen(true) }' in markets
         and "ChartCommand.OPEN_FULLSCREEN -> setFullscreen(true)" in markets
         and '"fullscreen" in bentoRouteParts(route)' in bento
     ),
@@ -75,12 +75,12 @@ checks = {
         "SendToJournalSheet(" in markets
         and "JournalCaptureService.send(" in markets
         and "internal fun SendToJournalSheet(" in journal_sheet
-        and "ChartCommand.OPEN_JOURNAL" in bento
+        and 'onClick = { openJournalSheet() }' in markets
         and "ChartCommand.OPEN_JOURNAL -> openJournalSheet()" in markets
     ),
     "chart appearance (skins, candle colours, background)": (
         "private fun ChartLookDialog(" in markets
-        and "ChartCommand.OPEN_STYLE" in bento
+        and '.clickable { colorSheet = true }' in markets
     ),
     "historical replay": (
         "ReplayStartDialog(" in markets

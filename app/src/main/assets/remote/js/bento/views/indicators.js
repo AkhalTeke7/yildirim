@@ -19,7 +19,7 @@ import {
 const DEFAULT_CODE = '//@version=6\nindicator("My study", overlay = true)\nplot(close, "Close")\n';
 
 export default async function indicatorsView(ctx) {
-  const page = el('div', { class: 'b-stack' });
+  const page = el('div', { class: `b-stack${ctx.embeddedChart ? ' b-chart-embedded' : ''}` });
   const editorHost = el('div', { class: 'b-desktop-only b-pine-editor' });
   let disposed = false;
   let editorGeneration = 0;
@@ -34,7 +34,7 @@ export default async function indicatorsView(ctx) {
     const [chartPayload, libraryPayload, compat] = await Promise.all([
       getChart().catch(() => ({})), getLibrary(), getCompatibility(),
     ]);
-    target = { symbol: chartPayload.symbol || '', interval: chartPayload.interval || '' };
+    target = { symbol: ctx.chartTarget?.symbol || chartPayload.symbol || '', interval: ctx.chartTarget?.interval || chartPayload.interval || '' };
     library = libraryPayload.scripts || libraryPayload.library || [];
     compatibility = compat || {};
     if (target.symbol) {
@@ -176,6 +176,7 @@ export default async function indicatorsView(ctx) {
     let full = item;
     try { full = { ...item, ...(await getAttachmentDetail(item.id)) }; }
     catch (error) { ctx.toast(error.message, { tone: 'error' }); return; }
+    if (disposed) return;
     const draftSettings = { ...(full.settings || {}) };
     const code = textarea({ value: full.code || '', label: 'Code snapshot' });
     code.style.minHeight = '180px';
@@ -206,6 +207,7 @@ export default async function indicatorsView(ctx) {
             onInput: (value) => { draftSettings[spec.id] = value; } })));
       }
     }
+    if (disposed) return;
     openSheet({ eyebrow: 'Attached study', title: item.title || item.name || 'Settings',
       body: el('div', { class: 'b-stack' },
         tile({ wide: true, pad: 'lg' }, label('Inputs'),

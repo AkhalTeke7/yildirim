@@ -8,7 +8,7 @@ import { region, renderWorkspace } from '../desktop.js';
  */
 
 import {
-  api, report, getAlerts, getAlertEngine, getQuotes,
+  report, getAlerts, getAlertEngine, getQuotes,
   saveAlert, updateAlert, deleteAlert, clearAlerts, checkTargets,
 } from '../actions.js';
 import {
@@ -16,8 +16,8 @@ import {
   DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft, buildConfirmationFields,
 } from '../../alert-condition.js';
 import {
-  btn, chip, circleBtn, crumb, el, hint, input, label, mono, openSheet, render,
-  scrollRow, select, tile, titleRow, toggle, textarea, flower,
+  btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
+  select, tile, titleRow, toggle, textarea, flower,
 } from '../kit.js';
 
 export default async function alertsView(ctx) {
@@ -26,7 +26,6 @@ export default async function alertsView(ctx) {
   let list = { alerts: [], channels: [], pairs: [] };
   let engine = { total: 0, enabled: 0, feed: '', quotes: 0 };
   let quotes = new Map();
-
 
   async function reload() {
     const [alerts, enginePayload, quotesPayload] = await Promise.all([
@@ -39,7 +38,7 @@ export default async function alertsView(ctx) {
     paint();
   }
 
-  function alertTile(alert, index) {
+  function alertTile(alert) {
     const live = quotes.get(alert.symbol)?.price ?? alert.currentPrice;
     const distance = Number.isFinite(live) && Number.isFinite(alert.target)
       ? ((alert.target - live) / live) * 100 : null;
@@ -86,13 +85,20 @@ export default async function alertsView(ctx) {
     renderWorkspace(page, 'alerts',
       region('heading', titleRow('Alerts')),
       region('feed',
-        region('engine', tile({ wide: true, pad: 'lg', class: 'b-alert-engine-summary' },
+        region('quick', el('div', { class: 'b-desktop-only b-alert-quick' },
+          tile({ tone: 'lime', art: 'bc', pad: 'lg', click: () => act(checkTargets, 'Targets checked') },
+            flower({ glyphIcon: 'bolt', color: 'var(--on-accent)', size: 38 }),
+            el('strong', { text: 'Check targets now' }), hint('Evaluate every alert against live prices')),
+          tile({ tone: 'plum', art: 'ab', pad: 'lg', attrs: { 'aria-label': 'New alert' }, click: () => editor(null) },
+            flower({ glyphIcon: 'plus', color: 'var(--rose)', size: 38 }),
+            el('strong', { text: 'New alert' }), hint('Pick an instrument, target and delivery channel')))),
+        region('engine', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
           label('Live alert engine'),
-          el('strong', { text: `${engine.enabled ?? 0} / ${engine.total ?? list.alerts.length} armed` }),
-          hint(engine.feed || 'Phone-side live evaluation'),
-          el('div', { class: 'b-form-actions' },
-            btn('New alert', { icon: 'plus', onClick: () => editor(null) }),
-            btn('Check targets', { variant: 'ghost', onClick: () => act(checkTargets, 'Targets checked') })))),
+          el('span', { class: 'b-tile__value', text: `${engine.enabled ?? 0} / ${engine.total ?? list.alerts.length} armed` }),
+          hint(`${engine.feed || 'live feed'} · ${engine.quotes ?? 0} quotes · ${list.channels.join(' · ') || 'Phone'}`),
+          el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
+            btn('Check targets', { sm: true, onClick: () => act(checkTargets, 'Targets checked') }),
+            btn('New alert', { sm: true, onClick: () => editor(null) })))),
         region('alerts', label('Armed alerts'),
         ...(list.alerts.length ? list.alerts.map(alertTile) : [
         tile({ wide: true, pad: 'lg' }, label('No alerts armed'),
@@ -150,8 +156,11 @@ export default async function alertsView(ctx) {
     if (desktop) {
       editorHost.hidden = false;
       page.classList.add('has-alert-editor');
-      render(editorHost, tile({ wide: true, pad: 'lg' },
-        titleRow(alert ? 'Edit alert' : 'New alert', { right: circleBtn('close', { size: 'sm', label: 'Close alert editor', onClick: dismiss }) }), body));
+      render(editorHost, tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+        titleRow(alert ? 'Edit alert' : 'New alert', { right: circleBtn('close', { size: 'sm', label: 'Close alert editor', onClick: dismiss }) }), body),
+        tile({ tone: 'teal', wide: true, pad: 'lg' }, label('Live alert engine'),
+          el('strong', { text: `${engine.enabled ?? 0} / ${engine.total ?? list.alerts.length} armed` }),
+          hint(`${engine.feed || 'live feed'} · ${engine.quotes ?? 0} quotes · phone-side evaluation`)));
       requestAnimationFrame(() => pairField.focus({ preventScroll: true }));
       return { body };
     }

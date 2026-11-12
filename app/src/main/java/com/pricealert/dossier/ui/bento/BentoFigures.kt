@@ -355,18 +355,18 @@ fun BentoCandleChart(
     val b = Dossier.bento
     val lightSkin = skinId == "steel" && backgroundColor == 0L
     val chartBg = when {
-        backgroundColor != 0L -> Color(backgroundColor)
+        backgroundColor != 0L -> Color(backgroundColor or 0xFF000000L)
         lightSkin -> Color(0xFFF3F5FA)
         else -> b.surface
     }
     val gridColor = if (lightSkin) Color(0x180F1218) else b.hairline
     val axisInk = if (lightSkin) Color(0xFF4F5565) else b.inkDim
-    val upBody = Color(candleAppearance?.bodyUp ?: b.up.value.toLong())
-    val downBody = Color(candleAppearance?.bodyDown ?: b.down.value.toLong())
-    val upWick = Color(candleAppearance?.wickUp ?: candleAppearance?.bodyUp ?: b.up.value.toLong())
-    val downWick = Color(candleAppearance?.wickDown ?: candleAppearance?.bodyDown ?: b.down.value.toLong())
-    val upBorder = Color(candleAppearance?.borderUp ?: candleAppearance?.bodyUp ?: b.up.value.toLong())
-    val downBorder = Color(candleAppearance?.borderDown ?: candleAppearance?.bodyDown ?: b.down.value.toLong())
+    val upBody = candleAppearance?.bodyUp?.let { Color(it) } ?: b.up
+    val downBody = candleAppearance?.bodyDown?.let { Color(it) } ?: b.down
+    val upWick = (candleAppearance?.wickUp ?: candleAppearance?.bodyUp)?.let { Color(it) } ?: b.up
+    val downWick = (candleAppearance?.wickDown ?: candleAppearance?.bodyDown)?.let { Color(it) } ?: b.down
+    val upBorder = (candleAppearance?.borderUp ?: candleAppearance?.bodyUp)?.let { Color(it) } ?: b.up
+    val downBorder = (candleAppearance?.borderDown ?: candleAppearance?.bodyDown)?.let { Color(it) } ?: b.down
     val showBody = candleAppearance?.showBody ?: true
     val showWick = candleAppearance?.showWick ?: true
     val showBorder = candleAppearance?.showBorder ?: false

@@ -799,6 +799,36 @@ private fun paneSnapshot(index: Int, primary: ChartSnapshot, extra: List<Trading
 }
 
 @Composable
+private fun CardSurfaceShell(
+    bentoFrame: Boolean,
+    topControls: @Composable ColumnScope.() -> Unit,
+    plotControls: @Composable ColumnScope.() -> Unit,
+) {
+    if (bentoFrame) {
+        val b = Dossier.bento
+        Column(Modifier.fillMaxWidth()) {
+            topControls()
+            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(Dossier.corner(28.dp))
+                    .background(b.surface)
+                    .border(1.dp, b.hairline, Dossier.corner(28.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                content = plotControls,
+            )
+        }
+    } else {
+        DossierCard(modifier = Modifier.fillMaxWidth()) {
+            topControls()
+            Spacer(Modifier.height(8.dp))
+            plotControls()
+        }
+    }
+}
+
+@Composable
 private fun MarketCard(
     market: MarketUi,
     chart: ChartSnapshot,
@@ -1260,36 +1290,8 @@ private fun MarketCard(
     val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(348f).dp else chartHeight
 
     // ── The card: mode 1 of three ─────────────────────────────────────────────
-    @Composable
-    fun CardSurfaceShell(
-        topControls: @Composable ColumnScope.() -> Unit,
-        plotControls: @Composable ColumnScope.() -> Unit,
-    ) {
-        if (bentoFrame) {
-            val b = Dossier.bento
-            Column(Modifier.fillMaxWidth()) {
-                topControls()
-                Spacer(Modifier.height(10.dp))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(Dossier.corner(28.dp))
-                        .background(b.surface)
-                        .border(1.dp, b.hairline, Dossier.corner(28.dp))
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    content = plotControls,
-                )
-            }
-        } else {
-            DossierCard(modifier = Modifier.fillMaxWidth()) {
-                topControls()
-                Spacer(Modifier.height(8.dp))
-                plotControls()
-            }
-        }
-    }
-
     CardSurfaceShell(
+        bentoFrame = bentoFrame,
         topControls = {
             if (!bentoFrame) {
                 ChartCardHeader(online = market.online)

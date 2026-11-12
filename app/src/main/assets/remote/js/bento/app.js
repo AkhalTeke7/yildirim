@@ -192,7 +192,16 @@ function setMenu(open) {
     toggle.setAttribute('aria-expanded', String(menuOpen && desktop));
     toggle.setAttribute('aria-label', menuOpen && desktop ? 'Close the menu' : 'Open the menu');
   });
-  if (desktop && menuOpen && !wasOpen) desktopSidebarEl?.querySelector('a, button')?.focus();
+  if (desktop && menuOpen && !wasOpen) {
+    // Visibility/inert changes must reach layout before moving focus into the
+    // drawer. Otherwise some browsers silently keep focus on the menu toggle.
+    requestAnimationFrame(() => {
+      if (menuOpen && window.matchMedia('(min-width: 721px)').matches
+          && !desktopSidebarEl?.contains(document.activeElement)) {
+        desktopSidebarEl?.querySelector('a, button')?.focus();
+      }
+    });
+  }
   if (desktop && !menuOpen && wasOpen) document.querySelector('.b-desktop-menu-toggle')?.focus();
 }
 

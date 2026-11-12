@@ -5,9 +5,50 @@ import { btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, openSheet
 import { BENTO_THEMES, getBentoTheme, setBentoTheme } from './theme.js';
 
 export const region = (name, ...children) => el('div', { class: `b-region b-region--${name}`, dataset: { region: name } }, ...children);
+// Independent columns prevent a long inspector/library from distributing its
+// height among unrelated search, filter and action rows. Keep the canonical
+// region order for handsets; moving the existing nodes preserves their handlers.
+const workspaceOrders = new WeakMap();
+const COLUMN_PLANS = {
+  journal: { min: 721, columns: { navigation: ['folders', 'actions', 'transfer'], content: ['search', 'filters', 'dossiers'] } },
+  server: { min: 1024, columns: { connection: ['address', 'pairing', 'info'], clients: ['devices', 'sessions'] } },
+  news: { min: 1024, columns: { calendar: ['week', 'notice', 'events'], context: ['filters', 'selection'] } },
+  indicators: { min: 1024, columns: { introduction: ['crumb', 'intro', 'issues'], library: ['library', 'actions'], editor: ['editor'], attachments: ['attachments'] } },
+  'chart-style': { min: 1024, columns: { introduction: ['crumb', 'intro'], appearance: ['skins', 'candles'], background: ['background', 'hidden'] } },
+};
+function arrangeColumns(host) {
+  const state = workspaceOrders.get(host);
+  if (!state) return;
+  const { name, nodes } = state;
+  const plan = COLUMN_PLANS[name];
+  const grouped = plan && window.innerWidth >= plan.min;
+  host.classList.toggle('has-workspace-columns', Boolean(grouped));
+  if (!grouped) { host.replaceChildren(...nodes); return; }
+  const groups = new Map();
+  const output = [];
+  for (const node of nodes) {
+    const key = Object.keys(plan.columns).find((key) => plan.columns[key].includes(node.dataset?.region));
+    if (!key) { output.push(node); continue; }
+    if (!groups.has(key)) {
+      const column = el('div', { class: `b-workspace-column b-workspace-column--${key}` });
+      groups.set(key, column);
+      output.push(column);
+    }
+    groups.get(key).append(node);
+  }
+  host.replaceChildren(...output);
+}
+for (const breakpoint of [721, 1024]) {
+  window.matchMedia(`(min-width: ${breakpoint}px)`).addEventListener('change', () => {
+    document.querySelectorAll('.b-workspace').forEach(arrangeColumns);
+  });
+}
 export function renderWorkspace(host, name, ...children) {
   host.classList.add('b-workspace', `b-workspace--${name}`);
-  return render(host, ...children);
+  render(host, ...children);
+  workspaceOrders.set(host, { name, nodes: [...host.children] });
+  arrangeColumns(host);
+  return host;
 }
 
 export const DESKTOP_TITLES = {

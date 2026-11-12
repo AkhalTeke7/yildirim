@@ -52,7 +52,45 @@ async function main() {
     await page.waitForSelector(`.b-route-view--${route.split('/')[0]}`, { timeout: 15000 });
     assert(!(await page.locator('.b-screen').innerText()).includes('This page could not be drawn'), route);
     await page.evaluate(() => document.fonts.ready);
+    if (route.split('/')[0] === 'markets') await page.waitForFunction(() => !document.querySelector('.b-region--footer')?.textContent.includes('Loading chart…'));
   }
+  // Neither the chart connection nor optional preferences may gate mounting.
+  let releaseChart, releaseSkin;
+  const chartGate = new Promise((resolve) => { releaseChart = resolve; });
+  const skinGate = new Promise((resolve) => { releaseSkin = resolve; });
+  await page.route('**/api/markets/chart', async (route) => { await chartGate; await route.continue(); });
+  await page.route('**/api/markets/skins', async (route) => { await skinGate; await route.continue(); });
+  let quoteRequests = 0;
+  page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/markets/quotes') quoteRequests++; });
+  await page.goto(`${base}/bento.html#/markets`);
+  await page.waitForSelector('.b-route-view--markets', { timeout: 5000 });
+  assert((await page.locator('.b-region--footer').innerText()).includes('Loading chart…'));
+  assert(await page.getByRole('button', { name: 'Open the menu', exact: true }).isVisible());
+  releaseChart();
+  await page.waitForFunction(() => !document.querySelector('.b-region--footer')?.textContent.includes('Loading chart…'));
+  assert.equal(await page.getByText('Live quotes', { exact: true }).count(), 0);
+  assert.equal(quoteRequests, 0, 'Removed watchlist must not fetch its unused quote endpoint');
+  const compact = await page.evaluate(() => {
+    const rect = (name) => document.querySelector(`.b-region--${name}`).getBoundingClientRect();
+    return { gap: rect('plot').top - rect('controls').bottom, width: rect('plot').width, viewport: innerWidth,
+      after: rect('actions').top - rect('plot').bottom, height: document.documentElement.scrollHeight };
+  });
+  assert(compact.gap >= 0 && compact.gap < 30, JSON.stringify(compact));
+  assert(compact.width > compact.viewport * .85, JSON.stringify(compact));
+  assert(compact.after >= 0 && compact.after < 30, JSON.stringify(compact));
+  assert(compact.height < 1600, 'No watchlist-sized whitespace');
+  releaseSkin();
+  await page.unroute('**/api/markets/chart');
+  await page.unroute('**/api/markets/skins');
+  await page.route('**/api/markets/chart', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Chart connection failed · test' }) }));
+  await page.reload();
+  await page.waitForSelector('.b-route-view--markets');
+  await page.locator('.b-region--footer').getByText(/Chart connection failed · test/).waitFor();
+  assert(await page.getByRole('button', { name: 'Refresh', exact: true }).isVisible());
+  await page.unroute('**/api/markets/chart');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('.b-region--footer')?.textContent.includes('Chart connection failed · test'));
+  console.log('OK - immediate Markets mount with held chart/skin responses, no quotes fetch, compact full-width plot and failed chart retry');
   for (const width of [768, 1024, 1440, 1920, 2560, 390, 720]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const route of ROUTES) {
@@ -77,10 +115,88 @@ async function main() {
         assert(geometry.app.width <= 480, `${route} retains the original handset width`);
         assert(!geometry.sidebar && geometry.tabs, `${route} retains handset navigation`);
       }
+      // Density is a geometry requirement, not merely a screenshot assertion.
+      const densityErrors = await page.evaluate(({ route, width }) => {
+        const failures = [];
+        const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+        const gap = (a, b, limit = 24) => {
+          const before = box(a), after = box(b);
+          if (before?.height && after?.height && after.top - before.bottom > limit) failures.push(`${a} → ${b}: ${after.top - before.bottom}px`);
+        };
+        if (width <= 720) {
+          if (document.querySelector('.b-workspace-column')) failures.push('Desktop columns leaked into handset DOM');
+          return failures;
+        }
+        document.querySelectorAll('.b-workspace-column').forEach((column) => {
+          const children = [...column.children].map((node) => node.getBoundingClientRect()).filter((r) => r.height > 0);
+          children.slice(1).forEach((rect, i) => {
+            if (rect.top - children[i].bottom > 24) failures.push(`Column gap: ${rect.top - children[i].bottom}px`);
+          });
+        });
+        if (route === 'journal') {
+          gap('.b-region--search', '.b-region--filters');
+          gap('.b-region--filters', '.b-region--dossiers');
+          gap('.b-region--folders', '.b-region--actions');
+        }
+        if (route === 'checklist') document.querySelectorAll('.b-region--groups > .b-tile').forEach((tile) => {
+          const end = tile.lastElementChild?.getBoundingClientRect().bottom;
+          if (end && tile.getBoundingClientRect().bottom - end > 32) failures.push('Checklist card forced empty height');
+        });
+        if (route === 'server' && width >= 1024) gap('.b-region--devices', '.b-region--sessions');
+        if (route === 'indicators' && width >= 1024) gap('.b-region--library', '.b-region--actions');
+        if (route === 'chart-style' && width >= 1024) gap('.b-region--skins', '.b-region--candles');
+        if (route === 'feedback' && document.querySelectorAll('.b-route-view--feedback > .b-tile')[1]?.getBoundingClientRect().height > 180) failures.push('Empty screenshot card is stretched');
+        return failures;
+      }, { route, width });
+      assert.deepEqual(densityErrors, [], `${route} at ${width}px must stay content-sized`);
       if (width === 1440 && screenshots) await page.screenshot({ path: path.join(screenshots, `${route}.png`), fullPage: true });
     }
     console.log(`OK - all ${ROUTES.length} routes at ${width}px`);
   }
+
+  // Stress the independent columns without changing server data. A tall
+  // evidence panel must not insert space above search/results; resizing must
+  // restore handset reading order and retain search state/handlers.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await go('journal');
+  const denseJournal = await page.evaluate(() => {
+    const inspector = document.querySelector('.b-journal-inspector .b-dossier');
+    const content = document.createElement('div');
+    content.style.height = '2400px'; content.textContent = 'Long evidence fixture';
+    inspector.append(content);
+    const filters = document.querySelector('.b-region--filters').getBoundingClientRect();
+    const dossiers = document.querySelector('.b-region--dossiers').getBoundingClientRect();
+    return { gap: dossiers.top - filters.bottom };
+  });
+  assert(denseJournal.gap < 24, 'Long evidence cannot stretch the result flow');
+  await page.locator('.b-region--search input').fill('pair:EUR');
+  for (const width of [390, 1024, 720, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.waitForFunction((desktop) => document.querySelector('.b-workspace--journal').classList.contains('has-workspace-columns') === desktop, width > 720);
+    assert.equal(await page.locator('.b-region--search input').inputValue(), 'pair:EUR');
+    if (width <= 720) {
+      assert.deepEqual(await page.locator('.b-workspace--journal > .b-region').evaluateAll((nodes) => nodes.map((node) => node.dataset.region)),
+        ['heading', 'folders', 'hero', 'metrics', 'search', 'filters', 'actions', 'transfer', 'dossiers', 'detail']);
+    }
+  }
+  await page.locator('.b-region--search input').fill('no-such-pair-density-audit');
+  await page.getByText('No dossiers match', { exact: true }).waitFor();
+  assert.equal(await page.locator('.b-region--dossiers .b-list-row').count(), 0);
+  await page.locator('.b-region--search input').fill('');
+  assert((await page.locator('.b-region--dossiers .b-list-row').count()) > 0);
+  await go('indicators');
+  const longLibrary = await page.evaluate(() => {
+    const library = document.querySelector('.b-region--library');
+    const editor = document.querySelector('.b-region--editor');
+    const before = editor.getBoundingClientRect().top;
+    const fixture = document.createElement('div'); fixture.style.height = '2400px';
+    library.append(fixture);
+    return { before, after: editor.getBoundingClientRect().top,
+      gap: document.querySelector('.b-region--actions').getBoundingClientRect().top - library.getBoundingClientRect().bottom };
+  });
+  assert.equal(longLibrary.before, longLibrary.after);
+  assert(longLibrary.gap < 24, 'Long library keeps its New script action adjacent');
+  console.log('OK - content-sized cards/column gaps on every route, long inspector/library fixtures, empty journal filter and mobile DOM/input round trips');
 
   await freshBrowser();
   // Classic-style drawer: closed by default, no layout shift, complete route
@@ -91,12 +207,14 @@ async function main() {
   const openMenu = async () => {
     await page.getByRole('button', { name: 'Open the menu', exact: true }).click();
     await page.waitForSelector('.b-desktop-sidebar.is-open');
+    await page.waitForFunction(() => document.activeElement?.closest('.b-desktop-sidebar'));
     assert.equal(await page.locator('.b-desktop-menu-toggle').getAttribute('aria-expanded'), 'true');
     assert(!(await page.locator('.b-desktop-sidebar').evaluate((node) => node.inert)));
   };
   await openMenu();
   assert.equal((await page.locator('.b-region--plot').boundingBox()).width, chartWidth);
   await page.locator('.b-desktop-connection').focus();
+  await page.waitForFunction(() => document.activeElement?.matches('.b-desktop-connection'));
   await page.keyboard.press('Tab');
   assert(await page.locator('.b-desktop-brand').evaluate((node) => node === document.activeElement));
   await page.keyboard.press('Shift+Tab');
@@ -144,7 +262,7 @@ async function main() {
   assert(await page.getByRole('button', { name: 'Pair this browser' }).isEnabled());
   await page.unroute('**/api/auth/pair');
   await page.unroute('**/api/status');
-  await page.reload();
+  await freshBrowser(); // keep pairing documents out of the canvas-intensive replay group
   await page.setViewportSize({ width: 1440, height: 1000 });
   await go('markets');
   await page.bringToFront();
@@ -214,6 +332,12 @@ async function main() {
   assert((await inspector.locator('.b-replay-levels').innerText()).includes(entryBefore.split('\n')[0]));
   await inspector.getByRole('button', { name: 'Close now', exact: true }).click();
   await inspector.getByText('Last simulated trade · MANUAL', { exact: true }).waitFor();
+  await page.waitForFunction(() => {
+    const root = document.querySelector('.b-region--plot .b-chart-frame');
+    const canvas = root?.querySelector('canvas');
+    return canvas && Math.abs(canvas.getBoundingClientRect().height - (root.clientHeight)) < 2
+      && Math.abs(canvas.height - Math.round(canvas.getBoundingClientRect().height * devicePixelRatio)) <= 1;
+  });
   if (screenshots) await page.screenshot({ path: path.join(screenshots, 'replay-position.png'), fullPage: true });
   await inspector.getByRole('button', { name: 'Send simulation to journal', exact: true }).click();
   await page.waitForSelector('.b-sheet');

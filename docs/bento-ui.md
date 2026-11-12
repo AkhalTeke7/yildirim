@@ -320,3 +320,64 @@ closes and files the simulation to Backtest with its actual result. No broker
 order is sent. The native journal detail is a real Compose composition, not a
 Classic screen under a palette override; only its shared data/model layer is
 reused. Empty evidence and unavailable images remain explicit states.
+
+### Markets loading and chart space
+
+The live-quotes watchlist has been removed from Bento Markets, including its
+unused `/api/markets/quotes` startup request. The normal desktop workspace is
+now a full-width plot plus drawing toolbar; checklist/session/alert context sits
+in a compact row below the actions. Only active replay/setup uses a side rail.
+Explicit content-sized grid tracks prevent a long support panel from stretching
+the chart's control row or pushing the plot far down the document.
+
+Markets mounts its controls/canvas immediately. Chart data, pairs, preferences,
+panes and alert metadata are loaded independently; drawings and indicator runs
+no longer delay route mounting. Optional failures preserve defaults. Async
+results are ignored after disposal or superseding reloads, with symbol checks on
+drawing and study responses. This improves UI readiness, not the availability or
+network latency of the phone's upstream chart connection.
+
+The browser suite holds chart and skin requests independently to prove the
+route mounts before either response, then verifies chart readiness while skins
+remain pending. It asserts no watchlist request, full-width compact geometry,
+and a usable retry after a simulated chart HTTP 503. Existing replay/split/mobile
+and all-route coverage remains enabled.
+
+### Workspace spacing audit
+
+All 15 desktop destinations were reviewed at 768, 1024, 1440, 1920 and 2560px;
+390 and 720px retain the handset document order. Content-led grid alignment
+replaces implicit stretching. `renderWorkspace` uses independent region columns
+for journal, calendar, server, indicators and chart style. At the appropriate
+breakpoint it moves existing nodes, not copies of controls; below that breakpoint
+it restores the original region order. A WeakMap stores orders without retaining
+disposed routes, and one shared pair of media listeners handles live resize.
+
+| Destination | Spacing treatment |
+| --- | --- |
+| Markets | Full-width plot; no quotes watchlist; context below actions; replay-only rail. |
+| Alerts | Content-aligned feed/history and editor; compact rows and advanced confirmation controls retained. |
+| Journal | Folder/actions and search/filter/cards have independent flows; inspector cannot stretch search rows. |
+| Analysis | Compact hero and filters; data/chart/calendar surfaces remain readable. |
+| Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
+| Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |
+| News | Week/feed and filter/selection columns flow independently, including loading/error notices. |
+| AI | Composer follows messages/empty-state content, not a forced viewport-height conversation. |
+| Indicators | New-script action follows library, independently of editor height; usable 300px editor minimum. |
+| Server | Devices and live sessions flow independently of address/QR; no 440px empty device card. |
+| Chart style | Presets/candle parts and background/hidden controls form independent columns; compact labelled switch rows. |
+| Feedback | No duplicate title or empty error row; empty screenshot attachment card does not stretch to message height. |
+| Settings | Content-aligned panels; existing section actions and all tabs retained. |
+| Inbox | Compact title status/actions; honest empty-state card without a second large heading. |
+| Capabilities | No duplicate page heading; existing endpoint cards remain content-sized. |
+| Pairing gate | Existing dedicated form retained; not a content workspace or fabricated filler. |
+
+The browser suite now checks actual inter-region/column gaps and unwanted card
+padding, in addition to horizontal overflow. It adds a 2400px evidence/library
+stress fixture, empty journal search, and desktop/handset round trips preserving
+search state and source order. The drawer is display-hidden when closed (plus
+inert/ARIA), avoiding stale inherited visibility/focus during opening.
+
+Empty space **after** a short page's last item is intentional: an empty inbox or
+a two-question checklist is not padded with invented items merely to fill a
+monitor. No native Compose layout is changed by this web workspace audit.

@@ -57,7 +57,20 @@ own a second API client or a second chart engine.
 
 - `js/bento/actions.js` — every Classic `/api/*` call with the same method,
   path and payload. Errors are thrown, not swallowed. `tools/tests/check-bento-web-parity.py`
-  cross-checks 96 action endpoints against the Ktor route table.
+  cross-checks 96 action endpoints against the Ktor route table. Across all 108
+  declared operations (106 distinct `(method, path)` pairs) in `RemoteFeatures.kt`:
+  96 distinct operations (98 declared ops) live in `actions.js`; 6 runtime,
+  auth, stream and binary endpoints run through shared modules or DOM URLs
+  (`POST /api/auth/pair` and `POST /api/auth/logout` in `js/api.js`, `GET /ws`
+  in `js/socket.js`, `GET /api/journal/image` and `GET /api/journal/images/{name}`
+  via `js/share-card.js` and image tags, and `GET /api/remote/qr.png` in
+  `views/server.js`); and the remaining 4 optional `GET` endpoints are unused by
+  both Classic and Bento web views (`GET /api/settings/themes` is already returned
+  by `GET /api/settings`, `GET /api/journal/trades/{id}` is covered by list load +
+  `PUT`/`DELETE`/`POST /api/journal/trades/{id}`, `GET /api/auth/session` is
+  covered by `GET /api/status` + Bearer token auth, and
+  `GET /api/alerts/triggered/{id}/chart.jpg` has no web thumbnail in either UI
+  while Bento still renders and clears `GET`/`DELETE /api/alerts/triggered`).
 - `js/bento/data.js` — a compatibility shim over `actions.js` with **neutral
   empty shapes only**. No invented trades, prices, alerts or events.
 - `js/bento/flows.js` — Bento sheets for trade edit/detail, calendar day,
@@ -207,18 +220,24 @@ git diff --check
 PORT=8080 node tools/preview-dashboard.mjs
 ```
 
-Current checks: 63 dashboard ES modules parse and every relative import
-resolves; the endpoint checker reports 108 declared operations / 106 distinct
-paths / 110 registered routes with no missing declared route; the Kotlin syntax
-check covers 153 files; all 49 guards keep the ten pre-existing failures in
-`guards-baseline.txt` and report no regression. A jsdom smoke pass renders all
-15 remote views, seven settings subroutes, markets fullscreen/backtest/send,
-journal/alerts "new" sheets, both empty and populated phone payloads, plus the
-trade-card, calendar-day, inbox-article and replay-handover sheets (54 cases).
+Current checks: 63 dashboard ES modules parse, every relative import resolves,
+and all 870 named imports match their target exports; the endpoint checker
+reports 108 declared operations / 106 distinct paths / 110 registered routes
+with no missing declared route; the Kotlin syntax check covers 153 files; all
+49 guards keep the ten pre-existing failures in `guards-baseline.txt` and report
+no regression. A jsdom smoke pass renders all 15 remote views, seven settings
+subroutes, markets fullscreen/backtest/send, journal/alerts "new" sheets, both
+empty and populated phone payloads, plus the trade-card, calendar-day,
+inbox-article and replay-handover sheets (54 cases).
 `tools/preview-dashboard.mjs` serves both documents and answers the endpoints
 Bento reads.
 
-This sandbox has no Android SDK or `kotlinc`, so a Gradle/Compose compile is the
-one check that still has to run in CI with the Android toolchain. CI green is
-evidence of compilation; the guards, jsdom smoke and route audit are the evidence
-for functional parity.
+This sandbox has no Android SDK or `kotlinc`, so a Gradle/Compose compile runs in
+CI (`guards` workflow). `:app:compileDebugKotlin`, `guards` and `dashboard`
+finish green; the `dashboard` CI job intentionally runs
+`tools/tests/remote-dashboard.mjs` with `continue-on-error: true` in
+`.github/workflows/guards.yml` because Classic `js/views/markets.js` has a
+pre-existing assertion failure at `tools/tests/remote-dashboard.mjs:503`
+(`'5' !== '15'` on pane interval selection, already present on `main`
+`0b87950` and unrelated to Bento). CI green plus the guards, jsdom smoke and
+route audit form the verification record for functional parity.

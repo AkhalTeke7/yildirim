@@ -32,11 +32,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -47,15 +47,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -243,14 +248,25 @@ fun BentoFlowerMark(
 
 /* -------------------------------------------------------------------- tile */
 
-private fun DrawScope.drawBlob(center: Offset, radius: Float, color: Color, rotation: Float, alpha: Float) {
-    rotate(rotation, pivot = center) {
-        drawOval(
-            color = color.copy(alpha = alpha),
-            topLeft = Offset(center.x - radius, center.y - radius * 0.9f),
-            size = Size(radius * 2f, radius * 1.8f),
-        )
+private fun DrawScope.drawOrganicBlob(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    lobes: Int = 7,
+    wobble: Float = 0.14f,
+    phase: Float = 0.4f,
+) {
+    val path = Path()
+    val steps = 96
+    for (i in 0..steps) {
+        val angle = (i.toFloat() / steps) * 2f * PI.toFloat()
+        val r = radius * (1f + wobble * cos(lobes * angle + phase))
+        val x = center.x + r * cos(angle)
+        val y = center.y + r * sin(angle)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
+    path.close()
+    drawPath(path = path, color = color)
 }
 
 @Composable
@@ -274,37 +290,81 @@ fun BentoTileCard(
         tall -> 150.dp
         else -> 0.dp
     }
+    val colored = tone != BentoTone.SURFACE && tone != BentoTone.INK && tone != BentoTone.DASHED
+    val borderWidth = when {
+        selected -> 2.dp
+        tone == BentoTone.DASHED -> 0.dp
+        colored -> 0.dp
+        else -> 1.dp
+    }
+    val borderColor = when {
+        selected -> b.accent
+        colored -> Color.Transparent
+        else -> b.hairline
+    }
     Box(
         modifier
             .then(if (wide) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = minHeight)
             .clip(shape)
-            .background(bg)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = when {
-                    selected -> b.accent
-                    tone == BentoTone.DASHED -> b.hairlineStrong
-                    else -> b.hairline
-                },
-                shape = shape,
+            .background(if (tone == BentoTone.DASHED) b.surface.copy(alpha = 0.35f) else bg)
+            .then(
+                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape) else Modifier,
             )
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
+        if (tone == BentoTone.DASHED && !selected) {
+            Canvas(Modifier.matchParentSize()) {
+                val stroke = 1.5.dp.toPx()
+                val cr = 28.dp.toPx()
+                drawRoundRect(
+                    color = b.hairlineStrong,
+                    topLeft = Offset(stroke / 2f, stroke / 2f),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = CornerRadius(cr, cr),
+                    style = Stroke(
+                        width = stroke,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f), 0f),
+                    ),
+                )
+            }
+        }
         if (art.isNotEmpty()) {
             Canvas(Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
-                val blob = fg.copy(alpha = if (b.dark) 0.10f else 0.085f)
-                val ink = Color(0xFF0A0814).copy(alpha = 0.16f)
+                val baseR = kotlin.math.min(w, kotlin.math.max(h * 1.1f, w * 0.48f))
+                val lightBlob = fg.copy(alpha = if (tone == BentoTone.LIME) 0.08f else if (b.dark) 0.11f else 0.09f)
+                val darkBlob = Color(0xFF0A0814).copy(alpha = if (tone == BentoTone.LIME) 0.09f else 0.16f)
                 if (art.contains('a')) {
-                    drawBlob(Offset(w * 0.85f, h * 0.04f), w * 0.31f, blob, 18f, 1f)
+                    drawOrganicBlob(
+                        center = Offset(w * 0.90f, h * 0.12f),
+                        radius = baseR * 0.56f,
+                        color = lightBlob,
+                        lobes = 7,
+                        wobble = 0.15f,
+                        phase = 0.25f,
+                    )
                 }
                 if (art.contains('b')) {
-                    drawBlob(Offset(w * 0.78f, h * 1.05f), w * 0.23f, if (b.dark) ink else blob, -24f, 0.8f)
+                    drawOrganicBlob(
+                        center = Offset(w * 0.82f, h * 1.04f),
+                        radius = baseR * 0.44f,
+                        color = if (b.dark) darkBlob else lightBlob,
+                        lobes = 6,
+                        wobble = 0.12f,
+                        phase = 1.1f,
+                    )
                 }
                 if (art.contains('c')) {
-                    drawBlob(Offset(w * 0.06f, h * 1.02f), w * 0.24f, if (b.dark) ink else blob, 32f, 0.65f)
+                    drawOrganicBlob(
+                        center = Offset(w * 0.04f, h * 0.96f),
+                        radius = baseR * 0.48f,
+                        color = fg.copy(alpha = 0.055f),
+                        lobes = 9,
+                        wobble = 0.12f,
+                        phase = 0.7f,
+                    )
                 }
             }
         }
@@ -375,8 +435,8 @@ fun BentoPage(
             .verticalScroll(rememberScrollState())
             .imePadding()
             .navigationBarsPadding()
-            .padding(horizontal = 22.dp)
-            .padding(bottom = 116.dp),
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp),
     ) { content() }
 }
@@ -635,15 +695,17 @@ fun BentoCircleButton(
     variant: BentoCircleVariant = BentoCircleVariant.DEFAULT,
 ) {
     val b = Dossier.bento
+    val tileInk = LocalBentoTileInk.current
     val bg = when (variant) {
         BentoCircleVariant.DEFAULT -> b.surface
         BentoCircleVariant.ACCENT -> b.accent
         BentoCircleVariant.VIOLET -> b.violetSoft
-        BentoCircleVariant.PLAIN -> b.ghost
+        BentoCircleVariant.PLAIN -> if (tileInk != null) Color.Black.copy(alpha = 0.22f) else b.ghost
     }
     val fg = when (variant) {
         BentoCircleVariant.ACCENT -> b.onAccent
         BentoCircleVariant.VIOLET -> b.accent
+        BentoCircleVariant.PLAIN -> tileInk ?: b.ink
         else -> b.ink
     }
     Box(
@@ -722,6 +784,7 @@ fun BentoSegment(
                     fontSize = 12.sp,
                     color = if (active) b.onAccent else b.inkDim,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -738,33 +801,114 @@ fun BentoInput(
     password: Boolean = false,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    keyboardType: KeyboardType = KeyboardType.Text,
 ) {
     val b = Dossier.bento
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        label = { BentoLabel(label) },
-        placeholder = {
-            Text(placeholder, fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = b.inkDim)
-        },
-        singleLine = singleLine,
-        minLines = minLines,
-        textStyle = TextStyle(fontFamily = Dossier.fonts.inter, fontSize = 14.sp, color = b.ink),
-        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        shape = RoundedCornerShape(20.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = b.accent,
-            unfocusedBorderColor = b.hairline,
-            cursorColor = b.ink,
-            focusedLabelColor = b.inkSoft,
-            unfocusedLabelColor = b.inkDim,
-            focusedTextColor = b.ink,
-            unfocusedTextColor = b.ink,
-            focusedContainerColor = b.surface,
-            unfocusedContainerColor = b.surface,
-        ),
-    )
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(b.surface2)
+            .border(1.dp, b.hairline, shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (label.isNotBlank()) {
+            Text(
+                label.uppercase(),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+                letterSpacing = 1.8.sp,
+                color = b.inkDim,
+                maxLines = 1,
+            )
+        }
+        Box(Modifier.fillMaxWidth()) {
+            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                Text(
+                    placeholder,
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 14.sp,
+                    color = b.inkDim.copy(alpha = 0.72f),
+                    maxLines = if (singleLine) 1 else 3,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!singleLine) Modifier.heightIn(min = (minLines * 20).dp) else Modifier),
+                singleLine = singleLine,
+                textStyle = TextStyle(
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = b.ink,
+                ),
+                cursorBrush = SolidColor(b.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            )
+        }
+    }
+}
+
+@Composable
+fun BentoSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val b = Dossier.bento
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(b.surface)
+            .border(1.dp, b.hairline, shape)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BentoGlyph("search", size = 16.dp, tint = b.inkDim)
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    placeholder,
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 14.sp,
+                    color = b.inkDim,
+                    maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                textStyle = TextStyle(fontFamily = Dossier.fonts.inter, fontSize = 14.sp, color = b.ink),
+                cursorBrush = SolidColor(b.accent),
+            )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(b.ghost)
+                    .clickable { onValueChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                BentoGlyph("close", size = 11.dp, tint = b.inkSoft)
+            }
+        }
+    }
 }
 
 @Composable
@@ -795,14 +939,14 @@ fun BentoSwatch(
     round: Boolean = false,
 ) {
     val b = Dossier.bento
-    val shape = if (round) CircleShape else RoundedCornerShape(20.dp)
+    val shape = if (round) CircleShape else RoundedCornerShape(18.dp)
     Box(
         modifier
             .aspectRatio(1f)
             .clip(shape)
             .background(color)
             .border(
-                if (selected) 2.dp else 1.dp,
+                if (selected) 2.5.dp else 1.dp,
                 if (selected) b.accent else b.hairline,
                 shape,
             )
@@ -819,18 +963,102 @@ fun BentoBar(percent: Float, modifier: Modifier = Modifier, color: Color = Dossi
     Box(
         modifier
             .fillMaxWidth()
-            .height(12.dp)
+            .height(10.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(b.ghost),
     ) {
         Box(
             Modifier
                 .fillMaxWidth((percent / 100f).coerceIn(0f, 1f))
-                .height(12.dp)
+                .height(10.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(color),
         )
     }
+}
+
+@Composable
+fun BentoRatioBar(
+    leftFraction: Float,
+    leftColor: Color,
+    rightColor: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 8.dp,
+) {
+    val f = leftFraction.coerceIn(0f, 1f)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(999.dp))
+            .background(rightColor.copy(alpha = 0.35f)),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (f > 0f) {
+            Box(Modifier.weight(f).fillMaxHeight().clip(RoundedCornerShape(999.dp)).background(leftColor))
+        }
+        if (1f - f > 0f) {
+            Box(Modifier.weight(1f - f).fillMaxHeight().clip(RoundedCornerShape(999.dp)).background(rightColor))
+        }
+    }
+}
+
+@Composable
+fun BentoGradientLegendBar(
+    leftColor: Color = Dossier.bento.rose,
+    rightColor: Color = Dossier.bento.accent,
+    modifier: Modifier = Modifier,
+    height: Dp = 8.dp,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Brush.horizontalGradient(listOf(leftColor, Dossier.bento.surface2, rightColor))),
+    )
+}
+
+@Composable
+fun BentoSignalBars(
+    level: Int,
+    activeColor: Color = Dossier.bento.accent,
+    modifier: Modifier = Modifier,
+) {
+    val b = Dossier.bento
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.5.dp), verticalAlignment = Alignment.Bottom) {
+        listOf(7.dp, 10.dp, 13.dp).forEachIndexed { idx, h ->
+            Box(
+                Modifier
+                    .width(3.5.dp)
+                    .height(h)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (idx < level) activeColor else b.ink.copy(alpha = 0.2f)),
+            )
+        }
+    }
+}
+
+@Composable
+fun BentoDualCircleMark(c1: Color, c2: Color, size: Dp = 36.dp, modifier: Modifier = Modifier) {
+    val r = size * 0.56f
+    Box(modifier.width(size).height(r)) {
+        Box(Modifier.size(r).clip(CircleShape).background(c1).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
+        Box(Modifier.offset(x = size - r).size(r).clip(CircleShape).background(c2).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
+    }
+}
+
+fun bentoPairGlyph(symbol: String, pair: String = ""): String = when {
+    symbol.contains("XAU", ignoreCase = true) || pair.contains("Gold", ignoreCase = true) -> "Au"
+    symbol.contains("XAG", ignoreCase = true) || pair.contains("Silver", ignoreCase = true) -> "Ag"
+    symbol.contains("NAS", ignoreCase = true) || symbol.contains("NDX", ignoreCase = true) -> "ND"
+    symbol.contains("SPX", ignoreCase = true) || symbol.contains("US500", ignoreCase = true) -> "SP"
+    symbol.contains("EUR", ignoreCase = true) -> "€"
+    symbol.contains("GBP", ignoreCase = true) -> "£"
+    symbol.contains("JPY", ignoreCase = true) -> "¥"
+    symbol.contains("BTC", ignoreCase = true) -> "₿"
+    symbol.contains("ETH", ignoreCase = true) -> "Ξ"
+    else -> symbol.substringAfter(':').take(2).ifBlank { "FX" }
 }
 
 @Composable
@@ -874,32 +1102,38 @@ fun BentoTag(text: String, modifier: Modifier = Modifier, tone: BentoTone = Bent
 }
 
 @Composable
-fun BentoCheckRow(checked: Boolean, text: String, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    val b = Dossier.bento
+fun BentoCheckRow(
+    checked: Boolean,
+    text: String,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    ringColor: Color = Dossier.bento.mint,
+) {
+    val ink = bentoInk()
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onToggle)
-            .padding(vertical = 9.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(
             Modifier
-                .size(26.dp)
+                .size(25.dp)
                 .clip(CircleShape)
-                .background(if (checked) b.mint else Color.Transparent)
-                .border(2.dp, b.mint, CircleShape),
+                .background(if (checked) ringColor else Color.Transparent)
+                .border(2.dp, ringColor, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) BentoGlyph("check", size = 14.dp, tint = b.onAccent)
+            if (checked) BentoGlyph("check", size = 13.dp, tint = Dossier.bento.onAccent)
         }
         Text(
             text,
             fontFamily = Dossier.fonts.inter,
             fontSize = 14.sp,
-            color = b.ink.copy(alpha = if (checked) 0.6f else 1f),
+            color = ink.copy(alpha = if (checked) 0.56f else 0.94f),
             textDecoration = if (checked) TextDecoration.LineThrough else null,
         )
     }
@@ -914,19 +1148,19 @@ fun BentoBrandHeader(subtitle: String, onMenu: () -> Unit, modifier: Modifier = 
         modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 16.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BentoCircleButton("menu", onMenu, size = 54.dp)
-        Spacer(Modifier.width(13.dp))
-        BentoFlowerMark(size = 48.dp, color = b.accent, glyphIcon = "bolt", glyphColor = b.onAccent)
-        Spacer(Modifier.width(13.dp))
+        BentoCircleButton("menu", onMenu, size = 50.dp)
+        Spacer(Modifier.width(12.dp))
+        BentoFlowerMark(size = 45.dp, color = b.accent, glyphIcon = "bolt", glyphColor = b.onAccent)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 "Yildirim",
                 fontFamily = Dossier.fonts.spaceGrotesk,
                 fontWeight = FontWeight.Bold,
-                fontSize = 23.sp,
+                fontSize = 22.sp,
                 letterSpacing = (-0.8).sp,
                 color = b.ink,
             )
@@ -957,16 +1191,16 @@ fun BentoBottomNav(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(999.dp))
-                .background(b.surface.copy(alpha = 0.94f))
+                .background(b.surface.copy(alpha = 0.96f))
                 .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -974,12 +1208,12 @@ fun BentoBottomNav(
                 val isActive = tab.id == active
                 Row(
                     Modifier
-                        .weight(1f)
+                        .weight(if (isActive) 1.95f else 1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (isActive) b.accent else Color.Transparent)
                         .clickable { onSelect(tab.id) }
-                        .padding(horizontal = 13.dp),
+                        .padding(horizontal = if (isActive) 16.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -993,6 +1227,7 @@ fun BentoBottomNav(
                             fontSize = 13.sp,
                             color = b.onAccent,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

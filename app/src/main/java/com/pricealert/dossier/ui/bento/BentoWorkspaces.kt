@@ -166,11 +166,9 @@ fun BentoCapabilityWorkspace(route: String, modifier: Modifier = Modifier) {
     val copy = bentoWorkspaceCopy(key)
     val b = Dossier.bento
 
-    BentoTileCard(
-        modifier = modifier,
-        wide = true,
-        tone = BentoTone.SURFACE,
-        pad = BentoPad.SMALL,
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -179,7 +177,6 @@ fun BentoCapabilityWorkspace(route: String, modifier: Modifier = Modifier) {
             }
             BentoGlyph("grid", size = 20.dp, tint = b.accent)
         }
-        Spacer(Modifier.height(10.dp))
         when (key) {
             "markets" -> BentoMarketControls(scope)
             "alerts" -> BentoAlertControls(scope)

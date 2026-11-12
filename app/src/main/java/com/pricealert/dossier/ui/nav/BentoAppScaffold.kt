@@ -93,9 +93,13 @@ fun BentoAppScaffold(
         }
     }
 
+    val hideShellChrome = currentRoute == "markets/fullscreen"
+
     Box(Modifier.fillMaxSize().background(b.page)) {
         Column(Modifier.fillMaxSize().imePadding()) {
-            BentoBrandHeader(bentoSubtitleFor(currentRoute), onMenu = { drawerOpen = true })
+            if (!hideShellChrome) {
+                BentoBrandHeader(bentoSubtitleFor(currentRoute), onMenu = { drawerOpen = true })
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 NavHost(
                     navController = nav,
@@ -142,11 +146,13 @@ fun BentoAppScaffold(
                 }
             }
         }
-        BentoBottomNav(
-            currentRoute = currentRoute,
-            onSelect = { route -> nav.switchTo(route) },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        if (!hideShellChrome) {
+            BentoBottomNav(
+                currentRoute = currentRoute,
+                onSelect = { route -> nav.switchTo(route) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
         GrainOverlay()
         BentoDrawer(
             open = drawerOpen,

@@ -129,10 +129,20 @@ internal fun PriceChart(
     // tabular figures so prices keep their column while they tick.
     val mono = remember { Typeface.create("sans-serif", Typeface.NORMAL) }
     val monoBold = remember { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    val bentoMode = Dossier.bentoMode
+    val bentoPalette = if (bentoMode) Dossier.bento else null
     val skin = rememberChartSkin(skinId, backgroundColor)
-    val bull = bullColor?.let { Color(it) } ?: skin.bull.let { Color(it) }
-    val bear = bearColor?.let { Color(it) } ?: skin.bear.let { Color(it) }
-    val candleStyle = candleAppearance ?: CandleAppearance(bodyUp = bullColor ?: skin.bull, bodyDown = bearColor ?: skin.bear)
+    val defaultBentoCandles = bentoMode &&
+        bullColor == DEFAULT_CANDLE_BULL &&
+        bearColor == DEFAULT_CANDLE_BEAR
+    val resolvedBull = if (defaultBentoCandles) bentoPalette!!.up.toArgb().toLong() and 0xFFFFFFFFL else bullColor
+    val resolvedBear = if (defaultBentoCandles) bentoPalette!!.down.toArgb().toLong() and 0xFFFFFFFFL else bearColor
+    val bull = resolvedBull?.let { Color(it) } ?: skin.bull.let { Color(it) }
+    val bear = resolvedBear?.let { Color(it) } ?: skin.bear.let { Color(it) }
+    val candleStyle = when {
+        defaultBentoCandles -> BENTO_CANDLE_THEME.applyTo(candleAppearance ?: CandleAppearance())
+        else -> candleAppearance ?: CandleAppearance(bodyUp = resolvedBull ?: skin.bull, bodyDown = resolvedBear ?: skin.bear)
+    }
 
     // Candle width expressed as "how many bars fill the plot". Held in state so
     // new candles never change the width the user picked.
@@ -1358,16 +1368,30 @@ internal fun PriceChart(
         if (alertValue != null) {
             val alertY = yOf(alertValue)
             val alertColor = Color.Black
-            drawLine(
-                color = alertColor,
-                start = Offset(plotLeft, alertY),
-                end = Offset(plotRight, alertY),
-                strokeWidth = 2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(
-                    floatArrayOf(with(density) { 10.dp.toPx() }, with(density) { 6.dp.toPx() }),
-                    0f,
-                ),
-            )
+            val bentoAlertColor = if (bentoMode && bentoPalette != null) bentoPalette.violet else null
+            if (bentoAlertColor == null) {
+                drawLine(
+                    color = alertColor,
+                    start = Offset(plotLeft, alertY),
+                    end = Offset(plotRight, alertY),
+                    strokeWidth = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(with(density) { 10.dp.toPx() }, with(density) { 6.dp.toPx() }),
+                        0f,
+                    ),
+                )
+            } else {
+                drawLine(
+                    color = bentoAlertColor,
+                    start = Offset(plotLeft, alertY),
+                    end = Offset(plotRight, alertY),
+                    strokeWidth = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(with(density) { 10.dp.toPx() }, with(density) { 6.dp.toPx() }),
+                        0f,
+                    ),
+                )
+            }
             // The value is printed from the price that produced this row, so the
             // chip cannot disagree with the line.
             val alertText = formatPrice(alertValue, axisScale.decimals)
@@ -1375,12 +1399,16 @@ internal fun PriceChart(
                 .coerceIn(plotTop, (size.height - chipHeight).coerceAtLeast(plotTop))
                 .roundToInt().toFloat()
             drawRoundRect(
-                alertColor,
+                bentoAlertColor ?: alertColor,
                 Offset(plotRight + 1.dp.toPx(), alertChipTop),
                 Size((axisWidthPx - 2.dp.toPx()).coerceAtLeast(1f), chipHeight),
                 cornerRadius = chipRadius,
             )
-            chipPaint.color = onColorArgb(alertColor)
+            if (bentoAlertColor == null) {
+                chipPaint.color = onColorArgb(alertColor)
+            } else {
+                chipPaint.color = onColorArgb(bentoAlertColor)
+            }
             nativeCanvas.drawText(
                 alertText,
                 fitTextX(chipPaint, alertText, start = plotRight + 7.dp.toPx(), width = size.width),

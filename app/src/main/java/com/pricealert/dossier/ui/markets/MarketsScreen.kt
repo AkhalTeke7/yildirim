@@ -56,7 +56,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Circle
@@ -658,6 +657,7 @@ fun BentoChartWorkspace(
                     if (focusedPane == 0) viewModel.selectChart(meta.symbol, interval)
                     else viewModel.selectPane(focusedPane, meta.symbol, interval)
                 },
+                bentoFrame = true,
             )
         }
     }
@@ -672,14 +672,19 @@ private fun QuickIndicatorList(
 ) {
     if (indicators.isEmpty()) return
     val palette = Dossier.colors
-    Column(modifier.widthIn(max = 260.dp).clip(Dossier.corner(8.dp))
-        .background(palette.panel.copy(alpha = 0.96f)).border(1.dp, palette.line, Dossier.corner(8.dp))) {
+    val bentoMode = Dossier.bentoMode
+    val b = if (bentoMode) Dossier.bento else null
+    val shape = if (bentoMode && !expanded) Dossier.corner(999.dp) else Dossier.corner(if (bentoMode) 18.dp else 8.dp)
+    Column(modifier.widthIn(max = 260.dp).clip(shape)
+        .background(b?.surface?.copy(alpha = 0.96f) ?: palette.panel.copy(alpha = 0.96f))
+        .border(1.dp, b?.hairline ?: palette.line, shape)) {
         Row(Modifier.semantics { contentDescription = if (expanded) "Collapse indicators" else "Expand indicators" }
-            .clickable { onExpanded(!expanded) }.padding(horizontal = 9.dp, vertical = 7.dp),
+            .clickable { onExpanded(!expanded) }.padding(horizontal = 11.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            BentoIcon(Icons.Filled.Timeline, contentDescription = null, tint = palette.muted, modifier = Modifier.size(15.dp))
-            Text("Indicators · ${indicators.size}  ${if (expanded) "⌃" else "⌄"}",
-                Modifier.padding(start = 6.dp), fontSize = 11.sp, color = palette.bone)
+            BentoIcon(Icons.Filled.Timeline, contentDescription = null, tint = b?.inkSoft ?: palette.muted, modifier = Modifier.size(15.dp))
+            Text("Indicators · ", Modifier.padding(start = 6.dp), fontSize = 11.sp, color = b?.ink ?: palette.bone)
+            Text("${indicators.size}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = b?.accent ?: palette.accent)
+            Text("  ${if (expanded) "⌃" else "⌄"}", fontSize = 11.sp, color = b?.inkDim ?: palette.muted)
         }
         if (expanded) Column(Modifier.widthIn(max = 260.dp).heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
             indicators.forEach { item ->
@@ -823,6 +828,8 @@ private fun MarketCard(
     onTogglePin: (DrawingTool) -> Unit = {},
     /** The page owns the instrument: choosing one switches the chart or the pane. */
     onSelectMarket: (PairMeta) -> Unit = {},
+    /** Bento renders the hero + Alert line / Backtest buttons right above; skip duplicating them. */
+    bentoFrame: Boolean = false,
 ) {
     // Single-chart views (the card and the full-screen dialog) read pane 0.
     // Split view hands the whole list to the grid, so every cell paints its own
@@ -1250,130 +1257,223 @@ private fun MarketCard(
     ImmersiveSystemBars(false)
 
     val marketMeta = remember(market.symbol) { TRACKED_PAIRS.first { it.symbol == market.symbol } }
+    val effectiveChartHeight = if (bentoFrame && paneLayout.count == 1) chartHeight.value.coerceAtLeast(348f).dp else chartHeight
 
     // ── The card: mode 1 of three ─────────────────────────────────────────────
-    //
-    // One column of controls and then the plot, exactly as the reference frame
-    // stacks them: heading · market select · Live|Replay · timeframes · command
-    // strip · indicators chip · legend · plot · tool bar. The frame is a plain
-    // surface, not the old stacked "card" with a symbol block and a 30sp quote in
-    // it — the quote moved into the legend line, so the chart gets the height.
-    DossierCard(modifier = Modifier.fillMaxWidth()) {
-        ChartCardHeader(online = market.online)
-
-        Spacer(Modifier.height(12.dp))
-        ChartMarketSelect(
-            pair = market.pair,
-            onPick = onSelectMarket,
-        )
-
-        Spacer(Modifier.height(10.dp))
-        ChartSegmentedPair(
-            alertArmed = drawOpen,
-            replaying = replaying,
-            onAlert = toggleAlertLine,
-            onReplay = { if (replaying) replay?.exit() else replayPrompt = true },
-            enabled = replay != null,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(8.dp))
-        ChartTimeframeRow(
-            interval = railInterval,
-            onInterval = onTimeframe,
-        )
-
-        Spacer(Modifier.height(8.dp))
-        // The command strip is the reference frame's single rounded bar: history +
-        // appearance on the left, undo/redo + pencil on the right.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(Dossier.corner(10.dp))
-                .background(palette.bone.copy(alpha = 0.045f))
-                .border(1.dp, palette.line, Dossier.corner(10.dp))
-                .padding(horizontal = 6.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ChartBarsSelect(
-                bars = chart.requestedBars,
-                onBars = onBars,
-                bordered = false,
-            )
-            Spacer(Modifier.width(2.dp))
-            ChartIconButton(
-                icon = "sliders",
-                contentDescription = "Chart appearance",
-                onClick = { colorSheet = true },
-            )
-            Spacer(Modifier.weight(1f))
-            ChartIconButton(
-                icon = "undo",
-                contentDescription = "Undo drawing",
-                onClick = { onUndoDrawing(drawingKey) },
-            )
-            ChartIconButton(
-                icon = "redo",
-                contentDescription = "Redo drawing",
-                onClick = { onRedoDrawing(drawingKey) },
-            )
-            // The pencil is the way into the tool rail — its pressed state is the
-            // rail's own visibility, so the two can never disagree.
-            ChartIconButton(
-                icon = "pencil",
-                contentDescription = if (toolsOpen) "Close the drawing tools" else "Drawing tools",
-                onClick = { toolsOpen = !toolsOpen },
-                active = toolsOpen || tool != DrawingTool.NONE,
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ChartIndicatorsChip(
-                count = indicatorCount,
-                onClick = onIndicators,
-                expanded = indicatorListExpanded,
-            )
-            Spacer(Modifier.weight(1f))
-            Box {
-                ChartIconButton(
-                    icon = "columns",
-                    contentDescription = "Chart layout · ${paneLayout.label}",
-                    onClick = { layoutMenuOpen = !layoutMenuOpen },
-                    active = paneLayout.count > 1,
+    @Composable
+    fun CardSurfaceShell(
+        topControls: @Composable ColumnScope.() -> Unit,
+        plotControls: @Composable ColumnScope.() -> Unit,
+    ) {
+        if (bentoFrame) {
+            val b = Dossier.bento
+            Column(Modifier.fillMaxWidth()) {
+                topControls()
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(Dossier.corner(28.dp))
+                        .background(b.surface)
+                        .border(1.dp, b.hairline, Dossier.corner(28.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    content = plotControls,
                 )
-                DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
-                    val spotlight = remember { mutableStateOf(-1) }
-                    ChartPaneLayout.all.forEachIndexed { index, option ->
-                        SpotlightDropdownMenuItem(
-                            index = index,
-                            spotlight = spotlight,
-                            text = {
-                                Text(
-                                    "${option.label} · ${option.count}",
-                                    fontFamily = Dossier.fonts.inter,
-                                    fontSize = 13.sp,
-                                    color = if (option == paneLayout) palette.accent else palette.bone,
-                                )
-                            },
-                            onClick = {
-                                layoutMenuOpen = false
-                                onChooseLayout(option)
-                            },
+            }
+        } else {
+            DossierCard(modifier = Modifier.fillMaxWidth()) {
+                topControls()
+                Spacer(Modifier.height(8.dp))
+                plotControls()
+            }
+        }
+    }
+
+    CardSurfaceShell(
+        topControls = {
+            if (!bentoFrame) {
+                ChartCardHeader(online = market.online)
+
+                Spacer(Modifier.height(12.dp))
+                ChartMarketSelect(
+                    pair = market.pair,
+                    onPick = onSelectMarket,
+                )
+
+                Spacer(Modifier.height(10.dp))
+                ChartSegmentedPair(
+                    alertArmed = drawOpen,
+                    replaying = replaying,
+                    onAlert = toggleAlertLine,
+                    onReplay = { if (replaying) replay?.exit() else replayPrompt = true },
+                    enabled = replay != null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(8.dp))
+            }
+            ChartTimeframeRow(
+                interval = railInterval,
+                onInterval = onTimeframe,
+            )
+        },
+        plotControls = {
+            // The command strip: history + appearance on the left, undo/redo + pencil on the right.
+            val b = if (bentoFrame) Dossier.bento else null
+            Row(
+                Modifier.then(
+                    if (b == null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(Dossier.corner(10.dp))
+                            .background(palette.bone.copy(alpha = 0.045f))
+                            .border(1.dp, palette.line, Dossier.corner(10.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ChartBarsSelect(
+                    bars = chart.requestedBars,
+                    onBars = onBars,
+                    bordered = bentoFrame,
+                )
+                Spacer(Modifier.width(if (b != null) 6.dp else 2.dp))
+                if (b != null) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(b.surface2)
+                            .border(1.dp, b.hairline, CircleShape)
+                            .clickable { colorSheet = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LineIcon("sliders", size = 16.dp, tint = b.inkSoft)
+                    }
+                } else {
+                    ChartIconButton(
+                        icon = "sliders",
+                        contentDescription = "Chart appearance",
+                        onClick = { colorSheet = true },
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.then(
+                        if (b != null) {
+                            Modifier
+                                .clip(Dossier.corner(999.dp))
+                                .background(b.surface2)
+                                .border(1.dp, b.hairline, Dossier.corner(999.dp))
+                                .padding(horizontal = 4.dp, vertical = 3.dp)
+                        } else Modifier
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (b != null) 2.dp else 0.dp),
+                ) {
+                    ChartIconButton(
+                        icon = "undo",
+                        contentDescription = "Undo drawing",
+                        onClick = { onUndoDrawing(drawingKey) },
+                        size = if (b != null) 30.dp else 32.dp,
+                    )
+                    ChartIconButton(
+                        icon = "redo",
+                        contentDescription = "Redo drawing",
+                        onClick = { onRedoDrawing(drawingKey) },
+                        size = if (b != null) 30.dp else 32.dp,
+                    )
+                    if (b != null) {
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (toolsOpen || tool != DrawingTool.NONE) b.violet else b.accent)
+                                .clickable { toolsOpen = !toolsOpen },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LineIcon(
+                                "pencil",
+                                size = 15.dp,
+                                tint = if (toolsOpen || tool != DrawingTool.NONE) b.onViolet else b.onAccent,
+                            )
+                        }
+                    } else {
+                        // The pencil is the way into the tool rail — its pressed state is the
+                        // rail's own visibility, so the two can never disagree.
+                        ChartIconButton(
+                            icon = "pencil",
+                            contentDescription = if (toolsOpen) "Close the drawing tools" else "Drawing tools",
+                            onClick = { toolsOpen = !toolsOpen },
+                            active = toolsOpen || tool != DrawingTool.NONE,
                         )
                     }
                 }
             }
-            ChartIconButton(
-                icon = "image",
-                contentDescription = "Save a picture of this chart",
-                onClick = { openJournalSheet() },
-            )
-            ChartIconButton(
-                icon = "expand",
-                contentDescription = "Open the chart full screen",
-                onClick = { setFullscreen(true) },
-            )
+
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ChartIndicatorsChip(
+                    count = indicatorCount,
+                    onClick = onIndicators,
+                    expanded = indicatorListExpanded,
+                )
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.then(
+                        if (b != null) {
+                            Modifier
+                                .clip(Dossier.corner(999.dp))
+                                .background(b.surface2)
+                                .border(1.dp, b.hairline, Dossier.corner(999.dp))
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        } else Modifier
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                Box {
+                    ChartIconButton(
+                        icon = "columns",
+                        contentDescription = "Chart layout · ${paneLayout.label}",
+                        onClick = { layoutMenuOpen = !layoutMenuOpen },
+                        active = paneLayout.count > 1,
+                    )
+                    DropdownMenu(expanded = layoutMenuOpen, onDismissRequest = { layoutMenuOpen = false }) {
+                        val spotlight = remember { mutableStateOf(-1) }
+                        ChartPaneLayout.all.forEachIndexed { index, option ->
+                            SpotlightDropdownMenuItem(
+                                index = index,
+                                spotlight = spotlight,
+                                text = {
+                                    Text(
+                                        "${option.label} · ${option.count}",
+                                        fontFamily = Dossier.fonts.inter,
+                                        fontSize = 13.sp,
+                                        color = if (option == paneLayout) palette.accent else palette.bone,
+                                    )
+                                },
+                                onClick = {
+                                    layoutMenuOpen = false
+                                    onChooseLayout(option)
+                                },
+                            )
+                        }
+                    }
+                }
+                ChartIconButton(
+                    icon = "image",
+                    contentDescription = "Save a picture of this chart",
+                    onClick = { openJournalSheet() },
+                )
+                ChartIconButton(
+                    icon = "expand",
+                    contentDescription = "Open the chart full screen",
+                    onClick = { setFullscreen(true) },
+                )
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -1388,7 +1488,7 @@ private fun MarketCard(
 
         Spacer(Modifier.height(2.dp))
         var chartSize by remember { mutableStateOf(IntSize.Zero) }
-        Box(Modifier.fillMaxWidth().height(chartHeight).onSizeChanged { chartSize = it }) {
+        Box(Modifier.fillMaxWidth().height(effectiveChartHeight).onSizeChanged { chartSize = it }) {
             if (paneLayout.count > 1) {
                 // Split view is a viewing mode: pane 0 keeps the drawing tools and the
                 // alert line, and the extra panes show candles. Every pane still
@@ -1421,7 +1521,7 @@ private fun MarketCard(
                 PriceChart(
                     candles = if (replaying) replayCandles else chart.candles,
                     precision = marketMeta.fixed,
-                    modifier = Modifier.fillMaxWidth().height(chartHeight),
+                    modifier = Modifier.fillMaxWidth().height(effectiveChartHeight),
                     layers = indicators,
                     resetKey = if (replaying) "replay-${market.symbol}-${replay?.timeframe}" else market.symbol + railInterval,
                     viewportKey = market.symbol,
@@ -1600,7 +1700,8 @@ private fun MarketCard(
                 }
             }
         }
-    }
+        },
+    )
 
     if (alertEditorOpen) {
         AlertSheet(
@@ -2896,11 +2997,13 @@ private fun FullscreenChartDialog(
                 }
             }
         }
+        val bentoMode = Dossier.bentoMode
+        val b = if (bentoMode) Dossier.bento else null
         Box(frameModifier.background(palette.bg)) {
             Column(Modifier.fillMaxSize()) {
                 // Row 1: the timeframe row and the close button.
                 Row(
-                    Modifier.fillMaxWidth().then(sideInsets).padding(start = 10.dp, end = 6.dp, top = 4.dp),
+                    Modifier.fillMaxWidth().then(sideInsets).padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ChartTimeframeRow(
@@ -2908,12 +3011,26 @@ private fun FullscreenChartDialog(
                         onInterval = onInterval,
                         modifier = Modifier.weight(1f),
                         trailing = {
-                            ChartIconButton(
-                                icon = "close",
-                                contentDescription = "Close the full screen chart",
-                                onClick = onClose,
-                                tint = palette.bone,
-                            )
+                            if (b != null) {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(b.surface2)
+                                        .border(1.dp, b.hairline, CircleShape)
+                                        .clickable(onClick = onClose),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LineIcon("close", size = 16.dp, tint = b.ink)
+                                }
+                            } else {
+                                ChartIconButton(
+                                    icon = "close",
+                                    contentDescription = "Close the full screen chart",
+                                    onClick = onClose,
+                                    tint = palette.bone,
+                                )
+                            }
                         },
                     )
                 }
@@ -3037,7 +3154,52 @@ private fun FullscreenChartDialog(
                                 .padding(start = 14.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (toolsOpen) {
+                            if (b != null) {
+                                if (toolsOpen) {
+                                    Box(
+                                        Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(b.rose)
+                                            .clickable { toolsOpen = false }
+                                            .semantics { contentDescription = "Close the drawing tools" },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        LineIcon("close", size = 18.dp, tint = b.onRose)
+                                    }
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(b.accent)
+                                            .clickable { toolsOpen = true }
+                                            .semantics { contentDescription = "Drawing tools" },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        LineIcon("pencil", size = 18.dp, tint = b.onAccent)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(if (alertArmed) b.violet else b.surface)
+                                            .border(1.dp, b.hairlineStrong, CircleShape)
+                                            .clickable {
+                                                alertArmed = !alertArmed
+                                                if (alertArmed) {
+                                                    localTool = DrawingTool.NONE
+                                                    onTool(DrawingTool.NONE)
+                                                }
+                                            }
+                                            .semantics { contentDescription = if (alertArmed) "Cancel the alert line" else "Alert line" },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        LineIcon("bell", size = 18.dp, tint = if (alertArmed) b.onViolet else b.ink)
+                                    }
+                                }
+                            } else if (toolsOpen) {
                                 ChartPillButton(
                                     icon = "close",
                                     label = null,

@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
 import java.time.LocalDate
@@ -53,6 +55,27 @@ import kotlin.math.sin
  */
 
 data class BentoOhlc(val o: Double, val h: Double, val l: Double, val c: Double)
+
+/** Compact candlestick snapshot card used inside trade dossiers and previews. */
+@Composable
+fun BentoDossierMiniChart(
+    candles: List<BentoOhlc>,
+    symbol: String = "XAUUSD",
+    interval: String = "15M",
+    height: Dp = 152.dp,
+    price: Double? = null,
+    modifier: Modifier = Modifier,
+) {
+    BentoCandleChart(
+        candles = candles,
+        modifier = modifier,
+        symbol = symbol,
+        interval = interval,
+        height = height,
+        price = price,
+        priceLabels = true,
+    )
+}
 
 fun sampleBentoCandles(): List<BentoOhlc> {
     var seed = 11L
@@ -83,11 +106,11 @@ fun BentoSparkline(
     val minValue = data.minOrNull() ?: 0f
     val maxValue = data.maxOrNull() ?: 1f
     val span = (maxValue - minValue).takeIf { it != 0f } ?: 1f
-    Canvas(modifier.fillMaxWidth().height(80.dp)) {
+    Canvas(modifier.fillMaxWidth().height(76.dp)) {
         val points = data.mapIndexed { index, value ->
             Offset(
                 x = (index.toFloat() / (data.size - 1)) * size.width,
-                y = size.height * 0.95f - ((value - minValue) / span) * size.height * 0.75f,
+                y = size.height * 0.92f - ((value - minValue) / span) * size.height * 0.72f,
             )
         }
         val line = Path().apply {
@@ -112,9 +135,9 @@ fun BentoSparkline(
         drawPath(
             line,
             color = color,
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
         )
-        if (dot) drawCircle(color = color, radius = 3.dp.toPx(), center = points.last())
+        if (dot) drawCircle(color = color, radius = 3.5.dp.toPx(), center = points.last())
     }
 }
 
@@ -127,8 +150,9 @@ fun BentoDonut(
     thickness: Dp = 11.dp,
     color: Color = Dossier.bento.accent,
     trackColor: Color = Dossier.bento.ghost,
+    showCenterText: Boolean = true,
+    valueFontSize: TextUnit = 28.sp,
 ) {
-    val b = Dossier.bento
     val pct = percent.coerceIn(0f, 100f)
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -141,12 +165,90 @@ fun BentoDonut(
                 startAngle = -90f,
                 sweepAngle = 360f * (pct / 100f),
                 useCenter = false,
-                style = Stroke(width = thickness.toPx(), cap = StrokeCap.Butt),
+                style = Stroke(width = thickness.toPx(), cap = StrokeCap.Round),
+            )
+        }
+        if (showCenterText && (value != null || label != null)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (value != null) BentoValue(value, fontSize = valueFontSize)
+                if (label != null) BentoLabel(label)
+            }
+        }
+    }
+}
+
+@Composable
+fun BentoMultiDonut(
+    slices: List<Pair<Color, Float>>,
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    thickness: Dp = 14.dp,
+) {
+    val b = Dossier.bento
+    val total = slices.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1f)
+    Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(color = b.ghost, style = Stroke(width = thickness.toPx()))
+            var start = -90f
+            slices.forEach { (color, count) ->
+                if (count > 0f) {
+                    val sweep = 360f * (count / total)
+                    drawArc(
+                        color = color,
+                        startAngle = start + 2f,
+                        sweepAngle = (sweep - 4f).coerceAtLeast(1f),
+                        useCenter = false,
+                        style = Stroke(width = thickness.toPx(), cap = StrokeCap.Butt),
+                    )
+                    start += sweep
+                }
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BentoValue(value, fontSize = 30.sp)
+            BentoLabel(label)
+        }
+    }
+}
+
+@Composable
+fun BentoChecklistRing(
+    done: Int,
+    total: Int,
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xFF10100A),
+    trackColor: Color = Color(0x2210100A),
+) {
+    val pct = if (total > 0) done.toFloat() / total.toFloat() else 0f
+    Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val strokePx = 11.dp.toPx()
+            val inset = strokePx / 2f
+            drawCircle(
+                color = trackColor,
+                radius = size.minDimension / 2f - inset,
+                style = Stroke(width = strokePx),
+            )
+            if (pct > 0f) {
+                drawArc(
+                    color = color,
+                    startAngle = -90f,
+                    sweepAngle = 360f * pct.coerceIn(0f, 1f),
+                    useCenter = false,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            }
+            // Start dot at 12 o'clock matching 15_P4_checklist.png
+            drawCircle(
+                color = color,
+                radius = strokePx * 0.48f,
+                center = Offset(center.x, inset),
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            BentoValue(value ?: "${pct.toInt()}%", fontSize = 30.sp)
-            if (label != null) BentoLabel(label)
+            BentoValue(done.toString(), fontSize = 38.sp)
+            BentoMono("/ $total", color = color.copy(alpha = 0.72f))
         }
     }
 }
@@ -166,12 +268,13 @@ fun BentoHBars(items: List<BentoBarItem>, modifier: Modifier = Modifier, caps: B
     val b = Dossier.bento
     val maxValue = max(1f, items.maxOfOrNull { abs(it.value) } ?: 1f)
     Row(
-        modifier.fillMaxWidth().height(140.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        modifier.fillMaxWidth().height(142.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         items.forEach { item ->
-            val fraction = (abs(item.value) / maxValue * 0.96f).coerceAtLeast(0.04f)
+            val zero = abs(item.value) < 0.001f
+            val fraction = (abs(item.value) / maxValue * 0.88f).coerceAtLeast(0.10f)
             val barColor = item.color ?: when {
                 item.accent -> b.accent
                 item.muted -> b.ink.copy(alpha = 0.22f)
@@ -182,16 +285,52 @@ fun BentoHBars(items: List<BentoBarItem>, modifier: Modifier = Modifier, caps: B
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (caps && item.cap != null) BentoMono(item.cap, color = b.inkDim)
-                Box(
-                    Modifier
-                        .fillMaxHeight(fraction)
-                        .width(38.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(barColor),
+                if (caps && item.cap != null) {
+                    Text(
+                        item.cap,
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 9.sp,
+                        color = if (item.accent) b.accent else b.inkDim,
+                        maxLines = 1,
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    if (zero) {
+                        Box(
+                            Modifier
+                                .height(4.dp)
+                                .width(26.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(b.ink.copy(alpha = 0.22f)),
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .fillMaxHeight(fraction)
+                                .width(28.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(barColor),
+                        )
+                    }
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+                Text(
+                    item.name,
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                    color = b.inkSoft,
+                    maxLines = 1,
                 )
-                BentoMono(item.name, color = b.inkSoft)
-                if (sub && item.sub != null) BentoMono(item.sub, color = b.inkDim)
+                if (sub && item.sub != null) {
+                    Text(
+                        item.sub,
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 9.sp,
+                        color = b.inkDim,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -205,10 +344,34 @@ fun BentoCandleChart(
     interval: String = "2M",
     price: Double? = null,
     alertLevel: Double? = null,
-    height: Dp = 216.dp,
+    height: Dp = 200.dp,
     priceLabels: Boolean = true,
+    skinId: String = "night",
+    backgroundColor: Long = 0L,
+    candleAppearance: CandleAppearance? = null,
+    showWatermark: Boolean = false,
+    showAlert: Boolean = false,
 ) {
     val b = Dossier.bento
+    val lightSkin = skinId == "steel" && backgroundColor == 0L
+    val chartBg = when {
+        backgroundColor != 0L -> Color(backgroundColor)
+        lightSkin -> Color(0xFFF3F5FA)
+        else -> b.surface
+    }
+    val gridColor = if (lightSkin) Color(0x180F1218) else b.hairline
+    val axisInk = if (lightSkin) Color(0xFF4F5565) else b.inkDim
+    val upBody = Color(candleAppearance?.bodyUp ?: b.up.value.toLong())
+    val downBody = Color(candleAppearance?.bodyDown ?: b.down.value.toLong())
+    val upWick = Color(candleAppearance?.wickUp ?: candleAppearance?.bodyUp ?: b.up.value.toLong())
+    val downWick = Color(candleAppearance?.wickDown ?: candleAppearance?.bodyDown ?: b.down.value.toLong())
+    val upBorder = Color(candleAppearance?.borderUp ?: candleAppearance?.bodyUp ?: b.up.value.toLong())
+    val downBorder = Color(candleAppearance?.borderDown ?: candleAppearance?.bodyDown ?: b.down.value.toLong())
+    val showBody = candleAppearance?.showBody ?: true
+    val showWick = candleAppearance?.showWick ?: true
+    val showBorder = candleAppearance?.showBorder ?: false
+    val prevCloseMode = candleAppearance?.previousClose ?: false
+
     val data = if (candles.size > 1) candles else sampleBentoCandles()
     val last = data.last()
     val lastPrice = price ?: last.c
@@ -223,120 +386,141 @@ fun BentoCandleChart(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(b.surface)
+            .background(chartBg)
             .border(1.dp, b.hairline, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                BentoMono(symbol, color = b.ink)
-                BentoMono("· $interval", color = b.inkDim)
-                BentoMono("O ${"%.2f".format(last.o)}", color = b.inkDim)
-                BentoMono("H ${"%.2f".format(last.h)}", color = b.inkDim)
-                BentoMono("L ${"%.2f".format(last.l)}", color = b.inkDim)
-            }
-            Box(Modifier.fillMaxWidth().height(height)) {
+        Box(Modifier.fillMaxWidth().height(height)) {
+            if (showWatermark) {
                 Text(
                     symbol,
                     Modifier.align(Alignment.Center),
                     fontFamily = Dossier.fonts.spaceGrotesk,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 64.sp,
+                    fontSize = 56.sp,
                     letterSpacing = (-3).sp,
                     color = b.ghost,
                 )
-                Canvas(Modifier.fillMaxSize()) {
-                    val left = 8.dp.toPx()
-                    val right = if (priceLabels) 54.dp.toPx() else 8.dp.toPx()
-                    val top = 8.dp.toPx()
-                    val bottom = size.height - 22.dp.toPx()
-                    val plotW = size.width - left - right
-                    val step = plotW / data.size
-                    fun y(value: Double): Float =
-                        top + ((maxPrice - value) / (maxPrice - minPrice)).toFloat() * (bottom - top)
-                    for (i in 0..4) {
-                        val gy = top + (i / 4f) * (bottom - top)
-                        drawLine(b.hairline, Offset(left, gy), Offset(size.width - right, gy), 1f)
-                    }
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val left = 6.dp.toPx()
+                val right = if (priceLabels) 56.dp.toPx() else 8.dp.toPx()
+                val top = 8.dp.toPx()
+                val bottom = size.height - 16.dp.toPx()
+                val plotW = size.width - left - right
+                val step = plotW / data.size
+                fun y(value: Double): Float =
+                    top + ((maxPrice - value) / (maxPrice - minPrice)).toFloat() * (bottom - top)
+                for (i in 0..4) {
+                    val gy = top + (i / 4f) * (bottom - top)
+                    drawLine(gridColor, Offset(left, gy), Offset(size.width - right, gy), 1f)
+                }
+                if (showAlert) {
                     val alertY = y(level)
                     drawLine(
                         b.violet,
                         Offset(left, alertY),
                         Offset(size.width - right, alertY),
-                        1f,
+                        1.4.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
                     )
-                    val lastY = y(lastPrice)
-                    drawLine(
-                        b.accent,
-                        Offset(left, lastY),
-                        Offset(size.width - right, lastY),
-                        1f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
-                    )
-                    data.forEachIndexed { index, bar ->
-                        val x = left + index * step + step / 2f
-                        val rising = bar.c >= bar.o
-                        val candleColor = if (rising) b.up else b.down
+                }
+                val lastY = y(lastPrice)
+                drawLine(
+                    b.accent.copy(alpha = 0.7f),
+                    Offset(left, lastY),
+                    Offset(size.width - right, lastY),
+                    1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
+                )
+                data.forEachIndexed { index, bar ->
+                    val x = left + index * step + step / 2f
+                    val ref = if (prevCloseMode && index > 0) data[index - 1].c else bar.o
+                    val rising = bar.c >= ref
+                    val bodyCol = if (rising) upBody else downBody
+                    val wickCol = if (rising) upWick else downWick
+                    val borderCol = if (rising) upBorder else downBorder
+                    if (showWick) {
                         drawLine(
-                            candleColor,
+                            wickCol,
                             Offset(x, y(bar.h)),
                             Offset(x, y(bar.l)),
-                            1.dp.toPx(),
+                            1.1.dp.toPx(),
                         )
-                        val bodyTop = y(max(bar.o, bar.c))
-                        val bodyBottom = y(min(bar.o, bar.c))
+                    }
+                    val bodyTop = y(max(bar.o, bar.c))
+                    val bodyBottom = y(min(bar.o, bar.c))
+                    val bw = max(2f, step * 0.56f)
+                    val bh = max(1.5f, bodyBottom - bodyTop)
+                    if (showBody) {
                         drawRect(
-                            candleColor,
-                            topLeft = Offset(x - max(1f, step * 0.28f), bodyTop),
-                            size = Size(max(2f, step * 0.56f), max(1.5f, bodyBottom - bodyTop)),
+                            bodyCol,
+                            topLeft = Offset(x - bw / 2f, bodyTop),
+                            size = Size(bw, bh),
+                        )
+                    }
+                    if (showBorder) {
+                        drawRect(
+                            borderCol,
+                            topLeft = Offset(x - bw / 2f, bodyTop),
+                            size = Size(bw, bh),
+                            style = Stroke(width = 1.dp.toPx()),
                         )
                     }
                 }
-                if (priceLabels) {
-                    Column(
-                        Modifier
-                            .align(Alignment.CenterEnd)
-                            .height(height - 24.dp)
-                            .padding(end = 2.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        for (i in 0..4) {
-                            BentoMono("%.2f".format(maxPrice - (i / 4f) * (maxPrice - minPrice)), color = b.inkDim)
-                        }
+            }
+            if (priceLabels) {
+                Column(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .height(height - 20.dp)
+                        .padding(end = 2.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    for (i in 0..3) {
+                        Text(
+                            "%.2f".format(maxPrice - (i / 3f) * (maxPrice - minPrice)),
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 9.sp,
+                            color = axisInk,
+                        )
                     }
                 }
+            }
+            if (showAlert) {
                 Box(
                     Modifier
                         .align(Alignment.CenterEnd)
                         .offset(y = (-height.value * 0.18f).dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(b.violet)
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    BentoMono("%.2f".format(level), color = b.onViolet)
+                    Text(
+                        "%.2f".format(level),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        color = b.onViolet,
+                    )
                 }
-                Box(
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .offset(y = (height * 0.16f))
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(b.accent)
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        BentoMono("%.2f".format(lastPrice), color = b.onAccent)
-                        BentoMono("00:24", color = b.onAccent.copy(alpha = 0.8f))
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().align(Alignment.BottomStart),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    BentoMono("19:00", color = b.inkDim)
-                    BentoMono("20:00", color = b.inkDim)
-                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .offset(y = (height * 0.16f))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(b.accent)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    "%.2f".format(lastPrice),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    color = b.onAccent,
+                )
             }
         }
     }
@@ -353,18 +537,27 @@ fun BentoClock(sessions: List<String> = emptyList(), clock: String = "15:11", mo
     val current = hours + minutes / 60f
     val angle = (current / 24f) * 2f * PI.toFloat() - PI.toFloat() / 2f
     val rings = listOf(
-        BentoClockRing(76f, b.accent, 11.5f, 20.5f),
-        BentoClockRing(62f, b.mint, 16.5f, 20.5f),
-        BentoClockRing(62f, b.rose, 3.5f, 7.5f),
-        BentoClockRing(48f, b.inkSoft, 0.5f, 9.5f),
+        BentoClockRing(74f, b.accent, 11.5f, 20.5f),
+        BentoClockRing(60f, b.mint, 16.5f, 20.5f),
+        BentoClockRing(60f, b.rose, 3.5f, 7.5f),
+        BentoClockRing(46f, b.inkSoft, 0.5f, 9.5f),
     )
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val scale = size.minDimension / 200f
+            val scale = size.minDimension / 210f
             fun px(value: Float) = value * scale
             drawCircle(b.ghost, radius = px(88f), style = Stroke(width = px(1f)))
-            listOf(76f, 62f, 48f).forEach { radius ->
-                drawCircle(b.ghost, radius = px(radius), style = Stroke(width = px(12f)))
+            // Active time sweep sector
+            drawArc(
+                b.accent.copy(alpha = 0.08f),
+                startAngle = -90f,
+                sweepAngle = (current / 24f) * 360f,
+                useCenter = true,
+                topLeft = Offset(center.x - px(88f), center.y - px(88f)),
+                size = Size(px(176f), px(176f)),
+            )
+            listOf(74f, 60f, 46f).forEach { radius ->
+                drawCircle(b.ghost, radius = px(radius), style = Stroke(width = px(11f)))
             }
             rings.forEach { ring ->
                 val length = ((ring.to - ring.from + 24f) % 24f) / 24f
@@ -380,10 +573,14 @@ fun BentoClock(sessions: List<String> = emptyList(), clock: String = "15:11", mo
                 b.ink,
                 Offset(center.x, center.y),
                 Offset(center.x + cos(angle) * px(78f), center.y + sin(angle) * px(78f)),
-                px(1.4f),
+                px(1.5f),
             )
-            drawCircle(b.ink, radius = px(4f), center = Offset(center.x + cos(angle) * px(78f), center.y + sin(angle) * px(78f)))
+            drawCircle(b.ink, radius = px(4.5f), center = Offset(center.x + cos(angle) * px(78f), center.y + sin(angle) * px(78f)))
         }
+        Text("00", Modifier.align(Alignment.TopCenter).padding(top = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
+        Text("06", Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
+        Text("12", Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
+        Text("18", Modifier.align(Alignment.CenterStart).padding(start = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BentoLabel("24H")
             BentoValue(clock, fontSize = 26.sp)
@@ -427,12 +624,15 @@ fun BentoCalendar(
                         } else {
                             val entry = days.firstOrNull { it.day == day }
                             val win = entry != null && entry.pnl >= 0
+                            val isToday = day == today
                             val bg = when {
+                                isToday -> b.surface2
                                 win -> b.accent
                                 entry != null -> b.plum
-                                else -> b.surface
+                                else -> b.surface2.copy(alpha = 0.55f)
                             }
                             val fg = when {
+                                isToday -> b.accent
                                 win -> b.onAccent
                                 entry != null -> b.onPlum
                                 else -> b.inkSoft
@@ -440,33 +640,34 @@ fun BentoCalendar(
                             Box(
                                 Modifier
                                     .aspectRatio(0.92f)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(bg)
                                     .border(
-                                        if (day == today) 2.dp else 1.dp,
-                                        if (day == today) b.accent else b.hairline,
-                                        RoundedCornerShape(16.dp),
+                                        if (isToday) 2.dp else 0.dp,
+                                        if (isToday) b.accent else Color.Transparent,
+                                        RoundedCornerShape(14.dp),
                                     )
                                     .clickableNoRipple { onPick(day, entry) }
-                                    .padding(8.dp),
-                                contentAlignment = Alignment.BottomStart,
+                                    .padding(horizontal = 6.dp, vertical = 5.dp),
                             ) {
-                                Column {
+                                Text(
+                                    day.toString(),
+                                    Modifier.align(Alignment.TopStart),
+                                    fontFamily = Dossier.fonts.spaceGrotesk,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = if (isToday) b.ink else fg,
+                                )
+                                if (entry != null) {
                                     Text(
-                                        day.toString(),
-                                        fontFamily = Dossier.fonts.spaceGrotesk,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
+                                        "${if (entry.pnl > 0) "+" else ""}${entry.pnl.toInt()}%",
+                                        Modifier.align(Alignment.BottomStart),
+                                        fontFamily = Dossier.fonts.jetbrainsMono,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.sp,
                                         color = fg,
+                                        maxLines = 1,
                                     )
-                                    if (entry != null) {
-                                        Text(
-                                            "${if (entry.pnl > 0) "+" else ""}${entry.pnl.toInt()}%",
-                                            fontFamily = Dossier.fonts.jetbrainsMono,
-                                            fontSize = 9.sp,
-                                            color = fg,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -483,22 +684,22 @@ private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
 @Composable
 fun BentoStreak(list: List<String>, modifier: Modifier = Modifier) {
     val b = Dossier.bento
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         list.forEach { entry ->
             val win = entry == "W"
             Box(
                 Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (win) b.accentDeep else b.plum),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(if (win) b.surface else b.plum),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     entry,
                     fontFamily = Dossier.fonts.spaceGrotesk,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = if (win) b.onAccent else b.onPlum,
+                    fontSize = 14.sp,
+                    color = if (win) b.accent else b.rose,
                 )
             }
         }

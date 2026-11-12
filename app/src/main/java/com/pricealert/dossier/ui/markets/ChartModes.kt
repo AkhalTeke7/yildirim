@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.Composable
@@ -198,6 +197,61 @@ internal fun ChartTimeframeRow(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    if (Dossier.bentoMode) {
+        val b = Dossier.bento
+        val pill = Dossier.corner(999.dp)
+        Row(
+            modifier
+                .fillMaxWidth()
+                .clip(pill)
+                .background(b.surface)
+                .border(1.dp, b.hairline, pill)
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ChartTimeframe.all.forEach { frame ->
+                    val active = frame.value == interval
+                    Box(
+                        Modifier
+                            .clip(pill)
+                            .background(if (active) b.surface2 else Color.Transparent)
+                            .border(
+                                if (active) 2.dp else 0.dp,
+                                if (active) b.accent else Color.Transparent,
+                                pill,
+                            )
+                            .clickable(role = Role.Tab) { onInterval(frame.value) }
+                            .semantics {
+                                selected = active
+                                contentDescription = "Timeframe ${frame.label}"
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            frame.label,
+                            fontFamily = Dossier.fonts.jetbrainsMono,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (active) b.ink else b.inkSoft,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(6.dp))
+                trailing()
+            }
+        }
+        return
+    }
     val palette = Dossier.colors
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -326,35 +380,41 @@ internal fun ChartBarsSelect(
     bordered: Boolean = true,
 ) {
     val palette = Dossier.colors
+    val bentoMode = Dossier.bentoMode
+    val b = if (bentoMode) Dossier.bento else null
     var open by remember { mutableStateOf(false) }
     val count = if (bars in BAR_CHOICES_LIST) bars else BAR_CHOICES_LIST.firstOrNull { it >= bars } ?: BAR_CHOICES_LIST.first()
-    val shape = Dossier.corner(9.dp)
+    val shape = if (bentoMode) Dossier.corner(999.dp) else Dossier.corner(9.dp)
     Box {
         Row(
             modifier
                 .height(ChartModeSpec.controlHeight)
                 .clip(shape)
+                .then(if (b != null) Modifier.background(b.surface2) else Modifier)
                 .then(
-                    if (bordered) Modifier.border(1.dp, palette.lineStrong, shape) else Modifier
+                    if (b != null) Modifier.border(1.dp, b.hairline, shape)
+                    else if (bordered) Modifier.border(1.dp, palette.lineStrong, shape)
+                    else Modifier
                 )
                 .clickable { open = !open }
                 .semantics { contentDescription = "Requested candle history, $count" }
-                .padding(horizontal = 9.dp),
+                .padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "$count",
                 fontFamily = Dossier.fonts.jetbrainsMono,
                 fontSize = 11.sp,
-                color = palette.bone,
+                fontWeight = if (bentoMode) FontWeight.SemiBold else FontWeight.Normal,
+                color = b?.ink ?: palette.bone,
                 maxLines = 1,
                 softWrap = false,
             )
-            Spacer(Modifier.width(3.dp))
+            Spacer(Modifier.width(4.dp))
             LineIcon(
                 "chevron",
                 size = 12.dp,
-                tint = palette.muted,
+                tint = b?.inkDim ?: palette.muted,
                 modifier = Modifier.rotate(90f),
             )
         }
@@ -389,23 +449,27 @@ internal fun ChartIndicatorsChip(
     showChevron: Boolean = true,
 ) {
     val palette = Dossier.colors
+    val bentoMode = Dossier.bentoMode
+    val b = if (bentoMode) Dossier.bento else null
+    val shape = if (bentoMode) Dossier.corner(999.dp) else Dossier.corner(9.dp)
     Row(
         modifier
             .height(ChartModeSpec.controlHeight)
-            .clip(Dossier.corner(9.dp))
-            .border(1.dp, palette.lineStrong, Dossier.corner(9.dp))
+            .clip(shape)
+            .then(if (b != null) Modifier.background(b.surface2) else Modifier)
+            .border(1.dp, b?.hairline ?: palette.lineStrong, shape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "Indicators, $count attached" }
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LineIcon("indicators", size = 13.dp, tint = palette.bone)
+        LineIcon("indicators", size = 13.dp, tint = b?.ink ?: palette.bone)
         Spacer(Modifier.width(7.dp))
         Text(
             "Indicators",
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 11.5.sp,
-            color = palette.bone,
+            color = b?.ink ?: palette.bone,
             maxLines = 1,
         )
         Spacer(Modifier.width(5.dp))
@@ -413,7 +477,7 @@ internal fun ChartIndicatorsChip(
             "·",
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 11.5.sp,
-            color = palette.dim,
+            color = b?.inkDim ?: palette.dim,
         )
         Spacer(Modifier.width(5.dp))
         Text(
@@ -421,7 +485,7 @@ internal fun ChartIndicatorsChip(
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = palette.accent,
+            color = b?.accent ?: palette.accent,
             maxLines = 1,
         )
         if (showChevron) {
@@ -429,7 +493,7 @@ internal fun ChartIndicatorsChip(
             LineIcon(
                 "chevron",
                 size = 11.dp,
-                tint = palette.muted,
+                tint = b?.inkDim ?: palette.muted,
                 modifier = Modifier.rotate(if (expanded == true) -90f else 90f),
             )
         }
@@ -630,14 +694,18 @@ internal fun ChartToolRail(
     allTools: List<Pair<DrawingTool, String>> = emptyList(),
 ) {
     val palette = Dossier.colors
+    val bentoMode = Dossier.bentoMode
+    val b = if (bentoMode) Dossier.bento else null
     var moreOpen by remember { mutableStateOf(false) }
     val pinned = allTools.filter { it.first.id in pinnedTools }
+    val railBg = b?.surface ?: palette.panel
+    val railBorder = b?.hairlineStrong ?: palette.lineStrong
     Column(
         modifier
             .width(48.dp)
             .clip(Dossier.corner(24.dp))
-            .background(palette.panel)
-            .border(1.dp, palette.lineStrong, Dossier.corner(24.dp))
+            .background(railBg)
+            .border(1.dp, railBorder, Dossier.corner(24.dp))
             .padding(vertical = 8.dp)
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -653,13 +721,29 @@ internal fun ChartToolRail(
         ToolRow(DrawingTool.NONE, "cursor", "Select", tool, onTool)
         ToolRow(DrawingTool.TREND, "trend", "Trend line", tool, onTool)
         ToolRow(DrawingTool.RECT, "rect", "Rectangle", tool, onTool)
-        ChartIconButton(
-            icon = "pencil",
-            contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools",
-            onClick = { moreOpen = !moreOpen },
-            active = moreOpen || tool in allTools.map { it.first },
-            size = ChartModeSpec.activeTile,
-        )
+        if (b != null) {
+            Box(
+                Modifier
+                    .size(ChartModeSpec.activeTile)
+                    .clip(CircleShape)
+                    .background(b.violet)
+                    .clickable { moreOpen = !moreOpen }
+                    .semantics {
+                        contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools"
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                LineIcon("pencil", size = ChartModeSpec.activeTile * 0.5f, tint = b.onViolet)
+            }
+        } else {
+            ChartIconButton(
+                icon = "pencil",
+                contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools",
+                onClick = { moreOpen = !moreOpen },
+                active = moreOpen || tool in allTools.map { it.first },
+                size = ChartModeSpec.activeTile,
+            )
+        }
         if (moreOpen) {
             val listed = allTools.filterNot { it.first.id in pinnedTools }
             listed.forEach { (kind, icon) ->
@@ -678,7 +762,7 @@ internal fun ChartToolRail(
         ChartIconButton("undo", "Undo drawing", onUndo, size = ChartModeSpec.activeTile)
         ChartIconButton("redo", "Redo drawing", onRedo, size = ChartModeSpec.activeTile)
         RailDivider()
-        ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = palette.red)
+        ChartIconButton("trash", "Clear drawings", onClear, size = ChartModeSpec.activeTile, tint = b?.rose ?: palette.red)
         if (onClose != null) {
             RailDivider()
             ChartIconButton("close", "Close the drawing tools", onClose, size = ChartModeSpec.activeTile)
@@ -698,12 +782,21 @@ private fun ToolRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     val palette = Dossier.colors
+    val bentoMode = Dossier.bentoMode
+    val b = if (bentoMode) Dossier.bento else null
     val active = tool == kind
+    val shape = if (bentoMode) CircleShape else Dossier.corner(10.dp)
     Box(
         Modifier
             .size(ChartModeSpec.activeTile)
-            .clip(Dossier.corner(10.dp))
-            .background(if (active) palette.filled else Color.Transparent)
+            .clip(shape)
+            .background(
+                when {
+                    active && b != null -> b.accent
+                    active -> palette.filled
+                    else -> Color.Transparent
+                }
+            )
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(onClick = { onTool(kind) }, onLongClick = onLongClick)
@@ -717,7 +810,12 @@ private fun ToolRow(
         LineIcon(
             icon,
             size = ChartModeSpec.activeTile * 0.52f,
-            tint = if (active) palette.onFilled else palette.bone,
+            tint = when {
+                active && b != null -> b.onAccent
+                active -> palette.onFilled
+                b != null -> b.inkSoft
+                else -> palette.bone
+            },
         )
     }
 }

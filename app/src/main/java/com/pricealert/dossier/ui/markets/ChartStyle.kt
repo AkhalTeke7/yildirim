@@ -389,23 +389,29 @@ fun ChartSkinColors.withBackground(argb: Long?): ChartSkinColors {
 
 /**
  * Bento's chart is still the same drawing code, but its grid, scale, crosshair,
- * legend, chips and candle pair come from the active Bento palette. Classic
- * keeps the steel / night / custom-background skins byte-for-byte.
+ * legend, chips and candle pair come from the active Bento palette — while
+ * still honoring explicit Steel surface or background swatch choices from
+ * Chart style. Classic keeps steel / night / custom skins byte-for-byte.
  */
-fun ChartSkinColors.forBento(b: BentoColors): ChartSkinColors = copy(
-    background = b.page,
-    grid = b.hairline,
-    axisText = b.inkDim,
+fun ChartSkinColors.forBento(b: BentoColors): ChartSkinColors = forBento(b, preserveSurface = false)
+
+fun ChartSkinColors.forBento(
+    b: BentoColors,
+    preserveSurface: Boolean,
+): ChartSkinColors = copy(
+    background = if (preserveSurface) background else b.surface,
+    grid = if (preserveSurface) grid else b.hairline,
+    axisText = if (preserveSurface) axisText else b.inkDim,
     crosshair = b.action,
-    crosshairChip = b.surface2,
-    chipText = b.ink,
-    legendTitle = b.ink,
-    legendLabel = b.inkDim,
-    watermark = b.hairline,
+    crosshairChip = b.action,
+    chipText = b.onAction,
+    legendTitle = if (preserveSurface) legendTitle else b.ink,
+    legendLabel = if (preserveSurface) legendLabel else b.inkDim,
+    watermark = if (preserveSurface) watermark else b.ghost,
     accent = b.action,
     onAccent = b.onAction,
-    bull = b.action.toArgb().toLong() and 0xFFFFFFFFL,
-    bear = b.rose.toArgb().toLong() and 0xFFFFFFFFL,
+    bull = b.up.toArgb().toLong() and 0xFFFFFFFFL,
+    bear = b.down.toArgb().toLong() and 0xFFFFFFFFL,
 )
 
 /** One composable entry point for every nested chart skin lookup. */
@@ -414,7 +420,7 @@ fun rememberChartSkin(skinId: String, backgroundColor: Long = 0L): ChartSkinColo
     val bento = if (Dossier.bentoMode) Dossier.bento else null
     return remember(skinId, backgroundColor, bento) {
         val base = OpenChartSkin.of(skinId).withBackground(backgroundColor)
-        if (bento != null) base.forBento(bento) else base
+        if (bento != null) base.forBento(bento, preserveSurface = backgroundColor != 0L || skinId == "steel") else base
     }
 }
 

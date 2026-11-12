@@ -21,10 +21,26 @@ async function main() {
   const go = async (route) => { await page.goto(`${base}/bento.html#/${route}`); await page.waitForSelector(`.b-route-view--${route.split('/')[0]}`); };
   await go('alerts');
   assert.equal(await page.locator('.b-alert-editor').isVisible(), false);
+  // Keep the original Bento quick tiles/list and editor palette; only the
+  // requested controls change (New replaces the removed phone-test action).
+  assert.equal(await page.locator('.b-alert-engine-summary').count(), 0);
+  assert.equal(await page.locator('.b-alert-quick > .b-tile').count(), 2);
+  assert(await page.locator('.b-alert-quick > .b-tile--lime').isVisible());
+  assert(await page.locator('.b-alert-quick > .b-tile--plum').isVisible());
+  assert.equal(await page.locator('.b-region--engine').isVisible(), false);
+  assert.equal(await page.locator('.b-region--heading button').count(), 0);
+
   assert.equal(await page.getByText('Triggered history', { exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: /Ring the phone|Test/ }).count(), 0);
   await page.getByRole('button', { name: 'New alert', exact: true }).first().click();
   const editor = page.locator('.b-alert-editor');
+  assert.equal(await editor.locator(':scope > .b-tile--violet > .b-tile__art').count(), 1);
+  assert.equal(await editor.locator(':scope > .b-tile--teal').count(), 1);
+  const proportions = await page.locator('.b-workspace--alerts').evaluate((page) => ({
+    width: page.clientWidth, editor: page.querySelector('.b-region--editor').getBoundingClientRect().width,
+  }));
+  assert(Math.abs(proportions.editor / proportions.width - .32) < .02, JSON.stringify(proportions));
+
   await editor.locator('.cond-pill').filter({ hasText: 'Market structure shift' }).click();
   assert.equal(await editor.locator('.cond-pill[data-active="true"]').count(), 1);
   await editor.locator('.cond-pill').filter({ hasText: 'Fair Value Gap (FVG)' }).click();
@@ -36,7 +52,19 @@ async function main() {
   assert.equal(payload.confirmationConfig.enableMss, true);
   assert.equal(payload.confirmationConfig.enableFvg, true);
   await editor.waitFor({ state: 'hidden' });
-  console.log('OK - initially hidden alert editor, shared Classic multi-condition builder, save payload and dismissal');
+  await page.getByRole('button', { name: 'New alert', exact: true }).click();
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await editor.isVisible(), false);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator('.b-alert-quick').isVisible(), false);
+  assert(await page.locator('.b-region--engine > .b-tile--violet').isVisible());
+  await page.getByRole('button', { name: 'New alert', exact: true }).click();
+  await page.locator('.b-sheet .cond-pills').waitFor();
+  await page.locator('.b-sheet').getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await page.locator('.b-sheet').count(), 0);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  console.log('OK - restored alert tiles, original editor palette/width, mobile sheet, initially hidden alert editor, shared Classic multi-condition builder, save payload and dismissal');
 
   await go('settings/engine');
   const engineTiles = await page.locator('.b-settings-engine > .b-tile').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()));

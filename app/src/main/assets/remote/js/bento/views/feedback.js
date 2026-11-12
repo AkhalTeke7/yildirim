@@ -63,11 +63,14 @@ export default async function feedbackView(ctx) {
   page.append(
     titleRow('Feedback'),
     hint('Straight to the Yildirim team. Your device model, Android version and app version ride along.'),
-    tile({ wide: true, pad: 'lg' }, label('What is this about?'), kindRow, label('Message'), message,
-      el('div', { class: 'b-row b-row--between' }, mono('Screenshot optional'), counter)),
-    tile({ wide: true, pad: 'lg' }, label('Attach a screenshot'), picker,
-      btn('Browse', { sm: true, variant: 'ghost', onClick: () => picker.click() }),
-      btn('Remove screenshot', { sm: true, variant: 'quiet', onClick: () => setImage(null) }), preview),
+    el('div', { class: 'b-feedback-compose b-stack' },
+      tile({ tone: 'violet', wide: true, pad: 'lg', class: 'b-form-intro' }, label('01 · Choose a direction'), kindRow),
+      tile({ wide: true, pad: 'lg', class: 'b-form-card' }, label('02 · Tell us more'), message,
+        el('div', { class: 'b-row b-row--between' }, hint('What happened and what should change?'), counter))),
+    tile({ wide: true, pad: 'lg', class: 'b-feedback-attachment b-form-card' }, label('03 · Add context'), titleRow('Screenshot'),
+      hint('Browse or paste an image. The phone adds app and device details automatically.'), picker,
+      el('div', { class: 'b-form-actions' }, btn('Browse', { sm: true, variant: 'ghost', onClick: () => picker.click() }),
+        btn('Remove', { sm: true, variant: 'quiet', onClick: () => setImage(null) })), preview),
     error, submit);
   return { node: page, dispose: () => page.removeEventListener('paste', onPaste) };
 }

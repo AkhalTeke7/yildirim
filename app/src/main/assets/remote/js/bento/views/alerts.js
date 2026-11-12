@@ -1,20 +1,19 @@
-import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * Alerts — Bento tiles, Classic's alert contract.
  *
- * The same `/api/alerts` CRUD, check, alarm, triggered history and channel
- * endpoints as `js/views/alerts.js`; the condition grammar comes from the shared
+ * The same `/api/alerts` CRUD/check endpoints as Classic. Delivery tests live
+ * in Settings; the condition grammar comes from the shared
  * `alert-condition.js` module. Nothing here is a toast-only shortcut.
  */
 
 import {
-  api, report, getAlerts, getAlertEngine, getQuotes, getChannels, testChannel,
-  saveAlert, updateAlert, deleteAlert, clearAlerts, checkTargets, testSound,
-  getTriggered, clearTriggered,
+  api, report, getAlerts, getAlertEngine, getQuotes,
+  saveAlert, updateAlert, deleteAlert, clearAlerts, checkTargets,
 } from '../actions.js';
 import {
   ALERT_CONDITIONS, applyConditionSelect, conditionHelp,
-  DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft,
+  DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft, buildConfirmationFields,
 } from '../../alert-condition.js';
 import {
   btn, chip, circleBtn, crumb, el, hint, input, label, mono, openSheet, render,
@@ -23,23 +22,20 @@ import {
 
 export default async function alertsView(ctx) {
   const page = el('div', { class: 'b-stack' });
-  const editorHost = el('div', { class: 'b-desktop-only b-alert-editor' });
+  const editorHost = el('div', { class: 'b-desktop-only b-alert-editor', hidden: true });
   let list = { alerts: [], channels: [], pairs: [] };
   let engine = { total: 0, enabled: 0, feed: '', quotes: 0 };
   let quotes = new Map();
-  let triggered = [];
+
 
   async function reload() {
-    const [alerts, enginePayload, quotesPayload, channelsPayload, triggeredPayload] = await Promise.all([
+    const [alerts, enginePayload, quotesPayload] = await Promise.all([
       getAlerts(), getAlertEngine().catch(() => ({})), getQuotes().catch(() => ({ quotes: [] })),
-      getChannels().catch(() => ({ channels: [] })), getTriggered().catch(() => ({ triggered: [] })),
     ]);
     list = alerts;
     list.channels = (alerts.channels || []).map((entry) => typeof entry === 'string' ? entry : entry.id || entry.label);
     engine = enginePayload || {};
     quotes = new Map((quotesPayload.quotes || []).map((quote) => [quote.symbol, quote]));
-    list.botChannels = channelsPayload.channels || [];
-    triggered = triggeredPayload.events || triggeredPayload.triggered || triggeredPayload.items || [];
     paint();
   }
 
@@ -88,39 +84,26 @@ export default async function alertsView(ctx) {
 
   function paint() {
     renderWorkspace(page, 'alerts',
-      region('heading', titleRow('Alerts', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New alert', onClick: () => editor(null) }) })),
-      region('feed', region('quick', el('div', { class: 'b-desktop-only b-alert-quick' },
-        tile({ tone: 'lime', art: 'bc', pad: 'lg', click: () => act(checkTargets, 'Targets checked') },
-          flower({ glyphIcon: 'bolt', color: 'var(--on-accent)', size: 38 }), el('strong', { text: 'Check targets now' }), hint('Evaluate every alert against live prices')),
-        tile({ tone: 'plum', art: 'ab', pad: 'lg', click: () => act(testSound, 'Phone alarm rung') },
-          flower({ glyphIcon: 'bell', color: 'var(--rose)', size: 38 }), el('strong', { text: 'Ring the phone alarm' }), hint('Play the alarm on the connected phone')))), region('engine', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-        label('Live alert engine'),
-        el('span', { class: 'b-tile__value', text: `${engine.enabled ?? 0} / ${engine.total ?? list.alerts.length} armed` }),
-        hint(`${engine.feed || 'live feed'} · ${engine.quotes ?? 0} quotes · ${list.channels.join(' · ') || 'Phone'}`),
-        el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
-          btn('Check targets', { sm: true, onClick: () => act(() => checkTargets(), 'Targets checked') }),
-          btn('Ring the phone', { sm: true, variant: 'ghost', onClick: () => act(() => testSound(), 'Phone alarm rung') })))),
-        region('channels', ...(list.botChannels || []).map((channel) => el('div', { class: 'b-row b-row--between' },
-        mono(channel.label || channel.id),
-        btn('Test', { sm: true, variant: 'quiet', onClick: () => report(ctx,
-          () => testChannel(channel.id || channel.label), `${channel.label || channel.id} test sent`) })))),
+      region('heading', titleRow('Alerts')),
+      region('feed',
+        region('engine', tile({ wide: true, pad: 'lg', class: 'b-alert-engine-summary' },
+          label('Live alert engine'),
+          el('strong', { text: `${engine.enabled ?? 0} / ${engine.total ?? list.alerts.length} armed` }),
+          hint(engine.feed || 'Phone-side live evaluation'),
+          el('div', { class: 'b-form-actions' },
+            btn('New alert', { icon: 'plus', onClick: () => editor(null) }),
+            btn('Check targets', { variant: 'ghost', onClick: () => act(checkTargets, 'Targets checked') })))),
         region('alerts', label('Armed alerts'),
         ...(list.alerts.length ? list.alerts.map(alertTile) : [
         tile({ wide: true, pad: 'lg' }, label('No alerts armed'),
-          hint('Create one: pick an instrument, a target and a delivery channel.'),
-          btn('New alert', { icon: 'plus', wide: true, onClick: () => editor(null) })),
+          hint('Use New alert above to pick an instrument, target and delivery channel.')),
       ]),
         list.alerts.length ? btn('Delete all', { wide: true, variant: 'quiet', onClick: () => act(() => clearAlerts(), 'All alerts deleted') }) : null),
-        region('history', label('Triggered history'),
-        ...(triggered.length ? triggered.map((item) => tile({ wide: true, pad: 'lg' },
-        el('div', { class: 'b-row b-row--between' }, mono(item.pair || item.symbol || 'Alert'),
-          mono(new Date(Number(item.triggeredAt || item.at || item.time || 0)).toLocaleString())),
-        hint(item.note || item.message || `${item.target ?? ''} crossed`))) : [tile({ wide: true, pad: 'lg' }, hint('No crossed levels yet.'))]),
-        triggered.length ? btn('Clear history', { wide: true, variant: 'quiet', onClick: () => act(() => clearTriggered(), 'History cleared') }) : null)),
+      ),
       region('editor', editorHost));
   }
 
-  /** Classic's condition select and full confirmation config, in Bento controls. */
+  /** The same compact confirmation builder Classic uses, with Bento styling. */
   function editor(alert) {
     const draft = {
       pair: alert?.pair || list.pairs[0] || '',
@@ -142,26 +125,17 @@ export default async function alertsView(ctx) {
       selectValueForDraft(draft), (value) => {
         applyConditionSelect(draft, value);
         help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+        configHost.sync();
       });
-    const configHost = el('div', { class: 'b-grid' });
-    Object.entries(DEFAULT_CONFIRMATION_CONFIG).forEach(([key, fallback]) => {
-      const current = draft.confirmationConfig[key] ?? fallback;
-      if (typeof fallback === 'boolean') {
-        configHost.append(tile({ pad: 'sm' }, label(key), toggle(Boolean(current), (value) => {
-          draft.confirmationConfig[key] = value;
-          help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
-        })));
-      } else {
-        configHost.append(tile({ pad: 'sm' }, label(key), input({ value: String(current), mono: true,
-          type: 'number', onInput: (value) => { draft.confirmationConfig[key] = Number(value); } })));
-      }
-    });
+    const configHost = buildConfirmationFields(draft, { selectNode: conditionField,
+      onSummaryChange: () => { help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig); } });
+    configHost.classList.add('b-confirmation-fields');
     const desktop = window.matchMedia('(min-width: 721px)').matches;
-    const advanced = tile({ wide: true, pad: 'lg' }, label('Confirmation settings'), configHost);
+    const dismiss = () => { editorHost.hidden = true; page.classList.remove('has-alert-editor'); render(editorHost); ctx.closeSheet(); };
     const body = el('div', { class: 'b-stack' },
         tile({ wide: true, pad: 'lg' }, label('Instrument'), pairField, label('Target'), targetField,
           label('Delivery channel'), channelField, label('Condition'), conditionField, help),
-        desktop ? el('details', { class: 'b-alert-advanced' }, el('summary', { text: 'Confirmation settings' }), advanced) : advanced,
+        configHost,
         tile({ wide: true, pad: 'lg' }, label('Note'), noteField),
         btn(alert ? 'Save changes' : 'Arm alert', { icon: 'check', wide: true, onClick: async (event) => {
           if (!draft.target.trim()) { ctx.toast('A target price is required', { tone: 'error' }); return; }
@@ -170,24 +144,23 @@ export default async function alertsView(ctx) {
           const answer = await report(ctx, () => (alert ? updateAlert(alert.id, draft) : saveAlert(draft)),
             alert ? 'Alert updated' : 'Alert armed');
           if (!answer.ok) { button.disabled = false; return; }
-          ctx.closeSheet();
+          dismiss();
           await reload();
-          if (desktop) editor(null);
-        } }));
+        } }), btn('Cancel', { variant: 'ghost', onClick: dismiss }));
     if (desktop) {
-      render(editorHost, tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-        titleRow(alert ? 'Edit alert' : 'New alert'), body),
-        tile({ tone: 'teal', wide: true, pad: 'lg' }, label('Live alert engine'),
-          el('strong', { text: `${engine.enabled ?? 0} / ${engine.total ?? list.alerts.length} armed` }),
-          hint(`${engine.feed || 'live feed'} · ${engine.quotes ?? 0} quotes · phone-side evaluation`)));
+      editorHost.hidden = false;
+      page.classList.add('has-alert-editor');
+      render(editorHost, tile({ wide: true, pad: 'lg' },
+        titleRow(alert ? 'Edit alert' : 'New alert', { right: circleBtn('close', { size: 'sm', label: 'Close alert editor', onClick: dismiss }) }), body));
+      requestAnimationFrame(() => pairField.focus({ preventScroll: true }));
       return { body };
     }
     return openSheet({ eyebrow: alert ? 'Edit alert' : 'New alert', title: alert?.pair || 'Arm an alert', body });
   }
 
   await reload();
-  if (window.matchMedia('(min-width: 721px)').matches || ctx.parts[0] === 'new' || ctx.params?.new === '1') editor(null);
-  const off = [onDesktopEnter(() => { if (!editorHost.childElementCount) editor(null); }),
+  if (ctx.parts[0] === 'new' || ctx.params?.new === '1') editor(null);
+  const off = [
     ctx.on?.('alerts.changed', () => reload()),
     ctx.on?.('quotes.update', () => reload()),
   ].filter(Boolean);

@@ -44,7 +44,7 @@ export default async function checklistView(ctx) {
   function paint() {
     if (!sheet) return;
     renderWorkspace(page, 'checklist',
-      region('heading', titleRow('Before you enter', { right: circleBtn('pencil', { size: 'sm', variant: 'plain', label: 'Edit list', onClick: editor }) })),
+      region('heading', titleRow('Before you enter')),
       region('plan', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
         label(`${sheet.done ?? 0} / ${sheet.total ?? 0}`),
         el('span', { class: 'b-tile__value', text: sheet.ready ? 'READY' : 'NOT READY' }),

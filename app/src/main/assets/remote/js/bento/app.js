@@ -49,8 +49,8 @@ const ROUTES = [
   { id: 'checklist', title: 'Checklist', sub: 'Pre-trade Checklist', group: 'Journal', icon: 'checklist' },
   { id: 'sessions', title: 'Sessions', sub: 'Market Sessions', group: 'Tools', icon: 'clock' },
   { id: 'news', title: 'News', sub: 'Weekly Economic Pulse', group: 'Tools', icon: 'news' },
-  { id: 'indicators', title: 'Indicators', sub: 'Live market chart', group: 'Tools', icon: 'code' },
-  { id: 'chart-style', title: 'Chart style', sub: 'Live market chart', group: 'Tools', icon: 'palette' },
+  { menu: false, id: 'indicators', title: 'Indicators', sub: 'Live market chart', group: 'Tools', icon: 'code' },
+  { menu: false, id: 'chart-style', title: 'Chart style', sub: 'Live market chart', group: 'Tools', icon: 'palette' },
   { id: 'ai', title: 'AI console', sub: 'AI Console · Dossier Mode', group: 'Tools', icon: 'sparkles' },
   { id: 'settings', title: 'Settings', sub: 'Settings & API Keys', group: 'System', icon: 'sliders' },
   { id: 'inbox', title: 'Inbox', sub: 'Announcements', group: 'System', icon: 'inbox' },
@@ -71,12 +71,15 @@ const FEATURE_FOR_ROUTE = {
 function enabledRoutes() {
   const ids = new Set(features.map((feature) => feature.id));
   return ROUTES.filter((route) => {
+    if (route.menu === false) return false;
     const gate = FEATURE_FOR_ROUTE[route.id];
     return gate === null || ids.has(gate);
   });
 }
 function routeAllowed(id) {
-  return enabledRoutes().some((route) => route.id === id);
+  const route = ROUTES.find((entry) => entry.id === id);
+  const gate = FEATURE_FOR_ROUTE[id];
+  return Boolean(route && (gate === null || features.some((entry) => entry.id === gate)));
 }
 
 const root = document.getElementById('bento-root');
@@ -335,11 +338,11 @@ async function navigate() {
       const section = parts[0] || 'appearance';
       const entries = [['appearance', 'Appearance', 'palette'], ['engine', 'Live alert engine', 'activity'],
         ['bots', 'Telegram & Bale bots', 'send'], ['ai', 'AI provider keys', 'key'],
-        ['skills', 'Custom skills', 'sparkles'], ['hidden', 'Hidden instruments', 'eye'], ['remote', 'Desktop mode', 'device']];
+        ['skills', 'Custom skills', 'sparkles']];
       const settingsNav = el('nav', { class: 'b-settings-nav b-desktop-only', 'aria-label': 'Settings sections' },
         ...entries.map(([key, text, glyph]) => el('a', { href: `#/settings/${key}`,
           class: key === section ? 'is-active' : '', 'aria-current': key === section ? 'page' : null },
-          flower({ glyphIcon: glyph, color: 'var(--accent)', size: 30 }), el('span', { text }))));
+          el('span', { class: 'b-nav-icon' }, icon(glyph, 22)), el('span', { text }))));
       render(mainEl, el('div', { class: 'b-settings-layout' }, settingsNav, node));
     } else render(mainEl, node);
     if (typeof result?.dispose === 'function') disposeView = result.dispose;

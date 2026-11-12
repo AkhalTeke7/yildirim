@@ -10,6 +10,7 @@ export const region = (name, ...children) => el('div', { class: `b-region b-regi
 // region order for handsets; moving the existing nodes preserves their handlers.
 const workspaceOrders = new WeakMap();
 const COLUMN_PLANS = {
+  analysis: { min: 1024, columns: { trends: ['hero', 'equity', 'calendar'], breakdowns: ['metrics', 'strategies', 'pairs', 'weekdays', 'sessions', 'distribution', 'extremes'] } },
   journal: { min: 721, columns: { navigation: ['folders', 'actions', 'transfer'], content: ['search', 'filters', 'dossiers'] } },
   server: { min: 1024, columns: { connection: ['address', 'pairing', 'info'], clients: ['devices', 'sessions'] } },
   news: { min: 1024, columns: { calendar: ['week', 'notice', 'events'], context: ['filters', 'selection'] } },

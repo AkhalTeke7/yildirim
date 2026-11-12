@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -305,7 +306,7 @@ private fun BentoMarketControls(scope: BentoWorkspaceScope) {
                 notice = "${tool.label} toggled on the chart rail"
             }
         })
-        BentoHint("${settings.pinnedDrawingTools.size} pinned")
+        BentoHint("${settings.pinnedDrawingTools.split(',').map(String::trim).filter(String::isNotEmpty).size} pinned")
     }
 
     BentoControlGroup("Hidden instruments") {
@@ -936,7 +937,7 @@ private fun BentoChecklistControls(scope: BentoWorkspaceScope) {
         BentoActionChips(TRACKED_PAIRS.take(6).map { meta ->
             meta.pair to { vm.setPair(meta.pair) }
         })
-        BentoActionChips((setups.map { it.name }.take(8) + listOf("15m", "5m", "1h")).map { value ->
+        BentoActionChips((setups.take(8) + listOf("15m", "5m", "1h")).map { value ->
             value to { vm.setSetup(value) }
         })
         BentoActionChips(listOf("1m", "5m", "15m", "1h", "4h", "1D").map { value ->
@@ -953,10 +954,10 @@ private fun BentoChecklistControls(scope: BentoWorkspaceScope) {
             view.groups.forEach { group ->
                 BentoLabel(group.title)
                 group.items.forEach { item ->
-                    BentoCheckRow(item.id in group.checked, item.label) {
+                    BentoCheckRow(item.id in group.checked, item.label, onToggle = {
                         vm.toggle(item.id)
                         notice = "Checklist updated"
-                    }
+                    })
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -1296,7 +1297,7 @@ private fun BentoServerControls(scope: BentoWorkspaceScope) {
             notice = "Local name saved"
         }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "check",
             enabled = hostname.isNotBlank())
-        BentoCheckRow(status.autoStart, "Start with the phone") { vm.setAutoStart(!status.autoStart) }
+        BentoCheckRow(status.autoStart, "Start with the phone", onToggle = { vm.setAutoStart(!status.autoStart) })
     }
     BentoControlGroup("Paired browsers · ${devices.size}") {
         devices.forEach { device ->

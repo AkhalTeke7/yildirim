@@ -1113,11 +1113,46 @@ node tools/tests/bento-classic-chart-browser.cjs
 Supersedes the old Bento-specific Markets interaction selectors. Exercises the
 actual shared Classic controller through Bento: grouped/starred/draggable tools,
 real drawing PUT, undo/redo, focused pane instrument and timeframe requests,
-four split canvases, fullscreen and indicator modal Escape ordering, placed-alert
-POST, real PNG journal capture, replay step/play/pause/exit, responsive widths,
-scoped portal cleanup, and leaving during an outstanding initial request. Sample
+four split canvases, fullscreen and native Bento indicator sheet Escape ordering,
+nested-sheet focus restoration, centered dialog geometry, failed-alert retry and
+condition POST, real PNG journal capture, native Bento replay step/play/pause/exit,
+responsive widths, sheet/stylesheet cleanup, and leaving during an outstanding initial request. Sample
 preview data only. `bento-desktop-browser.cjs` still covers all routes at seven
 widths plus chart loading/error/retry; `bento-revisions-browser.cjs` retains the
 non-chart workspaces and restored Alerts checks. Additional shared tests passing:
 `indicator-pane-open-state.mjs`, `chart-pinned-position.mjs`, `alert-conditions.mjs`,
 and `history-web-browser.cjs` in desktop/mobile modes.
+
+### Supplied Bento Alerts reference
+
+```sh
+LD_LIBRARY_PATH=/tmp/chromium-libs/lib node tools/tests/bento-alert-reference-browser.cjs
+python3 tools/tests/check-bento-alert-reference.py
+```
+
+The browser test covers the new quick tiles, empty/armed composition, real
+check/alarm/history endpoint requests, explicit instrument selection, precision-
+aware level steps, no manual direction in the form or mutation payload, full
+notes after create/edit, delivery/confirmation settings, failed-save retry,
+quote-update draft/focus/caret preservation, offline quotes, and seven widths.
+Optional `BENTO_SCREENSHOTS=/tmp/bento-alerts` saves Day-theme screenshots outside
+Git. Uses fixture/sample APIs, not real phone alarms or messaging delivery.
+The native source guard ensures removal of Channels and the direction selector,
+real dropdown selection (no cycling), note rendering and shared factory state
+inference. It does not compile Kotlin or exercise Compose on a device.
+
+### Bento instrument picker
+
+```sh
+node tools/tests/bento-market-picker-browser.cjs
+python3 tools/tests/check-bento-market-picker.py
+```
+
+The browser test starts a sample preview, checks the desktop card and row list,
+honest cached state, quote updates without focus loss, failed-open retry, real
+main-chart/focused-pane request payloads, seven viewport widths and disposal.
+Its chart/open response adapter echoes the requested symbol because the generic
+preview otherwise always returns the gold fixture. This verifies browser wiring,
+not a paired phone or live market provider. Set `BENTO_SCREENSHOTS` for captures.
+The Python guard checks native picker/nav removal and retained chart actions; it
+is not an Android compile/device test.

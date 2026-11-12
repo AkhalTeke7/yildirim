@@ -75,7 +75,8 @@ assert "const maxY = Math.max(0, chartRoot.clientHeight - pinnedToolsContainer.o
 # The replay now borrows the main chart: the button passes a host (overlay,
 # paint, exit) instead of opening a second chart inside a dialog.
 assert "historyButton = button('Replay'" in markets
-assert "openHistoricalBacktest(snapshot.symbol, {" in markets
+assert "replayDialog(snapshot.symbol, {" in markets
+assert "ctx.chartUi?.replay || openHistoricalBacktest" in markets
 assert "chartRoot.append(replayOverlay)" in markets
 
 # 7. The chart keeps the room it was given.

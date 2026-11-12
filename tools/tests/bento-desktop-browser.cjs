@@ -52,7 +52,7 @@ async function main() {
     await page.waitForSelector(`.b-route-view--${route.split('/')[0]}`, { timeout: 15000 });
     assert(!(await page.locator('.b-screen').innerText()).includes('This page could not be drawn'), route);
     await page.evaluate(() => document.fonts.ready);
-    if (route.split('/')[0] === 'markets') await page.waitForSelector('.chart-head__ticker:text-is("XAUUSD")');
+    if (route.split('/')[0] === 'markets') await page.waitForSelector('.b-market-picker[data-symbol="XAUUSD"]');
   }
   // Neither the chart connection nor optional preferences may gate mounting.
   let releaseChart, releaseSkin;
@@ -68,7 +68,7 @@ async function main() {
   assert(await page.locator('.chart__busy').isVisible());
   assert(await page.getByRole('button', { name: 'Open the menu', exact: true }).isVisible());
   releaseChart();
-  await page.waitForSelector('.chart-head__ticker:text-is("XAUUSD")');
+  await page.waitForSelector('.b-market-picker[data-symbol="XAUUSD"]');
   assert.equal(await page.getByText('Live quotes', { exact: true }).count(), 0);
   assert.equal(quoteRequests, 0, 'Removed watchlist must not fetch its unused quote endpoint');
   const plot = await page.locator('.chart-body').boundingBox();

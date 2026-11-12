@@ -443,7 +443,7 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
       : Number(verdict.rMultiple) < 0 ? 'LOSS' : Number(verdict.rMultiple) > 0 ? 'WIN' : 'BE';
   const hasPlan = !!(plan && (entry != null || target != null || stop != null));
   const captured = chart?.toImageDataUrl?.() || null;
-  const sheet = bentoSheet({ eyebrow: 'Send to journal', title: snapshot.symbol });
+  const sheet = bentoSheet({ chart: ctx.chartSheets === true, eyebrow: 'Send to journal', title: snapshot.symbol, onClose: ctx.onChartSheetClose });
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
   const note = textarea({ value: noteDrawing?.note || '', label: 'Note', onInput: () => {} });
   const chosen = new Set();

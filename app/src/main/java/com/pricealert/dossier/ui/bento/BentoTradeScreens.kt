@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,7 +86,6 @@ fun BentoMarketsScreen(
     val fullscreen = "fullscreen" in bentoRouteParts(route)
     var selected by remember { mutableStateOf(TRACKED_PAIRS.first()) }
     var pairSheet by remember { mutableStateOf(false) }
-    var workspaceSheet by remember { mutableStateOf(false) }
     var chromeHidden by remember { mutableStateOf(false) }
     val b = Dossier.bento
     val activeMarket = markets.firstOrNull { it.symbol == selected.symbol }
@@ -204,30 +205,8 @@ fun BentoMarketsScreen(
 
     if (pairSheet) {
         BentoSheet("Instrument", "Watchlist", { pairSheet = false }) {
-            BentoScrollRow {
-                BentoChip("Tools", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_TOOLS)
-                })
-                BentoChip("Fullscreen", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_FULLSCREEN)
-                })
-                BentoChip("Journal", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_JOURNAL)
-                })
-                BentoChip("Style", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_STYLE)
-                })
-                BentoChip("More", sm = true, outline = true, onClick = {
-                    pairSheet = false
-                    workspaceSheet = true
-                })
-            }
             val visibleMarkets = markets.filterNot { it.symbol in hiddenPairs }.ifEmpty { markets }
-            visibleMarkets.take(18).forEach { market ->
+            visibleMarkets.forEach { market ->
                 val isSelected = market.symbol == selected.symbol
                 BentoListRow(onClick = {
                     TRACKED_PAIRS.firstOrNull { it.symbol == market.symbol }?.let { selected = it }
@@ -250,11 +229,6 @@ fun BentoMarketsScreen(
         }
     }
 
-    if (workspaceSheet) {
-        BentoSheet("Market controls", "Markets", { workspaceSheet = false }) {
-            BentoCapabilityWorkspace("markets")
-        }
-    }
 }
 
 /* ------------------------------------------------------------------- Alerts */
@@ -277,10 +251,10 @@ fun BentoAlertsScreen(
     var editingAlert by remember { mutableStateOf<AlertEntity?>(null) }
     var workspaceSheet by remember { mutableStateOf(false) }
     var pair by remember { mutableStateOf(TRACKED_PAIRS.first()) }
-    var target by remember { mutableStateOf("4075.00") }
+    var target by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var channel by remember { mutableStateOf("Phone") }
-    var direction by remember { mutableStateOf("above") }
+    var pairPickerOpen by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf(StructureConfirmationConfig.MODE_NONE) }
     var zoneRadius by remember { mutableStateOf("1.5") }
 
@@ -305,7 +279,6 @@ fun BentoAlertsScreen(
             target = "%.${pair.fixed}f".format(Locale.US, existing.target)
             note = existing.note
             channel = existing.channel.ifBlank { "Phone" }
-            direction = if (existing.state.equals("down", ignoreCase = true)) "below" else "above"
             val cfg = StructureCodec.config(existing.confirmationConfig)
             confirmation = when {
                 existing.confirmationMode == StructureConfirmationConfig.MODE_NONE -> "none"
@@ -317,14 +290,14 @@ fun BentoAlertsScreen(
             zoneRadius = cfg.zoneRadius.toString()
         } else {
             pair = TRACKED_PAIRS.first()
-            val live = quotes[pair.symbol]?.price ?: alerts.firstOrNull()?.currentPrice ?: 4070.59
-            target = "%.${pair.fixed}f".format(Locale.US, live + 4.41)
+            val live = quotes[pair.symbol]?.price
+            target = live?.let { "%.${pair.fixed}f".format(Locale.US, it) }.orEmpty()
             note = ""
             channel = "Phone"
-            direction = "above"
             confirmation = "none"
             zoneRadius = "1.5"
         }
+        pairPickerOpen = false
         newSheet = true
     }
 
@@ -378,23 +351,6 @@ fun BentoAlertsScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     BentoValue("Ring the phone\nalarm", fontSize = 20.sp)
-                }
-            }
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(b.surface)
-                .border(1.dp, b.hairline, RoundedCornerShape(24.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BentoLabel("Channels")
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("Phone", "Telegram", "Bale").forEach { name ->
-                    BentoChip(name, sm = true, dot = true, onClick = { workspaceSheet = true })
                 }
             }
         }
@@ -465,6 +421,14 @@ fun BentoAlertsScreen(
                                     )
                                 }
                                 BentoChip(alert.channel.ifBlank { "Phone" }, sm = true)
+                                if (alert.note.isNotBlank()) {
+                                    Text(
+                                        alert.note,
+                                        fontFamily = Dossier.fonts.inter,
+                                        fontSize = 12.sp,
+                                        color = b.inkSoft,
+                                    )
+                                }
                             }
                             BentoToggle(enabled, { toggle(alert, it) })
                         }
@@ -488,9 +452,9 @@ fun BentoAlertsScreen(
     }
 
     if (newSheet) {
-        val currentPrice = quotes[pair.symbol]?.price ?: editingAlert?.currentPrice?.takeIf { it > 0.0 } ?: 4070.59
+        val currentPrice = quotes[pair.symbol]?.price ?: editingAlert?.takeIf { it.symbol == pair.symbol }?.currentPrice?.takeIf { it > 0.0 }
         val targetVal = target.toDoubleOrNull()
-        val delta = targetVal?.minus(currentPrice)
+        val delta = currentPrice?.let { live -> targetVal?.minus(live) }
         BentoSheet(
             if (editingAlert != null) "Edit alert" else "New alert",
             "Create & Track Alerts",
@@ -500,41 +464,52 @@ fun BentoAlertsScreen(
                 if (route.contains("new")) onNavigate("alerts")
             },
         ) {
-            BentoTileCard(
-                wide = true,
-                tone = BentoTone.VIOLET,
-                art = "ab",
-                pad = BentoPad.NORMAL,
-                onClick = {
-                    pair = TRACKED_PAIRS[(TRACKED_PAIRS.indexOf(pair) + 1) % TRACKED_PAIRS.size]
-                    val live = quotes[pair.symbol]?.price
-                    if (live != null) target = "%.${pair.fixed}f".format(Locale.US, live)
-                },
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 48.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        BentoLabel("Instrument")
-                        Text(pair.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = b.onViolet)
+            // Opening the instrument control shows the actual list. Choosing a
+            // row is the only operation that changes pair (no implicit cycling).
+            Box(Modifier.fillMaxWidth()) {
+                BentoTileCard(
+                    wide = true,
+                    tone = BentoTone.VIOLET,
+                    art = "ab",
+                    pad = BentoPad.NORMAL,
+                    onClick = { pairPickerOpen = true },
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        BentoFlowerMark(size = 48.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            BentoLabel("Instrument")
+                            Text(pair.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = b.onViolet)
+                        }
+                        BentoCircleButton("chevronDown", { pairPickerOpen = true }, size = 40.dp, variant = BentoCircleVariant.PLAIN)
                     }
-                    BentoCircleButton(
-                        "chevronDown",
-                        {
-                            pair = TRACKED_PAIRS[(TRACKED_PAIRS.indexOf(pair) + 1) % TRACKED_PAIRS.size]
-                            val live = quotes[pair.symbol]?.price
-                            if (live != null) target = "%.${pair.fixed}f".format(Locale.US, live)
-                        },
-                        size = 40.dp,
-                        variant = BentoCircleVariant.PLAIN,
-                    )
+                }
+                DropdownMenu(
+                    expanded = pairPickerOpen,
+                    onDismissRequest = { pairPickerOpen = false },
+                    modifier = Modifier.heightIn(max = 360.dp).background(b.surface),
+                ) {
+                    TRACKED_PAIRS.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(option.pair, color = b.ink, fontFamily = Dossier.fonts.inter)
+                                    BentoMono(option.symbol, color = b.inkDim)
+                                }
+                            },
+                            leadingIcon = {
+                                BentoFlowerMark(size = 32.dp, color = if (pair == option) b.accent else b.violetSoft,
+                                    glyph = bentoPairGlyph(option.symbol, option.pair), glyphColor = b.ink)
+                            },
+                            onClick = {
+                                pair = option
+                                target = quotes[option.symbol]?.price?.let { "%.${option.fixed}f".format(Locale.US, it) }.orEmpty()
+                                pairPickerOpen = false
+                            },
+                        )
+                    }
                 }
             }
-            BentoSegment(
-                listOf(BentoSegmentItem("above", "Above"), BentoSegmentItem("below", "Below"), BentoSegmentItem("crosses", "Crosses")),
-                direction,
-                { direction = it },
-            )
             BentoTileCard(wide = true, pad = BentoPad.LARGE, art = "c") {
                 BentoLabel("Level")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -555,16 +530,16 @@ fun BentoAlertsScreen(
                     )
                     BentoCircleButton("minus", {
                         val step = if (pair.fixed >= 4) 0.0010 else 0.50
-                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice) - step)
+                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice ?: 0.0).minus(step).coerceAtLeast(step))
                     }, size = 40.dp, variant = BentoCircleVariant.PLAIN)
                     Spacer(Modifier.width(8.dp))
                     BentoCircleButton("plus", {
                         val step = if (pair.fixed >= 4) 0.0010 else 0.50
-                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice) + step)
+                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice ?: 0.0) + step)
                     }, size = 40.dp, variant = BentoCircleVariant.VIOLET)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BentoMono("now ${"%.${pair.fixed}f".format(Locale.US, currentPrice)}", color = b.inkDim)
+                    BentoMono(currentPrice?.let { "now ${"%.${pair.fixed}f".format(Locale.US, it)}" } ?: "Live quote unavailable", color = b.inkDim)
                     if (delta != null) {
                         BentoMono(
                             "· ${if (delta >= 0) "+" else ""}${"%.${pair.fixed}f".format(Locale.US, delta)}",
@@ -573,7 +548,7 @@ fun BentoAlertsScreen(
                     }
                 }
             }
-            BentoInput(note, { note = it }, "Note", placeholder = "Why this level?")
+            BentoInput(note, { note = it.take(500) }, "Note", placeholder = "Why this level?")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BentoEyebrow("Deliver via")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

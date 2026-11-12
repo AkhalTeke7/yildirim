@@ -108,9 +108,16 @@ for token in (
 assert "export { readImage as readShareImage" in share
 assert "openShareCard(" not in flows and "openHistoricalBacktest(" not in flows
 classic_markets = read(ASSETS / 'views' / 'markets.js')
-for token in ('replayOverlay', 'snapshotForJournal', 'openHistoricalBacktest(',
-              'buildDrawingMenu', 'focusedPane', 'openSendToJournal(', 'toggleFullChart'):
+for token in ('replayOverlay', 'snapshotForJournal', 'replayDialog(',
+              'buildDrawingMenu', 'focusedPane', 'sendToJournal(', 'toggleFullChart'):
     assert token in classic_markets, f"Shared chart lost a working control: {token}"
+assert 'ctx.chartUi?.replay || openHistoricalBacktest' in classic_markets
+assert 'ctx.chartUi?.sendToJournal || openSendToJournal' in classic_markets
+chart_dialogs = read(W / 'chart-dialogs.js')
+for token in ('indicatorsView', 'chartStyleView', 'openSendToJournalSheet',
+              'openHistoricalBacktestSheet', 'priceAlert: alertDialog', 'timeAlert: alertDialog'):
+    assert token in chart_dialogs, f'Chart actions must use Bento presentation: {token}'
+assert "import { createChartDialogs }" in read(W / 'views' / 'markets.js')
 surface = read(W / 'classic-chart-surface.js')
 assert "fetch('/styles/dossier.css')" in surface and '@scope (.b-classic-chart)' in surface
 assert 'observer.disconnect()' in surface, 'Chart portal styles must be cleaned up'

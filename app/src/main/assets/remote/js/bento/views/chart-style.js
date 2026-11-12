@@ -12,7 +12,7 @@ import {
 } from '../kit.js';
 
 export default async function chartStyleView(ctx) {
-  const page = el('div', { class: 'b-stack' });
+  const page = el('div', { class: `b-stack${ctx.embeddedChart ? ' b-chart-embedded' : ''}` });
   let skins = { skins: [], backgrounds: [], style: {}, active: '', background: '' };
   let candles = { themes: [], appearance: {} };
   let chart = {};
@@ -25,11 +25,11 @@ export default async function chartStyleView(ctx) {
   }
   async function act(call, message) {
     const answer = await report(ctx, call, message);
-    if (answer.ok) await reload();
+    if (answer.ok) { await reload(); await ctx.onChartStyleChange?.(); }
   }
 
   function skinTile() {
-    const chips = (skins.skins || []).map((skin) => chip(skin.label, {
+    const chips = (skins.skins || []).map((skin) => chip(skin.label || skin.name || skin.id, {
       active: skin.id === skins.active,
       onClick: () => act(() => setSkin(skin.id), 'Skin applied'),
     }));

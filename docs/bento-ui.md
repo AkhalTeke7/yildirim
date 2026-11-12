@@ -433,9 +433,18 @@ routes, including Alerts, retain their own existing Bento compositions.
 
 `classic-chart-surface.js` loads the canonical `styles/dossier.css` once and wraps
 it in CSS `@scope (.b-classic-chart)`. Root palette tokens are localized to each
-surface and mapped to the selected Bento browser palette. The body-level Classic
-modal/toast/tooltip portals receive the same boundary while Markets is mounted;
-navigation closes dialogs and removes those boundary classes. The shared CSS is
+surface and mapped to the selected Bento browser palette. Only chart toast/tooltip
+portals receive that boundary; no Classic modal is mounted or styled by it.
+`chart-dialogs.js` supplies an explicit presentation interface to the shared
+controller: indicators and appearance mount the existing Bento views, journal and
+replay use the existing Bento flows, and price/time alerts use Bento forms with
+the shared confirmation builder and unchanged API payloads. Small controller-owned
+forms (drawing notes/levels, layout, intervals and study inputs) keep their bound
+controls but are composed into Bento cards, fields and actions. All sheets stay
+centered within the viewport, including on mobile and above the fullscreen chart.
+Nested editor sheets hide/inert their parent and restore it on close; Escape
+closes only the top sheet, Tab is trapped, and focus returns to the opener. Route
+cleanup closes all chart sheets and exits running replay. The shared CSS is
 not loaded globally into Bento, and no duplicate stylesheet snapshot is checked
 in. Requires a browser/WebView supporting CSS `@scope`.
 
@@ -457,8 +466,10 @@ fullscreen/backtest/send deep links are retained by the adapter/shared view.
 
 Validation: `bento-classic-chart-browser.cjs` covers tool pin/drag/drawing sync,
 undo/redo, four canvases, pane symbol/timeframe payloads, fullscreen with indicator
-modal and Escape ordering, chart-placed alert, real PNG journal payload, replay
-step/play/pause/exit, responsive sizing, portal cleanup and navigation during a
+Bento sheet and Escape ordering, native library/editor composition, nested sheet
+focus/cleanup, centered sheet geometry, failed-alert retry and confirmation payload,
+real PNG journal payload, time-alert and drawing-note writes, replay
+step/play/pause/exit and navigation during playback, responsive sizing, sheet cleanup and navigation during a
 held initial request. The existing 15-route/seven-width suite retains immediate
 mount, held optional response, failure/retry, layout and other-route regressions.
 The broad guard now follows the explicit shared-chart import instead of requiring
@@ -471,3 +482,62 @@ archive: `indicator-split-web.mjs` (expanded-list expectation),
 (outdated quick-interval selector). The dedicated shared-chart browser regression
 uses the current Classic controls. Existing recorded static guard baseline
 failures remain unchanged.
+
+## Latest Alerts reference: native tiles, desktop composition
+
+The newly supplied Alerts reference supersedes the earlier alert-presentation
+restoration: the web page now has Check targets / Ring the phone alarm tiles,
+a white/surface armed-alert container with real History and New actions, the
+illustrated empty state, compact enabled cards, and a dashed New alert action.
+There is **no standalone Channels status strip** on either phone or web.
+Delivery selection remains inside the editor, because it determines delivery.
+The alarm/history actions use their existing authenticated API endpoints; no
+live paired-phone/alarm delivery verification is claimed by the preview tests.
+
+On desktop the editor is a substantial, independent column beside the alert
+feed, rather than a handset-width copy. At intermediate widths it becomes a
+wide two-column form above the feed; handset browsers use a Bento sheet. The
+editor follows the reference's instrument tile, prominent level with working
+step controls, note, delivery pills, compact confirmation choices and Arm action.
+The same shared multi-condition controls are still available in the collapsed
+Confirmation settings section. Existing configuration survives edits.
+
+Neither editor offers Above/Below/Crosses: the existing `AlertFactory` derives
+direction from the target and live price. Armed cards still describe the derived
+direction. Native alert cards now render nonblank notes; web cards preserve
+multiline/long notes. The native instrument control now opens a scrollable,
+explicit `DropdownMenu` instead of silently advancing to the next instrument.
+Missing quotes are shown honestly instead of falling back to a fabricated gold
+price. Web quote refreshes update the feed without detaching the editor, so its
+picker, draft, focus and caret survive.
+
+`bento-alert-reference-browser.cjs` verifies empty/armed states, check/alarm/history
+requests, picker selection and level steps, note create/edit, failed saves,
+inferred-direction payloads, offline quotes, focus/caret during quote updates and
+seven responsive widths. All its phone responses are test fixtures.
+`check-bento-alert-reference.py` guards the native source contract; it is not a
+Kotlin build or a real-device UI test. Android compilation/instrumentation was
+not run in this workspace (no Android SDK/JDK installed).
+
+### Instrument card and simplified native navigation
+
+Bento web mounts `market-instrument.js` through the optional chart UI adapter;
+Classic keeps its original instrument select. The violet Market card uses a
+Bento-colored flower mark and opens a centered, keyboard-accessible instrument
+sheet. Desktop rows use a responsive two-column composition; narrow viewports
+stack them. Rows show pair/provider symbol, available price and selected state.
+Prices update without replacing focused row nodes. Cached, syncing, live and
+replay states are distinguished; missing prices are not fabricated.
+
+Selection delegates to the canonical chart controller (`chart/open` for the main
+chart, `panes/open` for the focused extra pane). The sheet closes only on success;
+failed writes retain the actual symbol and permit retry. Route disposal removes
+the sheet. Chart notifications use Bento toasts rather than leaking Classic UI.
+The card resolves its theme accent outside the scoped Classic chart palette.
+
+On Android, the instrument sheet is now instrument-only: Tools, Fullscreen,
+Journal, Style and More shortcuts were removed. These chart actions remain on
+the actual chart toolbar. The floating Bento bottom navigation was removed;
+header drawer navigation remains. BentoPage no longer reserves its former large
+bottom-bar gap, while retaining system navigation-bar insets. These Android
+changes are source-checked, not compiled or device-tested in this environment.

@@ -19,7 +19,7 @@ import { getUiStyle, switchUi } from '../ui-style.js';
 import { applyBentoTheme, BENTO_THEMES, getBentoTheme, setBentoTheme } from './theme.js';
 import {
   brand, bottomNav, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label,
-  loading, openSheet, closeSheet, render, tile, toast,
+  loading, openSheet, closeSheet, closeAllSheets, render, tile, toast,
 } from './kit.js';
 
 const VIEWS = {
@@ -300,7 +300,7 @@ async function navigate() {
   const loader = VIEWS[id];
   const ticket = ++generation;
   if (disposeView) { try { disposeView(); } catch { /* a view may be gone */ } disposeView = null; }
-  closeSheet();
+  closeAllSheets();
   setMenu(false);
   paintChrome(id);
   window.scrollTo({ top: 0, behavior: 'instant' });

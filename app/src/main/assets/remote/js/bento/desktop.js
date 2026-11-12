@@ -22,7 +22,7 @@ function arrangeColumns(host) {
   if (!state) return;
   const { name, nodes } = state;
   const plan = COLUMN_PLANS[name];
-  const grouped = plan && window.innerWidth >= plan.min;
+  const grouped = !host.classList.contains('b-chart-embedded') && plan && window.innerWidth >= plan.min;
   host.classList.toggle('has-workspace-columns', Boolean(grouped));
   if (!grouped) { host.replaceChildren(...nodes); return; }
   const groups = new Map();

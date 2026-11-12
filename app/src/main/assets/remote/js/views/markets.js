@@ -16,7 +16,7 @@ import {
   conditionHelp, DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft,
 } from '../alert-condition.js';
 import {
-  button, chip, clear, el, field, fmt, icon, iconButton, modal, mono, pill, render, sectionLabel, state, toast,
+  button, chip, clear, el, field, fmt, icon, iconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
@@ -28,6 +28,11 @@ const TEXT_SIZE_CHOICES = [12, 14, 16, 18, 22, 26, 32];
 
 export default async function marketsView(ctx, container, feature) {
   const { bus } = ctx;
+  // The chart controller stays shared; hosts own their dialog/view composition.
+  const modal = ctx.chartUi?.modal || classicModal;
+  const toast = ctx.chartUi?.toast || classicToast;
+  const sendToJournal = ctx.chartUi?.sendToJournal || openSendToJournal;
+  const replayDialog = ctx.chartUi?.replay || openHistoricalBacktest;
   const off = [];
 
   const pairsRoot = el('div');
@@ -464,6 +469,7 @@ export default async function marketsView(ctx, container, feature) {
   const appearanceRoot = el('div', { class: 'stack chart-settings' });
   let appearanceDialog = null;
   const openAppearance = () => {
+    if (ctx.chartUi?.appearance) { appearanceDialog = ctx.chartUi.appearance({ onChange: () => Promise.all([refreshStyle(), refreshCandles()]) }); return; }
     if (appearanceDialog?.node?.isConnected) return;
     appearanceDialog = modal({ title: 'Chart settings', body: appearanceRoot, onClose: () => { appearanceDialog = null; } });
   };
@@ -471,7 +477,10 @@ export default async function marketsView(ctx, container, feature) {
   let indicatorDispose = null;
   let indicatorDialog = null;
   const instrumentSelect = el('select', { 'aria-label': 'Chart instrument', onChange: (e) => openChart({ symbol: e.target.value }) });
+  const instrumentControl = ctx.chartUi?.instrument?.({ onSelect: (symbol) => openChart({ symbol }) });
+  off.push(() => instrumentControl?.dispose());
   const indicatorButton = iconButton('function', { title: 'Indicators', onClick: async () => {
+    if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target: focusedSnapshot(), onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
     if (indicatorDialog) return;
     let closed = false;
     indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
@@ -525,12 +534,13 @@ export default async function marketsView(ctx, container, feature) {
     const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^HISTDATA:/i, '');
     snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
     historyDialog?.close();
-    historyDialog = openHistoricalBacktest(snapshot.symbol, {
+    historyDialog = replayDialog(snapshot.symbol, {
       overlay: replayOverlay,
       /** The same send-to-journal the top rail offers — reachable from the replay. */
-      onSendToJournal: () => {
-        openSendToJournal({
+      onSendToJournal: (simulation) => {
+        sendToJournal({
           chart,
+          simulation,
           snapshot: snapshotForJournal(true),
         });
       },
@@ -561,7 +571,7 @@ export default async function marketsView(ctx, container, feature) {
   // Send to journal: the same action the phone puts on the chart rail. The chart
   // argument is resolved lazily because the canvas is created further down.
   const journalButton = button('Journal', { variant: 'ghost', icon: 'image', title: 'Send to journal', onClick: () => {
-    openSendToJournal({
+    sendToJournal({
       chart,
       snapshot: snapshotForJournal(replaying === true),
     });
@@ -1243,6 +1253,11 @@ export default async function marketsView(ctx, container, feature) {
     alertButton.setAttribute('aria-pressed', 'false');
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
     if (!pair) { chart.setAlertMode(false); return; }
+    if (ctx.chartUi?.priceAlert) {
+      alertDialog = ctx.chartUi.priceAlert({ pair, price, channels: alertChannels, onSaved: loadAlerts,
+        onClose: () => { alertDialog = null; chart.setAlertMode(false); } });
+      return;
+    }
     const draft = {
       pair: pair.pair,
       target: price.toFixed(pair.fixed ?? 5),
@@ -1443,6 +1458,10 @@ export default async function marketsView(ctx, container, feature) {
     const time = Number(when);
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol) || { pair: sourceSymbol, symbol: sourceSymbol };
     if (!Number.isFinite(time)) { toast('That vertical level has no valid time.', { tone: 'error' }); return; }
+    if (ctx.chartUi?.timeAlert) {
+      alertDialog = ctx.chartUi.timeAlert({ pair, time, channels: alertChannels, onSaved: loadAlerts,
+        onClose: () => { alertDialog = null; } }); return;
+    }
     const localInput = (value) => {
       const date = new Date(value);
       const pad = (n) => String(n).padStart(2, '0');
@@ -1572,7 +1591,7 @@ export default async function marketsView(ctx, container, feature) {
   render(chartCard,
     el('div', { class: 'chart-card__head' },
       el('div', { class: 'chart-head__market' },
-        el('label', { class: 'chart-instrument' },
+        instrumentControl?.node || el('label', { class: 'chart-instrument' },
           el('span', { class: 'chart-instrument__label', text: 'Instrument' }),
           el('span', { class: 'chart-instrument__control' }, instrumentSelect)),
         el('div', { class: 'chart-head__details' }, chartTicker, chartFeedStatus))),
@@ -1694,6 +1713,7 @@ export default async function marketsView(ctx, container, feature) {
     const matching = pairs;
     render(instrumentSelect, !matching.length ? el('option', { text: 'No matching instrument', disabled: true }) : matching.map((pair) => el('option', { value: pair.symbol, selected: pair.symbol === current.symbol, text: pair.pair })));
     instrumentSelect.disabled = !matching.length;
+    instrumentControl?.update({ pairs: matching, quotes, current, replay: replaying && focusedPane === 0 });
   }
 
   function renderIntervals() {
@@ -1857,6 +1877,7 @@ export default async function marketsView(ctx, container, feature) {
 
   function renderHead() {
     chartTicker.textContent = t(focusedSnapshot().symbol || 'no instrument');
+    instrumentControl?.update({ pairs, quotes, current: focusedSnapshot(), replay: replaying && focusedPane === 0 });
     const armed = alertLevels.filter((level) => level.enabled && level.symbol === snapshot.symbol).length;
     settingsBadge.hidden = armed === 0;
     settingsBadge.textContent = t(String(armed));
@@ -2482,7 +2503,7 @@ export default async function marketsView(ctx, container, feature) {
     const chosen = interval || current.interval || '15';
     if (!symbol) {
       toast('Pick an instrument first', { tone: 'error' });
-      return;
+      return false;
     }
     // While a replay owns the main chart, its top rail selects the replay's
     // timeframe. There is no second timeframe panel and no live-feed request.
@@ -2490,7 +2511,7 @@ export default async function marketsView(ctx, container, feature) {
       historyDialog?.setTimeframe?.(chosen);
       snapshot = { ...snapshot, interval: historyDialog?.getTimeframe?.() || chosen };
       renderIntervals();
-      return;
+      return false;
     }
     // A focused extra pane takes the change; the shared chart keeps its route.
     if (focusedPane > 0) {
@@ -2499,7 +2520,7 @@ export default async function marketsView(ctx, container, feature) {
       try {
         const result = await api.post('/api/markets/panes/open', { index: paneIndex, symbol, interval: chosen, bars: Number(historySelect.value || 300) });
         const entry = paneCharts.get(paneIndex);
-        if (!entry) return;
+        if (!entry || disposed) return false;
         entry.label.textContent = paneLabelText(result.chart || { symbol, interval: chosen }, paneIndex);
         if (result.chart) {
           insightGeneration += 1;
@@ -2512,13 +2533,14 @@ export default async function marketsView(ctx, container, feature) {
         }
         if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); renderHead(); }
         toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${paneIndex + 1}`, { tone: 'ok' });
+        return true;
       } catch (error) {
         if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); }
         toast(error.message, { tone: 'error', title: 'Chart' });
+        return false;
       } finally {
         chartBusy.style.display = 'none';
       }
-      return;
     }
     chartBusy.style.display = 'flex';
     try {
@@ -2527,11 +2549,14 @@ export default async function marketsView(ctx, container, feature) {
         interval: chosen,
         bars: Number(historySelect.value || 300),
       });
+      if (disposed) return false;
       applyChart(result);
       toast(`${symbol} · ${result.interval} — the phone follows this chart`, { tone: 'ok' });
+      return true;
     } catch (error) {
       renderPairs(); // Restore the actual instrument if opening the selection failed.
       toast(error.message, { tone: 'error', title: 'Chart' });
+      return false;
     } finally {
       chartBusy.style.display = 'none';
     }
@@ -2573,6 +2598,16 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   /** The phone changed skin or background: pull the style it is painting now. */
+  async function refreshCandles() {
+    try {
+      const payload = await api.get('/api/markets/candle-themes');
+      if (disposed) return;
+      candleColors = { bull: payload.bull, bear: payload.bear };
+      candleAppearance = payload.appearance || {};
+      paintChartStyle();
+    } catch { /* retain the last known candle appearance when the phone disconnects */ }
+  }
+
   async function refreshStyle() {
     try {
       const payload = await api.get('/api/markets/skins');
@@ -2761,7 +2796,7 @@ export default async function marketsView(ctx, container, feature) {
     if (!drawingMenu.contains(event.target)) closeDrawingChoiceMenus();
   };
   const onKey = (event) => {
-    if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+    if (event.defaultPrevented || event.key !== 'Escape' || document.querySelector('.modal-backdrop, .b-sheet-layer:not([hidden])')) return;
     if (drawingMenu.querySelector('.chart-dmenu__row.open')) { closeDrawingChoiceMenus(); event.stopPropagation(); return; }
     if (!objectMenu.hidden) { closeObjectMenu(); return; }
     if (chartCard.classList.contains('chart-card--full')) toggleFullChart(false);

@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -27,7 +26,6 @@ import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.ui.admin.AdminOverlay
 import com.pricealert.dossier.ui.admin.Gated
-import com.pricealert.dossier.ui.bento.BentoBottomNav
 import com.pricealert.dossier.ui.bento.BentoBrandHeader
 import com.pricealert.dossier.ui.bento.BentoDrawer
 import com.pricealert.dossier.ui.bento.BentoNativeScreen
@@ -145,13 +143,6 @@ fun BentoAppScaffold(
                     composable("capabilities") { BentoRouteBody("capabilities", settings, appViewModel, viewModels, nav) }
                 }
             }
-        }
-        if (!hideShellChrome) {
-            BentoBottomNav(
-                currentRoute = currentRoute,
-                onSelect = { route -> nav.switchTo(route) },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
         }
         GrainOverlay()
         BentoDrawer(

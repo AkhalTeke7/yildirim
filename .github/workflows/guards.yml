@@ -39,7 +39,24 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: :app:compileDebugKotlin
-        run: ./gradlew :app:compileDebugKotlin --no-daemon --console=plain
+        # Keep pipefail: tee must not turn a failed compilation into a green job.
+        run: |
+          set -o pipefail
+          ./gradlew :app:compileDebugKotlin --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/kotlin-compile.log"
+      - name: Annotate compilation failures
+        if: failure()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+
+          log = Path(os.environ["RUNNER_TEMP"]) / "kotlin-compile.log"
+          if log.exists():
+              lines = log.read_text(errors="replace").splitlines()
+              errors = [line for line in lines if line.startswith("e: ")]
+              message = "\n".join(errors or lines[-60:])
+              message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Kotlin compilation failed::{message}")
 
   guards:
     name: guards

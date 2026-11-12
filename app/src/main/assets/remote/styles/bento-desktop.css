@@ -69,7 +69,7 @@ body { background: var(--page); }
 .b-list-row__sub { font-size: 9px; }
 .b-scroll-x { max-width: 100%; }
 .b-grid { min-width: 0; }
-.b-region > .b-tile { height: 100%; }
+.b-region > .b-tile { height: auto; }
 
 /* Markets: a real chart fills the workspace, watchlist and context to the right,
    the pinned drawing rail to the left, three large actions below the plot. */
@@ -509,9 +509,8 @@ body { background: var(--page); }
    column. The chart always gets the reclaimed space. Mobile CSS is unchanged. */
 .b-app { padding-left: 22px; }
 .b-desktop-sidebar { width: min(300px, calc(100vw - 32px)); z-index: 80;
-  transform: translateX(calc(-100% - 14px)); visibility: hidden;
-  transition: transform .22s ease, visibility .22s; }
-.b-desktop-sidebar.is-open { transform: none; visibility: visible; }
+  transform: translateX(calc(-100% - 14px)); display: none; }
+.b-desktop-sidebar.is-open { display: flex; transform: none; }
 .b-desktop-sidebar__head { display: flex; align-items: flex-start; gap: 8px; }
 .b-desktop-sidebar__head > .b-desktop-brand { flex: 1; }
 .b-desktop-sidebar__head > .b-circle { width: 30px; height: 30px; flex-shrink: 0; }
@@ -593,3 +592,121 @@ body { background: var(--page); }
 .b-workspace--ai .b-region--skills .b-tile .b-ai-skill:nth-of-type(3n) { background: var(--teal); }
 .b-workspace--ai .b-region--skills .b-tile .b-ai-skill:nth-of-type(3n + 1) { background: var(--plum); }
 .b-workspace--ai .b-region--skills .b-tile .b-ai-skill.is-active { background: var(--accent); }
+
+/* The chart owns the workspace height, never the length of a watchlist.
+   Optional replay controls get a rail only while they are actually open. */
+.b-workspace--markets:not(.is-split) {
+  grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto auto auto;
+  align-items: start;
+  align-content: start;
+}
+.b-workspace--markets:not(.is-split) > .b-region--quotes { display: none; }
+.b-workspace--markets:not(.is-split) > .b-region--context { grid-column: 1 / -1; grid-row: 4; }
+.b-workspace--markets:not(.is-split) > .b-region--indicators { grid-row: 5; }
+.b-workspace--markets:not(.is-split) > .b-region--footer { grid-row: 6; }
+.b-workspace--markets .b-market-context { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.b-workspace--markets:not(.is-split):is(.is-replaying, .is-replay-setup):not(.is-fullscreen) { grid-template-columns: 42px minmax(0, 1fr) minmax(240px, 25%); }
+.b-workspace--markets:not(.is-split):is(.is-replaying, .is-replay-setup):not(.is-fullscreen) > .b-region--quotes { display: block; grid-column: 3; grid-row: 1 / 4; align-self: start; max-height: calc(100dvh - 100px); overflow-y: auto; }
+@media (max-width: 1023px) {
+  .b-workspace--markets:not(.is-split):is(.is-replaying, .is-replay-setup):not(.is-fullscreen) { grid-template-columns: 36px minmax(0, 1fr); }
+  .b-workspace--markets:not(.is-split):is(.is-replaying, .is-replay-setup):not(.is-fullscreen) > .b-region--quotes { grid-column: 1 / -1; grid-row: 7; max-height: none; }
+}
+
+/* Content-led density across every workspace. Never stretch a two-line card
+   or grid's implicit rows just to fill the viewport or a neighbouring panel. */
+.b-workspace, .b-route-view, .b-stack, .b-grid, .b-list { align-content: start; }
+.b-region > .b-tile { height: auto; }
+.b-workspace-column { display: grid; gap: var(--desktop-gap); min-width: 0; align-content: start; align-self: start; }
+.b-workspace-column > .b-region { grid-column: auto; grid-row: auto; align-self: start; }
+.b-workspace.has-workspace-columns { grid-template-rows: none; }
+
+/* Journal's folder/actions and search/cards are separate vertical flows. */
+.b-workspace--journal > .b-workspace-column--navigation { grid-column: 1; grid-row: 2; }
+.b-workspace--journal > .b-workspace-column--content { grid-column: 2 / -1; grid-row: 2; }
+.b-workspace--journal.has-dossier > .b-workspace-column--content { grid-column: 2; }
+.b-workspace--journal.has-dossier > .b-region--detail { grid-row: 2; }
+.b-workspace--journal .b-region--folders { align-self: start; }
+.b-workspace--journal .b-region--hero > .b-tile { min-height: 150px; }
+.b-workspace--journal .b-region--hero .b-spark-empty { display: none; }
+
+/* Checklist groups grow only with their questions, not the window height. */
+.b-workspace--checklist { align-items: start; }
+.b-workspace--checklist > .b-region--groups { align-items: start; }
+.b-workspace--checklist .b-region--groups > .b-tile { min-height: 0; height: auto; }
+.b-checklist-desktop-plan { height: auto; grid-template-rows: auto auto; }
+.b-checklist-desktop-plan > .b-tile:last-child { gap: 12px; }
+
+/* Conversation input follows actual messages rather than an empty 100vh slot. */
+.b-workspace--ai .b-region--conversation > .b-tile { min-height: 0; }
+.b-workspace--ai .b-region--conversation > .b-tile > .b-stack:last-child { margin-top: 0; }
+.b-workspace--ai > .b-region--skills { align-self: start; }
+
+/* A compact analytical hero; keep deliberate chart/calendar working surfaces. */
+.b-workspace--analysis .b-region--hero > .b-tile { min-height: 200px; }
+.b-workspace--analysis .b-region--hero .b-spark-empty { display: none; }
+.b-workspace--analysis .b-region--filters > .b-tile { padding: 16px; }
+.b-workspace--analysis .b-region--filters .b-input,
+.b-workspace--analysis .b-region--filters .b-select { padding-block: 10px; }
+
+/* Session clock remains readable without forcing empty city tiles to match it. */
+.b-workspace--sessions { align-items: start; }
+.b-workspace--sessions .b-region--clock > .b-tile { min-height: 0; gap: 12px; }
+.b-workspace--sessions .b-clock { width: min(100%, 360px); margin: 0 auto; }
+.b-workspace--sessions .b-region--cities { align-items: start; }
+.b-workspace--sessions .b-region--cities .b-tile { min-height: 105px; }
+
+/* No artificial working height for empty device or attachment panels. */
+.b-workspace--server .b-region--devices > .b-tile { min-height: 0; }
+.b-workspace--server > .b-workspace-column--connection { grid-column: 1; grid-row: 2; }
+.b-workspace--server > .b-workspace-column--clients { grid-column: 2; grid-row: 2; }
+.b-workspace--server > .b-region--actions { grid-row: 3; }
+.b-workspace--indicators > .b-workspace-column--introduction,
+.b-workspace--chart-style > .b-workspace-column--introduction { grid-column: 1 / -1; grid-row: 1; }
+.b-workspace--indicators > .b-workspace-column--library { grid-column: 1; grid-row: 2; }
+.b-workspace--indicators > .b-workspace-column--editor { grid-column: 2; grid-row: 2; }
+.b-workspace--indicators > .b-workspace-column--attachments { grid-column: 3; grid-row: 2; }
+.b-workspace--indicators .b-pine-editor .b-textarea { min-height: 300px !important; }
+.b-workspace--chart-style > .b-workspace-column--appearance { grid-column: span 6; grid-row: 2; }
+.b-workspace--chart-style > .b-workspace-column--background { grid-column: span 6; grid-row: 2; }
+.b-workspace--chart-style .b-region--candles > .b-tile > .b-tile { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; }
+
+/* Filters and selected events cannot insert empty rows into the calendar feed. */
+.b-workspace--news > .b-workspace-column--calendar { grid-column: 1; grid-row: 1; }
+.b-workspace--news > .b-workspace-column--context { grid-column: 2; grid-row: 1; }
+.b-workspace--news .b-region--selection { position: static; }
+.b-workspace--news .b-region--events > .b-tile { padding-block: 8px; }
+
+/* Utility forms and empty states should be compact, not duplicate page headers. */
+.b-route-view--feedback, .b-route-view--settings, .b-route-view--inbox,
+.b-route-view--capabilities { align-items: start; }
+.b-route-view--feedback > .b-title-row,
+.b-route-view--capabilities > .b-title-row { display: none; }
+.b-route-view--inbox > .b-title-row { min-height: 0; margin: 0; }
+.b-route-view--inbox > .b-title-row .b-title { display: none; }
+.b-route-view--feedback > .b-tile { align-self: start; }
+.b-route-view--feedback > .b-hint:empty { display: none; }
+.b-route-view--feedback > .b-btn { grid-row: 3; }
+@media (max-width: 1279px) and (min-width: 1024px) {
+  .b-workspace--indicators > .b-workspace-column--attachments { grid-column: 1; grid-row: 3; }
+  .b-workspace--indicators > .b-workspace-column--editor { grid-row: 2 / 4; }
+}
+@media (max-width: 1100px) {
+  .b-workspace--journal.has-dossier > .b-region--detail { grid-row: 3; }
+}
+@media (max-width: 1023px) {
+  .b-workspace--server > .b-region--actions { grid-row: auto; }
+  .b-workspace--sessions .b-clock { width: min(100%, 300px); }
+}
+@media (min-width: 1024px) {
+  /* Score + compact trade plan above the questions avoids a tall narrow plan
+     leaving a full-height empty area below two-question groups. */
+  .b-workspace--checklist { grid-template-columns: 1fr; }
+  .b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: 1; }
+  .b-workspace--checklist > .b-region--groups { grid-column: 1; grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .b-checklist-desktop-plan { grid-template-columns: minmax(210px, .7fr) minmax(0, 2fr); align-items: start; }
+  .b-checklist-desktop-plan .b-donut { width: 100px; margin: 8px auto; }
+  .b-checklist-desktop-plan > .b-tile:last-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .b-checklist-desktop-plan > .b-tile:last-child > :is(.b-title-row, .b-hint) { grid-column: 1 / -1; }
+  .b-checklist-desktop-plan > .b-tile:last-child > .b-chip { width: fit-content; }
+}

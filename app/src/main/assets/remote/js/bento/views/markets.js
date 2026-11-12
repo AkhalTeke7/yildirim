@@ -12,7 +12,7 @@ import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
 import {
   api, report, getChart, getMarketPairs, getSkins, getCandleThemes, getPanes,
   getDrawings, openChart, setPaneLayout, openPane, refreshMarkets, setSkin,
-  setBackground, setCandles, setDrawings, setHiddenPairs, getPairs, getQuotes,
+  setBackground, setCandles, setDrawings, setHiddenPairs, getPairs,
   getAlerts, saveAlert, getAttached, runIndicator, hideAttachment, query, getChecklist, getSessions,
 } from '../actions.js';
 import { openSendToJournalSheet, openHistoricalBacktestSheet } from '../flows.js';
@@ -36,7 +36,6 @@ export default async function marketsView(ctx) {
   const chartRoot = el('div', { class: 'b-chart-frame', style: { height: '320px', padding: '0', overflow: 'hidden' } });
   const replayOverlay = el('div', { class: 'b-replay-host' });
   const paneHost = el('div', { class: 'b-grid' });
-  const quotesHost = el('div', { class: 'b-stack' });
   const indicatorHost = el('div', { class: 'b-stack' });
   const footer = el('div', { class: 'b-stack' });
   const desktopControls = el('div', { class: 'b-desktop-only b-market-desktop-controls' });
@@ -45,7 +44,7 @@ export default async function marketsView(ctx) {
   const replayPromptHost = el('div', { class: 'b-desktop-only b-market-replay-prompt' });
   const replayInspector = el('div', { class: 'b-desktop-only b-replay-inspector' });
   const layoutHost = el('div', { class: 'b-desktop-only b-market-layouts' });
-  let snapshot = { symbol: '', interval: '', candles: [] };
+  let snapshot = { symbol: '', interval: '', candles: [], loading: true, status: 'Loading chart…' };
   let pairs = [];
   let intervals = [];
   let quotes = new Map();
@@ -81,30 +80,39 @@ export default async function marketsView(ctx) {
     region('heading', titleRow('Markets', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Refresh', onClick: reload }) })),
     region('controls', controls, desktopControls, layoutHost), region('plot', chartRoot),
     region('tools', toolsHost), region('actions', actionsHost, quickActions),
-    region('panes', paneHost), region('indicators', indicatorHost), region('quotes', replayPromptHost, replayInspector, quotesHost, contextHost), region('footer', footer));
+    region('panes', paneHost), region('indicators', indicatorHost), region('quotes', replayPromptHost, replayInspector), region('context', contextHost), region('footer', footer));
   page.classList.toggle('is-fullscreen', ctx.parts[0] === 'fullscreen');
 
+  let reloadGeneration = 0;
   async function reload() {
-    if (replaying) return;
-    const [chartPayload, pairsPayload, skinsPayload, candlePayload, panesPayload, alertsPayload, quotesPayload, hiddenPayload] = await Promise.all([
-      getChart(), getMarketPairs(), getSkins(), getCandleThemes(), getPanes(),
-      getAlerts(), getQuotes().catch(() => ({ quotes: [] })),
-      getPairs().catch(() => ({ hidden: [], pairs: [] })),
-    ]);
-    pairs = pairsPayload.pairs || [];
-    intervals = chartPayload.intervals || [];
-    skins = skinsPayload || { skins: [], backgrounds: [], style: {} };
-    candleThemes = candlePayload || { themes: [], appearance: {} };
-    panes = panesPayload || { layouts: [], panes: [] };
-    alerts = alertsPayload.alerts || [];
-    hidden = hiddenPayload.hidden || [];
-    quotes = new Map((quotesPayload.quotes || []).map((quote) => [quote.symbol, quote]));
-    applyChart(chartPayload);
-    await hydrateDrawings();
-    mountPanes();
-    paint();
-    await loadInsights();
+    if (replaying || disposed) return;
+    const generation = ++reloadGeneration;
+    const current = () => !disposed && !replaying && generation === reloadGeneration;
+    // Render the chart independently of optional settings, panes and studies.
+    // A slow phone/upstream must not keep the route hidden behind Promise.all.
+    const optional = (request, apply) => request.then((payload) => {
+      if (!current()) return;
+      apply(payload);
+      paint();
+    }).catch(() => {});
+    optional(getMarketPairs(), (payload) => { pairs = payload.pairs || []; });
+    optional(getSkins(), (payload) => { skins = payload; chart.setStyle(chartStyle()); });
+    optional(getCandleThemes(), (payload) => { candleThemes = payload; chart.setStyle(chartStyle()); });
+    optional(getPanes(), (payload) => { panes = payload; mountPanes(); });
+    optional(getAlerts(), (payload) => { alerts = payload.alerts || []; chart.setAlerts(alerts.filter((alert) => alert.symbol === snapshot.symbol)); });
+    optional(getPairs(), (payload) => { hidden = payload.hidden || []; });
     if (window.matchMedia('(min-width: 721px)').matches) loadDesktopContext();
+    try {
+      const chartPayload = await getChart();
+      if (!current()) return;
+      intervals = chartPayload.intervals || [];
+      applyChart(chartPayload);
+      hydrateDrawings();
+      loadInsights();
+    } catch (error) {
+      if (!current()) return;
+      applyChart({ loading: false, failed: true, status: error.message || 'Chart unavailable' });
+    }
   }
 
   async function loadDesktopContext() {
@@ -147,9 +155,11 @@ export default async function marketsView(ctx) {
   async function hydrateDrawings() {
     if (!snapshot.symbol) return;
     try {
-      const payload = await getDrawings({ symbol: snapshot.symbol, interval: snapshot.interval });
+      const symbol = snapshot.symbol, interval = snapshot.interval;
+      const payload = await getDrawings({ symbol, interval });
+      if (disposed || symbol !== snapshot.symbol || interval !== snapshot.interval) return;
       chart.setDrawings(payload.drawings || []);
-    } catch (error) { ctx.toast(error.message, { tone: 'error' }); }
+    } catch (error) { if (!disposed) ctx.toast(error.message, { tone: 'error' }); }
   }
   function persistDrawings(list) {
     window.clearTimeout(drawingTimer);
@@ -199,13 +209,6 @@ export default async function marketsView(ctx) {
         btn('Clear drawings', { sm: true, variant: 'quiet', onClick: () => chart.clearDrawings() }),
         btn('Reset view', { sm: true, variant: 'quiet', onClick: () => chart.resetView() })),
       btn('Send to journal', { icon: 'book', wide: true, onClick: sendJournal }));
-    render(quotesHost, label('Live quotes'),
-      el('div', { class: 'b-list' }, ...pairs.filter((pair) => !hidden.includes(pair.pair)).map((pair) => el('div', { class: 'b-list-row',
-        ...(window.matchMedia('(min-width: 721px)').matches ? { role: 'button', tabindex: '0',
-          onClick: () => openSymbol(pair.symbol), onKeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSymbol(pair.symbol); } } } : {}) },
-        el('div', { class: 'b-grow' }, el('div', { class: 'b-list-row__title', text: pair.pair }),
-          el('div', { class: 'b-list-row__sub', text: pair.symbol })),
-        mono(quotes.get(pair.symbol)?.display || pair.display || '—')))));
     render(indicatorHost, label('On chart'),
       ...(indicators.length ? indicators.map((item) => el('div', { class: 'b-row b-row--between' },
         el('span', { text: item.title || item.name || 'Study' }),
@@ -476,10 +479,15 @@ export default async function marketsView(ctx) {
     });
   }
 
+  let insightGeneration = 0;
   async function loadInsights() {
-    if (!snapshot.symbol || !snapshot.interval || !snapshot.candles?.length) return;
+    if (disposed || !snapshot.symbol || !snapshot.interval || !snapshot.candles?.length) return;
     try {
-      const payload = await getAttached({ symbol: snapshot.symbol, interval: snapshot.interval });
+      const generation = ++insightGeneration;
+      const symbol = snapshot.symbol, interval = snapshot.interval;
+      const current = () => !disposed && generation === insightGeneration && symbol === snapshot.symbol && interval === snapshot.interval;
+      const payload = await getAttached({ symbol, interval });
+      if (!current()) return;
       indicators = payload.attached || [];
       hiddenIndicators = new Set(payload.hidden || []);
       const merged = { boxes: [], hlines: [], lines: [], plots: [], labels: [], bgcolors: [], tables: [] };
@@ -487,14 +495,16 @@ export default async function marketsView(ctx) {
         try {
           const answer = await runIndicator({ attachmentId: item.id, symbol: snapshot.symbol,
             interval: snapshot.interval, settings: item.settings || {} });
+          if (!current()) return;
           if (!answer?.result) continue;
           Object.keys(merged).forEach((key) => { if (Array.isArray(answer.result[key])) merged[key].push(...answer.result[key]); });
           if (answer.result.table) merged.tables.push(answer.result.table);
         } catch { /* one failing study must not blank the others */ }
       }
+      if (!current()) return;
       chart.setInsights(merged);
       paint();
-    } catch (error) { ctx.toast(error.message, { tone: 'error' }); }
+    } catch (error) { if (!disposed) ctx.toast(error.message, { tone: 'error' }); }
   }
 
   async function toggleIndicator(item, hiddenNow) {
@@ -575,11 +585,19 @@ export default async function marketsView(ctx) {
     return sheet;
   }
 
-  await reload();
-  const params = ctx.params || {};
-  if (params.symbol) await openSymbol(params.symbol, params.interval || snapshot.interval);
-  if (ctx.parts[0] === 'backtest') startReplay();
-  if (ctx.parts[0] === 'send') sendJournal();
+  // Mount immediately, including on failed/slow chart connections. Subscribe
+  // before the first response so live updates cannot be lost during startup.
+  paint();
+  async function initialise() {
+    await reload();
+    if (disposed) return;
+    const params = ctx.params || {};
+    if (params.symbol) await openSymbol(params.symbol, params.interval || snapshot.interval);
+    if (disposed) return;
+    if (ctx.parts[0] === 'backtest') startReplay();
+    if (ctx.parts[0] === 'send') sendJournal();
+  }
+  initialise().catch((error) => { if (!disposed) ctx.toast(error.message, { tone: 'error' }); });
 
   off = [onDesktopEnter(() => { if (!disposed) loadDesktopContext(); }),
     ctx.on?.('chart.update', (data) => { if (data && !replaying) applyChart(data); }),

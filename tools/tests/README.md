@@ -1066,3 +1066,18 @@ journal failure paths must remain retryable. This is not an exhaustive test of
 every data-dependent action or a substitute for real-phone integration testing. See
 [the Bento UI guide](../../docs/bento-ui.md#browser-regression-test) for setup and
 optional screenshots. Do not point its mutation tests at a production phone.
+
+Bento Markets regression coverage also holds chart/preferences responses to
+verify immediate route mounting and independent chart readiness, asserts the
+removed live-quotes endpoint is not fetched, checks plot/control/action gaps and
+available width, and exercises chart 503/retry. Replay canvas CSS/backing height
+is checked after resize settles. These are preview-fixture tests, not evidence
+that the phone's external chart provider is reachable.
+
+The all-route Bento browser matrix additionally asserts content-sized column
+flows, journal search/filter/result gaps, checklist trailing padding, adjacency
+of device/session and library/action panels, compact empty screenshot cards, and
+absence of desktop wrapper nodes below 721px. Stress fixtures add tall evidence
+and library content without mutating server data; viewport round trips verify
+mobile source order/search state and empty-result recovery. Fresh browser groups
+bound the memory cost of the single-process headless Chromium used in CI.

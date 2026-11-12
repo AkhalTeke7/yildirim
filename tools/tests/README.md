@@ -1101,3 +1101,23 @@ and adding to `LD_LIBRARY_PATH`. No real phone/provider delivery is implied.
 The existing `bento-desktop-browser.cjs` retains its 15-route × 7-width matrix
 and now follows the revised chart command bar, explicit alert creation and
 shared provider configuration flow.
+
+
+### Canonical Classic chart inside Bento
+
+```sh
+npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
+node tools/tests/bento-classic-chart-browser.cjs
+```
+
+Supersedes the old Bento-specific Markets interaction selectors. Exercises the
+actual shared Classic controller through Bento: grouped/starred/draggable tools,
+real drawing PUT, undo/redo, focused pane instrument and timeframe requests,
+four split canvases, fullscreen and indicator modal Escape ordering, placed-alert
+POST, real PNG journal capture, replay step/play/pause/exit, responsive widths,
+scoped portal cleanup, and leaving during an outstanding initial request. Sample
+preview data only. `bento-desktop-browser.cjs` still covers all routes at seven
+widths plus chart loading/error/retry; `bento-revisions-browser.cjs` retains the
+non-chart workspaces and restored Alerts checks. Additional shared tests passing:
+`indicator-pane-open-state.mjs`, `chart-pinned-position.mjs`, `alert-conditions.mjs`,
+and `history-web-browser.cjs` in desktop/mobile modes.

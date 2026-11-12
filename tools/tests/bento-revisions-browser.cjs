@@ -81,38 +81,7 @@ async function main() {
   assert.equal(await page.getByText('Phone-wide theme', { exact: true }).count(), 0);
   console.log('OK - full-width engine rows, bot-specific saves and removed settings entries');
 
-  await go('markets');
-  await page.getByRole('button', { name: 'Indicators · 0', exact: true }).waitFor();
-  assert.equal(await page.locator('.b-desktop-link[data-route="indicators"]').count(), 0);
-  await page.getByRole('button', { name: /Indicators ·/ }).click();
-  const overlay = page.getByRole('dialog', { name: 'Chart indicators', exact: true });
-  await overlay.getByRole('button', { name: 'Attach', exact: true }).first().waitFor();
-  assert(page.url().endsWith('#/markets'), 'opening studies must preserve the mounted chart');
-  await overlay.getByRole('button', { name: 'Close chart indicators', exact: true }).click();
-  await overlay.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Lines tools', exact: true }).click();
-  await page.getByRole('button', { name: 'Favorite Ray', exact: true }).click();
-  await page.keyboard.press('Escape');
-  const ray = page.getByRole('toolbar', { name: 'Favorite drawing tools' }).getByRole('button', { name: 'Ray', exact: true });
-  await ray.click();
-  assert((await ray.getAttribute('class')).includes('b-circle--accent'));
-  const favorites = page.locator('.b-tool-favorites');
-  const before = await favorites.boundingBox();
-  const grip = await page.getByRole('button', { name: 'Move favorite tools' }).boundingBox();
-  await page.mouse.move(grip.x + 5, grip.y + 5); await page.mouse.down();
-  await page.mouse.move(grip.x + 65, grip.y + 45, { steps: 5 }); await page.mouse.up();
-  assert((await favorites.boundingBox()).x > before.x + 30);
-  await page.getByRole('button', { name: 'Fullscreen chart', exact: true }).click();
-  assert((await page.locator('.b-workspace--markets').boundingBox()).y === 0);
-  await page.keyboard.press('Escape');
-  assert.equal(await page.locator('.b-workspace--markets.is-fullscreen').count(), 0);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('.b-market-instrument').getByRole('button').click();
-  await page.getByLabel('Search instruments', { exact: true }).fill('BTC');
-  assert.equal(await page.locator('.b-instrument-results .b-btn').count(), 1);
-  await page.keyboard.press('Escape');
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  console.log('OK - in-chart indicator overlay, grouped/starred/draggable tools, fullscreen escape and mobile instrument search');
+  // Full shared Classic chart interactions: bento-classic-chart-browser.cjs.
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   const longMarkdown = '# Conversational answer\n\n**Bold** and *italic*, `code`.\n\n| Pair | Value |\n| --- | --- |\n| Gold | 42 |\n\n> Verify independently\n\n```js\nconst test = true;\n```\n\n' + 'A real paragraph in a long conversation.\n\n'.repeat(15);

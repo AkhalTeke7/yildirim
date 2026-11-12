@@ -27,6 +27,7 @@ bento_kit = read("ui/components/BentoKit.kt")
 bento_document = read("ui/bento/BentoDesign.kt")
 bento_glyphs = read("ui/bento/BentoGlyphs.kt")
 bento_router = read("ui/bento/BentoNativeScreen.kt")
+bento_workspaces = read("ui/bento/BentoWorkspaces.kt")
 bento_settings = read("ui/bento/BentoSystemScreens.kt")
 web_classic_settings = (ROOT / "app/src/main/assets/remote/js/views/settings.js").read_text(encoding="utf-8")
 web_bento_settings = (ROOT / "app/src/main/assets/remote/js/bento/views/settings.js").read_text(encoding="utf-8")
@@ -84,11 +85,14 @@ assert 'composable("journal/analyze")' in bento_shell
 for route in WEB_ROUTES:
     assert f'composable("{route}")' in bento_shell, f"Bento lacks web route {route}"
 for name in (
-    "BentoBrandHeader", "BentoBottomNav", "BentoDrawer", "BentoAdvancedSheet",
+    "BentoBrandHeader", "BentoBottomNav", "BentoDrawer",
     "AdminOverlay", "GrainOverlay", "BentoNativeScreen",
 ):
     assert name in bento_shell, name
-assert "SettingsScreen(" in bento_shell, "the native switch is reachable inside Bento"
+assert "BentoWorkspaceSheet" in bento_document
+assert "BentoCapabilityWorkspace" in bento_workspaces
+assert "LocalBentoWorkspaceScope provides" in bento_router
+assert "SettingsScreen(" in bento_workspaces, "the shared settings surface stays inside Bento"
 assert "BENTO_ROUTES" in bento_document and "fun BentoDrawer(" in bento_document
 assert "lobes: Int = 9" in bento_document, "the exact nine-lobe flower was lost"
 assert "BentoGlyphPaths" in bento_glyphs, "the web glyph paths are missing"

@@ -26,29 +26,15 @@ import androidx.navigation.compose.composable
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.ui.admin.AdminOverlay
-import com.pricealert.dossier.ui.admin.FeedbackScreen
-import com.pricealert.dossier.ui.admin.InboxScreen
-import com.pricealert.dossier.ui.ai.AiScreen
-import com.pricealert.dossier.ui.alerts.AlertScreen
-import com.pricealert.dossier.ui.bento.BentoAdvancedSheet
 import com.pricealert.dossier.ui.bento.BentoBottomNav
 import com.pricealert.dossier.ui.bento.BentoBrandHeader
 import com.pricealert.dossier.ui.bento.BentoDrawer
-import com.pricealert.dossier.ui.bento.BentoHint
 import com.pricealert.dossier.ui.bento.BentoNativeScreen
 import com.pricealert.dossier.ui.bento.BentoViewModels
 import com.pricealert.dossier.ui.bento.rememberBentoViewModels
 import com.pricealert.dossier.ui.bento.bentoRouteFor
 import com.pricealert.dossier.ui.bento.bentoSubtitleFor
-import com.pricealert.dossier.ui.checklist.ChecklistSection
 import com.pricealert.dossier.ui.components.GrainOverlay
-import com.pricealert.dossier.ui.journal.JournalAnalysisScreen
-import com.pricealert.dossier.ui.journal.JournalScreen
-import com.pricealert.dossier.ui.markets.MarketsScreen
-import com.pricealert.dossier.ui.news.NewsScreen
-import com.pricealert.dossier.ui.remote.RemoteAccessPane
-import com.pricealert.dossier.ui.sessions.SessionsSection
-import com.pricealert.dossier.ui.settings.SettingsScreen
 import com.pricealert.dossier.ui.theme.Dossier
 
 /**
@@ -56,9 +42,9 @@ import com.pricealert.dossier.ui.theme.Dossier
  *
  * This is not the Classic shell with different colours: it has the web kit's
  * own brand header, two-column tile routes, 15-route left drawer, fixed pill
- * bottom nav, bottom sheets and exact palette. Shared Classic screens remain
- * available behind an explicit "Advanced" sheet for deep tools, but they are
- * never the Bento page itself.
+ * bottom nav, bottom sheets and exact palette. Every route carries its own
+ * in-page capability tile against the hoisted phone ViewModels; there is no
+ * "Full …" escape hatch back to the Classic UI.
  */
 
 @Composable
@@ -68,7 +54,6 @@ private fun BentoRouteBody(
     appViewModel: AppViewModel,
     viewModels: BentoViewModels,
     nav: NavHostController,
-    onOpenAdvanced: (String) -> Unit,
 ) {
     BentoNativeScreen(
         route = route,
@@ -77,7 +62,6 @@ private fun BentoRouteBody(
         viewModels = viewModels,
         onNavigate = { target -> nav.switchTo(target) },
         onBack = { nav.popBackStack() },
-        onOpenAdvanced = onOpenAdvanced,
     )
 }
 
@@ -90,11 +74,9 @@ fun BentoAppScaffold(
 ) {
     val b = Dossier.bento
     // Created once for the whole document, outside NavHost: every Bento route
-    // and every advanced Classic panel edits the same phone-wide state.
+    // and every in-page capability tile edits the same phone-wide state.
     val viewModels = rememberBentoViewModels()
     var drawerOpen by remember { mutableStateOf(false) }
-    var advancedOpen by remember { mutableStateOf(false) }
-    var advancedKind by remember { mutableStateOf("settings") }
     val adminRoute by AdminNav.route.collectAsState()
 
     LaunchedEffect(adminRoute) {
@@ -103,11 +85,6 @@ fun BentoAppScaffold(
             nav.switchTo(target)
             AdminNav.consume()
         }
-    }
-
-    val openAdvanced: (String) -> Unit = { kind ->
-        advancedKind = kind
-        advancedOpen = true
     }
 
     Box(Modifier.fillMaxSize().background(b.page)) {
@@ -123,39 +100,39 @@ fun BentoAppScaffold(
                     popEnterTransition = { fadeIn(tween(280)) + slideInHorizontally(tween(380)) { -it / 14 } },
                     popExitTransition = { fadeOut(tween(220)) + slideOutHorizontally(tween(300)) { it / 14 } },
                 ) {
-                    composable("markets") { BentoRouteBody("markets", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("markets/fullscreen") { BentoRouteBody("markets/fullscreen", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("alerts") { BentoRouteBody("alerts", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("alerts/new") { BentoRouteBody("alerts/new", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("journal") { BentoRouteBody("journal", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("journal/new") { BentoRouteBody("journal/new", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("journal/analyze") { BentoRouteBody("journal/analyze", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("analysis") { BentoRouteBody("analysis", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("analysis/overview") { BentoRouteBody("analysis/overview", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("analysis/outcomes") { BentoRouteBody("analysis/outcomes", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("analysis/calendar") { BentoRouteBody("analysis/calendar", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("analysis/breakdown") { BentoRouteBody("analysis/breakdown", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("analysis/patterns") { BentoRouteBody("analysis/patterns", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("chart-style") { BentoRouteBody("chart-style", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("chart-style/candles") { BentoRouteBody("chart-style/candles", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("indicators") { BentoRouteBody("indicators", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("indicators/settings") { BentoRouteBody("indicators/settings", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("checklist") { BentoRouteBody("checklist", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("sessions") { BentoRouteBody("sessions", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("news") { BentoRouteBody("news", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("ai") { BentoRouteBody("ai", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("settings") { BentoRouteBody("settings", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("settings/appearance") { BentoRouteBody("settings/appearance", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("settings/engine") { BentoRouteBody("settings/engine", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("settings/bots") { BentoRouteBody("settings/bots", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("settings/ai") { BentoRouteBody("settings/ai", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("settings/skills") { BentoRouteBody("settings/skills", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("settings/remote") { BentoRouteBody("settings/remote", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("inbox") { BentoRouteBody("inbox", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("inbox/article") { BentoRouteBody("inbox/article", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("feedback") { BentoRouteBody("feedback", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("server") { BentoRouteBody("server", settings, appViewModel, viewModels, nav, openAdvanced) }
-                    composable("capabilities") { BentoRouteBody("capabilities", settings, appViewModel, viewModels, nav, openAdvanced) }
+                    composable("markets") { BentoRouteBody("markets", settings, appViewModel, viewModels, nav) }
+                    composable("markets/fullscreen") { BentoRouteBody("markets/fullscreen", settings, appViewModel, viewModels, nav) }
+                    composable("alerts") { BentoRouteBody("alerts", settings, appViewModel, viewModels, nav) }
+                    composable("alerts/new") { BentoRouteBody("alerts/new", settings, appViewModel, viewModels, nav) }
+                    composable("journal") { BentoRouteBody("journal", settings, appViewModel, viewModels, nav) }
+                    composable("journal/new") { BentoRouteBody("journal/new", settings, appViewModel, viewModels, nav) }
+                    composable("journal/analyze") { BentoRouteBody("journal/analyze", settings, appViewModel, viewModels, nav) }
+                    composable("analysis") { BentoRouteBody("analysis", settings, appViewModel, viewModels, nav) }
+                    composable("analysis/overview") { BentoRouteBody("analysis/overview", settings, appViewModel, viewModels, nav) }
+                    composable("analysis/outcomes") { BentoRouteBody("analysis/outcomes", settings, appViewModel, viewModels, nav) }
+                    composable("analysis/calendar") { BentoRouteBody("analysis/calendar", settings, appViewModel, viewModels, nav) }
+                    composable("analysis/breakdown") { BentoRouteBody("analysis/breakdown", settings, appViewModel, viewModels, nav) }
+                    composable("analysis/patterns") { BentoRouteBody("analysis/patterns", settings, appViewModel, viewModels, nav) }
+                    composable("chart-style") { BentoRouteBody("chart-style", settings, appViewModel, viewModels, nav) }
+                    composable("chart-style/candles") { BentoRouteBody("chart-style/candles", settings, appViewModel, viewModels, nav) }
+                    composable("indicators") { BentoRouteBody("indicators", settings, appViewModel, viewModels, nav) }
+                    composable("indicators/settings") { BentoRouteBody("indicators/settings", settings, appViewModel, viewModels, nav) }
+                    composable("checklist") { BentoRouteBody("checklist", settings, appViewModel, viewModels, nav) }
+                    composable("sessions") { BentoRouteBody("sessions", settings, appViewModel, viewModels, nav) }
+                    composable("news") { BentoRouteBody("news", settings, appViewModel, viewModels, nav) }
+                    composable("ai") { BentoRouteBody("ai", settings, appViewModel, viewModels, nav) }
+                    composable("settings") { BentoRouteBody("settings", settings, appViewModel, viewModels, nav) }
+                    composable("settings/appearance") { BentoRouteBody("settings/appearance", settings, appViewModel, viewModels, nav) }
+                    composable("settings/engine") { BentoRouteBody("settings/engine", settings, appViewModel, viewModels, nav) }
+                    composable("settings/bots") { BentoRouteBody("settings/bots", settings, appViewModel, viewModels, nav) }
+                    composable("settings/ai") { BentoRouteBody("settings/ai", settings, appViewModel, viewModels, nav) }
+                    composable("settings/skills") { BentoRouteBody("settings/skills", settings, appViewModel, viewModels, nav) }
+                    composable("settings/remote") { BentoRouteBody("settings/remote", settings, appViewModel, viewModels, nav) }
+                    composable("inbox") { BentoRouteBody("inbox", settings, appViewModel, viewModels, nav) }
+                    composable("inbox/article") { BentoRouteBody("inbox/article", settings, appViewModel, viewModels, nav) }
+                    composable("feedback") { BentoRouteBody("feedback", settings, appViewModel, viewModels, nav) }
+                    composable("server") { BentoRouteBody("server", settings, appViewModel, viewModels, nav) }
+                    composable("capabilities") { BentoRouteBody("capabilities", settings, appViewModel, viewModels, nav) }
                 }
             }
         }
@@ -176,50 +153,5 @@ fun BentoAppScaffold(
             onTheme = appViewModel::setTheme,
         )
         AdminOverlay()
-    }
-
-    if (advancedOpen) {
-        BentoAdvancedSheet(
-            title = when (advancedKind) {
-                "settings" -> "Full settings"
-                "remote", "server", "capabilities" -> "Desktop mode"
-                "analysis" -> "Full analysis"
-                "indicators" -> "Pine editor"
-                "chart-style", "markets" -> "Chart tools"
-                else -> "Advanced tools"
-            },
-            eyebrow = "Shared phone tools",
-            onDismiss = { advancedOpen = false },
-        ) {
-            when (advancedKind) {
-                "settings" -> SettingsScreen(
-                    onTheme = appViewModel::setTheme,
-                    themeMode = settings.themeMode,
-                    onCustomTheme = appViewModel::setCustomTheme,
-                    viewModel = viewModels.settings,
-                )
-                "markets", "indicators", "chart-style" -> MarketsScreen(viewModels.markets)
-                "alerts" -> AlertScreen(viewModels.alerts)
-                "journal" -> JournalScreen(viewModels.journal, onAnalyze = {
-                    advancedOpen = false
-                    nav.switchTo("analysis")
-                })
-                "analysis" -> JournalAnalysisScreen(viewModels.journal, onBack = { advancedOpen = false })
-                "news" -> NewsScreen(viewModels.news)
-                "sessions" -> SessionsSection()
-                "checklist" -> ChecklistSection(viewModels.checklist)
-                "ai" -> AiScreen(
-                    onOpenSettings = {
-                        advancedOpen = false
-                        nav.switchTo("settings")
-                    },
-                    viewModel = viewModels.ai,
-                )
-                "inbox" -> InboxScreen()
-                "feedback" -> FeedbackScreen()
-                "remote", "server", "capabilities" -> RemoteAccessPane(viewModels.remote)
-                else -> BentoHint("No advanced panel is registered for this section.")
-            }
-        }
     }
 }

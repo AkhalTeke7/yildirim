@@ -190,11 +190,23 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * One-shot commands the compact Bento chart actions send into the shared Classic
+ * chart card. Both front ends drive the same PriceChart, drawing rail, alert-line
+ * placement, immersive window and journal sheet — no second chart implementation.
+ */
+enum class ChartCommand { ARM_ALERT_LINE, OPEN_TOOLS, OPEN_FULLSCREEN, OPEN_JOURNAL, OPEN_STYLE, OPEN_REPLAY }
 
 data class MarketUi(
     val pair: String,
@@ -221,6 +233,11 @@ class MarketsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _snapshotError = MutableStateFlow<String?>(null)
     val snapshotError = _snapshotError.asStateFlow()
+
+    /** One-shot commands from either front end into the shared chart card. */
+    private val _chartActions = MutableSharedFlow<ChartCommand>(extraBufferCapacity = 8)
+    val chartActions: SharedFlow<ChartCommand> = _chartActions.asSharedFlow()
+    fun requestChartCommand(action: ChartCommand) { _chartActions.tryEmit(action) }
 
     /** Native OHLC chart state, drawn by [PriceChart] from TradingView's chart socket. */
     val chartState: StateFlow<ChartSnapshot> = container.chartFeed.state
@@ -542,6 +559,110 @@ fun MarketsScreen(viewModel: MarketsViewModel = androidx.lifecycle.viewmodel.com
     }
 }
 
+/**
+ * The Bento Markets route hosts the phone's one real chart card.
+ *
+ * Classic's MarketCard *is* the chart: PriceChart with its drawing tools, an
+ * armed alert line, chart appearance, replay, split panes, indicators, the
+ * immersive full-screen window and SendToJournalSheet. Bento used to paint a
+ * separate decorative candle figure plus a wall of tiles that did none of these.
+ * Both front ends now mount this same card against the same MarketsViewModel —
+ * only the surrounding chrome differs. While Bento is active, Dossier.colors and
+ * DossierCard resolve to the Bento palette and tile, so the shared card is not a
+ * Classic screen pasted into a coloured box.
+ *
+ * IndicatorsPanel is deliberately not hosted here: it fills the whole window,
+ * which cannot be measured inside Bento's vertically scrolling page. Bento sends
+ * that control to its own Indicators route instead.
+ */
+@Composable
+fun BentoChartWorkspace(
+    viewModel: MarketsViewModel,
+    modifier: Modifier = Modifier,
+    onFullscreenChange: (Boolean) -> Unit = {},
+    onIndicators: () -> Unit = {},
+) {
+    val markets by viewModel.state.collectAsStateCompat()
+    val chart by viewModel.chartState.collectAsStateCompat()
+    val settings by viewModel.settings.collectAsStateCompat()
+    val paneLayout by viewModel.paneLayout.collectAsStateCompat()
+    val paneFeeds by viewModel.paneFeeds.collectAsStateCompat()
+    var interval by remember { mutableStateOf(DEFAULT_CHART_INTERVAL) }
+    var selectedPair by remember { mutableStateOf(TRACKED_PAIRS.first().pair) }
+    var focusedPane by remember { mutableStateOf(0) }
+    val selectedMarket = markets.firstOrNull { it.pair == selectedPair } ?: markets.firstOrNull()
+    val pinnedToolIds = remember(settings.pinnedDrawingTools) {
+        settings.pinnedDrawingTools.split(',').map(String::trim).filter(String::isNotEmpty)
+    }
+    val isOnline = selectedMarket?.online == true
+
+    LaunchedEffect(viewModel) { viewModel.refresh() }
+    LaunchedEffect(paneLayout) { if (focusedPane >= paneLayout.count) focusedPane = 0 }
+    // One chart feed for Classic, Bento and the web: follow the instrument and
+    // timeframe the phone (or a remote client) actually opened.
+    LaunchedEffect(chart.symbol, chart.interval) {
+        if (chart.symbol.isNotBlank()) {
+            TRACKED_PAIRS.firstOrNull { it.symbol == chart.symbol }?.let { selectedPair = it.pair }
+            if (chart.interval.isNotBlank()) interval = chart.interval
+        }
+    }
+
+    // One indicator view model per pane, exactly as Classic builds them. key()
+    // keeps them stable across layout changes; without it Compose reuses the same
+    // model for every cell and the hidden eyes apply to the whole grid.
+    val paneIndicators = mutableListOf<PaneIndicators>()
+    for (index in 0 until paneLayout.count) {
+        key(index) {
+            val snapshot = paneSnapshot(index, chart, paneFeeds)
+            paneIndicators += rememberPaneIndicators(index, snapshot)
+        }
+    }
+
+    Box(modifier.fillMaxWidth()) {
+        if (selectedMarket != null) {
+            MarketCard(
+                market = selectedMarket.copy(online = isOnline),
+                chart = if (chart.symbol == selectedMarket.symbol && chart.interval == interval) chart
+                    else chart.copy(candles = emptyList(), loading = true, failed = false),
+                interval = interval,
+                paneIndicators = paneIndicators,
+                settings = settings,
+                onInterval = { chosen ->
+                    if (focusedPane == 0) {
+                        interval = chosen
+                        viewModel.selectChart(selectedMarket.symbol, chosen)
+                    } else {
+                        viewModel.selectPane(focusedPane, selectedMarket.symbol, chosen)
+                    }
+                },
+                onIndicators = onIndicators,
+                onFullscreenChange = onFullscreenChange,
+                actions = viewModel.chartActions,
+                onCandleAppearance = viewModel::updateCandleAppearance,
+                onSkin = viewModel::setChartSkin,
+                onBackground = viewModel::setChartBackground,
+                onDrawings = viewModel::updateDrawings,
+                onUndoDrawing = viewModel::undoDrawing,
+                onRedoDrawing = viewModel::redoDrawing,
+                onCreate = viewModel::createChartAlert,
+                onBars = viewModel::setRequestedBars,
+                paneLayout = paneLayout,
+                paneFeeds = paneFeeds,
+                focusedPane = focusedPane,
+                onFocusPane = { focusedPane = it },
+                onChooseLayout = { layout -> viewModel.setPaneLayout(layout); focusedPane = 0 },
+                pinnedTools = pinnedToolIds,
+                onTogglePin = viewModel::togglePinnedTool,
+                onSelectMarket = { meta ->
+                    selectedPair = meta.pair
+                    if (focusedPane == 0) viewModel.selectChart(meta.symbol, interval)
+                    else viewModel.selectPane(focusedPane, meta.symbol, interval)
+                },
+            )
+        }
+    }
+}
+
 /** Temporary chart controls: hiding here does not detach or change saved settings. */
 @Composable
 private fun QuickIndicatorList(
@@ -682,6 +803,8 @@ private fun MarketCard(
     onInterval: (String) -> Unit,
     onIndicators: () -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
+    /** One-shot commands from Bento's compact quick-action row. */
+    actions: Flow<ChartCommand> = emptyFlow(),
     onCandleAppearance: ((CandleAppearance) -> CandleAppearance) -> Unit,
     onSkin: (ChartSkinColors) -> Unit,
     onBackground: (Long) -> Unit = {},
@@ -832,6 +955,22 @@ private fun MarketCard(
         }
     }
     val openJournalSheet: () -> Unit = { journalSheetOpen = true }
+
+    // Bento's compact quick-action row drives the very same chart states as the
+    // Classic controls. A SharedFlow keeps both front ends on one chart card
+    // without hoisting twenty local states out of MarketCard.
+    LaunchedEffect(actions) {
+        actions.collect { action ->
+            when (action) {
+                ChartCommand.ARM_ALERT_LINE -> { drawOpen = true; targetText = "" }
+                ChartCommand.OPEN_TOOLS -> toolsOpen = true
+                ChartCommand.OPEN_FULLSCREEN -> setFullscreen(true)
+                ChartCommand.OPEN_JOURNAL -> openJournalSheet()
+                ChartCommand.OPEN_STYLE -> colorSheet = true
+                ChartCommand.OPEN_REPLAY -> replayPrompt = true
+            }
+        }
+    }
 
     if (journalSheetOpen) {
         SendToJournalSheet(

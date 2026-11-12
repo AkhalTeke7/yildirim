@@ -22,7 +22,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: guards-${{ github.ref }}
+  # A run-specific group keeps a stale queued run from blocking every newer
+  # compile/guards run on this branch. Each push is verified on its own.
+  group: guards-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:

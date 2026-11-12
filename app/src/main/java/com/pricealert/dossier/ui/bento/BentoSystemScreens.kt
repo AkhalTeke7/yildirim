@@ -106,7 +106,6 @@ fun BentoSettingsScreen(
     settingsViewModel: SettingsViewModel,
     remoteViewModel: RemoteAccessViewModel,
     onNavigate: (String) -> Unit,
-    onOpenAdvanced: (String) -> Unit,
 ) {
     val part = bentoRouteParts(route).firstOrNull().orEmpty()
     var pane by remember { mutableStateOf(part.ifBlank { "index" }) }
@@ -124,6 +123,11 @@ fun BentoSettingsScreen(
     var providerKeys by remember { mutableStateOf(emptyMap<String, String>()) }
     var providerModels by remember { mutableStateOf(emptyMap<String, String>()) }
     var providerUrls by remember { mutableStateOf(emptyMap<String, String>()) }
+    var skillsSheet by remember { mutableStateOf(false) }
+    var skillName by remember { mutableStateOf("") }
+    var skillTagline by remember { mutableStateOf("") }
+    var skillRune by remember { mutableStateOf("𐰀") }
+    var skillPrompt by remember { mutableStateOf("") }
 
     LaunchedEffect(part) { if (part.isNotBlank()) pane = part }
     LaunchedEffect(flash) {
@@ -177,7 +181,6 @@ fun BentoSettingsScreen(
                 }
                 BentoThemeSwatches(settings.themeMode, appViewModel::setTheme)
                 BentoHint("Theme on the phone: ${settings.themeMode.name.lowercase()} · Bento palette: exact web kit")
-                BentoPillButton("Full settings", { onOpenAdvanced("settings") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "layers")
             }
             "appearance" -> {
                 BentoLabel("Theme")
@@ -270,6 +273,18 @@ fun BentoSettingsScreen(
                                 true,
                             )
                         }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "key")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BentoPillButton("Test", {
+                                settingsViewModel.testProvider(
+                                    catalog,
+                                    providerKeys[catalog.id].orEmpty(),
+                                    providerModels[catalog.id].orEmpty().ifBlank { catalog.defaultModel },
+                                    providerUrls[catalog.id].orEmpty().ifBlank { catalog.baseUrl },
+                                )
+                            }, Modifier.weight(1f), BentoButtonVariant.GHOST, "send")
+                            BentoPillButton("Activate", { settingsViewModel.activateProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "check")
+                            BentoPillButton("Remove", { settingsViewModel.removeProvider(catalog) }, Modifier.weight(1f), BentoButtonVariant.QUIET, "trash")
+                        }
                     }
                 }
                 BentoHint("Keys never leave the phone. The API only returns a masked value.")
@@ -280,8 +295,8 @@ fun BentoSettingsScreen(
                     BentoValue(customSkills.size.toString(), fontSize = 40.sp)
                     BentoHint("Built-in skills live in the AI console. Your own prompts are stored on this phone.")
                 }
-                if (customSkills.isEmpty()) BentoEmptyState("No custom skills", "Add a prompt from the full AI settings pane.")
-                BentoPillButton("Manage skills", { onOpenAdvanced("settings") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "sparkles")
+                if (customSkills.isEmpty()) BentoEmptyState("No custom skills", "Add one with + New skill.")
+                BentoPillButton("+ New skill", { skillsSheet = true }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "sparkles")
             }
             else -> {
                 BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
@@ -295,18 +310,39 @@ fun BentoSettingsScreen(
                     cell { BentoTileCard(tone = BentoTone.NAVY) { BentoLabel("Requests"); BentoValue(remoteStatus.requestsServed.toString(), fontSize = 26.sp) } }
                 }
                 BentoPillButton("Desktop mode", { onNavigate("server") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "device")
-                BentoPillButton("Full server settings", { onOpenAdvanced("remote") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "layers")
             }
         }
-        BentoPillButton("Full settings", { onOpenAdvanced("settings") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "layers")
+        BentoCapabilityWorkspace("settings")
         BentoHint(if (busy) "Working on the phone…" else "Every setting is stored on this device.")
+    }
+
+    if (skillsSheet) {
+        BentoSheet("Custom skills", "AI settings", { skillsSheet = false }) {
+            BentoInput(skillName, { skillName = it }, "Skill name")
+            BentoInput(skillTagline, { skillTagline = it }, "Tagline")
+            BentoInput(skillRune, { skillRune = it }, "Rune")
+            BentoTextArea(skillPrompt, { skillPrompt = it }, "System prompt", placeholder = "What should this skill do?")
+            BentoPillButton("Create skill", {
+                settingsViewModel.createSkill(skillName, skillTagline, skillRune, skillPrompt)
+                skillName = ""
+                skillTagline = ""
+                skillPrompt = ""
+                skillsSheet = false
+            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "plus")
+            customSkills.forEach { skill ->
+                BentoListRow {
+                    Text(skill.name, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontSize = 14.sp, color = b.ink)
+                    BentoCircleButton("trash", { settingsViewModel.deleteSkill(skill.id) }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
+                }
+            }
+        }
     }
 }
 
 /* -------------------------------------------------------------------- Inbox */
 
 @Composable
-fun BentoInboxScreen(onOpenAdvanced: (String) -> Unit) {
+fun BentoInboxScreen() {
     val context = LocalContext.current
     val items by InboxStore.items.collectAsState()
     val b = Dossier.bento
@@ -342,7 +378,7 @@ fun BentoInboxScreen(onOpenAdvanced: (String) -> Unit) {
                 }
             }
         }
-        BentoPillButton("Full inbox", { onOpenAdvanced("inbox") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "layers")
+        BentoCapabilityWorkspace("inbox")
     }
 
     selected?.let { item ->
@@ -370,7 +406,7 @@ private fun bentoSystemInk(): Color = LocalBentoTileInk.current ?: Dossier.bento
 /* ----------------------------------------------------------------- Feedback */
 
 @Composable
-fun BentoFeedbackScreen(onOpenAdvanced: (String) -> Unit) {
+fun BentoFeedbackScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val b = Dossier.bento
@@ -465,7 +501,7 @@ fun BentoFeedbackScreen(onOpenAdvanced: (String) -> Unit) {
             "send",
             enabled = message.trim().length >= 3,
         )
-        BentoPillButton("Full feedback composer", { onOpenAdvanced("feedback") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "layers")
+        BentoCapabilityWorkspace("feedback")
     }
 }
 
@@ -477,7 +513,6 @@ fun BentoServerScreen(
     appViewModel: AppViewModel,
     viewModel: RemoteAccessViewModel,
     onNavigate: (String) -> Unit,
-    onOpenAdvanced: (String) -> Unit,
 ) {
     val status by viewModel.status.collectAsState()
     val devices by viewModel.devices.collectAsState()
@@ -547,14 +582,14 @@ fun BentoServerScreen(
             BentoPillButton(if (status.running) "Stop" else "Start", { if (status.running) viewModel.stop() else viewModel.start() }, Modifier.weight(1f), BentoButtonVariant.GHOST, "wifi")
             BentoPillButton("Settings", { onNavigate("settings") }, Modifier.weight(1f), BentoButtonVariant.QUIET, "sliders")
         }
-        BentoPillButton("Full server settings", { onOpenAdvanced("remote") }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "layers")
+        BentoCapabilityWorkspace("server")
     }
 }
 
 /* --------------------------------------------------------- Every endpoint */
 
 @Composable
-fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit, onOpenAdvanced: (String) -> Unit) {
+fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit) {
     val features = remember { RemoteFeatures.all() }
     val operations = features.sumOf { feature -> feature.capabilities.sumOf { it.operations.size } }
     val b = Dossier.bento
@@ -562,7 +597,7 @@ fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit, onOpenAdvanced: (Strin
         BentoTitleRow("Every endpoint")
         BentoHint("Generated on the phone from RemoteFeatures.kt. Every row is a live endpoint, not documentation.")
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-            BentoLabel("Registry")
+            BentoLabel("Live endpoint registry")
             BentoValue(operations.toString(), fontSize = 42.sp)
             BentoHint("${features.size} feature groups · served by GET /api/features")
         }
@@ -588,9 +623,7 @@ fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit, onOpenAdvanced: (Strin
             }
         }
         BentoHint("The classic dashboard builds its navigation from the same registry. Bento draws it as tiles.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BentoPillButton("Settings", { onNavigate("settings") }, Modifier.weight(1f), BentoButtonVariant.GHOST, "sliders")
-            BentoPillButton("Registry", { onOpenAdvanced("capabilities") }, Modifier.weight(1f), BentoButtonVariant.QUIET, "database")
-        }
+        BentoPillButton("Settings", { onNavigate("settings") }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "sliders")
+        BentoCapabilityWorkspace("capabilities")
     }
 }

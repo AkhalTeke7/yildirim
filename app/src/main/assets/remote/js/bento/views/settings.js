@@ -1,175 +1,183 @@
 /**
- * Settings — kit 22 (the tile index), 21 (appearance) and 23 (AI provider keys).
- * The other panes (engine, bots, skills, connection) are not in the kit; they are
- * composed here with the same tiles, flowers, labels and actions, not a recolour
- * of the classic settings page.
+ * Settings — Bento's tiles, Classic's behaviour.
  *
- * Appearance is also where the two UIs meet: the interface-style cards switch
- * documents, and the five theme cards switch Bento's OWN theme (never the
- * classic dashboard's phone-wide theme).
+ * Every control here calls the same /api/* endpoint with the same payload as
+ * `js/views/settings.js` and `js/providers.js`. Secrets keep Classic's one-way
+ * contract: the API returns a masked key, a blank field keeps the stored value,
+ * and the literal word `clear` removes it. Failed calls show the phone's own
+ * error instead of a success toast.
  */
 
-import { getSettings, getAi, saveSettings, write, SAMPLE } from '../data.js';
+import { isValidHex, applyCustomTheme } from '../../theme-custom.js';
+import {
+  api, report, getSettings, saveSettings, getChannels, testChannel, saveMessaging,
+  getProviders, saveProvider, activateProvider, testProvider, removeProvider,
+  getSkills, saveSkill, deleteSkill, getPairs, getStatus, getDevices, getAppInfo,
+  setHostname, newPairingCode, stopServer, revokeDevice, revokeAllDevices,
+} from '../actions.js';
 import { switchUi, getUiStyle, UI_STYLES } from '../../ui-style.js';
 import {
   applyBentoTheme, BENTO_THEMES, getBentoTheme, getCustomDraft, previewBentoCustom,
   saveBentoCustom, setBentoTheme,
 } from '../theme.js';
 import {
-  btn, chip, circleBtn, crumb, el, eyebrow, flower, hint, icon, input, label, openSheet,
-  render, scrollRow, tile, titleRow, toast,
+  btn, chip, circleBtn, crumb, el, eyebrow, hint, input, label, mono, openSheet,
+  render, scrollRow, select, textarea, tile, titleRow, toggle,
 } from '../kit.js';
 
-const THEME_CARDS = [
-  { id: 'night', label: 'Night', bg: '#16131f', ink: '#f5f2ff', pill: '#c9ff36', lines: '#6c6678' },
-  { id: 'day', label: 'Day', bg: '#f4f3ec', ink: '#14121c', pill: '#a28fff', lines: '#b8b5ab' },
-  { id: 'dawn', label: 'Dawn', bg: '#ffd9c2', ink: '#2a1414', pill: '#ff6f8b', lines: '#d8a48d' },
-  { id: 'navy', label: 'Navy', bg: '#152b4a', ink: '#eaf4ff', pill: '#a8d6ff', lines: '#40587b' },
-  { id: 'custom', label: 'Custom', bg: '#f2f8f2', ink: '#14121c', pill: '#a28fff', lines: '#b9c6b9' },
-];
-
-const TILE_INDEX = [
-  { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'moon', wide: true,
-    summary: 'Theme', detail: '#F2F8F2 / #A28FFF' },
-  { id: 'engine', title: 'Live alert engine', group: 'Alerts', tone: 'teal', icon: 'trend',
-    summary: 'no polling interval' },
-  { id: 'bots', title: 'Telegram & Bale bots', group: 'Messaging', tone: 'navy', icon: 'send',
-    summary: 'Telegram · Bale' },
-  { id: 'ai', title: 'AI provider keys', group: 'AI', tone: 'lime', icon: 'key',
-    summary: '1 of 7 with keys' },
-  { id: 'skills', title: 'Custom skills', group: 'AI', tone: 'plum', icon: 'sparkles',
-    summary: 'none yet' },
-  { id: 'remote', title: 'Desktop mode', group: 'Connection', tone: 'ink', icon: 'wifi', wide: true,
-    summary: 'http://x.local:8080' },
-];
+const PHONE_THEMES = [{ id: 'NIGHT', label: 'Night' }, { id: 'DAY', label: 'Day' },
+  { id: 'DAWN', label: 'Dawn' }, { id: 'NAVY', label: 'Navy' }];
 
 export default async function settingsView(ctx) {
   const sub = ctx.parts[0];
   if (sub === 'appearance') return appearance(ctx);
-  if (sub === 'ai') return providers(ctx);
+  if (sub === 'ai' || sub === 'providers') return providers(ctx);
   if (sub === 'engine') return engine(ctx);
   if (sub === 'bots') return bots(ctx);
   if (sub === 'skills') return skills(ctx);
-  if (sub === 'remote') return connection(ctx);
+  if (sub === 'remote' || sub === 'connection') return connection(ctx);
+  if (sub === 'hidden') return hiddenInstruments(ctx);
   return overview(ctx);
 }
 
-/* ---------------------------------------------------------- 22 · the index */
+/** A Bento tile with a real, labelled control inside it. */
+function control(title, caption, ...children) {
+  return tile({ wide: true, pad: 'lg' }, label(title), hint(caption), ...children);
+}
+
+/* ------------------------------------------------------------- the index */
 
 async function overview(ctx) {
   const settings = await getSettings();
+  const [providers, skills] = await Promise.all([
+    getProviders().catch(() => ({ providers: [] })),
+    getSkills().catch(() => ({ skills: [] })),
+  ]);
+  const keyed = (providers.providers || []).filter((entry) => entry.hasKey).length;
+  const custom = (skills.skills || []).filter((entry) => !entry.builtin).length;
+  const index = [
+    { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'moon', wide: true,
+      detail: `Phone: ${settings.themeMode || 'NIGHT'} · Bento: ${getBentoTheme()}` },
+    { id: 'engine', title: 'Live alert engine', group: 'Alerts', tone: 'teal', icon: 'trend',
+      detail: 'Every tick · no polling interval' },
+    { id: 'bots', title: 'Telegram & Bale bots', group: 'Messaging', tone: 'navy', icon: 'send',
+      detail: [settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected' },
+    { id: 'ai', title: 'AI provider keys', group: 'AI', tone: 'lime', icon: 'key',
+      detail: `${keyed} with keys` },
+    { id: 'skills', title: 'Custom skills', group: 'AI', tone: 'plum', icon: 'sparkles',
+      detail: custom ? `${custom} custom` : 'None yet' },
+    { id: 'hidden', title: 'Hidden instruments', group: 'Preferences', tone: 'teal', icon: 'eye',
+      detail: `${(settings.hiddenPairs || []).length} folded away` },
+    { id: 'remote', title: 'Desktop mode', group: 'Connection', tone: 'ink', icon: 'wifi', wide: true,
+      detail: ctx.status?.url || location.origin },
+  ];
   return el('div', { class: 'b-stack' },
     titleRow('Settings'),
-    hint('Tap a tile to open it. One stays open at a time.'),
-    ...TILE_INDEX.map((entry) => tile({
+    hint('Tap a tile to open it. Every change is saved on the phone.'),
+    ...index.map((entry) => tile({
       tone: entry.tone, wide: entry.wide, art: entry.wide ? 'ab' : 'bc', pad: 'lg',
       click: () => ctx.go(`settings/${entry.id}`),
     },
-      el('div', { class: 'b-row b-row--between' },
-        label(entry.group),
+      el('div', { class: 'b-row b-row--between' }, label(entry.group),
         circleBtn('chevronRight', { size: 'sm', variant: 'plain', label: `Open ${entry.title}` })),
-      entry.wide
-        ? el('div', { class: 'b-row', style: { gap: '12px', marginTop: '16px' } },
-            flower({ glyphIcon: entry.icon, color: 'var(--accent)', size: 52 }),
-            el('div', {},
-              el('span', { class: 'b-tile__value', text: entry.title }),
-              hint(entry.summary),
-              hint(entry.detail || '')))
-        : el('div', { class: 'b-stack b-stack--tight', style: { marginTop: '12px' } },
-            flower({ glyphIcon: entry.icon, color: entry.tone === 'lime' ? 'var(--ink)' : 'var(--accent)', size: 42 }),
-            el('strong', { class: 'b-tile__value b-tile__value--md', text: entry.title }),
-            hint(entry.summary)))),
+      el('strong', { class: 'b-tile__value b-tile__value--md', text: entry.title }),
+      hint(entry.detail))),
     tile({ wide: true, pad: 'lg' },
       label('Interface style'),
       el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
         ...UI_STYLES.map((style) => chip(style.label, {
-          active: getUiStyle() === style.id,
-          onClick: () => switchUi(style.id),
+          active: getUiStyle() === style.id, onClick: () => switchUi(style.id),
         }))),
-      hint('Classic is the original dashboard. Bento is the new mobile UI — each keeps its own theme.')),
-    hint(`Theme on the phone: ${String(settings.themeMode || 'Night').toLowerCase()} · Bento theme: ${getBentoTheme()}`));
+      hint(`Hidden instruments: ${(settings.hiddenPairs || []).length} · active provider: ${settings.activeProvider || '—'}`)));
 }
 
-/* ------------------------------------------------------ 21 · appearance */
+/* ------------------------------------------------------------ appearance */
 
 async function appearance(ctx) {
   const page = el('div', { class: 'b-stack' });
+  let settings = await getSettings();
+  let active = getBentoTheme();
   const draft = getCustomDraft();
   let background = draft.background;
   let filled = draft.filled;
-  let active = getBentoTheme();
 
-  function themeCard(entry) {
+  async function savePhone(patch, message) {
+    const answer = await report(ctx, () => saveSettings(patch), message);
+    if (answer.ok) {
+      settings = { ...settings, ...(answer.result.settings || patch) };
+      render(page, ...body());
+    }
+    return answer;
+  }
+
+  function themeTile(entry) {
     return el('button', {
       class: `b-theme-card${entry.id === active ? ' b-tile--selected' : ''}`,
-      type: 'button',
-      style: { background: entry.bg, color: entry.ink, borderColor: entry.id === active ? 'var(--accent)' : 'var(--hairline)' },
+      type: 'button', style: { background: entry.bg, color: entry.ink,
+        borderColor: entry.id === active ? 'var(--accent)' : 'var(--hairline)' },
       onClick: () => {
         active = setBentoTheme(entry.id);
         ctx.applyTheme?.(entry.id);
-        render(page, body());
-        toast(`${entry.label} theme applied`, { tone: 'ok' });
+        render(page, ...body());
+        ctx.toast(`${entry.label} theme applied`, { tone: 'ok' });
       },
     },
-      el('span', { class: 'b-theme-card__lines' }, el('i', { style: { background: entry.lines } }), el('i', { style: { background: entry.lines } })),
       el('span', { class: 'b-theme-card__pill', style: { background: entry.pill } }),
-      el('span', { class: 'b-theme-card__name', text: entry.label }),
-      entry.id === active ? el('span', { class: 'b-theme-card__check' }, icon('check', 16)) : null);
-  }
-
-  function colorTile(name, value, onPick) {
-    const picker = el('input', { type: 'color', value, 'aria-label': `${name} colour`,
-      style: { position: 'absolute', opacity: '0', width: '1px', height: '1px' } });
-    picker.addEventListener('input', () => onPick(picker.value.toUpperCase()));
-    const hex = input({ value, mono: true, label: `${name} hex`, onInput: (text) => {
-      if (/^#[0-9a-fA-F]{6}$/.test(text.trim())) onPick(text.trim().toUpperCase());
-    } });
-    hex.style.maxWidth = '100%';
-    hex.style.flex = '1 1 auto';
-    hex.style.minWidth = '0';
-    return tile({ wide: false, pad: 'lg', art: 'c' },
-      label(name),
-      el('span', { class: 'b-tile__value b-tile__value--md', text: value.toUpperCase() }),
-      el('div', { class: 'b-row', style: { marginTop: '14px' } },
-        btn('Pick', { sm: true, variant: 'ghost', onClick: () => picker.click() }), picker, hex));
+      el('span', { class: 'b-theme-card__name', text: entry.label }));
   }
 
   function body() {
+    const phoneMode = String(settings.themeMode || 'night').toLowerCase();
     return [
       crumb('Settings / Preferences', () => ctx.go('settings')),
       titleRow('Appearance'),
-      label('Theme'),
-      el('div', { class: 'b-grid' },
-        THEME_CARDS.slice(0, 3).map(themeCard),
-        tile({ wide: true, class: 'b-grid', style: { padding: '0', background: 'transparent', border: '0' } },
-          ...THEME_CARDS.slice(3).map(themeCard))),
-      label('Custom theme'),
-      hint('Two colours run the whole Bento page. Text, tiles, hairlines and states derive themselves — the button label always stays readable on its button.'),
-      el('div', { class: 'b-grid' },
-        colorTile('Page', background, (value) => { background = value; previewBentoCustom(background, filled); }),
-        colorTile('Button', filled, (value) => { filled = value; previewBentoCustom(background, filled); })),
-      btn('Apply custom theme', { icon: 'check', wide: true, onClick: () => {
-        saveBentoCustom(background, filled);
-        active = 'custom';
-        applyBentoTheme('custom');
-        ctx.applyTheme?.('custom');
-        render(page, body());
-        toast('Custom theme applied — to Bento only', { tone: 'ok' });
-      } }),
-      hint('Custom is active. Tap any preset to switch back.'),
-      el('div', { class: 'b-gap-top' }, label('Interface style')),
-      el('div', { class: 'b-grid' },
-        ...UI_STYLES.map((style, index) => tile({
-          tone: index === 0 ? '' : 'violet', selected: getUiStyle() === style.id,
-          art: index === 0 ? 'c' : 'ab', pad: 'lg', click: () => switchUi(style.id),
+      label('Phone-wide theme'),
+      hint('This is the Classic dashboard and the phone app theme. Saving here changes both, exactly as the Classic settings page does.'),
+      scrollRow(...(settings.themes?.length ? settings.themes : PHONE_THEMES).map((mode) => chip(mode.label || mode.id, {
+        active: phoneMode === String(mode.id).toLowerCase(),
+        onClick: () => savePhone({ themeMode: mode.id }, `Theme set to ${mode.label || mode.id}`),
+      }))),
+      control('Custom phone theme', 'Two colours derive text, panels, lines and shadows. Blank keeps what is stored.',
+        el('div', { class: 'b-grid' },
+          input({ value: settings.themeBackground || '', label: 'Background hex', placeholder: '#0A0A0A', mono: true,
+            onInput: (value) => { background = value.toUpperCase(); if (isValidHex(background) && isValidHex(filled)) applyCustomTheme(background, filled); } }),
+          input({ value: settings.themeFilled || '', label: 'Button hex', placeholder: '#FFFFFF', mono: true,
+            onInput: (value) => { filled = value.toUpperCase(); if (isValidHex(background) && isValidHex(filled)) applyCustomTheme(background, filled); } })),
+        btn('Apply to the phone', { icon: 'check', wide: true, onClick: () => {
+          if (!isValidHex(background) || !isValidHex(filled)) {
+            ctx.toast('Both colours must be six-digit hex values', { tone: 'error' });
+            return;
+          }
+          savePhone({ themeMode: 'custom', themeBackground: background, themeFilled: filled },
+            'Custom theme applied — everywhere, both apps');
+        } }),
+        btn('Back to a preset', { variant: 'ghost', wide: true, onClick: () => savePhone({ themeMode: 'NIGHT' }, 'Back to Night') })),
+      label('Bento theme'),
+      hint('Bento keeps five palettes of its own in this browser; switching one never recolours the other.'),
+      el('div', { class: 'b-grid' }, ...BENTO_THEMES.map((theme) => el('button', {
+        class: 'b-swatch b-swatch--round', type: 'button', 'aria-label': `Bento theme ${theme.label}`,
+        style: { background: theme.pill }, onClick: () => {
+          active = setBentoTheme(theme.id); ctx.applyTheme?.(theme.id); render(page, ...body());
+          ctx.toast(`${theme.label} theme applied`, { tone: 'ok' });
         },
-          flower({ glyphIcon: index === 0 ? 'layers' : 'grid', color: index === 0 ? 'var(--ink-soft)' : 'var(--accent)', size: 44,
-            glyphColor: index === 0 ? 'var(--page)' : 'var(--on-accent)' }),
-          el('span', { class: 'b-tile__value b-tile__value--md', text: style.label }),
-          hint(style.hint)))),
-      tile({ wide: true, pad: 'lg' },
-        label('Two UIs · two themes'),
-        hint('Classic reads the phone\'s night/day/dawn/navy/custom setting. Bento keeps five palettes of its own in this browser. Switching one never recolours the other.')),
+      }))),
+      control('Custom Bento theme', 'Two colours run the whole Bento page, kept in this browser only.',
+        el('div', { class: 'b-grid' },
+          input({ value: background, label: 'Page hex', mono: true, onInput: (value) => {
+            background = value; if (/^#[0-9a-fA-F]{6}$/i.test(value)) previewBentoCustom(background, filled);
+          } }),
+          input({ value: filled, label: 'Button hex', mono: true, onInput: (value) => {
+            filled = value; if (/^#[0-9a-fA-F]{6}$/i.test(value)) previewBentoCustom(background, filled);
+          } })),
+        btn('Apply custom Bento theme', { icon: 'check', wide: true, onClick: () => {
+          saveBentoCustom(background, filled); active = 'custom'; applyBentoTheme('custom');
+          ctx.applyTheme?.('custom'); render(page, ...body());
+          ctx.toast('Custom theme applied — to Bento only', { tone: 'ok' });
+        } })),
+      label('Interface style'),
+      el('div', { class: 'b-grid' }, ...UI_STYLES.map((style) => tile({
+        selected: getUiStyle() === style.id, art: 'ab', pad: 'lg', click: () => switchUi(style.id),
+      }, el('strong', { class: 'b-tile__value b-tile__value--md', text: style.label }), hint(style.hint)))),
     ];
   }
 
@@ -177,133 +185,292 @@ async function appearance(ctx) {
   return page;
 }
 
-/* ---------------------------------------------------- 23 · provider keys */
-
-async function providers(ctx) {
-  const { providers } = await getAi();
-  const connected = providers.find((entry) => entry.hasKey) || providers[0];
-  return el('div', { class: 'b-stack' },
-    crumb('Settings / AI', () => ctx.go('settings')),
-    titleRow('AI provider keys'),
-    hint(`1 of ${providers.length} providers has a key.`),
-    tile({ tone: 'lime', wide: true, art: 'abc', pad: 'lg' },
-      el('div', { class: 'b-row', style: { gap: '14px' } },
-        flower({ glyphIcon: 'check', color: 'var(--ink)', size: 62, glyphColor: 'var(--accent)' }),
-        el('div', { class: 'b-grow' }, label('Connected'),
-          el('span', { class: 'b-tile__value', text: connected?.name || 'Anthropic' })),
-        chip('Saved', { sm: true, outline: true })),
-      tile({ flat: true, pad: 'sm', style: { marginTop: '18px' } },
-        el('div', { class: 'b-row b-row--between' },
-          el('span', { class: 'b-mono', text: connected?.masked || 'sk-••••••••3f2a' }),
-          circleBtn('eye', { size: 'sm', variant: 'plain', label: 'Reveal', onClick: () => ctx.toast('Keys are masked by the phone') })))),
-    label('Add a provider'),
-    el('div', { class: 'b-grid' },
-      ...providers.filter((entry) => entry !== connected).map((entry, index) => tile({
-        tone: ['violet', 'navy', 'plum', 'teal'][index % 4], art: 'bc', pad: 'lg',
-        click: () => openKeySheet(ctx, entry),
-      },
-        el('div', { class: 'b-row b-row--between' },
-          flower({ glyph: entry.glyph || 'AI', color: 'var(--accent)', size: 46 }),
-          circleBtn('plus', { size: 'sm', variant: 'plain', label: `Add ${entry.name}` })),
-        el('strong', { class: 'b-tile__value b-tile__value--md', text: entry.name }),
-        hint(entry.hasKey ? 'Key stored' : 'no key')))),
-    hint('Keys never leave the phone. The API only returns a masked value.'));
-}
-
-function openKeySheet(ctx, provider) {
-  const key = input({ placeholder: 'Paste the API key', mono: true, label: 'API key', type: 'password' });
-  openSheet({
-    eyebrow: 'Add a provider', title: provider.name,
-    body: el('div', { class: 'b-stack' },
-      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-        el('div', { class: 'b-row', style: { gap: '12px' } },
-          flower({ glyph: provider.glyph || 'AI', color: 'var(--accent)', size: 48 }),
-          el('div', {}, label('Provider'), el('span', { class: 'b-tile__value b-tile__value--md', text: provider.name })))),
-      tile({ wide: true, pad: 'lg' }, label('API key'), key, hint('Stored only on the phone. Leave blank to keep the current key.')),
-      btn('Save the key', { icon: 'check', wide: true, onClick: async () => {
-        const result = await write(`/api/ai/providers/${encodeURIComponent(provider.id)}`, 'put', { apiKey: key.value });
-        ctx.toast(result.error || 'Key saved', { tone: result.error ? 'error' : 'ok' });
-        ctx.closeSheet();
-      } })),
-  });
-}
-
-/* ------------------------------------------- the panes the kit did not draw */
+/* ---------------------------------------------------------- alert engine */
 
 async function engine(ctx) {
-  const settings = await getSettings();
+  const [settings, channels] = await Promise.all([
+    getSettings(), getChannels().catch(() => ({ channels: [] })),
+  ]);
+  const list = channels.channels || [];
   return el('div', { class: 'b-stack' },
     crumb('Settings / Alerts', () => ctx.go('settings')),
     titleRow('Live alert engine'),
     tile({ tone: 'lime', wide: true, art: 'abc', pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' },
-        flower({ glyphIcon: 'bolt', color: 'var(--ink)', size: 56, glyphColor: 'var(--accent)' }),
-        chip('Running', { sm: true, outline: true })),
-      el('span', { class: 'b-tile__value', text: 'Every tick' }),
+      label('Evaluation'), el('span', { class: 'b-tile__value', text: 'Every tick' }),
       hint('Alerts are evaluated on incoming prices. There is no polling interval to tune.')),
-    el('div', { class: 'b-grid' },
-      tile({ tone: 'violet', art: 'b' }, label('Channels'), el('span', { class: 'b-tile__value', text: '3' })),
-      tile({ tone: 'navy', art: 'c' }, label('Feed'), el('span', { class: 'b-tile__value b-tile__value--md', text: 'TradingView' }))),
-    btn('Test phone sound', { icon: 'bell', wide: true, variant: 'ghost', onClick: () => ctx.toast('The phone alarm rang', { tone: 'ok' }) }),
+    control('Delivery channels', 'A test is a real delivery attempt through the configured bot; the phone alarm really rings.',
+      ...list.map((channel) => el('div', { class: 'b-row b-row--between' },
+        el('span', { text: channel.label || channel.id }),
+        chip(channel.configured ? 'configured' : 'not configured', { sm: true, active: Boolean(channel.configured) }),
+        btn('Test', { sm: true, variant: 'ghost', onClick: () => report(ctx,
+          () => testChannel(channel.id || channel.label), `${channel.label || channel.id} test sent`) }))),
+      !list.length ? hint('No channels reported by the phone.') : null,
+      btn('Ring the phone', { icon: 'bell', wide: true, variant: 'ghost',
+        onClick: () => report(ctx, () => testChannel('Phone'), 'Phone alarm rung') })),
     hint(`Hidden instruments: ${(settings.hiddenPairs || []).length} · drawing sets: ${(settings.drawingKeys || []).length}`));
 }
 
+/* ------------------------------------------------------------ bots */
+
 async function bots(ctx) {
   const settings = await getSettings();
-  return el('div', { class: 'b-stack' },
-    crumb('Settings / Messaging', () => ctx.go('settings')),
-    titleRow('Telegram & Bale bots'),
-    tile({ tone: 'navy', wide: true, art: 'ab', pad: 'lg' },
+  const page = el('div', { class: 'b-stack' });
+  const draft = {
+    telegramBotToken: '', telegramChatId: settings.telegramChatId || '',
+    baleBotToken: '', baleChatId: settings.baleChatId || '',
+  };
+  const channels = await getChannels().catch(() => ({ channels: [] }));
+
+  function botTile(name, configured, stored, tokenKey, chatKey, tone) {
+    return tile({ tone, wide: true, art: 'ab', pad: 'lg' },
       el('div', { class: 'b-row b-row--between' },
-        flower({ glyphIcon: 'telegram', color: 'var(--accent)', size: 52 }),
-        chip(settings.telegramConfigured ? 'Configured' : 'Not configured', { sm: true, active: settings.telegramConfigured })),
-      el('span', { class: 'b-tile__value', text: 'Telegram' }),
-      hint('Alerts delivered as a message to your chat.')),
-    tile({ wide: true, pad: 'lg' }, label('Bot token'),
-      input({ type: 'password', placeholder: 'Paste the bot token', label: 'Telegram token' }),
-      input({ placeholder: 'Chat id', label: 'Telegram chat id' })),
-    tile({ tone: 'plum', wide: true, art: 'bc', pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' },
-        flower({ glyphIcon: 'bale', color: 'var(--rose)', size: 52, glyphColor: 'var(--on-rose)' }),
-        chip(settings.baleConfigured ? 'Configured' : 'Not configured', { sm: true })),
-      el('span', { class: 'b-tile__value', text: 'Bale' })),
-    tile({ wide: true, pad: 'lg' }, label('Bot token'),
-      input({ type: 'password', placeholder: 'Paste the bot token', label: 'Bale token' }),
-      input({ placeholder: 'Chat id', label: 'Bale chat id' })),
-    btn('Save credentials', { icon: 'check', wide: true, onClick: () => ctx.toast('Credentials saved on the phone', { tone: 'ok' }) }),
-    hint('Type clear in a token field to remove it.'));
+        label(name), chip(configured ? 'Configured' : 'Not configured', { sm: true, active: Boolean(configured) })),
+      mono(`stored token ${stored || '—'}`),
+      input({ type: 'password', label: `${name} bot token`, placeholder: configured
+        ? 'leave blank to keep the stored token · clear to remove' : 'paste the bot token',
+      onInput: (value) => { draft[tokenKey] = value; } }),
+      input({ value: draft[chatKey], label: `${name} chat id`, onInput: (value) => { draft[chatKey] = value; } }));
+  }
+
+  function body() {
+    return [
+      crumb('Settings / Messaging', () => ctx.go('settings')),
+      titleRow('Telegram & Bale bots'),
+      botTile('Telegram', settings.telegramConfigured, settings.telegramBotToken,
+        'telegramBotToken', 'telegramChatId', 'navy'),
+      botTile('Bale', settings.baleConfigured, settings.baleBotToken,
+        'baleBotToken', 'baleChatId', 'plum'),
+      control('Save & test', 'Type clear in a token field to remove it. A blank field keeps the stored token.',
+        btn('Save credentials', { icon: 'check', wide: true, onClick: async () => {
+          const answer = await report(ctx, () => saveMessaging(draft), 'Messaging credentials stored');
+          if (answer.ok) {
+            Object.assign(settings, await getSettings());
+            render(page, ...body());
+          }
+        } }),
+        ...(channels.channels || []).map((channel) => btn(`Test ${channel.label || channel.id}`, {
+          sm: true, variant: 'ghost', onClick: () => report(ctx,
+            () => testChannel(channel.id || channel.label), `${channel.label || channel.id} test sent`),
+        }))),
+    ];
+  }
+  render(page, ...body());
+  return page;
 }
+
+/* -------------------------------------------------------- AI provider keys */
+
+async function providers(ctx) {
+  const payload = await getProviders();
+  const page = el('div', { class: 'b-stack' });
+
+  function body() {
+    const rows = payload.providers || [];
+    return [
+      crumb('Settings / AI', () => ctx.go('settings')),
+      titleRow('AI provider keys'),
+      hint(`${rows.filter((entry) => entry.hasKey).length} of ${rows.length} providers with keys. Keys never leave the phone; the API only returns a masked value.`),
+      ...rows.map((provider, index) => tile({
+        tone: ['violet', 'navy', 'plum', 'teal'][index % 4], wide: true, art: 'bc', pad: 'lg',
+      },
+        el('div', { class: 'b-row b-row--between' },
+          el('strong', { class: 'b-tile__value b-tile__value--md', text: provider.name }),
+          provider.active ? chip('active', { sm: true, active: true }) : null),
+        hint(provider.keyless ? 'no key needed' : provider.hasKey
+          ? `key ${provider.apiKey || 'stored'}` : 'no key'),
+        provider.saved ? mono(`model ${provider.model || provider.defaultModel || '—'}`) : null,
+        el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
+          btn('Key', { sm: true, variant: 'ghost', onClick: () => openProvider(ctx, provider, reload) }),
+          provider.active ? null : btn('Activate', { sm: true, onClick: () => report(ctx,
+            () => activateProvider(provider.id), `${provider.name} is the active provider`).then(reload) }),
+          provider.hasKey ? btn('Test', { sm: true, variant: 'quiet', onClick: () => report(ctx,
+            () => testProvider(provider.id), 'The provider answered') }) : null,
+          provider.saved ? btn('Remove', { sm: true, variant: 'quiet', onClick: () => report(ctx,
+            () => removeProvider(provider.id), `${provider.name} key removed`).then(reload) }) : null))),
+    ];
+  }
+
+  async function reload() {
+    const next = await getProviders();
+    payload.providers = next.providers || [];
+    render(page, ...body());
+  }
+
+  render(page, ...body());
+  return page;
+}
+
+/** Classic's provider dialog, drawn with Bento tiles. */
+function openProvider(ctx, provider, reload) {
+  const draft = {
+    apiKey: '', model: provider.model || provider.defaultModel || '',
+    baseUrl: provider.customBaseUrl || provider.baseUrl || '', makeActive: Boolean(provider.active),
+  };
+  const key = input({ type: 'password', label: 'API key', mono: true,
+    placeholder: provider.keyless ? 'not needed for this provider' : 'paste the key — or type clear to remove it',
+    onInput: (value) => { draft.apiKey = value; } });
+  const model = input({ value: draft.model, label: 'Model', onInput: (value) => { draft.model = value; } });
+  const baseUrl = input({ value: draft.baseUrl, label: 'Base URL', onInput: (value) => { draft.baseUrl = value; } });
+  const activeRow = el('label', { class: 'b-row' }, toggle(draft.makeActive, (value) => { draft.makeActive = value; }),
+    label('Make this the active provider'));
+  const sheet = openSheet({
+    eyebrow: 'Provider key', title: provider.name,
+    body: el('div', { class: 'b-stack' },
+      tile({ wide: true, pad: 'lg' },
+        mono(provider.hasKey ? `stored key ${provider.apiKey}` : 'no key stored yet'),
+        hint('A masked key is never sent back. Leave blank to keep what is stored.'),
+        key, model, baseUrl, activeRow),
+      btn('Test', { variant: 'ghost', wide: true, onClick: async () => {
+        // Classic saves a newly typed key before testing (masked echoes are ignored).
+        if (draft.apiKey && !draft.apiKey.includes('\u2022')) {
+          const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id, makeActive: false }), 'Key stored');
+          if (!saved.ok) return;
+        }
+        await report(ctx, () => testProvider(provider.id), 'The provider answered');
+      } }),
+      btn('Save key', { icon: 'check', wide: true, onClick: async () => {
+        const saved = await report(ctx, () => saveProvider({ ...draft, id: provider.id }),
+          `${provider.name} stored on the phone`);
+        if (!saved.ok) return;
+        ctx.closeSheet();
+        await reload();
+      } })),
+  });
+  return sheet;
+}
+
+/* ------------------------------------------------------------- AI skills */
 
 async function skills(ctx) {
-  const { skills } = await getAi();
-  return el('div', { class: 'b-stack' },
-    crumb('Settings / AI', () => ctx.go('settings')),
-    titleRow('Custom skills'),
-    hint('The console\'s built-in skills and the ones you add.'),
-    ...skills.map((skill, index) => tile({
-      tone: ['violet', 'teal', 'navy', 'plum'][index % 4], wide: true, art: 'bc', pad: 'lg',
-    },
-      el('div', { class: 'b-row', style: { gap: '12px' } },
-        flower({ glyph: skill.glyph || '✦', color: 'var(--accent)', size: 48 }),
-        el('div', { class: 'b-grow' },
-          el('span', { class: 'b-tile__value b-tile__value--md', text: skill.name }),
-          hint(skill.tagline || '')),
-        chip(skill.builtin ? 'Built-in' : 'Custom', { sm: true })))),
-    btn('New skill', { icon: 'plus', wide: true, onClick: () => ctx.toast('Skill editor opened') }));
+  const page = el('div', { class: 'b-stack' });
+  let skillsList = [];
+
+  async function reload() {
+    const payload = await getSkills();
+    skillsList = payload.skills || [];
+    render(page, ...body());
+  }
+
+  function editor(skill = null) {
+    const name = input({ value: skill?.name || '', label: 'Name', placeholder: 'Daily brief',
+      onInput: () => {} });
+    const tagline = input({ value: skill?.tagline || '', label: 'Tagline', placeholder: 'One line' });
+    const prompt = textarea({ value: skill?.systemPrompt || '', label: 'Instructions' });
+    openSheet({
+      eyebrow: skill ? 'Edit skill' : 'New skill', title: skill?.name || 'Custom skill',
+      body: el('div', { class: 'b-stack' },
+        control('Skill', 'Saved on the phone and shared with the Classic dashboard.',
+          label('Name'), name, label('Tagline'), tagline, label('Instructions'), prompt),
+        btn('Save skill', { icon: 'check', wide: true, onClick: async () => {
+          if (!name.value.trim() || !prompt.value.trim()) {
+            ctx.toast('A name and a system prompt are required', { tone: 'error' });
+            return;
+          }
+          const answer = await report(ctx, () => saveSkill({
+            id: skill?.id, name: name.value.trim(), tagline: tagline.value.trim(),
+            rune: skill?.rune || '𐰀', systemPrompt: prompt.value.trim(),
+          }), 'Skill saved');
+          if (!answer.ok) return;
+          ctx.closeSheet();
+          await reload();
+        } })),
+    });
+  }
+
+  function body() {
+    return [
+      crumb('Settings / AI', () => ctx.go('settings')),
+      titleRow('Custom skills'),
+      hint('Built-in skills and the ones you add. The same list powers the AI console.'),
+      ...skillsList.map((skill, index) => tile({
+        tone: ['violet', 'teal', 'navy', 'plum'][index % 4], wide: true, art: 'bc', pad: 'lg',
+      },
+        el('div', { class: 'b-row b-row--between' },
+          el('strong', { class: 'b-tile__value b-tile__value--md', text: skill.name }),
+          chip(skill.builtin ? 'Built-in' : 'Custom', { sm: true })),
+        hint(skill.tagline || ''),
+        skill.builtin ? null : el('div', { class: 'b-row b-row--wrap' },
+          btn('Edit', { sm: true, variant: 'ghost', onClick: () => editor(skill) }),
+          btn('Delete', { sm: true, variant: 'quiet', onClick: async () => {
+            if (!window.confirm(`Delete skill “${skill.name}”?`)) return;
+            const answer = await report(ctx, () => deleteSkill(skill.id), 'Skill deleted');
+            if (answer.ok) await reload();
+          } })))),
+      btn('New skill', { icon: 'plus', wide: true, onClick: () => editor(null) }),
+    ];
+  }
+
+  await reload();
+  return page;
 }
 
+/* -------------------------------------------------- connection / desktop */
+
 async function connection(ctx) {
-  return el('div', { class: 'b-stack' },
-    crumb('Settings / Connection', () => ctx.go('settings')),
-    titleRow('Desktop mode'),
-    tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' },
-        flower({ glyphIcon: 'wifi', color: 'var(--accent)', size: 54 }),
-        chip('Serving', { sm: true, active: true })),
-      el('span', { class: 'b-tile__value b-tile__value--md', text: location.origin }),
-      hint('The phone serves both UIs on this address.')),
-    el('div', { class: 'b-grid' },
-      tile({ tone: 'lime', art: 'c' }, label('Classic'), el('span', { class: 'b-tile__value b-tile__value--md', text: '/' })),
-      tile({ tone: 'navy', art: 'b' }, label('Bento'), el('span', { class: 'b-tile__value b-tile__value--md', text: '/bento.html' }))),
-    btn('Open the server page', { icon: 'device', wide: true, onClick: () => ctx.go('server') }));
+  const [status, devices, info] = await Promise.all([
+    getStatus().catch(() => ({})),
+    getDevices().catch(() => ({ devices: [] })),
+    getAppInfo().catch(() => null),
+  ]);
+  const page = el('div', { class: 'b-stack' });
+  const hostname = input({ value: status.hostname || '', label: 'Local name', placeholder: 'yildirim' });
+
+  function body() {
+    return [
+      crumb('Settings / Connection', () => ctx.go('settings')),
+      titleRow('Desktop mode'),
+      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+        label('Serving at'),
+        el('span', { class: 'b-tile__value b-tile__value--md', text: status.url || location.origin }),
+        hint(`${status.state || 'unknown'} · ${(devices.devices || []).length} paired · ${status.requestsServed || 0} requests`)),
+      control('Local name & pairing', 'The pairing code is single-use. Revoking a device drops its token instantly.',
+        hostname,
+        btn('Save local name', { sm: true, variant: 'ghost', onClick: () => report(ctx,
+          () => setHostname(hostname.value.trim()), 'Local name saved') }),
+        btn('New pairing code', { sm: true, onClick: () => report(ctx,
+          newPairingCode, 'New pairing code issued') }),
+        btn('Stop the server', { sm: true, variant: 'quiet', onClick: () => report(ctx,
+          stopServer, 'Server stopping') })),
+      control('Paired browsers', 'Same revoke rules as the Classic server page.',
+        ...(devices.devices || []).map((device) => el('div', { class: 'b-row b-row--between' },
+          el('span', { text: device.name }),
+          btn('Revoke', { sm: true, variant: 'quiet', onClick: () => report(ctx,
+            () => revokeDevice(device.id), 'Device revoked') }))),
+        (devices.devices || []).length ? btn('Revoke every device', { wide: true, variant: 'quiet',
+          onClick: () => report(ctx, revokeAllDevices, 'All pairings revoked') }) : hint('No paired browsers.')),
+      tile({ wide: true, pad: 'lg' }, label('App'),
+        mono(info ? `${info.appName || 'Yildirim'} ${info.versionName || ''}` : 'Version unavailable')),
+      btn('Open the full server page', { icon: 'device', wide: true, onClick: () => ctx.go('server') }),
+    ];
+  }
+  render(page, ...body());
+  return page;
+}
+
+/* --------------------------------------------------- hidden instruments */
+
+export async function hiddenInstruments(ctx) {
+  const pairs = await getPairs().catch(() => ({ pairs: [], hidden: [] }));
+  let hidden = new Set(pairs.hidden || []);
+  const page = el('div', { class: 'b-stack' });
+  function body() {
+    return [
+      crumb('Settings / Preferences', () => ctx.go('settings')),
+      titleRow('Hidden instruments'),
+      hint(`${hidden.size} of ${(pairs.pairs || []).length} hidden. Hidden instruments stay tracked; they are only folded away in the lists.`),
+      scrollRow(...(pairs.pairs || []).map((pair) => chip(pair, {
+        active: hidden.has(pair), onClick: async () => {
+          const next = hidden.has(pair) ? [...hidden].filter((entry) => entry !== pair) : [...hidden, pair];
+          const answer = await report(ctx, () => saveSettings({ hiddenPairs: next }), `${next.length} instrument(s) hidden`);
+          if (answer.ok) { hidden = new Set(next); render(page, ...body()); }
+        },
+      }))),
+      btn('Show everything', { wide: true, variant: 'ghost', onClick: async () => {
+        const answer = await report(ctx, () => saveSettings({ hiddenPairs: [] }), 'Every instrument is visible');
+        if (answer.ok) { hidden = new Set(); render(page, ...body()); }
+      } }),
+    ];
+  }
+  render(page, ...body());
+  return page;
 }

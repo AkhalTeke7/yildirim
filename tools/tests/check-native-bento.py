@@ -92,7 +92,19 @@ for name in (
 assert "BentoWorkspaceSheet" in bento_document
 assert "BentoCapabilityWorkspace" in bento_workspaces
 assert "LocalBentoWorkspaceScope provides" in bento_router
-assert "SettingsScreen(" in bento_workspaces, "the shared settings surface stays inside Bento"
+# Bento draws its own controls; it does not mount Classic's whole screens.
+for classic in ("AlertScreen(", "JournalScreen(", "MarketsScreen(", "SettingsScreen(",
+                "InboxScreen(", "FeedbackScreen(", "RemoteAccessPane(", "NewsScreen(",
+                "AiScreen(", "ChecklistSection(", "SessionsSection(", "IndicatorsPanel("):
+    assert f"import com.pricealert.dossier.ui." + classic.rstrip("(") not in bento_workspaces
+assert "BentoSettingsControls(scope)" in bento_workspaces
+assert "vm.saveProvider(" in bento_workspaces
+assert "vm.applyPort(" in bento_workspaces
+# Same FeatureGate rules as Classic, on routes, drawer and bottom nav.
+assert "Gated(feature) { screen() }" in bento_shell
+assert "fun bentoGateFor(route: String): String?" in bento_document
+assert "gateAllows(it.id, gate)" in bento_document
+assert "InboxStore.items.collectAsState()" in bento_document
 assert "BENTO_ROUTES" in bento_document and "fun BentoDrawer(" in bento_document
 assert "lobes: Int = 9" in bento_document, "the exact nine-lobe flower was lost"
 assert "BentoGlyphPaths" in bento_glyphs, "the web glyph paths are missing"

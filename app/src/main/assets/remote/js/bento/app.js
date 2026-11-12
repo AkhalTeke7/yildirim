@@ -8,7 +8,8 @@
  * phone. Nothing here mounts into index.html and nothing there mounts here.
  */
 
-import { api, pairDevice, session } from '../api.js';
+import { logoutDevice, pairDevice, session } from '../api.js';
+import { getStatus, getFeatures } from './actions.js';
 import { on } from '../bus.js';
 import { loadTranslations } from '../i18n.js';
 import { takePairingCode } from '../router.js';
@@ -59,6 +60,23 @@ const ROUTES = [
 
 const GROUPS = ['Trade', 'Journal', 'Tools', 'System'];
 const ICON_BY_ID = Object.fromEntries(ROUTES.map((route) => [route.id, route.icon]));
+/** The /api/features flag (or registry group) that owns each Bento destination. */
+const FEATURE_FOR_ROUTE = {
+  markets: 'markets', 'chart-style': 'markets', indicators: 'indicators',
+  analysis: 'analysis', journal: 'journal', alerts: 'alerts', checklist: 'checklist',
+  sessions: 'sessions', news: 'news', ai: 'ai', settings: 'settings',
+  inbox: 'inbox', feedback: 'feedback', server: 'remote', capabilities: null,
+};
+function enabledRoutes() {
+  const ids = new Set(features.map((feature) => feature.id));
+  return ROUTES.filter((route) => {
+    const gate = FEATURE_FOR_ROUTE[route.id];
+    return gate === null || ids.has(gate);
+  });
+}
+function routeAllowed(id) {
+  return enabledRoutes().some((route) => route.id === id);
+}
 
 const root = document.getElementById('bento-root');
 const socket = createSocket();
@@ -73,6 +91,7 @@ let status = null;
 let features = [];
 let generation = 0;
 let disposeView = null;
+let liveChip = null;
 
 applyBentoTheme(getBentoTheme());
 boot();
@@ -82,7 +101,7 @@ async function boot() {
   render(root, gate('Talking to the phone', 'The Bento UI reads the same local API as the classic dashboard.', null));
   let answer;
   try {
-    answer = await api.get('/api/status');
+    answer = await getStatus();
   } catch (error) {
     render(root, gate('The phone is not answering', error.message || 'No response from the local server.',
       btn('Try again', { onClick: boot })));
@@ -94,10 +113,12 @@ async function boot() {
     return;
   }
   try {
-    const payload = await api.get('/api/features');
+    const payload = await getFeatures();
     features = payload.features || [];
-  } catch {
-    features = [];
+  } catch (error) {
+    render(root, gate('The phone is not answering', error.message || 'The feature registry could not be read.',
+      btn('Try again', { onClick: boot })));
+    return;
   }
   document.title = 'Yildirim · Bento';
   mountShell();
@@ -110,6 +131,15 @@ on('auth:required', (reason) => {
   socket.close();
   render(root, pairingGate({ ...(status || {}), pairingHint: reason || 'This browser was unpaired — pair it again.' }));
 });
+on('socket:state', (value) => {
+  const state = typeof value === 'string' ? value : value?.state || 'idle';
+  if (liveChip) {
+    liveChip.textContent = state;
+    liveChip.classList.toggle('b-chip--active', state === 'live');
+  }
+});
+on('settings.changed', () => { if (mainEl && currentRoute().id === 'settings') navigate(); });
+on('server.status', (data) => { if (data?.url) status = { ...status, url: data.url }; });
 
 /* ------------------------------------------------------------------ shell */
 
@@ -141,21 +171,25 @@ function go(path) {
 
 function currentRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
-  const [path] = raw.split('?');
+  const [path, search] = raw.split('?');
   const parts = path.split('/').filter(Boolean);
-  return { id: parts[0] || 'markets', parts: parts.slice(1) };
+  return { id: parts[0] || enabledRoutes()[0]?.id || 'capabilities', parts: parts.slice(1),
+    params: Object.fromEntries(new URLSearchParams(search || '')) };
 }
 
 function buildDrawer() {
+  const routes = enabledRoutes();
   const groups = GROUPS.map((group) => el('div', { class: 'b-drawer__group' },
     eyebrow(group),
-    ...ROUTES.filter((route) => route.group === group).map((route) => el('button', {
+    ...routes.filter((route) => route.group === group).map((route) => el('button', {
       class: 'b-drawer__item', type: 'button', dataset: { route: route.id },
       onClick: () => { setMenu(false); go(route.id); },
     }, icon(ICON_BY_ID[route.id] || 'info', 17), el('span', { text: route.title }),
     el('span', { class: 'b-mono', text: route.id === 'capabilities' ? 'API' : '' })))));
 
+  liveChip = liveChip || chip('connecting', { sm: true });
   const styleRow = el('div', { class: 'b-drawer__group' },
+    eyebrow('Live connection'), liveChip,
     eyebrow('Interface style'),
     el('div', { class: 'b-row b-row--wrap' },
       chip('Classic', { active: getUiStyle() === 'classic', onClick: () => switchUi('classic') }),
@@ -177,13 +211,30 @@ function buildDrawer() {
       circleBtn('close', { onClick: () => setMenu(false), size: 'sm' })),
     ...groups, styleRow,
     el('div', { class: 'b-drawer__group' },
+      eyebrow('This browser'),
+      el('div', { class: 'b-row b-row--wrap' },
+        chip(session.name || status?.device?.name || 'this browser', { sm: true }),
+        btn('Unpair', { sm: true, variant: 'quiet', onClick: unpair })),
       hint('Served by the phone. Nothing leaves this device except what the API already sends.')));
 }
 
+async function unpair() {
+  try {
+    await logoutDevice();
+  } catch {
+    session.clear();
+  }
+  toast('Token forgotten — reload to pair again', { tone: 'ok' });
+  window.setTimeout(() => location.reload(), 800);
+}
+
 function paintChrome(routeId) {
-  const entry = ROUTES.find((route) => route.id === routeId) || ROUTES[0];
+  const routes = enabledRoutes();
+  const entry = routes.find((route) => route.id === routeId) || routes[0] || ROUTES[0];
   render(headerEl, brand(entry.sub, () => setMenu(true)));
-  render(navEl, bottomNav(['markets', 'alerts', 'journal', 'ai'].includes(routeId) ? routeId : '', go));
+  // The bottom tabs obey the same registry as the drawer and Classic's nav.
+  const tabIds = ['markets', 'alerts', 'journal', 'ai'].filter(routeAllowed);
+  render(navEl, bottomNav(tabIds.includes(routeId) ? routeId : '', go, tabIds));
   drawerEl?.querySelectorAll('.b-drawer__item').forEach((node) => {
     node.classList.toggle('is-active', node.dataset.route === routeId);
   });
@@ -191,7 +242,7 @@ function paintChrome(routeId) {
 
 async function navigate() {
   if (!mainEl) return;
-  const { id, parts } = currentRoute();
+  const { id, parts, params } = currentRoute();
   const loader = VIEWS[id];
   const ticket = ++generation;
   if (disposeView) { try { disposeView(); } catch { /* a view may be gone */ } disposeView = null; }
@@ -201,8 +252,20 @@ async function navigate() {
   window.scrollTo({ top: 0, behavior: 'instant' });
   render(mainEl, loading(ROUTES.find((route) => route.id === id)?.title || 'Yildirim'));
 
+  // Classic builds its routes from /api/features. A disabled destination is not
+  // merely hidden from the drawer: a deep link to it is blocked here too.
+  if (!loader || !routeAllowed(id)) {
+    const fallback = enabledRoutes()[0]?.id || 'capabilities';
+    render(mainEl, tile({ wide: true, pad: 'lg' },
+      label('Feature turned off'),
+      el('p', { class: 'b-hint', text: 'This phone has not enabled that destination. The Classic dashboard hides it too.' }),
+      btn('Open ' + (ROUTES.find((route) => route.id === fallback)?.title || 'Yildirim'),
+        { icon: 'chevronRight', onClick: () => go(fallback) })));
+    return;
+  }
+
   const ctx = {
-    go, parts, status, features, socket, on,
+    go, parts, params, status, features, socket, on,
     openSheet, closeSheet, toast,
     applyTheme: (value) => { setBentoTheme(value); buildDrawer(); },
     currentTheme: getBentoTheme(),

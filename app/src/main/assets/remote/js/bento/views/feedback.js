@@ -1,68 +1,73 @@
 /**
- * Feedback — kit 25. Two selectable tiles, a big message box, two attachment
- * tiles and the quiet send bar. The screenshot/device fields are the phone's
- * own /api/feedback contract, wrapped in the kit's tiles.
+ * Feedback — Classic's bug/feature report with screenshot, in Bento tiles.
+ * The phone re-encodes the image and adds device/app metadata; the payload is
+ * exactly `{kind, message, imageDataUrl?}`.
  */
+import { sendFeedback } from '../actions.js';
+import { downscaleImage } from '../../image-downscale.js';
+import { btn, chip, el, hint, input, label, mono, textarea, tile, titleRow } from '../kit.js';
 
-import { sendFeedback } from '../data.js';
-import {
-  btn, el, eyebrow, flower, hint, icon, label, render, textarea, tile, titleRow,
-} from '../kit.js';
+const MAX_MESSAGE = 4000;
 
 export default async function feedbackView(ctx) {
   let kind = 'bug';
-  let message = '';
-  let attachment = null;
-  const counter = el('span', { class: 'b-mono', text: '0 / 4000' });
+  let image = null;
+  let sending = false;
   const page = el('div', { class: 'b-stack' });
-  const content = el('div', { class: 'b-stack' });
-
-  function kindTile(id, title, glyph, tone) {
-    return tile({
-      tone, selected: kind === id, art: 'ab', pad: 'lg', click: () => { kind = id; repaint(); },
-    },
-      el('div', { class: 'b-row b-row--between' },
-        flower({ glyphIcon: glyph, color: id === 'bug' ? 'var(--rose)' : 'var(--mint)', size: 48,
-          glyphColor: 'var(--on-rose)' }),
-        kind === id ? el('span', { class: 'b-theme-card__check' }, icon('check', 16)) : null),
-      el('span', { class: 'b-tile__value b-tile__value--md', style: { marginTop: '26px' }, text: title }));
+  const counter = mono(`0 / ${MAX_MESSAGE}`);
+  const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
+  const message = textarea({ label: 'Your feedback', placeholder: 'What happened? What did you expect?', maxlength: MAX_MESSAGE });
+  message.addEventListener('input', () => { counter.textContent = `${message.value.length} / ${MAX_MESSAGE}`; error.textContent = ''; });
+  const preview = el('img', { alt: 'Screenshot', hidden: true, style: { width: '100%', borderRadius: '12px' } });
+  const picker = el('input', { type: 'file', accept: 'image/*', hidden: true });
+  const setImage = (dataUrl) => {
+    image = dataUrl;
+    if (dataUrl) { preview.src = dataUrl; preview.hidden = false; }
+    else { preview.removeAttribute('src'); preview.hidden = true; picker.value = ''; }
+  };
+  picker.addEventListener('change', async () => {
+    try { setImage(await downscaleImage(picker.files?.[0])); }
+    catch (e) { error.textContent = e.message || 'That image could not be read.'; }
+  });
+  const onPaste = async (event) => {
+    const file = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.type?.startsWith('image/')).map((item) => item.getAsFile?.()).find(Boolean);
+    if (!file) return;
+    event.preventDefault();
+    try { setImage(await downscaleImage(file)); } catch (e) { error.textContent = e.message; }
+  };
+  page.addEventListener('paste', onPaste);
+  const kindRow = el('div', { class: 'b-row b-row--wrap' });
+  function paintKind() {
+    renderKind();
   }
-
-  function repaint() {
-    render(page,
-      eyebrow('Straight to the team'),
-      titleRow('Feedback'),
-      hint('Report a bug or ask for a new feature. The report, the screenshot, your device model and app version go to the team.'),
-      content);
-    render(content,
-      el('div', { class: 'b-grid' },
-        kindTile('bug', 'Bug report', 'bug', 'plum'),
-        kindTile('feature', 'Feature request', 'sparkles', 'teal')),
-      tile({ wide: true, pad: 'lg' },
-        el('div', { class: 'b-row b-row--between' }, label('Message'), counter),
-        textarea({ placeholder: 'What happened?', onInput: (value) => {
-          message = value;
-          counter.textContent = `${value.length} / 4000`;
-        } })),
-      el('div', { class: 'b-grid' },
-        tile({ tone: 'navy', art: 'bc', pad: 'lg', click: () => { attachment = 'file'; repaint(); } },
-          icon('image', 22),
-          el('span', { class: 'b-tile__value b-tile__value--md', text: 'Attach a screenshot' }),
-          hint(attachment === 'file' ? 'Screenshot attached' : 'PNG or JPEG')),
-        tile({ tone: 'violet', art: 'ab', pad: 'lg', click: () => { attachment = 'paste'; repaint(); } },
-          icon('copy', 22),
-          el('span', { class: 'b-tile__value b-tile__value--md', text: 'Paste screenshot' }),
-          hint(attachment === 'paste' ? 'From the clipboard' : 'From the clipboard'))),
-      hint('🔒 Only the team sees this — nobody else.'),
-      btn('Send to the team', { icon: 'send', wide: true, disabled: !message.trim(), onClick: async (event) => {
-        event.currentTarget.disabled = true;
-        const result = await sendFeedback({ kind: kind === 'bug' ? 'bug' : 'feature', message });
-        ctx.toast(result.error || 'Sent to the team', { tone: result.error ? 'error' : 'ok' });
-        event.currentTarget.disabled = false;
-        if (!result.error) { message = ''; counter.textContent = '0 / 4000'; repaint(); }
-      } }));
+  function renderKind() {
+    kindRow.replaceChildren(
+      chip('Bug report', { active: kind === 'bug', onClick: () => { kind = 'bug'; renderKind(); } }),
+      chip('Feature request', { active: kind === 'feature', onClick: () => { kind = 'feature'; renderKind(); } }));
   }
-
-  repaint();
-  return page;
+  renderKind();
+  const submit = btn('Send to the team', { icon: 'send', wide: true, onClick: async () => {
+    if (sending) return;
+    const text = message.value.trim();
+    if (text.length < 3) { error.textContent = 'Write a little more so the team can act on it.'; return; }
+    sending = true; submit.disabled = true; error.textContent = '';
+    try {
+      await sendFeedback({ kind, message: text, ...(image ? { imageDataUrl: image } : {}) });
+      ctx.toast(kind === 'bug' ? 'Bug report sent — thank you!' : 'Feature request sent — thank you!', { tone: 'ok' });
+      message.value = ''; counter.textContent = `0 / ${MAX_MESSAGE}`; setImage(null);
+    } catch (e) {
+      error.textContent = e.message || 'The report could not reach the team.';
+    } finally { sending = false; submit.disabled = false; }
+  } });
+  page.append(
+    titleRow('Feedback'),
+    hint('Straight to the Yildirim team. Your device model, Android version and app version ride along.'),
+    tile({ wide: true, pad: 'lg' }, label('What is this about?'), kindRow, label('Message'), message,
+      el('div', { class: 'b-row b-row--between' }, mono('Screenshot optional'), counter)),
+    tile({ wide: true, pad: 'lg' }, label('Attach a screenshot'), picker,
+      btn('Browse', { sm: true, variant: 'ghost', onClick: () => picker.click() }),
+      btn('Remove screenshot', { sm: true, variant: 'quiet', onClick: () => setImage(null) }), preview),
+    error, submit);
+  return { node: page, dispose: () => page.removeEventListener('paste', onPaste) };
 }

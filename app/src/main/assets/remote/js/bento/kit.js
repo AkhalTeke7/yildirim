@@ -156,17 +156,19 @@ export function statTile(opts = {}) {
 
 /** A wide hero: eyebrow + huge result + a lime equity line over the blobs. */
 export function heroResult(opts = {}) {
-  const values = opts.values || SAMPLE_CURVE;
+  const values = (opts.values || []).map(Number).filter(Number.isFinite);
+  const value = Number(opts.value ?? 0);
   return tile({ tone: opts.tone || 'violet', wide: true, hero: true, art: 'ab', pad: 'lg' },
     el('div', { class: 'b-tile__head' },
       label(opts.label || 'Net result · all time'),
       opts.badge ? el('span', { class: 'b-chip b-chip--active b-chip--sm', text: opts.badge }) : null),
-    el('div', { class: 'b-tile__spark' }, sparkline(values, { color: 'var(--accent)', fill: true })),
+    el('div', { class: 'b-tile__spark' }, values.length > 1
+      ? sparkline(values, { color: 'var(--accent)', fill: true })
+      : el('span', { class: 'b-spark-empty', text: 'No curve yet' })),
     el('span', { class: 'b-tile__value b-tile__value--xl' },
-      signed(opts.value ?? 5.74), el('span', { class: 'b-tile__unit', text: opts.unit || '%' })));
+      Number.isFinite(value) ? signed(value) : '—',
+      el('span', { class: 'b-tile__unit', text: opts.unit || '%' })));
 }
-
-const SAMPLE_CURVE = [-0.8, -1.4, -0.6, .4, 1.6, 2.2, 3.1, 3.4, 4.2, 5.74];
 
 /* ----------------------------------------------------------------- controls */
 
@@ -302,7 +304,10 @@ export function listRow(opts = {}, ...children) {
 /** A lime line with a soft gradient apron, drawn to the tile's own box. */
 export function sparkline(values, opts = {}) {
   const list = (values || []).map(Number).filter(Number.isFinite);
-  const data = list.length > 1 ? list : SAMPLE_CURVE;
+  if (list.length < 2) {
+    return el('div', { class: 'b-spark b-spark--empty', text: opts.empty || 'No series yet.' });
+  }
+  const data = list;
   const min = Math.min(...data), max = Math.max(...data);
   const span = (max - min) || 1;
   const points = data.map((value, index) => [
@@ -398,9 +403,15 @@ export function streak(list) {
  */
 export function candlesSvg(candles, opts = {}) {
   const list = (candles || []).filter((bar) => Number.isFinite(bar.h) && Number.isFinite(bar.l));
-  const data = list.length ? list : sampleBars();
   const width = opts.width || 320, height = opts.height || 210;
-  const left = opts.left ?? 8, right = opts.right ?? (opts.labels ? 54 : 8);
+  const left = opts.left ?? 8, right = opts.right ?? (opts.labels || opts.priceLabels ? 54 : 8);
+  if (!list.length) {
+    return svgEl('svg', { class: 'b-candle-svg', viewBox: `0 0 ${width} ${height}`,
+      preserveAspectRatio: 'none', role: 'img', 'aria-label': 'No candles yet' },
+      svgEl('text', { x: width / 2, y: height / 2, fill: 'var(--ink-dim)', 'font-size': 11,
+        'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace' }, 'No candles yet'));
+  }
+  const data = list;
   const top = 8, bottom = height - (opts.timeAxis === false ? 8 : 22);
   const hi = Math.max(...data.map((bar) => bar.h));
   const lo = Math.min(...data.map((bar) => bar.l));
@@ -439,6 +450,8 @@ export function candlesSvg(candles, opts = {}) {
   });
 
   const last = data.at(-1);
+  const formatTime = (value) => typeof opts.timeFormatter === 'function'
+    ? opts.timeFormatter(value) : candleTime(value, opts.timeZone);
   const lastY = toY(last.c);
   const dashed = svgEl('line', { x1: left, y1: lastY, x2: width - right, y2: lastY,
     stroke: 'var(--accent)', 'stroke-width': 1, 'stroke-dasharray': '4 4', opacity: .9 });
@@ -453,43 +466,53 @@ export function candlesSvg(candles, opts = {}) {
     ...bars,
     dashed,
     opts.timeAxis === false ? null : svgEl('text', { x: left + 8, y: height - 5, fill: 'var(--ink-dim)',
-      'font-size': 9, 'font-family': 'JetBrains Mono, monospace' }, '19:00'),
+      'font-size': 9, 'font-family': 'JetBrains Mono, monospace' },
+      formatTime(data[0]?.t)),
     opts.timeAxis === false ? null : svgEl('text', { x: width / 2 - 12, y: height - 5, fill: 'var(--ink-dim)',
-      'font-size': 9, 'font-family': 'JetBrains Mono, monospace' }, '20:00'));
+      'font-size': 9, 'font-family': 'JetBrains Mono, monospace' },
+      formatTime(data[Math.floor(data.length / 2)]?.t)));
 }
 
-function sampleBars() {
-  let seed = 11, price = 4040;
-  const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  return Array.from({ length: 60 }, (_, index) => {
-    const open = price;
-    const close = open + (index < 14 ? 2.4 : index < 38 ? -2.1 : 1.3) + (random() - .5) * 3;
-    price = close;
-    return { o: open, c: close, h: Math.max(open, close) + random() * 2, l: Math.min(open, close) - random() * 2 };
+/** A bar's own timestamp, or nothing. No clock is invented for missing data. */
+function candleTime(value, timeZone) {
+  if (!Number.isFinite(value)) return '';
+  const ms = value < 1e12 ? value * 1000 : value;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('en-GB', {
+    hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}),
   });
 }
 
 /** The framed live chart, with the price chips the kit puts on the right edge. */
 export function candleChart(candles, opts = {}) {
-  const bars = candles || sampleBars();
+  const bars = (candles || []).filter((bar) => Number.isFinite(bar.h) && Number.isFinite(bar.l));
+  if (!bars.length) {
+    return tile({ wide: true, pad: 'lg' }, label(opts.title || 'Chart'),
+      hint(opts.empty || 'No candles were returned for this instrument.'));
+  }
   const last = bars.at(-1);
-  const price = opts.price ?? last?.c ?? 4023.02;
-  const level = opts.alertLevel ?? 4030;
+  const price = Number(opts.price ?? last?.c);
+  const level = Number(opts.alertLevel);
+  const high = Math.max(...bars.map((bar) => bar.h));
+  const low = Math.min(...bars.map((bar) => bar.l));
   const frame = el('div', { class: 'b-chart-frame' },
     el('div', { class: 'b-chart-frame__legend' },
-      el('b', { text: opts.symbol || 'XAUUSD' }), el('span', { text: `· ${opts.interval || '2M'}` }),
-      el('span', { text: `H ${num(4040 + 24, 2)}` }), el('span', { text: `L ${num(4020, 2)}` })),
-    el('div', { class: 'b-chart-watermark', text: opts.symbol || 'XAUUSD' }),
+      el('b', { text: opts.symbol || '—' }), el('span', { text: `· ${opts.interval || ''}` }),
+      el('span', { text: `H ${num(high, 2)}` }), el('span', { text: `L ${num(low, 2)}` })),
+    el('div', { class: 'b-chart-watermark', text: opts.symbol || '' }),
     el('div', { class: 'b-candle-wrap' },
-      candlesSvg(bars, { priceLabels: true, alertLevel: level, height: opts.height || 210 }),
-      el('div', { class: 'b-price-chip b-price-chip--violet', style: { top: '42%' }, text: num(level, 2) }),
-      el('div', { class: 'b-price-chip', style: { top: '66%' } },
-        num(price, 2), el('span', { class: 'b-price-chip__sub', text: opts.countdown || '00:24' }))));
+      candlesSvg(bars, { priceLabels: true, alertLevel: Number.isFinite(level) ? level : null,
+        height: opts.height || 210, timeZone: opts.timeZone, timeFormatter: opts.timeFormatter }),
+      Number.isFinite(level) ? el('div', { class: 'b-price-chip b-price-chip--violet',
+        style: { top: '42%' }, text: num(level, 2) }) : null,
+      Number.isFinite(price) ? el('div', { class: 'b-price-chip', style: { top: '66%' } },
+        num(price, 2), opts.countdown ? el('span', { class: 'b-price-chip__sub', text: opts.countdown }) : null) : null));
   return frame;
 }
 
 /** The 24-hour session clock: three arcs plus a needle at the current hour. */
-export function radialClock(sessions = [], clock = '15:11') {
+export function radialClock(sessions = [], clock = clockNow()) {
   const [hours, minutes] = clock.split(':').map(Number);
   const current = (Number.isFinite(hours) ? hours : 15) + (Number.isFinite(minutes) ? minutes : 0) / 60;
   const angle = (current / 24) * Math.PI * 2 - Math.PI / 2;
@@ -600,9 +623,10 @@ const TABS = [
   { id: 'ai', icon: 'sparkles', label: 'AI' },
 ];
 
-export function bottomNav(active, go) {
+export function bottomNav(active, go, allowed = null) {
+  const visible = allowed ? TABS.filter((tab) => allowed.includes(tab.id)) : TABS;
   return el('nav', { class: 'b-bottom-nav', 'aria-label': 'Main destinations' },
-    ...TABS.map((tab) => el('button', {
+    ...visible.map((tab) => el('button', {
       class: `b-bottom-nav__item${active === tab.id ? ' is-active' : ''}`,
       type: 'button', 'aria-label': tab.label,
       onClick: () => go(tab.id),

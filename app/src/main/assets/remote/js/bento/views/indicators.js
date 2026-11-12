@@ -1,166 +1,225 @@
 /**
- * Indicators — kit 08 (the Pine sheet) and kit 09 (its settings page).
- * Tiles carry the flower mark with the study's own glyph, the queued tag, the
- * visibility switch and the edit/settings pair, exactly as the kit draws them.
+ * Indicators & Pine — the shared library, per-chart attachments and interpreter.
+ *
+ * Classic's `/api/indicators/library`, `/api/indicators/chart`, `/api/indicators/run`
+ * and `/api/indicators/compatibility` contracts are used unchanged. Editors,
+ * attach/detach, visibility/overlay, settings and import are Bento sheets.
  */
-
-import { getIndicators, write } from '../data.js';
 import {
-  btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label, render, search,
-  segment, stepper, swatch, tile, toggle, toast, crumb, titleRow,
+  report, getChart, getAttached, getLibrary, getCompatibility, getScript,
+  getAttachmentDetail, attachIndicator, updateAttachment, detachIndicator,
+  saveScript, updateScript, deleteScript, runIndicator, hideAttachment,
+} from '../actions.js';
+import {
+  btn, chip, circleBtn, crumb, el, hint, input, label, mono, openSheet, render,
+  scrollRow, tile, titleRow, toggle, textarea, select,
 } from '../kit.js';
 
-const STYLE_GROUPS = [
-  { name: 'Bullish Break (BOS/MSS)', hex: '#2962FF', colors: ['#2ec4b6', '#ff6f61', '#2962ff', '#ff9f0a', '#f3efe2', '#8c929b', '#b84dff', '#12b5cb'], active: 2 },
-  { name: 'Bearish Break (BOS/MSS)', hex: '#FF5252', colors: ['#2ec4b6', '#ff6f61', '#2962ff', '#ff9f0a', '#f3efe2', '#8c929b', '#b84dff', '#12b5cb'], active: 1 },
-  { name: 'Liquidity Sweep', hex: '#00ACD6', colors: ['#2ec4b6', '#ff6f61', '#2962ff', '#ff9f0a', '#f3efe2', '#8c929b', '#b84dff', '#12b5cb'], active: 7 },
-];
+const DEFAULT_CODE = '//@version=6\nindicator("My study", overlay = true)\nplot(close, "Close")\n';
 
 export default async function indicatorsView(ctx) {
-  const { attached, library } = await getIndicators();
-  const settings = ctx.parts[0] === 'settings';
-  const active = attached[0];
-
-  if (settings) return settingsPage(ctx, active);
-
   const page = el('div', { class: 'b-stack' });
-  const content = el('div', { class: 'b-stack' });
-  let tab = 'chart';
-  let term = '';
+  let target = { symbol: '', interval: '' };
+  let library = [];
+  let attached = [];
+  let hidden = new Set();
+  let compatibility = {};
+  let issues = [];
 
-  function scriptTile(item, index) {
-    return tile({ tone: item.tone, wide: true, art: 'ab', pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' },
-        el('div', { class: 'b-row', style: { gap: '12px' } },
-          flower({ glyphIcon: 'trend', color: index % 2 ? 'var(--mint)' : 'var(--accent)', size: 52, glyphColor: 'var(--on-accent)' }),
-          el('span', { class: 'b-tile__value b-tile__value--md', text: item.title })),
-        toggle(item.visible !== false, (next) => {
-          item.visible = next;
-          write(`/api/indicators/chart/${encodeURIComponent(item.id)}`, 'put', { visible: next }).catch(() => {});
-        })),
-      el('div', { class: 'b-row b-row--wrap', style: { marginTop: '14px' } },
-        chip(item.version, { sm: true }), chip('Pane', { sm: true }), chip('◌ Queued', { sm: true })),
-      el('div', { class: 'b-row', style: { marginTop: '14px', gap: '8px' } },
-        btn('Edit code', { icon: 'pencil', variant: 'quiet', sm: true, onClick: () => toast('Code editor opened') }),
-        btn('Settings', { icon: 'sun', variant: 'quiet', sm: true, onClick: () => ctx.go('indicators/settings') }),
-        circleBtn('trash', { size: 'sm', variant: 'plain', label: 'Remove study', onClick: () => {
-          write(`/api/indicators/chart/${encodeURIComponent(item.id)}`, 'del').catch(() => {});
-          toast('Study removed from the chart', { tone: 'ok' });
-        } })));
+  async function reload() {
+    const [chartPayload, libraryPayload, compat] = await Promise.all([
+      getChart().catch(() => ({})), getLibrary(), getCompatibility(),
+    ]);
+    target = { symbol: chartPayload.symbol || '', interval: chartPayload.interval || '' };
+    library = libraryPayload.scripts || libraryPayload.library || [];
+    compatibility = compat || {};
+    if (target.symbol) {
+      const payload = await getAttached(target);
+      attached = payload.attached || [];
+      hidden = new Set(payload.hidden || []);
+    } else {
+      attached = [];
+      hidden = new Set();
+    }
+    paint();
+  }
+  async function act(call, message) {
+    const answer = await report(ctx, call, message);
+    if (answer.ok) await reload();
+    return answer;
   }
 
-  function chartTab() {
-    const shown = attached.filter((item) => item.title.toLowerCase().includes(term.toLowerCase()));
-    return el('div', { class: 'b-stack' },
-      search('Search indicators', (value) => { term = value; render(content, chartTab()); }),
-      ...shown.map(scriptTile),
-      tile({ wide: true, dashed: true, click: () => { tab = 'library'; render(content, libraryTab()); } },
-        el('div', { class: 'b-row', style: { justifyContent: 'center', gap: '14px', padding: '10px 0' } },
-          flower({ glyphIcon: 'plus', color: 'var(--accent)', size: 44 }),
-          el('div', {},
-            el('span', { class: 'b-tile__value b-tile__value--md', text: 'Add from library' }),
-            hint(`${library.length} available`)))));
-  }
-
-  function libraryTab() {
-    return el('div', { class: 'b-stack' },
-      search('Search the library', (value) => { term = value; }),
-      ...library.filter((item) => item.title.toLowerCase().includes(term.toLowerCase())).map((item, index) =>
-        tile({ tone: ['violet', 'teal', 'navy'][index % 3], wide: true, art: 'bc', pad: 'lg' },
-          el('div', { class: 'b-row b-row--between' },
-            el('div', { class: 'b-row' }, flower({ glyphIcon: 'code', color: 'var(--accent)', size: 46 }),
-              el('span', { class: 'b-tile__value b-tile__value--md', text: item.title })),
-            circleBtn('plus', { variant: 'accent', size: 'sm', label: 'Attach', onClick: () => {
-              write('/api/indicators/chart', 'post', { scriptId: item.id }).catch(() => {});
-              toast(`${item.title} attached`, { tone: 'ok' });
-            } })),
-          hint(`${item.version} · Pine platform`))),
-      btn('Back to on chart', { variant: 'ghost', wide: true, icon: 'back', onClick: () => { tab = 'chart'; render(content, chartTab()); } }));
-  }
-
-  render(page,
-    el('div', { class: 'b-row b-row--between' },
-      btn('Close', { variant: 'quiet', sm: true, icon: 'close', onClick: () => ctx.go('markets') }),
-      eyebrow('Pine platform')),
-    titleRow('Indicators'),
-    hint('OANDA:XAUUSD · 2 · 2 on chart'),
-    segment([
-      { id: 'chart', label: `On chart · ${attached.length}` },
-      { id: 'library', label: `Library · ${library.length}` },
-      { id: 'add', label: 'Add' },
-    ], tab, (next) => {
-      tab = next;
-      render(content, next === 'library' ? libraryTab() : chartTab());
-    }),
-    content);
-  render(content, chartTab());
-  return page;
-}
-
-function settingsPage(ctx, active) {
-  const page = el('div', { class: 'b-stack' });
-  const content = el('div', { class: 'b-stack' });
-  let tab = 'inputs';
-
-  function inputsTab() {
-    return el('div', { class: 'b-stack' },
-      label('Structure settings', 'b-label--red'),
-      el('div', { class: 'b-grid' },
-        ...(active?.inputs || []).map((entry, index) => tile({ art: 'a', pad: 'lg' },
-          label(entry.label),
-          stepper(entry.value, (next) => { entry.value = next; }, { digits: 0, step: 1 }),
-          hint(index === 0 ? 'Swing pivot detection' : 'Displacement window')))),
-      label('Visual styling', 'b-label--red'),
-      ...STYLE_GROUPS.map((group) => tile({ wide: true, pad: 'lg' },
-        el('div', { class: 'b-row b-row--between' },
-          el('strong', { text: group.name }),
-          chip(group.hex, { sm: true })),
-        el('div', { class: 'b-grid b-grid--four', style: { marginTop: '16px' } },
-          ...group.colors.map((color, index) => el('button', {
-            class: 'b-swatch b-swatch--round', type: 'button',
-            style: { background: color, outline: index === group.active ? '2px solid var(--accent)' : 'none',
-              outlineOffset: '2px' },
-            'aria-label': color,
-            onClick: () => { group.active = index; group.hex = color; render(content, inputsTab()); },
-          }, index === group.active ? el('span', { class: 'b-swatch__check' }, icon('check', 16)) : null))))),
-      btn('Save study settings', { icon: 'check', wide: true, onClick: () => {
-        write(`/api/indicators/chart/${encodeURIComponent(active?.id || 'i1')}`, 'put', {
-          settings: Object.fromEntries((active?.inputs || []).map((entry) => [entry.key, entry.value])),
-        }).catch(() => {});
-        toast('Study settings saved', { tone: 'ok' });
-      } }));
-  }
-
-  function codeTab() {
+  function attachedCard(item) {
     return tile({ wide: true, pad: 'lg' },
-      label('Pine source'),
-      el('pre', { class: 'b-hint', style: { whiteSpace: 'pre-wrap', lineHeight: '1.8', marginTop: '14px', fontFamily: 'JetBrains Mono, monospace', fontSize: '11px' },
-        text: '//@version=5\nindicator("ICT Market Structure Mechanics", overlay=true)\npivotLength = input.int(4, "Pivot length")\ndisplacement = input.int(10, "Displacement lookback")\n\nplotshape(ta.pivothigh(pivotLength, pivotLength), style=shape.triangleup)' }));
+      el('div', { class: 'b-row b-row--between' },
+        el('strong', { class: 'b-tile__value b-tile__value--md', text: item.title || item.name || 'Study' }),
+        chip(item.visible === false ? 'Hidden' : 'Visible', { sm: true, active: item.visible !== false })),
+      hint(`${item.scriptId ? 'from the library' : 'one-off code'} · ${Object.keys(item.settings || {}).length} inputs`),
+      el('div', { class: 'b-row b-row--wrap' },
+        btn('Settings', { sm: true, variant: 'ghost', onClick: () => attachmentSettings(item) }),
+        btn('Run', { sm: true, variant: 'ghost', onClick: () => run(item) }),
+        btn(item.visible === false ? 'Show' : 'Hide', { sm: true, variant: 'ghost', onClick: () => act(
+          () => updateAttachment(item.id, { visible: item.visible === false }), 'Visibility updated') }),
+        btn('Detach', { sm: true, variant: 'quiet', onClick: () => act(
+          () => detachIndicator(item.id), 'Study detached') })));
   }
 
-  function hideTab() {
-    return el('div', { class: 'b-stack' },
-      tile({ tone: 'plum', wide: true, art: 'ab', pad: 'lg' },
-        label('Hidden on this chart'),
-        el('span', { class: 'b-tile__value', text: 'Hide' }),
-        hint('The overlay stays attached; only its drawing is folded away.')),
-      btn('Hide the study', { variant: 'ghost', wide: true, icon: 'eye', onClick: () => toast('Study hidden on XAUUSD · 2M', { tone: 'ok' }) }));
+  function libraryCard(script) {
+    const builtin = Boolean(script.builtin || script.builtIn);
+    const actions = [
+      btn('Attach', { sm: true, onClick: () => attach(script) }),
+      btn('Edit', { sm: true, variant: 'ghost', onClick: () => scriptEditor(script) }),
+      btn('Rename', { sm: true, variant: 'ghost', onClick: () => rename(script) }),
+    ];
+    if (!builtin) actions.push(btn('Delete', { sm: true, variant: 'quiet', onClick: () => act(
+      () => deleteScript(script.id), 'Script deleted') }));
+    return tile({ wide: true, pad: 'lg' },
+      el('div', { class: 'b-row b-row--between' },
+        el('strong', { class: 'b-tile__value b-tile__value--md', text: script.name || script.title || 'Script' }),
+        chip(builtin ? 'Built-in' : 'Custom', { sm: true })),
+      el('div', { class: 'b-row b-row--wrap' }, ...actions));
   }
 
-  render(page,
-    crumb('Settings', () => ctx.go('indicators')),
-    tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-      el('div', { class: 'b-row', style: { gap: '12px' } },
-        flower({ glyphIcon: 'trend', color: 'var(--accent)', size: 52 }),
-        el('div', { class: 'b-grow' },
-          el('span', { class: 'b-tile__value b-tile__value--md', text: active?.title || 'ICT Market Structure Mechanics' }),
-          hint('v6 · overlay · 0 boxes · 0 plots'))),
-      el('div', { class: 'b-row', style: { marginTop: '14px' } },
-        segment([{ id: 'inputs', label: '☼ Inputs' }, { id: 'code', label: '✎ Code' }, { id: 'hide', label: 'Hide' }], tab, (next) => {
-          tab = next;
-          render(content, next === 'code' ? codeTab() : next === 'hide' ? hideTab() : inputsTab());
-        }))),
-    content);
-  render(content, inputsTab());
-  return page;
+  function paint() {
+    const attachedCards = attached.length ? attached.map(attachedCard) : [hint('Nothing attached to this chart.')];
+    const libraryCards = library.length ? library.map(libraryCard) : [hint('The library is empty.')];
+    render(page,
+      crumb('Markets', () => ctx.go('markets')),
+      titleRow('Indicators', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New script', onClick: () => scriptEditor(null) }) }),
+      hint(`Engine ${compatibility.engine || '—'} · v${(compatibility.versions || []).join('/v') || '—'} · ${target.symbol || 'no chart open'} ${target.interval || ''}`),
+      issues.length ? tile({ tone: 'plum', wide: true, pad: 'lg' }, label('Run issues'), ...issues.map((issue) => hint(issue))) : null,
+      tile({ wide: true, pad: 'lg' }, label('On this chart'), ...attachedCards),
+      tile({ wide: true, pad: 'lg' }, label('Library'), ...libraryCards),
+      btn('New script', { icon: 'plus', wide: true, onClick: () => scriptEditor(null) }));
+  }
+
+  async function attach(script) {
+    if (!target.symbol) {
+      ctx.toast('Open a chart first — indicators attach to a symbol across timeframes', { tone: 'error' });
+      return;
+    }
+    await act(() => attachIndicator({ scriptId: script.id, ...target }), `${script.name || script.title} attached`);
+  }
+
+  async function run(item) {
+    if (!target.symbol) { ctx.toast('Open a chart first', { tone: 'error' }); return; }
+    try {
+      const answer = await runIndicator({ attachmentId: item.id, ...target, settings: item.settings || {} });
+      issues = [];
+      if (answer?.error) issues.push(`${item.title || item.name}: ${answer.error.message || 'Run failed'}`);
+      else if (!answer?.result) issues.push(`${item.title || item.name}: No result returned`);
+      else ctx.toast('Indicator run on the phone', { tone: 'ok' });
+      paint();
+    } catch (error) {
+      ctx.toast(error.message, { tone: 'error' });
+    }
+  }
+
+  async function scriptEditor(script) {
+    let full = script;
+    if (script?.id) {
+      try { full = { ...script, ...(await getScript(script.id)) }; }
+      catch (error) { ctx.toast(error.message, { tone: 'error' }); }
+    }
+    const builtin = Boolean(script?.builtin || script?.builtIn);
+    const name = input({ value: full?.name || '', label: 'Name' });
+    const code = textarea({ value: full?.code || DEFAULT_CODE, label: 'Pine Script' });
+    code.style.minHeight = '260px';
+    const file = el('input', { type: 'file', accept: '.pine,.txt,text/plain', hidden: true });
+    file.addEventListener('change', async () => {
+      const picked = file.files?.[0];
+      if (!picked) return;
+      code.value = await picked.text();
+    });
+    openSheet({ eyebrow: script ? 'Edit script' : 'New script', title: full?.name || 'Pine Script',
+      body: el('div', { class: 'b-stack' },
+        tile({ wide: true, pad: 'lg' }, label('Name'), name, label('Code'), code, file,
+          btn('Import .pine', { sm: true, variant: 'ghost', onClick: () => file.click() }),
+          hint(builtin ? 'A bundled sample: saving creates a copy and leaves the original untouched.'
+            : 'Stored on the phone; attached charts keep their own snapshot of the code.')),
+        btn('Save', { icon: 'check', wide: true, onClick: async () => {
+          if (!code.value.trim()) { ctx.toast('A script needs code', { tone: 'error' }); return; }
+          const answer = await report(ctx, () => saveScript({
+            id: builtin ? undefined : script?.id,
+            name: name.value.trim() || 'Untitled',
+            code: code.value,
+          }), 'Script saved');
+          if (answer.ok) { ctx.closeSheet(); await reload(); }
+        } })) });
+  }
+
+  function rename(script) {
+    const name = input({ value: script.name || '', label: 'Name' });
+    openSheet({ eyebrow: 'Library', title: 'Rename script', body: el('div', { class: 'b-stack' },
+      tile({ wide: true, pad: 'lg' }, label('Name'), name),
+      btn('Rename', { wide: true, onClick: async () => {
+        if (!name.value.trim()) { ctx.toast('A script needs a name', { tone: 'error' }); return; }
+        const answer = await report(ctx, () => updateScript(script.id, { name: name.value.trim() }), 'Renamed');
+        if (answer.ok) { ctx.closeSheet(); await reload(); }
+      } })) });
+  }
+
+  async function attachmentSettings(item) {
+    let full = item;
+    try { full = { ...item, ...(await getAttachmentDetail(item.id)) }; }
+    catch (error) { ctx.toast(error.message, { tone: 'error' }); return; }
+    const draftSettings = { ...(full.settings || {}) };
+    const code = textarea({ value: full.code || '', label: 'Code snapshot' });
+    code.style.minHeight = '180px';
+    let specs = [];
+    try {
+      const answer = await runIndicator({ attachmentId: item.id, symbol: full.symbol || target.symbol,
+        interval: full.interval || target.interval, settings: draftSettings });
+      specs = answer.inputs || [];
+    } catch { /* plain key/value fields still work */ }
+    const controls = Object.entries(draftSettings).map(([key, value]) => tile({ pad: 'sm' }, label(key),
+      input({ value: String(value), mono: true, label: key, onInput: (next) => { draftSettings[key] = next; } })));
+    for (const spec of specs) {
+      if (!spec.id || draftSettings[spec.id] !== undefined) continue;
+      const kind = String(spec.kind || '');
+      if (kind === 'BOOL') {
+        controls.push(tile({ pad: 'sm' }, label(spec.title || spec.id),
+          toggle(String(spec.default) === 'true', (value) => { draftSettings[spec.id] = String(value); })));
+      } else if ((spec.options || []).length) {
+        const options = spec.options.map((option) => ({ id: String(option), label: String(option) }));
+        controls.push(tile({ pad: 'sm' }, label(spec.title || spec.id),
+          scrollRow(...options.map((option) => chip(option.label, { sm: true,
+            active: String(spec.default) === option.id,
+            onClick: () => { draftSettings[spec.id] = option.id; } })))));
+      } else {
+        const numeric = kind === 'INT' || kind === 'FLOAT';
+        controls.push(tile({ pad: 'sm' }, label(spec.title || spec.id),
+          input({ type: numeric ? 'number' : 'text', value: String(spec.default ?? ''), label: spec.id,
+            onInput: (value) => { draftSettings[spec.id] = value; } })));
+      }
+    }
+    openSheet({ eyebrow: 'Attached study', title: item.title || item.name || 'Settings',
+      body: el('div', { class: 'b-stack' },
+        tile({ wide: true, pad: 'lg' }, label('Inputs'),
+          ...(controls.length ? controls : [hint('No declared inputs.')]), label('Code'), code),
+        btn('Overlay', { wide: true, variant: 'ghost', onClick: async () => {
+          const answer = await act(() => updateAttachment(item.id, { overlay: !full.overlay }), 'Overlay updated');
+          if (answer.ok) ctx.closeSheet();
+        } }),
+        btn('Hide on this chart', { wide: true, variant: 'ghost', onClick: async () => {
+          const answer = await act(() => hideAttachment(item.id, {
+            symbol: full.symbol || target.symbol, interval: full.interval || target.interval,
+            hidden: !hidden.has(item.id),
+          }), 'Visibility updated');
+          if (answer.ok) ctx.closeSheet();
+        } }),
+        btn('Save settings', { icon: 'check', wide: true, onClick: async () => {
+          const answer = await report(ctx, () => updateAttachment(item.id,
+            { settings: draftSettings, ...(code.value.trim() ? { code: code.value } : {}) }), 'Study settings saved');
+          if (!answer.ok) return;
+          await runIndicator({ attachmentId: item.id, symbol: full.symbol || target.symbol,
+            interval: full.interval || target.interval, settings: draftSettings }).catch(() => {});
+          ctx.closeSheet();
+          await reload();
+        } })) });
+  }
+
+  await reload();
+  const off = [ctx.on?.('indicators.changed', () => reload().catch(() => {}))].filter(Boolean);
+  return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
 }

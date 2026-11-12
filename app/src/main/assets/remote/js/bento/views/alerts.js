@@ -1,167 +1,162 @@
 /**
- * Alerts — kit 12 (empty), 13 (armed) and 14 (the new-alert sheet).
- * The empty state and the list are the same composition with different bodies:
- * the flower illustration is drawn, not an icon font.
+ * Alerts — Bento tiles, Classic's alert contract.
+ *
+ * The same `/api/alerts` CRUD, check, alarm, triggered history and channel
+ * endpoints as `js/views/alerts.js`; the condition grammar comes from the shared
+ * `alert-condition.js` module. Nothing here is a toast-only shortcut.
  */
 
-import { getAlerts, saveAlert, setAlertEnabled, deleteAlert, checkTargets, testSound, PAIRS } from '../data.js';
 import {
-  btn, chip, circleBtn, el, emptyState, flower, hint, icon, input, label, openSheet,
-  render, scrollRow, segment, stepper, tile, titleRow, num,
+  api, report, getAlerts, getAlertEngine, getQuotes, getChannels, testChannel,
+  saveAlert, updateAlert, deleteAlert, clearAlerts, checkTargets, testSound,
+  getTriggered, clearTriggered,
+} from '../actions.js';
+import {
+  ALERT_CONDITIONS, applyConditionSelect, conditionHelp,
+  DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft,
+} from '../../alert-condition.js';
+import {
+  btn, chip, circleBtn, crumb, el, hint, input, label, mono, openSheet, render,
+  scrollRow, select, tile, titleRow, toggle, textarea,
 } from '../kit.js';
 
 export default async function alertsView(ctx) {
-  const data = await getAlerts();
   const page = el('div', { class: 'b-stack' });
-  const armed = el('div', { class: 'b-stack' });
-  let alerts = data.alerts;
-  let channels = data.channels;
+  let list = { alerts: [], channels: [], pairs: [] };
+  let engine = { total: 0, enabled: 0, feed: '', quotes: 0 };
+  let quotes = new Map();
+  let triggered = [];
 
-  function priceOf(alert) {
-    const quote = data.quotes.find((entry) => entry.symbol === alert.symbol);
-    return Number(alert.currentPrice ?? quote?.price ?? 4070.59);
+  async function reload() {
+    const [alerts, enginePayload, quotesPayload, channelsPayload, triggeredPayload] = await Promise.all([
+      getAlerts(), getAlertEngine().catch(() => ({})), getQuotes().catch(() => ({ quotes: [] })),
+      getChannels().catch(() => ({ channels: [] })), getTriggered().catch(() => ({ triggered: [] })),
+    ]);
+    list = alerts;
+    list.channels = (alerts.channels || []).map((entry) => typeof entry === 'string' ? entry : entry.id || entry.label);
+    engine = enginePayload || {};
+    quotes = new Map((quotesPayload.quotes || []).map((quote) => [quote.symbol, quote]));
+    list.botChannels = channelsPayload.channels || [];
+    triggered = triggeredPayload.events || triggeredPayload.triggered || triggeredPayload.items || [];
+    paint();
   }
 
-  function alertRow(alert) {
-    const live = priceOf(alert);
-    const distance = Number(alert.target) - live;
-    const direction = String(alert.direction || 'above').toLowerCase();
-    return el('div', { class: `b-list-row${alert.enabled === false ? ' b-list-row--dead' : ''}` },
-      flower({ glyph: PAIRS.find((pair) => pair.pair === alert.pair)?.glyph || 'Au',
-        color: alert.enabled === false ? 'var(--rose)' : 'var(--accent)', size: 52 }),
-      el('div', { class: 'b-grow' },
-        el('div', { class: 'b-list-row__title', text: alert.pair || 'Gold / USD' }),
-        el('div', { class: 'b-list-row__sub' },
-          el('span', { style: { color: 'var(--accent)' }, text: direction.toUpperCase() }),
-          el('span', { text: ` ${num(Number(alert.target || 0), 2)} · ${Math.abs(distance).toFixed(2)} away` })),
-        el('div', { class: 'b-row b-row--wrap', style: { marginTop: '8px' } },
-          chip(alert.channel || 'Phone', { sm: true }))),
-      el('div', { class: 'b-row', style: { gap: '6px' } },
-        el('button', {
-          class: `b-toggle${alert.enabled !== false ? ' is-on' : ''}`, type: 'button', role: 'switch',
-          'aria-checked': String(alert.enabled !== false),
-          onClick: async (event) => {
-            const next = !event.currentTarget.classList.contains('is-on');
-            alert.enabled = next;
-            event.currentTarget.classList.toggle('is-on', next);
-            const result = await setAlertEnabled(alert.id, next);
-            if (result.error) ctx.toast(result.error, { tone: 'error' });
-          },
-        }),
-        circleBtn('trash', { size: 'sm', variant: 'plain', label: 'Delete alert', onClick: async () => {
-          const result = await deleteAlert(alert.id);
-          alerts = alerts.filter((entry) => entry.id !== alert.id);
-          repaint();
-          ctx.toast(result.error || 'Alert removed', { tone: result.error ? 'error' : 'ok' });
-        } })));
-  }
-
-  function featureTiles() {
-    return el('div', { class: 'b-grid' },
-      tile({ tone: 'lime', art: 'abc', click: async () => {
-        const result = await checkTargets();
-        ctx.toast(result.message || result.error || 'Targets checked', { tone: result.error ? 'error' : 'ok' });
-      } },
-        el('div', { class: 'b-row b-row--between' },
-          circleBtn('bolt', { variant: 'plain', size: 'sm', label: 'Check now' }),
-          icon('arrowUpRight', 18)),
-        el('span', { class: 'b-tile__value b-tile__value--md', text: 'Check targets now' })),
-      tile({ tone: 'plum', art: 'ab', click: async () => {
-        const result = await testSound();
-        ctx.toast(result.message || result.error || 'Phone alarm rung', { tone: result.error ? 'error' : 'ok' });
-      } },
-        el('div', { class: 'b-row b-row--between' },
-          circleBtn('alert', { variant: 'plain', size: 'sm', label: 'Ring' }),
-          icon('arrowUpRight', 18)),
-        el('span', { class: 'b-tile__value b-tile__value--md', text: 'Ring the phone alarm' })));
-  }
-
-  function channelsRow() {
-    return tile({ wide: true, pad: 'sm' },
-      el('div', { class: 'b-row b-row--wrap' },
-        label('Channels'),
-        ...channels.map((channel) => chip(channel, { sm: true, dot: true }))));
-  }
-
-  function repaint() {
-    render(page,
-      titleRow('Alerts', { right: el('div', { class: 'b-row' },
-        el('span', { class: 'b-tile__value b-tile__value--md', style: { color: 'var(--accent)' }, text: String(alerts.filter((a) => a.enabled !== false).length) }),
-        label('Armed')) }),
-      featureTiles(),
-      channelsRow(),
-      armed);
-    render(armed,
-      tile({ wide: true, pad: 'lg' },
-        el('div', { class: 'b-row b-row--between' },
-          label('Armed alerts'),
-          circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New alert', onClick: () => ctx.go('alerts/new') })),
-        alerts.length
-          ? el('div', { class: 'b-list', style: { marginTop: '14px' } }, ...alerts.map(alertRow))
-          : emptyState({
-            title: 'No alerts armed',
-            text: 'Pick an instrument, a level and a delivery channel. The phone checks every tick, with a REST fallback, so no alert hangs on one socket.',
-            action: btn('New alert', { icon: 'plus', onClick: () => ctx.go('alerts/new') }),
-          })),
-      tile({ wide: true, dashed: true, click: () => ctx.go('alerts/new') },
-        el('div', { class: 'b-center' }, chip('+  New alert', { active: true }))));
-  }
-
-  repaint();
-  if (ctx.parts[0] === 'new') newAlertSheet(ctx, data, () => { alerts = [...alerts]; repaint(); });
-  return page;
-}
-
-function newAlertSheet(ctx, data, onSaved) {
-  const draft = { pair: data.pairs[0] || 'Gold / USD', direction: 'above', level: 4075, channels: ['Phone', 'Telegram'] };
-  const levelValue = el('span', { class: 'b-tile__value b-tile__value--xl', text: num(draft.level, 2) });
-  const body = el('div', { class: 'b-stack' },
-    tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-      el('div', { class: 'b-row', style: { gap: '12px' } },
-        flower({ glyph: 'Au', color: 'var(--accent)', size: 54 }),
-        el('div', { class: 'b-grow' }, label('Instrument'),
-          el('span', { class: 'b-tile__value b-tile__value--md', text: draft.pair })),
-        circleBtn('chevronDown', { size: 'sm', variant: 'plain', label: 'Pick instrument', onClick: () => {
-          const next = data.pairs[(data.pairs.indexOf(draft.pair) + 1) % data.pairs.length];
-          draft.pair = next;
-          ctx.toast(`Instrument · ${next}`);
-        } }))),
-    segment([{ id: 'above', label: 'Above' }, { id: 'below', label: 'Below' }, { id: 'crosses', label: 'Crosses' }],
-      draft.direction, (next) => { draft.direction = next; }),
-    tile({ wide: true, pad: 'lg', art: 'c' },
-      label('Level'),
+  function alertTile(alert, index) {
+    const live = quotes.get(alert.symbol)?.price ?? alert.currentPrice;
+    const distance = Number.isFinite(live) && Number.isFinite(alert.target)
+      ? ((alert.target - live) / live) * 100 : null;
+    return tile({ tone: alert.enabled ? 'lime' : 'plum', wide: true, art: 'bc', pad: 'lg' },
       el('div', { class: 'b-row b-row--between' },
-        levelValue,
-        el('div', { class: 'b-row', style: { gap: '8px' } },
-          circleBtn('minus', { size: 'sm', variant: 'plain', label: 'Step down', onClick: () => {
-            draft.level = Number((draft.level - 0.1).toFixed(2)); levelValue.textContent = num(draft.level, 2);
-          } }),
-          circleBtn('plus', { variant: 'violet', size: 'sm', label: 'Step up', onClick: () => {
-            draft.level = Number((draft.level + 0.1).toFixed(2)); levelValue.textContent = num(draft.level, 2);
-          } }))),
-      hint('now 4070.59 · +4.41')),
-    label('Deliver via'),
-    el('div', { class: 'b-row b-row--wrap' },
-      ...['Phone', 'Telegram', 'Bale'].map((channel) => chip(channel, {
-        outline: draft.channels.includes(channel),
-        onClick: (event) => {
-          const node = event.currentTarget;
-          if (draft.channels.includes(channel)) {
-            draft.channels = draft.channels.filter((entry) => entry !== channel);
-            node.classList.remove('b-chip--outline');
-          } else {
-            draft.channels = [...draft.channels, channel];
-            node.classList.add('b-chip--outline');
-          }
-        },
-      }))),
-    btn('Arm alert', { icon: 'bell', wide: true, onClick: async () => {
-      const result = await saveAlert({
-        pair: draft.pair, kind: 'price', direction: draft.direction,
-        target: draft.level, targetInput: num(draft.level, 2), channel: draft.channels[0] || 'Phone',
+        el('strong', { class: 'b-tile__value b-tile__value--md', text: alert.pair || alert.symbol || 'Alert' }),
+        chip(alert.enabled ? 'Armed' : 'Paused', { sm: true, active: alert.enabled })),
+      el('div', { class: 'b-grid' },
+        tile({ flat: true, pad: 'sm' }, label('Target'), mono(String(alert.targetInput ?? alert.target ?? '—'))),
+        tile({ flat: true, pad: 'sm' }, label('Live'), mono(String(live ?? '—'))),
+        tile({ flat: true, pad: 'sm' }, label('Distance'), mono(distance == null ? '—' : `${distance.toFixed(2)}%`))),
+      hint(`${alert.channel || 'Phone'} · ${alert.phase || (alert.kind === 'time' ? 'time alert' : 'waiting for target')}${alert.note ? ` · ${alert.note}` : ''}`),
+      el('div', { class: 'b-row b-row--wrap' },
+        btn(alert.enabled ? 'Pause' : 'Arm', { sm: true, onClick: () => act(
+          () => updateAlert(alert.id, { enabled: !alert.enabled }), alert.enabled ? 'Alert paused' : 'Alert armed') }),
+        btn('Edit', { sm: true, variant: 'ghost', onClick: () => editor(alert) }),
+        btn('Delete', { sm: true, variant: 'quiet', onClick: () => act(
+          () => deleteAlert(alert.id), 'Alert deleted') })));
+  }
+
+  async function act(call, message) {
+    const answer = await report(ctx, call, message);
+    if (answer.ok) await reload();
+  }
+
+  function paint() {
+    render(page,
+      titleRow('Alerts', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New alert', onClick: () => editor(null) }) }),
+      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+        label('Live alert engine'),
+        el('span', { class: 'b-tile__value', text: `${engine.enabled ?? 0} / ${engine.total ?? list.alerts.length} armed` }),
+        hint(`${engine.feed || 'live feed'} · ${engine.quotes ?? 0} quotes · ${list.channels.join(' · ') || 'Phone'}`),
+        el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
+          btn('Check targets', { sm: true, onClick: () => act(() => checkTargets(), 'Targets checked') }),
+          btn('Ring the phone', { sm: true, variant: 'ghost', onClick: () => act(() => testSound(), 'Phone alarm rung') }))),
+      ...(list.botChannels || []).map((channel) => el('div', { class: 'b-row b-row--between' },
+        mono(channel.label || channel.id),
+        btn('Test', { sm: true, variant: 'quiet', onClick: () => report(ctx,
+          () => testChannel(channel.id || channel.label), `${channel.label || channel.id} test sent`) }))),
+      label('Armed alerts'),
+      ...(list.alerts.length ? list.alerts.map(alertTile) : [
+        tile({ wide: true, pad: 'lg' }, label('No alerts armed'),
+          hint('Create one: pick an instrument, a target and a delivery channel.'),
+          btn('New alert', { icon: 'plus', wide: true, onClick: () => editor(null) })),
+      ]),
+      list.alerts.length ? btn('Delete all', { wide: true, variant: 'quiet', onClick: () => act(() => clearAlerts(), 'All alerts deleted') }) : null,
+      label('Triggered history'),
+      ...(triggered.length ? triggered.map((item) => tile({ wide: true, pad: 'lg' },
+        el('div', { class: 'b-row b-row--between' }, mono(item.pair || item.symbol || 'Alert'),
+          mono(new Date(Number(item.triggeredAt || item.at || item.time || 0)).toLocaleString())),
+        hint(item.note || item.message || `${item.target ?? ''} crossed`))) : [tile({ wide: true, pad: 'lg' }, hint('No crossed levels yet.'))]),
+      triggered.length ? btn('Clear history', { wide: true, variant: 'quiet', onClick: () => act(() => clearTriggered(), 'History cleared') }) : null);
+  }
+
+  /** Classic's condition select and full confirmation config, in Bento controls. */
+  function editor(alert) {
+    const draft = {
+      pair: alert?.pair || list.pairs[0] || '',
+      target: alert?.targetInput || '',
+      note: alert?.note || '',
+      channel: alert?.channel || list.channels[0] || 'Phone',
+      confirmationMode: alert?.confirmationMode || 'none',
+      confirmationConfig: { ...DEFAULT_CONFIRMATION_CONFIG, ...(alert?.confirmationConfig || {}) },
+    };
+    const help = hint(conditionHelp(draft.confirmationMode, draft.confirmationConfig));
+    const pairField = select(list.pairs.map((pair) => ({ id: pair, label: pair })), draft.pair,
+      (value) => { draft.pair = value; });
+    const targetField = input({ value: draft.target, label: 'Target price', mono: true,
+      placeholder: 'e.g. 2685.40', onInput: (value) => { draft.target = value; } });
+    const channelField = select(list.channels.map((channel) => ({ id: channel, label: channel })), draft.channel,
+      (value) => { draft.channel = value; });
+    const noteField = textarea({ value: draft.note, label: 'Note', onInput: (value) => { draft.note = value; } });
+    const conditionField = select(ALERT_CONDITIONS.map(([id, title]) => ({ id, label: title })),
+      selectValueForDraft(draft), (value) => {
+        applyConditionSelect(draft, value);
+        help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
       });
-      ctx.toast(result.error || 'Alert armed', { tone: result.error ? 'error' : 'ok' });
-      if (!result.error) { ctx.closeSheet(); ctx.go('alerts'); onSaved?.(); }
-    } }));
-  openSheet({ eyebrow: 'New alert', title: 'New alert', body });
+    const configHost = el('div', { class: 'b-grid' });
+    Object.entries(DEFAULT_CONFIRMATION_CONFIG).forEach(([key, fallback]) => {
+      const current = draft.confirmationConfig[key] ?? fallback;
+      if (typeof fallback === 'boolean') {
+        configHost.append(tile({ pad: 'sm' }, label(key), toggle(Boolean(current), (value) => {
+          draft.confirmationConfig[key] = value;
+          help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+        })));
+      } else {
+        configHost.append(tile({ pad: 'sm' }, label(key), input({ value: String(current), mono: true,
+          type: 'number', onInput: (value) => { draft.confirmationConfig[key] = Number(value); } })));
+      }
+    });
+    const sheet = openSheet({
+      eyebrow: alert ? 'Edit alert' : 'New alert', title: alert?.pair || 'Arm an alert',
+      body: el('div', { class: 'b-stack' },
+        tile({ wide: true, pad: 'lg' }, label('Instrument'), pairField, label('Target'), targetField,
+          label('Delivery channel'), channelField, label('Condition'), conditionField, help),
+        tile({ wide: true, pad: 'lg' }, label('Confirmation settings'), configHost),
+        tile({ wide: true, pad: 'lg' }, label('Note'), noteField),
+        btn(alert ? 'Save changes' : 'Arm alert', { icon: 'check', wide: true, onClick: async (event) => {
+          if (!draft.target.trim()) { ctx.toast('A target price is required', { tone: 'error' }); return; }
+          event.currentTarget.disabled = true;
+          const answer = await report(ctx, () => (alert ? updateAlert(alert.id, draft) : saveAlert(draft)),
+            alert ? 'Alert updated' : 'Alert armed');
+          if (!answer.ok) { event.currentTarget.disabled = false; return; }
+          ctx.closeSheet();
+          await reload();
+        } })),
+    });
+    return sheet;
+  }
+
+  await reload();
+  if (ctx.parts[0] === 'new' || ctx.params?.new === '1') editor(null);
+  const off = [
+    ctx.on?.('alerts.changed', () => reload()),
+    ctx.on?.('quotes.update', () => reload()),
+  ].filter(Boolean);
+  return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
 }

@@ -119,7 +119,7 @@ fun BentoMarketsScreen(
             BentoScrollRow {
                 BentoChip("Alert line", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.ARM_ALERT_LINE) })
                 BentoChip("Tools", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_TOOLS) })
-                BentoChip("Full", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_FULLSCREEN) })
+                BentoChip("Fullscreen", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_FULLSCREEN) })
                 BentoChip("Journal", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_JOURNAL) })
                 BentoChip("Replay", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_REPLAY) })
                 BentoChip("Style", sm = true, onClick = { viewModel.requestChartCommand(ChartCommand.OPEN_STYLE) })

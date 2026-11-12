@@ -1,83 +1,146 @@
 /**
- * Before you enter — kit 15. A progress ring, two context tiles, three grouped
- * check cards and the sticky "left to check" pill. Ticking writes the phone's
- * own /api/checklist sheet, with a local optimistic repaint.
+ * Checklist — the phone's sheet, Bento's tiles.
+ *
+ * Ticks, plan, reset, default restore and the full group/item editor all send
+ * Classic's exact `PUT /api/checklist` bodies and redraw from the server answer.
  */
 
-import { getChecklist, saveChecklist } from '../data.js';
+import { getChecklist, saveChecklist, report } from '../actions.js';
 import {
-  btn, circleBtn, donut, el, flower, hint, icon, label, render, tile, titleRow,
+  btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
+  scrollRow, tile, titleRow,
 } from '../kit.js';
 
-const TONES = ['teal', 'violet', 'plum'];
-const GLYPHS = ['trend', 'target', 'lock'];
-
 export default async function checklistView(ctx) {
-  const sheet = await getChecklist();
-  const groups = sheet.groups || [];
-  const total = groups.reduce((sum, group) => sum + (group.items?.length || 0), 0);
   const page = el('div', { class: 'b-stack' });
-  const content = el('div', { class: 'b-stack' });
+  let sheet = null;
 
-  function checked() {
-    return groups.reduce((sum, group) => sum + (group.items || []).filter((item) => item.checked).length, 0);
+  async function send(body, message = '') {
+    const answer = await report(ctx, () => saveChecklist(body), message);
+    if (answer.ok) { sheet = answer.result; paint(); }
+    return answer;
+  }
+  async function reload() { sheet = await getChecklist(); paint(); }
+
+  function checkMark(checked) {
+    return el('span', {
+      class: `b-chip${checked ? ' b-chip--active' : ''}`,
+      text: checked ? '✓' : '—',
+    });
   }
 
-  function groupTile(group, index) {
-    const done = (group.items || []).filter((item) => item.checked).length;
-    return tile({ tone: TONES[index % TONES.length], wide: true, art: 'ab', pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' },
-        el('strong', { class: 'b-tile__value b-tile__value--md', text: group.title || 'Group' }),
-        el('span', { class: 'b-chip b-chip--sm', text: `${done} / ${group.items?.length || 0}` })),
-      el('div', { class: 'b-stack b-stack--tight', style: { marginTop: '14px' } },
-        ...(group.items || []).map((item) => el('button', {
-          class: `b-check-row${item.checked ? ' is-checked' : ''}`,
-          type: 'button', onClick: async () => {
-            item.checked = !item.checked;
-            render(content, body());
-            const result = await saveChecklist({ checkedIds: groups.flatMap((entry) =>
-              (entry.items || []).filter((entryItem) => entryItem.checked).map((entryItem) => entryItem.id)) });
-            if (result.error) ctx.toast(result.error, { tone: 'error' });
-          },
-        },
-          el('span', { class: 'b-check-row__box' }, item.checked ? icon('check', 14) : null),
-          el('span', { class: 'b-check-row__text', text: item.label })))));
+  function groupTile(group) {
+    const rows = (group.items || []).map((item) => el('button', {
+      class: 'b-list-row', type: 'button',
+      onClick: () => send({ toggleItem: item.id }),
+    }, checkMark(Boolean(item.checked)), el('span', { class: 'b-grow', text: item.label })));
+    return tile({ wide: true, pad: 'lg' },
+      el('div', { class: 'b-row b-row--between' }, label(group.title),
+        mono(`${group.done ?? 0}/${group.total ?? (group.items || []).length}`)),
+      ...rows);
   }
 
-  function body() {
-    const done = checked();
-    return el('div', { class: 'b-stack' },
-      el('div', { class: 'b-grid', style: { gridTemplateColumns: '1.25fr 1fr' } },
-        tile({ tone: 'lime', art: 'ac', pad: 'lg', class: 'b-tile--tall' },
-          el('div', { style: { maxWidth: '150px', margin: '2px auto' } },
-            donut(total ? (done / total) * 100 : 0, {
-              value: String(done), label: `/ ${total}`, thickness: 10,
-              track: 'var(--accent-deep)', color: 'var(--on-accent)',
-            }))),
-        el('div', { class: 'b-stack b-stack--tight' },
-          tile({ tone: 'violet', art: 'b', pad: 'sm' },
-            label('Pair'),
-            el('span', { class: 'b-tile__value b-tile__value--md', text: sheet.pair || 'Gold / USD' })),
-          tile({ tone: 'navy', art: 'c', pad: 'sm' },
-            label('Setup'),
-            el('span', { class: 'b-tile__value b-tile__value--md', text: `${sheet.setup || 'ttg'} · ${sheet.timeframe || '5M'}` })))),
-      ...groups.map(groupTile),
-      tile({ wide: true, pad: 'sm', class: 'b-center' },
-        label(`${total - done} left to check`)),
-      btn('Reset the sheet', { variant: 'quiet', wide: true, icon: 'refresh', onClick: async () => {
-        groups.forEach((group) => (group.items || []).forEach((item) => { item.checked = false; }));
-        render(content, body());
-        await saveChecklist({ checkedIds: [] });
-        ctx.toast('Checklist reset', { tone: 'ok' });
-      } }));
+  function paint() {
+    if (!sheet) return;
+    render(page,
+      titleRow('Before you enter', { right: circleBtn('pencil', { size: 'sm', variant: 'plain', label: 'Edit list', onClick: editor }) }),
+      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+        label(`${sheet.done ?? 0} / ${sheet.total ?? 0}`),
+        el('span', { class: 'b-tile__value', text: sheet.ready ? 'READY' : 'NOT READY' }),
+        hint(`${sheet.pair || '—'} · ${sheet.setupLabel || sheet.setup || 'No setup'} · ${sheet.timeframe || '—'}`),
+        el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
+          chip(sheet.pair || 'Instrument', { onClick: pairSheet }),
+          chip(sheet.setupLabel || 'Plan', { onClick: planSheet }),
+          btn('Reset', { sm: true, variant: 'quiet', onClick: () => send({ reset: true }, 'Sheet cleared') }),
+          btn('Restore defaults', { sm: true, variant: 'ghost', onClick: () => send({ restoreDefaults: true }, 'Default sheet restored') }))),
+      ...(sheet.groups || []).map(groupTile));
   }
 
-  render(page,
-    titleRow('Before you enter', { right: el('div', { class: 'b-row' },
-      circleBtn('pencil', { size: 'sm', variant: 'plain', label: 'Edit the sheet', onClick: () => ctx.toast('Tap a line to tick it') }),
-      circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reset', onClick: () => ctx.go('checklist') })) }),
-    hint('Ten questions before the order. The sheet is saved on the phone and shared with the classic UI.'),
-    content);
-  render(content, body());
-  return page;
+  function pairSheet() {
+    const choice = input({ value: sheet.pair || '', label: 'Instrument' });
+    openSheet({ eyebrow: 'Checklist', title: 'Instrument', body: el('div', { class: 'b-stack' },
+      tile({ wide: true, pad: 'lg' }, label('Instrument'), choice,
+        scrollRow(...(sheet.pairs || []).map((pair) => chip(pair, { onClick: () => { choice.value = pair; } })))),
+      btn('Save instrument', { wide: true, onClick: async () => {
+        const answer = await send({ pair: choice.value.trim() }, 'Instrument saved');
+        if (answer.ok) ctx.closeSheet();
+      } })) });
+  }
+
+  function planSheet() {
+    const setup = input({ value: sheet.setup || '', label: 'Setup' });
+    const setups = el('div', { class: 'b-row b-row--wrap' });
+    const times = el('div', { class: 'b-row b-row--wrap' });
+    let timeframe = sheet.timeframe || '';
+    const paintSetups = () => render(setups, ...(sheet.setups || []).map((name) => chip(name, {
+      active: setup.value === name,
+      onClick: () => { setup.value = name; paintSetups(); },
+    })));
+    const paintTimes = () => render(times, ...(sheet.timeframes || []).map((name) => chip(name, {
+      active: timeframe === name,
+      onClick: () => { timeframe = name; paintTimes(); },
+    })));
+    paintSetups();
+    paintTimes();
+    openSheet({ eyebrow: 'Checklist', title: 'Plan the trade', body: el('div', { class: 'b-stack' },
+      tile({ wide: true, pad: 'lg' }, label('Setup'), setup, setups, label('Timeframe'), times),
+      btn('Save plan', { wide: true, onClick: async () => {
+        const answer = await send({ setup: setup.value.trim(), timeframe }, 'Plan saved');
+        if (answer.ok) ctx.closeSheet();
+      } })) });
+  }
+
+  function editor() {
+    const rows = (sheet.groups || []).map((group) => ({
+      id: group.id, title: group.title,
+      items: (group.items || []).map((item) => ({ id: item.id, label: item.label })), draft: '',
+    }));
+    const sheetUi = openSheet({ eyebrow: 'Checklist', title: 'The questions', body: el('div', { class: 'b-stack' }) });
+    const root = sheetUi.body.firstElementChild;
+    const nextId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    function repaint() {
+      const newGroup = input({ label: 'New group', placeholder: 'Psychology' });
+      render(root,
+        titleRow('The questions'),
+        ...rows.map((group) => tile({ wide: true, pad: 'lg' },
+          input({ value: group.title, label: 'Group name', onInput: (value) => { group.title = value.slice(0, 60); } }),
+          ...group.items.map((item, index) => el('div', { class: 'b-row' },
+            input({ value: item.label, label: 'Question', onInput: (value) => { item.label = value.slice(0, 60); } }),
+            btn('×', { sm: true, variant: 'quiet', onClick: () => { group.items.splice(index, 1); repaint(); } }))),
+          input({ value: group.draft, label: 'New question', placeholder: 'Volume agrees…',
+            onInput: (value) => { group.draft = value.slice(0, 60); } }),
+          btn('Add question', { sm: true, variant: 'ghost', onClick: () => {
+            if (!group.draft.trim()) return;
+            group.items.push({ id: nextId('u'), label: group.draft.trim() });
+            group.draft = '';
+            repaint();
+          } }),
+          btn('Remove group', { sm: true, variant: 'quiet', onClick: () => {
+            if (!window.confirm(`Remove ${group.title} and its questions?`)) return;
+            rows.splice(rows.indexOf(group), 1);
+            repaint();
+          } }))),
+        newGroup,
+        btn('Add group', { sm: true, variant: 'ghost', onClick: () => {
+          const title = newGroup.value.trim();
+          if (!title) return;
+          rows.push({ id: nextId('g'), title, items: [], draft: '' });
+          repaint();
+        } }),
+        btn('Save list', { icon: 'check', wide: true, onClick: async () => {
+          if (rows.some((group) => !group.title.trim())) { ctx.toast('Every group needs a name', { tone: 'error' }); return; }
+          const groups = rows.map((group) => ({ id: group.id, title: group.title.trim() }));
+          const items = rows.flatMap((group) => group.items.filter((item) => item.label.trim())
+            .map((item) => ({ id: item.id, group: group.id, label: item.label.trim() })));
+          const answer = await send({ groups, items }, 'Sheet saved');
+          if (answer.ok) ctx.closeSheet();
+        } }));
+    }
+    repaint();
+    return sheetUi;
+  }
+
+  await reload();
+  const off = [ctx.on?.('checklist.changed', () => reload().catch(() => {}))].filter(Boolean);
+  return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
 }

@@ -4,8 +4,9 @@
 The first exact-mobile rebuild looked right but the native router recreated its
 ViewModels per NavHost destination, the shared Classic panels were measured
 with an unbounded height, and a few controls only repainted their own tiles.
-This guard pins the single application graph and the native functional wiring. It deliberately does not edit or require changes to the
-remote web views: the web remains untouched until later instructions.
+This guard pins the single application graph, the native functional wiring and
+the web Bento action layer. Both browser documents share `api.js`; Bento's views
+call `actions.js`, which is the Classic `/api/*` contract written once.
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ classic_shell = read(K / "ui/nav/AppScaffold.kt")
 
 bento_app = read(W / "app.js")
 bento_data = read(W / "data.js")
+bento_actions = read(W / "actions.js")
 
 # ------------------------------------------------------- one application graph
 assert "class PriceAlertApp" in app
@@ -52,7 +54,8 @@ assert "BentoAppScaffold(appViewModel, nav, currentRoute, settings)" in classic_
 
 # Both browser documents use the same transport; there is no Bento API client.
 assert "from '../api.js'" in bento_app
-assert "from '../api.js'" in bento_data
+assert "from '../api.js'" in bento_actions
+assert "from './actions.js'" in bento_data
 for path in (W / "views").glob("*.js"):
     text = read(path)
     assert "fetch('/api/bento" not in text, f"{path.name} invents a Bento backend"
@@ -71,9 +74,16 @@ for model in (
 ):
     assert model in native_router or model in native_shell, model
 assert "viewModel()" not in native_shell
-assert "JournalAnalysisScreen(" in native_workspace
-assert "viewModel = scope.viewModels.journal" in native_workspace
-assert "RemoteAccessPane(viewModel = scope.viewModels.remote)" in native_workspace
+# Native Bento controls call the hoisted ViewModels; Classic screens are not
+# mounted inside the Bento document.
+assert "scope.viewModels.journal" in native_workspace
+assert "scope.viewModels.remote" in native_workspace
+assert "BentoAnalysisControls(scope)" in native_workspace
+assert "BentoServerControls(scope)" in native_workspace
+assert "vm.exportJson(" in native_workspace and "vm.importJson(" in native_workspace
+assert "vm.applyPort(" in native_workspace and "vm.revokeAll()" in native_workspace
+assert "JournalAnalysisScreen(" not in native_workspace
+assert "RemoteAccessPane(" not in native_workspace
 
 # The shared capability surfaces get a finite measurement box, not infinity
 # inside another vertical scroller.
@@ -101,5 +111,6 @@ assert "clipboardImageUri(context)" in native_system
 
 print(
     "OK — Classic, native Bento and web Bento share PriceAlertApp / Ktor / "
-    "api.js; native ViewModels are hoisted and Bento workspaces write shared state"
+    "api.js; native ViewModels are hoisted, Bento workspaces write shared state, "
+    "and the web views use one Classic /api/* action layer"
 )

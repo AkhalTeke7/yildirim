@@ -39,6 +39,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -63,6 +65,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pricealert.dossier.data.admin.FeatureGate
+import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
@@ -76,9 +80,11 @@ import kotlin.math.sin
  * `js/bento/kit.js`.
  *
  * This is deliberately a separate package from the shared "recolour" helpers in
- * `ui.components`: the phone now draws its own brand header, tile grid, flower
- * mark, pill controls, bottom navigation, drawer and sheets. A Classic screen
- * mounted behind this document is an advanced tool, not the Bento page itself.
+ * `ui.components`: the phone draws its own brand header, tile grid, flower
+ * mark, pill controls, bottom navigation, drawer and sheets. Bento routes are
+ * native controls against the hoisted ViewModels — never a Classic screen in a
+ * coloured box, an "Expand" escape hatch or a redirect to the other style.
+ * The one shared element is the live chart card, because it is the chart itself.
  */
 
 /* ------------------------------------------------------------------ routes */
@@ -116,6 +122,28 @@ val BENTO_TABS = listOf(
     BentoRoute("journal", "Journal", "", "", "calendar"),
     BentoRoute("ai", "AI", "", "", "sparkles"),
 )
+
+/**
+ * The Classic shell wraps each destination in `Gated(feature)`. Bento has more
+ * routes than Classic, so its extra chart / analysis pages inherit the gate of
+ * the Classic destination they belong to. A null key means Classic does not
+ * gate that destination (Settings and the desktop / registry pages).
+ */
+fun bentoGateFor(route: String): String? = when (bentoRouteFor(route)) {
+    "markets", "chart-style", "indicators" -> "markets"
+    "alerts" -> "alerts"
+    "journal", "analysis" -> "journal"
+    "news" -> "news"
+    "sessions" -> "sessions"
+    "checklist" -> "checklist"
+    "ai" -> "ai"
+    "inbox" -> "inbox"
+    "feedback" -> "feedback"
+    else -> null
+}
+
+private fun gateAllows(route: String, gate: com.pricealert.dossier.data.admin.GateState): Boolean =
+    bentoGateFor(route)?.let { gate.enabled(it) } ?: true
 
 fun bentoRouteFor(raw: String?): String {
     val path = raw.orEmpty().trim().trimStart('/')
@@ -922,7 +950,9 @@ fun BentoBottomNav(
     modifier: Modifier = Modifier,
 ) {
     val b = Dossier.bento
-    val active = BENTO_TABS.firstOrNull { it.id == bentoRouteFor(currentRoute) }?.id
+    val gate by FeatureGate.state.collectAsState()
+    val tabs = BENTO_TABS.filter { gateAllows(it.id, gate) }
+    val active = tabs.firstOrNull { it.id == bentoRouteFor(currentRoute) }?.id
     Box(
         modifier
             .fillMaxWidth()
@@ -940,7 +970,7 @@ fun BentoBottomNav(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BENTO_TABS.forEach { tab ->
+            tabs.forEach { tab ->
                 val isActive = tab.id == active
                 Row(
                     Modifier
@@ -986,6 +1016,9 @@ fun BentoDrawer(
     modifier: Modifier = Modifier,
 ) {
     val b = Dossier.bento
+    val gate by FeatureGate.state.collectAsState()
+    val inbox by InboxStore.items.collectAsState()
+    val unread = inbox.count { !it.read }
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = open,
@@ -1024,7 +1057,7 @@ fun BentoDrawer(
                 BENTO_GROUPS.forEach { group ->
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         BentoEyebrow(group)
-                        BENTO_ROUTES.filter { it.group == group }.forEach { route ->
+                        BENTO_ROUTES.filter { it.group == group && gateAllows(it.id, gate) }.forEach { route ->
                             val isActive = bentoRouteFor(currentRoute) == route.id
                             Row(
                                 Modifier
@@ -1046,6 +1079,9 @@ fun BentoDrawer(
                                     color = if (isActive) b.onViolet else b.inkSoft,
                                 )
                                 if (route.id == "capabilities") BentoMono("API", color = b.inkDim)
+                                if (route.id == "inbox" && unread > 0) {
+                                    BentoMono("$unread NEW", color = b.accent)
+                                }
                             }
                         }
                     }

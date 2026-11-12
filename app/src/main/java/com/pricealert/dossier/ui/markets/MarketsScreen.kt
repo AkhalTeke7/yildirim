@@ -821,9 +821,13 @@ private fun CardSurfaceShell(
         }
     } else {
         DossierCard(modifier = Modifier.fillMaxWidth()) {
-            topControls()
-            Spacer(Modifier.height(8.dp))
-            plotControls()
+            // DossierCard's content is receiverless; supply the ColumnScope
+            // required by both slots just as the Bento branch does.
+            Column(Modifier.fillMaxWidth()) {
+                topControls()
+                Spacer(Modifier.height(8.dp))
+                plotControls()
+            }
         }
     }
 }

@@ -1,73 +1,83 @@
 /**
- * Desktop mode — NOT in the kit, so it is designed here in the same language:
- * a violet server hero, paired-device tiles, a QR tile with the flower mark,
- * the local name field and the two UI-style cards. Same /api endpoints as the
- * classic server page.
+ * Desktop mode — the phone's own server state, pairing and device controls.
+ * Same endpoints and payloads as Classic's `views/server.js`, drawn with Bento.
  */
-
-import { getServerInfo, write, SAMPLE } from '../data.js';
-import { api } from '../../api.js';
-import { switchUi, getUiStyle } from '../../ui-style.js';
+import { logoutDevice, session } from '../../api.js';
 import {
-  btn, chip, circleBtn, el, flower, hint, icon, input, label, render, tile, titleRow,
-} from '../kit.js';
+  api, report, getStatus, getDevices, getAppInfo, newPairingCode, readPairingCode,
+  stopServer, setHostname, revokeDevice, revokeAllDevices,
+} from '../actions.js';
+import { btn, chip, circleBtn, el, hint, input, label, mono, tile, titleRow } from '../kit.js';
 
 export default async function serverView(ctx) {
-  const { status, devices, info } = await getServerInfo();
   const page = el('div', { class: 'b-stack' });
-  const url = status.url || ctx.status?.url || location.origin;
-  const paired = (devices || []).length;
-  const name = input({ value: status.hostname || 'yildirim', label: 'Local name', mono: true });
-  let hostname = name.value;
-  name.addEventListener('input', () => { hostname = name.value; });
+  let status = null;
+  let devices = { devices: [], sessions: [] };
+  let info = null;
+  let pairing = null;
 
-  render(page,
-    titleRow('Desktop mode'),
-    hint('The phone is the server. Both UIs are served from this address over your own Wi‑Fi.'),
-    tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' },
-        flower({ glyphIcon: 'wifi', color: 'var(--accent)', size: 58 }),
-        chip(status.running === false ? 'Stopped' : 'Serving', { sm: true, active: status.running !== false })),
-      label('Local address'),
-      el('span', { class: 'b-tile__value b-tile__value--md', text: String(url) }),
-      hint(`${info?.device || 'This phone'} · everything stays on the LAN`)),
-    el('div', { class: 'b-grid' },
-      tile({ tone: 'lime', art: 'c', pad: 'lg' }, label('Paired devices'),
-        el('span', { class: 'b-tile__value b-tile__value--xl', text: String(paired || 1) }),
-        hint(`max ${status.maxDevices || 24}`)),
-      tile({ tone: 'navy', art: 'b', pad: 'lg' }, label('State'),
-        el('span', { class: 'b-tile__value b-tile__value--md', text: String(status.state || 'running') }),
-        hint('Ktor + CIO on the phone'))),
-    tile({ wide: true, pad: 'lg', art: 'a' },
-      el('div', { class: 'b-row b-row--between' }, label('Pair a browser'),
-        circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'New code', onClick: () => ctx.toast('Open Settings → Desktop mode on the phone for a new code') })),
-      el('div', { class: 'b-row', style: { gap: '14px', marginTop: '14px' } },
-        el('img', {
-          src: api.url('/api/remote/qr.png'), alt: 'Pairing QR', loading: 'lazy',
-          style: { width: '112px', height: '112px', borderRadius: '18px', background: '#ffffff', padding: '6px' },
-          onerror: (event) => { event.currentTarget.replaceWith(flower({ glyphIcon: 'wifi', color: 'var(--accent)', size: 96 })); },
-        }),
-        el('div', { class: 'b-grow' },
-          hint('Scan the code, or type the six digits into the pairing screen.'),
-          chip(status.pairingHint ? 'Code on the phone' : 'Pairing ready', { sm: true, active: true })))),
-    tile({ wide: true, pad: 'lg' }, label('Local name'), name,
-      el('div', { class: 'b-row', style: { marginTop: '12px' } },
-        btn('Save name', { icon: 'check', sm: true, onClick: async () => {
-          const result = await write('/api/remote/hostname', 'put', { hostname });
-          ctx.toast(result.error || 'Local name saved', { tone: result.error ? 'error' : 'ok' });
-        } }))),
-    ...(paired && devices.length ? [tile({ wide: true, pad: 'lg' }, label('Paired browsers'),
-      ...devices.slice(0, 4).map((device) => el('div', { class: 'b-kv' },
-        el('span', { text: device.name || 'Browser' }),
-        el('span', { class: 'b-kv__v', text: device.lastAddress || 'paired' }))))] : []),
-    label('Interface style'),
-    el('div', { class: 'b-grid' },
-      tile({ selected: getUiStyle() === 'classic', art: 'c', pad: 'lg', click: () => switchUi('classic') },
-        flower({ glyphIcon: 'layers', color: 'var(--ink-soft)', size: 44, glyphColor: 'var(--page)' }),
-        el('span', { class: 'b-tile__value b-tile__value--md', text: 'Classic' }), hint('The original dashboard')),
-      tile({ tone: 'violet', selected: getUiStyle() === 'bento', art: 'ab', pad: 'lg', click: () => switchUi('bento') },
-        flower({ glyphIcon: 'grid', color: 'var(--accent)', size: 44 }),
-        el('span', { class: 'b-tile__value b-tile__value--md', text: 'Bento' }), hint('This mobile UI'))),
-    btn('Stop the server', { icon: 'close', variant: 'quiet', wide: true, onClick: () => ctx.toast('Stop the server from the phone\'s Settings → Desktop mode') }));
-  return page;
+  async function reload() {
+    const [a, b, c] = await Promise.all([getStatus(), getDevices(), getAppInfo().catch(() => null)]);
+    status = a; devices = b || { devices: [], sessions: [] }; info = c;
+    try { pairing = await readPairingCode(); } catch { pairing = null; }
+    paint();
+  }
+  async function act(call, message) {
+    const answer = await report(ctx, call, message);
+    if (answer.ok) await reload();
+    return answer;
+  }
+  async function copy(value) {
+    try { await navigator.clipboard.writeText(value); ctx.toast('Address copied', { tone: 'ok' }); }
+    catch (error) { ctx.toast(error.message || 'Clipboard refused', { tone: 'error' }); }
+  }
+  function paint() {
+    if (!status) return;
+    const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim' });
+    page.replaceChildren(
+      titleRow('Desktop mode', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) }),
+      tile({ tone: status.running ? 'lime' : 'plum', wide: true, art: 'ab', pad: 'lg' },
+        label('Server'), el('span', { class: 'b-tile__value', text: status.running ? 'Serving' : status.error ? 'Failed to bind' : status.state || 'Stopped' }),
+        hint(status.url || location.origin),
+        el('div', { class: 'b-grid', style: { marginTop: '12px' } },
+          tile({ flat: true, pad: 'sm' }, label('Port'), mono(String(status.port || status.configuredPort || '—'))),
+          tile({ flat: true, pad: 'sm' }, label('Requests'), mono(String(status.requestsServed ?? 0))),
+          tile({ flat: true, pad: 'sm' }, label('Browsers'), mono(String(status.clients ?? (devices.sessions || []).length))),
+          tile({ flat: true, pad: 'sm' }, label('Paired'), mono(`${status.devices ?? (devices.devices || []).length} / ${status.maxDevices || 24}`)))),
+      tile({ wide: true, pad: 'lg' }, label('Address'),
+        ...[['Dashboard', status.url], ['Direct IP', status.ipUrl], ['VPN-safe', status.loopbackUrl]]
+          .filter(([, value]) => value && value !== location.origin)
+          .map(([name, value]) => el('div', { class: 'b-row b-row--between' }, mono(name), mono(value),
+            btn('Copy', { sm: true, variant: 'ghost', onClick: () => copy(value) }))),
+        hostname,
+        btn('Save local name', { sm: true, onClick: () => act(() => setHostname(hostname.value.trim()), 'Local name saved') })),
+      tile({ wide: true, pad: 'lg' }, label('Pairing'),
+        pairing ? el('div', { class: 'b-row b-row--wrap' },
+          el('span', { class: 'b-tile__value', text: pairing.code || '—' }),
+          chip(`${pairing.remainingSeconds ?? 0}s`, { sm: true })) : hint('No active code'),
+        pairing?.url ? mono(pairing.url) : null,
+        el('img', { src: api.url('/api/remote/qr.png?size=320'), alt: 'Pairing QR', style: { width: '160px', borderRadius: '12px', marginTop: '12px' } }),
+        btn('New pairing code', { sm: true, onClick: () => act(newPairingCode, 'New pairing code issued') })),
+      tile({ wide: true, pad: 'lg' }, label('Paired devices'),
+        ...(devices.devices || []).map((device) => el('div', { class: 'b-row b-row--between' },
+          el('span', { text: device.name || device.id }),
+          btn('Revoke', { sm: true, variant: 'quiet', onClick: () => act(() => revokeDevice(device.id), 'Device revoked') }))),
+        (devices.devices || []).length ? btn('Revoke every device', { sm: true, variant: 'quiet', onClick: () => act(revokeAllDevices, 'All pairings revoked') }) : hint('No paired browsers.')),
+      tile({ wide: true, pad: 'lg' }, label('Live sessions'),
+        ...(devices.sessions || []).map((client) => el('div', { class: 'b-row b-row--between' },
+          mono(client.name || client.id), mono(client.address || '')))),
+      tile({ wide: true, pad: 'lg' }, label('This phone'),
+        mono(info ? `${info.appName || 'Yildirim'} ${info.versionName || ''}` : 'Version unavailable')),
+      el('div', { class: 'b-grid' },
+        btn('Stop the server', { variant: 'quiet', onClick: () => act(stopServer, 'Server stopping') }),
+        btn('Unpair this browser', { variant: 'quiet', onClick: unpair })));
+  }
+  async function unpair() {
+    try { await logoutDevice(); } catch { session.clear(); }
+    ctx.toast('This browser is no longer paired', { tone: 'ok' });
+    window.setTimeout(() => location.reload(), 700);
+  }
+  await reload();
+  const off = [ctx.on?.('server.status', () => reload()), ctx.on?.('devices.changed', () => reload())].filter(Boolean);
+  return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
 }

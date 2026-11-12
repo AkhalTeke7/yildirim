@@ -43,7 +43,6 @@ import com.pricealert.dossier.remote.RemoteOperation
 import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.nav.AppViewModel
-import com.pricealert.dossier.ui.remote.RemoteAccessPane
 import com.pricealert.dossier.ui.remote.RemoteAccessViewModel
 import com.pricealert.dossier.ui.settings.SettingsViewModel
 import com.pricealert.dossier.ui.theme.Dossier

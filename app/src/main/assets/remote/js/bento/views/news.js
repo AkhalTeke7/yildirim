@@ -1,96 +1,196 @@
 /**
- * Weekly events — kit 17. The week hero, the saved-copy warning, the day strip
- * and the event cards. A day tap opens the bento day sheet (not in the kit,
- * drawn in the same language).
+ * News — the phone's weekly economic calendar, drawn as Bento tiles.
+ *
+ * The request, 65-second timeout, week cache, stale-copy notice, importance
+ * buckets and `/api/news/countries` filter are the same rules Classic uses.
+ * Nothing is designed locally: an empty feed is shown as an empty feed.
  */
-
-import { getNews, SAMPLE } from '../data.js';
+import { getNews, getNewsCountries } from '../actions.js';
 import {
-  btn, chip, circleBtn, el, eyebrow, flower, hint, icon, label, openSheet,
-  render, scrollRow, tile, titleRow,
+  btn, chip, circleBtn, el, hint, label, mono, openSheet, render,
+  scrollRow, select, tile, titleRow,
 } from '../kit.js';
 
-export default async function newsView(ctx) {
-  const view = await getNews();
-  const page = el('div', { class: 'b-stack' });
-  const days = view.days?.length ? view.days : SAMPLE.news.days;
-  const events = view.events?.length ? view.events : SAMPLE.news.events;
-  let day = days[1] || days[0];
-  let importance = 'Medium+';
-  let country = 'All countries';
+const IMPORTANCE = [
+  { id: 'ALL', label: 'All', matches: () => true },
+  { id: 'MEDIUM_PLUS', label: 'Medium+', matches: (value) => value >= 0 },
+  { id: 'HIGH', label: 'High', matches: (value) => value >= 1 },
+  { id: 'MEDIUM', label: 'Medium', matches: (value) => value === 0 },
+  { id: 'LOW', label: 'Low', matches: (value) => value < 0 },
+];
+const weekCache = new Map();
 
-  function dayPill(entry) {
-    return tile({
-      tone: entry.key === day.key ? 'lime' : '', pad: 'sm',
-      style: entry.key === day.key ? null : { background: 'var(--ghost)' },
-      click: () => { day = entry; repaint(); },
-      class: 'b-center',
-    },
-      label(entry.label),
-      el('span', { class: 'b-tile__value b-tile__value--md', text: entry.num }));
+export default async function newsView(ctx) {
+  const page = el('div', { class: 'b-stack' });
+  let week = ctx.params?.week == null ? null : Number(ctx.params.week);
+  let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let dayStarts = [];
+  let serverNow = 0;
+  let events = [];
+  let countries = [];
+  let importance = 'MEDIUM_PLUS';
+  let country = '';
+  let phase = 'loading';
+  let failure = null;
+  let savedCopy = false;
+  let controller = null;
+  let timeout = 0;
+  let generation = 0;
+  let disposed = false;
+
+  async function load(force = false) {
+    controller?.abort();
+    const version = ++generation;
+    controller = new AbortController();
+    const request = controller;
+    timeout = window.setTimeout(() => request.abort(), 65_000);
+    phase = 'loading'; failure = null; savedCopy = false; events = [];
+    paint();
+    try {
+      const payload = await getNews({ week, refresh: force ? 1 : null }, { signal: request.signal });
+      if (disposed || version !== generation) return;
+      week = Number.isInteger(payload.weekOffset) ? payload.weekOffset : (week ?? 0);
+      timeZone = payload.timeZone || timeZone;
+      dayStarts = payload.days || [];
+      serverNow = payload.serverTime || Date.now();
+      events = payload.events || [];
+      weekCache.set(week, payload);
+      if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
+      phase = 'ready';
+      savedCopy = Boolean(payload.stale);
+      failure = savedCopy ? 'Showing saved calendar events · refresh to request the latest updates.' : null;
+      paint();
+    } catch (error) {
+      if (disposed || version !== generation) return;
+      phase = 'failed';
+      const cached = weekCache.get(week);
+      events = cached?.events || [];
+      savedCopy = Boolean(cached);
+      failure = cached ? 'Refresh unavailable · showing the saved copy for this week.'
+        : (request.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message);
+      if (cached) { timeZone = cached.timeZone || timeZone; dayStarts = cached.days || []; serverNow = cached.serverTime || Date.now(); }
+      paint();
+    } finally { window.clearTimeout(timeout); }
   }
 
+  function dayKey(time) {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date(time));
+    const pick = (type) => parts.find((part) => part.type === type)?.value;
+    return `${pick('year')}-${pick('month')}-${pick('day')}`;
+  }
+  function dateLabel(time, options) {
+    return new Date(time).toLocaleString('en-US', { timeZone, ...options });
+  }
+  function calendarDays() {
+    const days = dayStarts.map((time) => ({ time, key: dayKey(time) }));
+    if (week !== 0) return days;
+    const today = dayKey(serverNow || Date.now());
+    const upcoming = days.filter((day) => day.key >= today);
+    return upcoming.length ? upcoming : days.slice(-1);
+  }
+  function countryEvents() {
+    const allowed = new Set(calendarDays().map((day) => day.key));
+    return events.filter((event) =>
+      (!dayStarts.length || allowed.has(dayKey(event.time))) &&
+      (!country || event.country === country));
+  }
+  function visible() {
+    const level = IMPORTANCE.find((entry) => entry.id === importance) || IMPORTANCE[0];
+    return countryEvents().filter((event) => level.matches(Number(event.importance) || 0));
+  }
+  function flag(code) {
+    const iso = String(code || '').toUpperCase() === 'ERL' ? 'EU' : String(code || '').toUpperCase();
+    return /^[A-Z]{2}$/.test(iso)
+      ? [...iso].map((letter) => String.fromCodePoint(0x1F1E6 + letter.charCodeAt(0) - 65)).join('') : '';
+  }
+  function eventValue(raw, unit) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.toLowerCase() === 'null') return '—';
+    const number = Number(text.replaceAll(',', '').replace('−', '-'));
+    return Number.isFinite(number)
+      ? number.toLocaleString('en-US', { maximumFractionDigits: 3 }) + (unit?.trim().length <= 3 ? unit.trim() : '')
+      : text;
+  }
   function eventCard(event, index) {
-    return tile({ tone: event.tone || ['navy', 'teal', 'violet'][index % 3], wide: true, art: 'bc', pad: 'lg' },
-      el('div', { class: 'b-row b-row--wrap', style: { gap: '12px' } },
-        el('span', { class: 'b-tile__value', text: event.time || '—' }),
-        hint(event.utc || ''),
-        el('div', { class: 'b-grow' }),
-        el('span', { style: { color: 'var(--accent)' } }, icon('chart', 20)),
-        chip(event.country || 'US', { sm: true })),
+    const actual = String(event.actual ?? '').trim();
+    const released = event.time <= (serverNow || Date.now()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
+    const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
+    const level = Number(event.importance) || 0;
+    return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, art: 'bc', pad: 'lg',
+      click: () => eventSheet(event, released, utc4) },
+      el('div', { class: 'b-row b-row--wrap' },
+        el('span', { class: 'b-tile__value', text: dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false }) }),
+        hint(`${utc4} UTC-4`), el('div', { class: 'b-grow' }),
+        chip(`${flag(event.country)} ${event.country || '—'}`, { sm: true }),
+        released ? chip('Released', { sm: true, active: true }) : null),
       el('div', { style: { marginTop: '12px' } },
         el('strong', { class: 'b-tile__value b-tile__value--md', text: event.title || 'Economic release' }),
-        el('span', { class: 'b-hint', style: { fontFamily: 'Fraunces, serif', fontStyle: 'italic' }, text: ` ${event.period || ''}` })),
+        event.period ? hint(event.period) : null),
       el('div', { class: 'b-grid b-grid--three', style: { marginTop: '16px' } },
-        ...[['Actual', event.actual], ['Forecast', event.forecast], ['Previous', event.previous]].map(([name, value]) =>
-          tile({ flat: true, pad: 'sm' }, label(name), el('span', { class: 'b-tile__value b-tile__value--md', text: String(value ?? '—') })))));
+        ...['actual', 'forecast', 'previous'].map((key) => tile({ flat: true, pad: 'sm' },
+          label(key), el('span', { class: 'b-tile__value b-tile__value--md', text: eventValue(event[key], event.unit) })))));
   }
-
-  function daySheet() {
-    openSheet({
-      eyebrow: `${day.label} · Nov ${day.num}`, title: 'Day sheet',
-      body: el('div', { class: 'b-stack' },
-        tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-          label('Week 01 //'), el('span', { class: 'b-tile__value', text: `Nov ${day.num}` }),
-          hint(`${events.length} events · Asia/Tehran · saved copy`)),
-        ...events.slice(0, 2).map((event, index) => eventCard(event, index)),
-        btn('Open the calendar', { icon: 'calendar', wide: true, variant: 'ghost', onClick: () => ctx.closeSheet() })),
-    });
+  function eventSheet(event, released, utc4) {
+    openSheet({ eyebrow: `${event.country || 'EVENT'} · ${dateLabel(event.time, { weekday: 'long', month: 'short', day: 'numeric' })}`,
+      title: event.title || 'Economic release', body: el('div', { class: 'b-stack' },
+        tile({ tone: released ? 'lime' : 'violet', wide: true, pad: 'lg' }, label('Impact'),
+          el('span', { class: 'b-tile__value', text: Number(event.importance) >= 1 ? 'HIGH' : Number(event.importance) === 0 ? 'MEDIUM' : 'LOW' }),
+          hint(`${dateLabel(event.time, { hour: '2-digit', minute: '2-digit', hour12: false })} · ${utc4} UTC-4 · ${timeZone}`)),
+        tile({ wide: true, pad: 'lg' }, label('Release'),
+          ...['actual', 'forecast', 'previous'].map((key) => el('div', { class: 'b-row b-row--between' },
+            mono(key), mono(eventValue(event[key], event.unit)))),
+          event.period ? hint(`Period: ${event.period}`) : null,
+          event.unit ? hint(`Unit: ${event.unit}`) : null),
+        btn('Close', { wide: true, variant: 'ghost', onClick: ctx.closeSheet })) });
   }
-
-  function repaint() {
+  function paint() {
+    const rows = visible();
+    const weekTitle = dayStarts.length
+      ? `${dateLabel(dayStarts[0], { month: 'short', day: 'numeric' })} – ${dateLabel(dayStarts[dayStarts.length - 1], { month: 'short', day: 'numeric', year: 'numeric' })}`
+      : `Week ${week ?? 0}`;
+    const grouped = new Map();
+    for (const event of rows) {
+      const key = dayKey(event.time);
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(event);
+    }
+    const days = dayStarts.length ? calendarDays() : [...grouped].map(([key, entries]) => ({ time: entries[0].time, key }));
     render(page,
       titleRow('Weekly events', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Refresh the week',
-        onClick: () => { ctx.go('news'); ctx.toast('Week refreshed', { tone: 'ok' }); } }) }),
+        onClick: () => load(true) }) }),
       tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-        label(`01 // Week`),
-        el('span', { class: 'b-tile__value b-tile__value--xl', text: view.week || 'Nov 9 – 15' }),
-        hint(`${view.count || 146} events · ${view.timeZone || 'Asia/Tehran'} · ${view.stale ? 'saved copy' : 'live'}`),
-        el('div', { class: 'b-grid', style: { gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '6px', marginTop: '16px' } },
-          ...days.map(dayPill))),
-      el('div', { class: 'b-row b-row--wrap' },
-        chip(`IMP  ${importance}  ${view.count || 146}`, { onClick: () => {
-          importance = importance === 'Medium+' ? 'All' : 'Medium+'; repaint();
-        } }),
-        chip(`${country} ⌄`, { onClick: () => { country = 'US'; repaint(); } })),
-      view.stale !== false
-        ? tile({ tone: 'plum', wide: true, art: 'ab', pad: 'lg' },
-            el('div', { class: 'b-row', style: { gap: '12px' } },
-              flower({ glyphIcon: 'alert', color: 'var(--rose)', size: 46, glyphColor: 'var(--on-rose)' }),
-              el('div', { class: 'b-grow' },
-                el('strong', { class: 'b-tile__value b-tile__value--md', text: 'Calendar unreachable' }),
-                hint("Couldn't resolve chartevents-reuters.tradingview.com. Showing saved events."))),
-            el('div', { class: 'b-row b-row--wrap', style: { marginTop: '14px' } },
-              chip('Retry', { active: true, onClick: () => ctx.toast('Retrying the calendar…') }),
-              chip('Open calendar', { onClick: daySheet })))
-        : null,
-      el('div', { class: 'b-row b-row--between' },
-        label(`02 // ${day.label} · Nov ${day.num}`), chip('Today', { sm: true, active: true })),
-      ...events.map(eventCard),
-      hint('Importance and country filters are the same ones the phone sends to the calendar.'));
+        label(`Week ${String(week ?? 0).padStart(2, '0')}`),
+        el('span', { class: 'b-tile__value b-tile__value--xl', text: weekTitle }),
+        hint(`${rows.length} visible · ${events.length} fetched · ${timeZone}${savedCopy ? ' · saved copy' : ''}`),
+        scrollRow(
+          btn('← Previous', { sm: true, variant: 'ghost', onClick: () => { week = (week ?? 0) - 1; load(); } }),
+          btn('This week', { sm: true, variant: 'ghost', onClick: () => { week = 0; load(); } }),
+          btn('Next →', { sm: true, variant: 'ghost', onClick: () => { week = (week ?? 0) + 1; load(); } }),
+          ...days.map((day) => chip(dateLabel(day.time, { weekday: 'short', day: 'numeric' }), { sm: true,
+            active: day.key === dayKey(serverNow || Date.now()), onClick: () => ctx.toast(dateLabel(day.time, { weekday: 'long', month: 'long', day: 'numeric' })) })))),
+      tile({ wide: true, pad: 'lg' }, label('Filters'),
+        el('div', { class: 'b-row b-row--wrap' },
+          select([...IMPORTANCE.map((entry) => ({ id: entry.id,
+            label: `${entry.label} · ${countryEvents().filter((event) => entry.matches(Number(event.importance) || 0)).length}` }))],
+          importance, (value) => { importance = value; paint(); }),
+          select([{ id: '', label: 'All countries' }, ...countries.map((entry) => ({ id: entry, label: entry }))],
+            country, (value) => { country = value; paint(); })),
+        btn('Refresh', { sm: true, disabled: phase === 'loading', onClick: () => load(true) })),
+      phase === 'loading' ? tile({ wide: true, pad: 'lg' }, label('Loading the calendar'),
+        hint('The phone is requesting the feed. This request is limited to 65 seconds.')) : null,
+      failure ? tile({ tone: 'plum', wide: true, pad: 'lg' }, label('Calendar notice'), hint(failure),
+        btn('Retry', { sm: true, onClick: () => load(true) })) : null,
+      ...(phase !== 'loading' && !rows.length ? [tile({ wide: true, pad: 'lg' }, label('No visible events'),
+        hint(events.length ? 'Try another importance or country filter.' : 'The feed returned no events for this week.'),
+        btn('Refresh calendar', { sm: true, onClick: () => load(true) }))] : []),
+      ...days.map((day, index) => tile({ wide: true, pad: 'lg' },
+        el('div', { class: 'b-row b-row--between' }, label(`${String(index + 2).padStart(2, '0')} // ${dateLabel(day.time, { weekday: 'short' })}`),
+          mono(dateLabel(day.time, { month: 'short', day: 'numeric' }))),
+        ...((grouped.get(day.key) || []).sort((a, b) => a.time - b.time).map(eventCard)))));
   }
 
-  repaint();
-  if (ctx.parts[0] === 'day') daySheet();
-  return page;
+  getNewsCountries().then((payload) => { if (!disposed) { countries = payload.countries || []; paint(); } }).catch(() => {});
+  await load();
+  return { node: page, dispose: () => { disposed = true; ++generation; controller?.abort(); window.clearTimeout(timeout); } };
 }

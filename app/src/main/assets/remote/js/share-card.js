@@ -732,3 +732,6 @@ export async function openShareCard(trade) {
   } catch (e) { if (!closed) error.textContent = e.message; }
   return dialog;
 }
+
+/** Bento's card sheet reuses the exact canvas renderer and safe image reader. */
+export { readImage as readShareImage, slotTimeframe as shareSlotTimeframe };

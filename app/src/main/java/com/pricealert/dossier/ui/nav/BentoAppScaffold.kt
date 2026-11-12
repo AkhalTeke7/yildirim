@@ -26,12 +26,14 @@ import androidx.navigation.compose.composable
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.admin.AdminNav
 import com.pricealert.dossier.ui.admin.AdminOverlay
+import com.pricealert.dossier.ui.admin.Gated
 import com.pricealert.dossier.ui.bento.BentoBottomNav
 import com.pricealert.dossier.ui.bento.BentoBrandHeader
 import com.pricealert.dossier.ui.bento.BentoDrawer
 import com.pricealert.dossier.ui.bento.BentoNativeScreen
 import com.pricealert.dossier.ui.bento.BentoViewModels
 import com.pricealert.dossier.ui.bento.rememberBentoViewModels
+import com.pricealert.dossier.ui.bento.bentoGateFor
 import com.pricealert.dossier.ui.bento.bentoRouteFor
 import com.pricealert.dossier.ui.bento.bentoSubtitleFor
 import com.pricealert.dossier.ui.components.GrainOverlay
@@ -55,14 +57,18 @@ private fun BentoRouteBody(
     viewModels: BentoViewModels,
     nav: NavHostController,
 ) {
-    BentoNativeScreen(
-        route = route,
-        settings = settings,
-        appViewModel = appViewModel,
-        viewModels = viewModels,
-        onNavigate = { target -> nav.switchTo(target) },
-        onBack = { nav.popBackStack() },
-    )
+    val screen: @Composable () -> Unit = {
+        BentoNativeScreen(
+            route = route,
+            settings = settings,
+            appViewModel = appViewModel,
+            viewModels = viewModels,
+            onNavigate = { target -> nav.switchTo(target) },
+            onBack = { nav.popBackStack() },
+        )
+    }
+    val feature = bentoGateFor(route)
+    if (feature == null) screen() else Gated(feature) { screen() }
 }
 
 @Composable

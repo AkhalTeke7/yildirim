@@ -1,11 +1,12 @@
 /**
  * Bento themes — the second style's OWN palette set.
  *
- * The classic dashboard reads `themeMode` from the phone's SettingsStore. This
- * document does not: it has five palettes of its own (bento.css), remembers the
- * choice in this browser, and never writes `/api/settings`. That is what "each
- * style has its theme" means here — two independent theme stacks, so switching
- * the interface cannot recolour the other one.
+ * The classic dashboard and the native app read `themeMode` from the phone's
+ * SettingsStore; Bento Settings can still change that phone-wide theme through
+ * `PUT /api/settings`. The Bento document *also* has five palettes of its own
+ * (bento.css) and keeps that local choice in this browser. These are two theme
+ * axes, not one: switching a Bento palette cannot recolour Classic, and the
+ * phone-wide switch cannot overwrite a browser's Bento palette.
  *
  * Custom is not a hue swap either: the two picked colours are expanded into the
  * page, its surfaces, the ink, the hairlines and every coloured tile voice, with

@@ -1,0 +1,1099 @@
+/**
+ * Bento's shared flow sheets — Classic's behaviour, drawn with Bento tiles.
+ *
+ * These are the pieces Classic keeps in its own views/modules: the historical
+ * replay, the analysis day sheet, the journal editor, send-to-journal, and the
+ * inbox article. Bento does not mount Classic's modals: it uses the same shared
+ * logic modules (`replay-timeframes`, `historical-simulation`, `drawing/geometry`,
+ * `image-downscale`, `inbox-article.parseArticle`) and the same `/api/*` payloads,
+ * then draws the controls in the Bento kit's language.
+ */
+
+import {
+  api, report, getSessions, getTrades, getFolders, getStrategies, getJournalPairs,
+  saveTrade, updateTrade, deleteTrade, duplicateTrade, createFolder, createStrategy,
+  deleteStrategy, saveSettings, getHistory, getHistoryProgress, controlHistory,
+  markInboxRead, clearInbox, getNewsCountries,
+} from './actions.js';
+import { parseArticle } from '../views/inbox-article.js';
+import {
+  CARD_THEMES, DEFAULT_THEME, drawShareCard, readShareImage, shareSlotTimeframe,
+} from '../share-card.js';
+import { detectTradePlan, isPosition } from '../drawing/geometry.js';
+import { positionTrace } from '../drawing/position-trace.js';
+import { downscaleImage } from '../image-downscale.js';
+import {
+  aggregateHistory, mergeAggregated, advanceHistoryTrade,
+} from '../historical-simulation.js';
+import {
+  REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS, REPLAY_SEED_BARS, SUPPORTED_MINUTES,
+  MINUTE_MS, bucketStart, minutesForInterval, intervalForMinutes, labelForMinutes,
+  clampLookbackMonths, nextSpeed,
+} from '../replay-timeframes.js';
+import {
+  btn, chip, crumb, el, eyebrow, hint, input, label, mono, openSheet, render,
+  scrollRow, select, textarea, tile, titleRow, candleChart, bar, toast,
+} from './kit.js';
+
+/** A sheet whose body can be repainted without mounting Classic's modal. */
+export function bentoSheet(opts = {}) {
+  const root = el('div', { class: 'b-stack' });
+  const sheet = openSheet({ ...opts, body: root });
+  return {
+    root, panel: sheet.panel,
+    repaint: (...children) => render(root, ...children),
+    close: () => sheet.close(),
+  };
+}
+
+const imageSrc = (value) => /^(?:https?:|data:|blob:)/i.test(String(value || '')) ? value : api.url(value);
+
+function act(ctx, title, call, message, reload) {
+  return btn(title, { wide: true, icon: 'check', onClick: async () => {
+    const answer = await report(ctx, call, message);
+    if (answer.ok) await reload?.();
+  } });
+}
+
+/* ------------------------------------------------------------- journal editor */
+
+const OUTCOMES = ['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'];
+const DIRECTIONS = ['Long', 'Short', 'Analysis'];
+function validDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/** Classic's journal editor validation and payload, on a Bento sheet. */
+export function openTradeEditorSheet(ctx, trade = null, reload = null) {
+  const draft = {
+    pair: trade?.pair || '', journalDate: trade?.journalDate || new Date().toISOString().slice(0, 10),
+    direction: trade?.direction || 'Long', result: trade?.outcome || trade?.result || 'OPEN',
+    strategies: (trade?.strategies || []).slice(),
+    entry: trade?.entry || '', stop: trade?.stop || '', target: trade?.target || '',
+    exit: trade?.exit || '', risk: trade?.risk || '', pnl: trade?.pnl || '', tags: trade?.tags || '',
+    note: trade?.note || '', journal: trade?.journal || 'live',
+    images: (trade?.images || []).map((image) => ({ src: image.src || '', caption: image.caption || '', slot: image.slot ?? null })),
+  };
+  let strategies = [];
+  let pairs = [];
+  let folders = [];
+  let selected = new Set(draft.strategies.length ? draft.strategies : [trade?.strategy].filter(Boolean));
+  const sheet = bentoSheet({ eyebrow: trade ? 'Edit dossier' : 'New dossier', title: trade?.pair || 'Trade dossier' });
+  const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
+  const strategyRow = el('div', { class: 'b-row b-row--wrap' });
+  const imageRow = el('div', { class: 'b-row b-row--wrap' });
+
+  const addImageInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  addImageInput.addEventListener('change', async () => {
+    for (const file of Array.from(addImageInput.files || [])) {
+      try { draft.images.push({ src: await downscaleImage(file), caption: '', slot: null }); }
+      catch (e) { error.textContent = e.message; }
+    }
+    addImageInput.value = '';
+    paintImages();
+  });
+
+  function paintImages() {
+    render(imageRow, ...draft.images.map((image, index) => tile({ pad: 'sm' },
+      el('img', { src: imageSrc(image.src || ''), alt: image.caption || 'Chart',
+        style: { width: '100%', borderRadius: '10px' } }),
+      btn('Remove', { sm: true, variant: 'quiet', onClick: () => { draft.images.splice(index, 1); paintImages(); } }))));
+  }
+  function paintStrategies() {
+    render(strategyRow, ...strategies.map((name) => chip(name, {
+      active: selected.has(name), onClick: () => {
+        if (selected.has(name)) selected.delete(name); else selected.add(name);
+        paintStrategies();
+      },
+    })));
+  }
+  const fields = {
+    pair: input({ value: draft.pair, label: 'Instrument', onInput: (v) => { draft.pair = v; } }),
+    date: input({ value: draft.journalDate, label: 'Date YYYY-MM-DD', mono: true, onInput: (v) => { draft.journalDate = v; } }),
+    direction: select(DIRECTIONS, draft.direction, (v) => { draft.direction = v; }),
+    result: select(OUTCOMES, draft.result, (v) => { draft.result = v; }),
+    entry: input({ value: draft.entry, label: 'Entry', mono: true, onInput: (v) => { draft.entry = v; } }),
+    stop: input({ value: draft.stop, label: 'Stop', mono: true, onInput: (v) => { draft.stop = v; } }),
+    target: input({ value: draft.target, label: 'Target', mono: true, onInput: (v) => { draft.target = v; } }),
+    exit: input({ value: draft.exit, label: 'Exit', mono: true, onInput: (v) => { draft.exit = v; } }),
+    risk: input({ value: draft.risk, label: 'Risk', mono: true, onInput: (v) => { draft.risk = v; } }),
+    pnl: input({ value: draft.pnl, label: 'P&L', mono: true, onInput: (v) => { draft.pnl = v; } }),
+    tags: input({ value: draft.tags, label: 'Tags', onInput: (v) => { draft.tags = v; } }),
+    note: textarea({ value: draft.note, label: 'Notes', onInput: (v) => { draft.note = v; } }),
+    journal: select([{ id: 'live', label: 'Live' }, { id: 'backtest', label: 'Backtest' }], draft.journal,
+      (v) => { draft.journal = v; }),
+    quickStrategy: input({ label: 'Quick add strategy', placeholder: 'Breakout' }),
+  };
+  fields.note.value = draft.note;
+
+  async function save(event) {
+    error.textContent = '';
+    if (!validDate(draft.journalDate)) { error.textContent = 'Enter a valid date in YYYY-MM-DD format'; return; }
+    if (!selected.size) { error.textContent = 'Pick at least one strategy'; return; }
+    if (!draft.note.trim() && !draft.images.length) { error.textContent = 'Add notes or at least one chart'; return; }
+    event.currentTarget.disabled = true;
+    const payload = {
+      ...draft, journalDate: draft.journalDate.trim(), strategies: [...selected],
+      images: draft.images, pnl: draft.pnl.trim(), tags: draft.tags.trim(), note: draft.note.trim(),
+    };
+    if (!trade) payload.createdAt = Date.now();
+    const answer = await report(ctx, () => (trade ? updateTrade(trade.id, payload) : saveTrade(payload)),
+      trade ? 'Trade saved' : 'Trade added');
+    if (!answer.ok) { event.currentTarget.disabled = false; return; }
+    sheet.close();
+    await reload?.();
+  }
+
+  sheet.repaint(
+    crumb('Journal', () => sheet.close()),
+    titleRow(trade ? 'Edit dossier' : 'New dossier'),
+    tile({ wide: true, pad: 'lg' }, label('Instrument'), fields.pair, label('Date'), fields.date,
+      label('Journal'), fields.journal),
+    tile({ wide: true, pad: 'lg' }, label('Direction'), fields.direction, label('Result'), fields.result,
+      label('Entry / stop'), el('div', { class: 'b-grid' }, fields.entry, fields.stop),
+      label('Target / exit'), el('div', { class: 'b-grid' }, fields.target, fields.exit),
+      label('Risk / P&L'), el('div', { class: 'b-grid' }, fields.risk, fields.pnl)),
+    tile({ wide: true, pad: 'lg' }, label('Strategies · one or more'), strategyRow,
+      el('div', { class: 'b-row' }, fields.quickStrategy,
+        btn('Add', { sm: true, variant: 'ghost', onClick: async () => {
+          const name = fields.quickStrategy.value.trim();
+          if (!name) return;
+          const answer = await report(ctx, () => createStrategy(name), 'Strategy added');
+          if (!answer.ok) return;
+          strategies.push(name); selected.add(name); paintStrategies();
+        } }))),
+    tile({ wide: true, pad: 'lg' }, label('Tags'), fields.tags, label('Notes'), fields.note),
+    tile({ wide: true, pad: 'lg' }, label('Charts'), imageRow, addImageInput,
+      btn('Add images', { sm: true, variant: 'ghost', onClick: () => addImageInput.click() })),
+    error,
+    btn(trade ? 'Save dossier' : 'File the dossier', { icon: 'check', wide: true, onClick: save }));
+  paintImages();
+  paintStrategies();
+  Promise.all([
+    getStrategies().then((p) => {
+      strategies = (p.strategies || []).map((s) => typeof s === 'string' ? s : s.name);
+      if (!trade && !selected.size && strategies.length) selected.add(strategies[0]);
+      paintStrategies();
+    }).catch(() => {}),
+    getJournalPairs().then((p) => { pairs = p.pairs || []; }).catch(() => {}),
+    getFolders().then((p) => { folders = p.folders || []; }).catch(() => {}),
+  ]);
+  return sheet;
+}
+
+/* --------------------------------------------------------- analysis day sheet */
+
+export function openCalendarDaySheet(ctx, date, trades, reload = null) {
+  const sheet = bentoSheet({ eyebrow: 'Day dossiers', title: date });
+  const rows = () => (trades() || []).filter((trade) => (trade.journalDate || '').slice(0, 10) === date);
+  function paint() {
+    const list = rows();
+    const decided = list.map((trade) => Number.parseFloat(String(trade.pnl).replace('%', ''))).filter(Number.isFinite);
+    const net = decided.reduce((sum, value) => sum + value, 0);
+    sheet.repaint(
+      crumb('Analyze', () => sheet.close()),
+      titleRow(`Day dossiers · ${date}`),
+      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+        label(`${list.length} trade(s)`),
+        el('span', { class: 'b-tile__value', text: `${net >= 0 ? '+' : ''}${net.toFixed(2)}%` }),
+        hint(`W ${list.filter((t) => String(t.outcome || t.result).toUpperCase() === 'WIN').length} · L ${list.filter((t) => String(t.outcome || t.result).toUpperCase() === 'LOSS').length}`)),
+      ...(list.length ? list.map((trade) => tile({ wide: true, pad: 'lg' },
+        el('div', { class: 'b-row b-row--between' },
+          el('strong', { class: 'b-tile__value b-tile__value--md', text: trade.pair }),
+          mono(trade.outcome || trade.result || 'OPEN')),
+        hint(`${trade.strategy || (trade.strategies || []).join(', ')} · ${trade.pnl || trade.note || ''}`),
+        el('div', { class: 'b-row b-row--wrap' },
+          btn('View', { sm: true, onClick: () => openTradeDetailSheet(ctx, trade, paint, reload) }),
+          btn('Card', { sm: true, variant: 'ghost', onClick: () => openShareCardSheet(ctx, trade) }),
+          btn('Edit', { sm: true, variant: 'ghost', onClick: () => openTradeEditorSheet(ctx, trade, async () => { await reload?.(); paint(); }) }),
+          btn('Duplicate', { sm: true, variant: 'ghost', onClick: () => act(ctx, 'Duplicate', () => duplicateTrade(trade.id), 'Trade duplicated', async () => { await reload?.(); paint(); }) }),
+          btn('Delete', { sm: true, variant: 'quiet', onClick: async () => {
+            if (!window.confirm(`Delete ${trade.pair}?`)) return;
+            const answer = await report(ctx, () => deleteTrade(trade.id), 'Trade deleted');
+            if (answer.ok) { await reload?.(); paint(); }
+          } })))) : tile({ wide: true, pad: 'lg' }, label('No trades on this day'))));
+  }
+  paint();
+  return sheet;
+}
+
+export function openTradeDetailSheet(ctx, trade, reload = null, pageReload = null) {
+  const sheet = bentoSheet({ eyebrow: 'Dossier', title: trade.pair || 'Trade' });
+  const kv = (name, value) => tile({ pad: 'sm' }, label(name), mono(String(value ?? '—')));
+  sheet.repaint(
+    crumb('Journal', () => sheet.close()),
+    titleRow(`${trade.pair || 'Trade'} · ${trade.direction || ''}`),
+    el('div', { class: 'b-grid' },
+      kv('Date', trade.journalDate), kv('Result', trade.outcome || trade.result),
+      kv('Entry', trade.entry), kv('Stop', trade.stop), kv('Target', trade.target),
+      kv('Exit', trade.exit), kv('P&L', trade.pnl), kv('Risk', trade.risk),
+      kv('Strategies', (trade.strategies || []).join(', ') || trade.strategy), kv('Tags', trade.tags)),
+    tile({ wide: true, pad: 'lg' }, label('Notes'), hint(trade.note || '—')),
+    ...(trade.images || []).map((image) => tile({ wide: true, pad: 'sm' },
+      el('img', { src: imageSrc(image.url || image.src || ''), alt: image.caption || 'Chart', style: { width: '100%', borderRadius: '10px' } }))),
+    btn('Share card', { variant: 'ghost', wide: true, onClick: () => openShareCardSheet(ctx, trade) }),
+    btn('Copy summary', { variant: 'quiet', wide: true, onClick: () => shareTradeText(ctx, trade) }),
+    btn('Duplicate', { variant: 'ghost', wide: true, onClick: () => act(ctx, 'Duplicate', () => duplicateTrade(trade.id), 'Trade duplicated', async () => { await reload?.(); await pageReload?.(); }) }),
+    btn('Edit', { wide: true, onClick: () => openTradeEditorSheet(ctx, trade, async () => { await pageReload?.(); await reload?.(); sheet.close(); }) }));
+  return sheet;
+}
+
+async function shareTradeText(ctx, trade) {
+  const text = `${trade.pair} · ${trade.outcome || trade.result || ''} · ${trade.pnl || ''}\n${trade.note || ''}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Trade dossier', text });
+    else { await navigator.clipboard.writeText(text); ctx.toast('Dossier copied', { tone: 'ok' }); }
+  } catch (error) {
+    if (error.name !== 'AbortError') ctx.toast(error.message, { tone: 'error' });
+  }
+}
+
+/**
+ * The same 1200×934 press as Classic's `openShareCard`, in a Bento sheet.
+ * The renderer, presets, theme stocks, canvas export and safe image relay are
+ * shared; only the controls and chrome are Bento. No Classic modal is mounted.
+ */
+export async function openShareCardSheet(ctx, trade) {
+  const sheet = bentoSheet({ eyebrow: 'Share result', title: 'Trade card' });
+  const objectUrls = new Set();
+  const preview = tile({ wide: true, pad: 'lg' }, hint('Preparing preview…'));
+  const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
+  const themeRow = el('div', { class: 'b-row b-row--wrap' });
+  const artworkRow = scrollRow();
+  const chartRow = scrollRow();
+  const nameField = input({ label: 'Name on card', placeholder: 'Your name or handle' });
+  let closed = false, version = 0, canvas = null, cleaned = false;
+  let theme = DEFAULT_THEME, name = '', artwork = '', chartEntry = null;
+  let artworkEntries = [], chartEntries = [];
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = closed = true; version += 1;
+    objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    objectUrls.clear();
+  };
+  const originalClose = sheet.close;
+  sheet.close = () => { cleanup(); originalClose(); };
+  if (typeof MutationObserver === 'function') {
+    const observer = new MutationObserver(() => {
+      if (!sheet.panel.isConnected) { cleanup(); observer.disconnect(); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+  const choice = (label, src, active, onClick, empty = false) => el('button', {
+    class: `b-share-choice${active ? ' b-share-choice--selected' : ''}`, type: 'button',
+    'aria-pressed': String(active), onClick,
+  },
+    empty ? el('span', { class: 'b-share-choice__empty', text: label })
+      : el('img', { src: src ? imageSrc(src) : '', alt: label, loading: 'lazy' }),
+    el('span', { class: 'b-share-choice__label', text: label }));
+  const exportBlob = () => {
+    if (!canvas) throw new Error('Wait for the preview to finish, then try again.');
+    return new Promise((resolve, reject) => {
+      try {
+        canvas.toBlob((blob) => blob ? resolve(blob)
+          : reject(new Error('PNG export failed.')), 'image/png');
+      } catch {
+        reject(new Error('The browser refused to export this card. Pick bundled artwork and a chart attached to the trade.'));
+      }
+    });
+  };
+  const saveBlob = (blob) => {
+    const url = URL.createObjectURL(blob);
+    const link = el('a', { href: url, download: `trade-${trade.id || 'result'}.png` });
+    document.body.append(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  const save = btn('Save PNG', { sm: true, disabled: true, onClick: async () => {
+    try { saveBlob(await exportBlob()); } catch (e) { error.textContent = e.message; }
+  } });
+  const share = btn('Share PNG', { sm: true, variant: 'ghost', disabled: true, onClick: async () => {
+    try {
+      const blob = await exportBlob();
+      const file = new File([blob], `trade-${trade.id || 'result'}.png`, { type: 'image/png' });
+      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file], title: 'Trade result' });
+      } else saveBlob(blob);
+    } catch (e) { if (e.name !== 'AbortError') error.textContent = e.message; }
+  } });
+  const paint = async () => {
+    const generation = ++version;
+    save.disabled = share.disabled = true;
+    error.textContent = '';
+    const artworkSource = artwork, chartSource = chartEntry?.src || '', enteredName = name;
+    try {
+      await Promise.all([
+        document.fonts?.load?.('700 64px Fraunces'),
+        document.fonts?.load?.('500 14px "JetBrains Mono"'),
+        document.fonts?.load?.('400 15px Inter'),
+        document.fonts?.load?.('400 15px Vazirmatn'),
+      ]).catch(() => {});
+      await document.fonts?.ready;
+      const [artworkImage, chartImage] = await Promise.all([
+        readShareImage(artworkSource ? imageSrc(artworkSource) : '', 'artwork', objectUrls),
+        readShareImage(chartSource, 'chart', objectUrls),
+      ]);
+      if (closed || generation !== version || !sheet.panel.isConnected) return;
+      canvas = drawShareCard(el('canvas', { class: 'b-share-canvas', 'aria-label': 'Trade card preview' }), trade, {
+        artwork: artworkImage, chart: chartImage, name: enteredName, theme,
+        timeframe: chartEntry?.timeframe || '', chartLabel: chartEntry?.caption || '',
+      });
+      render(preview, canvas);
+      save.disabled = share.disabled = false;
+    } catch (e) {
+      if (!closed && generation === version) {
+        render(preview, hint('Preview unavailable.'));
+        error.textContent = e.message;
+      }
+    }
+  };
+  const paintChoices = () => {
+    render(themeRow, ...Object.values(CARD_THEMES).map((entry) => chip(entry.label, {
+      sm: true, active: theme === entry.id,
+      onClick: () => { theme = entry.id; paintChoices(); paint(); },
+    })));
+    render(artworkRow,
+      choice('No artwork', '', !artwork, () => { artwork = ''; paintChoices(); paint(); }, true),
+      ...artworkEntries.map((entry) => choice(entry.label, entry.src, artwork === entry.src,
+        () => { artwork = entry.src; paintChoices(); paint(); })));
+    render(chartRow,
+      choice('No chart', '', !chartEntry, () => { chartEntry = null; paintChoices(); paint(); }, true),
+      ...chartEntries.map((entry) => choice(entry.label, entry.src, chartEntry?.src === entry.src,
+        () => { chartEntry = entry; paintChoices(); paint(); })));
+  };
+  sheet.repaint(
+    crumb('Journal', () => sheet.close()),
+    titleRow('Trade card · Share result'),
+    preview,
+    tile({ wide: true, pad: 'lg' }, label('Name on card · optional'), nameField),
+    tile({ wide: true, pad: 'lg' }, label('Card stock'), themeRow),
+    tile({ wide: true, pad: 'lg' }, label('Ink artwork · right side'), artworkRow),
+    tile({ wide: true, pad: 'lg' }, label('Journal chart · bottom'), chartRow),
+    hint('Trade data comes from the journal. Sharing never changes the trade; if system sharing is unavailable, Share PNG saves the image.'),
+    el('div', { class: 'b-row b-row--wrap' }, share, save),
+    error);
+  nameField.addEventListener('input', () => { name = nameField.value; paint(); });
+  try {
+    const response = await fetch('/share-presets.json');
+    if (!response.ok) throw new Error('Share artwork could not be loaded. Please reopen this sheet.');
+    const presets = await response.json();
+    if (closed) return sheet;
+    artworkEntries = presets.artwork || [];
+    chartEntries = (trade.images || []).map((image, index) => ({
+      label: image.caption || `${shareSlotTimeframe(image.slot, index).toUpperCase()} chart`,
+      timeframe: shareSlotTimeframe(image.slot, index), caption: image.caption || '',
+      src: image.url || image.src || '',
+    })).filter((entry) => entry.src);
+    artwork = artworkEntries[0]?.src || '';
+    chartEntry = chartEntries[0] || null;
+    paintChoices();
+    await paint();
+  } catch (e) {
+    if (!closed) { render(preview, hint('Preview unavailable.')); error.textContent = e.message; }
+  }
+  return sheet;
+}
+
+/* -------------------------------------------------------- send to journal */
+
+const pairFromSymbol = (symbol) => String(symbol || '').split(':').pop() || 'XAUUSD';
+function formatJournalPrice(value, precision) {
+  if (!Number.isFinite(value)) return '—';
+  const decimals = Number.isInteger(precision) ? Math.max(2, precision)
+    : Math.abs(value) < 10 ? 5 : Math.abs(value) < 1000 ? 3 : 2;
+  return Number(value).toFixed(decimals);
+}
+function snapshotIntervalMs(snapshot) {
+  const raw = String(snapshot?.interval || '').toUpperCase();
+  const mins = raw.match(/^(\d+)M?$/);
+  if (mins) return Number(mins[1]) * 60_000;
+  const candles = snapshot?.candles || [];
+  return candles.length > 1 ? Math.max(1, candles.at(-1).t - candles.at(-2).t) : 60_000;
+}
+
+/** Same plan detection, verdict, attachments and payload as Classic's sheet. */
+export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onSaved = null } = {}) {
+  if (!snapshot?.symbol) { ctx.toast('Choose an instrument first', { tone: 'error' }); return null; }
+  const drawings = chart?.getDrawings?.() || [];
+  const plan = detectTradePlan(drawings);
+  const position = drawings.find((drawing) => isPosition(drawing.tool)) || null;
+  const verdicts = chart?.getPositionVerdicts?.() || {};
+  const noteDrawing = drawings.find((drawing) => String(drawing.note || '').trim());
+  const isShort = (plan?.direction || '').toLowerCase() === 'short';
+  const stop = Number.isFinite(plan?.stop) ? plan.stop : null;
+  const entry = Number.isFinite(plan?.entry) ? plan.entry : null;
+  const target = Number.isFinite(plan?.target) ? plan.target : null;
+  const ratio = Number.isFinite(plan?.riskReward) ? plan.riskReward : null;
+  const number = (value) => formatJournalPrice(value, snapshot.precision);
+  let verdict = (position && verdicts[position.id]) || null;
+  if (!verdict && snapshot.replay === true && entry && target && stop) {
+    const labelled = drawings.filter((d) => String(d?.note || '').trim() && Number.isFinite(d.t1))
+      .map((d) => (Number.isFinite(d.t2) ? Math.min(d.t1, d.t2) : d.t1));
+    const planStart = labelled.length ? Math.min(...labelled) : snapshot.candles?.[0]?.t;
+    const barMs = snapshotIntervalMs(snapshot);
+    if (Number.isFinite(planStart) && barMs > 0) verdict = positionTrace(snapshot.candles, planStart, entry, target, stop, barMs);
+  }
+  const decided = !!verdict && verdict.closed && verdict.outcome !== 'open';
+  const decidedResult = !decided ? null : verdict.outcome === 'stop' ? 'LOSS'
+    : verdict.outcome === 'target' ? 'WIN'
+      : Number(verdict.rMultiple) < 0 ? 'LOSS' : Number(verdict.rMultiple) > 0 ? 'WIN' : 'BE';
+  const hasPlan = !!(plan && (entry != null || target != null || stop != null));
+  const captured = chart?.toImageDataUrl?.() || null;
+  const sheet = bentoSheet({ eyebrow: 'Send to journal', title: snapshot.symbol });
+  const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
+  const note = textarea({ value: noteDrawing?.note || '', label: 'Note', onInput: () => {} });
+  const chosen = new Set();
+  const extraImages = [];
+  const strategyRow = el('div', { class: 'b-row b-row--wrap' });
+  const journalRow = el('div', { class: 'b-row b-row--wrap' });
+  const attachmentRow = el('div', { class: 'b-row b-row--wrap' });
+  let journalSel = snapshot.replay === true ? 'backtest' : 'live';
+  let folders = [];
+  let known = [];
+  const attachInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  attachInput.addEventListener('change', async () => {
+    for (const file of Array.from(attachInput.files || []).slice(0, 5 - extraImages.length)) {
+      try { extraImages.push(await downscaleImage(file)); } catch (e) { error.textContent = e.message; }
+    }
+    attachInput.value = '';
+    paintAttachments();
+  });
+  function paintAttachments() {
+    render(attachmentRow, ...extraImages.map((src, index) => tile({ pad: 'sm' },
+      el('img', { src, alt: `Attachment ${index + 1}`, style: { width: '100%', borderRadius: '10px' } }),
+      btn('Remove', { sm: true, variant: 'quiet', onClick: () => { extraImages.splice(index, 1); paintAttachments(); } }))));
+  }
+  function paintStrategies() {
+    render(strategyRow, ...known.map((name) => chip(name, {
+      active: chosen.has(name), onClick: () => {
+        if (chosen.has(name)) chosen.delete(name); else chosen.add(name);
+        paintStrategies();
+      },
+    })), !known.length ? hint('No strategies saved yet — add one in the journal.') : null);
+  }
+  function paintJournals() {
+    const list = folders.length ? folders : [{ id: 'live', name: 'Live' }, { id: 'backtest', name: 'Backtest' }];
+    render(journalRow, ...list.map((entry) => chip(entry.name, {
+      active: journalSel === entry.id, onClick: () => { journalSel = entry.id; paintJournals(); },
+    })));
+  }
+  const newFolder = input({ label: 'New journal', placeholder: 'Scalp live' });
+  async function save(event) {
+    event.currentTarget.disabled = true;
+    error.textContent = 'Filing…';
+    try {
+      const [sessions] = await Promise.all([getSessions().catch(() => null)]);
+      const strategies = chosen.size ? [...chosen] : known.slice(0, 1);
+      const stamp = sessions?.now || 'Closed';
+      const now = new Date();
+      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const typed = note.value.trim();
+      const payload = {
+        pair: snapshot.pair || pairFromSymbol(snapshot.symbol), journalDate: date,
+        direction: hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis',
+        result: decided ? decidedResult : hasPlan ? 'OPEN' : 'ANALYSIS',
+        entry: entry != null ? number(entry) : '', exit: decided ? number(verdict.price) : '',
+        target: target != null ? number(target) : '',
+        pnl: decided && Number.isFinite(verdict.rMultiple)
+          ? `${verdict.rMultiple >= 0 ? '+' : ''}${verdict.rMultiple.toFixed(2)}%` : '',
+        risk: ratio ? `1:${ratio.toFixed(2)}` : '', stop: stop != null ? number(stop) : '',
+        timeframe: snapshot.intervalLabel || snapshot.interval || '',
+        note: typed ? `${typed}\n${stamp} · ${time}` : `${stamp} · ${time}`,
+        tags: hasPlan ? `chart,${isShort ? 'Short' : 'Long'}` : 'chart,analysis', strategies,
+        journal: journalSel,
+        images: [...(captured ? [{ src: captured, caption: snapshot.intervalLabel || '', slot: 0 }] : []),
+          ...extraImages.map((src, index) => ({ src, caption: `Attachment ${index + 1}`, slot: index + 1 }))],
+        createdAt: Date.now(),
+      };
+      const saved = await saveTrade(payload);
+      sheet.close();
+      ctx.toast(`Pinned to journal · ${stamp}`, { tone: 'ok' });
+      await onSaved?.(saved);
+    } catch (e) {
+      error.textContent = e.message || 'Could not file the entry';
+      event.currentTarget.disabled = false;
+    }
+  }
+  sheet.repaint(
+    crumb('Markets', () => sheet.close()),
+    titleRow('Send to journal'),
+    captured ? tile({ wide: true, pad: 'sm' }, el('img', { src: captured, alt: 'Chart snapshot', style: { width: '100%', borderRadius: '10px' } })) : null,
+    tile({ wide: true, pad: 'lg' }, label('Plan'),
+      hint(`${hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis'} · entry ${entry != null ? number(entry) : '—'} · stop ${stop != null ? number(stop) : '—'} · target ${target != null ? number(target) : '—'}`),
+      hint(decided ? `The chart decided this trade: ${decidedResult}` : 'Files as OPEN until the box reaches its stop, target or right edge.')),
+    tile({ wide: true, pad: 'lg' }, label('Journal'), journalRow, newFolder,
+      btn('Add journal', { sm: true, variant: 'ghost', onClick: async () => {
+        const name = newFolder.value.trim(); if (!name) return;
+        const answer = await report(ctx, () => createFolder(name), 'Journal created');
+        if (!answer.ok) return;
+        folders.push(answer.result); journalSel = answer.result.id; paintJournals();
+      } })),
+    tile({ wide: true, pad: 'lg' }, label('Strategies'), strategyRow, hint('At least one is needed for Analyze.')),
+    tile({ wide: true, pad: 'lg' }, label('Note'), note),
+    tile({ wide: true, pad: 'lg' }, label('Extra photos · up to 5'), attachmentRow, attachInput,
+      btn('Attach', { sm: true, variant: 'ghost', onClick: () => attachInput.click() })),
+    error, btn('Pin to journal', { icon: 'check', wide: true, onClick: save }));
+  paintStrategies(); paintJournals(); paintAttachments();
+  Promise.all([
+    getFolders().then((p) => { folders = p.folders || []; paintJournals(); }).catch(() => {}),
+    getStrategies().then((p) => {
+      known = (Array.isArray(p) ? p : p.strategies || []).map((s) => typeof s === 'string' ? s : s.name).filter(Boolean);
+      paintStrategies();
+    }).catch(() => {}),
+  ]);
+  return sheet;
+}
+
+/* ------------------------------------------------------------ inbox article */
+
+const safeImage = (url) => {
+  try { return new URL(url, location.origin).origin === location.origin; } catch { return false; }
+};
+
+/** `parseArticle` is Classic's own grammar; only the presentation is Bento. */
+export function openInboxArticleSheet(ctx, item, onRead = null) {
+  const article = parseArticle(item.article, { workerOrigin: location.origin }) || {
+    blocks: [{ type: 'paragraph', text: item.body || '' }], cta: [], options: {}, category: null,
+  };
+  const options = article.options || {};
+  const sheet = bentoSheet({ eyebrow: article.category?.label || 'Announcement', title: item.title || 'Inbox' });
+  sheet.root.lang = article.lang || '';
+  sheet.root.dir = article.dir || (article.lang === 'fa' || article.lang === 'ar' ? 'rtl' : 'ltr');
+
+  const routeAliases = {
+    'journal/analyze': 'analysis', remote: 'server', capabilities: 'capabilities',
+    'chart-style': 'chart-style', indicators: 'indicators',
+  };
+  const track = (kind) => {
+    try { window.dispatchEvent(new CustomEvent('inbox-receipt', { detail: { id: item.id, kind } })); }
+    catch { /* a receipt must never break the article */ }
+  };
+  const runAction = (action) => {
+    const kind = (action || {}).type;
+    if (kind === 'route' && action.route) {
+      const raw = String(action.route).replace(/^#?\/?/, '').toLowerCase();
+      ctx.go(routeAliases[raw] || raw);
+    } else if (kind === 'url' && action.url) {
+      window.open(action.url, '_blank', 'noopener,noreferrer');
+    } else if (kind === 'update') {
+      window.open('https://play.google.com/store/apps/details?id=com.pricealert.dossier', '_blank', 'noopener,noreferrer');
+    } else if (kind === 'dismiss') {
+      sheet.close();
+    }
+    track('clicked');
+  };
+  const image = (url, caption, fit) => safeImage(url)
+    ? tile({ wide: true, pad: 'sm' },
+      el('img', { src: imageSrc(url), alt: caption || '', loading: 'lazy', referrerpolicy: 'no-referrer',
+        style: { width: '100%', borderRadius: '10px', ...(fit === 'contain' ? { objectFit: 'contain' } : {}) } }),
+      caption ? hint(caption) : null) : null;
+
+  function blockNode(block) {
+    switch (block.type) {
+      case 'heading': return el(`h${Math.min(4, Number(block.level) || 2)}`, { class: 'b-title', text: block.text });
+      case 'paragraph': return hint(block.text);
+      case 'list': return tile({ wide: true, pad: 'lg' },
+        el(block.style === 'number' ? 'ol' : 'ul', { class: 'b-stack' },
+          ...(block.items || []).map((text) => el('li', { text }))));
+      case 'image': return image(block.url, block.caption, block.fit);
+      case 'gallery': return tile({ wide: true, pad: 'lg' }, label('Gallery'),
+        ...(block.images || []).map((entry) => image(entry.url, entry.caption)).filter(Boolean));
+      case 'callout': return tile({ tone: 'plum', wide: true, pad: 'lg' },
+        label(block.title || 'Note'), hint(block.text || ''));
+      case 'quote': return tile({ wide: true, pad: 'lg' }, hint(`“${block.text}”`), mono(block.by || ''));
+      case 'stats': return el('div', { class: 'b-grid' },
+        ...(block.items || []).map((stat) => tile({ pad: 'sm' }, label(stat.label || ''), mono(String(stat.value || '')))));
+      case 'linkcard': return btn(block.title || block.url, { variant: 'ghost', wide: true,
+        onClick: () => window.open(block.url, '_blank', 'noopener,noreferrer') });
+      case 'button': return btn(block.label || 'Open', { wide: true, variant: block.style === 'primary' ? 'violet' : 'ghost',
+        onClick: () => runAction(block.action) });
+      case 'divider': return el('hr', { style: { width: '100%', border: 0, borderTop: '1px solid var(--hairline)' } });
+      case 'spacer': return el('div', { style: { height: block.size === 'lg' ? '32px' : '16px' } });
+      case 'code': return tile({ wide: true, pad: 'lg' },
+        el('pre', { style: { overflowX: 'auto', margin: 0 } }, el('code', { text: block.text })));
+      default: return null;
+    }
+  }
+
+  const blocks = (article.blocks || []).map(blockNode).filter(Boolean);
+  const ctas = (article.cta || []).map((cta) => btn(cta.label, {
+    wide: true, variant: cta.style === 'primary' ? 'violet' : 'ghost', onClick: () => runAction(cta.action),
+  }));
+  const shareText = [
+    item.title,
+    article.lead,
+    (article.cta || []).find((cta) => cta.action?.type === 'url')?.action.url
+      || (/^https:\/\//.test(item.url || '') ? item.url : ''),
+  ].filter(Boolean).join('\n\n');
+  const share = () => {
+    if (navigator.share) navigator.share({ text: shareText }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(shareText).catch(() => {});
+  };
+
+  sheet.repaint(
+    crumb('Inbox', () => sheet.close()),
+    titleRow(item.title || 'Announcement'),
+    article.hero?.imageUrl ? image(article.hero.imageUrl, article.hero.caption, article.hero.fit) : null,
+    item.imageUrl ? image(item.imageUrl, item.title) : null,
+    el('div', { class: 'b-row b-row--wrap' },
+      chip(item.level || 'info', { sm: true }),
+      article.category?.label ? chip(article.category.label, { sm: true, active: true }) : null,
+      options.showReadTime !== false && article.readMinutes > 0 ? chip(`${article.readMinutes} min read`, { sm: true }) : null,
+      mono(new Date(Number(item.publishedAt || 0) * 1000).toLocaleString())),
+    article.author?.name ? hint(`By ${article.author.name}`) : null,
+    article.lead ? hint(article.lead) : null,
+    ...blocks,
+    ...ctas,
+    options.showShare !== false ? btn('Share', { wide: true, variant: 'ghost', onClick: share }) : null);
+  if (!item.read) {
+    report(ctx, () => markInboxRead([item.id]), 'Marked as read').then(async (answer) => {
+      if (answer.ok) { item.read = true; await onRead?.(answer.result); }
+    });
+  }
+  return sheet;
+}
+
+/* --------------------------------------------------------- historical replay */
+
+const utcMinus5 = (ms) => new Date(ms - 5 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+
+/**
+ * Bento's historical backtest. Classic's replay logic (aggregation, bucket
+ * clocks, speeds, gap handling and the phone's `action` protocol) is reused
+ * verbatim; the controls and the chart are Bento's.
+ */
+/**
+ * Bento's historical replay: the same download / `open` / `context` / `next`
+ * protocol, reserved-day clock, gap rules and M1 fills as Classic, with the
+ * phone's real chart handed over through `host` when the Markets route supplies
+ * one. The controls are Bento tiles and a Bento floating panel — never Classic's
+ * modal or a second chart engine.
+ */
+export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
+  const sheet = bentoSheet({ eyebrow: 'Historical replay', title: symbol });
+  const overlay = el('div', { class: 'b-replay-panel', role: 'group',
+    'aria-label': 'Historical replay controls', hidden: true });
+  let observer = null;
+  let disposed = false, keepRunning = false, started = false;
+  let downloading = false, stopDownload = false, busy = false, running = false, pendingGap = false;
+  let timer = null, progressTimer = null;
+  let available = false, bars = [], context = [], position = null, trades = [];
+  let uncertain = false, uncertainCount = 0;
+  let oldestMs = 0, lastMs = 0, providerSymbol = '';
+  let timeframe = 1, speed = 1, sessionStart = 0, sessionEnd = 0;
+  let lookbackMonths = REPLAY_LOOKBACK_MONTHS;
+  let message = 'Checking history on the phone…';
+  const contextCache = new Map();
+  const DAY_MS = 86_400_000;
+  const utcMinus5Day = (ms) => new Date(ms - 5 * 3600_000).toISOString().slice(0, 10);
+  const reservedDayStart = (ms) => {
+    const day = new Date(ms - 5 * 3600_000);
+    day.setUTCHours(0, 0, 0, 0);
+    return day.getTime() + 5 * 3600_000;
+  };
+  const calendarMonths = (ms, months) => {
+    const day = new Date(ms - 5 * 3600_000);
+    day.setUTCMonth(day.getUTCMonth() + months);
+    return day.getTime() + 5 * 3600_000;
+  };
+  const setMessage = (text) => { message = text; };
+  const request = (action, extra = {}) => controlHistory({ symbol, action, ...extra });
+
+  const date = input({ value: '2000-01-01', type: 'date', label: 'Start date · UTC−5' });
+  const time = input({ value: '00:00', type: 'time', label: 'Start time · UTC−5' });
+  const lookback = input({ value: String(REPLAY_LOOKBACK_MONTHS), type: 'number', label: 'Months of context' });
+  const rangeNote = hint('');
+  rangeNote.hidden = true;
+  const indexWarning = hint('This index CFD is from a different provider than the live chart; quotes and contract details differ.');
+  indexWarning.hidden = true;
+  const vpnNote = hint('HistData bid M1 · fixed UTC−5 · simulated trades only. If downloading fails or stalls, turn on a VPN (Europe or US) and try again.');
+
+  const downloadButton = btn('Download history', { sm: true, variant: 'ghost', onClick: () => download() });
+  const openButton = btn('Open replay', { sm: true, onClick: () => openReplay() });
+  const playButton = btn('Play', { sm: true, onClick: () => togglePlay() });
+  const nextButton = btn('+1 candle', { sm: true, variant: 'ghost', onClick: () => advance(false, 1).then(paint) });
+  const speedButton = btn('Speed 1×', { sm: true, variant: 'ghost', onClick: () => { speed = nextSpeed(speed); paint(); } });
+  const gapButton = btn('Continue across gap', { sm: true, variant: 'violet', onClick: () => advance(true, 1).then(paint) });
+  const journalButton = btn('Journal', { sm: true, variant: 'ghost', onClick: () => sendJournal() });
+  const exitButton = btn('Exit', { sm: true, variant: 'quiet', onClick: () => exitReplay() });
+  const buttonText = (node, text) => { const span = node.querySelector('span'); if (span) span.textContent = text; };
+
+  function syncControls() {
+    buttonText(downloadButton, downloading ? 'Stop download' : 'Download history');
+    downloadButton.disabled = busy && !downloading;
+    openButton.disabled = !available || busy || downloading || running || started || !!position;
+    buttonText(playButton, running ? 'Pause' : 'Play');
+    buttonText(speedButton, `Speed ${speed}×`);
+    nextButton.disabled = !bars.length || busy || running || pendingGap;
+    playButton.disabled = !bars.length || pendingGap || (!running && busy);
+    gapButton.hidden = !pendingGap;
+  }
+  function timeframeRow() {
+    return scrollRow(...SUPPORTED_MINUTES.map((minutes) => {
+      const value = intervalForMinutes(minutes);
+      return chip(labelForMinutes(minutes), { sm: true, active: timeframe === minutes,
+        onClick: () => setTimeframe(value) });
+    }));
+  }
+  function controlRow() {
+    return el('div', { class: 'b-row b-row--wrap' },
+      playButton, nextButton, speedButton, gapButton, journalButton, exitButton);
+  }
+  function visibleCandles() {
+    return mergeAggregated(context, aggregateHistory(bars, timeframe));
+  }
+  function progress(visible) {
+    const last = bars.at(-1) || visible.at(-1);
+    const span = sessionEnd && sessionStart ? sessionEnd - sessionStart : 0;
+    return { last, ratio: span > 0 && last
+      ? Math.max(0, Math.min(1, (last.t - sessionStart) / span)) : 0 };
+  }
+  function paintOverlay(visible) {
+    const { last, ratio } = progress(visible);
+    render(overlay,
+      el('div', { class: 'b-row b-row--between' },
+        mono(`REPLAY · ${labelForMinutes(timeframe)}`), mono(`${Math.round(ratio * 100)}%`)),
+      bar(ratio * 100, { color: 'var(--accent)' }),
+      el('div', { class: 'b-row b-row--between' },
+        mono(last ? `${utcMinus5(last.t)} · close ${Number(last.c).toFixed(5)}` : '—'),
+        mono(`${bars.length} revealed`)),
+      controlRow(),
+      timeframeRow(),
+      pendingGap ? hint('A stop or target may have been hit inside the gap; continuing assumes the next open.') : null,
+      hint(message));
+    overlay.hidden = false;
+  }
+  function paintPrompt(visible) {
+    const { last, ratio } = progress(visible);
+    const chartNode = visible.length ? candleChart(visible, {
+      symbol: `HISTDATA:${providerSymbol || symbol}`, interval: intervalForMinutes(timeframe),
+      price: last?.c, alertLevel: last?.c, height: 190,
+      timeFormatter: (value) => utcMinus5(Number(value)).slice(11) || '',
+    }) : tile({ wide: true, pad: 'lg' }, label('Replay chart'), hint('Open a start time to reveal history.'));
+    sheet.repaint(
+      crumb('Markets', () => sheet.close()),
+      titleRow(`Historical replay · ${symbol}`),
+      vpnNote, indexWarning, hint(message), rangeNote,
+      tile({ wide: true, pad: 'lg' }, label('Archive'),
+        el('div', { class: 'b-grid' }, date, time, lookback),
+        el('div', { class: 'b-row b-row--wrap' }, downloadButton, openButton),
+        hint('Keep this sheet open while downloading. Stopping keeps completed periods; the newest downloaded day stays on the live chart.')),
+      started ? tile({ wide: true, pad: 'lg' }, label('Revealed history'), chartNode,
+        bar(ratio * 100, { color: 'var(--accent)' }),
+        el('div', { class: 'b-row b-row--between' }, mono(`${Math.round(ratio * 100)}%`),
+          mono(last ? `${utcMinus5(last.t)} · close ${Number(last.c).toFixed(5)}` : '—'))) : null,
+      started ? tile({ wide: true, pad: 'lg' }, label('Replay controls'),
+        timeframeRow(), controlRow(),
+        pendingGap ? hint('A stop or target may have been hit inside the gap; continuing assumes the next open.') : null) : null,
+      hint(host ? 'The replay uses the main chart behind this sheet. Its top timeframes drive the replay; Start replay hands the chart over and leaves Bento controls over the candles.'
+        : "Choose a start time to reveal the phone's stored M1 history."));
+  }
+  function paint() {
+    if (disposed) return;
+    syncControls();
+    const visible = visibleCandles();
+    if (host && started) {
+      if (!host.overlay?.isConnected) { dispose(); return; }
+      host.paint?.({
+        symbol: `HISTDATA:${providerSymbol || symbol}`,
+        interval: intervalForMinutes(timeframe),
+        candles: visible,
+        replay: true,
+        timeframeLabel: `${labelForMinutes(timeframe)} REPLAY`,
+      });
+      paintOverlay(visible);
+      return;
+    }
+    paintPrompt(visible);
+  }
+  function mountOverlay() {
+    if (!host?.overlay) return;
+    if (overlay.parentElement !== host.overlay) host.overlay.replaceChildren(overlay);
+    overlay.hidden = false;
+  }
+
+  async function refreshAvailability() {
+    const info = await getHistory(symbol);
+    available = Boolean(info.available);
+    providerSymbol = info.symbol || '';
+    oldestMs = Number(info.first) || 0;
+    lastMs = Number(info.last) || 0;
+    indexWarning.hidden = !info.differentFeed;
+    setMessage(available ? 'Local history ready. Choose a start date, time and lookback.'
+      : 'No history on this phone yet. Download periods below.');
+    const applyWindow = () => {
+      if (lastMs) date.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
+      else date.removeAttribute('max');
+      const months = clampLookbackMonths(lookback.value);
+      if (oldestMs) {
+        const earliestMs = calendarMonths(oldestMs, months);
+        const floorDay = new Date(earliestMs - 5 * 3600_000);
+        floorDay.setUTCHours(0, 0, 0, 0);
+        let floorMs = floorDay.getTime() + 5 * 3600_000;
+        if (floorMs < earliestMs) floorMs += DAY_MS;
+        const earliest = utcMinus5Day(floorMs);
+        date.min = earliest;
+        if (date.value && date.value < earliest) date.value = earliest;
+        const latest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : 'the newest downloaded day';
+        rangeNote.textContent = `Data through ${utcMinus5Day(lastMs || oldestMs)} (UTC−5) — pick a start between ${earliest} and ${latest}. The final day stays on the chart.`;
+        rangeNote.hidden = false;
+      } else {
+        date.removeAttribute('min');
+        rangeNote.hidden = true;
+      }
+    };
+    applyWindow();
+    lookback.addEventListener('input', applyWindow);
+    if (!date.value || date.value === '2000-01-01') date.value = date.min || utcMinus5Day(oldestMs || Date.now());
+    syncControls();
+    paint();
+  }
+  async function pollProgress() {
+    if (disposed || !downloading) return;
+    try {
+      const state = await getHistoryProgress(symbol);
+      if (downloading && !disposed && state.active && state.message) setMessage(state.message);
+    } catch { /* the download request itself is authoritative */ }
+    if (downloading && !disposed) progressTimer = window.setTimeout(pollProgress, 1000);
+  }
+  async function download() {
+    if (downloading) {
+      stopDownload = true;
+      downloading = false;
+      window.clearTimeout(progressTimer);
+      setMessage('Stopping after the current period finishes on the phone…');
+      syncControls(); paint(); return;
+    }
+    downloading = true; stopDownload = false;
+    syncControls();
+    progressTimer = window.setTimeout(pollProgress, 250);
+    try {
+      setMessage('Requesting available periods from HistData…'); paint();
+      const { periods } = await request('periods');
+      const missing = [];
+      for (let i = 0; i < (periods || []).length && !stopDownload && !disposed; i += 1) {
+        setMessage(`Downloading ${i + 1}/${periods.length} · ${periods[i]}…`); paint();
+        await new Promise((resolve) => window.setTimeout(resolve, 300));
+        if (stopDownload || disposed) break;
+        const result = await request('download', { period: periods[i] });
+        missing.push(...(Array.isArray(result.missing) ? result.missing : []));
+        if (result.imported === undefined || result.imported > 0) available = true;
+      }
+      setMessage(stopDownload ? 'Download stopped; completed periods kept.'
+        : missing.length ? `History partially downloaded. Unavailable: ${missing.join(', ')}. Retry later.`
+          : 'History download complete. Choose a start date and open the replay.');
+    } catch (error) {
+      try { available = Boolean((await getHistory(symbol)).available); } catch { /* keep the last answer */ }
+      setMessage(`${error.message}. Completed periods are kept; retry to resume.`);
+    } finally {
+      downloading = false;
+      window.clearTimeout(progressTimer);
+      syncControls(); paint();
+    }
+  }
+  async function openReplay() {
+    if (busy) return;
+    const start = Date.parse(`${date.value}T${time.value || '00:00'}:00-05:00`);
+    if (!Number.isFinite(start)) { setMessage('Choose a valid start date and time.'); paint(); return; }
+    if (lastMs && start >= reservedDayStart(lastMs)) {
+      setMessage(`Our data runs through ${utcMinus5Day(lastMs)} (UTC−5); the final day stays on the chart.`);
+      paint(); return;
+    }
+    const months = clampLookbackMonths(lookback.value);
+    if (oldestMs && oldestMs > calendarMonths(start, -months)) {
+      setMessage(`That date needs ${months} months of earlier history. The earliest start with that context is ${utcMinus5Day(calendarMonths(oldestMs, months))}.`);
+      paint(); return;
+    }
+    lookbackMonths = months;
+    busy = true; syncControls(); paint();
+    try {
+      const data = await request('open', {
+        date: date.value, time: time.value || '00:00',
+        lookbackMonths, timeframeMinutes: timeframe,
+      });
+      if (!data.found) { setMessage('No downloaded bars at or after this start.'); return; }
+      providerSymbol = data.symbol || providerSymbol;
+      const seed = Array.isArray(data.candles) ? data.candles : [];
+      bars = seed.slice(0, Math.min(seed.length, REPLAY_SEED_BARS));
+      context = Array.isArray(data.context) ? data.context : [];
+      sessionStart = Number(data.start || bars[0]?.t || 0);
+      sessionEnd = Math.min(Number(data.end || bars.at(-1)?.t || 0),
+        lastMs ? reservedDayStart(lastMs) : Number.MAX_SAFE_INTEGER);
+      position = null; trades = []; pendingGap = false; uncertain = false; uncertainCount = 0;
+      contextCache.clear(); contextCache.set(timeframe, { context, contextStart: sessionStart });
+      started = true; keepRunning = Boolean(host);
+      setMessage(`Replay ready · ${context.length} context candles · one ${labelForMinutes(timeframe)} candle per step.`);
+      if (host) {
+        host.enter?.();
+        mountOverlay();
+        sheet.close();
+      }
+      paint();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      busy = false; syncControls(); paint();
+    }
+  }
+  async function advance(allowGap = false, steps = 1) {
+    if (busy || !bars.length || disposed) return false;
+    if (bars.at(-1).t >= sessionEnd) {
+      running = false;
+      setMessage('End of the offered history — the newest downloaded day stays on the chart.');
+      return false;
+    }
+    busy = true;
+    try {
+      const previous = bars.at(-1);
+      const data = await request('next', {
+        after: previous.t, timeframeMinutes: timeframe, positionOpen: !!position,
+        allowGap, steps,
+      });
+      if (disposed) return false;
+      if (data.gap) {
+        pendingGap = true; running = false;
+        setMessage('Gap before the next candle. The outcome inside it is unknown: close now or continue under an assumption.');
+        return false;
+      }
+      if (!data.found) { running = false; setMessage('End of downloaded history.'); return false; }
+      let chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
+      if (!chunk.length) {
+        running = false;
+        setMessage('End of the offered history — the newest downloaded day stays on the chart.');
+        return false;
+      }
+      // Fill only tiny missing M1s inside a bucket that had at least one real
+      // bar. A whole empty bucket (weekend) is never fabricated.
+      if (chunk.length) {
+        const byT = new Map(chunk.map((bar) => [bar.t, bar]));
+        const bucketOpens = bucketStart(chunk[0].t, timeframe);
+        const bucketEnd = bucketOpens + timeframe * MINUTE_MS;
+        const filled = [];
+        let lastClose = previous.c;
+        let hadMissing = false;
+        for (let t = bucketOpens; t < bucketEnd && t < sessionEnd; t += MINUTE_MS) {
+          const real = byT.get(t);
+          if (real) { filled.push(real); lastClose = real.c; }
+          else if (byT.size) { hadMissing = true; filled.push({ t, o: lastClose, h: lastClose, l: lastClose, c: lastClose, v: 0 }); }
+        }
+        if (hadMissing && filled.length) chunk = filled;
+      }
+      let prior = previous, hadGap = false;
+      for (const bar of chunk) {
+        const gap = bar.t - prior.t > timeframe * MINUTE_MS;
+        if (gap) hadGap = true;
+        if (gap && position) uncertain = true;
+        if (position) {
+          const result = advanceHistoryTrade(position, bar);
+          if (result.trade) {
+            trades.push(result.trade);
+            if (uncertain) uncertainCount += 1;
+            uncertain = false; position = null;
+            setMessage(result.trade.ambiguous
+              ? `STOP · ${result.trade.net.toFixed(2)} quote currency — this candle covered both the stop and the target, so the worst case is booked`
+              : `${result.trade.reason} · ${result.trade.net.toFixed(2)} quote currency`);
+          } else position = result.position;
+        }
+        prior = bar;
+      }
+      bars = bars.concat(chunk);
+      pendingGap = false;
+      if (hadGap) setMessage('Data gap before this candle; no missing bars were fabricated.');
+      return true;
+    } catch (error) {
+      setMessage(error.message); return false;
+    } finally {
+      busy = false; paint();
+    }
+  }
+  function togglePlay() {
+    if (running) {
+      running = false; window.clearTimeout(timer); timer = null; paint(); return;
+    }
+    running = true; paint();
+    const step = async () => {
+      if (!running || disposed) return;
+      const begun = window.performance.now();
+      const ok = await advance(false, speed);
+      if (!ok || !running || disposed) { running = false; paint(); return; }
+      timer = window.setTimeout(step, Math.max(0, REPLAY_STEP_MS - (window.performance.now() - begun)));
+    };
+    step();
+  }
+  async function setTimeframe(value) {
+    if (busy) return;
+    const minutes = minutesForInterval(value);
+    if (minutes === timeframe) { paint(); return; }
+    if (running) { running = false; window.clearTimeout(timer); timer = null; }
+    if (!started) { timeframe = minutes; paint(); return; }
+    const cached = contextCache.get(minutes);
+    if (cached) {
+      timeframe = minutes; context = cached.context; sessionStart = sessionStart || 0; paint(); return;
+    }
+    busy = true; paint();
+    try {
+      const data = await request('context', {
+        before: sessionStart, lookbackMonths, timeframeMinutes: minutes,
+      });
+      if (disposed) return;
+      timeframe = minutes;
+      context = Array.isArray(data.context) ? data.context : [];
+      contextCache.set(minutes, { context, contextStart: Number(data.contextStart || sessionStart) });
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      busy = false; paint();
+    }
+  }
+  function sendJournal() {
+    if (host?.onSendToJournal) { host.onSendToJournal(); return; }
+    const visible = visibleCandles();
+    openSendToJournalSheet(ctx, {
+      snapshot: { symbol, interval: intervalForMinutes(timeframe),
+        intervalLabel: `${labelForMinutes(timeframe)} REPLAY`, candles: visible, replay: true },
+    });
+  }
+  function exitReplay() {
+    if (disposed) return;
+    started = false; keepRunning = false; running = false; downloading = false; stopDownload = true;
+    window.clearTimeout(timer); window.clearTimeout(progressTimer);
+    bars = []; context = []; position = null; trades = []; pendingGap = false;
+    sessionStart = 0; sessionEnd = 0; contextCache.clear();
+    overlay.remove();
+    if (sheet.panel.isConnected) sheet.close();
+    host?.exit?.();
+    disposed = true;
+    observer?.disconnect();
+  }
+  function dispose() {
+    if (disposed || (keepRunning && started)) return;
+    running = false; downloading = false; stopDownload = true;
+    window.clearTimeout(timer); window.clearTimeout(progressTimer);
+    overlay.remove();
+    if (started) host?.exit?.();
+    disposed = true;
+    observer?.disconnect();
+  }
+
+  if (typeof MutationObserver === 'function') {
+    observer = new MutationObserver(() => {
+      if (!sheet.panel.isConnected) { observer.disconnect(); dispose(); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+  sheet.setTimeframe = setTimeframe;
+  sheet.getTimeframe = () => intervalForMinutes(timeframe);
+  sheet.exit = exitReplay;
+  paint();
+  refreshAvailability().catch((error) => { setMessage(error.message); paint(); });
+  return sheet;
+}
+
+/* --------------------------------------------------------------- utilities */
+
+/** Feature flags live in the phone; Bento and Classic both read /api/features. */
+export function featureEnabled(features, id) {
+  return (features || []).some((feature) => feature.id === id);
+}

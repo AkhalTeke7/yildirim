@@ -4,8 +4,8 @@ import { region, renderWorkspace } from '../desktop.js';
  * instrument endpoints Classic's Markets panel uses. No SAMPLE palettes.
  */
 import {
-  report, getSkins, getCandleThemes, getPairs, getChart, setSkin, setBackground,
-  setCandles, setHiddenPairs,
+  report, getSkins, getCandleThemes, getChart, setSkin, setBackground,
+  setCandles,
 } from '../actions.js';
 import {
   btn, chip, crumb, el, hint, input, label, mono, render, scrollRow, tile, titleRow, toggle,
@@ -15,12 +15,11 @@ export default async function chartStyleView(ctx) {
   const page = el('div', { class: 'b-stack' });
   let skins = { skins: [], backgrounds: [], style: {}, active: '', background: '' };
   let candles = { themes: [], appearance: {} };
-  let hidden = { hidden: [], pairs: [] };
   let chart = {};
 
   async function reload() {
-    [skins, candles, hidden, chart] = await Promise.all([
-      getSkins(), getCandleThemes(), getPairs(), getChart().catch(() => ({})),
+    [skins, candles, chart] = await Promise.all([
+      getSkins(), getCandleThemes(), getChart().catch(() => ({})),
     ]);
     paint();
   }
@@ -69,30 +68,14 @@ export default async function chartStyleView(ctx) {
       label('Candle parts'), ...parts);
   }
 
-  function hiddenTile() {
-    const chips = (hidden.pairs || []).map((pair) => chip(pair, {
-      active: (hidden.hidden || []).includes(pair),
-      onClick: () => {
-        const has = (hidden.hidden || []).includes(pair);
-        const next = has ? hidden.hidden.filter((entry) => entry !== pair) : [...(hidden.hidden || []), pair];
-        act(() => setHiddenPairs(next), `${next.length} instrument(s) hidden`);
-      },
-    }));
-    return tile({ wide: true, pad: 'lg' }, label('Hidden instruments'),
-      chips.length ? scrollRow(...chips) : hint('No tracked instruments reported.'),
-      btn('Show everything', { sm: true, variant: 'ghost',
-        onClick: () => act(() => setHiddenPairs([]), 'Every instrument visible') }));
-  }
-
   function paint() {
     renderWorkspace(page, 'chart-style',
       region('crumb', crumb('Markets', () => ctx.go('markets'))),
       region('heading', titleRow('Chart style')),
-      region('intro', hint(`${chart.symbol || 'No chart open'} · ${chart.interval || '—'} · ${(hidden.hidden || []).length} hidden instruments`)),
+      region('intro', hint(`${chart.symbol || 'No chart open'} · ${chart.interval || '—'}`)),
       region('skins', skinTile()),
       region('background', backgroundTile()),
       region('candles', candlesTile()),
-      region('hidden', hiddenTile()),
       region('footer', btn('Back to markets', { wide: true, variant: 'ghost', onClick: () => ctx.go('markets') })));
   }
 

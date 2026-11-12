@@ -122,7 +122,7 @@ export default async function newsView(ctx) {
     const released = event.time <= (serverNow || Date.now()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     const level = Number(event.importance) || 0;
-    return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, art: 'bc', pad: 'lg', class: 'b-news-event',
+    return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, pad: 'lg', class: 'b-news-event',
       attrs: { 'data-event': `${event.time}:${event.title}` },
       click: () => eventSheet(event, released, utc4) },
       el('div', { class: 'b-row b-row--wrap' },
@@ -149,10 +149,10 @@ export default async function newsView(ctx) {
             mono(key), mono(eventValue(event[key], event.unit)))),
           event.period ? hint(`Period: ${event.period}`) : null,
           event.unit ? hint(`Unit: ${event.unit}`) : null),
-        btn('Close', { wide: true, variant: 'ghost', onClick: ctx.closeSheet })) };
+        btn('Close', { wide: true, variant: 'ghost', onClick: () => { selectedEvent = null; render(selectionHost, hint('Select an event to see its release details.')); page.querySelectorAll('[data-event]').forEach((node) => node.classList.remove('is-selected')); ctx.closeSheet(); } })) };
     if (window.matchMedia('(min-width: 721px)').matches) {
       page.querySelectorAll('[data-event]').forEach((node) => node.classList.toggle('is-selected', node.dataset.event === `${event.time}:${event.title}`));
-      render(selectionHost, tile({ tone: 'navy', wide: true, art: 'bc', pad: 'lg' },
+      render(selectionHost, tile({ tone: 'navy', wide: true, pad: 'lg' },
         label(details.eyebrow), titleRow(details.title), details.body));
     } else openSheet(details);
   }
@@ -209,7 +209,7 @@ export default async function newsView(ctx) {
 
   function selectFirstEvent() {
     const rows = visible();
-    const event = rows.find((entry) => entry === selectedEvent) || rows[0];
+    const event = rows.find((entry) => entry === selectedEvent);
     if (!event) { render(selectionHost, hint('Select an event to see its release details.')); return; }
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     eventSheet(event, event.time <= (serverNow || Date.now()) && Boolean(String(event.actual ?? '').trim()), utc4);

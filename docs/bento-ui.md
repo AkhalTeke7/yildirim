@@ -355,19 +355,19 @@ disposed routes, and one shared pair of media listeners handles live resize.
 
 | Destination | Spacing treatment |
 | --- | --- |
-| Markets | Full-width plot; no quotes watchlist; context below actions; replay-only rail. |
-| Alerts | Content-aligned feed/history and editor; compact rows and advanced confirmation controls retained. |
+| Markets | Full-width plot; one command bar; grouped/favorite drawing tools; replay-only inspector. |
+| Alerts | Compact feed without history/channel tests; editor is initially closed and uses the shared Classic condition builder. |
 | Journal | Folder/actions and search/filter/cards have independent flows; inspector cannot stretch search rows. |
-| Analysis | Compact hero and filters; data/chart/calendar surfaces remain readable. |
+| Analysis | Filter toolbar above independent trend/calendar and metrics/breakdown columns; bounded curves without endpoint dots. |
 | Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
 | Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |
 | News | Week/feed and filter/selection columns flow independently, including loading/error notices. |
-| AI | Composer follows messages/empty-state content, not a forced viewport-height conversation. |
+| AI | Desktop conversation scrolls independently with skills/provider context and composer kept visible; handset uses a compact skill strip and bounded thread. |
 | Indicators | New-script action follows library, independently of editor height; usable 300px editor minimum. |
 | Server | Devices and live sessions flow independently of address/QR; no 440px empty device card. |
-| Chart style | Presets/candle parts and background/hidden controls form independent columns; compact labelled switch rows. |
+| Chart style | Presets/candle parts and backgrounds form independent columns; hidden-instrument UI removed. |
 | Feedback | No duplicate title or empty error row; empty screenshot attachment card does not stretch to message height. |
-| Settings | Content-aligned panels; existing section actions and all tabs retained. |
+| Settings | Browser-only appearance, full-width engine rows, per-bot save/test, shared spacious provider editor; no hidden/remote tabs. |
 | Inbox | Compact title status/actions; honest empty-state card without a second large heading. |
 | Capabilities | No duplicate page heading; existing endpoint cards remain content-sized. |
 | Pairing gate | Existing dedicated form retained; not a content workspace or fabricated filler. |
@@ -381,3 +381,44 @@ inert/ARIA), avoiding stale inherited visibility/focus during opening.
 Empty space **after** a short page's last item is intentional: an empty inbox or
 a two-question checklist is not padded with invented items merely to fill a
 monitor. No native Compose layout is changed by this web workspace audit.
+
+
+## Workspace revisions — November 2026
+
+- Indicators and chart styling are chart commands, not main-menu destinations.
+  Direct routes still honor the phone feature gates. Desktop mode is main-menu
+  only; the settings navigation no longer repeats it.
+- Alerts have one explicit New alert action and a dismissible editor. The exact
+  shared `buildConfirmationFields` component handles MSS/FVG/IFVG, timeframes
+  and YES/NO requirements; raw confirmation-config keys are not exposed.
+  History and channel tests are not loaded by this page. Delivery tests remain
+  in Settings, and Telegram/Bale each save only their own fields.
+- Provider configuration in AI and Settings uses one spaced Bento composition.
+  Testing persists the current model/base URL before the phone-side test. A
+  saved key is distinct from an activated provider. Existing thread messages
+  are not rewritten when the provider changes. Demo is explicitly offline.
+- AI uses Classic's complete safe Markdown renderer inside chat bubbles rather
+  than splitting the reply into report sections. Numeric epoch strings are
+  normalized; invalid timestamps have no label. The desktop thread has its own
+  scroll area. This verifies frontend transport and display, not credentials
+  or availability of a real external model on a paired phone.
+- Charts keep their canvas mounted when toggling full-viewport mode or opening
+  the indicator overlay. Tools are grouped, favorites persist in browser
+  storage, and the floating palette can be dragged/clamped to the chart. Split
+  layouts retain the drawing toolbar and replay inspector. Old footer/status
+  counts, separate action tiles and the duplicate layout selector are removed.
+- News details have a working inline Close action and a scrollable sticky
+  context column; dismissed details do not immediately reopen. Journal rows
+  separate evidence, trade metadata and P/L instead of absolute preview layers.
+  Server addresses, paired clients, feedback and inbox use purpose-specific
+  compositions instead of the generic one-card form/article treatment.
+
+Validation: the Chromium matrix covers 15 routes at 390/720/768/1024/1440/1920/
+2560px, including mutations and replay. `bento-revisions-browser.cjs` adds the
+new editor/condition payload, bot isolation, chart-overlay/favorites/fullscreen,
+long-chat/Markdown/date, news-dismissal and evidence-overlap checks. Test data
+and intercepted API fixtures are explicitly sample-only. No Android native UI
+or provider backend was changed; native compilation and real-phone delivery
+are not claimed. The Classic DOM smoke currently fails at its focused-pane
+15M assertion (line 503); the same failure reproduces in the unchanged HEAD
+archive. The 51 static guards retain their 10 recorded baseline failures.

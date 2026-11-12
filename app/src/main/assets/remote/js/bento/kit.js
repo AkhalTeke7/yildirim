@@ -158,13 +158,12 @@ export function statTile(opts = {}) {
 export function heroResult(opts = {}) {
   const values = (opts.values || []).map(Number).filter(Number.isFinite);
   const value = Number(opts.value ?? 0);
-  return tile({ tone: opts.tone || 'violet', wide: true, hero: true, art: 'ab', pad: 'lg' },
+  return tile({ tone: opts.tone || 'violet', wide: true, hero: true, pad: 'lg', class: 'b-result-card' },
     el('div', { class: 'b-tile__head' },
       label(opts.label || 'Net result · all time'),
       opts.badge ? el('span', { class: 'b-chip b-chip--active b-chip--sm', text: opts.badge }) : null),
-    el('div', { class: 'b-tile__spark' }, values.length > 1
-      ? sparkline(values, { color: 'var(--accent)', fill: true })
-      : el('span', { class: 'b-spark-empty', text: 'No curve yet' })),
+    values.length > 1 ? el('div', { class: 'b-tile__spark' },
+      sparkline(values, { color: 'var(--accent)', fill: true, dot: false })) : null,
     el('span', { class: 'b-tile__value b-tile__value--xl' },
       Number.isFinite(value) ? signed(value) : '—',
       el('span', { class: 'b-tile__unit', text: opts.unit || '%' })));
@@ -317,14 +316,14 @@ export function sparkline(values, opts = {}) {
   const line = points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
   const color = opts.color || 'var(--accent)';
   const id = `spark-${Math.random().toString(36).slice(2, 9)}`;
-  return svgEl('svg', { class: 'b-spark', viewBox: '0 0 100 40', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+  return svgEl('svg', { class: 'b-spark', viewBox: '0 0 100 40', preserveAspectRatio: 'none', style: opts.height ? `height:${opts.height}px` : null, 'aria-hidden': 'true' },
     svgEl('defs', {}, svgEl('linearGradient', { id, x1: '0', y1: '0', x2: '0', y2: '1' },
       svgEl('stop', { offset: '0%', 'stop-color': color, 'stop-opacity': '.34' }),
       svgEl('stop', { offset: '100%', 'stop-color': color, 'stop-opacity': '0' }))),
     opts.fill ? svgEl('path', { d: `${line} L100,40 L0,40 Z`, fill: `url(#${id})` }) : null,
     svgEl('path', { d: line, fill: 'none', stroke: color, 'stroke-width': opts.width || 1.8,
       'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }),
-    opts.dot === false ? null : svgEl('circle', {
+    opts.dot !== true ? null : svgEl('circle', {
       cx: points.at(-1)[0], cy: points.at(-1)[1], r: 1.6, fill: color,
     }));
 }

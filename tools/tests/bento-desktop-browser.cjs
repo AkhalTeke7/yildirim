@@ -52,7 +52,7 @@ async function main() {
     await page.waitForSelector(`.b-route-view--${route.split('/')[0]}`, { timeout: 15000 });
     assert(!(await page.locator('.b-screen').innerText()).includes('This page could not be drawn'), route);
     await page.evaluate(() => document.fonts.ready);
-    if (route.split('/')[0] === 'markets') await page.waitForFunction(() => !document.querySelector('.b-region--footer')?.textContent.includes('Loading chart…'));
+    if (route.split('/')[0] === 'markets') await page.waitForFunction(() => !document.querySelector('.b-market-commandbar')?.textContent.includes('Loading chart…'));
   }
   // Neither the chart connection nor optional preferences may gate mounting.
   let releaseChart, releaseSkin;
@@ -64,10 +64,10 @@ async function main() {
   page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/markets/quotes') quoteRequests++; });
   await page.goto(`${base}/bento.html#/markets`);
   await page.waitForSelector('.b-route-view--markets', { timeout: 5000 });
-  assert((await page.locator('.b-region--footer').innerText()).includes('Loading chart…'));
+  assert((await page.locator('.b-market-commandbar').innerText()).includes('Loading chart…'));
   assert(await page.getByRole('button', { name: 'Open the menu', exact: true }).isVisible());
   releaseChart();
-  await page.waitForFunction(() => !document.querySelector('.b-region--footer')?.textContent.includes('Loading chart…'));
+  await page.waitForFunction(() => !document.querySelector('.b-market-commandbar')?.textContent.includes('Loading chart…'));
   assert.equal(await page.getByText('Live quotes', { exact: true }).count(), 0);
   assert.equal(quoteRequests, 0, 'Removed watchlist must not fetch its unused quote endpoint');
   const compact = await page.evaluate(() => {
@@ -77,7 +77,7 @@ async function main() {
   });
   assert(compact.gap >= 0 && compact.gap < 30, JSON.stringify(compact));
   assert(compact.width > compact.viewport * .85, JSON.stringify(compact));
-  assert(compact.after >= 0 && compact.after < 30, JSON.stringify(compact));
+  assert.equal(await page.locator('.b-region--actions').isVisible(), false, 'Removed action tiles stay removed');
   assert(compact.height < 1600, 'No watchlist-sized whitespace');
   releaseSkin();
   await page.unroute('**/api/markets/chart');
@@ -85,11 +85,11 @@ async function main() {
   await page.route('**/api/markets/chart', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Chart connection failed · test' }) }));
   await page.reload();
   await page.waitForSelector('.b-route-view--markets');
-  await page.locator('.b-region--footer').getByText(/Chart connection failed · test/).waitFor();
-  assert(await page.getByRole('button', { name: 'Refresh', exact: true }).isVisible());
+  await page.locator('.b-market-commandbar').getByText(/Chart connection failed · test/).waitFor();
+  assert(await page.getByRole('button', { name: 'Refresh chart', exact: true }).isVisible());
   await page.unroute('**/api/markets/chart');
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('.b-region--footer')?.textContent.includes('Chart connection failed · test'));
+  await page.getByRole('button', { name: 'Refresh chart', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('.b-market-commandbar')?.textContent.includes('Chart connection failed · test'));
   console.log('OK - immediate Markets mount with held chart/skin responses, no quotes fetch, compact full-width plot and failed chart retry');
   for (const width of [768, 1024, 1440, 1920, 2560, 390, 720]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -110,7 +110,7 @@ async function main() {
         assert(!geometry.sidebar && !geometry.tabs, `${route} starts with the desktop drawer closed and no handset tabs`);
         assert(geometry.main.width >= width - 65, `${route} reclaims the sidebar column`);
         assert.equal(await page.locator('.b-desktop-menu-toggle').getAttribute('aria-expanded'), 'false');
-        await page.locator(`.b-desktop-link[data-route="${route}"][aria-current="page"]`).waitFor({ state: 'attached' });
+        if (!['indicators', 'chart-style'].includes(route)) await page.locator(`.b-desktop-link[data-route="${route}"][aria-current="page"]`).waitFor({ state: 'attached' });
       } else {
         assert(geometry.app.width <= 480, `${route} retains the original handset width`);
         assert(!geometry.sidebar && geometry.tabs, `${route} retains handset navigation`);
@@ -227,7 +227,7 @@ async function main() {
   await page.waitForSelector('.b-desktop-sidebar.is-open', { state: 'hidden' });
   await openMenu();
   await page.locator('.b-desktop-sidebar').getByRole('button', { name: 'Close the menu', exact: true }).click();
-  for (const route of ROUTES) {
+  for (const route of ROUTES.filter((id) => !['indicators', 'chart-style'].includes(id))) {
     await openMenu();
     await page.locator(`.b-desktop-link[data-route="${route}"]`).click();
     await page.waitForSelector(`.b-route-view--${route}`);
@@ -272,6 +272,10 @@ async function main() {
   await page.locator('.b-sheet').getByRole('button', { name: 'Four panes', exact: true }).click();
   await page.waitForSelector('.b-workspace--markets.is-split[data-pane-count="4"]');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => {
+    const boxes = [...document.querySelectorAll('.b-chart-frame')].map((node) => node.getBoundingClientRect());
+    return boxes.length === 4 && Math.abs(boxes[0].y - boxes[1].y) < 2 && boxes[2].y > boxes[0].y;
+  });
   const panes = await page.locator('.b-chart-frame').evaluateAll((nodes) => nodes.map((node) => {
     const box = node.getBoundingClientRect(), canvas = node.querySelector('canvas');
     return { x: box.x, y: box.y, w: box.width, h: box.height, pixels: canvas?.width, css: canvas?.getBoundingClientRect().width };
@@ -290,7 +294,9 @@ async function main() {
     Math.abs(canvas.width - Math.round(canvas.getBoundingClientRect().width * devicePixelRatio)) <= 1));
   await cdp.send('Emulation.clearDeviceMetricsOverride');
   await cdp.detach();
-  await page.locator('.b-market-layouts').getByRole('button', { name: 'One chart', exact: true }).click();
+  await page.getByRole('button', { name: 'Chart layout', exact: true }).click();
+  await page.locator('.b-sheet').getByRole('button', { name: 'One chart', exact: true }).click();
+  await page.keyboard.press('Escape');
   await page.waitForSelector('.b-workspace--markets:not(.is-split)');
   await page.getByRole('button', { name: 'Fullscreen chart', exact: true }).click();
   await page.waitForSelector('.b-workspace--markets.is-fullscreen');
@@ -299,7 +305,7 @@ async function main() {
   await page.waitForSelector('.b-workspace--markets:not(.is-fullscreen)');
 
   // Desktop replay setup is alongside the original chart, never a fake chart.
-  await page.locator('.b-market-quick-actions').getByRole('button', { name: /Replay backtest/ }).click();
+  await page.locator('.b-market-commandbar').getByRole('button', { name: 'Replay', exact: true }).click();
   await page.waitForSelector('.b-market-replay-prompt input[type="date"]');
   assert.equal(await page.locator('.b-sheet').count(), 0);
   if (screenshots) await page.screenshot({ path: path.join(screenshots, 'replay-setup.png'), fullPage: true });
@@ -307,7 +313,7 @@ async function main() {
   await page.waitForSelector('.b-workspace--markets:not(.is-replay-setup)');
   // The fixture has local M1 history from Sep 2023 to Jan 2024. Exercise the
   // actual replay engine rather than stopping at its setup form.
-  await page.locator('.b-market-quick-actions').getByRole('button', { name: /Replay backtest/ }).click();
+  await page.locator('.b-market-commandbar').getByRole('button', { name: 'Replay', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('.b-market-replay-prompt input[type="date"]')?.disabled
     && document.querySelector('.b-market-replay-prompt')?.innerText.includes('Local history ready'));
   await page.locator('.b-market-replay-prompt input[type="date"]').fill('2023-12-15');
@@ -362,6 +368,8 @@ async function main() {
   await page.locator('.b-region--groups .b-list-row').first().click();
   await page.waitForFunction((value) => document.querySelector('.b-checklist-desktop-plan .b-donut__value').textContent !== value, before);
   await go('alerts');
+  assert.equal(await page.locator('.b-alert-editor').isVisible(), false);
+  await page.getByRole('button', { name: 'New alert', exact: true }).first().click();
   await page.locator('.b-alert-editor').getByLabel('Target price').fill('4200');
   await page.route('**/api/alerts', (route) => route.request().method() === 'POST'
     ? route.fulfill({ status: 503, json: { error: 'Audit alert unavailable' } }) : route.continue());
@@ -419,11 +427,12 @@ async function main() {
   await page.waitForFunction(() => document.querySelector('.b-region--conversation')?.innerText.includes('Preview console'));
   await page.locator('.b-ai-provider-details').getByRole('button', { name: 'Provider keys', exact: true }).click();
   const providerRequest = requestFor('/api/ai/providers', 'POST');
-  await page.locator('.b-sheet').getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('.b-sheet').getByRole('button', { name: 'Configure', exact: true }).first().click();
+  await page.locator('.b-sheet').getByRole('button', { name: 'Save key', exact: true }).click();
   assert.equal((await providerRequest).postDataJSON().apiKey, '', 'a masked key is not echoed back');
   await page.keyboard.press('Escape');
   await go('settings');
-  for (const section of ['engine', 'bots', 'ai', 'skills', 'hidden', 'remote', 'appearance']) {
+  for (const section of ['engine', 'bots', 'ai', 'skills', 'appearance']) {
     await page.locator(`.b-settings-nav a[href="#/settings/${section}"]`).click();
     await page.waitForSelector(`.b-route-view--settings[data-subroute="${section}"]`);
     assert(!(await page.locator('.b-screen').innerText()).includes('This page could not be drawn'));

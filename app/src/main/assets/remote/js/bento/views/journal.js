@@ -123,7 +123,7 @@ export default async function journalView(ctx) {
 
   function tradeRow(trade) {
     const positive = Number(trade.pnlValue ?? Number.parseFloat(trade.pnl)) >= 0;
-    return el('button', { class: 'b-list-row', type: 'button',
+    return el('button', { class: 'b-list-row b-trade-row', type: 'button',
       'aria-pressed': String(String(selectedId) === String(trade.id)),
       onClick: () => {
         selectedId = trade.id; detailDismissed = false;
@@ -138,7 +138,8 @@ export default async function journalView(ctx) {
       text: String(trade.outcome || trade.result || (positive ? 'WIN' : 'LOSS')).slice(0, 4) }),
       el('div', { class: 'b-grow' },
         el('div', { class: 'b-list-row__title', text: trade.pair || '—' }),
-        el('div', { class: 'b-list-row__sub', text: `${(trade.strategies || []).join(', ') || trade.strategy || '—'} · ${trade.journalDate || ''}` })),
+        el('div', { class: 'b-list-row__sub', text: `${(trade.strategies || []).join(', ') || trade.strategy || 'No strategy'} · ${trade.journalDate || ''}` }),
+        el('div', { class: 'b-trade-metadata', text: [trade.side || trade.direction, trade.entry ? `Entry ${trade.entry}` : '', trade.stop ? `SL ${trade.stop}` : '', trade.target ? `TP ${trade.target}` : '', trade.note].filter(Boolean).join(' · ') })),
       el('div', { class: 'b-list-row__value', style: { color: positive ? 'var(--accent)' : 'var(--rose)' },
         text: trade.pnl || `${signed(Number(trade.pnlValue || 0))}%` }));
   }
@@ -151,7 +152,7 @@ export default async function journalView(ctx) {
     const stats = data.stats;
     const equity = stats.equity || [];
     renderWorkspace(page, 'journal',
-      region('heading', titleRow('Trade dossiers', { right: circleBtn('plus', { variant: 'accent', size: 'sm', label: 'New dossier', onClick: () => openTradeEditorSheet(ctx, null, reload) }) })),
+      region('heading', titleRow('Trade dossiers')),
       region('folders', scrollRow(
         chip('+ New', { onClick: () => openTradeEditorSheet(ctx, null, reload) }),
         chip('All', { active: journal === 'all', onClick: () => { journal = 'all'; paint(); } }),

@@ -1,4 +1,5 @@
-import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
+import indicatorsView from './indicators.js';
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * Markets — Bento's chart document, Classic's chart behaviour.
  *
@@ -12,14 +13,14 @@ import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
 import {
   api, report, getChart, getMarketPairs, getSkins, getCandleThemes, getPanes,
   getDrawings, openChart, setPaneLayout, openPane, refreshMarkets, setSkin,
-  setBackground, setCandles, setDrawings, setHiddenPairs, getPairs,
-  getAlerts, saveAlert, getAttached, runIndicator, hideAttachment, query, getChecklist, getSessions,
+  setBackground, setCandles, setDrawings,
+  getAlerts, saveAlert, getAttached, runIndicator, query,
 } from '../actions.js';
 import { openSendToJournalSheet, openHistoricalBacktestSheet } from '../flows.js';
 import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../../chart.js';
 import {
   ALERT_CONDITIONS, applyConditionSelect, conditionHelp, DEFAULT_CONFIRMATION_CONFIG,
-  selectValueForDraft,
+  selectValueForDraft, buildConfirmationFields,
 } from '../../alert-condition.js';
 import {
   btn, chip, circleBtn, crumb, el, hint, input, label, mono, openSheet, render,
@@ -38,12 +39,25 @@ export default async function marketsView(ctx) {
   const paneHost = el('div', { class: 'b-grid' });
   const indicatorHost = el('div', { class: 'b-stack' });
   const footer = el('div', { class: 'b-stack' });
-  const desktopControls = el('div', { class: 'b-desktop-only b-market-desktop-controls' });
+  const desktopControls = el('div', { class: 'b-market-desktop-controls' });
   const quickActions = el('div', { class: 'b-desktop-only b-market-quick-actions' });
   const contextHost = el('div', { class: 'b-desktop-only b-stack b-market-context' });
   const replayPromptHost = el('div', { class: 'b-desktop-only b-market-replay-prompt' });
   const replayInspector = el('div', { class: 'b-desktop-only b-replay-inspector' });
   const layoutHost = el('div', { class: 'b-desktop-only b-market-layouts' });
+  const favoritesHost = el('div', { class: 'b-tool-favorites', role: 'toolbar', 'aria-label': 'Favorite drawing tools' });
+  chartRoot.append(favoritesHost);
+  let pinnedTools = [];
+  try { pinnedTools = JSON.parse(localStorage.getItem('bento.pinnedTools') || '["trend","h","rect"]'); } catch {}
+  if (!Array.isArray(pinnedTools)) pinnedTools = [];
+  let indicatorPanel = null;
+  let indicatorView = null;
+  let fullscreen = ctx.parts[0] === 'fullscreen';
+  const favoritesObserver = new ResizeObserver(() => {
+    favoritesHost.style.left = `${Math.max(0, Math.min(parseFloat(favoritesHost.style.left) || 48, chartRoot.clientWidth - favoritesHost.offsetWidth))}px`;
+    favoritesHost.style.top = `${Math.max(0, Math.min(parseFloat(favoritesHost.style.top) || 12, chartRoot.clientHeight - favoritesHost.offsetHeight))}px`;
+  });
+  favoritesObserver.observe(chartRoot);
   let snapshot = { symbol: '', interval: '', candles: [], loading: true, status: 'Loading chart…' };
   let pairs = [];
   let intervals = [];
@@ -52,7 +66,6 @@ export default async function marketsView(ctx) {
   let candleThemes = { themes: [], appearance: {} };
   let panes = { layouts: [], panes: [] };
   let alerts = [];
-  let hidden = [];
   let indicators = [];
   let hiddenIndicators = new Set();
   let activeTool = 'none';
@@ -77,7 +90,7 @@ export default async function marketsView(ctx) {
   chartRoot.append(replayOverlay);
 
   renderWorkspace(page, 'markets',
-    region('heading', titleRow('Markets', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Refresh', onClick: reload }) })),
+    region('heading', titleRow('Markets')),
     region('controls', controls, desktopControls, layoutHost), region('plot', chartRoot),
     region('tools', toolsHost), region('actions', actionsHost, quickActions),
     region('panes', paneHost), region('indicators', indicatorHost), region('quotes', replayPromptHost, replayInspector), region('context', contextHost), region('footer', footer));
@@ -100,8 +113,6 @@ export default async function marketsView(ctx) {
     optional(getCandleThemes(), (payload) => { candleThemes = payload; chart.setStyle(chartStyle()); });
     optional(getPanes(), (payload) => { panes = payload; mountPanes(); });
     optional(getAlerts(), (payload) => { alerts = payload.alerts || []; chart.setAlerts(alerts.filter((alert) => alert.symbol === snapshot.symbol)); });
-    optional(getPairs(), (payload) => { hidden = payload.hidden || []; });
-    if (window.matchMedia('(min-width: 721px)').matches) loadDesktopContext();
     try {
       const chartPayload = await getChart();
       if (!current()) return;
@@ -113,21 +124,6 @@ export default async function marketsView(ctx) {
       if (!current()) return;
       applyChart({ loading: false, failed: true, status: error.message || 'Chart unavailable' });
     }
-  }
-
-  async function loadDesktopContext() {
-    const [checklist, sessions] = await Promise.all([getChecklist().catch(() => null), getSessions().catch(() => null)]);
-    if (disposed) return;
-    render(contextHost,
-      checklist ? tile({ tone: 'lime', wide: true, art: 'bc', pad: 'sm', click: () => ctx.go('checklist') },
-        el('div', { class: 'b-row' }, el('div', { class: 'b-market-check-ring' },
-          donut(checklist.total ? 100 * checklist.done / checklist.total : 0, { value: String(checklist.done || 0), thickness: 10, parts: [{ value: checklist.done || 0, color: 'var(--on-accent)' }, { value: Math.max(0, (checklist.total || 0) - (checklist.done || 0)), color: '#0002' }] })),
-        el('div', {}, label('Pre-trade checklist'), el('strong', { text: 'Before you enter' }), hint(`${Math.max(0, (checklist.total || 0) - (checklist.done || 0))} left to check`)))) : null,
-      sessions ? tile({ tone: 'teal', wide: true, art: 'bc', pad: 'sm', click: () => ctx.go('sessions') },
-        label(sessions.now || 'Market sessions'), el('strong', { class: 'b-tile__value', text: sessions.clock || '—' }),
-        hint(sessions.overlap ? `${sessions.overlap.label} · ${sessions.overlap.times}` : sessions.zone || 'Local time')) : null,
-      tile({ tone: 'plum', wide: true, pad: 'sm', click: () => ctx.go('alerts') }, label(`Armed alerts · ${alerts.filter((alert) => alert.enabled).length}`),
-        ...alerts.filter((alert) => alert.enabled).slice(0, 3).map((alert) => hint(`${alert.pair || alert.symbol} · ${alert.targetInput ?? alert.target ?? '—'}`))));
   }
 
   function chartStyle() {
@@ -173,90 +169,42 @@ export default async function marketsView(ctx) {
   function paint() {
     const current = pairs.find((pair) => pair.symbol === (snapshot.liveSymbol || snapshot.symbol));
     const price = quotes.get(snapshot.symbol)?.price || snapshot.candles?.at(-1)?.c;
-    render(controls,
-      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-        el('div', { class: 'b-row b-row--between' },
-          el('strong', { class: 'b-tile__value', text: current?.pair || snapshot.symbol || 'No chart open' }),
-          chip(snapshot.interval || '—', { sm: true, active: true })),
-        el('div', { class: 'b-row b-row--between' },
-          mono(price ? Number(price).toFixed(current?.fixed ?? 5) : '—'),
-          mono(snapshot.status || (snapshot.loading ? 'Loading' : snapshot.failed ? 'Failed' : 'Idle'))),
-        hint(`${snapshot.candles?.length || 0} bars · ${pairs.length} instruments · ${hidden.length} hidden`),
-        el('div', { class: 'b-grid', style: { marginTop: '12px' } },
-          tile({ flat: true, pad: 'sm' }, label('Instrument'),
-            select(pairs.map((pair) => ({ id: pair.symbol, label: pair.pair })), snapshot.symbol, (value) => openSymbol(value))),
-          tile({ flat: true, pad: 'sm' }, label('Timeframe'),
-            select(intervals.map((entry) => ({ id: entry.value, label: entry.label })), snapshot.interval, chooseInterval)),
-          tile({ flat: true, pad: 'sm' }, label('Bars'),
-            select(BAR_OPTIONS.map((value) => ({ id: String(value), label: String(value) })), String(bars), (value) => { bars = Number(value); openSymbol(snapshot.symbol, snapshot.interval); })))),
-      hint('The phone follows this chart. Drawings, skins and alerts are shared with the Classic dashboard.'));
     paintDesktopControls(current, price);
     paintTools();
-    render(actionsHost,
-      scrollRow(
-        btn('Alert line', { sm: true, variant: 'violet', icon: 'bell', onClick: () => { chart.setAlertMode(true); ctx.toast('Tap the chart to set a price alert'); } }),
-        btn('Indicators', { sm: true, icon: 'activity', onClick: () => ctx.go('indicators') }),
-        btn('Split view', { sm: true, variant: 'ghost', icon: 'rect', onClick: panesSheet }),
-        btn('Snapshot', { sm: true, variant: 'ghost', icon: 'image', onClick: sendJournal }),
-        btn('Fullscreen', { sm: true, variant: 'ghost', icon: 'fullscreen', onClick: () => ctx.go('markets/fullscreen') }),
-        btn('Replay', { sm: true, variant: 'ghost', icon: 'clock', onClick: startReplay }),
-        btn('Chart style', { sm: true, variant: 'ghost', icon: 'palette', onClick: styleSheet }),
-        btn('Hidden', { sm: true, variant: 'ghost', icon: 'eye', onClick: hiddenSheet }),
-        btn('Refresh', { sm: true, variant: 'ghost', icon: 'refresh', onClick: () => report(ctx, refreshMarkets, 'Quotes refreshed').then(reload) })),
-      el('div', { class: 'b-grid' },
-        btn('Undo', { sm: true, variant: 'quiet', onClick: () => chart.undo() }),
-        btn('Redo', { sm: true, variant: 'quiet', onClick: () => chart.redo() }),
-        btn('Clear drawings', { sm: true, variant: 'quiet', onClick: () => chart.clearDrawings() }),
-        btn('Reset view', { sm: true, variant: 'quiet', onClick: () => chart.resetView() })),
-      btn('Send to journal', { icon: 'book', wide: true, onClick: sendJournal }));
-    render(indicatorHost, label('On chart'),
-      ...(indicators.length ? indicators.map((item) => el('div', { class: 'b-row b-row--between' },
-        el('span', { text: item.title || item.name || 'Study' }),
-        toggle(!hiddenIndicators.has(item.id), (visible) => toggleIndicator(item, !visible)))) : [hint('No indicators attached.')]));
-    render(quickActions,
-      desktopAction('Alert line', 'Drag a horizontal level on the chart, then release to create an alert.', 'violet', 'bell', () => { chart.setAlertMode(true); ctx.toast('Tap the chart to set a price alert'); }),
-      desktopAction('Replay backtest', 'Local history · simulated trades only.', 'lime', 'clock', startReplay),
-      desktopAction('Send to journal', 'Snapshot, notes, session and time are saved with your dossier.', 'teal', 'book', sendJournal));
     page.classList.toggle('is-replaying', replaying);
-    render(footer,
-      hint(`Serving ${snapshot.status || 'idle'} · ${panes.panes?.length || 1} pane(s) · ${alerts.length} alert(s).`),
-      btn('Open the alerts', { wide: true, variant: 'ghost', onClick: () => ctx.go('alerts') }));
-    chartRoot.style.height = ctx.parts[0] === 'fullscreen' ? '70vh' : '320px';
+    render(footer);
+    chartRoot.style.height = fullscreen ? 'calc(100dvh - 160px)' : '420px';
     chart.redraw();
-  }
-
-  function desktopAction(title, description, tone, glyph, action) {
-    return tile({ tone, art: 'bc', pad: 'sm', click: action },
-      el('div', { class: 'b-row b-row--between' }, flower({ glyphIcon: glyph, color: 'currentColor', size: 32 }), icon('chevronRight', 16)),
-      el('strong', { text: title }), hint(description));
   }
 
   function paintDesktopControls(current, price) {
     render(desktopControls,
       el('div', { class: 'b-market-instrument' }, flower({ glyph: ({ XAUUSD: 'Au', XAGUSD: 'Ag', BTCUSD: '₿', EURUSD: 'Eu', GBPUSD: '£' })[String(snapshot.symbol).split(':').pop()] || current?.pair?.slice(0, 2) || '—', color: 'var(--accent)', size: 32 }),
-        select(pairs.map((pair) => ({ id: pair.symbol, label: pair.pair })), snapshot.liveSymbol || snapshot.symbol, openSymbol),
+        btn(current?.pair || snapshot.symbol || 'Choose instrument', { variant: 'quiet', onClick: instrumentPicker }),
         mono(price ? Number(price).toFixed(current?.fixed ?? 5) : '—')),
       el('div', { class: 'b-timeframes', role: 'tablist', 'aria-label': 'Chart timeframe' },
         ...intervals.map((entry) => el('button', { class: `b-timeframes__item${entry.value === snapshot.interval ? ' is-active' : ''}`,
           type: 'button', role: 'tab', 'aria-selected': String(entry.value === snapshot.interval), text: entry.label, onClick: () => chooseInterval(entry.value) }))),
       circleBtn('layers', { size: 'sm', label: 'Chart layout', onClick: panesSheet }),
-      circleBtn('fullscreen', { variant: 'accent', size: 'sm', label: ctx.parts[0] === 'fullscreen' ? 'Exit fullscreen' : 'Fullscreen chart',
-        onClick: () => ctx.go(ctx.parts[0] === 'fullscreen' ? 'markets' : 'markets/fullscreen') }),
+      circleBtn('fullscreen', { variant: 'accent', size: 'sm', label: fullscreen ? 'Exit fullscreen' : 'Fullscreen chart',
+        onClick: toggleFullscreen }),
       el('div', { class: 'b-market-commandbar' },
         select(BAR_OPTIONS.map((value) => ({ id: String(value), label: `${value} bars` })), String(bars), (value) => { bars = Number(value); openSymbol(snapshot.symbol, snapshot.interval); }),
-        btn(`Indicators · ${indicators.length}`, { sm: true, variant: 'ghost', onClick: () => ctx.go('indicators') }),
+        hint(snapshot.loading ? 'Loading chart…' : snapshot.failed ? snapshot.status : ''),
+        btn(`Indicators · ${indicators.length}`, { sm: true, variant: 'ghost', onClick: openIndicators }),
         btn('Chart style', { sm: true, variant: 'ghost', icon: 'palette', onClick: styleSheet }),
+        btn('Alert', { sm: true, icon: 'bell', onClick: () => { chart.setAlertMode(true); ctx.toast('Tap the chart to set a price alert'); } }),
+        btn('Replay', { sm: true, variant: 'ghost', icon: 'clock', onClick: startReplay }),
+        btn('Journal', { sm: true, variant: 'ghost', icon: 'book', onClick: sendJournal }),
+        btn('Checklist', { sm: true, variant: 'quiet', onClick: () => ctx.go('checklist') }),
+        btn('Sessions', { sm: true, variant: 'quiet', onClick: () => ctx.go('sessions') }),
+        circleBtn('refresh', { size: 'sm', label: 'Refresh chart', onClick: () => report(ctx, refreshMarkets, 'Markets refreshed').then(reload) }),
         el('div', { class: 'b-grow' }),
         circleBtn('undo', { size: 'sm', label: 'Undo drawing', onClick: () => chart.undo() }),
         circleBtn('redo', { size: 'sm', label: 'Redo drawing', onClick: () => chart.redo() }),
-        circleBtn('trash', { size: 'sm', label: 'Clear drawings', onClick: () => chart.clearDrawings() }),
+
         btn('Reset view', { sm: true, variant: 'quiet', onClick: () => chart.resetView() })));
-    render(layoutHost, label('Chart layout'), ...(panes.layouts || []).map((layout) => chip(layout.label, {
-      active: layout.active, sm: true, onClick: async () => {
-        const answer = await report(ctx, () => setPaneLayout(layout.id), 'Layout changed');
-        if (answer.ok) { panes = await getPanes(); mountPanes(); paint(); }
-      },
-    })));
+    render(layoutHost);
     page.classList.toggle('is-split', (panes.panes?.length || 1) > 1);
     page.dataset.layout = panes.layout || panes.id || 'single';
     page.dataset.paneCount = String(panes.panes?.length || 1);
@@ -265,18 +213,77 @@ export default async function marketsView(ctx) {
     if (replaying) desktopControls.prepend(chip('Historical replay · simulated only', { active: true, sm: true }));
   }
 
-  function paintTools() {
-    render(toolsHost, label('Drawing tools'),
-      scrollRow(...DRAWING_TOOLS.map((tool) => chip(tool.label, {
-        active: activeTool === tool.id, sm: true,
-        onClick: () => { activeTool = tool.id; chart.setTool(tool.id); paintTools(); },
-      }))),
-      hint('Tap a drawing to edit its note, lock it, duplicate it or arm a time alert.'),
-      el('div', { class: 'b-desktop-only b-market-toolrail', role: 'toolbar', 'aria-label': 'Drawing tools' },
-        ...DRAWING_TOOLS.map((tool) => circleBtn(({ ray: 'arrowUpRight', line: 'line', h: 'hline', v: 'text', ellipse: 'target', fib: 'levels', channel: 'layers', measure: 'sliders', long: 'arrowUp', short: 'arrowDown', erase: 'trash', none: 'cursor' })[tool.id] || tool.icon, { size: 'sm', label: tool.label,
-          variant: activeTool === tool.id ? 'accent' : 'plain',
-          onClick: () => { activeTool = tool.id; chart.setTool(tool.id); paintTools(); } }))));
+  function toolGlyph(tool) {
+    return ({ ray: 'arrowUpRight', line: 'line', h: 'hline', v: 'text', ellipse: 'target', fib: 'levels', channel: 'layers', measure: 'sliders', long: 'arrowUp', short: 'arrowDown', erase: 'trash', none: 'cursor' })[tool.id] || tool.icon;
   }
+  function useTool(id) { activeTool = id; chart.setTool(id); paintTools(); }
+  function paintTools() {
+    const groups = { Pointer: ['none', 'erase'], Lines: ['trend', 'ray', 'line', 'h', 'v'],
+      Shapes: ['rect', 'ellipse', 'fib', 'channel'], Positions: ['long', 'short'], Annotate: ['brush', 'text', 'measure'] };
+    render(toolsHost, el('div', { class: 'b-market-toolrail', role: 'toolbar', 'aria-label': 'Drawing tools' },
+      ...Object.entries(groups).map(([name, ids]) => {
+        const selected = DRAWING_TOOLS.find((tool) => ids.includes(activeTool) && tool.id === activeTool) || DRAWING_TOOLS.find((tool) => tool.id === ids[0]);
+        return circleBtn(toolGlyph(selected), { size: 'sm', label: `${name} tools`, variant: ids.includes(activeTool) ? 'accent' : 'plain', onClick: () => {
+          openSheet({ eyebrow: 'Drawing tools', title: name, body: el('div', { class: 'b-stack b-tool-choices' },
+            ...DRAWING_TOOLS.filter((tool) => ids.includes(tool.id)).map((tool) => el('div', { class: 'b-row b-row--between' },
+              btn(tool.label, { variant: activeTool === tool.id ? 'accent' : 'ghost', icon: toolGlyph(tool), onClick: () => { useTool(tool.id); ctx.closeSheet(); } }),
+              circleBtn('star', { size: 'sm', label: `Favorite ${tool.label}`, variant: pinnedTools.includes(tool.id) ? 'accent' : 'plain', onClick: (event) => {
+                pinnedTools = pinnedTools.includes(tool.id) ? pinnedTools.filter((id) => id !== tool.id) : [...pinnedTools, tool.id];
+                try { localStorage.setItem('bento.pinnedTools', JSON.stringify(pinnedTools)); } catch {}
+                event.currentTarget.classList.toggle('b-circle--accent', pinnedTools.includes(tool.id)); paintTools();
+              } })))) });
+        } });
+      }), circleBtn('trash', { size: 'sm', label: 'Clear drawings', onClick: () => chart.clearDrawings() })));
+    const grip = el('button', { type: 'button', class: 'b-favorites-grip', text: '⠿', 'aria-label': 'Move favorite tools' });
+    grip.addEventListener('pointerdown', (event) => {
+      event.preventDefault(); grip.setPointerCapture(event.pointerId);
+      const box = favoritesHost.getBoundingClientRect(), parent = chartRoot.getBoundingClientRect();
+      const dx = event.clientX - box.left, dy = event.clientY - box.top;
+      grip.onpointermove = (move) => {
+        favoritesHost.style.left = `${Math.max(0, Math.min(parent.width - box.width, move.clientX - parent.left - dx))}px`;
+        favoritesHost.style.top = `${Math.max(0, Math.min(parent.height - box.height, move.clientY - parent.top - dy))}px`;
+      };
+      grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; };
+    });
+    render(favoritesHost, grip, ...DRAWING_TOOLS.filter((tool) => pinnedTools.includes(tool.id)).map((tool) => circleBtn(toolGlyph(tool), {
+      size: 'sm', label: tool.label, variant: activeTool === tool.id ? 'accent' : 'plain', onClick: () => useTool(tool.id) })));
+    favoritesHost.hidden = pinnedTools.length === 0;
+  }
+  function instrumentPicker() {
+    const results = el('div', { class: 'b-stack b-instrument-results' });
+    const search = input({ label: 'Search instruments', placeholder: 'Search instruments…', onInput: paintResults });
+    function paintResults(value = '') {
+      const rows = pairs.filter((pair) => `${pair.pair} ${pair.symbol}`.toLowerCase().includes(value.toLowerCase()));
+      render(results, ...(rows.length ? rows.map((pair) => btn(pair.pair, { variant: pair.symbol === snapshot.symbol ? 'accent' : 'ghost',
+        onClick: () => { ctx.closeSheet(); openSymbol(pair.symbol); } })) : [hint('No matching instruments.')]));
+    }
+    paintResults(); openSheet({ eyebrow: 'Markets', title: 'Choose instrument', body: el('div', { class: 'b-stack' }, search, results) }); search.focus();
+  }
+  async function openIndicators() {
+    if (indicatorPanel) return;
+    indicatorPanel = el('section', { class: 'b-chart-indicator-panel', role: 'dialog', 'aria-label': 'Chart indicators' });
+    const close = () => { indicatorView?.dispose?.(); indicatorView = null; indicatorPanel?.remove(); indicatorPanel = null; loadInsights(); };
+    const panel = indicatorPanel;
+    const body = el('div', { class: 'b-indicator-panel-body' }, hint('Loading indicators…'));
+    indicatorPanel.append(titleRow('Chart indicators', { right: circleBtn('close', { size: 'sm', label: 'Close chart indicators', onClick: close }) }), body);
+    document.body.append(indicatorPanel);
+    try {
+      const view = await indicatorsView(ctx);
+      if (indicatorPanel !== panel || disposed) { view.dispose?.(); return; }
+      indicatorView = view; render(body, view.node || view);
+    } catch (error) { render(body, hint(error.message)); }
+  }
+  function toggleFullscreen() {
+    fullscreen = !fullscreen;
+    page.classList.toggle('is-fullscreen', fullscreen);
+    paint(); requestAnimationFrame(() => { chart.redraw(); paneCharts.forEach((entry) => entry.chart.redraw()); });
+  }
+  const exitFullscreen = (event) => {
+    if (event.key !== 'Escape' || document.querySelector('.b-sheet')) return;
+    if (indicatorPanel) { indicatorView?.dispose?.(); indicatorView = null; indicatorPanel.remove(); indicatorPanel = null; loadInsights(); }
+    else if (fullscreen) toggleFullscreen();
+  };
+  document.addEventListener('keydown', exitFullscreen);
 
   async function chooseInterval(value) {
     if (replaying && historySheet?.setTimeframe) await historySheet.setTimeframe(value);
@@ -404,46 +411,23 @@ export default async function marketsView(ctx) {
     return sheet;
   }
 
-  function hiddenSheet() {
-    const sheet = openSheet({ eyebrow: 'Watchlist', title: 'Hidden instruments', body: el('div', { class: 'b-stack' }) });
-    const root = sheet.body.firstElementChild;
-    function repaint() {
-      render(root,
-        titleRow('Hidden instruments'),
-        hint(`${hidden.length} of ${pairs.length} hidden. Hidden instruments stay tracked.`),
-        scrollRow(...pairs.map((pair) => chip(pair.pair, { active: hidden.includes(pair.pair),
-          onClick: () => choose(pair.pair) }))),
-        btn('Show everything', { wide: true, variant: 'ghost', onClick: () => save([]) }));
-    }
-    async function save(next) {
-      const answer = await report(ctx, () => setHiddenPairs(next), `${next.length} instrument(s) hidden`);
-      if (answer.ok) { hidden = answer.result.hidden || next; paint(); repaint(); }
-    }
-    function choose(pair) {
-      save(hidden.includes(pair) ? hidden.filter((entry) => entry !== pair) : [...hidden, pair]);
-    }
-    repaint();
-    return sheet;
-  }
-
   function panesSheet() {
     const sheet = openSheet({ eyebrow: 'Chart panes', title: 'Split view', body: el('div', { class: 'b-stack' }) });
     const root = sheet.body.firstElementChild;
     function repaint() {
       render(root,
-        titleRow('Split view'),
         hint(`${panes.panes?.length || 1} pane(s) · ${panes.label || 'single'}`),
         scrollRow(...(panes.layouts || []).map((layout) => chip(layout.label, {
           active: layout.active, onClick: () => report(ctx, () => setPaneLayout(layout.id), 'Layout changed').then(async () => {
             panes = await getPanes(); mountPanes(); repaint(); paint();
           }),
         }))),
-        ...(panes.panes || []).map((pane, index) => tile({ wide: true, pad: 'lg' }, label(`Pane ${index + 1}`),
+        ...(panes.panes || []).map((pane, index) => tile({ wide: true, pad: 'lg', class: 'b-form-card' }, label(`Pane ${index + 1}`), label('Instrument'),
           select(pairs.map((pair) => ({ id: pair.symbol, label: pair.pair })), pane.symbol, (symbol) => report(ctx,
             () => openPane({ index, symbol, interval: pane.interval || snapshot.interval, bars }), 'Pane opened').then(async () => {
               panes = await getPanes(); mountPanes(); repaint();
             })),
-          select(intervals.map((entry) => ({ id: entry.value, label: entry.label })), pane.interval, (interval) => report(ctx,
+          label('Timeframe'), select(intervals.map((entry) => ({ id: entry.value, label: entry.label })), pane.interval, (interval) => report(ctx,
             () => openPane({ index, symbol: pane.symbol || snapshot.symbol, interval, bars }), 'Pane opened').then(async () => {
               panes = await getPanes(); mountPanes(); repaint();
             })))));
@@ -507,16 +491,6 @@ export default async function marketsView(ctx) {
     } catch (error) { if (!disposed) ctx.toast(error.message, { tone: 'error' }); }
   }
 
-  async function toggleIndicator(item, hiddenNow) {
-    const next = new Set(hiddenIndicators);
-    if (hiddenNow) next.add(item.id); else next.delete(item.id);
-    hiddenIndicators = next;
-    try {
-      await hideAttachment(item.id, { symbol: snapshot.symbol, interval: snapshot.interval, hidden: hiddenNow });
-      await loadInsights();
-    } catch (error) { ctx.toast(error.message, { tone: 'error' }); await loadInsights(); }
-  }
-
   function alertSheet(price, sourceSymbol = snapshot.symbol) {
     chart.setAlertMode(false);
     const pair = pairs.find((entry) => entry.symbol === sourceSymbol);
@@ -529,13 +503,16 @@ export default async function marketsView(ctx) {
     const condition = select(ALERT_CONDITIONS.map(([id, title]) => ({ id, label: title })), 'none', (value) => {
       applyConditionSelect(draft, value);
       help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
+      confirmation.sync();
     });
     const help = hint(conditionHelp(draft.confirmationMode, draft.confirmationConfig));
+    const confirmation = buildConfirmationFields(draft, { selectNode: condition, onSummaryChange: () => { help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig); } });
+    confirmation.classList.add('b-confirmation-fields');
     const target = input({ value: draft.target, label: 'Target', mono: true, onInput: (value) => { draft.target = value; } });
     const note = input({ label: 'Note', onInput: (value) => { draft.note = value; } });
     const sheet = openSheet({ eyebrow: 'Price alert', title: pair.pair,
       body: el('div', { class: 'b-stack' },
-        tile({ wide: true, pad: 'lg' }, label('Target'), target, label('Condition'), condition, help, label('Note'), note),
+        tile({ wide: true, pad: 'lg' }, label('Target'), target, label('Condition'), condition, help, confirmation, label('Note'), note),
         btn('Arm alert', { icon: 'check', wide: true, onClick: async () => {
           const value = Number(draft.target);
           if (!Number.isFinite(value) || value <= 0) { ctx.toast('Enter a positive target price', { tone: 'error' }); return; }
@@ -599,7 +576,7 @@ export default async function marketsView(ctx) {
   }
   initialise().catch((error) => { if (!disposed) ctx.toast(error.message, { tone: 'error' }); });
 
-  off = [onDesktopEnter(() => { if (!disposed) loadDesktopContext(); }),
+  off = [
     ctx.on?.('chart.update', (data) => { if (data && !replaying) applyChart(data); }),
     ctx.on?.('quotes.update', (data) => {
       (data?.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));
@@ -617,7 +594,9 @@ export default async function marketsView(ctx) {
   return {
     node: page,
     dispose: () => {
+    document.removeEventListener('keydown', exitFullscreen); indicatorView?.dispose?.(); indicatorPanel?.remove();
       disposed = true;
+      favoritesObserver.disconnect();
       historySheet?.exit?.();
       window.clearTimeout(drawingTimer);
       off.forEach((dispose) => dispose());

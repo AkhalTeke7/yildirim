@@ -35,14 +35,14 @@ export default async function inboxView(ctx) {
       el('div', { class: 'b-row b-row--wrap' },
         btn('Mark all read', { sm: true, disabled: !view.unread, onClick: () => act(() => markInboxRead(), 'All marked read') }),
         btn('Clear', { sm: true, variant: 'quiet', onClick: () => act(() => clearInbox(), 'Inbox cleared') })),
-      ...(items.length ? items.map((item) => tile({ tone: item.read ? '' : 'violet', wide: true, art: 'ab', pad: 'lg',
+      ...(items.length ? items.map((item) => tile({ tone: item.read ? '' : 'violet', wide: true, pad: 'lg', class: 'b-inbox-card',
         click: () => open(item) },
         el('div', { class: 'b-row b-row--between' },
           el('strong', { class: 'b-tile__value b-tile__value--md', text: item.title || 'Announcement' }),
           item.read ? null : chip('NEW', { sm: true, active: true })),
         item.imageUrl ? el('img', { src: imageSrc(item.imageUrl), alt: item.title || '', loading: 'lazy',
-          style: { width: '100%', borderRadius: '10px', marginTop: '10px' } }) : null,
-        hint(item.body || ''),
+          style: { width: '100%', height: '180px', objectFit: 'cover', borderRadius: '14px' } }) : null,
+        el('p', { class: 'b-inbox-excerpt', text: item.body || '' }),
         mono(dateFormat.format(new Date(Number(item.publishedAt || 0) * 1000))))) : [tile({ wide: true, pad: 'lg' },
           label('No announcements yet'), hint('Messages from the Yildirim team show up here.'))]));
   }

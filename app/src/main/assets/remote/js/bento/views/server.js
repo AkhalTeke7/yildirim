@@ -32,6 +32,10 @@ export default async function serverView(ctx) {
     try { await navigator.clipboard.writeText(value); ctx.toast('Address copied', { tone: 'ok' }); }
     catch (error) { ctx.toast(error.message || 'Clipboard refused', { tone: 'error' }); }
   }
+  function clientCard(name, detail, action) {
+    return tile({ pad: 'lg', class: 'b-client-card' }, label('Browser connection'),
+      el('strong', { text: name || 'Unnamed browser' }), detail ? hint(detail) : null, action);
+  }
   function paint() {
     if (!status) return;
     const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim' });
@@ -45,14 +49,14 @@ export default async function serverView(ctx) {
           tile({ flat: true, pad: 'sm' }, label('Requests'), mono(String(status.requestsServed ?? 0))),
           tile({ flat: true, pad: 'sm' }, label('Browsers'), mono(String(status.clients ?? (devices.sessions || []).length))),
           tile({ flat: true, pad: 'sm' }, label('Paired'), mono(`${status.devices ?? (devices.devices || []).length} / ${status.maxDevices || 24}`))))),
-      region('address', tile({ wide: true, pad: 'lg' }, label('Address'),
+      region('address', tile({ wide: true, pad: 'lg', class: 'b-address-card b-form-card' }, label('01 · Reach this phone'), titleRow('Connection addresses'),
         ...[['Dashboard', status.url], ['Direct IP', status.ipUrl], ['VPN-safe', status.loopbackUrl]]
           .filter(([, value]) => value && value !== location.origin)
-          .map(([name, value]) => el('div', { class: 'b-row b-row--between' }, mono(name), mono(value),
+          .map(([name, value]) => el('div', { class: 'b-address-row' }, label(name), mono(value),
             btn('Copy', { sm: true, variant: 'ghost', onClick: () => copy(value) }))),
-        hostname,
+        label('Local hostname'), hostname,
         btn('Save local name', { sm: true, onClick: () => act(() => setHostname(hostname.value.trim()), 'Local name saved') }))),
-      region('pairing', tile({ wide: true, pad: 'lg' }, label('Pairing'),
+      region('pairing', tile({ tone: 'violet', wide: true, pad: 'lg', class: 'b-pairing-card' }, label('02 · Pair a browser'),
         pairing ? el('div', { class: 'b-row b-row--wrap' },
           el('span', { class: 'b-tile__value', text: pairing.code || '—' }),
           chip(`${pairing.remainingSeconds ?? 0}s`, { sm: true })) : hint('No active code'),
@@ -60,13 +64,12 @@ export default async function serverView(ctx) {
         el('img', { src: api.url('/api/remote/qr.png?size=320'), alt: 'Pairing QR', style: { width: '160px', borderRadius: '12px', marginTop: '12px' } }),
         btn('New pairing code', { sm: true, onClick: () => act(newPairingCode, 'New pairing code issued') }))),
       region('devices', tile({ wide: true, pad: 'lg' }, label('Paired devices'),
-        ...(devices.devices || []).map((device) => el('div', { class: 'b-row b-row--between' },
-          el('span', { text: device.name || device.id }),
+        ...(devices.devices || []).map((device) => clientCard(device.name || device.id, device.address || device.lastSeen || '',
           btn('Revoke', { sm: true, variant: 'quiet', onClick: () => act(() => revokeDevice(device.id), 'Device revoked') }))),
         (devices.devices || []).length ? btn('Revoke every device', { sm: true, variant: 'quiet', onClick: () => act(revokeAllDevices, 'All pairings revoked') }) : hint('No paired browsers.'))),
       region('sessions', tile({ wide: true, pad: 'lg' }, label('Live sessions'),
-        ...(devices.sessions || []).map((client) => el('div', { class: 'b-row b-row--between' },
-          mono(client.name || client.id), mono(client.address || ''))))),
+        ...(devices.sessions || []).map((client) => clientCard(client.name || client.id, client.address || '', chip('Connected', { active: true, sm: true }))),
+        !(devices.sessions || []).length ? hint('No live browser sessions.') : null)),
       region('info', tile({ wide: true, pad: 'lg' }, label('This phone'),
         mono(info ? `${info.appName || 'Yildirim'} ${info.versionName || ''}` : 'Version unavailable'))),
       region('actions', el('div', { class: 'b-grid' },

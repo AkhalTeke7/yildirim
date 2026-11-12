@@ -1081,3 +1081,23 @@ absence of desktop wrapper nodes below 721px. Stress fixtures add tall evidence
 and library content without mutating server data; viewport round trips verify
 mobile source order/search state and empty-result recovery. Fresh browser groups
 bound the memory cost of the single-process headless Chromium used in CI.
+
+
+### Bento workspace revision interactions
+
+```sh
+npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
+node tools/tests/bento-revisions-browser.cjs
+```
+
+Uses the local sample preview and real Chromium. Checks initially closed alert
+editing and Classic condition payloads; per-bot saves; removed settings/menu
+entries; indicator overlay without route/canvas replacement; grouped/starred
+and draggable drawing tools; fullscreen Escape; mobile instrument search;
+long-thread independent chat scrolling with safe Markdown/code/tables and date
+normalization; news Close; journal preview separation and dot-free curves.
+For minimal Linux images, Chromium's bundled al2023 libraries may need extracting
+and adding to `LD_LIBRARY_PATH`. No real phone/provider delivery is implied.
+The existing `bento-desktop-browser.cjs` retains its 15-route × 7-width matrix
+and now follows the revised chart command bar, explicit alert creation and
+shared provider configuration flow.

@@ -422,3 +422,52 @@ or provider backend was changed; native compilation and real-phone delivery
 are not claimed. The Classic DOM smoke currently fails at its focused-pane
 15M assertion (line 503); the same failure reproduces in the unchanged HEAD
 archive. The 51 static guards retain their 10 recorded baseline failures.
+
+
+## Shared Classic chart workspace (supersedes the Bento chart controller)
+
+The chart section now mounts `js/views/markets.js` itself inside the Bento shell.
+`js/bento/views/markets.js` is a small lifecycle adapter, not a second implementation
+of drawing menus, pane focus, studies, alerts, replay, or journal capture. Other
+routes, including Alerts, retain their own existing Bento compositions.
+
+`classic-chart-surface.js` loads the canonical `styles/dossier.css` once and wraps
+it in CSS `@scope (.b-classic-chart)`. Root palette tokens are localized to each
+surface and mapped to the selected Bento browser palette. The body-level Classic
+modal/toast/tooltip portals receive the same boundary while Markets is mounted;
+navigation closes dialogs and removes those boundary classes. The shared CSS is
+not loaded globally into Bento, and no duplicate stylesheet snapshot is checked
+in. Requires a browser/WebView supporting CSS `@scope`.
+
+Functionality comes directly from the canonical chart: drawing families and
+starred draggable favorites, selection/group style menus, text and position
+editing, undo/redo and persistence, pane focus with independent instruments and
+intervals, per-pane study controls, in-chart indicator editor, price/box/time
+alerts, fullscreen, historical replay and PNG capture to journal. The phone
+retains its existing drawing-sync tool limitations; unsupported sync tools keep
+Classic's browser-local persistence. Saved Bento favorites migrate only if a
+Classic preference does not already exist.
+
+The shared controller additionally paints candles independently of optional
+appearance requests, displays chart request failures with Retry rather than an
+unexplained Idle canvas, refreshes the selected pane's ticker after opening a
+symbol, and accepts an AbortSignal so route changes release its chart/listeners
+while initial requests are still pending. Existing symbol/interval and
+fullscreen/backtest/send deep links are retained by the adapter/shared view.
+
+Validation: `bento-classic-chart-browser.cjs` covers tool pin/drag/drawing sync,
+undo/redo, four canvases, pane symbol/timeframe payloads, fullscreen with indicator
+modal and Escape ordering, chart-placed alert, real PNG journal payload, replay
+step/play/pause/exit, responsive sizing, portal cleanup and navigation during a
+held initial request. The existing 15-route/seven-width suite retains immediate
+mount, held optional response, failure/retry, layout and other-route regressions.
+The broad guard now follows the explicit shared-chart import instead of requiring
+a second Bento replay controller. All data used by these browser tests is sample
+preview data, not a live paired-phone verification.
+
+Older optional tests have baseline failures reproduced in an unchanged HEAD
+archive: `indicator-split-web.mjs` (expanded-list expectation),
+`chart-drawing-edit.mjs` (locked-group count), and `chart-fullscreen-browser.cjs`
+(outdated quick-interval selector). The dedicated shared-chart browser regression
+uses the current Classic controls. Existing recorded static guard baseline
+failures remain unchanged.

@@ -1586,12 +1586,32 @@ export default async function marketsView(ctx, container, feature) {
 
   // ------------------------------------------------------------------ loading
 
+  const chartLoadError = el('div', { class: 'chart-load-error', hidden: true, role: 'status' });
+  chartRoot.append(chartLoadError);
   async function loadAll() {
+    if (disposed) return;
     showPairsLoading();
+    chartLoadError.hidden = true;
+    chartBusy.style.display = 'flex';
     try {
       const [pairsPayload, chartPayload, skinsPayload, themesPayload, panesPayload] = await Promise.all([
         api.get('/api/markets/pairs'),
-        api.get('/api/markets/chart'),
+        api.get('/api/markets/chart').then((payload) => {
+          if (disposed) return payload;
+          chartBusy.style.display = 'none';
+          intervals = payload.intervals || [];
+          applyChart(payload);
+          renderIntervals(); renderHead();
+          return payload;
+        }).catch((error) => {
+          if (!disposed) {
+            chartBusy.style.display = 'none';
+            chartLoadError.hidden = false;
+            render(chartLoadError, state({ title: 'Chart unavailable', text: error.message, tone: 'error' }),
+              button('Retry chart', { variant: 'ghost', onClick: () => loadAll() }));
+          }
+          throw error;
+        }),
         api.get('/api/markets/skins'),
         api.get('/api/markets/candle-themes'),
         api.get('/api/markets/panes').catch(() => {
@@ -1599,6 +1619,7 @@ export default async function marketsView(ctx, container, feature) {
           return null;
         }),
       ]);
+      if (disposed) return;
       pairs = pairsPayload.pairs || [];
       hidden = pairs.filter((pair) => pair.hidden).map((pair) => pair.pair);
       pairs.forEach((pair) => {
@@ -2489,7 +2510,7 @@ export default async function marketsView(ctx, container, feature) {
           hydratePaneHidden(paneIndex, result.chart);
           scheduleInsights(150);
         }
-        if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); }
+        if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); renderChartActions(); renderHead(); }
         toast(`${symbol} \u00b7 ${chosen} \u2014 pane ${paneIndex + 1}`, { tone: 'ok' });
       } catch (error) {
         if (focusedPane === paneIndex) { renderPairs(); renderIntervals(); }
@@ -2620,6 +2641,7 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   function applyChart(payload) {
+    if (disposed) return;
     // While a replay is on screen the chart belongs to revealed history; a live
     // tick must not repaint it. The replay's own paint() bypasses this.
     if (replaying && !payload.replay) return;
@@ -2752,18 +2774,17 @@ export default async function marketsView(ctx, container, feature) {
   off.push(() => window.removeEventListener('keydown', onKey));
   off.push(() => document.removeEventListener('fullscreenchange', onFullscreen));
 
-  await loadAll();
-  await loadAlerts();
-  if (snapshot.symbol) chart.update(snapshot);
-
-  return () => {
+  const dispose = () => {
+    if (disposed) return;
     disposed = true;
     insightGeneration += 1;
     window.clearTimeout(insightTimer);
     window.clearTimeout(drawingRefreshTimer);
     drawingFetchVersion += 1;
     off.forEach((dispose) => dispose());
+    ctx.signal?.removeEventListener('abort', dispose);
     alertDialog?.close();
+    appearanceDialog?.close();
     indicatorDialog?.close();
     historyDialog?.close();
     layoutDropdown?.close();
@@ -2773,4 +2794,16 @@ export default async function marketsView(ctx, container, feature) {
     if (window.yildirimJournalSnapshot) delete window.yildirimJournalSnapshot;
     chart.destroy();
   };
+
+  // Embedded hosts can navigate away while initial phone requests are pending.
+  // Abort releases canvases/listeners immediately, not only after HTTP returns.
+  ctx.signal?.addEventListener('abort', dispose, { once: true });
+  if (ctx.signal?.aborted) { dispose(); return dispose; }
+  await loadAll();
+  if (disposed) return dispose;
+  if (ctx.params?.symbol) await openChart({ symbol: ctx.params.symbol }, ctx.params.interval);
+  if (disposed) return dispose;
+  await loadAlerts();
+  if (!disposed && snapshot.symbol) chart.update(snapshot);
+  return dispose;
 }

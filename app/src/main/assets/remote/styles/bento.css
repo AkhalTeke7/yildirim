@@ -1006,3 +1006,8 @@ p { margin: 0; }
   .b-chat-workspace .b-ai-message { padding: 12px; }
   .b-chat-workspace .b-ai-message--user { margin-inline-start: 6%; }
 }
+
+/* Only the chart is Classic; the Bento shell and every other route stay Bento. */
+.b-classic-chart-workspace { min-width: 0; width: 100%; }
+.b-screen:has(.b-classic-chart .chart-card--full) { animation: none; transform: none; }
+html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-chart) { overflow: hidden; }

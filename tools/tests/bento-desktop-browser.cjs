@@ -52,7 +52,7 @@ async function main() {
     await page.waitForSelector(`.b-route-view--${route.split('/')[0]}`, { timeout: 15000 });
     assert(!(await page.locator('.b-screen').innerText()).includes('This page could not be drawn'), route);
     await page.evaluate(() => document.fonts.ready);
-    if (route.split('/')[0] === 'markets') await page.waitForFunction(() => !document.querySelector('.b-market-commandbar')?.textContent.includes('Loading chart…'));
+    if (route.split('/')[0] === 'markets') await page.waitForSelector('.chart-head__ticker:text-is("XAUUSD")');
   }
   // Neither the chart connection nor optional preferences may gate mounting.
   let releaseChart, releaseSkin;
@@ -64,32 +64,27 @@ async function main() {
   page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/markets/quotes') quoteRequests++; });
   await page.goto(`${base}/bento.html#/markets`);
   await page.waitForSelector('.b-route-view--markets', { timeout: 5000 });
-  assert((await page.locator('.b-market-commandbar').innerText()).includes('Loading chart…'));
+  await page.locator('.chart__busy').waitFor();
+  assert(await page.locator('.chart__busy').isVisible());
   assert(await page.getByRole('button', { name: 'Open the menu', exact: true }).isVisible());
   releaseChart();
-  await page.waitForFunction(() => !document.querySelector('.b-market-commandbar')?.textContent.includes('Loading chart…'));
+  await page.waitForSelector('.chart-head__ticker:text-is("XAUUSD")');
   assert.equal(await page.getByText('Live quotes', { exact: true }).count(), 0);
   assert.equal(quoteRequests, 0, 'Removed watchlist must not fetch its unused quote endpoint');
-  const compact = await page.evaluate(() => {
-    const rect = (name) => document.querySelector(`.b-region--${name}`).getBoundingClientRect();
-    return { gap: rect('plot').top - rect('controls').bottom, width: rect('plot').width, viewport: innerWidth,
-      after: rect('actions').top - rect('plot').bottom, height: document.documentElement.scrollHeight };
-  });
-  assert(compact.gap >= 0 && compact.gap < 30, JSON.stringify(compact));
-  assert(compact.width > compact.viewport * .85, JSON.stringify(compact));
-  assert.equal(await page.locator('.b-region--actions').isVisible(), false, 'Removed action tiles stay removed');
-  assert(compact.height < 1600, 'No watchlist-sized whitespace');
+  const plot = await page.locator('.chart-body').boundingBox();
+  assert(plot.width > 1440 * .85);
+  assert(await page.locator('.chart__busy').isHidden());
   releaseSkin();
   await page.unroute('**/api/markets/chart');
   await page.unroute('**/api/markets/skins');
   await page.route('**/api/markets/chart', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Chart connection failed · test' }) }));
   await page.reload();
   await page.waitForSelector('.b-route-view--markets');
-  await page.locator('.b-market-commandbar').getByText(/Chart connection failed · test/).waitFor();
-  assert(await page.getByRole('button', { name: 'Refresh chart', exact: true }).isVisible());
+  await page.locator('.chart-load-error').getByText(/Chart connection failed · test/).waitFor();
+  assert(await page.getByRole('button', { name: 'Retry chart', exact: true }).isVisible());
   await page.unroute('**/api/markets/chart');
-  await page.getByRole('button', { name: 'Refresh chart', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('.b-market-commandbar')?.textContent.includes('Chart connection failed · test'));
+  await page.getByRole('button', { name: 'Retry chart', exact: true }).click();
+  await page.locator('.chart-load-error').waitFor({ state: 'hidden' });
   console.log('OK - immediate Markets mount with held chart/skin responses, no quotes fetch, compact full-width plot and failed chart retry');
   for (const width of [768, 1024, 1440, 1920, 2560, 390, 720]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -203,7 +198,7 @@ async function main() {
   // navigation, keyboard containment, scrim / close / Escape and resize.
   await page.setViewportSize({ width: 1440, height: 1000 });
   await go('markets');
-  const chartWidth = (await page.locator('.b-region--plot').boundingBox()).width;
+  const chartWidth = (await page.locator('.chart-body').boundingBox()).width;
   const openMenu = async () => {
     await page.getByRole('button', { name: 'Open the menu', exact: true }).click();
     await page.waitForSelector('.b-desktop-sidebar.is-open');
@@ -212,7 +207,7 @@ async function main() {
     assert(!(await page.locator('.b-desktop-sidebar').evaluate((node) => node.inert)));
   };
   await openMenu();
-  assert.equal((await page.locator('.b-region--plot').boundingBox()).width, chartWidth);
+  assert.equal((await page.locator('.chart-body').boundingBox()).width, chartWidth);
   await page.locator('.b-desktop-connection').focus();
   await page.waitForFunction(() => document.activeElement?.matches('.b-desktop-connection'));
   await page.keyboard.press('Tab');
@@ -262,107 +257,9 @@ async function main() {
   assert(await page.getByRole('button', { name: 'Pair this browser' }).isEnabled());
   await page.unroute('**/api/auth/pair');
   await page.unroute('**/api/status');
-  await freshBrowser(); // keep pairing documents out of the canvas-intensive replay group
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await go('markets');
-  await page.bringToFront();
-  await page.getByRole('tab', { name: '15M', exact: true }).click();
-  await page.waitForSelector('.b-market-desktop-controls [role="tab"][aria-selected="true"]:text-is("15M")');
-  await page.getByRole('button', { name: 'Chart layout', exact: true }).click();
-  await page.locator('.b-sheet').getByRole('button', { name: 'Four panes', exact: true }).click();
-  await page.waitForSelector('.b-workspace--markets.is-split[data-pane-count="4"]');
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => {
-    const boxes = [...document.querySelectorAll('.b-chart-frame')].map((node) => node.getBoundingClientRect());
-    return boxes.length === 4 && Math.abs(boxes[0].y - boxes[1].y) < 2 && boxes[2].y > boxes[0].y;
-  });
-  const panes = await page.locator('.b-chart-frame').evaluateAll((nodes) => nodes.map((node) => {
-    const box = node.getBoundingClientRect(), canvas = node.querySelector('canvas');
-    return { x: box.x, y: box.y, w: box.width, h: box.height, pixels: canvas?.width, css: canvas?.getBoundingClientRect().width };
-  }));
-  assert.equal(panes.length, 4);
-  assert(Math.abs(panes[0].y - panes[1].y) < 2 && panes[2].y > panes[0].y, 'all four charts must share a proper two-by-two grid');
-  for (const pane of panes) {
-    assert(Math.abs(pane.w - panes[0].w) < 2, 'split charts have equal widths');
-    assert(Math.abs(pane.h - panes[0].h) < 2, 'split charts have equal heights');
-    assert(Math.abs(pane.pixels - pane.css) <= 1, 'canvas backing store follows the expanded layout');
-  }
-  if (screenshots) await page.screenshot({ path: path.join(screenshots, 'split.png'), fullPage: true });
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 2, mobile: false });
-  await page.waitForFunction(() => [...document.querySelectorAll('.b-chart-frame canvas')].every((canvas) =>
-    Math.abs(canvas.width - Math.round(canvas.getBoundingClientRect().width * devicePixelRatio)) <= 1));
-  await cdp.send('Emulation.clearDeviceMetricsOverride');
-  await cdp.detach();
-  await page.getByRole('button', { name: 'Chart layout', exact: true }).click();
-  await page.locator('.b-sheet').getByRole('button', { name: 'One chart', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('.b-workspace--markets:not(.is-split)');
-  await page.getByRole('button', { name: 'Fullscreen chart', exact: true }).click();
-  await page.waitForSelector('.b-workspace--markets.is-fullscreen');
-  assert(!(await page.locator('.b-region--quotes').isVisible()));
-  await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
-  await page.waitForSelector('.b-workspace--markets:not(.is-fullscreen)');
-
-  // Desktop replay setup is alongside the original chart, never a fake chart.
-  await page.locator('.b-market-commandbar').getByRole('button', { name: 'Replay', exact: true }).click();
-  await page.waitForSelector('.b-market-replay-prompt input[type="date"]');
-  assert.equal(await page.locator('.b-sheet').count(), 0);
-  if (screenshots) await page.screenshot({ path: path.join(screenshots, 'replay-setup.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Close replay setup' }).click();
-  await page.waitForSelector('.b-workspace--markets:not(.is-replay-setup)');
-  // The fixture has local M1 history from Sep 2023 to Jan 2024. Exercise the
-  // actual replay engine rather than stopping at its setup form.
-  await page.locator('.b-market-commandbar').getByRole('button', { name: 'Replay', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('.b-market-replay-prompt input[type="date"]')?.disabled
-    && document.querySelector('.b-market-replay-prompt')?.innerText.includes('Local history ready'));
-  await page.locator('.b-market-replay-prompt input[type="date"]').fill('2023-12-15');
-  await page.locator('.b-market-replay-prompt').getByRole('button', { name: 'Open replay', exact: true }).click();
-  await page.waitForSelector('.b-workspace--markets.is-replaying');
-  const next = page.waitForRequest((r) => r.url().endsWith('/api/markets/history') && r.postDataJSON()?.action === 'next');
-  await page.locator('.b-replay-host').getByRole('button', { name: '+1 candle', exact: true }).click();
-  await next;
-  await page.locator('.b-replay-host').getByRole('button', { name: 'Play', exact: true }).click();
-  await page.locator('.b-replay-host').getByRole('button', { name: 'Pause', exact: true }).click();
-  const inspector = page.locator('.b-replay-inspector');
-  await inspector.getByLabel('Simulated quantity', { exact: true }).fill('2');
-  await inspector.getByLabel('Simulated fee', { exact: true }).fill('0.10');
-  await inspector.getByLabel('Simulated spread', { exact: true }).fill('0.20');
-  await inspector.getByRole('button', { name: 'Open long', exact: true }).click();
-  await inspector.getByText('Simulated position · LONG', { exact: true }).waitFor();
-  const entryBefore = await inspector.locator('.b-replay-levels').innerText();
-  const simStep = page.waitForRequest((r) => r.url().endsWith('/api/markets/history') && r.postDataJSON()?.action === 'next');
-  await page.locator('.b-replay-host').getByRole('button', { name: '+1 candle', exact: true }).click();
-  assert.equal((await simStep).postDataJSON().positionOpen, true);
-  await inspector.getByRole('button', { name: 'Move levels', exact: true }).click();
-  assert((await inspector.locator('.b-replay-levels').innerText()).includes(entryBefore.split('\n')[0]));
-  await inspector.getByRole('button', { name: 'Close now', exact: true }).click();
-  await inspector.getByText('Last simulated trade · MANUAL', { exact: true }).waitFor();
-  await page.waitForFunction(() => {
-    const root = document.querySelector('.b-region--plot .b-chart-frame');
-    const canvas = root?.querySelector('canvas');
-    return canvas && Math.abs(canvas.getBoundingClientRect().height - (root.clientHeight)) < 2
-      && Math.abs(canvas.height - Math.round(canvas.getBoundingClientRect().height * devicePixelRatio)) <= 1;
-  });
-  if (screenshots) await page.screenshot({ path: path.join(screenshots, 'replay-position.png'), fullPage: true });
-  await inspector.getByRole('button', { name: 'Send simulation to journal', exact: true }).click();
-  await page.waitForSelector('.b-sheet');
-  assert(/send to journal/i.test(await page.locator('.b-sheet').innerText()));
-  await page.locator('.b-sheet').getByLabel('Note', { exact: true }).fill('Desktop replay journal test');
-  const replaySave = page.waitForRequest((r) => r.url().endsWith('/api/journal/trades') && r.method() === 'POST');
-  await page.locator('.b-sheet').getByRole('button', { name: 'Pin to journal', exact: true }).click();
-  const replayPayload = (await replaySave).postDataJSON();
-  assert.equal(replayPayload.journal, 'backtest');
-  assert.equal(replayPayload.direction, 'Long');
-  assert(replayPayload.note.includes('SIMULATED ONLY'));
-  assert(replayPayload.note.includes('fee 0.1'));
-  assert(replayPayload.entry && replayPayload.exit);
-  await page.waitForSelector('.b-sheet', { state: 'hidden' });
-  await page.keyboard.press('Escape');
-  await page.locator('.b-replay-host').getByRole('button', { name: 'Exit', exact: true }).click();
-  await page.waitForSelector('.b-workspace--markets:not(.is-replaying)');
-  console.log('OK - timeframes, four real split canvases, fullscreen, replay open / step / play / journal / exit');
-
+  await freshBrowser();
+  // Shared chart split/fullscreen/replay behavior is exercised end-to-end by
+  // bento-classic-chart-browser.cjs; the matrix above retains layout coverage.
   await go('checklist');
   const before = await page.locator('.b-checklist-desktop-plan .b-donut__value').innerText();
   await page.locator('.b-region--groups .b-list-row').first().click();

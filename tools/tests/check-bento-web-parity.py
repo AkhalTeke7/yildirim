@@ -42,8 +42,13 @@ routes = (
 )
 for route in routes:
     source = read(W / "views" / f"{route}.js")
-    assert "from '../actions.js'" in source or "from '../data.js'" in source, \
-        f"{route} does not use the shared phone API"
+    if route == 'markets':
+        # Only the chart is explicitly shared with Classic.
+        assert "import classicMarketsView from '../../views/markets.js'" in source
+        assert "classicMarketsView(" in source and "bus: { on: ctx.on }" in source
+        assert "mountClassicChartSurface(page)" in source
+    else:
+        assert "from '../actions.js'" in source or "from '../data.js'" in source, f"{route} bypasses shared API"
     assert "from '../../ui.js'" not in source, f"{route} mounts a Classic UI control"
     assert "SAMPLE." not in source, f"{route} still reads designed fixtures"
 
@@ -92,7 +97,7 @@ for path in (W / "views").glob("*.js"):
     assert not re.search(r"\bapi\.(?:get|post|put|del)\(", read(path)), \
         f"{path.name} bypasses actions.js"
 
-# Shared Classic logic, Bento chrome. No Classic modal is mounted.
+# Other pages retain Bento flows. Markets mounts the canonical chart.
 for token in (
     "readShareImage", "drawShareCard", "parseArticle", "advanceHistoryTrade",
     "bucketStart", "REPLAY_SEED_BARS", "reservedDayStart", "host.paint?.(",
@@ -102,11 +107,15 @@ for token in (
     assert token in flows, f"flows.js lost Classic-equivalent behaviour: {token}"
 assert "export { readImage as readShareImage" in share
 assert "openShareCard(" not in flows and "openHistoricalBacktest(" not in flows
-for token in ("replayOverlay", "snapshotForJournal", "chooseInterval", "startReplay"):
-    assert token in markets, f"markets.js lost replay handover: {token}"
-assert "openHistoricalBacktestSheet(ctx, liveSymbol, {" in markets
+classic_markets = read(ASSETS / 'views' / 'markets.js')
+for token in ('replayOverlay', 'snapshotForJournal', 'openHistoricalBacktest(',
+              'buildDrawingMenu', 'focusedPane', 'openSendToJournal(', 'toggleFullChart'):
+    assert token in classic_markets, f"Shared chart lost a working control: {token}"
+surface = read(W / 'classic-chart-surface.js')
+assert "fetch('/styles/dossier.css')" in surface and '@scope (.b-classic-chart)' in surface
+assert 'observer.disconnect()' in surface, 'Chart portal styles must be cleaned up'
 
 print(
     f"OK — Bento has {len(routes)} live views, {checked} action endpoints routed, "
-    "no fixture data or Classic modal, and shares the replay / share-card / article logic"
+    "no fixture data, shared Classic chart, and Bento replay/share-card/article flows"
 )

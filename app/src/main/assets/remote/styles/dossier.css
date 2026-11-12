@@ -3825,3 +3825,7 @@ button[data-tip], [role='button'][data-tip] { cursor: pointer; }
   .chart-text-editor__step, .chart-text-editor__toggle { width: 36px; }
 }
 @media (prefers-reduced-motion: reduce) { .chart-text-editor { animation: none; } }
+
+/* A failed chart request must not leave a permanent, unexplained Idle canvas. */
+.chart-load-error { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: var(--panel); }
+.chart-load-error[hidden] { display: none; }

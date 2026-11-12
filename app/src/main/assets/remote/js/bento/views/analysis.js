@@ -1,3 +1,4 @@
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * Analyze — Classic's `GET /api/journal/stats` result, Bento's tiles.
  *
@@ -81,21 +82,21 @@ export default async function analysisView(ctx) {
     const histogramItems = (stats.histogram || []).map((count, index) => ({ count, label: `${index + 1}` }));
     const streakList = (stats.outcomeStreaks || []).flatMap((entry) =>
       Array.from({ length: Math.min(40, Number(entry.count) || 0) }, () => entry.code === 'W' ? 'W' : 'L'));
-    render(page,
-      titleRow('Analyze', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) }),
-      hint('Win rate, profit factor, expectancy, average R, drawdown and buckets are computed on the phone.'),
-      scrollRow(...RANGES.map((entry) => chip(entry.label, { active: days === entry.id,
+    renderWorkspace(page, 'analysis',
+      region('heading', titleRow('Analyze', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) })),
+      region('intro', hint('Win rate, profit factor, expectancy, average R, drawdown and buckets are computed on the phone.')),
+      region('scope', scrollRow(...RANGES.map((entry) => chip(entry.label, { active: days === entry.id,
         onClick: () => { days = entry.id; reload(); } })),
       chip('All', { active: journal === 'all', onClick: () => { journal = 'all'; reload(); } }),
       ...folders.map((folder) => chip(folder.name, { active: journal === folder.id,
-        onClick: () => { journal = folder.id; reload(); } }))),
-      heroResult({ value: Number(stats.net ?? 0), label: `Net result · ${stats.trades ?? 0} trades`,
-        badge: days ? `${days}D` : 'All time', values: equity, tone: 'violet' }),
-      el('div', { class: 'b-grid b-grid--three' },
+        onClick: () => { journal = folder.id; reload(); } })))),
+      region('hero', heroResult({ value: Number(stats.net ?? 0), label: `Net result · ${stats.trades ?? 0} trades`,
+        badge: days ? `${days}D` : 'All time', values: equity, tone: 'violet' })),
+      region('metrics', el('div', { class: 'b-grid b-grid--three' },
         figure('Win rate', stats.winRate, '%'), figure('Profit factor', stats.profitFactor),
         figure('Expectancy', stats.expectancy), figure('Average R', stats.avgR),
-        figure('Max drawdown', stats.maxDrawdown), figure('Gross profit', stats.grossProfit)),
-      tile({ wide: true, pad: 'lg' }, label('Filters'),
+        figure('Max drawdown', stats.maxDrawdown), figure('Gross profit', stats.grossProfit))),
+      region('filters', tile({ wide: true, pad: 'lg' }, label('Filters'),
         input({ value: search, label: 'Search', placeholder: 'pair, note, strategy…',
           onInput: (value) => { search = value; reload(); } }),
         el('div', { class: 'b-grid' },
@@ -104,29 +105,29 @@ export default async function analysisView(ctx) {
           tile({ pad: 'sm' }, label('Outcome'), select([{ id: '', label: 'All' }, ...OUTCOMES.map((o) => ({ id: o, label: o }))], outcome,
             (value) => { outcome = value; reload(); })),
           tile({ pad: 'sm' }, label('Strategy'), select([{ id: '', label: 'All' }, ...strategies.map((s) => ({ id: s, label: s }))], strategy,
-            (value) => { strategy = value; reload(); })))),
-      tile({ wide: true, pad: 'lg' }, label('Equity curve'),
+            (value) => { strategy = value; reload(); }))))),
+      region('equity', tile({ wide: true, pad: 'lg' }, label('Equity curve'),
         equity.length > 1 ? sparkline(equity, { height: 130 }) : hint('No equity points yet.'),
         el('div', { class: 'b-grid' },
           tile({ flat: true, pad: 'sm' }, label('W / L / BE'), mono(`${stats.wins ?? 0}/${stats.losses ?? 0}/${stats.breakeven ?? 0}`)),
-          tile({ flat: true, pad: 'sm' }, label('Long / short'), mono(`${stats.longCount ?? 0}/${stats.shortCount ?? 0}`)))),
-      tile({ wide: true, pad: 'lg' }, label('Strategies'),
-        (stats.strategyBuckets || []).length ? hbars(bucketItems(stats.strategyBuckets), { sub: true }) : hint('No strategy buckets.')),
-      tile({ wide: true, pad: 'lg' }, label('Pairs'),
-        (stats.pairBuckets || []).length ? hbars(bucketItems(stats.pairBuckets), { sub: true }) : hint('No pair buckets.')),
-      tile({ wide: true, pad: 'lg' }, label('Weekdays'),
-        (stats.weekdayBuckets || []).length ? hbars(bucketItems(stats.weekdayBuckets), { sub: true }) : hint('No weekday buckets.')),
-      tile({ wide: true, pad: 'lg' }, label('Sessions'),
-        (stats.sessionBuckets || []).length ? hbars(bucketItems(stats.sessionBuckets), { sub: true }) : hint('No session buckets.')),
-      tile({ wide: true, pad: 'lg' }, label('Distribution'),
+          tile({ flat: true, pad: 'sm' }, label('Long / short'), mono(`${stats.longCount ?? 0}/${stats.shortCount ?? 0}`))))),
+      region('strategies', tile({ wide: true, pad: 'lg' }, label('Strategies'),
+        (stats.strategyBuckets || []).length ? hbars(bucketItems(stats.strategyBuckets), { sub: true }) : hint('No strategy buckets.'))),
+      region('pairs', tile({ wide: true, pad: 'lg' }, label('Pairs'),
+        (stats.pairBuckets || []).length ? hbars(bucketItems(stats.pairBuckets), { sub: true }) : hint('No pair buckets.'))),
+      region('weekdays', tile({ wide: true, pad: 'lg' }, label('Weekdays'),
+        (stats.weekdayBuckets || []).length ? hbars(bucketItems(stats.weekdayBuckets), { sub: true }) : hint('No weekday buckets.'))),
+      region('sessions', tile({ wide: true, pad: 'lg' }, label('Sessions'),
+        (stats.sessionBuckets || []).length ? hbars(bucketItems(stats.sessionBuckets), { sub: true }) : hint('No session buckets.'))),
+      region('distribution', tile({ wide: true, pad: 'lg' }, label('Distribution'),
         histogramItems.length ? histogram(histogramItems) : hint('No distribution.'),
-        label('Streaks'), streakList.length ? streak(streakList.slice(0, 40)) : hint('No streak yet.')),
-      tile({ wide: true, pad: 'lg' }, label('Extremes'),
+        label('Streaks'), streakList.length ? streak(streakList.slice(0, 40)) : hint('No streak yet.'))),
+      region('extremes', tile({ wide: true, pad: 'lg' }, label('Extremes'),
         el('div', { class: 'b-grid' },
           tile({ flat: true, pad: 'sm' }, label('Best'), mono(stats.best ? `${stats.best.pair} ${pct(stats.best.pnl)}` : '—')),
           tile({ flat: true, pad: 'sm' }, label('Worst'), mono(stats.worst ? `${stats.worst.pair} ${pct(stats.worst.pnl)}` : '—'))),
-        hint(`Current streak ${stats.currentStreak ?? 0} · best win ${stats.bestWinStreak ?? 0} · worst loss ${stats.worstLossStreak ?? 0}`)),
-      tile({ wide: true, pad: 'lg' },
+        hint(`Current streak ${stats.currentStreak ?? 0} · best win ${stats.bestWinStreak ?? 0} · worst loss ${stats.worstLossStreak ?? 0}`))),
+      region('calendar', tile({ wide: true, pad: 'lg' },
         el('div', { class: 'b-row b-row--between' }, label(`${new Date(year, month).toLocaleString('en', { month: 'long', year: 'numeric' })}`),
           el('div', { class: 'b-row' },
             btn('‹', { sm: true, variant: 'ghost', onClick: () => { month -= 1; if (month < 0) { month = 11; year -= 1; } paint(); } }),
@@ -135,8 +136,8 @@ export default async function analysisView(ctx) {
           const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
           openCalendarDaySheet(ctx, date, matchingTrades, reload);
         } }),
-        hint('Tap a day to open its dossiers, edit, duplicate or delete.')),
-      btn('Open the dossiers', { icon: 'book', wide: true, variant: 'ghost', onClick: () => ctx.go('journal') }));
+        hint('Tap a day to open its dossiers, edit, duplicate or delete.'))),
+      region('footer', btn('Open the dossiers', { icon: 'book', wide: true, variant: 'ghost', onClick: () => ctx.go('journal') })));
   }
 
   await reload();

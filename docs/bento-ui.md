@@ -30,9 +30,9 @@ tree; `AppScaffold` still owns Classic.
 
 **In a remote browser** — `js/ui-style.js` owns a separate
 `yildirim.ui.style` value, so one browser can differ from the handset. Classic
-Settings → Appearance and the Bento drawer both switch it. On a window ≤ 720px,
-visiting `/` follows a saved Bento choice; desktop keeps Classic until Bento has
-a desktop shape; a direct `/bento.html` is always honoured. Route aliases
+Settings → Appearance and the Bento drawer both switch it. Visiting `/` follows
+a saved Bento choice at every viewport width; a direct `/bento.html` is always
+honoured. Classic remains independently selectable. Route aliases
 `remote` ↔ `server` are translated on switching. Settings → Remote Access still
 has an **Open Bento UI** button.
 
@@ -241,3 +241,82 @@ pre-existing assertion failure at `tools/tests/remote-dashboard.mjs:503`
 (`'5' !== '15'` on pane interval selection, already present on `main`
 `0b87950` and unrelated to Bento). CI green plus the guards, jsdom smoke and
 route audit form the verification record for functional parity.
+
+## Desktop web workspace
+
+Above 720px, `bento.html` loads `styles/bento-desktop.css`: a Classic-style, closed-by-default,
+permission-filtered navigation drawer, route heading, connection status, browser palette
+switch and Ctrl/Cmd+K navigation. `js/bento/desktop.js` defines semantic workspace
+regions. The same API-backed view nodes become multi-column layouts; mobile
+keeps its original document order through `display: contents` region wrappers.
+The Android UI and the ≤720px styles are not replaced by this desktop shell.
+
+Desktop compositions include the chart tool rail, watchlist/context rail and
+quick actions; equal-sized API-configured split chart canvases; inline replay
+setup; alert editor; journal folders and card grid; analysis dashboard; weekly
+news rows and selected-event panel; sessions clock and hours; checklist score,
+plan and grouped columns; AI skills/conversation/provider columns; Pine library,
+editor and attachments; appearance navigation; and server/pairing/device panels.
+Editors, charts and dialogs keep their existing transport, permission checks,
+error handling and disposal. Preview fixtures are development-only, not fallback
+production data. Historical playback still requires the phone's local history.
+
+### Browser regression test
+
+```sh
+npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
+node tools/tests/bento-desktop-browser.cjs
+```
+
+The test starts the labelled sample preview itself on port 18083. Chromium must
+have its system libraries available (minimal Linux containers may need to supply
+`LD_LIBRARY_PATH`). Use `BENTO_PREVIEW_URL` for an already-running **development
+preview**, never a real device: the test sends mutations. `BENTO_SCREENSHOTS`
+optionally saves screenshots to a directory outside the repository.
+
+Coverage: all 15 routes at 390/720/768/1024/1440/1920/2560px, horizontal overflow,
+drawer vs handset navigation, all 15 navigation links, Escape/scrim/close,
+keyboard focus containment, pairing validation, saved Bento desktop reload,
+keyboard navigation, palettes, chart timeframes, equal four-pane canvas sizing
+including 2× pixel density, fullscreen, replay setup/open/step/play/pause/journal/exit
+with sample M1 history, checklist ticks/plans, alert payloads, Pine run payloads,
+journal search/edit/retry, analysis scope, AI chat/provider save, settings section
+navigation, hostname/pairing-code requests, feedback, and disabled-feature gates.
+Failed pairing/alert/journal requests must leave their buttons retryable.
+Real phone pairing, history downloads, AI streaming/provider tests, sound delivery
+and OS clipboard/share permissions still require device/integration testing.
+
+
+### Reference comparison and verification limits
+
+The desktop references guide layout and palette; this is not a pixel-exact copy.
+The navigation is intentionally collapsible at the user's request, rather than
+permanently visible as in the references. No sample chart, number or AI answer is
+inserted into production to make screenshots look filled.
+
+Journal detail now has a persistent desktop inspector and a redesigned handset
+sheet with saved-image gallery, planned-vs-filled execution tiles, thesis/review,
+and real edit/share/copy/duplicate/delete actions. The native handset uses
+`BentoDossierDetail.kt` with the same information hierarchy and no fabricated
+fallback chart. Snapshot decoding is bounded and done off the UI thread.
+Replay has a dedicated simulated-position and journal rail: long/short entries,
+size, spread, per-side fees, move levels, close, conservative stop/target outcomes,
+and backtest journal payloads. Compact alert rows use the real update/delete
+endpoints and keep advanced confirmation settings. AI presents actual safe
+Markdown sections/tables/notes as report tiles, actual tool events and provider
+metadata; it does not invent report metrics to match an illustration.
+Consequently the browser test is **not** a claim of reference-exact visual parity
+or exhaustive testing of every button and data-dependent branch. Destructive
+server/device operations, import/export files, image attachment/share, actual AI
+stream events and live phone notifications need further integration coverage.
+
+
+### Dossier and replay redesign checks
+
+Browser coverage additionally selects desktop dossiers without opening a modal,
+edits them through the shared editor, opens the mobile detail sheet, executes
+simulated long entries with spread/fees, moves levels without changing entry,
+closes and files the simulation to Backtest with its actual result. No broker
+order is sent. The native journal detail is a real Compose composition, not a
+Classic screen under a palette override; only its shared data/model layer is
+reused. Empty evidence and unavailable images remain explicit states.

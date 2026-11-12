@@ -1,3 +1,4 @@
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * Chart style — the same skins, backgrounds, candle appearance and hidden
  * instrument endpoints Classic's Markets panel uses. No SAMPLE palettes.
@@ -84,15 +85,15 @@ export default async function chartStyleView(ctx) {
   }
 
   function paint() {
-    render(page,
-      crumb('Markets', () => ctx.go('markets')),
-      titleRow('Chart style'),
-      hint(`${chart.symbol || 'No chart open'} · ${chart.interval || '—'} · ${(hidden.hidden || []).length} hidden instruments`),
-      skinTile(),
-      backgroundTile(),
-      candlesTile(),
-      hiddenTile(),
-      btn('Back to markets', { wide: true, variant: 'ghost', onClick: () => ctx.go('markets') }));
+    renderWorkspace(page, 'chart-style',
+      region('crumb', crumb('Markets', () => ctx.go('markets'))),
+      region('heading', titleRow('Chart style')),
+      region('intro', hint(`${chart.symbol || 'No chart open'} · ${chart.interval || '—'} · ${(hidden.hidden || []).length} hidden instruments`)),
+      region('skins', skinTile()),
+      region('background', backgroundTile()),
+      region('candles', candlesTile()),
+      region('hidden', hiddenTile()),
+      region('footer', btn('Back to markets', { wide: true, variant: 'ghost', onClick: () => ctx.go('markets') })));
   }
 
   await reload();

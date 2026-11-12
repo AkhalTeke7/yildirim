@@ -1,3 +1,4 @@
+import { region, renderWorkspace, onDesktopEnter } from '../desktop.js';
 /**
  * Markets — Bento's chart document, Classic's chart behaviour.
  *
@@ -12,7 +13,7 @@ import {
   api, report, getChart, getMarketPairs, getSkins, getCandleThemes, getPanes,
   getDrawings, openChart, setPaneLayout, openPane, refreshMarkets, setSkin,
   setBackground, setCandles, setDrawings, setHiddenPairs, getPairs, getQuotes,
-  getAlerts, saveAlert, getAttached, runIndicator, hideAttachment, query,
+  getAlerts, saveAlert, getAttached, runIndicator, hideAttachment, query, getChecklist, getSessions,
 } from '../actions.js';
 import { openSendToJournalSheet, openHistoricalBacktestSheet } from '../flows.js';
 import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../../chart.js';
@@ -22,7 +23,7 @@ import {
 } from '../../alert-condition.js';
 import {
   btn, chip, circleBtn, crumb, el, hint, input, label, mono, openSheet, render,
-  scrollRow, select, tile, titleRow, toggle,
+  scrollRow, select, tile, titleRow, toggle, flower, icon, donut,
 } from '../kit.js';
 
 const BAR_OPTIONS = [300, 500, 1000, 2000, 5000];
@@ -38,6 +39,12 @@ export default async function marketsView(ctx) {
   const quotesHost = el('div', { class: 'b-stack' });
   const indicatorHost = el('div', { class: 'b-stack' });
   const footer = el('div', { class: 'b-stack' });
+  const desktopControls = el('div', { class: 'b-desktop-only b-market-desktop-controls' });
+  const quickActions = el('div', { class: 'b-desktop-only b-market-quick-actions' });
+  const contextHost = el('div', { class: 'b-desktop-only b-stack b-market-context' });
+  const replayPromptHost = el('div', { class: 'b-desktop-only b-market-replay-prompt' });
+  const replayInspector = el('div', { class: 'b-desktop-only b-replay-inspector' });
+  const layoutHost = el('div', { class: 'b-desktop-only b-market-layouts' });
   let snapshot = { symbol: '', interval: '', candles: [] };
   let pairs = [];
   let intervals = [];
@@ -70,8 +77,12 @@ export default async function marketsView(ctx) {
   });
   chartRoot.append(replayOverlay);
 
-  render(page, titleRow('Markets', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Refresh', onClick: reload }) }),
-    controls, chartRoot, toolsHost, actionsHost, paneHost, indicatorHost, quotesHost, footer);
+  renderWorkspace(page, 'markets',
+    region('heading', titleRow('Markets', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Refresh', onClick: reload }) })),
+    region('controls', controls, desktopControls, layoutHost), region('plot', chartRoot),
+    region('tools', toolsHost), region('actions', actionsHost, quickActions),
+    region('panes', paneHost), region('indicators', indicatorHost), region('quotes', replayPromptHost, replayInspector, quotesHost, contextHost), region('footer', footer));
+  page.classList.toggle('is-fullscreen', ctx.parts[0] === 'fullscreen');
 
   async function reload() {
     if (replaying) return;
@@ -93,6 +104,22 @@ export default async function marketsView(ctx) {
     mountPanes();
     paint();
     await loadInsights();
+    if (window.matchMedia('(min-width: 721px)').matches) loadDesktopContext();
+  }
+
+  async function loadDesktopContext() {
+    const [checklist, sessions] = await Promise.all([getChecklist().catch(() => null), getSessions().catch(() => null)]);
+    if (disposed) return;
+    render(contextHost,
+      checklist ? tile({ tone: 'lime', wide: true, art: 'bc', pad: 'sm', click: () => ctx.go('checklist') },
+        el('div', { class: 'b-row' }, el('div', { class: 'b-market-check-ring' },
+          donut(checklist.total ? 100 * checklist.done / checklist.total : 0, { value: String(checklist.done || 0), thickness: 10, parts: [{ value: checklist.done || 0, color: 'var(--on-accent)' }, { value: Math.max(0, (checklist.total || 0) - (checklist.done || 0)), color: '#0002' }] })),
+        el('div', {}, label('Pre-trade checklist'), el('strong', { text: 'Before you enter' }), hint(`${Math.max(0, (checklist.total || 0) - (checklist.done || 0))} left to check`)))) : null,
+      sessions ? tile({ tone: 'teal', wide: true, art: 'bc', pad: 'sm', click: () => ctx.go('sessions') },
+        label(sessions.now || 'Market sessions'), el('strong', { class: 'b-tile__value', text: sessions.clock || '—' }),
+        hint(sessions.overlap ? `${sessions.overlap.label} · ${sessions.overlap.times}` : sessions.zone || 'Local time')) : null,
+      tile({ tone: 'plum', wide: true, pad: 'sm', click: () => ctx.go('alerts') }, label(`Armed alerts · ${alerts.filter((alert) => alert.enabled).length}`),
+        ...alerts.filter((alert) => alert.enabled).slice(0, 3).map((alert) => hint(`${alert.pair || alert.symbol} · ${alert.targetInput ?? alert.target ?? '—'}`))));
   }
 
   function chartStyle() {
@@ -134,7 +161,7 @@ export default async function marketsView(ctx) {
   }
 
   function paint() {
-    const current = pairs.find((pair) => pair.symbol === snapshot.symbol);
+    const current = pairs.find((pair) => pair.symbol === (snapshot.liveSymbol || snapshot.symbol));
     const price = quotes.get(snapshot.symbol)?.price || snapshot.candles?.at(-1)?.c;
     render(controls,
       tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
@@ -153,6 +180,7 @@ export default async function marketsView(ctx) {
           tile({ flat: true, pad: 'sm' }, label('Bars'),
             select(BAR_OPTIONS.map((value) => ({ id: String(value), label: String(value) })), String(bars), (value) => { bars = Number(value); openSymbol(snapshot.symbol, snapshot.interval); })))),
       hint('The phone follows this chart. Drawings, skins and alerts are shared with the Classic dashboard.'));
+    paintDesktopControls(current, price);
     paintTools();
     render(actionsHost,
       scrollRow(
@@ -172,7 +200,9 @@ export default async function marketsView(ctx) {
         btn('Reset view', { sm: true, variant: 'quiet', onClick: () => chart.resetView() })),
       btn('Send to journal', { icon: 'book', wide: true, onClick: sendJournal }));
     render(quotesHost, label('Live quotes'),
-      el('div', { class: 'b-list' }, ...pairs.filter((pair) => !hidden.includes(pair.pair)).map((pair) => el('div', { class: 'b-list-row' },
+      el('div', { class: 'b-list' }, ...pairs.filter((pair) => !hidden.includes(pair.pair)).map((pair) => el('div', { class: 'b-list-row',
+        ...(window.matchMedia('(min-width: 721px)').matches ? { role: 'button', tabindex: '0',
+          onClick: () => openSymbol(pair.symbol), onKeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSymbol(pair.symbol); } } } : {}) },
         el('div', { class: 'b-grow' }, el('div', { class: 'b-list-row__title', text: pair.pair }),
           el('div', { class: 'b-list-row__sub', text: pair.symbol })),
         mono(quotes.get(pair.symbol)?.display || pair.display || '—')))));
@@ -180,11 +210,56 @@ export default async function marketsView(ctx) {
       ...(indicators.length ? indicators.map((item) => el('div', { class: 'b-row b-row--between' },
         el('span', { text: item.title || item.name || 'Study' }),
         toggle(!hiddenIndicators.has(item.id), (visible) => toggleIndicator(item, !visible)))) : [hint('No indicators attached.')]));
+    render(quickActions,
+      desktopAction('Alert line', 'Drag a horizontal level on the chart, then release to create an alert.', 'violet', 'bell', () => { chart.setAlertMode(true); ctx.toast('Tap the chart to set a price alert'); }),
+      desktopAction('Replay backtest', 'Local history · simulated trades only.', 'lime', 'clock', startReplay),
+      desktopAction('Send to journal', 'Snapshot, notes, session and time are saved with your dossier.', 'teal', 'book', sendJournal));
+    page.classList.toggle('is-replaying', replaying);
     render(footer,
       hint(`Serving ${snapshot.status || 'idle'} · ${panes.panes?.length || 1} pane(s) · ${alerts.length} alert(s).`),
       btn('Open the alerts', { wide: true, variant: 'ghost', onClick: () => ctx.go('alerts') }));
     chartRoot.style.height = ctx.parts[0] === 'fullscreen' ? '70vh' : '320px';
     chart.redraw();
+  }
+
+  function desktopAction(title, description, tone, glyph, action) {
+    return tile({ tone, art: 'bc', pad: 'sm', click: action },
+      el('div', { class: 'b-row b-row--between' }, flower({ glyphIcon: glyph, color: 'currentColor', size: 32 }), icon('chevronRight', 16)),
+      el('strong', { text: title }), hint(description));
+  }
+
+  function paintDesktopControls(current, price) {
+    render(desktopControls,
+      el('div', { class: 'b-market-instrument' }, flower({ glyph: ({ XAUUSD: 'Au', XAGUSD: 'Ag', BTCUSD: '₿', EURUSD: 'Eu', GBPUSD: '£' })[String(snapshot.symbol).split(':').pop()] || current?.pair?.slice(0, 2) || '—', color: 'var(--accent)', size: 32 }),
+        select(pairs.map((pair) => ({ id: pair.symbol, label: pair.pair })), snapshot.liveSymbol || snapshot.symbol, openSymbol),
+        mono(price ? Number(price).toFixed(current?.fixed ?? 5) : '—')),
+      el('div', { class: 'b-timeframes', role: 'tablist', 'aria-label': 'Chart timeframe' },
+        ...intervals.map((entry) => el('button', { class: `b-timeframes__item${entry.value === snapshot.interval ? ' is-active' : ''}`,
+          type: 'button', role: 'tab', 'aria-selected': String(entry.value === snapshot.interval), text: entry.label, onClick: () => chooseInterval(entry.value) }))),
+      circleBtn('layers', { size: 'sm', label: 'Chart layout', onClick: panesSheet }),
+      circleBtn('fullscreen', { variant: 'accent', size: 'sm', label: ctx.parts[0] === 'fullscreen' ? 'Exit fullscreen' : 'Fullscreen chart',
+        onClick: () => ctx.go(ctx.parts[0] === 'fullscreen' ? 'markets' : 'markets/fullscreen') }),
+      el('div', { class: 'b-market-commandbar' },
+        select(BAR_OPTIONS.map((value) => ({ id: String(value), label: `${value} bars` })), String(bars), (value) => { bars = Number(value); openSymbol(snapshot.symbol, snapshot.interval); }),
+        btn(`Indicators · ${indicators.length}`, { sm: true, variant: 'ghost', onClick: () => ctx.go('indicators') }),
+        btn('Chart style', { sm: true, variant: 'ghost', icon: 'palette', onClick: styleSheet }),
+        el('div', { class: 'b-grow' }),
+        circleBtn('undo', { size: 'sm', label: 'Undo drawing', onClick: () => chart.undo() }),
+        circleBtn('redo', { size: 'sm', label: 'Redo drawing', onClick: () => chart.redo() }),
+        circleBtn('trash', { size: 'sm', label: 'Clear drawings', onClick: () => chart.clearDrawings() }),
+        btn('Reset view', { sm: true, variant: 'quiet', onClick: () => chart.resetView() })));
+    render(layoutHost, label('Chart layout'), ...(panes.layouts || []).map((layout) => chip(layout.label, {
+      active: layout.active, sm: true, onClick: async () => {
+        const answer = await report(ctx, () => setPaneLayout(layout.id), 'Layout changed');
+        if (answer.ok) { panes = await getPanes(); mountPanes(); paint(); }
+      },
+    })));
+    page.classList.toggle('is-split', (panes.panes?.length || 1) > 1);
+    page.dataset.layout = panes.layout || panes.id || 'single';
+    page.dataset.paneCount = String(panes.panes?.length || 1);
+    page.style.setProperty('--pane-columns', String(Math.max(1, panes.columns || 2)));
+    page.style.setProperty('--pane-rows', String(Math.max(1, panes.rows || 1)));
+    if (replaying) desktopControls.prepend(chip('Historical replay · simulated only', { active: true, sm: true }));
   }
 
   function paintTools() {
@@ -193,7 +268,11 @@ export default async function marketsView(ctx) {
         active: activeTool === tool.id, sm: true,
         onClick: () => { activeTool = tool.id; chart.setTool(tool.id); paintTools(); },
       }))),
-      hint('Tap a drawing to edit its note, lock it, duplicate it or arm a time alert.'));
+      hint('Tap a drawing to edit its note, lock it, duplicate it or arm a time alert.'),
+      el('div', { class: 'b-desktop-only b-market-toolrail', role: 'toolbar', 'aria-label': 'Drawing tools' },
+        ...DRAWING_TOOLS.map((tool) => circleBtn(({ ray: 'arrowUpRight', line: 'line', h: 'hline', v: 'text', ellipse: 'target', fib: 'levels', channel: 'layers', measure: 'sliders', long: 'arrowUp', short: 'arrowDown', erase: 'trash', none: 'cursor' })[tool.id] || tool.icon, { size: 'sm', label: tool.label,
+          variant: activeTool === tool.id ? 'accent' : 'plain',
+          onClick: () => { activeTool = tool.id; chart.setTool(tool.id); paintTools(); } }))));
   }
 
   async function chooseInterval(value) {
@@ -240,15 +319,28 @@ export default async function marketsView(ctx) {
     });
   }
 
+  function inlineReplayPrompt() {
+    const root = el('div', { class: 'b-stack' });
+    const panel = tile({ wide: true, pad: 'lg' },
+      el('div', { class: 'b-row b-row--between' }, label('Replay setup'),
+        circleBtn('close', { size: 'sm', label: 'Close replay setup', onClick: () => historySheet?.exit?.() })), root);
+    render(replayPromptHost, panel);
+    page.classList.add('is-replay-setup');
+    return { root, panel, repaint: (...children) => render(root, ...children),
+      close: () => { panel.remove(); page.classList.remove('is-replay-setup'); } };
+  }
+
   function startReplay() {
     if (!snapshot.symbol) { ctx.toast('Choose an instrument first', { tone: 'error' }); return; }
     const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^HISTDATA:/i, '');
     snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
-    historySheet?.close();
+    if (window.matchMedia('(min-width: 721px)').matches) historySheet?.exit?.();
+    else historySheet?.close();
     historySheet = openHistoricalBacktestSheet(ctx, liveSymbol, {
       overlay: replayOverlay,
-      onSendToJournal: () => openSendToJournalSheet(ctx, {
-        chart, snapshot: snapshotForJournal(true),
+      ...(window.matchMedia('(min-width: 721px)').matches ? { createPrompt: inlineReplayPrompt, inspector: replayInspector } : {}),
+      onSendToJournal: (simulation) => openSendToJournalSheet(ctx, {
+        chart, simulation, snapshot: snapshotForJournal(true),
         onSaved: () => ctx.toast('Saved to journal', { tone: 'ok' }),
       }),
       paint: (payload) => {
@@ -489,7 +581,7 @@ export default async function marketsView(ctx) {
   if (ctx.parts[0] === 'backtest') startReplay();
   if (ctx.parts[0] === 'send') sendJournal();
 
-  off = [
+  off = [onDesktopEnter(() => { if (!disposed) loadDesktopContext(); }),
     ctx.on?.('chart.update', (data) => { if (data && !replaying) applyChart(data); }),
     ctx.on?.('quotes.update', (data) => {
       (data?.quotes || []).forEach((quote) => quotes.set(quote.symbol, quote));

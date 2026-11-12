@@ -1,3 +1,4 @@
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * Desktop mode — the phone's own server state, pairing and device controls.
  * Same endpoints and payloads as Classic's `views/server.js`, drawn with Bento.
@@ -34,43 +35,43 @@ export default async function serverView(ctx) {
   function paint() {
     if (!status) return;
     const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim' });
-    page.replaceChildren(
-      titleRow('Desktop mode', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) }),
-      tile({ tone: status.running ? 'lime' : 'plum', wide: true, art: 'ab', pad: 'lg' },
+    renderWorkspace(page, 'server',
+      region('heading', titleRow('Desktop mode', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) })),
+      region('status', tile({ tone: status.running ? 'lime' : 'plum', wide: true, art: 'ab', pad: 'lg' },
         label('Server'), el('span', { class: 'b-tile__value', text: status.running ? 'Serving' : status.error ? 'Failed to bind' : status.state || 'Stopped' }),
         hint(status.url || location.origin),
         el('div', { class: 'b-grid', style: { marginTop: '12px' } },
           tile({ flat: true, pad: 'sm' }, label('Port'), mono(String(status.port || status.configuredPort || '—'))),
           tile({ flat: true, pad: 'sm' }, label('Requests'), mono(String(status.requestsServed ?? 0))),
           tile({ flat: true, pad: 'sm' }, label('Browsers'), mono(String(status.clients ?? (devices.sessions || []).length))),
-          tile({ flat: true, pad: 'sm' }, label('Paired'), mono(`${status.devices ?? (devices.devices || []).length} / ${status.maxDevices || 24}`)))),
-      tile({ wide: true, pad: 'lg' }, label('Address'),
+          tile({ flat: true, pad: 'sm' }, label('Paired'), mono(`${status.devices ?? (devices.devices || []).length} / ${status.maxDevices || 24}`))))),
+      region('address', tile({ wide: true, pad: 'lg' }, label('Address'),
         ...[['Dashboard', status.url], ['Direct IP', status.ipUrl], ['VPN-safe', status.loopbackUrl]]
           .filter(([, value]) => value && value !== location.origin)
           .map(([name, value]) => el('div', { class: 'b-row b-row--between' }, mono(name), mono(value),
             btn('Copy', { sm: true, variant: 'ghost', onClick: () => copy(value) }))),
         hostname,
-        btn('Save local name', { sm: true, onClick: () => act(() => setHostname(hostname.value.trim()), 'Local name saved') })),
-      tile({ wide: true, pad: 'lg' }, label('Pairing'),
+        btn('Save local name', { sm: true, onClick: () => act(() => setHostname(hostname.value.trim()), 'Local name saved') }))),
+      region('pairing', tile({ wide: true, pad: 'lg' }, label('Pairing'),
         pairing ? el('div', { class: 'b-row b-row--wrap' },
           el('span', { class: 'b-tile__value', text: pairing.code || '—' }),
           chip(`${pairing.remainingSeconds ?? 0}s`, { sm: true })) : hint('No active code'),
         pairing?.url ? mono(pairing.url) : null,
         el('img', { src: api.url('/api/remote/qr.png?size=320'), alt: 'Pairing QR', style: { width: '160px', borderRadius: '12px', marginTop: '12px' } }),
-        btn('New pairing code', { sm: true, onClick: () => act(newPairingCode, 'New pairing code issued') })),
-      tile({ wide: true, pad: 'lg' }, label('Paired devices'),
+        btn('New pairing code', { sm: true, onClick: () => act(newPairingCode, 'New pairing code issued') }))),
+      region('devices', tile({ wide: true, pad: 'lg' }, label('Paired devices'),
         ...(devices.devices || []).map((device) => el('div', { class: 'b-row b-row--between' },
           el('span', { text: device.name || device.id }),
           btn('Revoke', { sm: true, variant: 'quiet', onClick: () => act(() => revokeDevice(device.id), 'Device revoked') }))),
-        (devices.devices || []).length ? btn('Revoke every device', { sm: true, variant: 'quiet', onClick: () => act(revokeAllDevices, 'All pairings revoked') }) : hint('No paired browsers.')),
-      tile({ wide: true, pad: 'lg' }, label('Live sessions'),
+        (devices.devices || []).length ? btn('Revoke every device', { sm: true, variant: 'quiet', onClick: () => act(revokeAllDevices, 'All pairings revoked') }) : hint('No paired browsers.'))),
+      region('sessions', tile({ wide: true, pad: 'lg' }, label('Live sessions'),
         ...(devices.sessions || []).map((client) => el('div', { class: 'b-row b-row--between' },
-          mono(client.name || client.id), mono(client.address || '')))),
-      tile({ wide: true, pad: 'lg' }, label('This phone'),
-        mono(info ? `${info.appName || 'Yildirim'} ${info.versionName || ''}` : 'Version unavailable')),
-      el('div', { class: 'b-grid' },
+          mono(client.name || client.id), mono(client.address || ''))))),
+      region('info', tile({ wide: true, pad: 'lg' }, label('This phone'),
+        mono(info ? `${info.appName || 'Yildirim'} ${info.versionName || ''}` : 'Version unavailable'))),
+      region('actions', el('div', { class: 'b-grid' },
         btn('Stop the server', { variant: 'quiet', onClick: () => act(stopServer, 'Server stopping') }),
-        btn('Unpair this browser', { variant: 'quiet', onClick: unpair })));
+        btn('Unpair this browser', { variant: 'quiet', onClick: unpair }))));
   }
   async function unpair() {
     try { await logoutDevice(); } catch { session.clear(); }

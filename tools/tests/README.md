@@ -1051,3 +1051,18 @@ Still true after this change: on a live chart the picture that gets filed is the
 native renderer's, because the web capture cannot succeed until something pairs
 that web view. That is a product decision (an internal token for loopback), not
 a bug fixed here.
+
+
+## Bento desktop browser coverage
+
+`bento-desktop-browser.cjs` uses real Chromium and the development preview API.
+It checks desktop route compositions, seven viewport widths, a closed-by-default
+drawer with all navigation links and keyboard focus handling, chart split sizing
+and 2× backing stores, fullscreen, replay playback/journal/exit with sample
+history, pairing validation, keyboard and palette controls. Preview request
+payloads are checked for checklist/alerts/Pine/journal/AI/hostname/feedback; all
+settings tabs and disabled-feature gates are exercised. Pairing, alert and
+journal failure paths must remain retryable. This is not an exhaustive test of
+every data-dependent action or a substitute for real-phone integration testing. See
+[the Bento UI guide](../../docs/bento-ui.md#browser-regression-test) for setup and
+optional screenshots. Do not point its mutation tests at a production phone.

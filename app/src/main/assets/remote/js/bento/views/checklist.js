@@ -1,3 +1,4 @@
+import { region, renderWorkspace } from '../desktop.js';
 /**
  * Checklist — the phone's sheet, Bento's tiles.
  *
@@ -8,7 +9,7 @@
 import { getChecklist, saveChecklist, report } from '../actions.js';
 import {
   btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
-  scrollRow, tile, titleRow,
+  scrollRow, tile, titleRow, donut,
 } from '../kit.js';
 
 export default async function checklistView(ctx) {
@@ -42,9 +43,9 @@ export default async function checklistView(ctx) {
 
   function paint() {
     if (!sheet) return;
-    render(page,
-      titleRow('Before you enter', { right: circleBtn('pencil', { size: 'sm', variant: 'plain', label: 'Edit list', onClick: editor }) }),
-      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
+    renderWorkspace(page, 'checklist',
+      region('heading', titleRow('Before you enter', { right: circleBtn('pencil', { size: 'sm', variant: 'plain', label: 'Edit list', onClick: editor }) })),
+      region('plan', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
         label(`${sheet.done ?? 0} / ${sheet.total ?? 0}`),
         el('span', { class: 'b-tile__value', text: sheet.ready ? 'READY' : 'NOT READY' }),
         hint(`${sheet.pair || '—'} · ${sheet.setupLabel || sheet.setup || 'No setup'} · ${sheet.timeframe || '—'}`),
@@ -52,8 +53,21 @@ export default async function checklistView(ctx) {
           chip(sheet.pair || 'Instrument', { onClick: pairSheet }),
           chip(sheet.setupLabel || 'Plan', { onClick: planSheet }),
           btn('Reset', { sm: true, variant: 'quiet', onClick: () => send({ reset: true }, 'Sheet cleared') }),
-          btn('Restore defaults', { sm: true, variant: 'ghost', onClick: () => send({ restoreDefaults: true }, 'Default sheet restored') }))),
-      ...(sheet.groups || []).map(groupTile));
+          btn('Restore defaults', { sm: true, variant: 'ghost', onClick: () => send({ restoreDefaults: true }, 'Default sheet restored') })))),
+      region('groups', ...(sheet.groups || []).map(groupTile)));
+    const desktopPlan = el('div', { class: 'b-desktop-only b-checklist-desktop-plan' },
+      tile({ tone: 'lime', wide: true, art: 'bc', pad: 'lg' }, label('Your score'),
+        donut(sheet.total ? 100 * sheet.done / sheet.total : 0, { value: String(sheet.done || 0), label: `/ ${sheet.total || 0}`, thickness: 10,
+          parts: [{ value: sheet.done || 0, color: 'var(--on-accent)' }, { value: Math.max(0, (sheet.total || 0) - (sheet.done || 0)), color: '#0002' }] }),
+        hint(sheet.ready ? 'Ready to enter' : 'Finish your pre-trade checks')),
+      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' }, titleRow('Plan the trade'),
+        chip(sheet.pair || 'Instrument', { onClick: pairSheet }),
+        chip(sheet.timeframe || 'Timeframe', { onClick: planSheet }),
+        hint(sheet.setupLabel || sheet.setup || 'Choose your setup'),
+        btn('Edit plan', { wide: true, onClick: planSheet }),
+        btn('Reset checks', { variant: 'ghost', wide: true, onClick: () => send({ reset: true }, 'Sheet cleared') }),
+        btn('Restore defaults', { variant: 'quiet', wide: true, onClick: () => send({ restoreDefaults: true }, 'Default sheet restored') })));
+    page.querySelector('[data-region="plan"]').append(desktopPlan);
   }
 
   function pairSheet() {

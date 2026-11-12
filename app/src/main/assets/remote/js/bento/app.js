@@ -8,6 +8,7 @@
  * phone. Nothing here mounts into index.html and nothing there mounts here.
  */
 
+import { desktopHeader, desktopSidebar, commandMenu, pairingIntro } from './desktop.js';
 import { logoutDevice, pairDevice, session } from '../api.js';
 import { getStatus, getFeatures } from './actions.js';
 import { on } from '../bus.js';
@@ -92,6 +93,8 @@ let features = [];
 let generation = 0;
 let disposeView = null;
 let liveChip = null;
+let connectionState = 'connecting';
+let desktopSidebarEl = null;
 
 applyBentoTheme(getBentoTheme());
 boot();
@@ -133,6 +136,8 @@ on('auth:required', (reason) => {
 });
 on('socket:state', (value) => {
   const state = typeof value === 'string' ? value : value?.state || 'idle';
+  connectionState = state;
+  paintConnection();
   if (liveChip) {
     liveChip.textContent = state;
     liveChip.classList.toggle('b-chip--active', state === 'live');
@@ -147,20 +152,48 @@ function mountShell() {
   headerEl = el('div');
   mainEl = el('main', { class: 'b-screen' });
   navEl = el('div');
-  appEl = el('div', { class: 'b-app' }, headerEl, mainEl, navEl);
+  desktopSidebarEl = desktopSidebar(enabledRoutes(), go, status, session.name, () => setMenu(false));
+  appEl = el('div', { class: 'b-app' }, desktopSidebarEl, headerEl, mainEl, navEl);
 
   scrimEl = el('div', { class: 'b-scrim', onClick: () => setMenu(false) });
   drawerEl = el('aside', { class: 'b-drawer', 'aria-label': 'Destinations' });
   render(root, appEl, scrimEl, drawerEl);
   buildDrawer();
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { setMenu(false); closeSheet(); } });
+  setMenu(false);
+  window.matchMedia('(min-width: 721px)').addEventListener('change', () => setMenu(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { setMenu(false); closeSheet(); }
+    if (event.key === 'Tab' && menuOpen && window.matchMedia('(min-width: 721px)').matches) {
+      const items = [...desktopSidebarEl.querySelectorAll('a[href], button:not(:disabled)')];
+      const first = items[0], last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
+        && window.matchMedia('(min-width: 721px)').matches) {
+      event.preventDefault(); setMenu(false); commandMenu(enabledRoutes(), go);
+    }
+  });
 }
 
 function setMenu(open) {
+  const desktop = window.matchMedia('(min-width: 721px)').matches;
+  const wasOpen = menuOpen;
   menuOpen = Boolean(open);
-  drawerEl?.classList.toggle('is-open', menuOpen);
+  drawerEl?.classList.toggle('is-open', menuOpen && !desktop);
   scrimEl?.classList.toggle('is-open', menuOpen);
-  drawerEl?.setAttribute('aria-hidden', String(!menuOpen));
+  drawerEl?.setAttribute('aria-hidden', String(!menuOpen || desktop));
+  desktopSidebarEl?.classList.toggle('is-open', menuOpen && desktop);
+  if (desktopSidebarEl) {
+    desktopSidebarEl.inert = !menuOpen || !desktop;
+    desktopSidebarEl.setAttribute('aria-hidden', String(!menuOpen || !desktop));
+  }
+  document.querySelectorAll('.b-desktop-menu-toggle').forEach((toggle) => {
+    toggle.setAttribute('aria-expanded', String(menuOpen && desktop));
+    toggle.setAttribute('aria-label', menuOpen && desktop ? 'Close the menu' : 'Open the menu');
+  });
+  if (desktop && menuOpen && !wasOpen) desktopSidebarEl?.querySelector('a, button')?.focus();
+  if (desktop && !menuOpen && wasOpen) document.querySelector('.b-desktop-menu-toggle')?.focus();
 }
 
 function go(path) {
@@ -194,7 +227,7 @@ function buildDrawer() {
     el('div', { class: 'b-row b-row--wrap' },
       chip('Classic', { active: getUiStyle() === 'classic', onClick: () => switchUi('classic') }),
       chip('Bento', { active: getUiStyle() === 'bento', onClick: () => setMenu(false) })),
-    hint('Each style keeps its own theme. Bento is mobile-only for now.'),
+    hint('Each style keeps its own theme. Bento adapts to this browser’s screen.'),
     eyebrow('Bento theme'),
     el('div', { class: 'b-row b-row--wrap' },
       ...BENTO_THEMES.map((theme) => el('button', {
@@ -231,7 +264,16 @@ async function unpair() {
 function paintChrome(routeId) {
   const routes = enabledRoutes();
   const entry = routes.find((route) => route.id === routeId) || routes[0] || ROUTES[0];
-  render(headerEl, brand(entry.sub, () => setMenu(true)));
+  render(headerEl, brand(entry.sub, () => setMenu(true)),
+    desktopHeader(routeId, routes, go, currentRoute().parts, () => setMenu(!menuOpen)));
+  appEl.dataset.route = routeId;
+  desktopSidebarEl?.querySelectorAll('[data-route]').forEach((node) => {
+    const active = node.dataset.route === routeId;
+    node.classList.toggle('is-active', active);
+    if (active) node.setAttribute('aria-current', 'page');
+    else node.removeAttribute('aria-current');
+  });
+  paintConnection();
   // The bottom tabs obey the same registry as the drawer and Classic's nav.
   const tabIds = ['markets', 'alerts', 'journal', 'ai'].filter(routeAllowed);
   render(navEl, bottomNav(tabIds.includes(routeId) ? routeId : '', go, tabIds));
@@ -278,7 +320,19 @@ async function navigate() {
     const result = await module.default(ctx);
     if (ticket !== generation) return;
     const node = result?.node || result;
-    render(mainEl, node);
+    node.classList.add('b-route-view', `b-route-view--${id}`);
+    node.dataset.subroute = parts[0] || '';
+    if (id === 'settings') {
+      const section = parts[0] || 'appearance';
+      const entries = [['appearance', 'Appearance', 'palette'], ['engine', 'Live alert engine', 'activity'],
+        ['bots', 'Telegram & Bale bots', 'send'], ['ai', 'AI provider keys', 'key'],
+        ['skills', 'Custom skills', 'sparkles'], ['hidden', 'Hidden instruments', 'eye'], ['remote', 'Desktop mode', 'device']];
+      const settingsNav = el('nav', { class: 'b-settings-nav b-desktop-only', 'aria-label': 'Settings sections' },
+        ...entries.map(([key, text, glyph]) => el('a', { href: `#/settings/${key}`,
+          class: key === section ? 'is-active' : '', 'aria-current': key === section ? 'page' : null },
+          flower({ glyphIcon: glyph, color: 'var(--accent)', size: 30 }), el('span', { text }))));
+      render(mainEl, el('div', { class: 'b-settings-layout' }, settingsNav, node));
+    } else render(mainEl, node);
     if (typeof result?.dispose === 'function') disposeView = result.dispose;
   } catch (error) {
     if (ticket !== generation) return;
@@ -287,6 +341,16 @@ async function navigate() {
       el('p', { class: 'b-hint', text: error?.message || String(error) }),
       btn('Reload', { icon: 'refresh', onClick: () => location.reload() })));
   }
+}
+
+function paintConnection() {
+  document.querySelectorAll('[data-desktop-connection]').forEach((node) => {
+    node.textContent = connectionState === 'live' ? 'Live' : connectionState;
+    node.classList.toggle('is-live', connectionState === 'live');
+  });
+  document.querySelectorAll('[data-desktop-connection-label]').forEach((node) => {
+    node.textContent = connectionState === 'live' ? 'Phone connected' : `Phone · ${connectionState}`;
+  });
 }
 
 /* -------------------------------------------------------------- gates */
@@ -310,11 +374,12 @@ function pairingGate(info) {
   const nameField = input({ value: draft.name, placeholder: 'This device', label: 'This device',
     onInput: (value) => { draft.name = value; } });
   const pair = btn('Pair this browser', { icon: 'check', wide: true, onClick: async (event) => {
-    event.currentTarget.disabled = true;
+    const button = event.currentTarget;
+    button.disabled = true;
     errorLine.textContent = '';
     if (!/^\d{6}$/.test(draft.code.trim())) {
       errorLine.textContent = 'The code is six digits — find it under Settings → Desktop mode on the phone.';
-      event.currentTarget.disabled = false;
+      button.disabled = false;
       return;
     }
     try {
@@ -323,11 +388,11 @@ function pairingGate(info) {
       await boot();
     } catch (error) {
       errorLine.textContent = error.message || 'Pairing was refused.';
-      event.currentTarget.disabled = false;
+      button.disabled = false;
     }
   } });
-  return el('div', { class: 'b-gate' },
-    el('div', { class: 'b-gate__card' },
+  return el('div', { class: 'b-gate b-pairing' }, pairingIntro(),
+    el('div', { class: 'b-gate__card b-pairing-form' },
       el('div', { class: 'b-row', style: { gap: '12px', marginBottom: '12px' } },
         flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 48 }),
         el('div', {}, eyebrow('Yildirim · Bento'), el('h1', { text: 'Pair this browser' }))),

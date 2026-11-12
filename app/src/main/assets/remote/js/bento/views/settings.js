@@ -37,6 +37,7 @@ export default async function settingsView(ctx) {
   if (sub === 'skills') return skills(ctx);
   if (sub === 'remote' || sub === 'connection') return connection(ctx);
   if (sub === 'hidden') return hiddenInstruments(ctx);
+  if (window.matchMedia('(min-width: 721px)').matches) return appearance(ctx);
   return overview(ctx);
 }
 
@@ -154,7 +155,8 @@ async function appearance(ctx) {
         btn('Back to a preset', { variant: 'ghost', wide: true, onClick: () => savePhone({ themeMode: 'NIGHT' }, 'Back to Night') })),
       label('Bento theme'),
       hint('Bento keeps five palettes of its own in this browser; switching one never recolours the other.'),
-      el('div', { class: 'b-grid' }, ...BENTO_THEMES.map((theme) => el('button', {
+      el('div', { class: 'b-grid' }, ...BENTO_THEMES.map((theme) => window.matchMedia('(min-width: 721px)').matches
+        ? themeTile({ ...theme, bg: theme.page }) : el('button', {
         class: 'b-swatch b-swatch--round', type: 'button', 'aria-label': `Bento theme ${theme.label}`,
         style: { background: theme.pill }, onClick: () => {
           active = setBentoTheme(theme.id); ctx.applyTheme?.(theme.id); render(page, ...body());
@@ -176,7 +178,7 @@ async function appearance(ctx) {
         } })),
       label('Interface style'),
       el('div', { class: 'b-grid' }, ...UI_STYLES.map((style) => tile({
-        selected: getUiStyle() === style.id, art: 'ab', pad: 'lg', click: () => switchUi(style.id),
+        selected: window.matchMedia('(min-width: 721px)').matches ? style.id === 'bento' : getUiStyle() === style.id, art: 'ab', pad: 'lg', click: () => switchUi(style.id),
       }, el('strong', { class: 'b-tile__value b-tile__value--md', text: style.label }), hint(style.hint)))),
     ];
   }

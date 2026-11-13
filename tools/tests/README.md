@@ -1203,3 +1203,31 @@ custom-folder removal, upload/URL/caption and six-image limits, copy, duplicate,
 delete, an actual PNG download and a mocked Web Share call. It does not exercise
 Android's storage or system share sheet. A Kotlin syntax check and the isolated
 fixture above are also not a substitute for an Android build and visual check.
+
+### Bento Analyze, system screens and announcement relay
+
+```sh
+npm install --no-save --package-lock=false jsdom playwright-core @sparticuz/chromium
+node tools/tests/bento-analysis-icons-browser.cjs
+node tools/tests/bento-system-browser.cjs
+node --experimental-default-type=module tools/tests/inbox-article.mjs
+python3 tools/tests/check-analysis.py
+python3 tools/tests/check-inbox-article.py
+# Requires a JDK and Kotlin compiler; set KOTLINC if it is not on PATH.
+bash tools/tests/run-admin-images.sh
+```
+
+The browser tests use sample preview data or mock phone responses. They cover
+shared icon contrast, Analyze filters and real-date calendar sheets at multiple
+widths, Inbox image validation and relay requests, read/click receipts, feedback
+retry and in-flight edits, indicator inputs and mutations, chart appearance, and
+the timeframe picker. They do not contact the admin Worker or a paired phone.
+The admin-images test compiles the production image loader and extracted receipt
+queue/batching methods against small Android and HTTP stubs; it checks URL
+allowlisting, redirect rejection, bounded reads, batch limits and retry behavior.
+The Python checks are source guards, not Android compilation or UI tests.
+
+A real-device pass is still required: build/install the APK; check the native
+calendar and feedback layouts at large font scales; open a populated Inbox on the
+phone and both dashboards; verify images, article actions and receipt delivery;
+and exercise focused-pane indicator and chart-style changes over a real pairing.

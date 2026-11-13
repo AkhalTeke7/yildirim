@@ -897,7 +897,7 @@ private fun JournalDossierBadge(
                 }
             }
         }
-        BentoGlyph(glyph, size = size * 0.48f, tint = ink)
+        BentoGlyph(glyph, size = size * 0.48f, tint = ink, decorated = false)
     }
 }
 

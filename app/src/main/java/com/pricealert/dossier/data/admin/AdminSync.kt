@@ -173,16 +173,22 @@ class AdminSync(private val context: Context, http: OkHttpClient) {
      * stored state to migrate.
      */
     private fun flushReceipts() {
-        val (delivered, opened, clicked) = InboxStore.pendingReceipts(context)
-        // Triple is not a collection: destructure first, then decide. Nothing to say
-        // means no request at all.
-        if (delivered.isEmpty() && opened.isEmpty() && clicked.isEmpty()) return
-        val body = JSONObject()
-            .put("delivered", JSONArray(delivered))
-            .put("opened", JSONArray(opened))
-            .put("clicked", JSONArray(clicked))
-        val ok = runCatching { post("/api/receipt", body) }.getOrDefault(false)
-        if (ok) InboxStore.clearReceipts(context)
+        // The Worker accepts at most 50 ids per kind per request. Never clear
+        // unsent ids, including new taps that arrived during the network call.
+        repeat(4) {
+            val pending = InboxStore.pendingReceipts(context)
+            val delivered = pending.first.take(50)
+            val opened = pending.second.take(50)
+            val clicked = pending.third.take(50)
+            if (delivered.isEmpty() && opened.isEmpty() && clicked.isEmpty()) return
+            val body = JSONObject()
+                .put("delivered", JSONArray(delivered))
+                .put("opened", JSONArray(opened))
+                .put("clicked", JSONArray(clicked))
+            val ok = runCatching { post("/api/receipt", body) }.getOrDefault(false)
+            if (!ok) return
+            InboxStore.acknowledgeReceipts(context, delivered, opened, clicked)
+        }
     }
 
     /** Sends the previous run's crash trace once, so the admin sees what broke. */

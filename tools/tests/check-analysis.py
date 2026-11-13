@@ -76,6 +76,8 @@ assert "analysis: 'activity'" in app_js, "the sidebar needs an icon for the new 
 assert 'call.query("days")' in routes, "the stats route must answer ?days="
 assert "journalTradeDate(trade) >= since" in routes, "the range filters by the trade's own date"
 assert 'put("days"' in routes
+assert 'journalMatchesSearch(trade, search)' in routes, "web analysis must use the phone's search grammar"
+assert '.put("tradeIds", JSONArray(trades.map { it.id }))' in routes, "day sheets need the phone-filtered trade IDs"
 for chip in ("7D", "30D", "90D"):
     assert f"'{chip}'" in view, f"the {chip} range chip is missing"
 assert "@media (min-width: 1440px)" in stylesheet, "the six-figure strip needs room before it is used"

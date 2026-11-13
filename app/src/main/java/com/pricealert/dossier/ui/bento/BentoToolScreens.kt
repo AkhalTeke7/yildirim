@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,13 +49,15 @@ import com.pricealert.dossier.ui.ai.AiViewModel
 import com.pricealert.dossier.ui.checklist.ChecklistViewModel
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.indicators.IndicatorsViewModel
-import com.pricealert.dossier.ui.journal.JournalBucket
+import com.pricealert.dossier.ui.journal.DECIDED_OUTCOMES
 import com.pricealert.dossier.ui.journal.JournalFilters
 import com.pricealert.dossier.ui.journal.JournalViewModel
 import com.pricealert.dossier.ui.journal.analyzeJournal
 import com.pricealert.dossier.ui.journal.journalMatchesSearch
 import com.pricealert.dossier.ui.journal.journalOutcome
+import com.pricealert.dossier.ui.journal.journalPnl
 import com.pricealert.dossier.ui.journal.journalStrategies
+import com.pricealert.dossier.ui.journal.journalTradeDate
 import com.pricealert.dossier.ui.markets.BENTO_CANDLE_THEME
 import com.pricealert.dossier.ui.markets.CHART_BACKGROUNDS
 import com.pricealert.dossier.ui.markets.DEFAULT_CANDLE_BEAR
@@ -114,8 +118,8 @@ fun BentoAnalysisScreen(
         allTrades.asSequence()
             .filter { trade ->
                 when (scope) {
-                    "live" -> trade.journal.equals("live", ignoreCase = true) || trade.tags.contains("live", ignoreCase = true)
-                    "backtest" -> trade.journal.equals("backtest", ignoreCase = true) || trade.tags.contains("backtest", ignoreCase = true)
+                    "live" -> trade.journal.equals("live", ignoreCase = true)
+                    "backtest" -> trade.journal.equals("backtest", ignoreCase = true)
                     else -> true
                 }
             }
@@ -137,11 +141,11 @@ fun BentoAnalysisScreen(
     val b = Dossier.bento
     val decided = stats.wins + stats.losses + stats.breakeven
     val decidedTrades = stats.wins + stats.losses
-    val winRatePercent = if (decidedTrades > 0) stats.wins * 100 / decidedTrades else 0
-    val winRate = winRatePercent.toFloat()
-    val equity = stats.equity.map { it.toFloat() }.ifEmpty { listOf(-0.8f, -1.4f, -0.6f, 0.4f, 1.6f, 2.2f, 3.1f, 3.4f, 4.2f, 5.74f) }
+    val winRatePercent = if (decidedTrades > 0) stats.wins * 100 / decidedTrades else null
+    val winRate = winRatePercent?.toFloat() ?: 0f
+    val equity = stats.equity.map { it.toFloat() }
     val calendarDays = stats.daily.values.filter { it.date.startsWith(month.toString()) }.map { day ->
-        BentoCalendarDay(day.date.takeLast(2).toIntOrNull() ?: 1, day.pnl.toFloat())
+        BentoCalendarDay(day.date.takeLast(2).toIntOrNull() ?: 1, day.pnl, day.count)
     }
     val today = month.atDay(1)
 
@@ -260,7 +264,7 @@ fun BentoAnalysisScreen(
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
-                            BentoValue("${winRatePercent}%", fontSize = 36.sp)
+                            BentoValue(winRatePercent?.let { "$it%" } ?: "—", fontSize = 36.sp)
                             BentoHint("${stats.wins}W · ${stats.losses}L · ${stats.breakeven}BE")
                         }
                     }
@@ -268,28 +272,26 @@ fun BentoAnalysisScreen(
                         BentoTileCard(tone = BentoTone.NAVY, art = "ab", tall = true, pad = BentoPad.LARGE) {
                             BentoLabel("Profit factor")
                             Spacer(Modifier.height(2.dp))
-                            BentoBar(
-                                ((stats.profitFactor ?: 0.0) / 5.0 * 100.0).toFloat().coerceIn(8f, 100f),
-                                color = Color(0xFF72B4FF),
-                            )
+                            stats.profitFactor?.let { factor ->
+                                BentoBar((factor / 5.0 * 100.0).toFloat().coerceIn(0f, 100f), color = Color(0xFF72B4FF))
+                            }
                             Spacer(Modifier.height(6.dp))
-                            BentoValue("%.2f".format(stats.profitFactor ?: 0.0), fontSize = 34.sp)
-                            BentoHint("${"%+.0f".format(stats.grossProfit)}% won · ${"%+.0f".format(stats.grossLoss)}% lost")
+                            BentoValue(stats.profitFactor?.let { "%.2f".format(it) } ?: "—", fontSize = 34.sp)
+                            BentoHint("${"%+.0f".format(stats.grossProfit)}% won · ${"%+.0f".format(-stats.grossLoss)}% lost")
                         }
                     }
                     cell {
                         BentoTileCard(tone = BentoTone.TEAL, art = "c", pad = BentoPad.LARGE) {
                             BentoLabel("Expectancy")
-                            BentoValue("%+.2f%%".format(stats.expectancy ?: 0.0), fontSize = 30.sp)
+                            BentoValue(stats.expectancy?.let { "%+.2f%%".format(it) } ?: "—", fontSize = 30.sp)
                             BentoHint("% per trade")
                         }
                     }
                     cell {
                         BentoTileCard(tone = BentoTone.PLUM, art = "b", pad = BentoPad.LARGE) {
-                            BentoLabel("Avg win / loss")
-                            BentoBar(68f, color = b.rose)
-                            BentoValue("%.1f×".format(stats.avgR ?: stats.profitFactor ?: 0.0), fontSize = 30.sp)
-                            BentoHint("Average R multiple")
+                            BentoLabel("Average R")
+                            BentoValue(stats.avgR?.let { "%.2f×".format(it) } ?: "—", fontSize = 30.sp)
+                            BentoHint("${stats.rTrades} trades with risk")
                         }
                     }
                 }
@@ -348,14 +350,14 @@ fun BentoAnalysisScreen(
                     cell {
                         BentoTileCard(tone = BentoTone.LIME, art = "c", pad = BentoPad.LARGE) {
                             BentoLabel("Best trade")
-                            BentoValue("%+.2f%%".format(stats.best?.second ?: 0.0), fontSize = 26.sp)
+                            BentoValue(stats.best?.second?.let { "%+.2f%%".format(it) } ?: "—", fontSize = 26.sp)
                             BentoHint(stats.best?.first?.pair ?: "—")
                         }
                     }
                     cell {
                         BentoTileCard(tone = BentoTone.PLUM, art = "b", pad = BentoPad.LARGE) {
                             BentoLabel("Worst trade")
-                            BentoValue("%+.2f%%".format(stats.worst?.second ?: 0.0), fontSize = 26.sp)
+                            BentoValue(stats.worst?.second?.let { "%+.2f%%".format(it) } ?: "—", fontSize = 26.sp)
                             BentoHint(stats.worst?.first?.pair ?: "—")
                         }
                     }
@@ -366,39 +368,52 @@ fun BentoAnalysisScreen(
 
             "calendar" -> {
                 val bestDay = calendarDays.maxByOrNull { it.pnl }
-                BentoGrid(columns = 4, gap = 8.dp) {
-                    cell {
-                        BentoTileCard(tone = BentoTone.LIME, pad = BentoPad.SMALL) {
-                            BentoLabel("Net")
-                            BentoValue("%+.0f%%".format(stats.net), fontSize = 22.sp)
-                        }
+                val monthNet = calendarDays.sumOf { it.pnl }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // Four cards only when each has enough space for its label and
+                    // value; font scaling participates in the breakpoint too.
+                    val effectiveWidth = maxWidth / LocalDensity.current.fontScale
+                    val columns = when {
+                        effectiveWidth >= 520.dp -> 4
+                        effectiveWidth >= 240.dp -> 2
+                        else -> 1
                     }
-                    cell {
-                        BentoTileCard(tone = BentoTone.TEAL, pad = BentoPad.SMALL) {
-                            BentoLabel("Green")
-                            BentoValue(calendarDays.count { it.pnl > 0 }.toString(), fontSize = 24.sp)
+                    BentoGrid(columns = columns, gap = 8.dp) {
+                        cell {
+                            BentoTileCard(tone = BentoTone.LIME, pad = BentoPad.SMALL) {
+                                BentoLabel("Net · month")
+                                BentoCalendarSummaryValue("%+.2f%%".format(monthNet))
+                            }
                         }
-                    }
-                    cell {
-                        BentoTileCard(tone = BentoTone.PLUM, pad = BentoPad.SMALL) {
-                            BentoLabel("Red")
-                            BentoValue(calendarDays.count { it.pnl < 0 }.toString(), fontSize = 24.sp)
+                        cell {
+                            BentoTileCard(tone = BentoTone.TEAL, pad = BentoPad.SMALL) {
+                                BentoLabel("Green")
+                                BentoCalendarSummaryValue(calendarDays.count { it.pnl > 0 }.toString())
+                            }
                         }
-                    }
-                    cell {
-                        BentoTileCard(tone = BentoTone.NAVY, pad = BentoPad.SMALL) {
-                            BentoLabel("Best day")
-                            BentoValue(if (bestDay != null) "+${bestDay.pnl.toInt()}%" else "—", fontSize = 20.sp)
+                        cell {
+                            BentoTileCard(tone = BentoTone.PLUM, pad = BentoPad.SMALL) {
+                                BentoLabel("Red")
+                                BentoCalendarSummaryValue(calendarDays.count { it.pnl < 0 }.toString())
+                            }
+                        }
+                        cell {
+                            BentoTileCard(tone = BentoTone.NAVY, pad = BentoPad.SMALL) {
+                                BentoLabel("Best day")
+                                BentoCalendarSummaryValue(bestDay?.let { "%+.2f%%".format(it.pnl) } ?: "—")
+                            }
                         }
                     }
                 }
                 BentoTileCard(wide = true, art = "a", pad = BentoPad.LARGE) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         BentoCircleButton("chevronLeft", { month = month.minusMonths(1) }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            BentoValue("${today.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${today.year}", fontSize = 20.sp)
+                        Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            BentoCalendarSummaryValue("${today.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${today.year}")
                             val nowDate = LocalDate.now()
-                            BentoMono("● TODAY · ${nowDate.dayOfWeek.name.take(3)} ${nowDate.dayOfMonth}", color = b.accent)
+                            val caption = if (month == YearMonth.now()) "TODAY · ${nowDate.dayOfWeek.name.take(3)} ${nowDate.dayOfMonth}" else "TAP A DAY"
+                            Text(caption, fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                                color = b.accent, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                         BentoCircleButton("chevronRight", { month = month.plusMonths(1) }, size = 38.dp, variant = BentoCircleVariant.DEFAULT)
                     }
@@ -420,12 +435,12 @@ fun BentoAnalysisScreen(
             else -> {
                 // 06_J4 + 07_J5 Breakdown & Patterns
                 BentoLabel("PnL by strategy · ${stats.strategyBuckets.size}")
-                val buckets = stats.strategyBuckets.ifEmpty {
-                    listOf(JournalBucket("BOS retest 15m", trades.size, stats.wins, stats.losses, stats.breakeven, stats.net))
-                }
-                val bestBucket = buckets.first()
-                // #1 Best Edge wide Lime Hero
-                BentoTileCard(wide = true, tone = BentoTone.LIME, art = "bc", pad = BentoPad.LARGE) {
+                val buckets = stats.strategyBuckets.sortedByDescending { it.pnl }
+                val bestBucket = buckets.firstOrNull()
+                // #1 Best Edge wide Lime Hero; an empty journal has no fabricated strategy.
+                if (bestBucket == null) {
+                    BentoTileCard(wide = true, pad = BentoPad.LARGE) { BentoHint("No strategy results yet.") }
+                } else BentoTileCard(wide = true, tone = BentoTone.LIME, art = "bc", pad = BentoPad.LARGE) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Box(
                             Modifier
@@ -484,26 +499,24 @@ fun BentoAnalysisScreen(
                     }
                 }
                 // 07_J5 PnL by pair Navy Hero
-                val topPair = stats.pairBuckets.firstOrNull()
+                val topPair = stats.pairBuckets.maxByOrNull { it.pnl }
                 BentoTileCard(wide = true, tone = BentoTone.NAVY, art = "ab", pad = BentoPad.LARGE) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        BentoFlowerMark(
-                            size = 48.dp,
-                            color = b.accent,
-                            glyph = bentoPairGlyph(topPair?.label ?: TRACKED_PAIRS.first().symbol, topPair?.label ?: "Gold"),
-                            glyphColor = b.onAccent,
-                        )
+                        if (topPair != null) {
+                            BentoFlowerMark(size = 48.dp, color = b.accent,
+                                glyph = bentoPairGlyph(topPair.label, topPair.label), glyphColor = b.onAccent)
+                        } else BentoGlyph("chart", size = 30.dp)
                         Column(Modifier.weight(1f)) {
                             BentoLabel("PnL by pair")
-                            BentoValue(topPair?.label ?: TRACKED_PAIRS.first().pair, fontSize = 20.sp)
-                            BentoHint("${topPair?.count ?: trades.size} tr · ${topPair?.wins ?: stats.wins}W ${topPair?.losses ?: stats.losses}L")
+                            BentoValue(topPair?.label ?: "No pairs yet", fontSize = 20.sp)
+                            if (topPair != null) BentoHint("${topPair.count} tr · ${topPair.wins}W ${topPair.losses}L")
                         }
                         Text(
-                            "%+.2f%%".format(topPair?.pnl ?: stats.net),
+                            topPair?.let { "%+.2f%%".format(it.pnl) } ?: "—",
                             fontFamily = Dossier.fonts.spaceGrotesk,
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp,
-                            color = if ((topPair?.pnl ?: stats.net) >= 0) b.accent else b.rose,
+                            color = if ((topPair?.pnl ?: 0.0) >= 0) b.accent else b.rose,
                         )
                     }
                 }
@@ -548,14 +561,14 @@ fun BentoAnalysisScreen(
                     )
                 }
                 // 07_J5 PnL Streaks
-                val streaks = stats.outcomeStreaks.map { it.code }.ifEmpty { listOf("W", "W", "L", "W", "W", "W") }
+                val streaks = stats.outcomeStreaks.flatMap { run -> List(run.count.coerceIn(0, 40)) { run.code } }.takeLast(40)
                 BentoTileCard(wide = true, tone = BentoTone.LIME, art = "ac", pad = BentoPad.LARGE) {
                     BentoLabel("PnL streaks · oldest → newest")
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BentoValue("${stats.bestWinStreak}×", fontSize = 36.sp)
-                        BentoMono("win now", color = b.onAccent.copy(alpha = 0.72f), modifier = Modifier.padding(bottom = 6.dp))
+                        BentoMono("best win run", color = b.onAccent.copy(alpha = 0.72f), modifier = Modifier.padding(bottom = 6.dp))
                     }
-                    BentoStreak(streaks)
+                    if (streaks.isEmpty()) BentoHint("No decided trades yet.") else BentoStreak(streaks)
                     BentoHint("BEST WIN RUN ${stats.bestWinStreak} · WORST LOSS RUN ${stats.worstLossStreak}")
                 }
                 // Parity reference: analysis/patterns
@@ -566,20 +579,26 @@ fun BentoAnalysisScreen(
 
     pickedCalendarDay?.let { day ->
         val dayPrefix = "$month-${"%02d".format(day)}"
-        val dayTrades = trades.filter { it.journalDate == dayPrefix }
+        val dayTrades = trades.filter { journalTradeDate(it) == dayPrefix }
         BentoSheet("Day $dayPrefix", "Calendar breakdown", { pickedCalendarDay = null }) {
             if (dayTrades.isEmpty()) {
                 BentoHint("No dossiers logged on $dayPrefix.")
             } else {
                 dayTrades.forEach { trade ->
-                    val pos = !trade.pnl.trim().startsWith("-")
+                    val outcome = journalOutcome(trade)
+                    val pnl = if (outcome in DECIDED_OUTCOMES) journalPnl(trade.pnl) else null
                     BentoListRow(onClick = { pickedCalendarDay = null; onNavigate("journal") }) {
-                        BentoTag(if (pos) "WIN" else "LOSS", tone = if (pos) BentoTone.LIME else BentoTone.PLUM)
+                        BentoTag(outcome, tone = when (outcome) {
+                            "WIN" -> BentoTone.LIME
+                            "LOSS" -> BentoTone.PLUM
+                            else -> BentoTone.NAVY
+                        })
                         Column(Modifier.weight(1f)) {
                             Text(trade.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = b.ink)
                             BentoHint(trade.strategy.ifBlank { "—" })
                         }
-                        Text(trade.pnl, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = if (pos) b.accent else b.rose)
+                        Text(pnl?.let { "%+.2f%%".format(it) } ?: "—", fontFamily = Dossier.fonts.spaceGrotesk,
+                            fontWeight = FontWeight.Bold, fontSize = 16.sp, color = if ((pnl ?: 0.0) < 0) b.rose else b.accent)
                     }
                 }
             }
@@ -632,6 +651,16 @@ fun BentoAnalysisScreen(
 
 @Composable
 private fun bentoInkForTile(): Color = LocalBentoTileInk.current ?: Dossier.bento.ink
+
+/** One line even with a large result or accessibility font scale. */
+@Composable
+private fun BentoCalendarSummaryValue(value: String) {
+    Text(
+        value, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
+        fontSize = 22.sp, lineHeight = 25.sp, color = bentoInkForTile(),
+        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+    )
+}
 
 /* --------------------------------------------------------------------- News */
 

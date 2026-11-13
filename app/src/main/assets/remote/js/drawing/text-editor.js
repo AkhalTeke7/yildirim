@@ -70,6 +70,7 @@ export function createTextEditor(host, {
   sizes = [16],
   limit = TEXT_NOTE_LIMIT,
   focusTarget = null,
+  iconFactory = null,
   isRtl = (text) => /[\u0590-\u08ff]/.test(String(text || '')),
   onInput = null,
   onCommit = null,
@@ -94,6 +95,9 @@ export function createTextEditor(host, {
   let value = { text: '', fontFamily: fonts[0], fontSize: 16, fontWeight: 500, fontStyle: 'normal', color: '#f0b90b' };
 
   function build() {
+    // The host provides the shared organic badge without making this editor
+    // depend on a particular dashboard. Standalone callers keep plain glyphs.
+    const mark = (name, ...paths) => iconFactory ? iconFactory(name, paths, 14, false, 1.8) : glyph(...paths);
     const input = tag('input', {
       class: 'chart-text-editor__input', type: 'text', dir: 'auto', maxlength: limit,
       placeholder: 'Type a note…', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done',
@@ -101,18 +105,18 @@ export function createTextEditor(host, {
     });
     const title = tag('span', { class: 'chart-text-editor__title' });
     const close = tag('button', { class: 'chart-text-editor__close', type: 'button', 'aria-label': 'Cancel', 'data-tip': 'Cancel' },
-      glyph('M6 6l12 12', 'M18 6L6 18'));
+      mark('close', 'M6 6l12 12', 'M18 6L6 18'));
     const head = tag('div', { class: 'chart-text-editor__head' },
-      tag('span', { class: 'chart-text-editor__badge', 'aria-hidden': 'true' }, glyph('M5 6h14', 'M12 6v13', 'M9 19h6')),
+      tag('span', { class: 'chart-text-editor__badge', 'aria-hidden': 'true' }, mark('text', 'M5 6h14', 'M12 6v13', 'M9 19h6')),
       title, close);
 
     const family = tag('select', { class: 'chart-text-editor__family', 'aria-label': 'Font family' },
       ...fonts.map((name) => tag('option', { value: name, text: name })));
     const smaller = tag('button', { class: 'chart-text-editor__step', type: 'button', 'aria-label': 'Smaller text', 'data-tip': 'Smaller' },
-      glyph('M6 12h12'));
+      mark('minus', 'M6 12h12'));
     const size = tag('span', { class: 'chart-text-editor__size', 'aria-live': 'polite' });
     const larger = tag('button', { class: 'chart-text-editor__step', type: 'button', 'aria-label': 'Larger text', 'data-tip': 'Larger' },
-      glyph('M12 6v12', 'M6 12h12'));
+      mark('plus', 'M12 6v12', 'M6 12h12'));
     const bold = tag('button', {
       class: 'chart-text-editor__toggle chart-text-editor__toggle--bold', type: 'button',
       'aria-pressed': 'false', 'aria-label': 'Bold', 'data-tip': 'Bold', text: 'B',

@@ -10,6 +10,7 @@ import { t } from '../i18n.js';
  */
 
 import { api, query } from '../api.js';
+import { iconBadge } from '../bento/icon-badge.js';
 import { openSendToJournal } from './send-to-journal.js';
 import {
   ALERT_CONDITIONS, applyConditionSelect, buildConfirmationFields,
@@ -469,7 +470,7 @@ export default async function marketsView(ctx, container, feature) {
   const appearanceRoot = el('div', { class: 'stack chart-settings' });
   let appearanceDialog = null;
   const openAppearance = () => {
-    if (ctx.chartUi?.appearance) { appearanceDialog = ctx.chartUi.appearance({ onChange: () => Promise.all([refreshStyle(), refreshCandles()]) }); return; }
+    if (ctx.chartUi?.appearance) { appearanceDialog = ctx.chartUi.appearance({ target: { ...focusedSnapshot(), paneIndex: focusedPane }, onChange: () => Promise.all([refreshStyle(), refreshCandles()]) }); return; }
     if (appearanceDialog?.node?.isConnected) return;
     appearanceDialog = modal({ title: 'Chart settings', body: appearanceRoot, onClose: () => { appearanceDialog = null; } });
   };
@@ -480,7 +481,7 @@ export default async function marketsView(ctx, container, feature) {
   const instrumentControl = ctx.chartUi?.instrument?.({ onSelect: (symbol) => openChart({ symbol }) });
   off.push(() => instrumentControl?.dispose());
   const indicatorButton = iconButton('function', { title: 'Indicators', onClick: async () => {
-    if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target: focusedSnapshot(), onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
+    if (ctx.chartUi?.indicators) { indicatorDialog = ctx.chartUi.indicators({ target: { ...focusedSnapshot(), paneIndex: focusedPane }, onClose: () => { indicatorDialog = null; scheduleInsights(0); } }); return; }
     if (indicatorDialog) return;
     let closed = false;
     indicatorDialog = modal({ title: 'Indicators', body: indicatorRoot, onClose: () => { closed = true; indicatorDispose?.(); indicatorDispose = null; indicatorDialog = null; } });
@@ -1772,16 +1773,17 @@ export default async function marketsView(ctx, container, feature) {
       class: `chart-interval-item__star-glyph${starred ? ' is-on' : ''}`,
       'aria-hidden': 'true',
     });
-    node.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">'
-      + '<path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9z" '
-      + 'fill="currentColor" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+    // The glyph still switches from outline to fill with the existing is-on
+    // rule; the badge's inline fill is independent of that selected state.
+    node.append(iconBadge('star', [
+      'M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9z',
+    ], 17, false, 1.3));
     return node;
   };
 
   function openIntervalList() {
     const current = focusedSnapshot();
     if (intervalDropdown) return;
-    const order = new Map(intervals.map((entry, index) => [entry.value, index]));
     const families = new Map();
     intervals.forEach((entry) => {
       const family = intervalFamily(entry);
@@ -1790,14 +1792,11 @@ export default async function marketsView(ctx, container, feature) {
     });
     const sections = INTERVAL_FAMILY_ORDER
       .filter((family) => families.has(family))
-      .map((family) => {
-        // Keep the original timeframe order — starring must not move the row,
-        // otherwise the list jumps under the cursor and the user loses the
-        // spatial memory of where 5M/15M live.
-        const entries = [...families.get(family)];
-        return el('section', { class: 'chart-interval-family' },
-          el('div', { class: 'chart-interval-family__label', text: family.toUpperCase() }),
-          ...entries.map((entry) => {
+      .map((family) => el('section', { class: 'chart-interval-family' },
+        el('div', { class: 'chart-interval-family__label' }, icon('clock', 15),
+          el('span', { text: family.toUpperCase() })),
+        el('div', { class: 'chart-interval-family__items' },
+          ...families.get(family).map((entry) => {
             const starred = starredIntervals.has(entry.value);
             const active = entry.value === current.interval;
             const star = el('button', {
@@ -1808,22 +1807,22 @@ export default async function marketsView(ctx, container, feature) {
               title: starred ? 'Unstar timeframe' : 'Star timeframe',
               onClick: (event) => {
                 event.stopPropagation();
-                if (starred) starredIntervals.delete(entry.value);
-                else starredIntervals.add(entry.value);
+                const next = !starredIntervals.has(entry.value);
+                if (next) starredIntervals.add(entry.value); else starredIntervals.delete(entry.value);
                 try { localStorage.setItem(STARRED_INTERVALS_KEY, JSON.stringify([...starredIntervals])); } catch { /* private mode */ }
-                // Animate on the button that was pressed, then rebuild the list
-                // once the pop has played — re-rendering immediately would throw
-                // the animation away with the old node.
                 const glyph = star.querySelector('.chart-interval-item__star-glyph');
-                glyph?.classList.add(starred ? 'is-off' : 'is-pop');
-                star.setAttribute('aria-pressed', String(!starred));
-                star.classList.toggle('is-on', !starred);
-                window.setTimeout(() => {
-                  renderIntervals();
-                  intervalDropdown?.close();
-                  intervalDropdown = null;
-                  openIntervalList();
-                }, 180);
+                glyph?.classList.remove('is-pop', 'is-off');
+                if (glyph) {
+                  glyph.classList.toggle('is-on', next);
+                  // Restart the pop without destroying the focused button or scroll position.
+                  void glyph.offsetWidth;
+                  glyph.classList.add(next ? 'is-pop' : 'is-off');
+                }
+                star.setAttribute('aria-pressed', String(next));
+                star.setAttribute('aria-label', `${next ? 'Remove' : 'Add'} ${entry.label} ${next ? 'from' : 'to'} favourites`);
+                star.title = next ? 'Unstar timeframe' : 'Star timeframe';
+                star.classList.toggle('is-on', next);
+                renderIntervals();
               },
             }, starGlyph(starred));
             return el('div', {
@@ -1831,19 +1830,15 @@ export default async function marketsView(ctx, container, feature) {
               role: 'presentation',
             },
             el('button', {
-              class: 'chart-interval-item__pick',
-              type: 'button',
+              class: 'chart-interval-item__pick', type: 'button',
               'aria-current': active ? 'true' : 'false',
               onClick: () => {
                 openChart(null, entry.value);
                 intervalDropdown?.close();
                 intervalDropdown = null;
               },
-            }, el('span', { class: 'chart-interval-item__label', text: entry.label })),
-            star,
-            );
-          }));
-      });
+            }, el('span', { class: 'chart-interval-item__label', text: entry.label })), star);
+          }))));
     intervalDropdown = modal({
       title: 'Timeframe',
       body: el('div', { class: 'chart-interval-list' }, ...sections),

@@ -2,6 +2,7 @@ package com.pricealert.dossier.ui.journal
 import com.pricealert.dossier.ui.theme.corner
 
 import com.pricealert.dossier.ui.components.BentoIcon
+import com.pricealert.dossier.ui.bento.calendarCellPnl
 
 import android.app.Application
 import android.content.Context
@@ -107,6 +108,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1555,9 +1559,14 @@ private fun CalendarAnalysis(
             }
             val monthDays = dailyStats.values.filter { it.date.startsWith(month.toString()) }
             BoxWithConstraints(Modifier.fillMaxWidth().clip(Dossier.corner(18.dp)).background(palette.feature).padding(14.dp)) {
-                // Four equal columns leave NET too narrow on phones. Keep values on
-                // one line and use two columns when width/font scaling needs more room.
-                val columns = if (maxWidth / androidx.compose.ui.platform.LocalDensity.current.fontScale < 360.dp) 2 else 4
+                // Four equal columns leave NET too narrow on phones. At very large
+                // accessibility font sizes even two columns can be too narrow.
+                val effectiveWidth = maxWidth / LocalDensity.current.fontScale
+                val columns = when {
+                    effectiveWidth < 200.dp -> 1
+                    effectiveWidth < 360.dp -> 2
+                    else -> 4
+                }
                 val metrics = listOf(
                     "NET" to String.format(Locale.US, "%+.2f%%", monthDays.sumOf { it.pnl }),
                     "GREEN" to monthDays.count { it.pnl > 0 }.toString(),
@@ -1994,11 +2003,7 @@ private fun CalendarGrid(
     month: YearMonth, daily: Map<String, JournalDay>, selectedDay: String?, onDay: (String) -> Unit,
 ) {
     val palette = Dossier.colors
-    val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        names.forEach { name -> Text(name, Modifier.weight(1f), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.5.sp,
-            color = palette.dim, textAlign = TextAlign.Center) }
-    }
+    val density = LocalDensity.current
     val offset = (month.atDay(1).dayOfWeek.value - 1).coerceIn(0, 6)
     val cells = buildList<Pair<Int?, JournalDay?>> {
         repeat(offset) { add(null to null) }
@@ -2008,30 +2013,53 @@ private fun CalendarGrid(
         }
     }
     val padded = cells + List(((7 - cells.size % 7) % 7)) { null to null }
-    padded.chunked(7).forEach { week ->
-        Spacer(Modifier.height(3.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            week.forEach { (day, data) ->
-                if (day == null) Box(Modifier.weight(1f).height(54.dp))
-                else {
-                    val key = month.atDay(day).toString()
-                    val chosen = selectedDay == key
-                    val hasTrades = data != null
-                    val bg = when {
-                        data != null && data.pnl > 0 -> palette.up.copy(alpha = .25f)
-                        data != null && data.pnl < 0 -> palette.red.copy(alpha = .25f)
-                        else -> palette.panel
-                    }
-                    Column(Modifier.weight(1f).height(54.dp).clip(Dossier.corner(11.dp))
-                        .background(bg).border(1.dp, if (chosen) palette.bone else if (key == LocalDate.now().toString()) palette.red else Color.Transparent, Dossier.corner(11.dp))
-                        .clickable(enabled = hasTrades) { onDay(key) }.padding(3.dp),
-                        verticalArrangement = Arrangement.SpaceBetween) {
-                        Text(day.toString(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, color = palette.muted)
-                        if (data != null) {
-                            Text(String.format(Locale.US, "%+.0f%%", data.pnl), fontFamily = Dossier.fonts.jetbrainsMono,
-                                fontSize = 7.sp, color = if (data.pnl >= 0) palette.up else palette.red, maxLines = 1)
-                            Text("${data.count} tr", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, color = palette.dim)
-                        } else Text("—", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, color = palette.dim)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 3.dp
+        val cellWidth = (maxWidth - gap * 6) / 7
+        val names = if (cellWidth / density.fontScale < 30.dp)
+            listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+        else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        // Three separate lines, with height for the user's accessibility font scale.
+        val cellHeight = maxOf(54.dp, with(density) { 11.sp.toDp() + 10.sp.toDp() + 10.sp.toDp() + 10.dp })
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                names.forEach { name ->
+                    Text(name, Modifier.weight(1f), fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 7.5.sp, lineHeight = 10.sp, color = palette.dim, textAlign = TextAlign.Center,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            padded.chunked(7).forEach { week ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    week.forEach { (day, data) ->
+                        if (day == null) Box(Modifier.weight(1f).height(cellHeight))
+                        else {
+                            val key = month.atDay(day).toString()
+                            val chosen = selectedDay == key
+                            val bg = when {
+                                data != null && data.pnl > 0 -> palette.up.copy(alpha = .25f)
+                                data != null && data.pnl < 0 -> palette.red.copy(alpha = .25f)
+                                else -> palette.panel
+                            }
+                            val description = if (data == null) "$key, no trades"
+                                else "$key, ${data.count} trades, ${String.format(Locale.US, "%+.2f", data.pnl)} percent"
+                            Column(Modifier.weight(1f).height(cellHeight).clip(Dossier.corner(11.dp))
+                                .background(bg).border(1.dp, if (chosen) palette.bone else if (key == LocalDate.now().toString()) palette.red else Color.Transparent, Dossier.corner(11.dp))
+                                .clickable(enabled = data != null) { onDay(key) }
+                                .semantics(mergeDescendants = true) { contentDescription = description }.padding(3.dp),
+                                verticalArrangement = Arrangement.SpaceBetween) {
+                                Text(day.toString(), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.sp, lineHeight = 11.sp,
+                                    color = palette.muted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                if (data != null) {
+                                    Text(calendarCellPnl(data.pnl), fontFamily = Dossier.fonts.jetbrainsMono,
+                                        fontSize = 7.sp, lineHeight = 10.sp, color = if (data.pnl >= 0) palette.up else palette.red,
+                                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    Text("${data.count} tr", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, lineHeight = 10.sp,
+                                        color = palette.dim, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                } else Text("—", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 7.sp, lineHeight = 10.sp,
+                                    color = palette.dim, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }

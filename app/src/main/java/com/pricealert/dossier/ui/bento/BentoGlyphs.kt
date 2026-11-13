@@ -1,10 +1,12 @@
 package com.pricealert.dossier.ui.bento
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -139,17 +141,31 @@ object BentoGlyphPaths {
     }
 }
 
-/** One kit glyph: 1.8 viewBox stroke, round caps, or fill for the four solids. */
+/** Original glyph inside the same colourful organic badge as a dossier tile.
+ * A bare glyph is used only when its caller already supplies that badge. */
 @Composable
 fun BentoGlyph(
     name: String,
     modifier: Modifier = Modifier,
     size: Dp = 20.dp,
     tint: Color = Dossier.colors.muted,
+    decorated: Boolean = true,
 ) {
     val paths = remember(name) { BentoGlyphPaths.paths(name) }
     val filled = remember(name) { name in BentoGlyphPaths.FILLED }
-    Canvas(modifier.size(size)) {
+    if (decorated) {
+        val badge = bentoBadgeStyle(name)
+        BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha)) {
+            BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.58f))
+        }
+    } else {
+        BentoGlyphCanvas(paths, filled, tint, modifier.size(size))
+    }
+}
+
+@Composable
+private fun BentoGlyphCanvas(paths: List<Path>, filled: Boolean, tint: Color, modifier: Modifier) {
+    Canvas(modifier) {
         val factor = this.size.minDimension / 24f
         scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
             val style = if (filled) Fill else Stroke(

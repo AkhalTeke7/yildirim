@@ -12,8 +12,7 @@
  */
 
 import { t } from './i18n.js';
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
+import { iconBadge } from './bento/icon-badge.js';
 
 const ICONS = {
   inbox: ['M3 13l3-8h12l3 8', 'M3 13v6h18v-6', 'M3 13h5l1 3h6l1-3h5'],
@@ -101,22 +100,7 @@ const FILLED = new Set(['play', 'rewind', 'stop', 'bolt']);
 
 export function icon(name, size = 15) {
   const paths = ICONS[name] || ICONS.link;
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('fill', FILLED.has(name) ? 'currentColor' : 'none');
-  svg.setAttribute('stroke', FILLED.has(name) ? 'none' : 'currentColor');
-  svg.setAttribute('stroke-width', '1.6');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  paths.forEach((d) => {
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', d);
-    svg.appendChild(path);
-  });
-  return svg;
+  return iconBadge(name, paths, size, FILLED.has(name), 1.6);
 }
 
 /** Creates an element: `el('div', {class: 'card', onClick}, child, child)`. */

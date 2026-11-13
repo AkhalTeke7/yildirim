@@ -15,6 +15,7 @@ import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
 import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
+import { iconBadge } from './bento/icon-badge.js';
 
 const TOP_MARGIN = 0.06;
 const BOTTOM_MARGIN = 0.04;
@@ -321,6 +322,7 @@ function saveDrawingStyles() {
     sizes: TEXT_SIZES,
     limit: TEXT_NOTE_LIMIT,
     focusTarget: canvas,
+    iconFactory: iconBadge,
     isRtl: isRtlText,
     onInput: (value) => { if (textSession) { applyTextValue(textSession, value); schedule(); } },
     onCommit: (value) => commitText(value),

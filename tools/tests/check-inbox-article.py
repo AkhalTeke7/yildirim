@@ -25,6 +25,7 @@ model = read("app/src/main/java/com/pricealert/dossier/data/admin/ArticleModel.k
 accent = read("app/src/main/java/com/pricealert/dossier/ui/admin/ArticleAccent.kt")
 sheet = read("app/src/main/java/com/pricealert/dossier/ui/admin/InboxArticleSheet.kt")
 screen = read("app/src/main/java/com/pricealert/dossier/ui/admin/InboxScreen.kt")
+bento_screen = read("app/src/main/java/com/pricealert/dossier/ui/bento/BentoSystemScreens.kt")
 store = read("app/src/main/java/com/pricealert/dossier/data/admin/InboxStore.kt")
 sync = read("app/src/main/java/com/pricealert/dossier/data/admin/AdminSync.kt")
 nav = read("app/src/main/java/com/pricealert/dossier/data/admin/AdminNav.kt")
@@ -124,6 +125,10 @@ check("onOpen = {" in screen, "a card tap must open the article")
 # Comments still mention the button that used to live here; the code must not.
 check('"Open link"' not in re.sub(r"//[^\n]*", "", screen),
       "the card's own link button moved into the sheet")
+check("InboxArticleSheet(item = item" in bento_screen and "val selected = items.firstOrNull { it.id == selectedId }" in bento_screen,
+      "the Bento inbox must open the shared sheet for the current stored message")
+check("LaunchedEffect(selectedId, selected)" in bento_screen and "selectedId = null" in bento_screen,
+      "a revoked message must close the Bento sheet instead of leaving stale content")
 
 # --------------------------------------------------------------- receipts
 

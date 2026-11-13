@@ -11,13 +11,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -25,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -32,15 +36,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.AppSettings
+import com.pricealert.dossier.data.admin.AdminImages
+import com.pricealert.dossier.data.admin.ArticleParser
 import com.pricealert.dossier.data.admin.FeedbackRelay
-import com.pricealert.dossier.data.admin.InboxItem
 import com.pricealert.dossier.data.admin.InboxStore
 import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
+import com.pricealert.dossier.ui.admin.InboxArticleSheet
 import com.pricealert.dossier.remote.RemoteFeatures
 import com.pricealert.dossier.ui.components.clipboardImageUri
 import com.pricealert.dossier.ui.i18n.Text
@@ -79,6 +92,41 @@ private val BENTO_SETTINGS_PANES = listOf(
     BentoSettingsPane("skills", "Custom skills", "AI", BentoTone.PLUM, "sparkles", false),
     BentoSettingsPane("remote", "Desktop mode", "Connection", BentoTone.INK, "wifi", true),
 )
+
+/** Compact settings navigation uses the dossier's actual organic icon badges,
+ * not a second flower behind a glyph that is already decorated. */
+@Composable
+private fun BentoSettingsIndexTile(
+    entry: BentoSettingsPane,
+    remoteUrl: String?,
+    modifier: Modifier = Modifier,
+    onOpen: (String) -> Unit,
+) {
+    BentoTileCard(
+        modifier = modifier,
+        tone = entry.tone,
+        art = if (entry.wide) "ab" else "bc",
+        pad = BentoPad.NORMAL,
+        onClick = { onOpen(entry.id) },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            BentoLabel(entry.group)
+            BentoGlyph("chevronRight", size = 18.dp)
+        }
+        if (entry.wide) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BentoGlyph(entry.icon, size = 34.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    BentoValue(entry.title, fontSize = 20.sp)
+                    BentoHint(if (entry.id == "remote") remoteUrl ?: "Tap to start local server" else "Themes, custom palette & UI style")
+                }
+            }
+        } else {
+            BentoGlyph(entry.icon, size = 30.dp)
+            BentoValue(entry.title, fontSize = 17.sp)
+        }
+    }
+}
 
 private fun themeMode(index: Int): ThemeMode = when (index) {
     1 -> ThemeMode.DAY
@@ -146,51 +194,27 @@ fun BentoSettingsScreen(
 
         when (pane) {
             "index" -> {
-                // 21_S1 Asymmetric colored tile grid
-                BentoGrid {
-                    BENTO_SETTINGS_PANES.forEach { entry ->
-                        val isLime = entry.tone == BentoTone.LIME
-                        cell {
-                            BentoTileCard(
-                                tone = entry.tone,
-                                wide = entry.wide,
-                                tall = !entry.wide,
-                                art = if (entry.wide) "ab" else "bc",
-                                pad = BentoPad.LARGE,
-                                onClick = { pane = entry.id },
+                // Wide panes occupy a whole row; the compact pairs grow to the
+                // taller title rather than reserving a fixed empty tile height.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    var index = 0
+                    while (index < BENTO_SETTINGS_PANES.size) {
+                        val entry = BENTO_SETTINGS_PANES[index]
+                        if (entry.wide) {
+                            BentoSettingsIndexTile(entry, remoteStatus.url, Modifier.fillMaxWidth()) { pane = it }
+                            index += 1
+                        } else {
+                            val next = BENTO_SETTINGS_PANES.getOrNull(index + 1)?.takeUnless { it.wide }
+                            Row(
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    BentoLabel(entry.group)
-                                    BentoCircleButton("chevronRight", { pane = entry.id }, size = 34.dp, variant = BentoCircleVariant.PLAIN)
-                                }
-                                if (entry.wide) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        BentoFlowerMark(
-                                            size = 50.dp,
-                                            color = if (entry.id == "remote") b.violet else b.accent,
-                                            glyphIcon = entry.icon,
-                                            glyphColor = if (entry.id == "remote") b.onViolet else b.onAccent,
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        Column {
-                                            BentoValue(entry.title, fontSize = 21.sp)
-                                            BentoHint(
-                                                if (entry.id == "remote") (remoteStatus.url ?: "Tap to start local server")
-                                                else "Themes, custom palette & UI style"
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Spacer(Modifier.height(6.dp))
-                                    BentoFlowerMark(
-                                        size = 42.dp,
-                                        color = if (isLime) b.onAccent else b.accent,
-                                        glyphIcon = entry.icon,
-                                        glyphColor = if (isLime) b.accent else b.onAccent,
-                                    )
-                                    BentoValue(entry.title, fontSize = 18.sp)
-                                }
+                                BentoSettingsIndexTile(entry, remoteStatus.url, Modifier.weight(1f).fillMaxHeight()) { pane = it }
+                                if (next != null) {
+                                    BentoSettingsIndexTile(next, remoteStatus.url, Modifier.weight(1f).fillMaxHeight()) { pane = it }
+                                } else Spacer(Modifier.weight(1f))
                             }
+                            index += if (next == null) 1 else 2
                         }
                     }
                 }
@@ -426,9 +450,13 @@ fun BentoInboxScreen() {
     val context = LocalContext.current
     val items by InboxStore.items.collectAsState()
     val b = Dossier.bento
-    var selected by remember { mutableStateOf<InboxItem?>(null) }
+    var selectedId by remember { mutableStateOf<Long?>(null) }
+    val selected = items.firstOrNull { it.id == selectedId }
     var workspaceSheet by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { InboxStore.load(context) }
+    // Like the Classic inbox, dismiss a message revoked during sync and keep
+    // the open sheet bound to the current read state rather than a stale copy.
+    LaunchedEffect(selectedId, selected) { if (selectedId != null && selected == null) selectedId = null }
     val unread = items.count { !it.read }
     val date = SimpleDateFormat("d MMM yyyy", Locale.US)
 
@@ -464,12 +492,19 @@ fun BentoInboxScreen() {
             items.forEachIndexed { idx, item ->
                 val isUnread = !item.read
                 val cardTone = if (isUnread) BentoTone.VIOLET else if (idx % 2 == 1) BentoTone.TEAL else BentoTone.SURFACE
+                val previewUrl = remember(item.imageUrl, item.article) {
+                    AdminImages.absolute(item.imageUrl).ifBlank { ArticleParser.parseArticle(item.article)?.hero?.imageUrl.orEmpty() }
+                }
+                val preview by produceState<ImageBitmap?>(null, previewUrl) {
+                    value = null // do not retain a previous card's bitmap when rows reorder
+                    value = AdminImages.load(previewUrl, maxDim = 512)?.asImageBitmap()
+                }
                 BentoTileCard(
                     wide = true,
                     tone = cardTone,
                     art = if (isUnread) "ab" else "c",
                     pad = BentoPad.LARGE,
-                    onClick = { selected = item },
+                    onClick = { selectedId = item.id },
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         BentoFlowerMark(
@@ -479,6 +514,14 @@ fun BentoInboxScreen() {
                             glyphColor = if (isUnread) b.onAccent else b.inkSoft,
                         )
                         if (isUnread) BentoTag("NEW", tone = BentoTone.LIME)
+                    }
+                    preview?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = "${item.title} illustration",
+                            modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(16.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
                     }
                     Text(
                         item.title,
@@ -490,29 +533,18 @@ fun BentoInboxScreen() {
                     BentoHint(item.body.take(160))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         BentoMono(date.format(Date(item.publishedAt * 1000L)), color = bentoSystemInk().copy(alpha = 0.65f))
-                        BentoCircleButton("chevronRight", { selected = item }, size = 34.dp, variant = BentoCircleVariant.PLAIN)
+                        BentoCircleButton("chevronRight", { selectedId = item.id }, size = 34.dp, variant = BentoCircleVariant.PLAIN)
                     }
                 }
             }
         }
     }
 
+    // Use the same server-driven, safe article grammar, Worker images, action
+    // handling and opened/clicked receipt queue as the Classic inbox. Plain
+    // announcements still get that renderer's legacy body/link fallback.
     selected?.let { item ->
-        BentoSheet(item.title, "Announcement", { selected = null }) {
-            BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 48.dp, color = b.accent, glyphIcon = "bell", glyphColor = b.onAccent)
-                    Spacer(Modifier.width(12.dp))
-                    BentoValue(item.title, fontSize = 20.sp)
-                }
-                BentoHint(date.format(Date(item.publishedAt * 1000L)))
-            }
-            BentoTileCard(wide = true, pad = BentoPad.LARGE) { BentoHint(item.body) }
-            BentoPillButton("Mark as read", {
-                InboxStore.markRead(context, listOf(item.id))
-                selected = null
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
-        }
+        InboxArticleSheet(item = item, onDismiss = { selectedId = null })
     }
 
     if (workspaceSheet) {
@@ -535,6 +567,7 @@ fun BentoFeedbackScreen() {
     var kind by remember { mutableStateOf("bug") }
     var message by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     var workspaceSheet by remember { mutableStateOf(false) }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -552,42 +585,31 @@ fun BentoFeedbackScreen() {
         }
         BentoTitleRow("Feedback", fontSize = 34.sp)
         BentoHint("Report a bug or ask for a new feature. The report, the screenshot, your device model and app version go to the team.")
-        // 25_P1 Plum Bug report & Teal Feature request selector tiles
-        BentoGrid {
-            cell {
-                val active = kind == "bug"
-                BentoTileCard(tone = BentoTone.PLUM, selected = active, tall = true, art = "ab", pad = BentoPad.LARGE, onClick = { kind = "bug" }) {
+        // Intrinsic height follows the taller, potentially wrapped label at the
+        // user's font scale; neither card truncates or leaves its neighbour short.
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(
+                Triple("bug", "Bug report", "Something broke"),
+                Triple("feature", "Feature request", "Idea or tweak"),
+            ).forEach { (id, title, description) ->
+                val active = kind == id
+                val isBug = id == "bug"
+                BentoTileCard(
+                    modifier = Modifier.weight(1f).fillMaxHeight().semantics { role = Role.RadioButton; selected = active },
+                    tone = if (isBug) BentoTone.PLUM else BentoTone.TEAL,
+                    selected = active, tall = true, art = "ab", pad = BentoPad.LARGE,
+                    onClick = { kind = id },
+                ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        BentoFlowerMark(size = 46.dp, color = b.rose, glyphIcon = "bug", glyphColor = b.onRose)
+                        BentoGlyph(if (isBug) "bug" else "sparkles", size = 34.dp)
                         Box(
-                            Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
+                            Modifier.size(18.dp).clip(CircleShape)
                                 .background(if (active) b.accent else Color.Black.copy(alpha = 0.25f))
                                 .border(1.5.dp, if (active) b.accent else Color.White.copy(alpha = 0.35f), CircleShape),
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    BentoValue("Bug report", fontSize = 19.sp)
-                    BentoHint("Something broke")
-                }
-            }
-            cell {
-                val active = kind == "feature"
-                BentoTileCard(tone = BentoTone.TEAL, selected = active, tall = true, art = "ab", pad = BentoPad.LARGE, onClick = { kind = "feature" }) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        BentoFlowerMark(size = 46.dp, color = b.mint, glyphIcon = "sparkles", glyphColor = b.onAccent)
-                        Box(
-                            Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(if (active) b.accent else Color.Black.copy(alpha = 0.25f))
-                                .border(1.5.dp, if (active) b.accent else Color.White.copy(alpha = 0.35f), CircleShape),
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    BentoValue("Feature request", fontSize = 19.sp)
-                    BentoHint("Idea or tweak")
+                    BentoValue(title, fontSize = 19.sp)
+                    BentoHint(description)
                 }
             }
         }
@@ -599,31 +621,31 @@ fun BentoFeedbackScreen() {
             }
             BentoTextArea(message, { message = it.take(4000) }, "Message", placeholder = "What happened?")
         }
-        // 25_P1 Navy Attach + Violet Paste cards
-        BentoGrid {
-            cell {
-                BentoTileCard(tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE, onClick = {
-                    pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) {
-                    BentoGlyph("image", size = 22.dp, tint = b.onNavy)
-                    BentoValue("Attach a screenshot", fontSize = 17.sp)
-                    BentoHint(if (imageUri != null) "Screenshot attached" else "PNG or JPEG")
-                }
+        // Screenshot tiles share their natural height even when one label wraps.
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BentoTileCard(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE,
+                onClick = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            ) {
+                BentoGlyph("image", size = 22.dp)
+                BentoValue("Attach a screenshot", fontSize = 17.sp)
+                BentoHint(if (imageUri != null) "Screenshot attached" else "PNG or JPEG")
             }
-            cell {
-                BentoTileCard(tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE, onClick = {
+            BentoTileCard(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE,
+                onClick = {
                     val pasted = clipboardImageUri(context)
                     if (pasted != null) {
                         imageUri = pasted
                         status = "Screenshot pasted"
-                    } else {
-                        status = "No image on the clipboard"
-                    }
-                }) {
-                    BentoGlyph("copy", size = 22.dp, tint = b.onViolet)
-                    BentoValue("Paste screenshot", fontSize = 17.sp)
-                    BentoHint("From the clipboard")
-                }
+                    } else status = "No image on the clipboard"
+                },
+            ) {
+                BentoGlyph("copy", size = 22.dp)
+                BentoValue("Paste screenshot", fontSize = 17.sp)
+                BentoHint("From the clipboard")
             }
         }
         if (imageUri != null) {
@@ -634,26 +656,38 @@ fun BentoFeedbackScreen() {
         BentoPillButton(
             "Send to the team",
             {
-                scope.launch {
-                    val image = imageUri?.let { FeedbackRelay.encodeFeedbackImage(context, it) }
-                    if (imageUri != null && image == null) {
-                        status = "The attached image could not be decoded — pick another screenshot."
-                        return@launch
-                    }
-                    val failure = runCatching {
-                        FeedbackRelay.send(context, kind, message.trim(), image, platform = "android")
-                    }.exceptionOrNull()
-                    status = failure?.message ?: "Sent to the team"
-                    if (failure == null) {
-                        message = ""
-                        imageUri = null
+                if (!sending) {
+                    // Capture the draft and prevent duplicate submissions while the
+                    // relay is in flight. A new edit must not be cleared on success.
+                    sending = true
+                    val submittedKind = kind
+                    val submittedMessage = message
+                    val submittedImage = imageUri
+                    scope.launch {
+                        try {
+                            val image = submittedImage?.let { FeedbackRelay.encodeFeedbackImage(context, it) }
+                            if (submittedImage != null && image == null) {
+                                status = "The attached image could not be decoded — pick another screenshot."
+                                return@launch
+                            }
+                            val failure = runCatching {
+                                FeedbackRelay.send(context, submittedKind, submittedMessage.trim(), image, platform = "android")
+                            }.exceptionOrNull()
+                            status = failure?.message ?: "Sent to the team"
+                            if (failure == null) {
+                                if (message == submittedMessage) message = ""
+                                if (imageUri == submittedImage) imageUri = null
+                            }
+                        } finally {
+                            sending = false
+                        }
                     }
                 }
             },
             Modifier.fillMaxWidth(),
             BentoButtonVariant.ACTION,
             "send",
-            enabled = message.trim().length >= 3,
+            enabled = !sending && message.trim().length >= 3,
         )
     }
 

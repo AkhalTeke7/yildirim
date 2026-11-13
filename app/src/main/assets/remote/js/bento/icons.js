@@ -4,6 +4,8 @@
  * drawn on the same 24-unit grid so the stroke weight stays one value.
  */
 
+import { iconBadge } from './icon-badge.js';
+
 const NS = 'http://www.w3.org/2000/svg';
 
 const PATHS = {
@@ -107,9 +109,11 @@ const PATHS = {
 
 const FILLED = new Set(['bolt', 'play', 'star', 'pause']);
 
-/** A 24-unit line glyph, in the current colour. */
-export function icon(name, size = 18) {
+/** An organic dossier badge around the original 24-unit glyph.
+ * `bare` is only for a glyph already inside its own dossier/flower badge. */
+export function icon(name, size = 18, { bare = false } = {}) {
   const paths = PATHS[name] || PATHS.info;
+  if (!bare) return iconBadge(name, paths, size, FILLED.has(name));
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));

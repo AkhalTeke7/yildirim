@@ -10,12 +10,11 @@ export const region = (name, ...children) => el('div', { class: `b-region b-regi
 // region order for handsets; moving the existing nodes preserves their handlers.
 const workspaceOrders = new WeakMap();
 const COLUMN_PLANS = {
-  analysis: { min: 1024, columns: { trends: ['hero', 'equity', 'calendar'], breakdowns: ['metrics', 'strategies', 'pairs', 'weekdays', 'sessions', 'distribution', 'extremes'] } },
   journal: { min: 721, columns: { navigation: ['folders', 'actions', 'transfer'], content: ['search', 'filters', 'dossiers'] } },
   server: { min: 1024, columns: { connection: ['address', 'pairing', 'info'], clients: ['devices', 'sessions'] } },
   news: { min: 1024, columns: { calendar: ['week', 'notice', 'events'], context: ['filters', 'selection'] } },
-  indicators: { min: 1024, columns: { introduction: ['crumb', 'intro', 'issues'], library: ['library', 'actions'], editor: ['editor'], attachments: ['attachments'] } },
-  'chart-style': { min: 1024, columns: { introduction: ['crumb', 'intro'], appearance: ['skins', 'candles'], background: ['background', 'hidden'] } },
+  indicators: { min: 1024, columns: { introduction: ['crumb', 'intro', 'issues'], library: ['tabs', 'search', 'attachments', 'library', 'add', 'actions'], editor: ['editor'] } },
+  'chart-style': { min: 1024, columns: { introduction: ['crumb', 'heading', 'intro', 'preview', 'tabs'], appearance: ['skins', 'candles'], background: ['background'] } },
 };
 function arrangeColumns(host) {
   const state = workspaceOrders.get(host);

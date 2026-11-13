@@ -103,7 +103,7 @@ export function createChartDialogs(ctx) {
     toast: ctx.toast,
     modal,
     indicators: ({ target, onClose }) => pageDialog('Indicators', indicatorsView, { chartTarget: target, onClose }),
-    appearance: ({ onChange }) => pageDialog('Chart style', chartStyleView, { onChartStyleChange: onChange, onClose: onChange }),
+    appearance: ({ target, onChange }) => pageDialog('Chart style', chartStyleView, { chartTarget: target, onChartStyleChange: onChange, onClose: onChange }),
     priceAlert: alertDialog, timeAlert: alertDialog,
     sendToJournal: (options) => {
       let dialog;

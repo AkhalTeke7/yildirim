@@ -808,3 +808,73 @@ body { background: var(--page); }
   .b-alert-form > :is(.b-alert-instrument, .b-alert-confirmation, .b-btn) { grid-column: 1 / -1; }
 }
 .b-alert-document .b-alert-editor .b-alert-form :is(.b-alert-target, .b-textarea, .b-select) { background: transparent; }
+
+/* Journal desktop: a real summary row (hero + win rate + profit factor), a
+   folder/action rail, and a two-column dossier gallery with a show-more tile.
+   The mobile stack above is untouched; this only re-places the same nodes. */
+.b-workspace--journal.has-workspace-columns {
+  grid-template-columns: 208px minmax(0, 1fr) minmax(0, .62fr);
+  align-items: start;
+}
+.b-workspace--journal.has-workspace-columns > .b-region--hero { grid-column: 1 / 3; grid-row: 1; }
+.b-workspace--journal.has-workspace-columns > .b-region--metrics {
+  display: grid; grid-column: 3; grid-row: 1; align-self: stretch;
+}
+.b-workspace--journal.has-workspace-columns > .b-region--metrics .b-journal-metrics { gap: 10px; height: 100%; }
+.b-workspace--journal.has-workspace-columns > .b-region--metrics .b-journal-metric { min-height: 0; }
+.b-workspace--journal.has-workspace-columns > .b-workspace-column--navigation { grid-column: 1; grid-row: 2; }
+.b-workspace--journal.has-workspace-columns > .b-workspace-column--content { grid-column: 2 / -1; grid-row: 2; }
+.b-workspace--journal.has-workspace-columns.has-dossier > .b-workspace-column--content { grid-column: 2; }
+.b-workspace--journal.has-workspace-columns.has-dossier > .b-region--metrics { display: grid; }
+.b-workspace--journal.has-workspace-columns.has-dossier > .b-region--hero { grid-column: 1 / 3; }
+.b-workspace--journal.has-workspace-columns.has-dossier > .b-region--detail {
+  display: block; grid-column: 3; grid-row: 2; align-self: start;
+}
+.b-workspace--journal.has-workspace-columns > .b-region--hero > .b-tile { min-height: 148px; }
+.b-workspace--journal .b-region--hero .b-tile__value { font-size: clamp(38px, 4.6vw, 64px); }
+.b-workspace--journal .b-region--hero .b-tile__spark { height: 86px; opacity: .9; }
+.b-workspace--journal .b-region--folders { display: grid; gap: 6px; align-self: start; }
+.b-workspace--journal .b-region--folders .b-scroll-x {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow: visible; padding: 0; margin: 0;
+}
+.b-workspace--journal .b-region--folders .b-chip {
+  justify-content: flex-start; text-align: left; padding: 11px 14px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--hairline); font-weight: 600;
+}
+.b-workspace--journal .b-region--folders .b-chip--active { background: var(--surface-2); color: var(--ink); border-color: transparent; }
+.b-workspace--journal .b-region--folders .b-chip:first-child { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.b-workspace--journal .b-region--actions .b-journal-action-grid,
+.b-workspace--journal .b-region--transfer .b-journal-transfer { grid-template-columns: minmax(0, 1fr); }
+.b-workspace--journal .b-region--transfer .b-btn { justify-content: flex-start; }
+.b-workspace--journal .b-region--search .b-journal-search-tile { padding: 16px 18px; gap: 8px; }
+.b-workspace--journal .b-region--search .b-journal-search .b-input { background: transparent; border: 0; padding: 0; }
+.b-workspace--journal .b-region--filters .b-journal-filters { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.b-workspace--journal .b-region--filters .b-tile { padding: 11px 12px; border-radius: 16px; }
+.b-workspace--journal .b-region--filters .b-select { padding: 7px 14px 7px 8px; font-size: 11px; border-radius: 12px; }
+.b-workspace--journal .b-region--dossiers .b-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start;
+}
+.b-workspace--journal .b-journal-card { min-height: 230px; border-radius: 30px; align-content: start; }
+.b-workspace--journal .b-journal-card__identity > strong { font-size: 30px; }
+.b-workspace--journal .b-journal-card__note { -webkit-line-clamp: 3; }
+.b-workspace--journal .b-journal-more { min-height: 230px; }
+.b-workspace--journal .b-region--dossiers .b-list:has(.b-journal-more) { align-items: stretch; }
+@media (max-width: 1279px) {
+  .b-workspace--journal.has-workspace-columns { grid-template-columns: 176px minmax(0, 1fr) 218px; }
+  .b-workspace--journal .b-region--dossiers .b-list { gap: 12px; }
+}
+@media (max-width: 1023px) {
+  .b-workspace--journal.has-workspace-columns { grid-template-columns: 150px minmax(0, 1fr) 190px; }
+  .b-workspace--journal .b-region--dossiers .b-list { grid-template-columns: minmax(0, 1fr); }
+  .b-workspace--journal .b-region--filters .b-journal-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* The desktop inspector is a column, not a phone sheet: tighter tiles, and the
+   same content the handset sheet shows. */
+.b-journal-inspector .b-dossier--tiles .b-dossier-tile { min-height: 84px; padding: 12px; }
+.b-journal-inspector .b-dossier-tile__value { font-size: 16px; }
+.b-journal-inspector .b-dossier--tiles .b-dossier-chart { min-height: 190px; }
+.b-journal-inspector .b-dossier-chart__frame img { max-height: 140px; }
+.b-journal-inspector .b-dossier--tiles .b-dossier-note { min-height: 84px; }
+.b-journal-inspector .b-dossier-top__center strong { font-size: 16px; }
+.b-journal-inspector .b-dossier-grid { gap: 8px; }
+.b-journal-inspector { max-height: calc(100dvh - 130px); }

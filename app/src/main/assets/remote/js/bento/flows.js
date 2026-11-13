@@ -222,8 +222,9 @@ export function openCalendarDaySheet(ctx, date, trades, reload = null) {
 }
 
 /** One dossier design; desktop mounts it inline, mobile uses the Bento sheet. */
-export function tradeDetailContent(ctx, trade, { close, reload, onDeleted } = {}) {
+export function tradeDetailContent(ctx, trade, { close, reload, onDeleted, rank } = {}) {
   return dossierContent(trade, {
+    rank,
     close,
     edit: () => openTradeEditorSheet(ctx, trade, async () => { await reload?.(); }),
     share: () => openShareCardSheet(ctx, trade),
@@ -236,10 +237,11 @@ export function tradeDetailContent(ctx, trade, { close, reload, onDeleted } = {}
     },
   });
 }
-export function openTradeDetailSheet(ctx, trade, reload = null, pageReload = null) {
+export function openTradeDetailSheet(ctx, trade, reload = null, pageReload = null, meta = {}) {
   const sheet = bentoSheet({ eyebrow: 'Trade journal', title: trade.pair || 'Dossier' });
   sheet.panel.classList.add('b-dossier-sheet');
-  sheet.repaint(tradeDetailContent(ctx, trade, { close: sheet.close, reload: async () => { await reload?.(); await pageReload?.(); } }));
+  sheet.repaint(tradeDetailContent(ctx, trade, { rank: meta.rank, close: sheet.close,
+    reload: async () => { await reload?.(); await pageReload?.(); } }));
   return sheet;
 }
 
@@ -259,14 +261,16 @@ async function shareTradeText(ctx, trade) {
  * shared; only the controls and chrome are Bento. No Classic modal is mounted.
  */
 export async function openShareCardSheet(ctx, trade) {
-  const sheet = bentoSheet({ eyebrow: 'Share result', title: 'Trade card' });
+  const sheet = bentoSheet({ eyebrow: 'JOURNAL / SHARE RESULT', title: 'Trade card' });
+  sheet.panel.classList.add('b-share-sheet');
   const objectUrls = new Set();
   const preview = tile({ wide: true, pad: 'lg' }, hint('Preparing preview…'));
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
-  const themeRow = el('div', { class: 'b-row b-row--wrap' });
+  const themeRow = el('div', { class: 'b-share-stocks' });
   const artworkRow = scrollRow();
-  const chartRow = scrollRow();
-  const nameField = input({ label: 'Name on card', placeholder: 'Your name or handle' });
+  const chartRow = el('div', { class: 'b-share-charts' });
+  const noArtworkRow = el('div', { class: 'b-share-standalone' });
+  const nameField = input({ label: 'Name on card · optional', placeholder: 'Name on card · optional' });
   let closed = false, version = 0, canvas = null, cleaned = false;
   let theme = DEFAULT_THEME, name = '', artwork = '', chartEntry = null;
   let artworkEntries = [], chartEntries = [];
@@ -291,6 +295,12 @@ export async function openShareCardSheet(ctx, trade) {
     empty ? el('span', { class: 'b-share-choice__empty', text: label })
       : el('img', { src: src ? imageSrc(src) : '', alt: label, loading: 'lazy' }),
     el('span', { class: 'b-share-choice__label', text: label }));
+  const pill = (label, active, onClick, dot = '') => el('button', {
+    class: `b-share-pill${active ? ' b-share-pill--selected' : ''}`, type: 'button',
+    'aria-pressed': String(active), onClick,
+  },
+    dot ? el('span', { class: 'b-share-pill__dot', style: { background: dot } }) : null,
+    el('span', { text: label }));
   const exportBlob = () => {
     if (!canvas) throw new Error('Wait for the preview to finish, then try again.');
     return new Promise((resolve, reject) => {
@@ -308,10 +318,10 @@ export async function openShareCardSheet(ctx, trade) {
     document.body.append(link); link.click(); link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
-  const save = btn('Save PNG', { sm: true, disabled: true, onClick: async () => {
+  const save = btn('Save image', { sm: true, variant: 'ghost', disabled: true, onClick: async () => {
     try { saveBlob(await exportBlob()); } catch (e) { error.textContent = e.message; }
   } });
-  const share = btn('Share PNG', { sm: true, variant: 'ghost', disabled: true, onClick: async () => {
+  const share = btn('Share PNG', { sm: true, disabled: true, onClick: async () => {
     try {
       const blob = await exportBlob();
       const file = new File([blob], `trade-${trade.id || 'result'}.png`, { type: 'image/png' });
@@ -352,29 +362,29 @@ export async function openShareCardSheet(ctx, trade) {
     }
   };
   const paintChoices = () => {
-    render(themeRow, ...Object.values(CARD_THEMES).map((entry) => chip(entry.label, {
-      sm: true, active: theme === entry.id,
-      onClick: () => { theme = entry.id; paintChoices(); paint(); },
-    })));
-    render(artworkRow,
-      choice('No artwork', '', !artwork, () => { artwork = ''; paintChoices(); paint(); }, true),
-      ...artworkEntries.map((entry) => choice(entry.label, entry.src, artwork === entry.src,
-        () => { artwork = entry.src; paintChoices(); paint(); })));
-    render(chartRow,
-      choice('No chart', '', !chartEntry, () => { chartEntry = null; paintChoices(); paint(); }, true),
-      ...chartEntries.map((entry) => choice(entry.label, entry.src, chartEntry?.src === entry.src,
-        () => { chartEntry = entry; paintChoices(); paint(); })));
+    render(themeRow, ...Object.values(CARD_THEMES).map((entry) =>
+      pill(entry.label, theme === entry.id, () => { theme = entry.id; paintChoices(); paint(); }, entry.card)));
+    render(artworkRow, ...artworkEntries.map((entry) => choice(entry.label, entry.src, artwork === entry.src,
+      () => { artwork = entry.src; paintChoices(); paint(); })));
+    render(noArtworkRow, pill('No artwork', !artwork,
+      () => { artwork = ''; paintChoices(); paint(); }));
+    const chartPills = chartEntries.map((entry) => pill(entry.label, chartEntry?.src === entry.src,
+      () => { chartEntry = entry; paintChoices(); paint(); }));
+    render(chartRow, ...chartPills, pill('No chart', !chartEntry,
+      () => { chartEntry = null; paintChoices(); paint(); }));
   };
   sheet.repaint(
-    crumb('Journal', () => sheet.close()),
-    titleRow('Trade card · Share result'),
     preview,
-    tile({ wide: true, pad: 'lg' }, label('Name on card · optional'), nameField),
-    tile({ wide: true, pad: 'lg' }, label('Card stock'), themeRow),
-    tile({ wide: true, pad: 'lg' }, label('Ink artwork · right side'), artworkRow),
-    tile({ wide: true, pad: 'lg' }, label('Journal chart · bottom'), chartRow),
-    hint('Trade data comes from the journal. Sharing never changes the trade; if system sharing is unavailable, Share PNG saves the image.'),
-    el('div', { class: 'b-row b-row--wrap' }, share, save),
+    nameField,
+    label('INK ARTWORK · RIGHT SIDE'),
+    artworkRow,
+    noArtworkRow,
+    label('JOURNAL CHART · BOTTOM'),
+    chartRow,
+    label('CARD STOCK'),
+    themeRow,
+    hint('Date, pair, result, PnL, strategies, tags and notes come from the journal. Artwork is bundled offline. Sharing never changes the trade.', 'b-share-note'),
+    el('div', { class: 'b-share-actions' }, share, save),
     error);
   nameField.addEventListener('input', () => { name = nameField.value; paint(); });
   try {
@@ -383,8 +393,9 @@ export async function openShareCardSheet(ctx, trade) {
     const presets = await response.json();
     if (closed) return sheet;
     artworkEntries = presets.artwork || [];
+    const slotLabels = ['01 – 1MIN chart', '02 – 15MIN chart', '03 – 1H chart'];
     chartEntries = (trade.images || []).map((image, index) => ({
-      label: image.caption || `${shareSlotTimeframe(image.slot, index).toUpperCase()} chart`,
+      label: image.caption || slotLabels[image.slot ?? index] || `0${index + 1} – chart`,
       timeframe: shareSlotTimeframe(image.slot, index), caption: image.caption || '',
       src: image.url || image.src || '',
     })).filter((entry) => entry.src);

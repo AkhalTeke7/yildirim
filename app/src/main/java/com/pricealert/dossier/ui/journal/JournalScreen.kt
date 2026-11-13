@@ -2669,7 +2669,7 @@ private fun JournalImagePreview(src: String, modifier: Modifier = Modifier, relo
  * pushed outside the visible area and only a sliver of them could be tapped.
  */
 @Composable
-private fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () -> Unit) {
+internal fun ImageLightbox(src: String, onDismiss: () -> Unit, onOpenSource: () -> Unit) {
     val palette = Dossier.colors
     val isRemote = src.startsWith("http://", true) || src.startsWith("https://", true)
     Dialog(

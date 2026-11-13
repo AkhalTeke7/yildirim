@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -63,10 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -787,6 +790,10 @@ fun JournalShareDialog(
     val palette = Dossier.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val bento = Dossier.bentoMode
+    val b = Dossier.bento
+    // Bento's selected controls are outlined in lime; the sheet eyebrow stays rose.
+    val selectedInk = if (bento) b.accent else palette.red
     val sources = remember(trade.id, trade.imagesJson, trade.imagePath) {
         journalImages(trade).filterNotNull().distinctBy { it.src }
     }
@@ -847,10 +854,31 @@ fun JournalShareDialog(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    MonoLabel("JOURNAL / SHARE RESULT", palette.red)
-                    Text("Trade card", fontFamily = Dossier.fonts.fraunces, fontSize = 23.sp, color = palette.bone)
+                    MonoLabel("JOURNAL / SHARE RESULT", if (bento) b.rose else palette.red)
+                    Text(
+                        "Trade card",
+                        fontFamily = if (bento) Dossier.fonts.spaceGrotesk else Dossier.fonts.fraunces,
+                        fontSize = if (bento) 34.sp else 23.sp,
+                        fontWeight = if (bento) FontWeight.Bold else null,
+                        letterSpacing = if (bento) (-1.2).sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                        color = palette.bone,
+                    )
                 }
-                IconButton(onClick = onDismiss) { BentoIcon(Icons.Filled.Close, "Close", tint = palette.muted) }
+                if (bento) {
+                    val closeShape = Dossier.corner(999.dp)
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(closeShape)
+                            .background(b.surface)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BentoIcon(Icons.Filled.Close, "Close", tint = b.ink)
+                    }
+                } else {
+                    IconButton(onClick = onDismiss) { BentoIcon(Icons.Filled.Close, "Close", tint = palette.muted) }
+                }
             }
             rendered?.let { bitmap ->
                 // The whole card, never half of it. Filling the width made a 1200×934
@@ -859,7 +887,16 @@ fun JournalShareDialog(
                 // scrolled to be believed. It is capped to the room the dialog has and
                 // keeps its frame, so the card is always seen entire.
                 val cap = (LocalConfiguration.current.screenHeightDp * TradeCard.PREVIEW_SHARE).dp
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val frame = if (bento) {
+                    Modifier
+                        .clip(Dossier.corner(24.dp))
+                        .background(b.surface)
+                        .border(1.dp, b.hairline, Dossier.corner(24.dp))
+                        .padding(14.dp)
+                } else {
+                    Modifier
+                }
+                Box(Modifier.fillMaxWidth().then(frame), contentAlignment = Alignment.Center) {
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = "Preview of the trade card",
@@ -881,9 +918,13 @@ fun JournalShareDialog(
                 placeholder = "Your name or handle",
             )
             MonoLabel("INK ARTWORK · RIGHT SIDE", palette.dim)
-            ShareArtworkPicker(artworks, selectedArtwork) { selectedArtwork = it }
+            ShareArtworkPicker(artworks, selectedArtwork, selectedInk) { selectedArtwork = it }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DossierButton("No artwork", { selectedArtwork = "" }, variant = ButtonVariant.GHOST)
+                if (bento) {
+                    BentoChoiceChip("No artwork", selectedArtwork.isBlank(), selectedInk) { selectedArtwork = "" }
+                } else {
+                    DossierButton("No artwork", { selectedArtwork = "" }, variant = ButtonVariant.GHOST)
+                }
             }
             MonoLabel("JOURNAL CHART · BOTTOM", palette.dim)
             Row(
@@ -894,25 +935,33 @@ fun JournalShareDialog(
                 sources.forEachIndexed { index, image ->
                     val selected = image.src == selectedChart
                     val slotLabel = when (image.slot ?: index) {
-                        0 -> "01 — 1MIN CHART"
-                        1 -> "02 — 15MIN CHART"
-                        2 -> "03 — 1H CHART"
+                        0 -> "01 – 1MIN chart"
+                        1 -> "02 – 15MIN chart"
+                        2 -> "03 – 1H chart"
                         else -> "JOURNAL IMAGE ${index + 1}"
                     }
-                    Box(
-                        Modifier.clip(Dossier.corner(7.dp))
-                            .background(palette.panel)
-                            .border(1.dp, if (selected) palette.red else palette.line, Dossier.corner(7.dp))
-                            .clickable { selectedChart = image.src }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            slotLabel, color = if (selected) palette.bone else palette.muted,
-                            fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1,
-                        )
+                    if (bento) {
+                        BentoChoiceChip(slotLabel, selected, selectedInk) { selectedChart = image.src }
+                    } else {
+                        Box(
+                            Modifier.clip(Dossier.corner(7.dp))
+                                .background(palette.panel)
+                                .border(1.dp, if (selected) palette.red else palette.line, Dossier.corner(7.dp))
+                                .clickable { selectedChart = image.src }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                slotLabel, color = if (selected) palette.bone else palette.muted,
+                                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 10.sp, maxLines = 1,
+                            )
+                        }
                     }
                 }
-                DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
+                if (bento) {
+                    BentoChoiceChip("No chart", selectedChart.isBlank(), selectedInk) { selectedChart = "" }
+                } else {
+                    DossierButton("No chart", { selectedChart = "" }, variant = ButtonVariant.GHOST)
+                }
             }
             // The stock changes paper and ink together; the chart is always printed whole.
             MonoLabel("CARD STOCK", palette.dim)
@@ -921,13 +970,18 @@ fun JournalShareDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TradeCard.themes.forEach { stock ->
-                    TradeCardChip(stock.label.uppercase(Locale.ROOT), theme == stock.id) { theme = stock.id }
+                    if (bento) {
+                        BentoStockChip(stock, theme == stock.id, selectedInk) { theme = stock.id }
+                    } else {
+                        TradeCardChip(stock.label.uppercase(Locale.ROOT), theme == stock.id) { theme = stock.id }
+                    }
                 }
             }
             Text(
                 "Date, pair, result, PnL, strategies, tags and notes come from the journal. " +
                     "Artwork is bundled offline. Sharing never changes the trade.",
-                fontFamily = Dossier.fonts.inter, fontSize = 11.sp, color = palette.dim,
+                fontFamily = if (bento) Dossier.fonts.jetbrainsMono else Dossier.fonts.inter,
+                fontSize = 11.sp, lineHeight = 18.sp, color = palette.dim,
             )
             error?.let { Text(it, color = palette.red, fontSize = 12.sp) }
             savedMessage.takeIf { it.isNotEmpty() }?.let {
@@ -982,6 +1036,64 @@ fun JournalShareDialog(
             }
             Spacer(Modifier.height(12.dp))
         }
+    }
+}
+
+@Composable
+private fun BentoChoiceChip(label: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+    val b = Dossier.bento
+    val shape = Dossier.corner(999.dp)
+    Box(
+        Modifier
+            .heightIn(min = 46.dp)
+            .clip(shape)
+            .background(b.surface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) accent else b.hairline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = if (selected) accent else b.ink,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun BentoStockChip(stock: CardTheme, selected: Boolean, accent: Color, onClick: () -> Unit) {
+    val b = Dossier.bento
+    val shape = Dossier.corner(999.dp)
+    Row(
+        Modifier
+            .heightIn(min = 46.dp)
+            .clip(shape)
+            .background(b.surface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) accent else b.hairline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(
+            Modifier
+                .size(14.dp)
+                .clip(Dossier.corner(999.dp))
+                .background(Color(stock.card))
+                .border(1.dp, b.hairline, Dossier.corner(999.dp)),
+        )
+        Text(
+            stock.label,
+            fontFamily = Dossier.fonts.jetbrainsMono,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = if (selected) accent else b.ink,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1052,7 +1164,7 @@ private fun writeShareImage(context: Context, bitmap: Bitmap): Uri {
  * next one off the screen.
  */
 @Composable
-private fun ShareArtworkPicker(items: org.json.JSONArray, selected: String, onSelect: (String) -> Unit) {
+private fun ShareArtworkPicker(items: org.json.JSONArray, selected: String, accent: Color, onSelect: (String) -> Unit) {
     val palette = Dossier.colors
     val context = LocalContext.current
     Row(
@@ -1069,9 +1181,9 @@ private fun ShareArtworkPicker(items: org.json.JSONArray, selected: String, onSe
                 }
             }
             Column(
-                Modifier.width(92.dp).clip(Dossier.corner(10.dp))
-                    .border(1.dp, if (source == selected) palette.red else palette.line, Dossier.corner(10.dp))
-                    .clickable { onSelect(source) }.padding(6.dp),
+                Modifier.width(92.dp).clip(Dossier.corner(12.dp))
+                    .border(if (source == selected) 2.dp else 1.dp, if (source == selected) accent else palette.line, Dossier.corner(12.dp))
+                    .clickable { onSelect(source) }.padding(if (source == selected) 5.dp else 6.dp),
             ) {
                 thumb?.let {
                     Image(
@@ -1080,7 +1192,7 @@ private fun ShareArtworkPicker(items: org.json.JSONArray, selected: String, onSe
                         contentScale = ContentScale.Crop,
                     )
                 }
-                Text(label, fontSize = 9.sp, color = palette.bone, maxLines = 1)
+                Text(label, fontSize = 9.sp, color = if (source == selected) accent else palette.bone, maxLines = 1)
             }
         }
     }

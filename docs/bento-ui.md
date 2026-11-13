@@ -296,9 +296,20 @@ inserted into production to make screenshots look filled.
 
 Journal detail now has a persistent desktop inspector and a redesigned handset
 sheet with saved-image gallery, planned-vs-filled execution tiles, thesis/review,
-and real edit/share/copy/duplicate/delete actions. The native handset uses
-`BentoDossierDetail.kt` with the same information hierarchy and no fabricated
-fallback chart. Snapshot decoding is bounded and done off the UI thread.
+and real edit/share/copy/duplicate/delete actions. The native handset prints each
+dossier as a full card (`JournalBentoPresentation.kt`): outcome/direction pills,
+the journal number, result, strategies/tags/date, entry–stop–target, the saved
+chart slot with its arrows and expand, notes and the four real actions. Each
+outcome carries its own background language — concentric rings for an open trade,
+the dotted equity grid for analysis, rising columns for a win, a falling line for a
+loss — and the dossier sheet repeats them per tile (calendar dots for the date, a
+clock for the timeframe, a dashed rule and down arrow for the stop, a target for
+the target). Both surfaces share `BentoDossierDetail.kt`'s information hierarchy
+and never fabricate a fallback chart. Snapshot decoding is bounded and done off
+the UI thread. The web dossier is the same bento of tiles with the same motifs,
+and `Journal · Share result` keeps screenshot order in both UIs: preview, name,
+artwork (right side), journal chart (bottom), card stock, explanation, then
+`Share PNG` and `Save image`.
 Replay has a dedicated simulated-position and journal rail: long/short entries,
 size, spread, per-side fees, move levels, close, conservative stop/target outcomes,
 and backtest journal payloads. Compact alert rows use the real update/delete
@@ -357,7 +368,7 @@ disposed routes, and one shared pair of media listeners handles live resize.
 | --- | --- |
 | Markets | Full-width plot; one command bar; grouped/favorite drawing tools; replay-only inspector. |
 | Alerts | Compact feed without history/channel tests; editor is initially closed and uses the shared Classic condition builder. |
-| Journal | Folder/actions and search/filter/cards have independent flows; inspector cannot stretch search rows. |
+| Journal | Hero + win-rate/profit-factor tiles over a folder rail and a two-column dossier gallery with a show-more tile; folder/actions and search/filter/cards keep independent flows so the inspector cannot stretch search rows. |
 | Analysis | Filter toolbar above independent trend/calendar and metrics/breakdown columns; bounded curves without endpoint dots. |
 | Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
 | Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |

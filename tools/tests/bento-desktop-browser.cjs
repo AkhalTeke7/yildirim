@@ -149,21 +149,23 @@ async function main() {
     console.log(`OK - all ${ROUTES.length} routes at ${width}px`);
   }
 
-  // Stress the independent columns without changing server data. A tall
-  // evidence panel must not insert space above search/results; resizing must
-  // restore handset reading order and retain search state/handlers.
+  // A long overlay cannot stretch the independent search/filter/gallery flow.
   await page.setViewportSize({ width: 1440, height: 1000 });
   await go('journal');
+  assert.equal(await page.locator('.b-journal-inspector').count(), 0);
+  await page.locator('.b-region--dossiers .b-list-row').first().click();
+  await page.locator('.b-dossier-sheet .b-dossier').waitFor();
   const denseJournal = await page.evaluate(() => {
-    const inspector = document.querySelector('.b-journal-inspector .b-dossier');
+    const dossier = document.querySelector('.b-dossier-sheet .b-dossier');
     const content = document.createElement('div');
     content.style.height = '2400px'; content.textContent = 'Long evidence fixture';
-    inspector.append(content);
+    dossier.append(content);
     const filters = document.querySelector('.b-region--filters').getBoundingClientRect();
     const dossiers = document.querySelector('.b-region--dossiers').getBoundingClientRect();
     return { gap: dossiers.top - filters.bottom };
   });
   assert(denseJournal.gap < 24, 'Long evidence cannot stretch the result flow');
+  await page.locator('.b-dossier-sheet').getByRole('button', { name: 'Close dossier', exact: true }).click();
   await page.locator('.b-region--search input').fill('pair:EUR');
   for (const width of [390, 1024, 720, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -171,7 +173,7 @@ async function main() {
     assert.equal(await page.locator('.b-region--search input').inputValue(), 'pair:EUR');
     if (width <= 720) {
       assert.deepEqual(await page.locator('.b-workspace--journal > .b-region').evaluateAll((nodes) => nodes.map((node) => node.dataset.region)),
-        ['heading', 'folders', 'hero', 'metrics', 'search', 'filters', 'actions', 'transfer', 'dossiers', 'detail']);
+        ['heading', 'folders', 'hero', 'metrics', 'search', 'filters', 'actions', 'transfer', 'dossiers']);
     }
   }
   await page.locator('.b-region--search input').fill('no-such-pair-density-audit');
@@ -191,7 +193,7 @@ async function main() {
   });
   assert.equal(longLibrary.before, longLibrary.after);
   assert(longLibrary.gap < 24, 'Long library keeps its New script action adjacent');
-  console.log('OK - content-sized cards/column gaps on every route, long inspector/library fixtures, empty journal filter and mobile DOM/input round trips');
+  console.log('OK - content-sized cards/column gaps on every route, long dossier overlay/library fixtures, empty journal filter and mobile DOM/input round trips');
 
   await freshBrowser();
   // Classic-style drawer: closed by default, no layout shift, complete route
@@ -298,20 +300,21 @@ async function main() {
   await page.locator('.b-region--search input').fill('pair:EUR');
   assert.equal(await page.locator('.b-region--dossiers .b-list-row').count(), 1);
   await page.locator('.b-region--dossiers .b-list-row').click();
-  assert.equal(await page.locator('.b-sheet').count(), 0);
-  await page.locator('.b-journal-inspector').getByRole('button', { name: 'Edit dossier', exact: true }).click();
-  await page.locator('.b-sheet').getByLabel('Notes', { exact: true }).fill('Edited from desktop audit');
+  await page.locator('.b-dossier-sheet').getByRole('button', { name: 'Edit dossier', exact: true }).click();
+  const journalEditor = page.locator('.b-sheet-layer:not([hidden]) .b-sheet:not(.b-dossier-sheet)');
+  await journalEditor.getByLabel('Notes', { exact: true }).fill('Edited from desktop audit');
   // A failed save must stay editable and retryable (DOM event.currentTarget
   // no longer exists after await, so handlers must retain the button itself).
   await page.route('**/api/journal/trades/*', (route) => route.request().method() === 'PUT'
     ? route.fulfill({ status: 503, json: { error: 'Audit save unavailable' } }) : route.continue());
-  await page.locator('.b-sheet').getByRole('button', { name: 'Save dossier', exact: true }).click();
+  await journalEditor.getByRole('button', { name: 'Save dossier', exact: true }).click();
   await page.getByText('Audit save unavailable', { exact: true }).waitFor();
-  assert(await page.locator('.b-sheet').getByRole('button', { name: 'Save dossier', exact: true }).isEnabled());
+  assert(await journalEditor.getByRole('button', { name: 'Save dossier', exact: true }).isEnabled());
   await page.unroute('**/api/journal/trades/*');
   const editRequest = page.waitForRequest((r) => /\/api\/journal\/trades\//.test(r.url()) && r.method() === 'PUT');
-  await page.locator('.b-sheet').getByRole('button', { name: 'Save dossier', exact: true }).click();
+  await journalEditor.getByRole('button', { name: 'Save dossier', exact: true }).click();
   assert.equal((await editRequest).postDataJSON().note, 'Edited from desktop audit');
+  await page.locator('.b-dossier-sheet .b-dossier-note').getByText('Edited from desktop audit', { exact: true }).waitFor();
   await go('analysis');
   const scopeRequest = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/journal/stats' && new URL(r.url()).searchParams.get('days') === '7');
   await page.locator('.b-region--scope').getByRole('button', { name: '7D', exact: true }).click();
@@ -378,13 +381,14 @@ async function main() {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.b-region--dossiers .b-list-row').first().click();
   await page.waitForSelector('.b-dossier-sheet .b-dossier');
-  assert(!(await page.locator('.b-journal-inspector').isVisible()));
-  assert(await page.locator('.b-dossier-sheet').getByText('Execution · planned vs filled', { exact: true }).isVisible());
+  assert.equal(await page.locator('.b-journal-inspector').count(), 0);
+  assert.equal(await page.locator('.b-dossier-sheet .b-dossier-tile').count(), 8);
+  assert(await page.locator('.b-dossier-sheet').getByRole('group', { name: 'DATE', exact: true }).isVisible());
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (screenshots) await page.screenshot({ path: path.join(screenshots, 'mobile-dossier.png'), fullPage: true });
   await page.locator('.b-dossier-sheet').getByRole('button', { name: 'Close dossier', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 1000 });
-  console.log('OK - native-style mobile dossier evidence, execution, thesis and actions; desktop inline inspector');
+  console.log('OK - native-style mobile dossier evidence, execution, thesis and actions; desktop dossier overlay');
   await page.route('**/api/features', async (route) => {
     const response = await route.fetch(), registry = await response.json();
     await route.fulfill({ json: { ...registry, features: registry.features.filter((entry) => entry.id !== 'alerts') } });

@@ -340,7 +340,23 @@ class JournalViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _filters = MutableStateFlow(JournalFilters())
     val filters = _filters.asStateFlow()
-    fun setFilters(value: JournalFilters) { _filters.value = value }
+    private var filtersChosen = false
+
+    @Synchronized
+    fun setFilters(value: JournalFilters) {
+        filtersChosen = true
+        _filters.value = value
+    }
+
+    /** Bento used to start with every folder visible. Preserve that on first
+     * entry, without overwriting a scope already chosen in Classic or Analyze. */
+    @Synchronized
+    fun prepareBentoFilters() {
+        if (!filtersChosen) {
+            _filters.value = _filters.value.copy(journal = "")
+            filtersChosen = true
+        }
+    }
 
     private val _requestedEditId = MutableStateFlow<Long?>(null)
     val requestedEditId = _requestedEditId.asStateFlow()
@@ -2023,6 +2039,29 @@ private fun CalendarGrid(
     }
 }
 
+/** The same complete editor and image/validation contract, in a Bento sheet. */
+@Composable
+internal fun BentoJournalTradeEditor(
+    initial: TradeEntity?,
+    strategies: List<String>,
+    journals: List<JournalFolderEntity>,
+    defaultJournal: String,
+    onAddStrategy: (String) -> Unit,
+    onStoreImage: suspend (Uri) -> String?,
+    onSave: (TradeEntity) -> Unit,
+) {
+    JournalTradeForm(
+        initial = initial,
+        strategies = strategies,
+        journals = journals,
+        defaultJournal = defaultJournal,
+        onAddStrategy = onAddStrategy,
+        onStoreImage = onStoreImage,
+        onSave = onSave,
+        includeBentoFields = true,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JournalTradeForm(
@@ -2032,10 +2071,11 @@ private fun JournalTradeForm(
     onAddStrategy: (String) -> Unit,
     onStoreImage: suspend (Uri) -> String?,
     onSave: (TradeEntity) -> Unit,
+    includeBentoFields: Boolean = false,
 ) {
     val palette = Dossier.colors
     val context = LocalContext.current
-    val initialImages = remember(initial?.id) { journalImageSlots(initial ?: emptyTrade()) }
+    val initialImages = remember(initial?.id) { stableJournalImageSlots(journalImageSlots(initial ?: emptyTrade())) }
     val overflowImages = remember(initial?.id) { initialImages.drop(3) }
     var pair by remember(initial?.id) { mutableStateOf(initial?.pair ?: JOURNAL_PAIRS.first()) }
     var tradeDate by remember(initial?.id) { mutableStateOf(initial?.let(::journalTradeDate) ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
@@ -2060,6 +2100,14 @@ private fun JournalTradeForm(
     var pnl by remember(initial?.id) { mutableStateOf(initial?.pnl.orEmpty()) }
     var tags by remember(initial?.id) { mutableStateOf(initial?.tags.orEmpty()) }
     var notes by remember(initial?.id) { mutableStateOf(initial?.note.orEmpty()) }
+    // Bento's existing editor also exposed these fields. Preserve them while
+    // sharing Classic's complete strategy, image and validation behaviour.
+    var timeframe by remember(initial?.id) { mutableStateOf(initial?.timeframe.orEmpty()) }
+    var entryReason by remember(initial?.id) { mutableStateOf(initial?.entryReason.orEmpty()) }
+    var exitReason by remember(initial?.id) { mutableStateOf(initial?.exitReason.orEmpty()) }
+    var emotion by remember(initial?.id) { mutableStateOf(initial?.emotion.orEmpty()) }
+    var mistake by remember(initial?.id) { mutableStateOf(initial?.mistake.orEmpty()) }
+    var showBentoExtras by remember(initial?.id) { mutableStateOf(false) }
     var quickStrategy by remember { mutableStateOf("") }
     var pairExpanded by remember { mutableStateOf(false) }
     var quickStrategyError by remember { mutableStateOf("") }
@@ -2082,7 +2130,7 @@ private fun JournalTradeForm(
     }
 
     Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).verticalScroll(rememberScrollState())
-        .padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
+        .padding(horizontal = if (includeBentoFields) 0.dp else 18.dp).padding(bottom = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 MonoLabel(if (initial == null) "NEW TRADE DOSSIER" else "EDIT TRADE DOSSIER", palette.red)
@@ -2090,7 +2138,11 @@ private fun JournalTradeForm(
             }
         }
         Spacer(Modifier.height(12.dp))
-        MenuSelect("Pair", pair, JOURNAL_PAIRS, { pair = it })
+        MenuSelect("Pair", pair, (JOURNAL_PAIRS + listOf(pair).filter(String::isNotBlank)).distinct(), { pair = it })
+        if (includeBentoFields) {
+            Spacer(Modifier.height(8.dp))
+            DossierTextField(pair, { pair = it }, "Custom instrument", placeholder = "e.g. XAU / USD")
+        }
         if (journals.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             val currentJournal = journals.firstOrNull { it.id == journalSel }?.name ?: "Live"
@@ -2103,8 +2155,20 @@ private fun JournalTradeForm(
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Long", "Short").forEach { item ->
-                ChoiceChip(item, direction == item, { direction = item }, Modifier.weight(1f))
+                ChoiceChip(item, direction.equals(item, ignoreCase = true), { direction = item }, Modifier.weight(1f))
             }
+        }
+        // A snapshot without a position has an Analysis direction. Keep that
+        // choice visible when editing, and let Bento users restore it after
+        // selecting Long or Short. Unknown legacy values also remain explicit.
+        if (includeBentoFields || direction.equals("Analysis", ignoreCase = true)) {
+            Spacer(Modifier.height(8.dp))
+            ChoiceChip("Analysis", direction.equals("Analysis", ignoreCase = true), { direction = "Analysis" })
+        }
+        if (direction.isNotBlank() && listOf("Long", "Short", "Analysis").none { it.equals(direction, ignoreCase = true) }) {
+            Spacer(Modifier.height(6.dp))
+            Text("Saved direction: ${direction.singleLineDisplay()}", fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.sp, color = palette.dim)
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2124,12 +2188,18 @@ private fun JournalTradeForm(
                 )
             }
         }
+        if (includeBentoFields || outcome == "ANALYSIS") {
+            Spacer(Modifier.height(8.dp))
+            ChoiceChip("ANALYSIS", outcome == "ANALYSIS", { outcome = "ANALYSIS" })
+        }
         Spacer(Modifier.height(12.dp))
         MonoLabel("STRATEGIES · PICK ONE OR MORE", palette.red)
         Spacer(Modifier.height(6.dp))
         if (strategies.isEmpty()) Text("No strategies yet — add one below", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            strategies.forEach { name -> ChoiceChip(name, name in selectedStrategies, {
+            // A strategy removed from the catalog can still be stored on this
+            // trade; keep it visible so it can be retained or deselected.
+            (strategies + selectedStrategies).distinct().forEach { name -> ChoiceChip(name, name in selectedStrategies, {
                 selectedStrategies = if (name in selectedStrategies) selectedStrategies - name else selectedStrategies + name
             }) }
         }
@@ -2174,6 +2244,24 @@ private fun JournalTradeForm(
         DossierTextField(tags, { tags = it }, "Tags", placeholder = "breakout, london, retest")
         Spacer(Modifier.height(10.dp))
         DossierTextField(notes, { notes = it }, "Notes", singleLine = false, minLines = 3, placeholder = "Plan, execution, mistake, lesson… text-only trades need notes")
+        if (includeBentoFields) {
+            Spacer(Modifier.height(10.dp))
+            DossierButton(if (showBentoExtras) "Hide extra details" else "More trade details", {
+                showBentoExtras = !showBentoExtras
+            }, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
+            if (showBentoExtras) {
+                Spacer(Modifier.height(10.dp))
+                DossierTextField(timeframe, { timeframe = it }, "Timeframe", placeholder = "15M")
+                Spacer(Modifier.height(10.dp))
+                DossierTextField(entryReason, { entryReason = it }, "Entry reason", singleLine = false, minLines = 2)
+                Spacer(Modifier.height(10.dp))
+                DossierTextField(exitReason, { exitReason = it }, "Exit reason", singleLine = false, minLines = 2)
+                Spacer(Modifier.height(10.dp))
+                DossierTextField(emotion, { emotion = it }, "Emotion")
+                Spacer(Modifier.height(10.dp))
+                DossierTextField(mistake, { mistake = it }, "Lesson / mistake", singleLine = false, minLines = 2)
+            }
+        }
         Spacer(Modifier.height(12.dp))
         // Screenshots on the clipboard paste into the first free chart slot —
         // the same store path pickMedia uses, without the trip through the picker.
@@ -2246,15 +2334,28 @@ private fun JournalTradeForm(
         Text("Images are local. Backups embed image data so the JSON stays self-contained.",
             fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 8.5.sp, color = palette.dim)
         Spacer(Modifier.height(14.dp))
+        if (quickStrategyError.isNotBlank()) {
+            // Validation is also shown next to Save: the strategy controls may
+            // be several screens above the chart slots on a small phone.
+            Text(quickStrategyError, color = palette.red, fontFamily = Dossier.fonts.inter, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+        }
         DossierButton("Save dossier", {
             val cleanDate = tradeDate.trim()
             val validDate = cleanDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
                 runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(cleanDate) }.getOrNull() != null
             when {
+                pair.isBlank() -> quickStrategyError = "Enter an instrument."
                 !validDate -> quickStrategyError = "Enter a valid date in YYYY-MM-DD format"
                 selectedStrategies.isEmpty() -> quickStrategyError = "Pick at least one strategy — or Quick add one."
-                notes.isBlank() && images.none { it?.src?.isNotBlank() == true } -> quickStrategyError = "Add notes or at least one chart — text-only trades need notes."
+                notes.isBlank() && images.none { it?.src?.isNotBlank() == true } &&
+                    overflowImages.none { it?.src?.isNotBlank() == true } ->
+                    quickStrategyError = "Add notes or at least one chart — text-only trades need notes."
                 else -> {
+                    // Preserve legacy details verbatim unless this form actually
+                    // edits them; Classic does not expose these fields at all.
+                    fun optionalDetail(value: String, original: String?): String =
+                        if (!includeBentoFields || value == original) original.orEmpty() else value.trim()
                     val selected = selectedStrategies.toList()
                     val finalImages = images.mapIndexed { index, image ->
                         val withCaption = image?.copy(caption = captions[index].take(120))
@@ -2270,7 +2371,7 @@ private fun JournalTradeForm(
                         (initial ?: emptyTrade()).copy(
                             id = initial?.id ?: 0,
                             journal = journalSel,
-                            pair = pair,
+                            pair = pair.trim(),
                             direction = direction,
                             strategy = selected.joinToString(", "),
                             entry = entry.trim(),
@@ -2281,6 +2382,11 @@ private fun JournalTradeForm(
                             pnl = pnl.trim(),
                             result = outcome,
                             note = notes.trim(),
+                            timeframe = optionalDetail(timeframe, initial?.timeframe),
+                            entryReason = optionalDetail(entryReason, initial?.entryReason),
+                            exitReason = optionalDetail(exitReason, initial?.exitReason),
+                            emotion = optionalDetail(emotion, initial?.emotion),
+                            mistake = optionalDetail(mistake, initial?.mistake),
                             imagePath = savedImages.filterNotNull().firstOrNull()?.src?.takeIf { it.startsWith("/") },
                             createdAt = initial?.createdAt ?: System.currentTimeMillis(),
                             externalId = initial?.externalId?.ifBlank { UUID.randomUUID().toString() } ?: UUID.randomUUID().toString(),

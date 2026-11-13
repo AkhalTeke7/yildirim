@@ -1,6 +1,7 @@
 package com.pricealert.dossier.ui.journal
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,28 +51,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pricealert.dossier.data.db.TradeEntity
+import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.components.BentoIcon
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.theme.contrastRatio
 import com.pricealert.dossier.ui.theme.corner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -86,7 +100,7 @@ import java.util.Locale
  * are ever substituted for a missing journal image.
  */
 internal enum class JournalArt {
-    RINGS, GRID, BARS, FALL, DOTS, CLOCK, ARROW, TARGET, NOTES, PLAIN,
+    RINGS, GRID, BARS, FALL, DOTS, CLOCK, ENTRY, ARROW, TARGET, GAUGE, STRATEGY, TAGS, NOTES, PLAIN,
 }
 
 internal data class JournalSkin(
@@ -99,13 +113,50 @@ internal data class JournalSkin(
 @Composable
 internal fun journalSkin(outcome: String): JournalSkin {
     val b = Dossier.bento
-    return when (outcome.trim().uppercase(Locale.ROOT)) {
-        "OPEN" -> JournalSkin(b.violet, b.onViolet, b.accent, JournalArt.RINGS)
-        "ANALYSIS" -> JournalSkin(b.navyTile, b.onNavy, b.accent, JournalArt.GRID)
-        "WIN" -> JournalSkin(b.teal, b.onTeal, b.accent, JournalArt.BARS)
-        "LOSS" -> JournalSkin(b.plum, b.onPlum, b.rose, JournalArt.FALL)
-        else -> JournalSkin(b.surface2, b.ink, b.accent, JournalArt.RINGS)
+    // The reference uses deep, gently shaded card surfaces even on a light
+    // page. Derive their hues from the selected theme instead of using the
+    // much brighter general-purpose tile colours directly.
+    val darkPage = b.dark
+    val skin = when (outcome.trim().uppercase(Locale.ROOT)) {
+        "ANALYSIS" -> JournalSkin(
+            lerp(b.navyTile, Color(0xFF0D1033), if (darkPage) 0.08f else 0.43f),
+            Color(0xFFEAF3FF), b.accent, JournalArt.GRID,
+        )
+        "WIN" -> JournalSkin(
+            lerp(b.teal, Color(0xFF0C281F), if (darkPage) 0.08f else 0.50f),
+            Color(0xFFE7FFF5), b.accent, JournalArt.BARS,
+        )
+        "LOSS" -> JournalSkin(
+            lerp(b.plum, Color(0xFF30101F), if (darkPage) 0.25f else 0.40f),
+            Color(0xFFFFE6F0), b.rose, JournalArt.FALL,
+        )
+        else -> JournalSkin(
+            lerp(b.violet, Color(0xFF1C2852), 0.40f),
+            Color(0xFFF5F2FF), b.accent, JournalArt.RINGS,
+        )
     }
+    // A custom action colour can make even a dark-page tile quite pale. Keep
+    // the reference's light lettering legible without changing named themes.
+    return skin.copy(ground = journalReadableGround(skin.ground, skin.ink))
+}
+
+private fun journalReadableGround(ground: Color, ink: Color): Color {
+    var readable = ground
+    repeat(12) {
+        if (contrastRatio(ink, readable) >= 7f) return readable
+        readable = lerp(readable, Color.Black, 0.20f)
+    }
+    return readable
+}
+
+/** A custom theme can choose a dark accent; lift it only when it is text on a dark card. */
+private fun journalReadableAccent(accent: Color, ground: Color): Color {
+    var readable = accent
+    repeat(12) {
+        if (contrastRatio(readable, ground) >= 4.5f) return readable
+        readable = lerp(readable, Color.White, 0.18f)
+    }
+    return readable
 }
 
 @Composable
@@ -123,60 +174,63 @@ private fun JournalArtwork(
         val stroke = 1.4f.dp.toPx()
         when (art) {
             JournalArt.RINGS -> {
-                val center = Offset(w * 0.86f, h * 0.20f)
-                listOf(0.32f, 0.50f, 0.70f, 0.92f).forEach { scale ->
-                    drawCircle(
-                        color = line,
-                        radius = w * scale,
-                        center = center,
-                        style = Stroke(width = stroke),
-                    )
+                // Four fine concentric rings in the upper-right of the card,
+                // with no opaque blob behind the chart or the notes.
+                val center = Offset(w * 0.89f, h * 0.48f)
+                listOf(0.095f, 0.185f, 0.275f, 0.365f).forEach { scale ->
+                    drawCircle(line, radius = w * scale, center = center, style = Stroke(width = stroke * 0.8f))
                 }
-                drawCircle(
-                    color = accent.copy(alpha = 0.09f),
-                    radius = w * 0.20f,
-                    center = Offset(w * 0.84f, h * 0.31f),
-                )
             }
             JournalArt.GRID -> {
                 for (i in 1..7) {
                     val x = w * i / 8f
-                    drawLine(line, Offset(x, 0f), Offset(x, h), stroke * 0.55f)
+                    drawLine(line, Offset(x, 0f), Offset(x, h), stroke * 0.45f)
                 }
-                for (i in 1..5) {
-                    val y = h * i / 6f
-                    drawLine(line, Offset(0f, y), Offset(w, y), stroke * 0.55f)
+                for (i in 1..4) {
+                    val y = h * i / 5f
+                    drawLine(line, Offset(0f, y), Offset(w, y), stroke * 0.45f)
                 }
                 val dashed = Path().apply {
-                    moveTo(w * 0.52f, h * 0.64f)
-                    lineTo(w * 0.66f, h * 0.51f)
-                    lineTo(w * 0.76f, h * 0.53f)
-                    lineTo(w * 0.94f, h * 0.24f)
+                    moveTo(w * 0.50f, h * 0.74f)
+                    lineTo(w * 0.66f, h * 0.52f)
+                    lineTo(w * 0.76f, h * 0.59f)
+                    lineTo(w * 0.96f, h * 0.20f)
                 }
                 drawPath(
                     dashed,
                     line,
-                    style = Stroke(width = stroke * 1.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f)),
+                    style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 8f), 0f)),
                 )
                 drawRoundRect(
                     color = line,
-                    topLeft = Offset(w * 0.66f, h * 0.24f),
-                    size = Size(w * 0.26f, h * 0.24f),
-                    cornerRadius = CornerRadius(14f.dp.toPx()),
-                    style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 8f), 0f)),
+                    topLeft = Offset(w * 0.67f, h * 0.29f),
+                    size = Size(w * 0.29f, h * 0.20f),
+                    cornerRadius = CornerRadius(8f.dp.toPx()),
+                    style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 7f), 0f)),
                 )
             }
             JournalArt.BARS -> {
-                val heights = listOf(0.30f, 0.44f, 0.59f, 0.75f, 0.92f)
+                val heights = listOf(0.28f, 0.42f, 0.52f, 0.66f, 0.82f)
+                val bottom = h * 0.92f
                 heights.forEachIndexed { index, value ->
-                    val barW = w * 0.085f
-                    val left = w * (0.43f + index * 0.115f)
-                    drawRoundRect(
-                        color = accent.copy(alpha = 0.13f),
-                        topLeft = Offset(left, h * (1f - value)),
-                        size = Size(barW, h * value),
-                        cornerRadius = CornerRadius(barW / 2f),
-                    )
+                    val barW = w * 0.078f
+                    val left = w * (0.43f + index * 0.12f)
+                    val barHeight = h * value
+                    val barColor = accent.copy(alpha = if (index == heights.lastIndex) 0.24f else 0.13f)
+                    val top = bottom - barHeight
+                    val radius = minOf(barW / 2f, barHeight / 2f)
+                    // One translucent path avoids a darker overlap at the base.
+                    // Only the tops are rounded, as in the reference.
+                    val bar = Path().apply {
+                        moveTo(left, bottom)
+                        lineTo(left, top + radius)
+                        cubicTo(left, top + radius * 0.45f, left + radius * 0.45f, top, left + radius, top)
+                        lineTo(left + barW - radius, top)
+                        cubicTo(left + barW - radius * 0.45f, top, left + barW, top + radius * 0.45f, left + barW, top + radius)
+                        lineTo(left + barW, bottom)
+                        close()
+                    }
+                    drawPath(bar, barColor)
                 }
             }
             JournalArt.FALL -> {
@@ -190,38 +244,76 @@ private fun JournalArtwork(
                 drawCircle(accent.copy(alpha = 0.16f), w * 0.055f, Offset(w * 0.92f, h * 0.66f))
             }
             JournalArt.DOTS -> {
-                for (row in 0..2) {
-                    for (column in 0..6) {
-                        val active = row == 1 && column == 3
-                        drawCircle(
-                            color = if (active) accent else quiet.copy(alpha = 0.65f),
-                            radius = if (active) 5.2f.dp.toPx() else 3.4f.dp.toPx(),
-                            center = Offset(w * (0.19f + column * 0.105f), h * (0.30f + row * 0.14f)),
-                        )
-                    }
+                // The calendar pattern sits behind the value, as in the reference.
+                for (row in 0..2) for (column in 0..6) {
+                    drawCircle(
+                        color = ink.copy(alpha = 0.18f),
+                        radius = 3.2f.dp.toPx(),
+                        center = Offset(w * (0.18f + column * 0.115f), h * (0.60f + row * 0.13f)),
+                    )
                 }
             }
             JournalArt.CLOCK -> {
-                val center = Offset(w * 0.78f, h * 0.48f)
-                val radius = minOf(w, h) * 0.25f
-                drawCircle(line, radius, center, style = Stroke(width = 3f.dp.toPx()))
-                drawLine(accent, center, Offset(center.x, center.y - radius * 0.62f), 3.5f.dp.toPx())
-                drawLine(accent, center, Offset(center.x + radius * 0.47f, center.y + radius * 0.34f), 3.5f.dp.toPx())
+                val center = Offset(w * 0.90f, h * 0.80f)
+                val radius = minOf(w, h) * 0.42f
+                drawCircle(ink.copy(alpha = 0.22f), radius, center, style = Stroke(width = 3f.dp.toPx()))
+                drawLine(ink.copy(alpha = 0.32f), center, Offset(center.x, center.y - radius * 0.62f), 3.5f.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(ink.copy(alpha = 0.32f), center, Offset(center.x + radius * 0.47f, center.y + radius * 0.34f), 3.5f.dp.toPx(), cap = StrokeCap.Round)
+            }
+            JournalArt.ENTRY -> {
+                val y = h * 0.71f
+                val dashed = Path().apply { moveTo(w * 0.12f, y); lineTo(w, y) }
+                drawPath(dashed, line, style = Stroke(width = 2f.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)))
+                drawCircle(ink.copy(alpha = 0.30f), w * 0.08f, Offset(w * 0.73f, y), style = Stroke(width = 3f.dp.toPx()))
+                drawCircle(ink.copy(alpha = 0.30f), w * 0.025f, Offset(w * 0.73f, y))
+                val arrow = Path().apply {
+                    moveTo(w * 0.45f, y - h * 0.20f); lineTo(w * 0.45f, y - h * 0.04f)
+                    moveTo(w * 0.38f, y - h * 0.11f); lineTo(w * 0.45f, y - h * 0.04f); lineTo(w * 0.52f, y - h * 0.11f)
+                }
+                drawPath(arrow, line, style = Stroke(width = 3f.dp.toPx(), cap = StrokeCap.Round))
             }
             JournalArt.ARROW -> {
-                val dash = Path().apply { moveTo(w * 0.58f, h * 0.48f); lineTo(w * 0.94f, h * 0.48f) }
-                drawPath(dash, line, style = Stroke(width = 2f.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)))
-                val tip = Offset(w * 0.84f, h * 0.76f)
-                drawLine(accent.copy(alpha = 0.72f), Offset(w * 0.84f, h * 0.51f), tip, 2.5f.dp.toPx())
-                drawLine(accent.copy(alpha = 0.72f), tip, Offset(w * 0.77f, h * 0.68f), 2.5f.dp.toPx())
-                drawLine(accent.copy(alpha = 0.72f), tip, Offset(w * 0.91f, h * 0.68f), 2.5f.dp.toPx())
+                val dash = Path().apply { moveTo(w * 0.16f, h * 0.62f); lineTo(w * 0.92f, h * 0.62f) }
+                drawPath(dash, accent.copy(alpha = 0.35f), style = Stroke(width = 2f.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)))
+                val tip = Offset(w * 0.78f, h * 0.89f)
+                drawLine(accent.copy(alpha = 0.42f), Offset(w * 0.78f, h * 0.69f), tip, 3f.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(accent.copy(alpha = 0.42f), tip, Offset(w * 0.70f, h * 0.81f), 3f.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(accent.copy(alpha = 0.42f), tip, Offset(w * 0.86f, h * 0.81f), 3f.dp.toPx(), cap = StrokeCap.Round)
             }
             JournalArt.TARGET -> {
-                val center = Offset(w * 0.50f, h * 0.62f)
-                listOf(0.19f, 0.30f, 0.42f).forEach { scale ->
-                    drawCircle(accent.copy(alpha = 0.38f), w * scale, center, style = Stroke(width = 4f.dp.toPx()))
+                val center = Offset(w * 0.87f, h * 0.84f)
+                listOf(0.24f, 0.38f).forEach { scale ->
+                    drawCircle(accent.copy(alpha = 0.26f), w * scale, center, style = Stroke(width = 3f.dp.toPx()))
                 }
-                drawCircle(accent.copy(alpha = 0.62f), w * 0.09f, center)
+                drawCircle(accent.copy(alpha = 0.42f), w * 0.10f, center)
+            }
+            JournalArt.GAUGE -> {
+                val gauge = Size(w * 0.70f, w * 0.70f)
+                val origin = Offset(w * 0.31f, h * 0.59f)
+                drawArc(accent.copy(alpha = 0.18f), 180f, 180f, false, origin, gauge, style = Stroke(width = 11f.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(accent.copy(alpha = 0.45f), 180f, 70f, false, origin, gauge, style = Stroke(width = 11f.dp.toPx(), cap = StrokeCap.Round))
+                val pivot = Offset(origin.x + gauge.width / 2f, origin.y + gauge.height / 2f)
+                drawLine(accent.copy(alpha = 0.55f), pivot, Offset(pivot.x + gauge.width * 0.22f, pivot.y - gauge.height * 0.34f), 3f.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(accent.copy(alpha = 0.55f), 5f.dp.toPx(), pivot)
+            }
+            JournalArt.STRATEGY -> {
+                val route = Path().apply {
+                    moveTo(w * 0.15f, h * 0.86f)
+                    cubicTo(w * 0.42f, h * 0.86f, w * 0.40f, h * 0.62f, w * 0.65f, h * 0.62f)
+                    cubicTo(w * 0.75f, h * 0.62f, w * 0.83f, h * 0.52f, w * 0.94f, h * 0.52f)
+                }
+                drawPath(route, ink.copy(alpha = 0.24f), style = Stroke(width = 3f.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 9f), 0f)))
+                drawCircle(ink.copy(alpha = 0.28f), 4f.dp.toPx(), Offset(w * 0.15f, h * 0.86f))
+                drawCircle(ink.copy(alpha = 0.28f), 4f.dp.toPx(), Offset(w * 0.65f, h * 0.62f))
+                drawCircle(accent.copy(alpha = 0.65f), 6f.dp.toPx(), Offset(w * 0.94f, h * 0.52f))
+            }
+            JournalArt.TAGS -> {
+                rotate(-10f, pivot = Offset(w * 0.70f, h * 0.72f)) {
+                    listOf(0.55f to 0.50f, 0.66f to 0.66f, 0.50f to 0.82f).forEach { (x, y) ->
+                        drawRoundRect(ink.copy(alpha = 0.23f), Offset(w * x, h * y), Size(w * 0.48f, h * 0.12f),
+                            CornerRadius(20f.dp.toPx()), style = Stroke(width = 2f.dp.toPx()))
+                    }
+                }
             }
             JournalArt.NOTES -> {
                 for (i in 0..2) {
@@ -301,6 +393,7 @@ private fun JournalAction(
     ink: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconTint: Color = ink,
 ) {
     val shape = Dossier.corner(999.dp)
     Box(
@@ -313,7 +406,7 @@ private fun JournalAction(
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BentoIcon(icon, null, tint = ink, modifier = Modifier.size(15.dp))
+            BentoIcon(icon, null, tint = iconTint, modifier = Modifier.size(15.dp))
             Text(
                 text,
                 fontFamily = Dossier.fonts.spaceGrotesk,
@@ -351,7 +444,7 @@ private fun JournalCircle(
 
 @Composable
 private fun JournalLevel(label: String, value: String, ground: Color, ink: Color, modifier: Modifier = Modifier) {
-    val shape = Dossier.corner(14.dp)
+    val shape = Dossier.corner(5.dp)
     Box(
         modifier
             .clip(shape)
@@ -380,6 +473,8 @@ private fun JournalChartImage(
     modifier: Modifier = Modifier,
     reloadKey: Int = 0,
     highResolution: Boolean = false,
+    backdrop: Color? = null,
+    tintOverlay: Color = Color.Transparent,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -393,8 +488,8 @@ private fun JournalChartImage(
     val b = Dossier.bento
     Box(
         modifier
-            .clip(Dossier.corner(18.dp))
-            .background(b.surface)
+            .clip(Dossier.corner(7.dp))
+            .background(backdrop ?: b.surface)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -405,6 +500,11 @@ private fun JournalChartImage(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (tintOverlay != Color.Transparent) {
+                // The subtle card tint is preview-only; the lightbox still opens
+                // the original, unmodified image at full resolution.
+                Box(Modifier.matchParentSize().background(tintOverlay))
+            }
         } ?: Text(
             if (finished) "IMAGE UNAVAILABLE · TAP TO OPEN" else "LOADING IMAGE…",
             fontFamily = Dossier.fonts.jetbrainsMono,
@@ -448,8 +548,13 @@ internal fun JournalBentoCard(
     val scope = rememberCoroutineScope()
     val outcome = journalOutcome(trade)
     val skin = journalSkin(outcome)
-    val rawPnl = journalPnl(trade.pnl) ?: 0.0
-    val pnlText = String.format(Locale.US, "%+.2f%%", rawPnl)
+    val cardAccent = remember(b.accent, skin.ground) { journalReadableAccent(b.accent, skin.ground) }
+    val lossAccent = remember(b.rose, skin.ground) { journalReadableAccent(b.rose, skin.ground) }
+    val artAccent = remember(skin.accent, skin.ground) { journalReadableAccent(skin.accent, skin.ground) }
+    // A plan's projected return is not a realised result. Keep the same
+    // decided-only rule as Classic and never invent +0.00% for an empty value.
+    val rawPnl = journalPnl(trade.pnl).takeIf { outcome in DECIDED_OUTCOMES }
+    val pnlText = rawPnl?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—"
     val strategies = journalStrategies(trade)
     val slots = remember(trade.imagesJson, trade.imagePath) { journalImageSlots(trade).take(3) }
     val filled = slots.count { it != null }
@@ -458,36 +563,43 @@ internal fun JournalBentoCard(
     var reloadTick by remember(trade.id) { mutableStateOf(0) }
     val image = slots.getOrNull(chartIndex)
     val shape = Dossier.corner(28.dp)
-    val panel = b.page2.copy(alpha = 0.72f)
+    // Dark translucent controls belong to the coloured card, not the light or
+    // dark page behind it. This keeps their white labels legible in every theme.
+    val panel = Color.Black.copy(alpha = 0.30f)
     val short = trade.direction.equals("Short", ignoreCase = true)
+    val long = trade.direction.equals("Long", ignoreCase = true)
     val outcomeGround = when (outcome) {
-        "WIN" -> b.mint
+        "WIN" -> journalReadableAccent(if (b.dark) b.mint else lerp(b.mint, Color.White, 0.40f), Color(0xFF103329))
         "LOSS" -> b.rose
-        "ANALYSIS" -> b.surface2
+        "ANALYSIS" -> panel
         else -> b.accent
     }
     val outcomeInk = when (outcome) {
-        "WIN", "OPEN" -> b.onAccent
+        "WIN" -> Color(0xFF103329)
+        "OPEN" -> b.onAccent
         "LOSS" -> b.onRose
-        else -> b.ink
+        "ANALYSIS" -> skin.ink
+        else -> b.onAccent
     }
     Box(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(skin.ground)
-            .border(1.dp, if (outcome == "ANALYSIS") b.accent.copy(alpha = 0.55f) else b.hairline, shape),
+            .background(Brush.verticalGradient(listOf(skin.ground, lerp(skin.ground, Color.Black, 0.17f))))
+            .border(1.dp, skin.ink.copy(alpha = 0.06f), shape),
     ) {
-        JournalArtwork(skin.art, skin.ink, skin.accent, Modifier.matchParentSize())
+        // Artwork is a header accent, not a pattern stretched over the full
+        // height of an arbitrarily long card. Clip it before drawing the text.
+        JournalArtwork(skin.art, skin.ink, artAccent, Modifier.fillMaxWidth().height(220.dp).clipToBounds())
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 JournalPill(outcome, outcomeGround, outcomeInk)
                 Spacer(Modifier.width(8.dp))
                 JournalPill(
-                    if (short) "SHORT" else "LONG",
+                    trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT),
                     panel,
-                    if (short) b.rose else b.accent,
-                    icon = if (short) Icons.Filled.TrendingDown else Icons.Filled.TrendingUp,
+                    if (short) lossAccent else cardAccent,
+                    icon = when { short -> Icons.Filled.TrendingDown; long -> Icons.Filled.TrendingUp; else -> null },
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
@@ -514,37 +626,43 @@ internal fun JournalBentoCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(
                     trade.pair.singleLineDisplay(),
-                    Modifier.weight(0.58f),
+                    Modifier.weight(if (outcome == "ANALYSIS") 0.68f else 0.48f),
                     fontFamily = Dossier.fonts.spaceGrotesk,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 34.sp,
-                    lineHeight = 33.sp,
+                    fontSize = 36.sp,
+                    lineHeight = 35.sp,
                     letterSpacing = (-1.5).sp,
                     color = skin.ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Column(Modifier.weight(0.42f), horizontalAlignment = Alignment.End) {
+                Column(Modifier.weight(if (outcome == "ANALYSIS") 0.32f else 0.52f), horizontalAlignment = Alignment.End) {
                     JournalSmallLabel("RESULT", skin.ink.copy(alpha = 0.56f))
                     Spacer(Modifier.height(4.dp))
                     if (outcome == "ANALYSIS") {
                         // An unfilled chart has no realised result yet: the card prints
                         // the same dashed line the analysis motif uses, never +0.00%.
-                        Box(
-                            Modifier
-                                .width(74.dp)
-                                .height(22.dp)
-                                .clip(Dossier.corner(8.dp))
-                                .border(1.dp, skin.ink.copy(alpha = 0.34f), Dossier.corner(8.dp)),
-                        )
+                        Canvas(Modifier.width(74.dp).height(30.dp)) {
+                            val dim = skin.ink.copy(alpha = 0.35f)
+                            drawRoundRect(
+                                color = dim,
+                                cornerRadius = CornerRadius(7.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 6f), 0f)),
+                            )
+                            drawLine(dim, Offset(size.width * 0.64f, size.height * 0.82f), Offset(size.width * 0.95f, size.height * 0.82f), 2.dp.toPx())
+                        }
                     } else {
                         Text(
                             pnlText,
                             fontFamily = Dossier.fonts.spaceGrotesk,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 25.sp,
+                            fontSize = 34.sp,
                             letterSpacing = (-1.2).sp,
-                            color = if (rawPnl < 0) b.rose else b.accent,
+                            color = when {
+                                rawPnl == null -> skin.ink.copy(alpha = 0.82f)
+                                rawPnl < 0 -> lossAccent
+                                else -> cardAccent
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -583,13 +701,14 @@ internal fun JournalBentoCard(
             val levels = listOfNotNull(
                 trade.entry.takeIf(String::isNotBlank)?.let { "ENTRY" to it },
                 trade.stop.takeIf(String::isNotBlank)?.let { "SL" to it },
-                (trade.target.takeIf(String::isNotBlank) ?: trade.exit.takeIf(String::isNotBlank))?.let { "TP" to it },
+                trade.target.takeIf(String::isNotBlank)?.let { "TP" to it }
+                    ?: trade.exit.takeIf(String::isNotBlank)?.let { "EXIT" to it },
             )
             if (levels.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     levels.forEach { (label, value) ->
-                        val levelModifier = if (levels.size == 1) Modifier.width(112.dp) else Modifier.weight(1f)
+                        val levelModifier = if (levels.size == 1) Modifier.width(88.dp) else Modifier.weight(1f)
                         JournalLevel(label, value, panel, skin.ink, levelModifier)
                     }
                 }
@@ -637,27 +756,30 @@ internal fun JournalBentoCard(
                         panel,
                         skin.ink,
                         {
-                            scope.launch(Dispatchers.IO) { reloadJournalImage(context, image.src) }
-                            reloadTick++
+                            scope.launch {
+                                withContext(Dispatchers.IO) { reloadJournalImage(context, image.src) }
+                                reloadTick++
+                            }
                         },
                         size = 28.dp,
                     )
                 }
             }
             Spacer(Modifier.height(7.dp))
-            Box(Modifier.fillMaxWidth().height(178.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(2f)) {
                 if (image != null) {
                     JournalChartImage(
-                        image.src,
-                        Modifier.fillMaxSize(),
-                        reloadTick,
-                        false,
+                        src = image.src,
+                        modifier = Modifier.fillMaxSize(),
+                        reloadKey = reloadTick,
+                        backdrop = lerp(skin.ground, Color.White, 0.62f),
+                        tintOverlay = skin.ground.copy(alpha = 0.13f),
                     ) { onViewImage(image.src) }
                     JournalCircle(
                         Icons.Filled.Fullscreen,
                         "Open image full screen",
-                        b.page2,
-                        b.ink,
+                        Color.Black.copy(alpha = 0.82f),
+                        cardAccent,
                         { onViewImage(image.src) },
                         Modifier.align(Alignment.BottomEnd).padding(10.dp),
                         38.dp,
@@ -683,9 +805,9 @@ internal fun JournalBentoCard(
             }
             Spacer(Modifier.height(9.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                JournalSmallLabel("${chartIndex + 1}M", skin.ink.copy(alpha = 0.70f))
+                JournalSmallLabel(listOf("1M", "15M", "1H")[chartIndex], skin.ink.copy(alpha = 0.70f))
                 Spacer(Modifier.weight(1f))
-                JournalChartDots(chartIndex, 3, b.accent, skin.ink.copy(alpha = 0.30f))
+                JournalChartDots(chartIndex, 3, cardAccent, skin.ink.copy(alpha = 0.30f))
             }
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(skin.ink.copy(alpha = 0.18f)))
@@ -712,12 +834,12 @@ internal fun JournalBentoCard(
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    JournalAction("Share result", Icons.Filled.IosShare, panel, skin.ink, onShare, Modifier.weight(1f))
+                    JournalAction("Share result", Icons.Filled.IosShare, panel, skin.ink, onShare, Modifier.weight(1f), iconTint = cardAccent)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     JournalAction("Edit", Icons.Filled.Edit, panel, skin.ink, onEdit, Modifier.weight(1f))
-                    JournalAction("Delete", Icons.Filled.Delete, panel, b.rose, onDelete, Modifier.weight(1f))
+                    JournalAction("Delete", Icons.Filled.Delete, panel, lossAccent, onDelete, Modifier.weight(1f))
                 }
             }
         }
@@ -727,35 +849,110 @@ internal fun JournalBentoCard(
 private fun isPersianText(value: String): Boolean =
     value.any { ch -> ch in '\u0590'..'\u08FF' || ch in '\uFB1D'..'\uFDFF' || ch in '\uFE70'..'\uFEFF' }
 
+/** Organic badge silhouettes from the dossier reference. Glyphs are the same
+ * 24-unit paths as the web, not a repeated star or a text symbol. */
+private enum class JournalBadgeShape { SCALLOP, SQUIRCLE, FLOWER, CLOUD, ROSETTE }
+
+@Composable
+private fun JournalDossierBadge(
+    glyph: String,
+    shape: JournalBadgeShape,
+    color: Color,
+    ink: Color,
+    size: Dp = 46.dp,
+) {
+    val scallop = remember {
+        PathParser().parsePathString(
+            "M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3 8-8 14-8z",
+        ).toPath()
+    }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val factor = this.size.minDimension / 100f
+            scale(factor, factor, pivot = Offset.Zero) {
+                when (shape) {
+                    JournalBadgeShape.SCALLOP -> drawPath(scallop, color)
+                    JournalBadgeShape.SQUIRCLE -> rotate(14f, pivot = Offset(50f, 50f)) {
+                        drawRoundRect(color, Offset(12f, 12f), Size(76f, 76f), CornerRadius(28f))
+                    }
+                    JournalBadgeShape.FLOWER -> {
+                        drawCircle(color, 31f, Offset(50f, 50f))
+                        listOf(
+                            Offset(83f, 50f), Offset(73.3f, 73.3f), Offset(50f, 83f), Offset(26.7f, 73.3f),
+                            Offset(17f, 50f), Offset(26.7f, 26.7f), Offset(50f, 17f), Offset(73.3f, 26.7f),
+                        ).forEach { drawCircle(color, 16f, it) }
+                    }
+                    JournalBadgeShape.CLOUD -> {
+                        drawCircle(color, 22f, Offset(30f, 58f))
+                        drawCircle(color, 26f, Offset(52f, 42f))
+                        drawCircle(color, 20f, Offset(74f, 58f))
+                        drawRoundRect(color, Offset(30f, 56f), Size(44f, 24f), CornerRadius(12f))
+                    }
+                    JournalBadgeShape.ROSETTE -> {
+                        drawRoundRect(color, Offset(18f, 18f), Size(64f, 64f), CornerRadius(18f))
+                        rotate(45f, pivot = Offset(50f, 50f)) {
+                            drawRoundRect(color, Offset(18f, 18f), Size(64f, 64f), CornerRadius(18f))
+                        }
+                    }
+                }
+            }
+        }
+        BentoGlyph(glyph, size = size * 0.48f, tint = ink)
+    }
+}
+
 @Composable
 private fun JournalDetailTile(
     label: String,
+    number: Int,
     ground: Color,
     ink: Color,
     art: JournalArt,
     accent: Color,
+    glyph: String,
+    badgeShape: JournalBadgeShape,
+    badgeColor: Color,
+    badgeInk: Color,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = Dossier.corner(24.dp)
+    val shape = Dossier.corner(28.dp)
+    val shaded = lerp(ground, Color.Black, 0.12f)
+    val end = if (contrastRatio(ink, shaded) >= 4.5f) shaded else ground
     Box(
         modifier
-            .height(150.dp)
+            .heightIn(min = 164.dp)
             .clip(shape)
-            .background(ground)
-            .border(1.dp, Dossier.bento.hairline, shape),
+            .background(Brush.verticalGradient(listOf(ground, end))),
     ) {
         JournalArtwork(art, ink, accent, Modifier.matchParentSize())
-        Column(Modifier.fillMaxSize().padding(15.dp)) {
-            JournalSmallLabel(label, ink.copy(alpha = 0.72f))
-            Spacer(Modifier.weight(1f))
-            content()
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 164.dp).padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                JournalDossierBadge(glyph, badgeShape, badgeColor, badgeInk)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    String.format(Locale.ROOT, "%02d", number),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.sp,
+                    color = ink.copy(alpha = 0.65f),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                JournalSmallLabel(label, ink.copy(alpha = 0.72f))
+                content()
+            }
         }
     }
 }
 
 @Composable
-private fun JournalDetailValue(value: String, ink: Color) {
+private fun JournalDetailValue(value: String, ink: Color, maxLines: Int = 2) {
     Text(
         value,
         fontFamily = Dossier.fonts.spaceGrotesk,
@@ -763,7 +960,7 @@ private fun JournalDetailValue(value: String, ink: Color) {
         fontSize = 20.sp,
         letterSpacing = (-0.8).sp,
         color = ink,
-        maxLines = 2,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -784,12 +981,27 @@ internal fun JournalBentoDossier(
     val outcome = journalOutcome(trade)
     val strategies = journalStrategies(trade)
     val tags = trade.tags.split(',').map(String::trim).filter(String::isNotBlank)
-    val slots = remember(trade.imagesJson, trade.imagePath) { journalImageSlots(trade).take(3) }
+    val slots = remember(trade.imagesJson, trade.imagePath) { journalImageSlots(trade) }
     val names = listOf("1 MIN", "15 MIN", "1 H")
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var chartIndex by remember(trade.id) { mutableStateOf(0) }
     val image = slots.getOrNull(chartIndex)
     val dark = b.surface2.copy(alpha = 0.72f)
     val short = trade.direction.equals("Short", ignoreCase = true)
+    val long = trade.direction.equals("Long", ignoreCase = true)
+    val lightInk = Color(0xFFF5F2FF)
+    val navyInk = Color(0xFFEAF3FF)
+    val mintInk = Color(0xFFE7FFF5)
+    val plumInk = Color(0xFFFFE6F0)
+    val dateGround = journalReadableGround(lerp(b.violet, Color(0xFF211D50), 0.40f), lightInk)
+    val timeGround = journalReadableGround(lerp(b.navyTile, Color(0xFF14224A), 0.24f), navyInk)
+    val stopGround = journalReadableGround(lerp(b.plum, Color(0xFF3C1730), 0.40f), plumInk)
+    val targetGround = journalReadableGround(lerp(b.teal, Color(0xFF10342B), 0.30f), mintInk)
+    val riskGround = journalReadableGround(lerp(b.plum, Color(0xFF5A2F20), 0.80f), lightInk)
+    val strategyGround = journalReadableGround(lerp(b.violet, Color(0xFF221658), 0.60f), lightInk)
+    val tagsGround = journalReadableGround(lerp(b.violet, Color(0xFF302C5A), 0.78f), lightInk)
+    val result = journalPnl(trade.pnl).takeIf { outcome in DECIDED_OUTCOMES }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -832,50 +1044,74 @@ internal fun JournalBentoDossier(
                     JournalPill(outcome, b.surface, b.ink)
                     Spacer(Modifier.width(8.dp))
                     JournalPill(
-                        if (short) "SHORT" else "LONG",
+                        trade.direction.ifBlank { "—" }.uppercase(Locale.ROOT),
                         b.accent,
                         b.onAccent,
-                        icon = if (short) Icons.Filled.TrendingDown else Icons.Filled.TrendingUp,
+                        icon = when { short -> Icons.Filled.TrendingDown; long -> Icons.Filled.TrendingUp; else -> null },
                     )
                     Spacer(Modifier.weight(1f))
                     JournalSmallLabel("RESULT", b.inkDim)
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(22.dp, 5.dp).clip(Dossier.corner(999.dp)).background(b.accent))
+                    Text(
+                        result?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—",
+                        fontFamily = Dossier.fonts.spaceGrotesk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = if (result != null && result < 0) b.rose else b.accent,
+                    )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    JournalDetailTile("DATE", b.violet, b.onViolet, JournalArt.DOTS, b.accent, Modifier.weight(1f)) {
-                        JournalDetailValue(journalTradeDate(trade), b.onViolet)
+                    JournalDetailTile("DATE", 1, dateGround, lightInk, JournalArt.DOTS, b.accent,
+                        "dossierDate", JournalBadgeShape.SCALLOP, b.accent, b.onAccent, Modifier.weight(1f)) {
+                        JournalDetailValue(journalTradeDate(trade), lightInk)
                     }
-                    JournalDetailTile("TIMEFRAME", b.navyTile, b.onNavy, JournalArt.CLOCK, b.accent, Modifier.weight(1f)) {
-                        JournalDetailValue(trade.timeframe.ifBlank { "1M" }.uppercase(Locale.ROOT), b.onNavy)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    JournalDetailTile("ENTRY", dark, b.ink, JournalArt.PLAIN, b.accent, Modifier.weight(1f)) {
-                        JournalDetailValue(trade.entry.ifBlank { "—" }, b.ink)
-                    }
-                    JournalDetailTile("STOP", b.plum, b.onPlum, JournalArt.ARROW, b.rose, Modifier.weight(1f)) {
-                        JournalDetailValue(trade.stop.ifBlank { "—" }, b.onPlum)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    JournalDetailTile("TARGET", b.teal, b.onTeal, JournalArt.TARGET, b.mint, Modifier.weight(1f)) {
-                        JournalDetailValue((trade.target.ifBlank { trade.exit }).ifBlank { "—" }, b.onTeal)
-                    }
-                    JournalDetailTile("RISK", dark, b.ink, JournalArt.PLAIN, b.accent, Modifier.weight(1f)) {
-                        JournalDetailValue(trade.risk.ifBlank { "—" }, b.ink)
+                    JournalDetailTile("TIMEFRAME", 2, timeGround, navyInk, JournalArt.CLOCK, b.accent,
+                        "dossierTime", JournalBadgeShape.SQUIRCLE, Color(0xFFDBE6FF), Color(0xFF14224A), Modifier.weight(1f)) {
+                        JournalDetailValue(trade.timeframe.ifBlank { "—" }.uppercase(Locale.ROOT), navyInk)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    JournalDetailTile("STRATEGIES", b.violet, b.onViolet, JournalArt.PLAIN, b.accent, Modifier.weight(1f)) {
-                        JournalDetailValue(strategies.joinToString(" · ").ifBlank { "—" }, b.onViolet)
+                    JournalDetailTile("ENTRY", 3, b.accent, b.onAccent, JournalArt.ENTRY, b.onAccent,
+                        "dossierEntry", JournalBadgeShape.FLOWER, b.onAccent, b.accent, Modifier.weight(1f)) {
+                        JournalDetailValue(trade.entry.ifBlank { "—" }, b.onAccent)
                     }
-                    JournalDetailTile("TAGS", dark, b.ink, JournalArt.PLAIN, b.accent, Modifier.weight(1f)) {
+                    JournalDetailTile("STOP", 4, stopGround, plumInk, JournalArt.ARROW, Color(0xFFFF8FB0),
+                        "dossierStop", JournalBadgeShape.SQUIRCLE, Color(0xFFFFC2D6), Color(0xFF3C1730), Modifier.weight(1f)) {
+                        JournalDetailValue(trade.stop.ifBlank { "—" }, plumInk)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    JournalDetailTile("TARGET", 5, targetGround, mintInk, JournalArt.TARGET, Color(0xFF6FE0B4),
+                        "dossierTarget", JournalBadgeShape.SCALLOP, Color(0xFF6FE0B4), Color(0xFF10342B), Modifier.weight(1f)) {
+                        JournalDetailValue(trade.target.ifBlank { "—" }, mintInk)
+                    }
+                    JournalDetailTile("RISK", 6, riskGround, lightInk, JournalArt.GAUGE, Color(0xFFFFB08A),
+                        "dossierRisk", JournalBadgeShape.FLOWER, Color(0xFFFFB08A), Color(0xFF341A12), Modifier.weight(1f)) {
+                        JournalDetailValue(trade.risk.ifBlank { "—" }, lightInk)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    JournalDetailTile("STRATEGIES", 7, strategyGround, lightInk, JournalArt.STRATEGY, b.accent,
+                        "dossierStrategy", JournalBadgeShape.CLOUD, Color(0xFFB9A9FF), Color(0xFF271C63), Modifier.weight(1f)) {
+                        JournalDetailValue(strategies.joinToString(" · ").ifBlank { "—" }, lightInk, maxLines = Int.MAX_VALUE)
+                    }
+                    JournalDetailTile("TAGS", 8, tagsGround, lightInk, JournalArt.TAGS, b.accent,
+                        "dossierTag", JournalBadgeShape.ROSETTE, Color(0xFFE6E0FF), Color(0xFF2A2554), Modifier.weight(1f)) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            (tags.ifEmpty { listOf("—") }).take(2).forEach { tag ->
-                                JournalPill(tag, b.page2, b.ink, modifier = Modifier.heightIn(min = 26.dp))
+                            (tags.ifEmpty { listOf("—") }).forEach { tag ->
+                                JournalPill(tag, Color.Black.copy(alpha = 0.32f), lightInk, modifier = Modifier.heightIn(min = 26.dp))
                             }
                         }
+                    }
+                }
+                if (trade.exit.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(Dossier.corner(18.dp)).background(b.surface).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        JournalSmallLabel("EXIT · ACTUAL", b.inkDim)
+                        JournalDetailValue(trade.exit, b.ink)
                     }
                 }
                 val chartShape = Dossier.corner(24.dp)
@@ -883,27 +1119,29 @@ internal fun JournalBentoDossier(
                     Modifier
                         .fillMaxWidth()
                         .clip(chartShape)
-                        .background(b.navyTile)
+                        .background(timeGround)
                         .border(1.dp, b.hairline, chartShape),
                 ) {
-                    JournalArtwork(JournalArt.GRID, b.onNavy, b.accent, Modifier.matchParentSize())
+                    JournalArtwork(JournalArt.GRID, navyInk, b.accent, Modifier.matchParentSize())
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            JournalSmallLabel("CHARTS · ${slots.count { it != null }}", b.onNavy.copy(alpha = 0.72f))
+                            JournalDossierBadge("dossierChart", JournalBadgeShape.SQUIRCLE, Color(0xFFDBE6FF), Color(0xFF14224A), 38.dp)
+                            Spacer(Modifier.width(10.dp))
+                            JournalSmallLabel("CHARTS · ${slots.count { it != null }}", navyInk.copy(alpha = 0.72f))
                             Spacer(Modifier.weight(1f))
                             Text(
-                                "0${chartIndex + 1} / 03",
+                                String.format(Locale.ROOT, "%02d / %02d", chartIndex + 1, slots.size),
                                 fontFamily = Dossier.fonts.jetbrainsMono,
                                 fontSize = 10.sp,
-                                color = b.onNavy.copy(alpha = 0.76f),
+                                color = navyInk.copy(alpha = 0.76f),
                             )
                             Spacer(Modifier.width(8.dp))
-                            JournalCircle(Icons.Filled.KeyboardArrowLeft, "Previous chart", b.page2, b.ink, { chartIndex = (chartIndex + 2) % 3 }, size = 34.dp)
+                            JournalCircle(Icons.Filled.KeyboardArrowLeft, "Previous chart", b.page2, b.ink, { chartIndex = (chartIndex + slots.size - 1) % slots.size }, size = 34.dp)
                             Spacer(Modifier.width(6.dp))
-                            JournalCircle(Icons.Filled.KeyboardArrowRight, "Next chart", b.accent, b.onAccent, { chartIndex = (chartIndex + 1) % 3 }, size = 34.dp)
+                            JournalCircle(Icons.Filled.KeyboardArrowRight, "Next chart", b.accent, b.onAccent, { chartIndex = (chartIndex + 1) % slots.size }, size = 34.dp)
                         }
                         Spacer(Modifier.height(14.dp))
-                        JournalSmallLabel("0${chartIndex + 1} · ${names[chartIndex]}", b.onNavy.copy(alpha = 0.72f))
+                        JournalSmallLabel("${String.format(Locale.ROOT, "%02d", chartIndex + 1)} · ${names.getOrElse(chartIndex) { "CHART" }}", navyInk.copy(alpha = 0.72f))
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.fillMaxWidth().height(190.dp)) {
                             if (image != null) {
@@ -928,9 +1166,9 @@ internal fun JournalBentoDossier(
                         }
                         Spacer(Modifier.height(9.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            JournalSmallLabel("${chartIndex + 1}M", b.onNavy.copy(alpha = 0.72f))
+                            JournalSmallLabel(image?.caption?.ifBlank { null } ?: listOf("1M", "15M", "1H").getOrElse(chartIndex) { "CHART" }, navyInk.copy(alpha = 0.72f))
                             Spacer(Modifier.weight(1f))
-                            JournalChartDots(chartIndex, 3, b.accent, b.onNavy.copy(alpha = 0.30f))
+                            JournalChartDots(chartIndex, slots.size, b.accent, navyInk.copy(alpha = 0.30f))
                         }
                     }
                 }
@@ -938,12 +1176,16 @@ internal fun JournalBentoDossier(
                     Modifier
                         .fillMaxWidth()
                         .clip(Dossier.corner(24.dp))
-                        .background(b.teal)
+                        .background(targetGround)
                         .border(1.dp, b.hairline, Dossier.corner(24.dp)),
                 ) {
-                    JournalArtwork(JournalArt.NOTES, b.onTeal, b.accent, Modifier.matchParentSize())
+                    JournalArtwork(JournalArt.NOTES, mintInk, Color(0xFF6FE0B4), Modifier.matchParentSize())
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        JournalSmallLabel("NOTES", b.onTeal.copy(alpha = 0.72f))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            JournalDossierBadge("dossierNote", JournalBadgeShape.SCALLOP, Color(0xFF6FE0B4), Color(0xFF10342B), 38.dp)
+                            Spacer(Modifier.width(10.dp))
+                            JournalSmallLabel("NOTES", mintInk.copy(alpha = 0.72f))
+                        }
                         Spacer(Modifier.height(9.dp))
                         Text(
                             trade.note.ifBlank { "—" },
@@ -952,9 +1194,24 @@ internal fun JournalBentoDossier(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
-                            color = b.onTeal,
+                            color = mintInk,
                             textAlign = if (isPersianText(trade.note)) TextAlign.Right else TextAlign.Left,
                         )
+                    }
+                }
+                listOf(
+                    "ENTRY REASON" to trade.entryReason,
+                    "EXIT REASON" to trade.exitReason,
+                    "EMOTION" to trade.emotion,
+                    "LESSON / MISTAKE" to trade.mistake,
+                ).filter { it.second.isNotBlank() }.forEach { (title, text) ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(Dossier.corner(20.dp)).background(b.surface).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        JournalSmallLabel(title, b.inkDim)
+                        Text(text, fontSize = 14.sp, lineHeight = 20.sp, color = b.ink,
+                            textAlign = if (isPersianText(text)) TextAlign.Right else TextAlign.Left)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -965,6 +1222,19 @@ internal fun JournalBentoDossier(
                     JournalAction("Edit", Icons.Filled.Edit, dark, b.ink, onEdit, Modifier.weight(1f))
                     JournalAction("Delete", Icons.Filled.Delete, b.plum, b.rose, onDelete, Modifier.weight(1f))
                 }
+                JournalAction("Copy summary", Icons.Filled.ContentCopy, dark, b.ink, {
+                    val summary = buildString {
+                        appendLine("${trade.pair} · ${trade.direction} · $outcome")
+                        result?.let { appendLine("Result ${String.format(Locale.US, "%+.2f%%", it)}") }
+                        appendLine("${journalTradeDate(trade)} · ${trade.timeframe} · $folderName")
+                        appendLine("Entry ${trade.entry} / Stop ${trade.stop} / Target ${trade.target} / Exit ${trade.exit}")
+                        if (strategies.isNotEmpty()) appendLine(strategies.joinToString(" · "))
+                        if (trade.tags.isNotBlank()) appendLine(trade.tags)
+                        if (trade.note.isNotBlank()) append(trade.note)
+                    }
+                    clipboard.setText(AnnotatedString(summary.trim()))
+                    Toast.makeText(context, "Dossier copied", Toast.LENGTH_SHORT).show()
+                }, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(18.dp))
             }
         }

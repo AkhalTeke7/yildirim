@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { finiteNumber, formatRealisedPnl, journalPnl, realisedPnl, tradeOutcome } from '../../app/src/main/assets/remote/js/journal-values.js';
+
+assert.equal(journalPnl({ pnlValue: -2.5, pnl: '-2.5%' }), -2.5);
+assert.equal(journalPnl({ pnlValue: null, pnl: '1:2' }), null, 'the phone explicitly rejected a risk ratio');
+assert.equal(journalPnl({ pnl: '1:2' }), null, 'a legacy ratio is not parsed as a profit');
+assert.equal(journalPnl({ pnl: '-۲٫۵٪' }), -2.5);
+assert.equal(journalPnl({ pnl: '١٬٢٣٤.٥%' }), 1234.5);
+assert.equal(journalPnl({ pnl: '7abc' }), null);
+assert.equal(journalPnl({ pnl: '' }), null);
+assert.equal(finiteNumber(null), null);
+assert.equal(finiteNumber(' '), null);
+assert.equal(finiteNumber(0), 0);
+assert.equal(tradeOutcome({ result: 'break even' }), 'BE');
+assert.equal(realisedPnl({ outcome: 'OPEN', pnlValue: 100 }), null);
+assert.equal(realisedPnl({ outcome: 'ANALYSIS', pnlValue: 100 }), null);
+assert.equal(formatRealisedPnl({ outcome: 'WIN', pnlValue: 2.5 }), '+2.50%');
+assert.equal(formatRealisedPnl({ outcome: 'LOSS', pnlValue: -2 }), '-2.00%');
+assert.equal(formatRealisedPnl({ outcome: 'WIN', pnlValue: null }), '—');
+console.log('OK — validated P&L, localised digits and decided-only journal results');

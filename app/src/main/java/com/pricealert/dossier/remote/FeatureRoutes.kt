@@ -48,6 +48,7 @@ import com.pricealert.dossier.data.journal.JournalResolver
 import com.pricealert.dossier.ui.journal.analyzeJournal
 import com.pricealert.dossier.ui.journal.decodeJournalImage
 import com.pricealert.dossier.ui.journal.journalOutcome
+import com.pricealert.dossier.ui.journal.journalDirection
 import com.pricealert.dossier.ui.journal.JOURNAL_PAIRS
 import com.pricealert.dossier.ui.journal.JournalImageRef
 import com.pricealert.dossier.ui.journal.encodeJournalImages
@@ -1723,7 +1724,7 @@ private const val RELAYED_IMAGE_PIXELS = 2400
 
 /**
  * Request body -> [TradeEntity], mirroring the phone's trade sheet field by field:
- * `Long`/`Short`, `WIN`/`LOSS`/`BE`, up to six image slots, `journalDate` as
+ * `Long`/`Short`/`Analysis`, outcomes, up to six image slots, `journalDate` as
  * `yyyy-MM-dd`. Keys that are absent keep the stored value, so a partial `PUT`
  * never blanks a field the browser did not send.
  */
@@ -1733,10 +1734,12 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         if (body.has(key) && !body.isNull(key)) body.text(key, max) else current
 
     val pair = field("pair", initial?.pair ?: JOURNAL_PAIRS.first(), Limits.NAME)
-    val direction = when (field("direction", initial?.direction ?: "Long", 8).lowercase(Locale.ROOT)) {
-        "short", "sell", "s" -> "Short"
-        else -> "Long"
-    }
+    // Captures with no position have direction Analysis, not Long. A partial
+    // edit must also retain an existing legacy direction rather than rewrite it.
+    val direction = journalDirection(
+        if (body.has("direction") && !body.isNull("direction")) body.text("direction", 8) else null,
+        initial?.direction,
+    )
     // `OPEN` / `ANALYSIS` are real states, not breakevens: a position tool that is
     // still on the chart and a snapshot with no position at all. Collapsing them to
     // `BE` here is what made every idea sent from the chart read as a breakeven

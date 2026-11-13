@@ -669,7 +669,13 @@ export function openSheet(opts = {}) {
   const sheet = { layer, panel, body, previousFocus, onClose: opts.onClose };
   document.body.appendChild(layer);
   sheetStack.push(sheet); activeSheet = sheet;
-  requestAnimationFrame(() => { if (activeSheet === sheet) (panel.querySelector('button') || panel).focus({ preventScroll: true }); });
+  requestAnimationFrame(() => {
+    if (activeSheet !== sheet) return;
+    // Some specialised sheets hide the stock header; do not focus its hidden
+    // close button and leave keyboard focus behind the modal.
+    const first = [...panel.querySelectorAll('button:not(:disabled)')].find((node) => node.getClientRects().length);
+    (first || panel).focus({ preventScroll: true });
+  });
   return { node: layer, layer, panel, body, close: () => closeSheet(sheet) };
 }
 

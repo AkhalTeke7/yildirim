@@ -66,6 +66,13 @@ assert.equal(shareCardModel({ pair: 'EUR / USD' }).pnlText, '—', 'Do not fabri
 assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '+12' }).pnlText, '+12.00 %');
 assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '-8' }).result, 'LOSS');
 assert.equal(shareCardModel({ pair: 'EUR / USD', pnl: '0' }).result, 'BE');
+for (const outcome of ['OPEN', 'ANALYSIS']) {
+  const plan = shareCardModel({ outcome, pnlValue: 100, pnl: '+100%', entry: '1', target: '2' });
+  assert.equal(plan.result, outcome, 'a plan never changes into a realised win');
+  assert.equal(plan.pnlText, '—', 'a projected P&L is not shared as a realised result');
+  assert.deepEqual(plan.meta.map((cell) => cell.label), ['ENTRY', 'TARGET']);
+}
+assert.equal(shareCardModel({ outcome: 'WIN', pnlValue: null, pnl: '1:2' }).pnlText, '—');
 assert.equal(shareCardModel({ pair: 'EUR / USD', direction: 'Long' }).direction, 'LONG');
 assert.equal(shareCardModel({ note: '  spaced   out  ' }).comment, 'spaced out');
 assert.equal(wrapLines((text) => text.length, 'one two three four five six', 10, 2).length, 2);

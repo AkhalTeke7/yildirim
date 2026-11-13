@@ -112,9 +112,9 @@ async function main() {
   assert((await page.locator('.b-news-selection').innerText()).includes('Select an event'));
   assert.equal(await page.locator('.b-news-event.is-selected').count(), 0);
   await go('journal');
-  const overlap = await page.locator('.b-trade-row').first().evaluate((row) => {
-    const img = row.querySelector('.b-dossier-preview').getBoundingClientRect();
-    const text = row.querySelector('.b-grow').getBoundingClientRect();
+  const overlap = await page.locator('.b-journal-card').first().evaluate((row) => {
+    const img = row.querySelector('.b-journal-card__preview').getBoundingClientRect();
+    const text = row.querySelector('.b-journal-card__main').getBoundingClientRect();
     return img.right > text.left;
   });
   assert.equal(overlap, false);

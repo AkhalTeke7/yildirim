@@ -1156,3 +1156,50 @@ preview otherwise always returns the gold fixture. This verifies browser wiring,
 not a paired phone or live market provider. Set `BENTO_SCREENSHOTS` for captures.
 The Python guard checks native picker/nav removal and retained chart actions; it
 is not an Android compile/device test.
+
+### Bento journal actions, filters and card reference
+
+```sh
+python3 tools/tests/check-bento-journal-reference.py
+# Requires a JDK and Kotlin compiler (or set KOTLINC to its path).
+bash tools/tests/run-bento-journal.sh
+```
+
+The Kotlin test compiles the real journal filter/search/rank functions, editor
+call and wrapper, Material-to-Bento icon-name resolver, contrast helpers, and
+extracted native share model (using small Android/Compose and sRGB colour stubs).
+It covers combined filters, folder scope, JSON and legacy strategies, search,
+stable dossier numbers, editor callbacks, icon resolution, legacy chart slots,
+direction preservation, and realized versus open/analysis share values.
+The source guard checks that New trade and Filter precede the list, the add/edit
+sheet uses the complete shared form with image handling and validation, and the
+three card motifs are clipped to the header. Neither test is an Android UI test.
+
+On a device, check both an empty journal and a long list: add a trade with a
+custom pair, multiple strategies, levels and three local/linked screenshots;
+edit it and verify images and extra details are retained. Exercise the combined
+folder/pair/outcome/strategy/search filters, clear them, then change filters via
+Analyze/backup and return to the journal. Check the card artwork, contrast and
+icons at narrow widths in Night, Day and a custom theme, along with the image
+lightbox and all three chart slots.
+
+### Bento Dossier and web journal dashboard
+
+```sh
+node --experimental-default-type=module tools/tests/journal-values.mjs
+node --experimental-default-type=module tools/tests/share-card.mjs
+python3 tools/tests/check-bento-dossier.py
+# Requires playwright-core and a Chromium executable. Set BENTO_PREVIEW_URL
+# to use a running preview; otherwise the test starts its own sample server.
+node tools/tests/bento-dossier-browser.cjs
+```
+
+The browser regression uses synthetic API responses, not a paired phone. It
+checks desktop/mobile sheets and dimensions, full and empty image slots, local
+paths versus browser URLs, lightbox/focus behaviour and actual-size scrolling,
+broken images, filter/search/sort, reported and fallback statistics (including
+null, zero and request races), add/edit/retry, folder/strategy preservation and
+custom-folder removal, upload/URL/caption and six-image limits, copy, duplicate,
+delete, an actual PNG download and a mocked Web Share call. It does not exercise
+Android's storage or system share sheet. A Kotlin syntax check and the isolated
+fixture above are also not a substitute for an Android build and visual check.

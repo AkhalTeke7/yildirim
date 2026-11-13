@@ -9,9 +9,9 @@ style", not a Bento section.
 
 So the acceptance test has two halves:
 
-1. Bento must not mount *any* Classic screen / section composable. Only the live
-   chart card (`BentoChartWorkspace` -> `MarketCard`) stays shared, because that
-   is the chart itself rather than a second shell.
+1. Bento must not mount *any* Classic screen / section composable. The live
+   chart card and the complete journal editor form are shared components, not
+   second shells.
 2. Every one of the 15 routes must expose its remaining Classic actions through
    native Bento controls that call the same hoisted ViewModels. The guard traces
    each action to a real ViewModel call instead of trusting a present-looking
@@ -79,7 +79,8 @@ for surface in CLASSIC_SURFACES:
         for line in all_bento.splitlines()
     ), f"Bento still imports the Classic {surface}"
 
-# The one shared component is the chart card, never a whole Classic screen.
+# The chart card is shared, never a whole Classic screen. The journal's shared
+# trade form is also allowed in Bento's own sheet; it is checked below.
 assert "BentoChartWorkspace" in trade
 assert "fun BentoChartWorkspace(" in read("ui/markets/MarketsScreen.kt")
 
@@ -229,7 +230,14 @@ assert "viewModel.updateCode(it, codeDraft)" in tools
 assert "current.copy(showWick = value)" in tools
 assert "settingsViewModel.createSkill(" in system
 assert "settingsViewModel.testProvider(" in system
-assert "viewModel.saveTrade(trade.copy(" in trade
+# Bento now uses the same complete trade form as Classic (including image
+# slots and validation) inside its own sheet, rather than a second partial
+# trade.copy editor that silently dropped capabilities.
+assert "BentoJournalTradeEditor(" in trade
+assert "onSave = { trade -> viewModel.saveTrade(trade); dismissEditor() }" in trade
+journal_editor = read("ui/journal/JournalScreen.kt")
+assert "internal fun BentoJournalTradeEditor(" in journal_editor
+assert "(initial ?: emptyTrade()).copy(" in journal_editor
 assert "viewModel.duplicateTrade(trade)" in trade
 assert "BentoEndpointRegistry()" in workspaces
 

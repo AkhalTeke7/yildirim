@@ -172,9 +172,21 @@ object InboxStore {
         return Triple(list("delivered"), list("opened"), list("clicked"))
     }
 
+    /** Acknowledge only the batch actually accepted by the Worker. Receipts
+     * queued while a request is in flight must survive for the next batch. */
     @Synchronized
-    fun clearReceipts(context: Context) {
-        prefs(context).edit().remove(KEY_PENDING).apply()
+    fun acknowledgeReceipts(context: Context, delivered: Collection<Long>, opened: Collection<Long>, clicked: Collection<Long>) {
+        val pending = readPending(context)
+        for ((kind, sent) in mapOf("delivered" to delivered, "opened" to opened, "clicked" to clicked)) {
+            val sentIds = sent.toSet()
+            val existing = pending.optJSONArray(kind)
+            val remaining = if (existing == null) emptyList() else
+                (0 until existing.length()).map { existing.getLong(it) }.filterNot { it in sentIds }
+            if (remaining.isEmpty()) pending.remove(kind) else pending.put(kind, JSONArray(remaining))
+        }
+        val editor = prefs(context).edit()
+        if (pending.length() == 0) editor.remove(KEY_PENDING) else editor.putString(KEY_PENDING, pending.toString())
+        editor.apply()
     }
 
     // ---- storage ---------------------------------------------------------------------

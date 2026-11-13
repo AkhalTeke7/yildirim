@@ -17,7 +17,7 @@ import {
   deleteStrategy, saveSettings, getHistory, getHistoryProgress, controlHistory,
   markInboxRead, clearInbox, getNewsCountries,
 } from './actions.js';
-import { parseArticle } from '../views/inbox-article.js';
+import { ADMIN_WORKER_ORIGIN, parseArticle, trackArticleAction, workerImageSrc } from '../views/inbox-article.js';
 import {
   CARD_THEMES, DEFAULT_THEME, drawShareCard, readShareImage, shareSlotTimeframe,
 } from '../share-card.js';
@@ -687,27 +687,22 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
 
 /* ------------------------------------------------------------ inbox article */
 
-const safeImage = (url) => {
-  try { return new URL(url, location.origin).origin === location.origin; } catch { return false; }
-};
-
 /** `parseArticle` is Classic's own grammar; only the presentation is Bento. */
-export function openInboxArticleSheet(ctx, item, onRead = null) {
-  const article = parseArticle(item.article, { workerOrigin: location.origin }) || {
-    blocks: [{ type: 'paragraph', text: item.body || '' }], cta: [], options: {}, category: null,
+export function openInboxArticleSheet(ctx, item, onRead = null, workerOrigin = ADMIN_WORKER_ORIGIN, onClose = null) {
+  const legacyLink = /^https:\/\//i.test(item.url || '') ? item.url : '';
+  const article = parseArticle(item.article, { workerOrigin }) || {
+    blocks: [{ type: 'paragraph', text: item.body || '' }],
+    cta: legacyLink ? [{ label: 'Open link', action: { type: 'url', url: legacyLink }, style: 'primary' }] : [],
+    options: {}, category: null,
   };
   const options = article.options || {};
-  const sheet = bentoSheet({ eyebrow: article.category?.label || 'Announcement', title: item.title || 'Inbox' });
+  const sheet = bentoSheet({ eyebrow: article.category?.label || 'Announcement', title: item.title || 'Inbox', onClose });
   sheet.root.lang = article.lang || '';
   sheet.root.dir = article.dir || (article.lang === 'fa' || article.lang === 'ar' ? 'rtl' : 'ltr');
 
   const routeAliases = {
     'journal/analyze': 'analysis', remote: 'server', capabilities: 'capabilities',
     'chart-style': 'chart-style', indicators: 'indicators',
-  };
-  const track = (kind) => {
-    try { window.dispatchEvent(new CustomEvent('inbox-receipt', { detail: { id: item.id, kind } })); }
-    catch { /* a receipt must never break the article */ }
   };
   const runAction = (action) => {
     const kind = (action || {}).type;
@@ -720,14 +715,20 @@ export function openInboxArticleSheet(ctx, item, onRead = null) {
       window.open('https://play.google.com/store/apps/details?id=com.pricealert.dossier', '_blank', 'noopener,noreferrer');
     } else if (kind === 'dismiss') {
       sheet.close();
-    }
-    track('clicked');
+      return;
+    } else return;
+    trackArticleAction(item);
   };
-  const image = (url, caption, fit) => safeImage(url)
-    ? tile({ wide: true, pad: 'sm' },
-      el('img', { src: imageSrc(url), alt: caption || '', loading: 'lazy', referrerpolicy: 'no-referrer',
-        style: { width: '100%', borderRadius: '10px', ...(fit === 'contain' ? { objectFit: 'contain' } : {}) } }),
-      caption ? hint(caption) : null) : null;
+  const image = (url, caption, fit, link = '') => {
+    const src = workerImageSrc(url, workerOrigin);
+    if (!src) return null;
+    const picture = el('img', { src, alt: caption || '', loading: 'lazy', referrerpolicy: 'no-referrer',
+      style: { width: '100%', borderRadius: '10px', ...(fit === 'contain' ? { objectFit: 'contain' } : {}) } });
+    return tile({ wide: true, pad: 'sm', class: 'b-article-image' },
+      link ? el('a', { href: link, target: '_blank', rel: 'noopener noreferrer',
+        'aria-label': caption || 'Open image link', onClick: () => trackArticleAction(item) }, picture) : picture,
+      caption ? hint(caption) : null);
+  };
 
   function blockNode(block) {
     switch (block.type) {
@@ -736,7 +737,7 @@ export function openInboxArticleSheet(ctx, item, onRead = null) {
       case 'list': return tile({ wide: true, pad: 'lg' },
         el(block.style === 'number' ? 'ol' : 'ul', { class: 'b-stack' },
           ...(block.items || []).map((text) => el('li', { text }))));
-      case 'image': return image(block.url, block.caption, block.fit);
+      case 'image': return image(block.url, block.caption, block.fit, block.link);
       case 'gallery': return tile({ wide: true, pad: 'lg' }, label('Gallery'),
         ...(block.images || []).map((entry) => image(entry.url, entry.caption)).filter(Boolean));
       case 'callout': return tile({ tone: 'plum', wide: true, pad: 'lg' },
@@ -745,7 +746,7 @@ export function openInboxArticleSheet(ctx, item, onRead = null) {
       case 'stats': return el('div', { class: 'b-grid' },
         ...(block.items || []).map((stat) => tile({ pad: 'sm' }, label(stat.label || ''), mono(String(stat.value || '')))));
       case 'linkcard': return btn(block.title || block.url, { variant: 'ghost', wide: true,
-        onClick: () => window.open(block.url, '_blank', 'noopener,noreferrer') });
+        onClick: () => runAction({ type: 'url', url: block.url }) });
       case 'button': return btn(block.label || 'Open', { wide: true, variant: block.style === 'primary' ? 'violet' : 'ghost',
         onClick: () => runAction(block.action) });
       case 'divider': return el('hr', { style: { width: '100%', border: 0, borderTop: '1px solid var(--hairline)' } });
@@ -756,6 +757,8 @@ export function openInboxArticleSheet(ctx, item, onRead = null) {
     }
   }
 
+  const published = new Date(Number(item.publishedAt) * 1000);
+  const publishedText = Number(item.publishedAt) > 0 && Number.isFinite(published.getTime()) ? published.toLocaleString() : '';
   const blocks = (article.blocks || []).map(blockNode).filter(Boolean);
   const ctas = (article.cta || []).map((cta) => btn(cta.label, {
     wide: true, variant: cta.style === 'primary' ? 'violet' : 'ghost', onClick: () => runAction(cta.action),
@@ -775,12 +778,12 @@ export function openInboxArticleSheet(ctx, item, onRead = null) {
     crumb('Inbox', () => sheet.close()),
     titleRow(item.title || 'Announcement'),
     article.hero?.imageUrl ? image(article.hero.imageUrl, article.hero.caption, article.hero.fit) : null,
-    item.imageUrl ? image(item.imageUrl, item.title) : null,
+    !article.hero?.imageUrl && item.imageUrl ? image(item.imageUrl, item.title) : null,
     el('div', { class: 'b-row b-row--wrap' },
       chip(item.level || 'info', { sm: true }),
       article.category?.label ? chip(article.category.label, { sm: true, active: true }) : null,
       options.showReadTime !== false && article.readMinutes > 0 ? chip(`${article.readMinutes} min read`, { sm: true }) : null,
-      mono(new Date(Number(item.publishedAt || 0) * 1000).toLocaleString())),
+      publishedText ? mono(publishedText) : null),
     article.author?.name ? hint(`By ${article.author.name}`) : null,
     article.lead ? hint(article.lead) : null,
     ...blocks,

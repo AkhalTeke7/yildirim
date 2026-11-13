@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -32,7 +33,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -41,6 +47,7 @@ import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -92,8 +99,6 @@ fun sampleBentoCandles(): List<BentoOhlc> {
     }
 }
 
-private val BENTO_SAMPLE_EQUITY = listOf(-0.8f, -1.4f, -0.6f, 0.4f, 1.6f, 2.2f, 3.1f, 3.4f, 4.2f, 5.74f)
-
 @Composable
 fun BentoSparkline(
     values: List<Float>,
@@ -102,7 +107,11 @@ fun BentoSparkline(
     fill: Boolean = true,
     dot: Boolean = true,
 ) {
-    val data = if (values.size > 1) values else BENTO_SAMPLE_EQUITY
+    val data = values.filter { it.isFinite() }
+    if (data.size < 2) {
+        BentoHint("No equity points yet.")
+        return
+    }
     val minValue = data.minOrNull() ?: 0f
     val maxValue = data.maxOrNull() ?: 1f
     val span = (maxValue - minValue).takeIf { it != 0f } ?: 1f
@@ -588,15 +597,28 @@ fun BentoClock(sessions: List<String> = emptyList(), clock: String = "15:11", mo
     }
 }
 
-data class BentoCalendarDay(val day: Int, val pnl: Float)
+data class BentoCalendarDay(val day: Int, val pnl: Double, val count: Int = 0)
+
+/** Compact only the visual cell. The complete value remains in accessibility
+ * text and in the day sheet when a long number cannot fit a seven-day grid. */
+internal fun calendarCellPnl(pnl: Double): String {
+    val magnitude = abs(pnl)
+    return when {
+        magnitude >= 1_000_000.0 -> String.format(Locale.US, "%+.1fM%%", pnl / 1_000_000.0)
+        magnitude >= 1_000.0 -> String.format(Locale.US, "%+.1fk%%", pnl / 1_000.0)
+        magnitude > 0.0 && magnitude < 0.1 -> String.format(Locale.US, "%+.2f%%", pnl)
+        magnitude < 1.0 && magnitude > 0.0 -> String.format(Locale.US, "%+.1f%%", pnl)
+        else -> String.format(Locale.US, "%+.0f%%", pnl)
+    }
+}
 
 @Composable
 fun BentoCalendar(
     days: List<BentoCalendarDay>,
     modifier: Modifier = Modifier,
-    year: Int = 2026,
-    month: Int = 11,
-    today: Int = 10,
+    year: Int = LocalDate.now().year,
+    month: Int = LocalDate.now().monthValue,
+    today: Int = LocalDate.now().dayOfMonth,
     onPick: (Int, BentoCalendarDay?) -> Unit = { _, _ -> },
 ) {
     val b = Dossier.bento
@@ -607,66 +629,67 @@ fun BentoCalendar(
     repeat(offset) { cells.add(null) }
     (1..count).forEach { cells.add(it) }
     while (cells.size % 7 != 0) cells.add(null)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN").forEach { name ->
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    BentoMono(name, color = b.inkDim)
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val gap = if (maxWidth / density.fontScale < 320.dp) 3.dp else 5.dp
+        val cellWidth = (maxWidth - gap * 6) / 7
+        // Allocate separate, font-scale-aware lines instead of pinning two texts
+        // to opposite corners of a fixed square (which made them overlap).
+        val cellHeight = maxOf(48.dp, with(density) { 14.sp.toDp() + 11.sp.toDp() + 14.dp })
+        val weekdayNames = if (cellWidth / density.fontScale < 30.dp)
+            listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+        else listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                weekdayNames.forEach { name ->
+                    Text(
+                        name.uppercase(Locale.US), Modifier.weight(1f),
+                        fontFamily = Dossier.fonts.jetbrainsMono, fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
+                        color = b.inkDim, textAlign = TextAlign.Center,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-        }
-        cells.chunked(7).forEach { week ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                week.forEach { day ->
-                    Box(Modifier.weight(1f)) {
-                        if (day == null) {
-                            Box(Modifier.aspectRatio(0.92f))
-                        } else {
+            cells.chunked(7).forEach { week ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    week.forEach { day ->
+                        if (day == null) Box(Modifier.weight(1f).height(cellHeight))
+                        else {
                             val entry = days.firstOrNull { it.day == day }
-                            val win = entry != null && entry.pnl >= 0
                             val isToday = day == today
                             val bg = when {
-                                isToday -> b.surface2
-                                win -> b.accent
-                                entry != null -> b.plum
-                                else -> b.surface2.copy(alpha = 0.55f)
+                                entry != null && entry.pnl > 0 -> b.accent
+                                entry != null && entry.pnl < 0 -> b.plum
+                                else -> b.surface2
                             }
                             val fg = when {
-                                isToday -> b.accent
-                                win -> b.onAccent
-                                entry != null -> b.onPlum
+                                entry != null && entry.pnl > 0 -> b.onAccent
+                                entry != null && entry.pnl < 0 -> b.onPlum
                                 else -> b.inkSoft
                             }
-                            Box(
-                                Modifier
-                                    .aspectRatio(0.92f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bg)
-                                    .border(
-                                        if (isToday) 2.dp else 0.dp,
-                                        if (isToday) b.accent else Color.Transparent,
-                                        RoundedCornerShape(14.dp),
-                                    )
+                            val description = if (entry == null) "$year-$month-$day, no trades"
+                                else "$year-$month-$day, ${entry.count} trades, ${String.format(Locale.US, "%+.2f", entry.pnl)} percent"
+                            Column(
+                                Modifier.weight(1f).height(cellHeight)
+                                    .clip(RoundedCornerShape(10.dp)).background(bg)
+                                    .border(if (isToday) 2.dp else 0.dp,
+                                        if (isToday) b.accent else Color.Transparent, RoundedCornerShape(10.dp))
                                     .clickableNoRipple { onPick(day, entry) }
-                                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                                    .semantics(mergeDescendants = true) { contentDescription = description }
+                                    .padding(horizontal = 3.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    day.toString(),
-                                    Modifier.align(Alignment.TopStart),
-                                    fontFamily = Dossier.fonts.spaceGrotesk,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = if (isToday) b.ink else fg,
+                                    day.toString(), fontFamily = Dossier.fonts.spaceGrotesk,
+                                    fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp,
+                                    color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (entry != null) {
                                     Text(
-                                        "${if (entry.pnl > 0) "+" else ""}${entry.pnl.toInt()}%",
-                                        Modifier.align(Alignment.BottomStart),
-                                        fontFamily = Dossier.fonts.jetbrainsMono,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 9.sp,
-                                        color = fg,
-                                        maxLines = 1,
+                                        calendarCellPnl(entry.pnl), fontFamily = Dossier.fonts.jetbrainsMono,
+                                        fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 11.sp,
+                                        color = fg, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -687,11 +710,12 @@ fun BentoStreak(list: List<String>, modifier: Modifier = Modifier) {
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         list.forEach { entry ->
             val win = entry == "W"
+            val loss = entry == "L"
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(13.dp))
-                    .background(if (win) b.surface else b.plum),
+                    .background(if (loss) b.plum else b.surface),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -699,7 +723,7 @@ fun BentoStreak(list: List<String>, modifier: Modifier = Modifier) {
                     fontFamily = Dossier.fonts.spaceGrotesk,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = if (win) b.accent else b.rose,
+                    color = if (win) b.accent else if (loss) b.rose else b.inkSoft,
                 )
             }
         }

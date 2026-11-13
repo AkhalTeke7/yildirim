@@ -333,7 +333,8 @@ export function donut(percent, opts = {}) {
   const pctValue = Math.max(0, Math.min(100, Number(percent) || 0));
   const radius = 40, circumference = 2 * Math.PI * radius;
   const parts = opts.parts || [{ value: pctValue, color: opts.color || 'var(--accent)' }];
-  const total = parts.reduce((sum, part) => sum + Math.max(0, part.value), 0) || 100;
+  // A lone percentage is part of a full ring, not 100% of itself.
+  const total = opts.parts ? (parts.reduce((sum, part) => sum + Math.max(0, part.value), 0) || 100) : 100;
   let offset = 0;
   const root = svgEl('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' },
     svgEl('circle', { cx: 50, cy: 50, r: radius, fill: 'none',
@@ -391,8 +392,8 @@ export function histogram(items) {
 export function streak(list) {
   return el('div', { class: 'b-streak' },
     ...list.map((entry) => el('span', {
-      class: `b-streak__cell${entry === 'W' ? ' b-streak__cell--w' : ' b-streak__cell--l'}`,
-      text: entry === 'W' ? 'W' : 'L',
+      class: `b-streak__cell${entry === 'W' ? ' b-streak__cell--w' : entry === 'L' ? ' b-streak__cell--l' : ' b-streak__cell--b'}`,
+      text: entry === 'W' ? 'W' : entry === 'L' ? 'L' : 'B',
     })));
 }
 
@@ -471,30 +472,38 @@ export function candlesSvg(candles, opts = {}) {
   const toY = (price) => top + ((max - price) / (max - min)) * (bottom - top);
   const upColor = opts.up || 'var(--accent)';
   const downColor = opts.down || 'var(--rose)';
+  const appearance = opts.appearance || {};
 
   const gridLines = [];
   for (let i = 0; i <= 4; i += 1) {
     const y = top + (i / 4) * (bottom - top);
     gridLines.push(svgEl('line', { x1: left, y1: y, x2: width - right, y2: y,
-      stroke: 'var(--hairline)', 'stroke-width': 1 }));
+      stroke: opts.grid || 'var(--hairline)', 'stroke-width': 1 }));
     if (opts.priceLabels) {
       const price = max - (i / 4) * (max - min);
-      gridLines.push(svgEl('text', { x: width - right + 6, y: y + 3, fill: 'var(--ink-dim)',
+      gridLines.push(svgEl('text', { x: width - right + 6, y: y + 3, fill: opts.axisText || 'var(--ink-dim)',
         'font-size': 8, 'font-family': 'JetBrains Mono, monospace' }, String(price.toFixed(2))));
     }
   }
 
   const bars = data.flatMap((bar, index) => {
     const x = left + index * step + step / 2;
-    const rising = bar.c >= bar.o;
+    const rising = appearance.previousClose && index > 0 ? bar.c >= data[index - 1].c : bar.c >= bar.o;
     const color = rising ? upColor : downColor;
+    const suffix = rising ? 'Up' : 'Down';
     const bodyTop = toY(Math.max(bar.o, bar.c));
     const bodyBottom = toY(Math.min(bar.o, bar.c));
     return [
-      svgEl('line', { x1: x, y1: toY(bar.h), x2: x, y2: toY(bar.l), stroke: color, 'stroke-width': 1 }),
-      svgEl('rect', { x: x - Math.max(1, step * .28), y: bodyTop,
+      appearance.showWick === false ? null : svgEl('line', { x1: x, y1: toY(bar.h), x2: x, y2: toY(bar.l),
+        stroke: appearance[`wick${suffix}`] || color, 'stroke-width': 1 }),
+      appearance.showBody === false && appearance.showBorder === false ? null : svgEl('rect', {
+        x: x - Math.max(1, step * .28), y: bodyTop,
         width: Math.max(2, step * .56), height: Math.max(1.5, bodyBottom - bodyTop),
-        rx: Math.min(1.5, step * .18), fill: color }),
+        rx: Math.min(1.5, step * .18),
+        fill: appearance.showBody === false ? 'none' : appearance[`body${suffix}`] || color,
+        stroke: appearance.showBorder === false ? 'none' : appearance[`border${suffix}`] || color,
+        'stroke-width': appearance.showBorder === false ? 0 : .7,
+      }),
     ];
   });
 
@@ -600,24 +609,37 @@ export function radialClock(sessions = [], clock = clockNow()) {
       el('div', {}, label('24H'), el('div', { class: 'b-clock__time', text: clock }))));
 }
 
-/** Month grid with day tiles, a selected day and a loss→win gradient foot. */
+/** Month grid; empty data is genuinely empty, and full values stay accessible. */
 export function calendarGrid(opts = {}) {
-  const { year = 2026, month = 10, days = [{ day: 9, pnl: 6 }, { day: 10, pnl: 1 }], today = 10, onPick = null } = opts;
+  const now = new Date();
+  const { year = now.getFullYear(), month = now.getMonth(), days = [], today = null, onPick = null } = opts;
   const first = new Date(year, month, 1).getDay();
   const offset = (first + 6) % 7;
   const count = new Date(year, month + 1, 0).getDate();
   const cells = [];
-  for (let i = 0; i < offset; i += 1) cells.push(el('div', { class: 'b-calendar__day b-calendar__day--empty' }));
+  for (let i = 0; i < offset; i += 1) cells.push(el('div', { class: 'b-calendar__day b-calendar__day--empty', 'aria-hidden': 'true' }));
   for (let dayNum = 1; dayNum <= count; dayNum += 1) {
     const entry = days.find((item) => item.day === dayNum);
-    const win = entry && entry.pnl >= 0;
+    const pnl = entry && entry.pnl != null && entry.pnl !== '' ? Number(entry.pnl) : null;
+    const valid = pnl !== null && Number.isFinite(pnl);
+    const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    const full = valid ? `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}%` : '';
+    const magnitude = Math.abs(pnl ?? 0);
+    const sign = pnl >= 0 ? '+' : '';
+    const compact = !valid ? '' : magnitude >= 1_000_000 ? `${sign}${(pnl / 1_000_000).toFixed(1)}M%`
+      : magnitude >= 1_000 ? `${sign}${(pnl / 1_000).toFixed(1)}k%`
+        : magnitude > 0 && magnitude < 0.1 ? `${sign}${pnl.toFixed(2)}%`
+          : magnitude > 0 && magnitude < 1 ? `${sign}${pnl.toFixed(1)}%` : `${sign}${pnl.toFixed(0)}%`;
+    const description = valid ? `${date}, ${full}, ${entry.count ?? 0} trades`
+      : entry ? `${date}, ${entry.count ?? 0} trades, PnL unavailable` : `${date}, no trades`;
     const cell = el('button', {
-      class: `b-calendar__day${entry && win ? ' b-calendar__day--win' : ''}${dayNum === today ? ' b-calendar__day--today' : ''}`,
-      type: 'button', onClick: () => onPick?.(dayNum, entry),
+      class: `b-calendar__day${valid && pnl > 0 ? ' b-calendar__day--win' : valid && pnl < 0 ? ' b-calendar__day--loss' : ''}${dayNum === today ? ' b-calendar__day--today' : ''}`,
+      type: 'button', 'aria-label': description, title: description,
+      onClick: () => onPick?.(dayNum, entry),
     },
       el('span', { text: String(dayNum) }),
-      entry ? el('small', { text: `${entry.pnl > 0 ? '+' : ''}${entry.pnl}%` }) : null,
-      dayNum === today ? el('span', { class: 'b-calendar__dot' }) : null);
+      valid ? el('small', { text: compact }) : null,
+      dayNum === today ? el('span', { class: 'b-calendar__dot', 'aria-hidden': 'true' }) : null);
     cells.push(cell);
   }
   return el('div', { class: 'b-calendar' },

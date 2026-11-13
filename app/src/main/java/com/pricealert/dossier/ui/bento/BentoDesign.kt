@@ -242,7 +242,7 @@ fun BentoFlowerMark(
                 maxLines = 1,
             )
         } else if (glyphIcon != null) {
-            BentoGlyph(glyphIcon, size = size * 0.46f, tint = glyphColor)
+            BentoGlyph(glyphIcon, size = size * 0.46f, tint = glyphColor, decorated = false)
         }
     }
 }

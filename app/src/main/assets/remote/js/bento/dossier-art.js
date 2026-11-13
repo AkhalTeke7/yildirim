@@ -32,7 +32,7 @@ export function dossierBadge(kind, size = 46) {
   return el('span', { class: `b-dossier-badge b-dossier-badge--${kind}`,
     dataset: { shape, glyph }, 'aria-hidden': 'true', style: { width: `${size}px`, height: `${size}px` } },
     svgEl('svg', { viewBox: '0 0 100 100', class: 'b-dossier-badge__shape' }, ...badgeShape(shape)),
-    icon(glyph, Math.round(size * .48)));
+    icon(glyph, Math.round(size * .48), { bare: true }));
 }
 
 /** Low-contrast ornaments, modelled on the design's eight different cells. */

@@ -37,13 +37,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
@@ -778,7 +778,8 @@ private fun StreamingBubble(stream: StreamUi) {
         ) {
             if (stream.text.isBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoIcon(Icons.Filled.Circle, null, tint = palette.red, modifier = Modifier.size(8.dp))
+                    // A live-state dot, not an action icon: retain its semantic colour.
+                    Box(Modifier.size(8.dp).background(palette.red, CircleShape))
                     Spacer(Modifier.size(8.dp))
                     Text(
                         stream.tool?.let { "running $it…" } ?: "thinking…",

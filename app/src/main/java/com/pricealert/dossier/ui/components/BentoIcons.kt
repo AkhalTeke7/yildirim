@@ -1,9 +1,12 @@
 package com.pricealert.dossier.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -11,15 +14,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.pricealert.dossier.ui.bento.BentoBadgeFrame
 import com.pricealert.dossier.ui.bento.BentoGlyph
-import com.pricealert.dossier.ui.theme.Dossier
+import com.pricealert.dossier.ui.bento.bentoBadgeStyle
 import java.util.Locale
 
 /**
- * Shared controls use Material ImageVectors in Classic and the corresponding
- * Bento line glyph in Bento. Material names include their style prefix (for
- * example `Filled.ContentCopy`), so strip that before looking up the action.
- * Unknown vectors keep their original icon rather than becoming a sparkle.
+ * Shared controls keep their familiar action glyph in the dossier badge style.
+ * Material names include their style prefix (for example `Filled.ContentCopy`),
+ * so strip that before looking up the corresponding line glyph. Unknown vectors
+ * retain their original drawing inside the same badge rather than becoming a sparkle.
  */
 private val MATERIAL_TO_LINE: Map<String, String> = mapOf(
     "add" to "plus",
@@ -87,16 +91,19 @@ fun BentoIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
 ) {
-    val glyph = if (Dossier.bentoMode) bentoGlyphForMaterialName(imageVector.name) else null
+    val glyph = bentoGlyphForMaterialName(imageVector.name)
+    // Respect a caller's explicit size and retain the semantics Material Icon supplied.
+    val description = contentDescription
+    val glyphModifier = if (description == null) modifier else modifier.semantics {
+        this.contentDescription = description
+        role = Role.Image
+    }
     if (glyph != null) {
-        // Respect a caller's size and retain the semantics Material Icon supplied.
-        val description = contentDescription
-        val glyphModifier = if (description == null) modifier else modifier.semantics {
-            this.contentDescription = description
-            role = Role.Image
-        }
         BentoGlyph(glyph, modifier = glyphModifier, size = 20.dp, tint = tint)
     } else {
-        Icon(imageVector, contentDescription, modifier = modifier, tint = tint)
+        val badge = bentoBadgeStyle(imageVector.name.substringAfterLast('.').lowercase(Locale.ROOT))
+        BentoBadgeFrame(badge, glyphModifier.size(27.dp).alpha(tint.alpha)) {
+            Icon(imageVector, contentDescription = null, modifier = Modifier.fillMaxSize(0.58f), tint = badge.ink)
+        }
     }
 }

@@ -88,6 +88,18 @@ async function main() {
   assert.equal(panePayload.symbol, 'GBPUSD'); assert.equal(panePayload.interval, '15');
   await page.getByRole('button', { name: 'Indicators', exact: true }).click();
   await dialog.locator('.b-region--intro').filter({ hasText: 'GBPUSD 15' }).waitFor({ state: 'attached' });
+  const paneRun = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/indicators/run'
+    && r.method() === 'POST' && r.postDataJSON()?.attachmentId === 'preview-ema' && r.postDataJSON()?.paneIndex === 1);
+  await dialog.locator('.b-indicator-card').first().getByRole('button', { name: 'Run', exact: true }).click();
+  const runPayload = (await paneRun).postDataJSON();
+  assert.equal(runPayload.symbol, 'GBPUSD'); assert.equal(runPayload.interval, '15');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Chart settings/ }).click();
+  await dialog.locator('.b-style-preview__caption').filter({ hasText: 'GBPUSD · 15' }).waitFor();
+  await page.evaluate(async () => (await import('/js/bus.js')).emit('panes.update', {
+    index: 1, symbol: 'GBPUSD', interval: '15', candles: [{ o: 5, h: 7, l: 4, c: 6 }],
+  }));
+  await dialog.locator('.b-style-preview__axis').getByText('7.00', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Chart layout/ }).click();
   await page.locator('.chart-layout-item').filter({ hasText: 'One chart' }).click();
@@ -100,7 +112,9 @@ async function main() {
   await page.locator('.b-sheet-layer:not([hidden]) .b-chart-sheet').waitFor();
   assert(page.url().includes('#/markets'));
   await page.locator('.b-sheet-layer:not([hidden]) .b-sheet').getByRole('button', { name: 'New script', exact: true }).first().waitFor();
-  await dialog.locator('.b-region--library .b-tile').first().waitFor();
+  await dialog.locator('.b-region--attachments .b-indicator-card').first().waitFor();
+  await dialog.getByRole('tab', { name: /^Library/ }).click();
+  await dialog.locator('.b-region--library .b-indicator-card').first().waitFor();
   await checkDialog('indicators-fullscreen');
   const close = dialog.getByRole('button', { name: 'Close', exact: true });
   await close.focus();

@@ -918,3 +918,23 @@ body { background: var(--page); }
 }
 .b-workspace--journal.has-workspace-columns > .b-region--metrics { grid-template-rows: minmax(0, 1fr); align-content: stretch; }
 .b-workspace--journal .b-region--hero .b-tile__head { position: absolute; top: 26px; left: 30px; right: 30px; }
+.b-workspace--analysis .b-region--filters > .b-analysis-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+@media (max-width: 600px) { .b-workspace--analysis .b-region--filters > .b-analysis-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Phone-referenced indicators, style, feedback and inbox: independent columns
+   remain content-sized and never create the large empty grid rows. */
+.b-workspace--indicators.has-workspace-columns { grid-template-columns: minmax(280px, .9fr) minmax(0, 1.4fr); align-items: start; }
+.b-workspace--indicators > .b-workspace-column--introduction { grid-column: 1 / -1; grid-row: 1; }
+.b-workspace--indicators > .b-workspace-column--library { grid-column: 1; grid-row: 2; }
+.b-workspace--indicators > .b-workspace-column--editor { grid-column: 2; grid-row: 2; }
+.b-workspace--chart-style > .b-workspace-column--introduction { grid-column: 1 / -1; }
+.b-workspace--chart-style.b-style-show-candles > .b-workspace-column--appearance { grid-column: 1 / -1; }
+.b-workspace--chart-style.b-style-show-candles > .b-workspace-column--background { display: none; }
+.b-route-view--feedback.b-feedback-page, .b-route-view--inbox.b-inbox-page { display: flex; flex-direction: column; align-items: stretch; }
+.b-feedback-body { grid-template-columns: minmax(0, 1.2fr) minmax(290px, .8fr); gap: 18px; }
+.b-feedback-page > .b-btn { width: min(100%, 540px); }
+.b-inbox-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.b-route-view--inbox .b-inbox-card { min-height: 0; }
+@media (min-width: 1600px) { .b-inbox-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .b-feedback-body { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { .b-inbox-list { grid-template-columns: 1fr; } }

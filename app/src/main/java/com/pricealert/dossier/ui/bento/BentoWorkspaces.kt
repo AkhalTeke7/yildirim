@@ -46,9 +46,11 @@ import com.pricealert.dossier.data.checklist.PreTradeChecklist
 import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.data.db.IndicatorScriptEntity
+import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.data.local.ChartPaneLayout
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.remote.RemoteFeatures
+import com.pricealert.dossier.ui.common.DossierConfirmDialog
 import com.pricealert.dossier.ui.markets.CHART_BACKGROUNDS
 import com.pricealert.dossier.ui.markets.ChartCommand
 import com.pricealert.dossier.ui.markets.DrawingTool
@@ -74,8 +76,8 @@ import com.pricealert.dossier.data.sessions.MarketSessions
  * creates a second copy of the phone state and no route has to fall back to the
  * Classic UI. The Classic screens are no longer mounted inside Bento at all:
  * a "console from the previous style" is exactly what the follow-up report
- * rejected. Only the live chart card (`BentoChartWorkspace` -> `MarketCard`)
- * stays shared, because it is the chart itself, not a second shell.
+ * rejected. The live chart card (`BentoChartWorkspace` -> `MarketCard`) and
+ * complete journal editor form are shared components, not second shells.
  */
 data class BentoWorkspaceScope(
     val viewModels: BentoViewModels,
@@ -563,6 +565,9 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
     var folderDraft by remember { mutableStateOf("") }
     var strategyDraft by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var pendingFolder by remember { mutableStateOf<String?>(null) }
+    var pendingStrategy by remember { mutableStateOf<String?>(null) }
+    var pendingTrade by remember { mutableStateOf<TradeEntity?>(null) }
 
     val createDocument = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -602,7 +607,7 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
             "All journals" to { vm.setFilters(filters.copy(journal = "")) },
             "Live" to { vm.setFilters(filters.copy(journal = "live")) },
             "Backtest" to { vm.setFilters(filters.copy(journal = "backtest")) },
-            "Clear filters" to { vm.setFilters(com.pricealert.dossier.ui.journal.JournalFilters()) },
+            "Clear filters" to { vm.setFilters(com.pricealert.dossier.ui.journal.JournalFilters(journal = "")) },
         ))
     }
 
@@ -617,8 +622,8 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
         BentoActionChips(folders.map { folder ->
             folder.name to { vm.setFilters(filters.copy(journal = folder.id)) }
         })
-        BentoActionChips(folders.map { folder ->
-            "Delete ${folder.name}" to { vm.deleteFolder(folder.id); notice = "Folder deleted" }
+        BentoActionChips(folders.filter { it.builtin == 0 }.map { folder ->
+            "Delete ${folder.name}" to { pendingFolder = folder.id }
         })
     }
 
@@ -631,7 +636,7 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
         }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "plus",
             enabled = strategyDraft.isNotBlank())
         BentoActionChips(strategies.map { entity ->
-            "Remove ${entity.name}" to { vm.deleteStrategy(entity.name); notice = "Strategy removed" }
+            "Remove ${entity.name}" to { pendingStrategy = entity.name }
         })
     }
 
@@ -680,21 +685,48 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
                         notice = "Dossier opened in the editor"
                     })
                     BentoChip("Duplicate", sm = true, onClick = { vm.duplicateTrade(trade) })
-                    BentoChip("Delete", sm = true, onClick = { vm.deleteTrade(trade) })
+                    BentoChip("Delete", sm = true, onClick = { pendingTrade = trade })
                 }
             }
         }
     }
 
     if (confirmClear) {
-        BentoSheet("Clear all dossiers?", "Trading Journal", { confirmClear = false }) {
-            BentoHint("This removes every local trade and its images. This cannot be undone.")
-            BentoPillButton("Clear all", {
-                vm.clearAll()
-                confirmClear = false
-                notice = "All dossiers cleared"
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ROSE, "trash")
-        }
+        DossierConfirmDialog(
+            title = "Clear all dossiers?",
+            message = "This removes every local trade and its saved images. This cannot be undone.",
+            confirmLabel = "Clear all",
+            onConfirm = { vm.clearAll(); confirmClear = false; notice = "All dossiers cleared" },
+            onDismiss = { confirmClear = false },
+        )
+    }
+    pendingFolder?.let { id ->
+        val name = folders.firstOrNull { it.id == id }?.name ?: "This journal"
+        DossierConfirmDialog(
+            title = "Delete “$name”?",
+            message = "Trades in “$name” move to Live; no entries are deleted.",
+            confirmLabel = "Delete journal",
+            onConfirm = { vm.deleteFolder(id); pendingFolder = null; notice = "Folder deleted" },
+            onDismiss = { pendingFolder = null },
+        )
+    }
+    pendingStrategy?.let { name ->
+        DossierConfirmDialog(
+            title = "Remove this strategy?",
+            message = "Trades filed under “$name” keep the name, but it will no longer be offered for new trades.",
+            confirmLabel = "Remove",
+            onConfirm = { vm.deleteStrategy(name); pendingStrategy = null; notice = "Strategy removed" },
+            onDismiss = { pendingStrategy = null },
+        )
+    }
+    pendingTrade?.let { trade ->
+        DossierConfirmDialog(
+            title = "Delete dossier",
+            message = "Delete ${trade.pair.ifBlank { "this dossier" }}? This cannot be undone.",
+            confirmLabel = "Delete",
+            onConfirm = { vm.deleteTrade(trade); pendingTrade = null },
+            onDismiss = { pendingTrade = null },
+        )
     }
 }
 

@@ -251,13 +251,14 @@ internal fun tradeCardText(
 ): TradeCardText {
     val strategies = journalStrategies(trade)
     val timeframeText = compact(trade.timeframe).ifBlank { compact(timeframe) }
-    val pnl = journalPnl(trade.pnl)
+    val result = journalOutcome(trade)
+    // An open plan can contain a projected number, but that is not realised P&L.
+    val pnl = journalPnl(trade.pnl).takeIf { result in DECIDED_OUTCOMES }
     val amount = when {
         pnl == null -> ""
         pnl > 0 -> "+" + formatAmount(pnl)
         else -> formatAmount(pnl)
     }
-    val result = journalOutcome(trade)
     // The journal is percentage-denominated, so the card always prints the percent sign.
     val pnlUnit = "%"
     val direction = compact(trade.direction).uppercase(Locale.ROOT)

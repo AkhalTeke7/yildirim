@@ -2,7 +2,7 @@
 
 Bento is a **complete second UI** for Yildirim: native Compose screens on the
 phone and an independent document in the remote browser. Classic remains
-available through the UI-style switch, but no Bento feature depends on it. The
+available through the UI-style switch, but no Bento feature requires switching to it. The
 rejected states were a "Full analysis pages" pill, an "Expand" escape hatch and
 a dark `ALERT CONSOLE` tile that mounted Classic's `AlertScreen` inside Bento.
 Those are gone. Bento does not mount a Classic screen in a coloured box, does
@@ -14,11 +14,13 @@ fixtures in place of phone data.
 | Classic | `AppScaffold.kt` + `ui/*` screens | `/` (`index.html`) | `styles/dossier.css` | `js/views/` |
 | Bento | `BentoAppScaffold.kt` + `ui/bento/*` | `/bento.html` | `styles/bento.css` | `js/bento/views/` |
 
-The one shared surface is the live chart card (`BentoChartWorkspace` →
-`MarketCard`) and the shared browser `chart.js` canvas. It is the chart itself,
-not a second shell. Everything else — lists, editors, sheets, toolbars, clocks,
-calendars, share cards, replay controls — is Bento chrome wired to the same
-ViewModels, Ktor routes and `/api/*` payloads.
+The live chart card (`BentoChartWorkspace` → `MarketCard`) and browser
+`chart.js` canvas are shared chart surfaces, not a second shell. On the phone,
+the journal's add/edit sheet also reuses the complete `JournalTradeForm` in
+Bento styling: strategy selection, validation and image slots therefore behave
+like Classic, without mounting the Classic journal screen. Lists, sheets,
+toolbars, clocks, calendars and replay controls remain Bento chrome wired to the
+same ViewModels, Ktor routes and `/api/*` payloads.
 
 ## Choosing a style
 
@@ -91,7 +93,7 @@ Every row is a working surface in both Bento trees, not a link to Classic.
 | --- | --- | --- | --- |
 | Markets | `BentoMarketsScreen` + `BentoMarketControls`: chart card, panes, timeframes, bars, tools, alert line, full mode, replay, drawings, skins, hidden pairs, quotes | `views/markets.js`: shared `createChart`, panes, drawings, undo/redo, skins/background/candles, hidden instruments, alerts, indicators, replay handover, send-to-journal | `/api/markets/*`, `/api/alerts`, `/api/indicators/*`, `chart.js` |
 | Alert workspace | `BentoAlertsScreen` + `BentoAlertControls`: CRUD, conditions, channels, notification permission, engine, triggered history | `views/alerts.js`: CRUD, full confirmation config, engine, quotes, channel tests, triggered history | `/api/alerts`, `/api/alerts/engine`, `/api/settings/messaging/test`, `alert-condition.js` |
-| Journal | `BentoJournalScreen` + `BentoJournalControls`: search grammar, folders, strategies, import/export, duplicate/delete, share, clear all | `views/journal.js`: search grammar, filters, folders, strategies, import/export, clear all, trade/detail/editor sheets, share card | `/api/journal/*`, `share-card.js` |
+| Journal | `BentoJournalScreen` + `BentoJournalControls`: prominent add/filter actions, shared complete trade editor, search grammar, folders, strategies, import/export, duplicate/delete, share, clear all | `views/journal.js`: search grammar, filters, folders, strategies, import/export, clear all, trade/detail/editor sheets, share card | `/api/journal/*`, `share-card.js` |
 | Analyze | `BentoAnalysisScreen` + `BentoAnalysisControls`: Live/Backtest/All, filters, month nav, all tabs, day dossiers | `views/analysis.js`: ranges, filters, KPI/equity/buckets/calendar, day sheet | `/api/journal/stats`, `/api/journal/trades` |
 | Chart style | `BentoChartStyleScreen` + controls: skins, backgrounds, candle parts, pinned tools, hidden instruments | `views/chart-style.js`: skins, backgrounds, candle presets, hidden instruments | `/api/markets/skins`, `/background`, `/candles`, `/hidden`, `/api/settings` |
 | Indicators | `BentoIndicatorScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
@@ -294,43 +296,44 @@ The navigation is intentionally collapsible at the user's request, rather than
 permanently visible as in the references. No sample chart, number or AI answer is
 inserted into production to make screenshots look filled.
 
-Journal detail now has a persistent desktop inspector and a redesigned handset
-sheet with saved-image gallery, planned-vs-filled execution tiles, thesis/review,
-and real edit/share/copy/duplicate/delete actions. The native handset prints each
-dossier as a full card (`JournalBentoPresentation.kt`): outcome/direction pills,
-the journal number, result, strategies/tags/date, entry–stop–target, the saved
-chart slot with its arrows and expand, notes and the four real actions. Each
-outcome carries its own background language — concentric rings for an open trade,
-the dotted equity grid for analysis, rising columns for a win, a falling line for a
-loss — and the dossier sheet repeats them per tile (calendar dots for the date, a
-clock for the timeframe, a dashed rule and down arrow for the stop, a target for
-the target). Both surfaces share `BentoDossierDetail.kt`'s information hierarchy
-and never fabricate a fallback chart. Snapshot decoding is bounded and done off
-the UI thread. The web dossier is the same bento of tiles with the same motifs,
-and `Journal · Share result` keeps screenshot order in both UIs: preview, name,
-artwork (right side), journal chart (bottom), card stock, explanation, then
-`Share PNG` and `Save image`.
+Journal detail opens a sheet at both desktop and handset widths. Native Compose
+(`JournalBentoPresentation.kt`) and the web (`js/bento/dossier.js` and
+`dossier-art.js`) present eight numbered date, time, entry, stop, target, risk,
+strategy and tag tiles with individual badges and motifs. Chart evidence has
+1M/15M/1H slots (including empty gaps and extra images), a full-size viewer and
+captions; notes and the Edit, Share, Copy, Duplicate and Delete actions use saved
+trade data. No placeholder chart replaces missing evidence. Snapshot decoding on
+the phone is bounded and done off the UI thread. `Journal · Share result` keeps
+preview, name, artwork, journal chart, card stock and PNG actions in both UIs.
+The web editor retains folders, multiple and legacy strategies, optional details,
+image URLs, local uploads and captions, with a six-image limit. Editing retains
+legacy overflow positions, and the phone's API preserves `Analysis` as a direction
+instead of silently converting it to Long. On the web, `journal-values.js`
+centralizes outcome aliases and realized P&L: OPEN and ANALYSIS do not display
+projected values as results; missing values stay missing.
 Replay has a dedicated simulated-position and journal rail: long/short entries,
 size, spread, per-side fees, move levels, close, conservative stop/target outcomes,
 and backtest journal payloads. Compact alert rows use the real update/delete
 endpoints and keep advanced confirmation settings. AI presents actual safe
 Markdown sections/tables/notes as report tiles, actual tool events and provider
 metadata; it does not invent report metrics to match an illustration.
-Consequently the browser test is **not** a claim of reference-exact visual parity
-or exhaustive testing of every button and data-dependent branch. Destructive
-server/device operations, import/export files, image attachment/share, actual AI
-stream events and live phone notifications need further integration coverage.
+Consequently the browser tests are **not** a claim of reference-exact visual
+parity or exhaustive testing of every button and data-dependent branch. Their
+journal fixtures exercise image attachment and PNG download/share wiring, but
+real phone pairing, device storage/OS sharing, import/export, actual AI stream
+events and live phone notifications still need integration coverage.
 
 
 ### Dossier and replay redesign checks
 
-Browser coverage additionally selects desktop dossiers without opening a modal,
-edits them through the shared editor, opens the mobile detail sheet, executes
-simulated long entries with spread/fees, moves levels without changing entry,
-closes and files the simulation to Backtest with its actual result. No broker
-order is sent. The native journal detail is a real Compose composition, not a
-Classic screen under a palette override; only its shared data/model layer is
-reused. Empty evidence and unavailable images remain explicit states.
+Browser coverage opens the same dossier sheet on desktop and mobile, edits it,
+checks real PNG downloads and mocked Web Share, and exercises filters, stats and
+image slots against fixtures. Replay coverage executes simulated long entries
+with spread/fees, moves levels without changing entry, closes and files the
+simulation to Backtest with its actual result. No broker order is sent. The native
+journal detail is a Compose composition; add/edit reuses the shared journal
+form. Empty evidence and unavailable images remain explicit states. These tests
+do not replace an Android build or a device visual check.
 
 ### Markets loading and chart space
 
@@ -368,7 +371,7 @@ disposed routes, and one shared pair of media listeners handles live resize.
 | --- | --- |
 | Markets | Full-width plot; one command bar; grouped/favorite drawing tools; replay-only inspector. |
 | Alerts | Compact feed without history/channel tests; editor is initially closed and uses the shared Classic condition builder. |
-| Journal | Hero + win-rate/profit-factor tiles over a folder rail and a two-column dossier gallery with a show-more tile; folder/actions and search/filter/cards keep independent flows so the inspector cannot stretch search rows. |
+| Journal | Hero + win-rate/profit-factor tiles over a folder rail and a two-column dossier gallery with a show-more tile; opening a card presents a dossier sheet at every width. |
 | Analysis | Filter toolbar above independent trend/calendar and metrics/breakdown columns; bounded curves without endpoint dots. |
 | Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
 | Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |

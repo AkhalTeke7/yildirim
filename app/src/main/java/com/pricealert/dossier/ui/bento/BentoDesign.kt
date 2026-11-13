@@ -89,7 +89,8 @@ import kotlin.math.sin
  * mark, pill controls, bottom navigation, drawer and sheets. Bento routes are
  * native controls against the hoisted ViewModels — never a Classic screen in a
  * coloured box, an "Expand" escape hatch or a redirect to the other style.
- * The one shared element is the live chart card, because it is the chart itself.
+ * The live chart and the journal's complete, theme-aware editor form are shared
+ * components; the enclosing routes and sheets remain Bento.
  */
 
 /* ------------------------------------------------------------------ routes */

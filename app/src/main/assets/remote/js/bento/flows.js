@@ -1,4 +1,5 @@
-import { dossierContent } from './dossier.js';
+import { chartSlots, dossierContent, journalImageUrl } from './dossier.js';
+import { formatRealisedPnl, realisedPnl, tradeOutcome } from '../journal-values.js';
 /**
  * Bento's shared flow sheets — Classic's behaviour, drawn with Bento tiles.
  *
@@ -67,79 +68,146 @@ function validDate(value) {
 }
 
 /** Classic's journal editor validation and payload, on a Bento sheet. */
-export function openTradeEditorSheet(ctx, trade = null, reload = null) {
+export function openTradeEditorSheet(ctx, trade = null, reload = null, options = {}) {
+  // Normalize the implicit legacy slots before removal/reordering: removing the
+  // first picture must not silently turn the second picture into the 1M slot.
+  const savedImages = chartSlots(trade?.images).map((image, index) => {
+    if (!image) return null;
+    const ref = typeof image === 'string' ? { src: image } : image;
+    // Make an implicit/colliding overflow position explicit: removing an
+    // earlier image must not promote an extra chart into an empty 1M/15M/1H slot.
+    const slot = index < 3 ? index : (Number.isInteger(ref.slot) && ref.slot >= 3 ? ref.slot : index);
+    return { src: ref.src || ref.url || '', url: ref.url || '', caption: ref.caption || '', slot };
+  }).filter(Boolean);
   const draft = {
     pair: trade?.pair || '', journalDate: trade?.journalDate || new Date().toISOString().slice(0, 10),
-    direction: trade?.direction || 'Long', result: trade?.outcome || trade?.result || 'OPEN',
+    direction: trade ? (trade.direction ?? '') : 'Long', result: trade ? tradeOutcome(trade) : 'OPEN',
     strategies: (trade?.strategies || []).slice(),
     entry: trade?.entry || '', stop: trade?.stop || '', target: trade?.target || '',
     exit: trade?.exit || '', risk: trade?.risk || '', pnl: trade?.pnl || '', tags: trade?.tags || '',
-    note: trade?.note || '', journal: trade?.journal || 'live',
-    images: (trade?.images || []).map((image) => ({ src: image.src || '', caption: image.caption || '', slot: image.slot ?? null })),
+    note: trade?.note || '', journal: trade?.journal || options.journal || 'live', images: savedImages,
+    timeframe: trade?.timeframe || '', entryReason: trade?.entryReason || '',
+    exitReason: trade?.exitReason || '', emotion: trade?.emotion || '', mistake: trade?.mistake || '',
   };
   let strategies = [];
-  let pairs = [];
   let folders = [];
-  let selected = new Set(draft.strategies.length ? draft.strategies : [trade?.strategy].filter(Boolean));
-  const sheet = bentoSheet({ eyebrow: trade ? 'Edit dossier' : 'New dossier', title: trade?.pair || 'Trade dossier' });
+  let pendingImages = 0;
+  let selected = new Set(draft.strategies.length ? draft.strategies
+    : String(trade?.strategy || '').split(',').map((name) => name.trim()).filter(Boolean));
+  const sheet = bentoSheet({ eyebrow: trade ? 'Edit dossier' : 'New dossier', title: trade?.pair || 'Trade dossier', stack: options.stack });
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
   const strategyRow = el('div', { class: 'b-row b-row--wrap' });
   const imageRow = el('div', { class: 'b-row b-row--wrap' });
 
   const addImageInput = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  const imageLink = input({ label: 'Chart image URL', placeholder: 'https://…' });
+  function nextImageSlot() {
+    const used = new Set(draft.images.map((image) => image.slot));
+    // Slots 0–2 are named timeframes; explicit overflow slots remain stable
+    // even if an earlier picture is subsequently removed.
+    return [0, 1, 2, 3, 4, 5].find((slot) => !used.has(slot));
+  }
+  function appendImage(src) {
+    draft.images.push({ src, url: '', caption: '', slot: nextImageSlot() });
+  }
   addImageInput.addEventListener('change', async () => {
-    for (const file of Array.from(addImageInput.files || [])) {
-      try { draft.images.push({ src: await downscaleImage(file), caption: '', slot: null }); }
+    const files = Array.from(addImageInput.files || []);
+    const accepted = files.slice(0, Math.max(0, 6 - draft.images.length - pendingImages));
+    if (accepted.length < files.length) error.textContent = 'A dossier can contain up to six images.';
+    pendingImages += accepted.length;
+    addImageInput.disabled = true;
+    for (const file of accepted) {
+      try { appendImage(await downscaleImage(file)); }
       catch (e) { error.textContent = e.message; }
+      finally { pendingImages--; }
     }
     addImageInput.value = '';
+    addImageInput.disabled = false;
     paintImages();
   });
-
+  function addImageLink() {
+    const source = imageLink.value.trim();
+    if (!/^https?:\/\//i.test(source)) { error.textContent = 'Enter an HTTP or HTTPS image URL.'; return; }
+    if (draft.images.length + pendingImages >= 6) { error.textContent = 'A dossier can contain up to six images.'; return; }
+    appendImage(source); imageLink.value = ''; error.textContent = ''; paintImages();
+  }
   function paintImages() {
-    render(imageRow, ...draft.images.map((image, index) => tile({ pad: 'sm' },
-      el('img', { src: imageSrc(image.src || ''), alt: image.caption || 'Chart',
+    render(imageRow, ...draft.images.map((image, index) => tile({ pad: 'sm', class: 'b-journal-editor-image' },
+      el('img', { src: journalImageUrl(image), alt: image.caption || `Chart ${index + 1}`,
         style: { width: '100%', borderRadius: '10px' } }),
-      btn('Remove', { sm: true, variant: 'quiet', onClick: () => { draft.images.splice(index, 1); paintImages(); } }))));
+      input({ value: image.caption, label: `Caption ${index + 1}`, placeholder: 'Chart caption', maxlength: 120,
+        onInput: (value) => { image.caption = value; } }),
+      btn('Remove', { sm: true, variant: 'quiet', ariaLabel: `Remove chart ${index + 1}`,
+        onClick: () => { draft.images.splice(index, 1); paintImages(); } }))));
   }
   function paintStrategies() {
-    render(strategyRow, ...strategies.map((name) => chip(name, {
+    // Deleted catalog entries still belong to older trades and remain editable.
+    render(strategyRow, ...[...new Set([...strategies, ...selected])].map((name) => chip(name, {
       active: selected.has(name), onClick: () => {
         if (selected.has(name)) selected.delete(name); else selected.add(name);
         paintStrategies();
       },
     })));
   }
+  const directionChoices = DIRECTIONS.includes(draft.direction) ? DIRECTIONS
+    : [...DIRECTIONS, { id: draft.direction, label: draft.direction || '—' }];
+  const outcomeChoices = OUTCOMES.includes(draft.result) ? OUTCOMES
+    : [...OUTCOMES, { id: draft.result, label: draft.result || '—' }];
   const fields = {
     pair: input({ value: draft.pair, label: 'Instrument', onInput: (v) => { draft.pair = v; } }),
     date: input({ value: draft.journalDate, label: 'Date YYYY-MM-DD', mono: true, onInput: (v) => { draft.journalDate = v; } }),
-    direction: select(DIRECTIONS, draft.direction, (v) => { draft.direction = v; }),
-    result: select(OUTCOMES, draft.result, (v) => { draft.result = v; }),
+    direction: select(directionChoices, draft.direction, (v) => { draft.direction = v; }),
+    result: select(outcomeChoices, draft.result, (v) => { draft.result = v; }),
     entry: input({ value: draft.entry, label: 'Entry', mono: true, onInput: (v) => { draft.entry = v; } }),
     stop: input({ value: draft.stop, label: 'Stop', mono: true, onInput: (v) => { draft.stop = v; } }),
     target: input({ value: draft.target, label: 'Target', mono: true, onInput: (v) => { draft.target = v; } }),
     exit: input({ value: draft.exit, label: 'Exit', mono: true, onInput: (v) => { draft.exit = v; } }),
     risk: input({ value: draft.risk, label: 'Risk', mono: true, onInput: (v) => { draft.risk = v; } }),
     pnl: input({ value: draft.pnl, label: 'P&L', mono: true, onInput: (v) => { draft.pnl = v; } }),
+    timeframe: input({ value: draft.timeframe, label: 'Timeframe', placeholder: '15M', onInput: (v) => { draft.timeframe = v; } }),
     tags: input({ value: draft.tags, label: 'Tags', onInput: (v) => { draft.tags = v; } }),
     note: textarea({ value: draft.note, label: 'Notes', onInput: (v) => { draft.note = v; } }),
-    journal: select([{ id: 'live', label: 'Live' }, { id: 'backtest', label: 'Backtest' }], draft.journal,
-      (v) => { draft.journal = v; }),
+    entryReason: textarea({ value: draft.entryReason, label: 'Entry reason', onInput: (v) => { draft.entryReason = v; } }),
+    exitReason: textarea({ value: draft.exitReason, label: 'Exit reason', onInput: (v) => { draft.exitReason = v; } }),
+    emotion: input({ value: draft.emotion, label: 'Emotion', onInput: (v) => { draft.emotion = v; } }),
+    mistake: textarea({ value: draft.mistake, label: 'Lesson or mistake', onInput: (v) => { draft.mistake = v; } }),
+    journal: select([], draft.journal, (v) => { draft.journal = v; }),
     quickStrategy: input({ label: 'Quick add strategy', placeholder: 'Breakout' }),
   };
+  fields.direction.setAttribute('aria-label', 'Direction');
+  fields.result.setAttribute('aria-label', 'Outcome');
+  fields.journal.setAttribute('aria-label', 'Journal folder');
   fields.note.value = draft.note;
+  function paintFolders() {
+    const choices = new Map([['live', 'Live'], ['backtest', 'Backtest']]);
+    folders.forEach((folder) => { if (folder.id) choices.set(String(folder.id), folder.name || folder.id); });
+    if (!choices.has(draft.journal)) choices.set(draft.journal, draft.journal);
+    render(fields.journal, ...[...choices].map(([id, name]) => el('option', { value: id, text: name })));
+    fields.journal.value = draft.journal;
+  }
+  paintFolders();
 
   async function save(event) {
     const button = event.currentTarget; // currentTarget is null after the first await.
     error.textContent = '';
+    if (!draft.pair.trim()) { error.textContent = 'Enter an instrument'; return; }
     if (!validDate(draft.journalDate)) { error.textContent = 'Enter a valid date in YYYY-MM-DD format'; return; }
     if (!selected.size) { error.textContent = 'Pick at least one strategy'; return; }
+    if (pendingImages) { error.textContent = 'Wait for the selected images to finish loading'; return; }
     if (!draft.note.trim() && !draft.images.length) { error.textContent = 'Add notes or at least one chart'; return; }
     button.disabled = true;
     const payload = {
-      ...draft, journalDate: draft.journalDate.trim(), strategies: [...selected],
-      images: draft.images, pnl: draft.pnl.trim(), tags: draft.tags.trim(), note: draft.note.trim(),
+      ...draft, pair: draft.pair.trim(), journalDate: draft.journalDate.trim(), strategies: [...selected],
+      images: draft.images.map(({ src, caption, slot }) => ({ src, caption, slot })),
+      pnl: draft.pnl.trim(), tags: draft.tags.trim(), note: draft.note.trim(),
     };
+    // The phone's partial PUT retains unmodified legacy details verbatim.
+    if (trade && draft.direction === (trade.direction ?? '')) delete payload.direction;
+    if (trade && draft.result === tradeOutcome(trade)) delete payload.result;
+    for (const key of ['timeframe', 'entryReason', 'exitReason', 'emotion', 'mistake']) {
+      if (trade && draft[key] === (trade[key] || '')) delete payload[key];
+      else payload[key] = draft[key].trim();
+    }
     if (!trade) payload.createdAt = Date.now();
     const answer = await report(ctx, () => (trade ? updateTrade(trade.id, payload) : saveTrade(payload)),
       trade ? 'Trade saved' : 'Trade added');
@@ -154,6 +222,7 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null) {
     tile({ wide: true, pad: 'lg' }, label('Instrument'), fields.pair, label('Date'), fields.date,
       label('Journal'), fields.journal),
     tile({ wide: true, pad: 'lg' }, label('Direction'), fields.direction, label('Result'), fields.result,
+      label('Timeframe'), fields.timeframe,
       label('Entry / stop'), el('div', { class: 'b-grid' }, fields.entry, fields.stop),
       label('Target / exit'), el('div', { class: 'b-grid' }, fields.target, fields.exit),
       label('Risk / P&L'), el('div', { class: 'b-grid' }, fields.risk, fields.pnl)),
@@ -167,8 +236,15 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null) {
           strategies.push(name); selected.add(name); paintStrategies();
         } }))),
     tile({ wide: true, pad: 'lg' }, label('Tags'), fields.tags, label('Notes'), fields.note),
-    tile({ wide: true, pad: 'lg' }, label('Charts'), imageRow, addImageInput,
-      btn('Add images', { sm: true, variant: 'ghost', onClick: () => addImageInput.click() })),
+    el('details', { class: 'b-journal-editor-details' },
+      el('summary', { text: 'More trade details' }),
+      tile({ wide: true, pad: 'lg' }, label('Entry reason'), fields.entryReason,
+        label('Exit reason'), fields.exitReason, label('Emotion'), fields.emotion,
+        label('Lesson / mistake'), fields.mistake)),
+    tile({ wide: true, pad: 'lg' }, label('Charts · up to six'), imageRow, addImageInput,
+      btn('Add images', { sm: true, variant: 'ghost', onClick: () => addImageInput.click() }),
+      el('div', { class: 'b-row' }, imageLink,
+        btn('Add link', { sm: true, variant: 'ghost', onClick: addImageLink }))),
     error,
     btn(trade ? 'Save dossier' : 'File the dossier', { icon: 'check', wide: true, onClick: save }));
   paintImages();
@@ -179,8 +255,7 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null) {
       if (!trade && !selected.size && strategies.length) selected.add(strategies[0]);
       paintStrategies();
     }).catch(() => {}),
-    getJournalPairs().then((p) => { pairs = p.pairs || []; }).catch(() => {}),
-    getFolders().then((p) => { folders = p.folders || []; }).catch(() => {}),
+    getFolders().then((p) => { folders = p.folders || []; paintFolders(); }).catch(() => {}),
   ]);
   return sheet;
 }
@@ -192,7 +267,7 @@ export function openCalendarDaySheet(ctx, date, trades, reload = null) {
   const rows = () => (trades() || []).filter((trade) => (trade.journalDate || '').slice(0, 10) === date);
   function paint() {
     const list = rows();
-    const decided = list.map((trade) => Number.parseFloat(String(trade.pnl).replace('%', ''))).filter(Number.isFinite);
+    const decided = list.map(realisedPnl).filter((value) => value !== null);
     const net = decided.reduce((sum, value) => sum + value, 0);
     sheet.repaint(
       crumb('Analyze', () => sheet.close()),
@@ -205,7 +280,7 @@ export function openCalendarDaySheet(ctx, date, trades, reload = null) {
         el('div', { class: 'b-row b-row--between' },
           el('strong', { class: 'b-tile__value b-tile__value--md', text: trade.pair }),
           mono(trade.outcome || trade.result || 'OPEN')),
-        hint(`${trade.strategy || (trade.strategies || []).join(', ')} · ${trade.pnl || trade.note || ''}`),
+        hint(`${trade.strategy || (trade.strategies || []).join(', ')} · ${realisedPnl(trade) === null ? (trade.note || '') : formatRealisedPnl(trade)}`),
         el('div', { class: 'b-row b-row--wrap' },
           btn('View', { sm: true, onClick: () => openTradeDetailSheet(ctx, trade, paint, reload) }),
           btn('Card', { sm: true, variant: 'ghost', onClick: () => openShareCardSheet(ctx, trade) }),
@@ -221,13 +296,12 @@ export function openCalendarDaySheet(ctx, date, trades, reload = null) {
   return sheet;
 }
 
-/** One dossier design; desktop mounts it inline, mobile uses the Bento sheet. */
-export function tradeDetailContent(ctx, trade, { close, reload, onDeleted, rank } = {}) {
+/** The same dossier and callbacks are used in the handset and desktop overlay. */
+export function tradeDetailContent(ctx, trade, { close, reload, refresh, onDeleted, rank, folderName, stack = false } = {}) {
   return dossierContent(trade, {
-    rank,
-    close,
-    edit: () => openTradeEditorSheet(ctx, trade, async () => { await reload?.(); }),
-    share: () => openShareCardSheet(ctx, trade),
+    rank, folderName, close,
+    edit: () => openTradeEditorSheet(ctx, trade, async () => { await reload?.(); await refresh?.(); }, { stack }),
+    share: () => openShareCardSheet(ctx, trade, { stack }),
     copy: () => shareTradeText(ctx, trade),
     duplicate: async () => { const answer = await report(ctx, () => duplicateTrade(trade.id), 'Trade duplicated'); if (answer.ok) await reload?.(); },
     delete: async () => {
@@ -238,18 +312,59 @@ export function tradeDetailContent(ctx, trade, { close, reload, onDeleted, rank 
   });
 }
 export function openTradeDetailSheet(ctx, trade, reload = null, pageReload = null, meta = {}) {
-  const sheet = bentoSheet({ eyebrow: 'Trade journal', title: trade.pair || 'Dossier' });
+  const sheet = bentoSheet({ eyebrow: 'Trade journal', title: trade.pair || 'Dossier', stack: meta.stack, onClose: meta.onClose });
   sheet.panel.classList.add('b-dossier-sheet');
-  sheet.repaint(tradeDetailContent(ctx, trade, { rank: meta.rank, close: sheet.close,
-    reload: async () => { await reload?.(); await pageReload?.(); } }));
+  sheet.panel.setAttribute('aria-label', `Trade dossier ${trade.pair || ''}`);
+  sheet.panel.removeAttribute('aria-labelledby');
+  let current = trade;
+  async function refresh() {
+    try {
+      const response = await getTrades();
+      if (!sheet.panel.isConnected) return;
+      const updated = (response.trades || []).find((entry) => String(entry.id) === String(trade.id));
+      if (!updated) { sheet.close(); return; }
+      current = updated;
+      paint();
+    } catch (error) {
+      ctx.toast(`Could not refresh the dossier: ${error.message}`, { tone: 'error' });
+    }
+  }
+  function paint() {
+    const focused = sheet.panel.contains(document.activeElement);
+    const focusLabel = focused ? document.activeElement.getAttribute('aria-label') : null;
+    sheet.panel.setAttribute('aria-label', `Trade dossier ${current.pair || ''}`);
+    sheet.repaint(tradeDetailContent(ctx, current, { rank: meta.getRank?.(current) || meta.rank,
+      folderName: meta.getFolderName?.(current) || meta.folderName,
+      close: sheet.close, refresh, stack: true,
+      reload: async () => { await reload?.(); await pageReload?.(); } }));
+    // Refresh replaces the old Edit button. Keep focus inside the modal on its
+    // corresponding new control rather than leaving it on the page behind it.
+    if (focused) {
+      const buttons = [...sheet.panel.querySelectorAll('button:not(:disabled)')]
+        .filter((button) => button.getClientRects().length);
+      (buttons.find((button) => button.getAttribute('aria-label') === focusLabel) || buttons[0] || sheet.panel)
+        .focus({ preventScroll: true });
+    }
+  }
+  paint();
   return sheet;
 }
 
 async function shareTradeText(ctx, trade) {
-  const text = `${trade.pair} · ${trade.outcome || trade.result || ''} · ${trade.pnl || ''}\n${trade.note || ''}`;
+  const result = formatRealisedPnl(trade);
+  const text = [
+    `${trade.pair || 'Trade'} · ${trade.direction || '—'} · ${trade.outcome || trade.result || ''}`,
+    result === '—' ? '' : `Result ${result}`,
+    [trade.journalDate, trade.timeframe, trade.journal].filter(Boolean).join(' · '),
+    `Entry ${trade.entry || '—'} / Stop ${trade.stop || '—'} / Target ${trade.target || '—'} / Exit ${trade.exit || '—'}`,
+    (trade.strategies || []).join(' · ') || trade.strategy || '', trade.tags || '', trade.note || '',
+  ].filter(Boolean).join('\n');
   try {
-    if (navigator.share) await navigator.share({ title: 'Trade dossier', text });
-    else { await navigator.clipboard.writeText(text); ctx.toast('Dossier copied', { tone: 'ok' }); }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      ctx.toast('Dossier copied', { tone: 'ok' });
+    } else if (navigator.share) await navigator.share({ title: 'Trade dossier', text });
+    else throw new Error('Clipboard is unavailable in this browser.');
   } catch (error) {
     if (error.name !== 'AbortError') ctx.toast(error.message, { tone: 'error' });
   }
@@ -260,8 +375,8 @@ async function shareTradeText(ctx, trade) {
  * The renderer, presets, theme stocks, canvas export and safe image relay are
  * shared; only the controls and chrome are Bento. No Classic modal is mounted.
  */
-export async function openShareCardSheet(ctx, trade) {
-  const sheet = bentoSheet({ eyebrow: 'JOURNAL / SHARE RESULT', title: 'Trade card' });
+export async function openShareCardSheet(ctx, trade, options = {}) {
+  const sheet = bentoSheet({ eyebrow: 'JOURNAL / SHARE RESULT', title: 'Trade card', stack: options.stack });
   sheet.panel.classList.add('b-share-sheet');
   const objectUrls = new Set();
   const preview = tile({ wide: true, pad: 'lg' }, hint('Preparing preview…'));

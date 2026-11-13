@@ -18,6 +18,7 @@
  */
 
 import { api } from './api.js';
+import { journalPnl } from './journal-values.js';
 import { button, chip, el, field, modal, mono, render, sectionLabel } from './ui.js';
 
 export const CARD = Object.freeze({ width: 1200, height: 934 });
@@ -83,18 +84,13 @@ function strategyList(trade) {
   return [...new Set(list.map(clean).filter(Boolean))];
 }
 
-function pnlValue(trade) {
-  if (typeof trade.pnlValue === 'number' && Number.isFinite(trade.pnlValue)) return trade.pnlValue;
-  const raw = clean(trade.pnl).replace(/[^\d.,+-]/g, '').replace(/,/g, '');
-  const parsed = Number.parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function outcomeOf(trade, value) {
   const raw = clean(trade.outcome || trade.result).toUpperCase();
   if (raw === 'WIN' || raw === 'LOSS' || raw === 'BE') return raw;
   if (raw === 'BREAKEVEN' || raw === 'BREAK EVEN') return 'BE';
-  // A missing P&L is an undecided entry, not a flat close.
+  if (raw === 'OPEN' || raw === 'RUNNING' || raw === 'ACTIVE') return 'OPEN';
+  if (raw === 'ANALYSIS' || raw === 'IDEA' || raw === 'PLAN') return 'ANALYSIS';
+  // Older rows without a status still use the legacy sign-based fallback.
   if (value == null) return 'OPEN';
   return value > 0 ? 'WIN' : value < 0 ? 'LOSS' : 'BE';
 }
@@ -104,8 +100,11 @@ function outcomeOf(trade, value) {
  * strings so the renderer can hide their blocks without reflowing the card.
  */
 export function shareCardModel(trade, { timeframe = '', chartLabel = '', name = '' } = {}) {
-  const value = pnlValue(trade);
-  const result = outcomeOf(trade, value);
+  const recorded = journalPnl(trade);
+  const result = outcomeOf(trade, recorded);
+  // A plan may store a projected number, but it is not realised profit or loss.
+  const closed = result === 'WIN' || result === 'LOSS' || result === 'BE';
+  const value = closed ? recorded : null;
   const strategies = strategyList(trade);
   const timeframeText = clean(trade.timeframe) || clean(timeframe);
   const direction = clean(trade.direction).toUpperCase();
@@ -116,7 +115,8 @@ export function shareCardModel(trade, { timeframe = '', chartLabel = '', name = 
     { label: 'STRATEGIES', value: strategies.join(' · ') },
     { label: 'TAGS', value: clean(trade.tags) },
     { label: 'ENTRY', value: clean(trade.entry) },
-    { label: 'EXIT', value: clean(trade.exit) },
+    { label: 'STOP', value: clean(trade.stop) },
+    { label: closed ? 'EXIT' : 'TARGET', value: clean(closed ? trade.exit : trade.target) },
   ].filter((cell) => cell.value).slice(0, 3);
   return {
     date: clean(trade.journalDate),

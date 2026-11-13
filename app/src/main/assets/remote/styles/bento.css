@@ -874,7 +874,6 @@ p { margin: 0; }
 .b-dossier-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .b-dossier-actions > :first-child { grid-column: 1 / -1; }
 .b-dossier-sheet { max-width: 650px; }
-.b-journal-inspector { display: none; }
 .b-ai-message { min-width: 0; display: grid; gap: 12px; }
 .b-ai-message-meta { font-size: 10px; padding-block: 6px; }
 .b-ai-message-meta .b-flower { width: 24px; height: 24px; }
@@ -1230,7 +1229,6 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-dossier--tiles .b-dossier-chart > :not(.b-motif) { position: relative; z-index: 1; }
 .b-dossier-chart__frame { position: relative; border-radius: 16px; background: var(--page); overflow: hidden; }
 .b-dossier-chart__frame img { display: block; width: 100%; max-height: 190px; object-fit: contain; cursor: zoom-in; }
-.b-dossier-chart__frame.is-expanded img { max-height: none; cursor: zoom-out; }
 .b-dossier-chart__frame .b-circle { position: absolute; right: 10px; bottom: 10px; background: var(--surface); }
 .b-dossier-chart__dots { display: flex; align-items: center; gap: 5px; }
 .b-dossier-chart__dots span { width: 8px; height: 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 28%, transparent); }
@@ -1354,3 +1352,135 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-journal-metric__bars .is-accent { background: var(--accent); }
 .b-journal-card__preview--empty { display: none; }
 .b-dossier-grid__caption { display: block; margin: 4px 2px -2px; opacity: .6; }
+
+/* Reference dossier: eight numbered cells, each with its own mark and ornament.
+   These surfaces stay deep in light themes too; the action cell follows the
+   user's Bento accent and paired on-accent ink. */
+.b-sheet-layer:has(> .b-dossier-sheet) { align-items: center; padding: 16px; }
+.b-sheet.b-dossier-sheet {
+  width: min(440px, 100%); max-width: 440px; max-height: calc(100dvh - 32px);
+  border: 1px solid var(--hairline); border-radius: 30px; padding: 18px 16px 24px;
+}
+.b-dossier-sheet > .b-sheet__handle { display: none; }
+.b-dossier-sheet .b-dossier--tiles { gap: 10px; }
+.b-dossier--tiles .b-dossier-top { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.b-dossier--tiles .b-dossier-top .b-circle { width: 44px; height: 44px; }
+.b-dossier-top__center strong { text-align: center; overflow-wrap: anywhere; }
+.b-dossier-chips { flex-wrap: nowrap; min-width: 0; padding: 4px 2px; }
+.b-dossier-chips .b-chip { padding: 10px 13px; min-width: 0; }
+.b-dossier-chips__direction { display: inline-flex; align-items: center; gap: 6px; }
+.b-dossier-chips__result { margin-left: auto; }
+.b-dossier-chips__pnl { margin-left: 0; font: 700 21px/1 'Space Grotesk', sans-serif; white-space: nowrap; }
+.b-dossier--tiles .b-dossier-tile {
+  min-height: 164px; padding: 16px 17px; border: 0; border-radius: 28px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+  isolation: isolate;
+}
+.b-dossier-tile__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.b-dossier-tile__index { color: currentColor; opacity: .64; letter-spacing: .12em; }
+.b-dossier-tile__bottom { display: grid; align-content: end; gap: 6px; }
+.b-dossier--tiles .b-dossier-tile .b-label { font-size: 9px; letter-spacing: .18em; }
+.b-dossier-tile__value { font-size: 24px; line-height: 1.04; }
+.b-dossier-tile--date .b-dossier-tile__value { font-size: clamp(16px, 4.6vw, 20px); }
+.b-dossier-tile--time .b-dossier-tile__value { font-size: 31px; }
+.b-dossier-tile__value--sm { font-size: 15px; line-height: 1.25; }
+.b-dossier-badge { position: relative; display: inline-grid; place-items: center; flex: none; color: var(--badge-bg); }
+.b-dossier-badge > svg { position: absolute; inset: 0; margin: auto; }
+.b-dossier-badge > .b-dossier-badge__shape { width: 100%; height: 100%; }
+.b-dossier-badge > svg:not(.b-dossier-badge__shape) { color: var(--badge-ink); stroke-width: 2.5; }
+.b-dossier-motif { position: absolute; z-index: 0; right: 0; bottom: 0; width: 82%; height: 64%; color: var(--motif-color); opacity: .34; pointer-events: none; }
+.b-dossier-motif svg { width: 100%; height: 100%; }
+.b-dossier-tile > :not(.b-dossier-motif) { position: relative; z-index: 1; min-width: 0; }
+.b-dossier-tile--date {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--violet) 63%, #211d50), color-mix(in srgb, var(--violet) 43%, #181744));
+  color: #f5f2ff; --badge-bg: var(--accent); --badge-ink: var(--on-accent); --motif-color: #c9bff5;
+}
+.b-dossier-tile--time {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--navy) 85%, #1b3161), #14224a);
+  color: #eaf3ff; --badge-bg: #dbe6ff; --badge-ink: #14224a; --motif-color: #9fb4e6;
+}
+.b-dossier-tile--entry {
+  background: linear-gradient(165deg, var(--accent), color-mix(in srgb, var(--accent) 90%, #546013));
+  color: var(--on-accent); --badge-bg: var(--on-accent); --badge-ink: var(--accent); --motif-color: var(--on-accent);
+}
+.b-dossier-tile--stop {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--plum) 78%, #36192b), #3c1730);
+  color: #ffe6f0; --badge-bg: #ffc2d6; --badge-ink: #3c1730; --motif-color: #ff8fb0;
+}
+.b-dossier-tile--target {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--teal) 78%, #17473c), #10342b);
+  color: #e7fff5; --badge-bg: #6fe0b4; --badge-ink: #10342b; --motif-color: #6fe0b4;
+}
+.b-dossier-tile--risk {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--plum) 20%, #5a2f20), #3a1d14);
+  color: #fff1e8; --badge-bg: #ffb08a; --badge-ink: #341a12; --motif-color: #ffb08a;
+}
+.b-dossier-tile--strategy {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--violet) 40%, #221658), #271c63);
+  color: #f5f2ff; --badge-bg: #b9a9ff; --badge-ink: #271c63; --motif-color: #b9a9ff;
+}
+.b-dossier-tile--tags {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--violet) 22%, #302c5a), #2a2554);
+  color: #f5f2ff; --badge-bg: #e6e0ff; --badge-ink: #2a2554; --motif-color: #e6e0ff;
+}
+.b-dossier-tile__chips .b-chip { background: rgba(0, 0, 0, .28); color: inherit; border: 0; }
+.b-dossier-exit { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); }
+.b-dossier--tiles .b-dossier-chart { background: linear-gradient(165deg, color-mix(in srgb, var(--navy) 85%, #1b3161), #14224a); color: #eaf3ff; border: 0; border-radius: 28px; }
+.b-dossier-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.b-dossier-section-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.b-dossier-badge--chart { --badge-bg: #dbe6ff; --badge-ink: #14224a; }
+.b-dossier-badge--notes { --badge-bg: #6fe0b4; --badge-ink: #10342b; }
+.b-dossier-chart__label { color: #b9caee !important; }
+.b-dossier-chart__image { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.b-dossier-chart__frame .b-dossier-chart__image img { width: 100%; }
+.b-dossier--tiles .b-dossier-note { display: grid; gap: 10px; background: linear-gradient(165deg, color-mix(in srgb, var(--teal) 78%, #17473c), #10342b); color: #e7fff5; border: 0; border-radius: 28px; }
+.b-dossier--tiles .b-dossier-note .b-dossier-prose { font-size: 16px; line-height: 1.4; }
+.b-dossier--tiles .b-dossier-actions .b-btn { min-height: 53px; }
+.b-dossier--tiles .b-dossier-actions__aux { display: flex; grid-column: 1 / -1; min-height: 42px !important; }
+@media (max-width: 720px) {
+  .b-sheet-layer:has(> .b-dossier-sheet) { padding: 0; }
+  .b-sheet.b-dossier-sheet { width: 100%; max-width: none; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; padding-top: max(18px, env(safe-area-inset-top)); }
+}
+/* The decorative SVG is absolutely positioned, never a flex/grid child. */
+.b-dossier--tiles .b-dossier-tile > .b-dossier-motif { position: absolute; z-index: 0; }
+.b-dossier-extra { display: grid; gap: 8px; background: var(--surface); }
+.b-dossier-extra .b-dossier-prose { margin: 0; color: var(--ink); }
+/* Optional editor details stay out of the way, but every saved field and
+   caption remains editable without hiding overflow images. */
+.b-journal-editor-details { border: 1px solid var(--hairline); border-radius: 20px; background: var(--surface); }
+.b-journal-editor-details > summary { padding: 16px 20px; cursor: pointer; font-weight: 600; }
+.b-journal-editor-details > .b-tile { border: 0; }
+.b-journal-editor-image { flex: 1 1 145px; min-width: 125px; max-width: 220px; }
+.b-journal-editor-image img { aspect-ratio: 16 / 9; object-fit: contain; background: var(--page); }
+.b-journal-editor-image .b-input { min-width: 0; }
+
+/* The saved chart has its own stacked, keyboard-accessible viewer. */
+.b-sheet-layer:has(> .b-dossier-lightbox) { align-items: center; padding: 16px; }
+.b-sheet.b-dossier-lightbox {
+  width: min(1100px, 100%); max-height: calc(100dvh - 32px); height: min(920px, calc(100dvh - 32px));
+  display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--hairline);
+  border-radius: 28px; padding: 20px;
+}
+.b-dossier-lightbox > .b-sheet__handle { display: none; }
+.b-dossier-lightbox > .b-sheet__head { flex: none; }
+.b-dossier-lightbox > .b-sheet__head > div { min-width: 0; }
+.b-dossier-lightbox > .b-sheet__head .b-title {
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.b-dossier-lightbox > .b-stack { display: flex; flex: 1; min-height: 0; }
+.b-dossier-lightbox__content { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; gap: 12px; }
+.b-dossier-lightbox__viewport {
+  flex: 1; min-width: 0; min-height: 0; overflow: auto; display: grid; place-items: center;
+  background: var(--surface); border-radius: 18px;
+}
+.b-dossier-lightbox__viewport img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+.b-dossier-lightbox__viewport.is-actual { display: block; place-items: normal; }
+.b-dossier-lightbox__viewport.is-actual img { max-width: none; max-height: none; }
+.b-dossier-lightbox__viewport > .b-hint { padding: 20px; text-align: center; }
+@media (max-width: 720px) {
+  .b-sheet-layer:has(> .b-dossier-lightbox) { padding: 0; }
+  .b-sheet.b-dossier-lightbox {
+    width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0;
+    padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+  }
+}

@@ -244,7 +244,7 @@ object RemoteJson {
             .put("wins", stats.wins)
             .put("losses", stats.losses)
             .put("breakeven", stats.breakeven)
-            .put("winRate", winRate(stats.wins, stats.losses))
+            .put("winRate", winRate(stats.wins, stats.losses) ?: JSONObject.NULL)
             .num("net", stats.net)
             .num("grossProfit", stats.grossProfit)
             .num("grossLoss", stats.grossLoss)

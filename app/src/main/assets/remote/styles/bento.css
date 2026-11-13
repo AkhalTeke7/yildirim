@@ -1150,3 +1150,207 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
    Classic palette can redefine --accent. Theme changes update them naturally. */
 :root { --b-market-accent: var(--accent); --b-market-on-accent: var(--on-accent); }
 .b-market-picker { --accent: var(--b-market-accent); --on-accent: var(--b-market-on-accent); }
+
+/* Journal / Share result — the press-card sheet from the mobile Bento kit. */
+.b-share-sheet .b-sheet__head { align-items: flex-start; margin-bottom: 18px; }
+.b-share-sheet .b-sheet__eyebrow { color: var(--rose); letter-spacing: .22em; }
+.b-share-sheet .b-sheet__head h2 {
+  font: 700 34px/1.05 'Space Grotesk', sans-serif;
+  letter-spacing: -.055em;
+  margin-top: 5px;
+}
+.b-share-sheet .b-sheet__head .b-circle { background: var(--surface); border: 1px solid var(--hairline); }
+.b-share-sheet > .b-stack { gap: 14px; }
+.b-share-sheet > .b-stack > .b-label {
+  font: 700 10px/1.2 'JetBrains Mono', monospace;
+  letter-spacing: .2em;
+  color: var(--ink-dim);
+  margin-top: 4px;
+}
+.b-share-sheet .b-tile { padding: 14px; background: var(--surface); border-radius: 24px; }
+.b-share-sheet .b-share-canvas {
+  display: block; width: auto; max-width: 100%; height: auto;
+  max-height: 62dvh; margin: 0 auto; border-radius: 14px;
+}
+.b-share-sheet .b-input { border-radius: 20px; background: var(--surface); }
+.b-share-choice { flex: 0 0 112px; min-width: 112px; padding: 6px; border-radius: 16px; }
+.b-share-choice--selected { border: 2px solid var(--accent); padding: 5px; }
+.b-share-choice__label { font-size: 10px; color: var(--ink); }
+.b-share-choice--selected .b-share-choice__label { color: var(--ink); }
+.b-share-standalone { display: flex; }
+.b-share-charts { display: flex; flex-wrap: wrap; gap: 8px; }
+.b-share-stocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.b-share-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 46px; padding: 10px 16px; border-radius: 999px;
+  border: 1px solid var(--hairline); background: var(--surface); color: var(--ink);
+  font: 600 11px/1.2 'JetBrains Mono', monospace; cursor: pointer;
+}
+.b-share-pill--selected { border: 2px solid var(--accent); padding: 9px 15px; color: var(--accent); }
+.b-share-pill__dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--hairline); }
+.b-share-stocks .b-share-pill { width: 100%; justify-content: flex-start; }
+.b-share-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.b-share-actions .b-btn { width: 100%; min-height: 50px; }
+.b-share-note { font: 400 11px/1.7 'JetBrains Mono', monospace !important; color: var(--ink-soft) !important; }
+
+/* Per-card / per-tile background motifs: rings, dotted equity, columns, clock,
+   calendar dots, down arrow, target and ruled notes. They are ink, not data. */
+.b-motif { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.b-motif svg { display: block; width: 100%; height: 100%; }
+.b-motif--notes, .b-motif--plain { opacity: .8; }
+
+/* Dossier view: a bento of execution tiles, each with its own background mark. */
+.b-dossier--tiles { gap: 10px; }
+.b-dossier--tiles .b-dossier-top {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; align-items: center; gap: 8px;
+}
+.b-dossier-top__center { display: grid; justify-items: center; gap: 3px; min-width: 0; }
+.b-dossier-top__center strong { font: 700 19px/1.2 'Space Grotesk', sans-serif; letter-spacing: -.035em; }
+.b-dossier-top__eyebrow { color: var(--rose); font-size: 9px; letter-spacing: .14em; }
+.b-dossier-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.b-dossier-chips__outcome { background: var(--surface-2); color: var(--ink); }
+.b-dossier-chips__pnl { margin-left: auto; font: 700 13px 'JetBrains Mono', monospace; }
+.b-dossier-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.b-dossier--tiles .b-dossier-tile {
+  position: relative; min-height: 132px; padding: 14px; border-radius: 22px;
+  display: grid; align-content: end; gap: 9px; overflow: hidden;
+}
+.b-dossier--tiles .b-dossier-tile > :not(.b-motif) { position: relative; z-index: 1; min-width: 0; }
+.b-dossier--tiles .b-dossier-tile .b-label { color: color-mix(in srgb, currentColor 65%, transparent); }
+.b-dossier-tile__value {
+  display: block; font: 700 20px/1.1 'Space Grotesk', sans-serif; letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+.b-dossier-tile__value--sm { font-size: 13px; line-height: 1.35; }
+.b-dossier-tile__chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.b-dossier-tile__chips .b-chip { padding: 5px 9px; font-size: 9px; }
+.b-dossier--tiles .b-dossier-chart,
+.b-dossier--tiles .b-dossier-note { grid-column: 1 / -1; }
+.b-dossier--tiles .b-dossier-chart { min-height: 270px; display: grid; align-content: start; gap: 12px; }
+.b-dossier--tiles .b-dossier-chart > :not(.b-motif) { position: relative; z-index: 1; }
+.b-dossier-chart__frame { position: relative; border-radius: 16px; background: var(--page); overflow: hidden; }
+.b-dossier-chart__frame img { display: block; width: 100%; max-height: 190px; object-fit: contain; cursor: zoom-in; }
+.b-dossier-chart__frame.is-expanded img { max-height: none; cursor: zoom-out; }
+.b-dossier-chart__frame .b-circle { position: absolute; right: 10px; bottom: 10px; background: var(--surface); }
+.b-dossier-chart__dots { display: flex; align-items: center; gap: 5px; }
+.b-dossier-chart__dots span { width: 8px; height: 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 28%, transparent); }
+.b-dossier-chart__dots .is-active { width: 20px; background: var(--accent); }
+.b-dossier--tiles .b-dossier-note { position: relative; min-height: 110px; overflow: hidden; }
+.b-dossier--tiles .b-dossier-note > :not(.b-motif) { position: relative; z-index: 1; }
+.b-dossier--tiles .b-dossier-note .b-dossier-prose { color: currentColor; margin-top: 0; }
+.b-dossier--tiles .b-dossier-actions { grid-template-columns: 1fr 1fr; gap: 8px; }
+.b-dossier--tiles .b-dossier-actions > :first-child { grid-column: auto; }
+.b-dossier--tiles .b-dossier-actions .b-btn { width: 100%; }
+.b-dossier-actions__aux { display: none; }
+
+/* ------------------------------------------------------- Journal · dossiers */
+.b-journal-page { gap: 14px; padding-bottom: 92px; }
+.b-journal-page > .b-tile { border-radius: 32px; }
+.b-journal-card {
+  position: relative; display: grid; gap: 0; align-content: start;
+  width: 100%; min-height: 0; padding: 20px; overflow: hidden;
+  text-align: left; border: 1px solid transparent; border-radius: 32px;
+}
+.b-journal-card > :not(.b-motif) { position: relative; z-index: 1; min-width: 0; }
+.b-journal-card__top { display: flex; align-items: center; gap: 8px; }
+.b-journal-card__badge {
+  padding: 11px 17px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font: 700 10px/1 'JetBrains Mono', monospace; letter-spacing: .18em;
+}
+.b-journal-card__preview {
+  flex: 0 0 46px; width: 46px; height: 46px; border-radius: 14px; overflow: hidden;
+  background: rgba(0, 0, 0, .28);
+}
+.b-journal-card__preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.b-journal-card__preview--empty {
+  display: grid; place-items: center; font: 700 7px/1.2 'JetBrains Mono', monospace;
+  color: color-mix(in srgb, currentColor 60%, transparent);
+}
+.b-journal-card__top .b-mono { margin-left: auto; font-size: 10px; opacity: .7; }
+.b-journal-card__pnl { font: 700 15px/1 'Space Grotesk', sans-serif; letter-spacing: -.03em; color: var(--accent); }
+.b-journal-card__pnl.is-negative { color: var(--rose); }
+.b-journal-card__identity { display: flex; align-items: center; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.b-journal-card__identity > strong {
+  font: 700 clamp(30px, 9vw, 38px)/1.02 'Space Grotesk', sans-serif;
+  letter-spacing: -.055em; color: inherit; overflow-wrap: anywhere;
+}
+.b-journal-card__direction { display: inline-flex; align-items: center; gap: 6px; letter-spacing: .16em; }
+.b-journal-card__direction svg { width: 13px; height: 13px; }
+.b-journal-card__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.b-journal-card__chips .b-chip { background: color-mix(in srgb, var(--ink) 8%, transparent); border: 0; }
+.b-journal-card__tag { font-family: 'JetBrains Mono', monospace; font-size: 10px !important; }
+.b-journal-card__note {
+  margin: 12px 0 0; font-size: 12px; line-height: 1.5;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.b-journal-card__levels { display: flex; gap: 6px; margin-top: 12px; }
+.b-journal-card__level {
+  flex: 1; min-width: 0; display: grid; gap: 4px; padding: 9px 11px; border-radius: 14px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.b-journal-card__level .b-label { font-size: 8px; letter-spacing: .16em; color: color-mix(in srgb, currentColor 62%, transparent); }
+.b-journal-card__level strong {
+  font: 700 13px/1.1 'Space Grotesk', sans-serif; letter-spacing: -.02em; overflow-wrap: anywhere;
+}
+.b-journal-card__foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  font-size: 10px; opacity: .8;
+}
+.b-journal-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--desktop-gap, 14px); }
+.b-journal-metric { position: relative; display: grid; align-content: start; gap: 8px; overflow: hidden; border-radius: 28px; min-height: 150px; }
+.b-journal-metric__value { font: 700 clamp(30px, 4vw, 44px)/1 'Space Grotesk', sans-serif; letter-spacing: -.055em; }
+.b-journal-metric--win .b-journal-metric__value { color: var(--on-accent); }
+.b-journal-metric .b-label { color: color-mix(in srgb, currentColor 70%, transparent); }
+.b-journal-metric__donut { width: 84px; opacity: .95; }
+.b-journal-metric__donut .b-donut__center { display: none; }
+.b-journal-metric__bars { display: flex; align-items: flex-end; gap: 8px; height: 54px; }
+.b-journal-metric__bars span { width: 26px; border-radius: 8px 8px 3px 3px; background: color-mix(in srgb, currentColor 34%, transparent); }
+.b-journal-metric__bars span:first-child { background: var(--accent); }
+.b-journal-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.b-journal-search { display: flex; align-items: center; gap: 9px; }
+.b-journal-search .b-input { flex: 1; }
+.b-journal-search-tile { display: grid; gap: 9px; }
+.b-journal-action-grid, .b-journal-transfer { display: grid; gap: 8px; }
+.b-journal-more {
+  display: grid; place-items: center; gap: 8px; width: 100%; min-height: 130px;
+  border-radius: 26px; color: var(--ink-soft); text-align: center;
+}
+.b-journal-more .b-label { letter-spacing: .16em; }
+.b-journal-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+/* The handset journal opens on the dossier stack itself: the summary row and
+   the page title would push card #01 below the fold, so the filing controls
+   follow the cards instead of preceding them. */
+.b-journal-card.b-list-row { background: var(--surface); color: var(--ink); }
+.b-journal-card.b-tile--violet { background: var(--violet); color: var(--on-violet); }
+.b-journal-card.b-tile--navy { background: var(--navy); color: var(--on-navy); }
+.b-journal-card.b-tile--teal { background: var(--teal); color: var(--on-teal); }
+.b-journal-card.b-tile--plum { background: var(--plum); color: var(--on-plum); }
+.b-journal-card__rank { margin-left: 4px; opacity: .55; }
+@media (max-width: 420px) { .b-journal-card__rank { display: none; } }
+@media (max-width: 720px) {
+  .b-workspace--journal { grid-template-columns: minmax(0, 1fr); }
+  .b-workspace--journal > .b-region {
+    display: grid; grid-column: 1; gap: 12px; align-content: start;
+  }
+  .b-workspace--journal > .b-region--heading,
+  .b-workspace--journal > .b-region--hero,
+  .b-workspace--journal > .b-region--metrics { display: none; }
+  .b-workspace--journal > .b-region--dossiers { order: 0; }
+  .b-workspace--journal > .b-region--folders { order: 1; }
+  .b-workspace--journal > .b-region--search { order: 2; }
+  .b-workspace--journal > .b-region--filters { order: 3; }
+  .b-workspace--journal > .b-region--actions { order: 4; }
+  .b-workspace--journal > .b-region--transfer { order: 5; }
+  .b-workspace--journal > .b-region--folders .b-scroll-x { flex-wrap: wrap; }
+  .b-workspace--journal > .b-region--filters .b-journal-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Motifs are ornament anchored where the kit prints them, never a wash. */
+.b-journal-card > .b-motif { inset: -20px -30px auto auto; width: 62%; height: 74%; }
+.b-dossier-tile > .b-motif { inset: -12px -18px auto auto; width: 70%; height: 70%; }
+.b-dossier-chart > .b-motif { inset: 0; width: 100%; height: 100%; }
+.b-dossier-note > .b-motif { inset: 0; width: 100%; height: 100%; }
+.b-journal-metric__bars .is-accent { background: var(--accent); }
+.b-journal-card__preview--empty { display: none; }
+.b-dossier-grid__caption { display: block; margin: 4px 2px -2px; opacity: .6; }

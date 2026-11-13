@@ -16,8 +16,8 @@ import {
 } from '../actions.js';
 import { openTradeDetailSheet, openTradeEditorSheet, tradeDetailContent } from '../flows.js';
 import {
-  bar, btn, chip, circleBtn, crumb, donut, el, heroResult, hint, input, label,
-  mono, openSheet, render, scrollRow, select, signed, tile, titleRow,
+  btn, chip, donut, el, heroResult, hint, icon, input, label, mono, motif,
+  openSheet, render, scrollRow, select, tile, titleRow,
 } from '../kit.js';
 
 const SEARCH_FIELDS = ['pair', 'note', 'tag', 'tags', 'strategy', 'strategies', 'out', 'outcome', 'dir', 'direction', 'date'];
@@ -68,8 +68,10 @@ function download(name, text) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+const INITIAL_CARDS = 5;
+
 export default async function journalView(ctx) {
-  const page = el('div', { class: 'b-stack' });
+  const page = el('div', { class: 'b-stack b-journal-page' });
   let selectedId = ctx.parts[0] === 'trade' ? ctx.parts[1] : null;
   let detailDismissed = false;
   let disposed = false;
@@ -81,12 +83,14 @@ export default async function journalView(ctx) {
   let direction = '';
   let strategy = '';
   let sort = 'newest';
+  let pageLimit = INITIAL_CARDS;
   let data = { trades: [], stats: {}, folders: [], strategies: [], pairs: [] };
   let off = [];
 
   async function reload() {
     const [trades, stats, folders, strategies, pairs] = await Promise.all([
-      getTrades(), getStats(), getFolders(), getStrategies(), getJournalPairs(),
+      getTrades(), getStats({ journal: journal === 'all' ? 'all' : journal }),
+      getFolders(), getStrategies(), getJournalPairs(),
     ]);
     data = {
       trades: trades.trades || [], stats: stats || {},
@@ -101,6 +105,10 @@ export default async function journalView(ctx) {
     return [...data.trades].sort((a, b) =>
       String(b.journalDate || '').localeCompare(String(a.journalDate || '')) ||
       (b.createdAt || 0) - (a.createdAt || 0));
+  }
+  function rankFor(trade) {
+    const index = ordered().findIndex((entry) => String(entry.id) === String(trade.id));
+    return `#${String((index < 0 ? 0 : index) + 1).padStart(2, '0')}`;
   }
   function visible() {
     const tokens = searchTokens(search);
@@ -120,85 +128,201 @@ export default async function journalView(ctx) {
     if (sort === 'pair') return rows.sort((a, b) => String(a.pair).localeCompare(String(b.pair)));
     return rows;
   }
+  function pnlNumber(trade) {
+    const direct = Number(trade.pnlValue);
+    if (Number.isFinite(direct)) return direct;
+    const parsed = Number.parseFloat(String(trade.pnl || '0').replace(/[%\s,]/g, ''));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  function equitySeries() {
+    const reported = (data.stats.equity || []).map(Number).filter(Number.isFinite);
+    if (reported.length > 1) return reported;
+    const chronological = [...data.trades].sort((a, b) =>
+      String(a.journalDate || '').localeCompare(String(b.journalDate || '')) ||
+      (a.createdAt || 0) - (b.createdAt || 0));
+    let running = 0;
+    return chronological.map((trade) => (running += pnlNumber(trade)));
+  }
+  function computedProfitFactor() {
+    let gains = 0, losses = 0;
+    for (const trade of data.trades) {
+      const amount = pnlNumber(trade);
+      if (amount >= 0) gains += amount; else losses += Math.abs(amount);
+    }
+    return losses ? gains / losses : gains;
+  }
+  function summary() {
+    const reportedNet = Number(data.stats.net);
+    const net = Number.isFinite(reportedNet)
+      ? reportedNet : data.trades.reduce((sum, trade) => sum + pnlNumber(trade), 0);
+    const reportedFactor = Number(data.stats.profitFactor);
+    const profitFactor = Number.isFinite(reportedFactor) && reportedFactor > 0
+      ? reportedFactor : computedProfitFactor();
+    return {
+      net,
+      profitFactor,
+      winRate: Math.max(0, Math.min(100, Number(data.stats.winRate ?? 0))),
+      trades: Number(data.stats.trades ?? data.trades.length),
+      equity: equitySeries(),
+    };
+  }
+  const resetCards = () => { pageLimit = INITIAL_CARDS; };
+  // Any change to the result set re-opens the first dossier; closing the
+  // inspector explicitly keeps it closed until the next query change.
+  const refine = () => { pageLimit = INITIAL_CARDS; detailDismissed = false; paint(); };
 
-  function tradeRow(trade) {
-    const positive = Number(trade.pnlValue ?? Number.parseFloat(trade.pnl)) >= 0;
-    return el('button', { class: 'b-list-row b-trade-row', type: 'button',
-      'aria-pressed': String(String(selectedId) === String(trade.id)),
-      onClick: () => {
-        selectedId = trade.id; detailDismissed = false;
-        if (window.matchMedia('(min-width: 721px)').matches) paint();
-        else openTradeDetailSheet(ctx, trade, null, reload);
-      } },
-      (trade.images || [])[0] ? el('img', { class: 'b-dossier-preview b-desktop-only',
-        src: journalImageUrl(trade.images[0]), alt: 'Trade snapshot', loading: 'lazy' })
-        : el('span', { class: 'b-dossier-preview b-dossier-preview--empty b-desktop-only', text: 'No snapshot attached' }),
-      el('span', { class: 'b-tag', style: { background: positive ? 'var(--accent-deep)' : 'var(--plum)',
-        color: positive ? 'var(--on-accent)' : 'var(--on-plum)' },
-      text: String(trade.outcome || trade.result || (positive ? 'WIN' : 'LOSS')).slice(0, 4) }),
-      el('div', { class: 'b-grow' },
-        el('div', { class: 'b-list-row__title', text: trade.pair || '—' }),
-        el('div', { class: 'b-list-row__sub', text: `${(trade.strategies || []).join(', ') || trade.strategy || 'No strategy'} · ${trade.journalDate || ''}` }),
-        el('div', { class: 'b-trade-metadata', text: [trade.side || trade.direction, trade.entry ? `Entry ${trade.entry}` : '', trade.stop ? `SL ${trade.stop}` : '', trade.target ? `TP ${trade.target}` : '', trade.note].filter(Boolean).join(' · ') })),
-      el('div', { class: 'b-list-row__value', style: { color: positive ? 'var(--accent)' : 'var(--rose)' },
-        text: trade.pnl || `${signed(Number(trade.pnlValue || 0))}%` }));
+  function dossierCard(trade) {
+    const result = String(trade.outcome || trade.result || 'OPEN').toUpperCase();
+    const art = result === 'ANALYSIS' ? 'grid' : result === 'WIN' ? 'bars'
+      : result === 'LOSS' ? 'fall' : 'rings';
+    const tone = result === 'ANALYSIS' ? 'navy' : result === 'WIN' ? 'teal'
+      : result === 'LOSS' ? 'plum' : 'violet';
+    const badge = result.startsWith('ANAL') ? 'ANAL' : result.slice(0, 4);
+    const amount = pnlNumber(trade);
+    const pnlText = trade.pnl || `${amount >= 0 ? '+' : ''}${amount.toFixed(2)}%`;
+    const directionText = String(trade.direction || 'Long');
+    const directionIcon = el('span', { class: 'b-journal-card__direction b-chip b-chip--active b-chip--sm' },
+      icon('trend', 13), el('span', { text: directionText }));
+    const strategies = [...new Set([...(trade.strategies || []), trade.strategy].filter(Boolean))];
+    const tags = String(trade.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    const preview = (trade.images || [])[0];
+    const imageUrl = preview ? journalImageUrl(preview) : '';
+    const levels = [['ENTRY', trade.entry], ['SL', trade.stop], ['TP', trade.target || trade.exit]]
+      .filter(([, raw]) => raw);
+    const open = () => {
+      selectedId = trade.id; detailDismissed = false;
+      if (window.matchMedia('(min-width: 721px)').matches) paint();
+      else openTradeDetailSheet(ctx, trade, null, reload, { rank: rankFor(trade) });
+    };
+    return tile({
+      tone, pad: 'lg', class: 'b-journal-card b-list-row',
+      selected: String(selectedId) === String(trade.id), click: open,
+      attrs: {
+        dataset: { motif: art },
+        'aria-pressed': String(String(selectedId) === String(trade.id)),
+      },
+    },
+      motif(art),
+      el('div', { class: 'b-journal-card__top' },
+        imageUrl ? el('span', { class: 'b-journal-card__preview' },
+          el('img', { src: imageUrl, alt: `Saved chart for ${trade.pair || 'this trade'}`, loading: 'lazy' }))
+          : null,
+        el('span', { class: 'b-journal-card__badge', text: badge }),
+        mono(trade.journalDate || ''),
+        el('strong', { class: `b-journal-card__pnl${amount < 0 ? ' is-negative' : ''}`, text: pnlText }),
+        mono(rankFor(trade), 'b-journal-card__rank')),
+      el('div', { class: 'b-journal-card__identity' },
+        el('strong', { text: trade.pair || '—' }), directionIcon),
+      el('div', { class: 'b-journal-card__chips' },
+        ...strategies.map((name) => chip(name, { sm: true })),
+        ...tags.map((name) => chip(name, { sm: true, class: 'b-journal-card__tag' }))),
+      el('p', { class: 'b-journal-card__note', text: trade.note || '—' }),
+      levels.length ? el('div', { class: 'b-journal-card__levels' }, ...levels.map(([name, raw]) =>
+        el('span', { class: 'b-journal-card__level' }, label(name), el('strong', { text: String(raw) }))))
+        : null,
+      el('div', { class: 'b-journal-card__foot' },
+        mono(String(trade.timeframe || '1M').toUpperCase()),
+        mono(String(trade.journal || 'live').toUpperCase())));
+  }
+
+  function metricTiles(info) {
+    const ratio = Number.isFinite(info.profitFactor) ? info.profitFactor : 0;
+    const factorBars = [1, .55, .8, .38].map((share) =>
+      Math.min(100, Math.max(12, ratio * 20 * share)));
+    const win = tile({ tone: 'lime', pad: 'lg', class: 'b-journal-metric b-journal-metric--win' },
+      label('WIN RATE'),
+      el('strong', { class: 'b-journal-metric__value', text: `${Math.round(info.winRate)}%` }),
+      el('div', { class: 'b-journal-metric__donut' },
+        donut(info.winRate, { value: '', thickness: 10, color: 'var(--on-accent)',
+          track: 'color-mix(in srgb, var(--on-accent) 18%, transparent)' })));
+    const factor = tile({ tone: 'navy', pad: 'lg', class: 'b-journal-metric b-journal-metric--factor' },
+      label('PROFIT FACTOR'),
+      el('strong', { class: 'b-journal-metric__value', text: Number.isFinite(info.profitFactor)
+        ? info.profitFactor.toFixed(2) : '—' }),
+      el('div', { class: 'b-journal-metric__bars' },
+        ...factorBars.map((height, index) => el('span', {
+          style: { height: `${height}%` }, class: index === 0 ? 'is-accent' : '',
+        }))));
+    return el('div', { class: 'b-journal-metrics' }, win, factor);
   }
 
   function paint() {
     const focusedSearch = page.querySelector('.b-region--search input');
     const restoreSearch = focusedSearch === document.activeElement ? focusedSearch.selectionStart : null;
     const rows = visible();
-    if (!rows.some((trade) => String(trade.id) === String(selectedId))) selectedId = detailDismissed ? null : rows[0]?.id;
-    const stats = data.stats;
-    const equity = stats.equity || [];
+    const shownRows = rows.slice(0, pageLimit);
+    const hidden = Math.max(0, rows.length - shownRows.length);
+    if (selectedId && !rows.some((trade) => String(trade.id) === String(selectedId))) selectedId = null;
+    if (!selectedId && !detailDismissed) selectedId = rows[0]?.id ?? null;
+    const info = summary();
+    const folderName = data.folders.find((entry) => entry.id === journal)?.name;
+    const folderBadge = journal === 'all' ? 'All time' : (folderName || journal);
+    const moreTile = hidden ? tile({ dashed: true, pad: 'lg', class: 'b-journal-more',
+      click: () => { pageLimit = rows.length; paint(); } },
+      icon('plus', 18), label(`SHOW ${hidden} MORE DOSSIERS`)) : null;
     renderWorkspace(page, 'journal',
       region('heading', titleRow('Trade dossiers')),
       region('folders', scrollRow(
         chip('+ New', { onClick: () => openTradeEditorSheet(ctx, null, reload) }),
-        chip('All', { active: journal === 'all', onClick: () => { journal = 'all'; paint(); } }),
-        ...data.folders.map((entry) => chip(entry.name, { active: journal === entry.id, onClick: () => { journal = entry.id; paint(); } })))),
-      region('hero', heroResult({ value: Number(stats.net ?? 0), label: `Net result · ${stats.trades ?? data.trades.length} trades`,
-        badge: journal === 'all' ? 'All time' : journal, values: equity, tone: 'violet' })),
-      region('metrics', el('div', { class: 'b-grid b-grid--three' },
-        tile({ tone: 'lime', pad: 'sm' }, el('div', { style: { maxWidth: '92px', margin: '4px auto' } },
-          donut(Number(stats.winRate ?? 0), { value: `${Math.round(Number(stats.winRate ?? 0))}%`, thickness: 11 })), label('Win rate')),
-        tile({ tone: 'teal', pad: 'sm' }, label('W / L / BE'),
-          el('span', { class: 'b-tile__value b-tile__value--md', text: `${stats.wins ?? 0}/${stats.losses ?? 0}/${stats.breakeven ?? 0}` }),
-          bar(Number(stats.winRate ?? 0), { color: 'var(--accent)' })),
-        tile({ tone: 'navy', pad: 'sm' }, label('Trades'), el('span', { class: 'b-tile__value', text: String(stats.trades ?? data.trades.length) })))),
-      region('search', tile({ wide: true, pad: 'lg' }, label('Find a dossier'),
-        input({ value: search, placeholder: 'Search a pair, strategy, tag, note…', label: 'Search',
-          onInput: (value) => { search = value; paint(); } }),
-        hint(`${rows.length} of ${data.trades.length} shown · field:value, "phrase", -exclude`))),
-      region('filters', el('div', { class: 'b-grid' },
-        tile({ pad: 'lg' }, label('Pair'), select([{ id: '', label: 'All pairs' }, ...[...new Set(data.trades.map((t) => t.pair))].map((p) => ({ id: p, label: p }))], pair, (v) => { pair = v; paint(); })),
-        tile({ pad: 'lg' }, label('Outcome'), select([{ id: '', label: 'All' }, ...['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'].map((o) => ({ id: o, label: o }))], outcome, (v) => { outcome = v; paint(); })),
-        tile({ pad: 'lg' }, label('Direction'), select([{ id: '', label: 'All' }, ...['Long', 'Short', 'Analysis'].map((d) => ({ id: d, label: d }))], direction, (v) => { direction = v; paint(); })),
-        tile({ pad: 'lg' }, label('Strategy'), select([{ id: '', label: 'All' }, ...data.strategies.map((s) => ({ id: s.name, label: s.name }))], strategy, (v) => { strategy = v; paint(); })),
-        tile({ pad: 'lg' }, label('Sort'), select([{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }, { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], sort, (v) => { sort = v; paint(); })))),
-      region('actions', el('div', { class: 'b-grid' },
+        chip('All', { active: journal === 'all', onClick: () => { journal = 'all'; detailDismissed = false; resetCards(); reload(); } }),
+        ...data.folders.map((entry) => chip(entry.name, {
+          active: journal === entry.id, onClick: () => { journal = entry.id; detailDismissed = false; resetCards(); reload(); },
+        })))),
+      region('hero', heroResult({
+        value: info.net, label: `Net result · ${info.trades} trades`,
+        badge: folderBadge, values: info.equity, tone: 'violet',
+      })),
+      region('metrics', metricTiles(info)),
+      region('search', tile({ wide: true, pad: 'lg', class: 'b-journal-search-tile' },
+        label('FIND A DOSSIER'),
+        el('div', { class: 'b-journal-search' }, icon('search', 16),
+          input({ value: search, placeholder: 'Search a pair, strategy, tag, note…', label: 'Search',
+            onInput: (value) => { search = value; refine(); } })),
+        hint(`${shownRows.length} of ${data.trades.length} shown · field:value, "phrase", -exclude`))),
+      region('filters', el('div', { class: 'b-journal-filters' },
+        tile({ pad: 'lg' }, label('PAIR'), select([{ id: '', label: 'All pairs' },
+          ...[...new Set(data.trades.map((t) => t.pair))].map((p) => ({ id: p, label: p }))], pair,
+          (v) => { pair = v; refine(); })),
+        tile({ pad: 'lg' }, label('OUTCOME'), select([{ id: '', label: 'All' },
+          ...['WIN', 'LOSS', 'BE', 'OPEN', 'ANALYSIS'].map((o) => ({ id: o, label: o }))], outcome,
+          (v) => { outcome = v; refine(); })),
+        tile({ pad: 'lg' }, label('DIRECTION'), select([{ id: '', label: 'All' },
+          ...['Long', 'Short', 'Analysis'].map((d) => ({ id: d, label: d }))], direction,
+          (v) => { direction = v; refine(); })),
+        tile({ pad: 'lg' }, label('STRATEGY'), select([{ id: '', label: 'All' },
+          ...data.strategies.map((s) => ({ id: s.name, label: s.name }))], strategy,
+          (v) => { strategy = v; refine(); })),
+        tile({ pad: 'lg' }, label('SORT'), select([{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' },
+          { id: 'best', label: 'Best' }, { id: 'worst', label: 'Worst' }, { id: 'pair', label: 'Pair' }], sort,
+          (v) => { sort = v; refine(); })))),
+      region('actions', el('div', { class: 'b-journal-action-grid' },
         btn('New trade', { icon: 'plus', wide: true, onClick: () => openTradeEditorSheet(ctx, null, reload) }),
         btn('Manage', { icon: 'sliders', variant: 'ghost', wide: true, onClick: manageSheet }))),
-      region('transfer', el('div', { class: 'b-row b-row--wrap' },
-        btn('Export JSON', { sm: true, variant: 'ghost', onClick: async () => {
+      region('transfer', el('div', { class: 'b-journal-transfer' },
+        btn('Export JSON', { sm: true, variant: 'ghost', wide: true, onClick: async () => {
           const answer = await report(ctx, () => getJournalExport(journal === 'all' ? '' : journal), 'Journal exported');
           if (answer.ok) download(`yildirim-journal-${new Date().toISOString().slice(0, 10)}.json`, answer.result);
         } }),
-        btn('Import JSON', { sm: true, variant: 'ghost', onClick: () => importSheet() }),
-        btn('Analyze', { sm: true, variant: 'ghost', onClick: () => ctx.go('analysis') }))),
-      region('dossiers', rows.length ? el('div', { class: 'b-list' }, ...rows.map(tradeRow))
+        btn('Import JSON', { sm: true, variant: 'ghost', wide: true, onClick: () => importSheet() }),
+        btn('Analyze', { sm: true, variant: 'violet', wide: true, onClick: () => ctx.go('analysis') }))),
+      region('dossiers', rows.length ? el('div', { class: 'b-list b-journal-list' },
+        ...shownRows.map(dossierCard), moreTile)
         : tile({ wide: true, pad: 'lg' }, label('No dossiers match'), hint('Clear a filter or file the first one.'))),
       region('detail', detailHost));
     paintDetail();
-    if (restoreSearch != null) { const field = page.querySelector('.b-region--search input'); field?.focus(); field?.setSelectionRange(restoreSearch, restoreSearch); }
+    if (restoreSearch != null) {
+      const field = page.querySelector('.b-region--search input');
+      field?.focus(); field?.setSelectionRange(restoreSearch, restoreSearch);
+    }
   }
-
 
   function paintDetail() {
     const trade = data.trades.find((entry) => String(entry.id) === String(selectedId));
     const desktop = window.matchMedia('(min-width: 721px)').matches;
     page.classList.toggle('has-dossier', Boolean(trade && desktop));
+    if (!detailDismissed && !trade) detailHost.replaceChildren();
     render(detailHost, desktop && trade ? tradeDetailContent(ctx, trade, {
+      rank: rankFor(trade),
       close: () => { selectedId = null; detailDismissed = true; paint(); }, reload,
       onDeleted: () => { selectedId = null; detailDismissed = false; },
     }) : null);
@@ -208,8 +332,8 @@ export default async function journalView(ctx) {
     picker.addEventListener('change', async () => {
       const file = picker.files?.[0]; if (!file) return;
       try {
-        const document = JSON.parse(await file.text());
-        const answer = await report(ctx, () => importJournal(document), 'Imported');
+        const payload = JSON.parse(await file.text());
+        const answer = await report(ctx, () => importJournal(payload), 'Imported');
         if (answer.ok) await reload();
       } catch (error) { ctx.toast(error.message, { tone: 'error' }); }
     });
@@ -254,7 +378,9 @@ export default async function journalView(ctx) {
   if (ctx.parts[0] === 'new' || ctx.params?.new === '1') openTradeEditorSheet(ctx, null, reload);
   if (ctx.parts[0] === 'trade' && ctx.parts[1]) {
     const trade = data.trades.find((entry) => String(entry.id) === decodeURIComponent(ctx.parts[1]));
-    if (trade && !window.matchMedia('(min-width: 721px)').matches) openTradeDetailSheet(ctx, trade, null, reload);
+    if (trade && !window.matchMedia('(min-width: 721px)').matches) {
+      openTradeDetailSheet(ctx, trade, null, reload, { rank: rankFor(trade) });
+    }
   }
   off = [onDesktopEnter(paint),
     ctx.on?.('journal.changed', () => reload()),

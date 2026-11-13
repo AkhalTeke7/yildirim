@@ -397,6 +397,56 @@ export function streak(list) {
 }
 
 /**
+ * A card/tile's own background language. These are decorative marks drawn from
+ * the tile's ink — never illustrative candles standing in for a saved chart.
+ */
+export function motif(name = 'rings') {
+  const ink = 'currentColor';
+  const circles = (radii, cx, cy, opacity = '.18') => radii.map((r) => svgEl('circle', {
+    cx, cy, r, fill: 'none', stroke: ink, 'stroke-width': 1.5, 'stroke-opacity': opacity,
+  }));
+  const shapes = {
+    rings: circles([48, 78, 108, 138], 340, 46),
+    grid: [
+      ...[80, 160, 240, 320].map((x) => svgEl('line', { x1: x, y1: 0, x2: x, y2: 240, stroke: ink, 'stroke-opacity': '.12', 'stroke-width': 1 })),
+      ...[60, 120, 180].map((y) => svgEl('line', { x1: 0, y1: y, x2: 400, y2: y, stroke: ink, 'stroke-opacity': '.12', 'stroke-width': 1 })),
+      svgEl('rect', { x: 260, y: 52, width: 110, height: 58, rx: 12, fill: 'none', stroke: ink, 'stroke-opacity': '.22', 'stroke-width': 1.5, 'stroke-dasharray': '7 6' }),
+      svgEl('path', { d: 'M210 168 L262 140 L298 148 L350 72', fill: 'none', stroke: ink, 'stroke-opacity': '.26', 'stroke-width': 2, 'stroke-dasharray': '7 7' }),
+    ],
+    bars: [46, 76, 108, 142, 178].map((h, i) => svgEl('rect', {
+      x: 210 + i * 38, y: 210 - h, width: 24, height: h, rx: 12,
+      fill: ink, 'fill-opacity': '.13',
+    })),
+    fall: [
+      svgEl('path', { d: 'M210 48 L260 82 L305 76 L374 158', fill: 'none', stroke: ink, 'stroke-opacity': '.24', 'stroke-width': 2 }),
+      svgEl('circle', { cx: 374, cy: 158, r: 8, fill: ink, 'fill-opacity': '.16' }),
+    ],
+    dots: Array.from({ length: 21 }, (_, i) => svgEl('circle', {
+      cx: 90 + (i % 7) * 38, cy: 72 + Math.floor(i / 7) * 28,
+      r: i === 10 ? 5 : 3, fill: ink, 'fill-opacity': i === 10 ? '.32' : '.14',
+    })),
+    clock: [
+      svgEl('circle', { cx: 310, cy: 112, r: 54, fill: 'none', stroke: ink, 'stroke-opacity': '.28', 'stroke-width': 4 }),
+      svgEl('line', { x1: 310, y1: 112, x2: 310, y2: 76, stroke: ink, 'stroke-opacity': '.45', 'stroke-width': 4, 'stroke-linecap': 'round' }),
+      svgEl('line', { x1: 310, y1: 112, x2: 338, y2: 132, stroke: ink, 'stroke-opacity': '.45', 'stroke-width': 4, 'stroke-linecap': 'round' }),
+    ],
+    arrow: [
+      svgEl('line', { x1: 220, y1: 110, x2: 380, y2: 110, stroke: ink, 'stroke-opacity': '.25', 'stroke-width': 2, 'stroke-dasharray': '10 8' }),
+      svgEl('path', { d: 'M330 120 L330 184 M330 184 L314 166 M330 184 L346 166', fill: 'none', stroke: ink, 'stroke-opacity': '.38', 'stroke-width': 3, 'stroke-linecap': 'round' }),
+    ],
+    target: circles([18, 34, 50], 200, 140, '.32'),
+    notes: [0, 1, 2].map((i) => svgEl('rect', {
+      x: 250 + i * 8, y: 54 + i * 20, width: 110 - i * 24, height: 6, rx: 3,
+      fill: ink, 'fill-opacity': '.18',
+    })),
+    plain: [svgEl('rect', { x: 44, y: 184, width: 42, height: 5, rx: 3, fill: ink, 'fill-opacity': '.2' })],
+  };
+  return el('div', { class: `b-motif b-motif--${name}`, 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '0 0 400 240', preserveAspectRatio: 'xMidYMid slice' },
+      ...(shapes[name] || shapes.plain)));
+}
+
+/**
  * Candles — the live chart itself, not a picture of one. Grid, bodies, wicks,
  * the dashed last price and a dashed alert level are all drawn from the bars.
  */

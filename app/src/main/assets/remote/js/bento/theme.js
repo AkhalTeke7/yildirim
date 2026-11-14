@@ -79,6 +79,8 @@ const CUSTOM_TOKENS = [
   '--ink', '--ink-soft', '--ink-dim', '--accent', '--on-accent', '--accent-deep',
   '--violet', '--on-violet', '--violet-soft', '--plum', '--on-plum', '--teal', '--on-teal',
   '--navy', '--on-navy', '--rose', '--on-rose', '--mint', '--gold', '--up', '--down',
+  '--rust', '--on-rust', '--slate', '--on-slate', '--olive', '--on-olive',
+  '--ck-mint', '--ck-sky', '--ck-blush', '--ck-peach', '--ck-lilac', '--ck-lime',
   '--ghost', '--ring', '--shadow', '--grain',
   '--bento-icon-flower', '--bento-icon-flower-ink', '--bento-icon-on', '--bento-icon-on-ink',
   '--bento-icon-danger', '--bento-icon-danger-ink', '--bento-icon-off', '--bento-icon-off-ink',
@@ -133,6 +135,25 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
   const teal = voice(148, .46, dark ? .25 : .33);
   const navy = voice(196, .52, dark ? .28 : .38);
   const rose = voice(-14, .72, dark ? .62 : .58);
+  // The checklist's extra card styles — the drawing's "Style 04 · Rust",
+  // "Style 05 · Slate", "Style 06 · Olive". They are hue rotations like the
+  // other voices, kept deep so a pale title can stand on them.
+  const rust = voice(-16, .5, dark ? .24 : .32);
+  const slate = voice(28, .36, dark ? .33 : .4);
+  const olive = voice(66, .5, dark ? .24 : .3);
+
+  /**
+   * A group title: a white tint of its own card, walked up from the most
+   * saturated step until it clears 4.5:1 against the card. The card's gradient
+   * only ever darkens from there, so one measurement covers both ends.
+   */
+  const titleTint = (card) => {
+    for (let step = .3; step <= .96; step += .04) {
+      const candidate = mixHex(card, '#ffffff', step);
+      if (contrastRatio(candidate, card) >= 4.7) return candidate;
+    }
+    return '#ffffff';
+  };
 
   // Icon flowers. The badge is the one surface whose colour is *not* free: the
   // glyph inside it must stay legible, so each pair is solved for 4.5:1 and the
@@ -180,6 +201,18 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
     '--on-navy': navy.on,
     '--rose': rose.hex,
     '--on-rose': rose.on,
+    '--rust': rust.hex,
+    '--on-rust': rust.on,
+    '--slate': slate.hex,
+    '--on-slate': slate.on,
+    '--olive': olive.hex,
+    '--on-olive': olive.on,
+    '--ck-mint': titleTint(teal.hex),
+    '--ck-sky': titleTint(navy.hex),
+    '--ck-blush': titleTint(plum.hex),
+    '--ck-peach': titleTint(rust.hex),
+    '--ck-lilac': titleTint(slate.hex),
+    '--ck-lime': titleTint(olive.hex),
     '--mint': voice(158, .6, dark ? .68 : .4).hex,
     '--gold': voice(48, .65, dark ? .66 : .46).hex,
     '--up': accent,

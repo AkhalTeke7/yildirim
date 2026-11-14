@@ -177,7 +177,9 @@ val LocalBentoTileInk = staticCompositionLocalOf<Color?> { null }
 @Composable
 private fun bentoInk(): Color = LocalBentoTileInk.current ?: Dossier.bento.ink
 
-enum class BentoTone { SURFACE, INK, FLAT, LIME, VIOLET, PLUM, TEAL, NAVY, ROSE, DASHED }
+enum class BentoTone {
+    SURFACE, INK, FLAT, LIME, VIOLET, PLUM, TEAL, NAVY, ROSE, RUST, SLATE, OLIVE, DASHED,
+}
 enum class BentoPad(val dp: Dp) { SMALL(15.dp), NORMAL(19.dp), LARGE(22.dp) }
 enum class BentoButtonVariant { ACTION, VIOLET, GHOST, QUIET, ROSE }
 enum class BentoCircleVariant { DEFAULT, ACCENT, VIOLET, PLAIN }
@@ -194,6 +196,27 @@ private fun tileColors(tone: BentoTone): Pair<Color, Color> {
         BentoTone.TEAL -> b.teal to b.onTeal
         BentoTone.NAVY -> b.navyTile to b.onNavy
         BentoTone.ROSE -> b.rose to b.onRose
+        BentoTone.RUST -> b.rust to b.onRust
+        BentoTone.SLATE -> b.slate to b.onSlate
+        BentoTone.OLIVE -> b.olive to b.onOlive
+    }
+}
+
+/**
+ * The pale hue a checklist card prints its group title in — the voice's own
+ * `--ck-*` token, solved for 4.5:1 against both ends of the card.
+ */
+@Composable
+fun bentoToneTitle(tone: BentoTone): Color {
+    val b = Dossier.bento
+    return when (tone) {
+        BentoTone.TEAL -> b.ckMint
+        BentoTone.NAVY -> b.ckSky
+        BentoTone.PLUM -> b.ckBlush
+        BentoTone.RUST -> b.ckPeach
+        BentoTone.SLATE -> b.ckLilac
+        BentoTone.OLIVE -> b.ckLime
+        else -> bentoToneInk(tone)
     }
 }
 

@@ -631,37 +631,61 @@ buttons: **Edit plan** (`--accent`/`--on-accent`), **Reset checks**
 (`--surface`/`--ink`) and **Restore defaults** (a ghost outline in the inherited
 ink, disabled while `sheet.isDefault`).
 
-Six group voices, in order: `teal, navy, plum, rose, violet, accent`, each
-carrying three tokens — `--cg` (the card), `--cg-ink` (its text) and `--cg-row`
-(the plaque the questions sit on). A group card is
-`linear-gradient(165deg, color-mix(--cg 96%, #fff), --cg)` at 30px radius, with
-a flower badge, the group's glyph, its name in mono and a `done / total` count.
+Six group voices, in order: `teal, navy, plum, rust, slate, olive`. The last
+three are the drawing's *More card styles* — "Style 04 · Rust", "Style 05 ·
+Slate", "Style 06 · Olive" — and they exist for the 4th, 5th and 6th group a
+user adds; a 7th group starts the cycle again, so no card is ever a bare
+surface. Each voice carries four tokens: `--cg` (the card), `--cg-ink` (its
+text), `--cg-accent` (the pale hue its title is printed in) and `--cg-row` (the
+plaque the questions sit on).
 
-`--cg-row` is the one rule worth remembering: the plaque is mixed **away** from
-the ink, not toward it — `--cg 86%` + black under a light ink, `--cg 88%` +
-white under a dark one. Tinting toward the ink (the drawing's `rgba(0,0,0,.26)`)
-is only safe on a bright card; on `dawn/violet` it drops the question text to
-3.5:1. Measured with the current rule, the worst pair over all four themes is
-4.72 (dawn violet card top), the rows and the remaining cards are 5.1–16.4, the
-plan pills 16.1–17.9 and the buttons 8.4–16.2 — all above 4.5:1 in every theme.
+A group card is `linear-gradient(165deg, var(--cg), color-mix(--cg 74%, #000))`
+at 34px radius — the drawing's ramp, the token at the top and 26% black at the
+bottom — with the flower printed as a `rgba(0,0,0,.32)` watermark, the group's
+glyph, its name in `--cg-accent`, its ornament in that same accent on a 300×210
+sheet pinned to the top-right corner, and a `done / total` count in the card
+ink. The plaque is `--cg 82%` + black, i.e. a shade darker than the card, so the
+question text gains contrast instead of losing it. The hero cards are ramps too:
+the score card runs `--accent` → 88% black-tinted lime, the plan card `--violet`
+→ 72%, matching 165°/160° in the drawing.
+
+Both the plaque and the title were solved numerically for every voice in every
+palette: the titles clear 4.5:1 against **both** ends of the gradient (worst
+4.75, dawn plum), the questions 7.5:1 or better on their plaque, the card body
+8.5:1 or better, and the plan pills/buttons 8.4–17.9:1. A Custom pair derives
+the three extra voices as hue rotations and each title by walking a white tint
+up from the most saturated step that clears 4.7:1 (measured floor 4.71).
 
 ### Phone (native Compose)
 
 `BentoChecklistScreen` is the same document: heading + live pill + pencil,
 score card (`BentoTileCard(tone = LIME, gradient = true)` with
 `BentoChecklistRing(..., segmented = true)`), plan card (`VIOLET` with the pills
-and the three pill buttons), one card per group in the same six-voice order, and
-the `n LEFT TO CHECK` footer. `BentoCheckRow` gained optional `plaque`, `strike`
-and `box` parameters — the checklist passes a plaque and keeps its questions
-un-struck, every other caller is unchanged. The plaque colour is chosen from the
-tile ink's luminance (`< .5` → white 18%, else black 24%), which is the native
-equivalent of the CSS rule above and stays correct in Custom themes.
+and the three pill buttons), one card per group in the same six-voice order
+(`TEAL, NAVY, PLUM, RUST, SLATE, OLIVE`, cycling), and the `n LEFT TO CHECK`
+footer. `BentoColors` gained the three extra card pairs (`rust/onRust`,
+`slate/onSlate`, `olive/onOlive`) and six title accents (`ckMint … ckLime`) for
+every palette, with the Custom one deriving them the same way `theme.js` does;
+`BentoTone` gained `RUST`, `SLATE`, `OLIVE`, whose title comes from
+`bentoToneTitle(tone)`. The badge is a watermark — `BentoGlyph(flower =,
+flowerInk =)` prints the flower at 32% black on these cards, as the drawing
+does.
+
+`BentoCheckRow` gained optional `plaque`, `strike` and `box` parameters — the
+checklist passes a plaque and keeps its questions un-struck, every other caller
+is unchanged. The plaque colour is chosen from the tile ink's luminance
+(`< .5` → white 18%, else black 24%), which is the native equivalent of the CSS
+rule above and stays correct in Custom themes.
 
 `BentoTileCard` gained `gradient` (a 5% white-to-base vertical wash) and
 `ornament`, a `DrawScope` lambda drawn behind the content; the checklist uses
-the latter for the six group ornaments (candles, structure, risk gauge, targets,
-notes, waves) in the card's own ink at 12–34% alpha. `bentoToneInk(tone)` exposes
-the tone's ink for that drawing.
+the latter for the six group ornaments — candles (fill .14 / stroke .3), the
+structure line and its level (.45 / .4, the mark in the action lime), the risk
+gauge (.22 / .5 wires, .7 needle, .75 hub), targets (.4 / .25 / .14), three
+notes tilted −8°, and three waves (.3 / .2 / .12) — all printed in the voice's
+own accent hue on a 300×210 canvas anchored to the card corner, exactly as the
+sheet draws them. `bentoToneInk(tone)` and `bentoToneTitle(tone)` expose the
+card's ink and its accent for that drawing.
 
 ### Section 7 — the handset document
 

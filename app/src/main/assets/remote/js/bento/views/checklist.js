@@ -18,9 +18,11 @@ import {
   openSheet, render, svgEl, tile,
 } from '../kit.js';
 
-// Six voices, in the order the sheet grows: the 4th, 5th and 6th group get a
-// new colour and a new ornament instead of the first three again.
-const GROUP_VOICES = ['teal', 'navy', 'plum', 'rose', 'violet', 'lime'];
+// Six voices, in the order the sheet grows. The drawing names the last three
+// "Style 04 · Rust", "Style 05 · Slate" and "Style 06 · Olive": the 4th, 5th
+// and 6th group you add arrive with their own card colour, their own pale title
+// and their own ornament instead of repeating the first three.
+const GROUP_VOICES = ['teal', 'navy', 'plum', 'rust', 'slate', 'olive'];
 const GROUP_GLYPHS = ['markets', 'analyze', 'warn', 'target', 'journal', 'ai'];
 const voiceFor = (index) => GROUP_VOICES[index % GROUP_VOICES.length];
 const glyphFor = (index) => GROUP_GLYPHS[index % GROUP_GLYPHS.length];
@@ -54,50 +56,59 @@ function planArt() {
       svgEl('circle', { cx: 420, cy: 70, r: 7, fill: 'var(--accent)', 'fill-opacity': '.85' })));
 }
 
-/** One ornament per group, all in the card's own ink so they never fight it. */
+/**
+ * One ornament per group, drawn exactly as the drawing prints it: in the voice's
+ * pale accent — the same hue as the group's title — over the 300×210 sheet,
+ * anchored to the card's top-right corner.
+ */
 function groupArt(index) {
-  const line = (d, extra = {}) => svgEl('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...extra });
+  const line = (d, extra = {}) => svgEl('path', {
+    d, fill: 'none', stroke: 'currentColor', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...extra,
+  });
   const shapes = {
     // 1 · candles
     0: [
-      line('M170 60v100M210 40v100M250 24v90M130 90v80', { 'stroke-opacity': '.2', 'stroke-width': 2 }),
-      ...[
-        [158, 86, 24, 46], [198, 64, 24, 54], [238, 40, 24, 44], [118, 110, 24, 34],
-      ].map(([x, y, w, h]) => svgEl('rect', {
-        x, y, width: w, height: h, rx: 6, fill: 'currentColor', 'fill-opacity': '.12',
-        stroke: 'currentColor', 'stroke-opacity': '.22', 'stroke-width': 2,
-      })),
+      svgEl('g', { fill: 'currentColor', 'fill-opacity': '.14', stroke: 'currentColor', 'stroke-opacity': '.3', 'stroke-width': 2 },
+        svgEl('path', { d: 'M170 60v100M210 40v100M250 24v90M130 90v80' }),
+        svgEl('rect', { x: 158, y: 86, width: 24, height: 46, rx: 6 }),
+        svgEl('rect', { x: 198, y: 64, width: 24, height: 54, rx: 6 }),
+        svgEl('rect', { x: 238, y: 40, width: 24, height: 44, rx: 6 }),
+        svgEl('rect', { x: 118, y: 110, width: 24, height: 34, rx: 6 })),
     ],
-    // 2 · structure
+    // 2 · structure, the level it retests, and the lime mark it left
     1: [
-      line('M70 160 L120 110 L160 138 L220 66 L270 96', { 'stroke-opacity': '.3', 'stroke-width': 3.5 }),
-      line('M160 138H300', { 'stroke-opacity': '.22', 'stroke-width': 2, 'stroke-dasharray': '6 5' }),
-      svgEl('circle', { cx: 220, cy: 66, r: 8, fill: 'currentColor', 'fill-opacity': '.4' }),
+      line('M70 160 L120 110 L160 138 L220 66 L270 96', { 'stroke-opacity': '.45', 'stroke-width': 3.5 }),
+      line('M160 138H300', { 'stroke-opacity': '.4', 'stroke-width': 2, 'stroke-dasharray': '6 5' }),
+      svgEl('circle', { cx: 220, cy: 66, r: 8, fill: 'var(--accent)', 'fill-opacity': '.75' }),
     ],
-    // 3 · risk gauge
+    // 3 · the risk gauge
     2: [
-      line('M80 180A90 90 0 0 1 260 180', { 'stroke-opacity': '.2', 'stroke-width': 16 }),
-      line('M80 180A90 90 0 0 1 118 106', { 'stroke-opacity': '.42', 'stroke-width': 16 }),
-      line('M170 180 208 112', { 'stroke-opacity': '.55', 'stroke-width': 4 }),
-      svgEl('circle', { cx: 170, cy: 180, r: 9, fill: 'currentColor', 'fill-opacity': '.5' }),
+      line('M80 180A90 90 0 0 1 260 180', { 'stroke-opacity': '.22', 'stroke-width': 16 }),
+      line('M80 180A90 90 0 0 1 118 106', { 'stroke-opacity': '.5', 'stroke-width': 16 }),
+      line('M170 180 208 112', { 'stroke-opacity': '.7', 'stroke-width': 4 }),
+      svgEl('circle', { cx: 170, cy: 180, r: 9, fill: 'currentColor', 'fill-opacity': '.75' }),
     ],
     // 4 · targets
     3: [
-      ...[34, 64, 94].map((r) => svgEl('circle', { cx: 230, cy: 100, r, fill: 'none', stroke: 'currentColor', 'stroke-opacity': String(0.3 - r / 640), 'stroke-width': 3 })),
-      svgEl('circle', { cx: 230, cy: 100, r: 12, fill: 'currentColor', 'fill-opacity': '.45' }),
+      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 3 },
+        svgEl('circle', { cx: 230, cy: 100, r: 34, 'stroke-opacity': '.4' }),
+        svgEl('circle', { cx: 230, cy: 100, r: 64, 'stroke-opacity': '.25' }),
+        svgEl('circle', { cx: 230, cy: 100, r: 94, 'stroke-opacity': '.14' })),
+      svgEl('circle', { cx: 230, cy: 100, r: 12, fill: 'currentColor', 'fill-opacity': '.7' }),
     ],
-    // 5 · notes
+    // 5 · notes, tilted like the sheet's three bars
     4: [
-      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-opacity': '.26', 'stroke-width': 3 },
-        svgEl('g', { transform: 'rotate(-8 200 100)' },
-          svgEl('rect', { x: 110, y: 40, width: 170, height: 30, rx: 15 }),
-          svgEl('rect', { x: 150, y: 84, width: 130, height: 30, rx: 15 }),
-          svgEl('rect', { x: 90, y: 128, width: 150, height: 30, rx: 15 }))),
+      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-opacity': '.28', 'stroke-width': 3, transform: 'rotate(-8 200 100)' },
+        svgEl('rect', { x: 110, y: 40, width: 170, height: 30, rx: 15 }),
+        svgEl('rect', { x: 150, y: 84, width: 130, height: 30, rx: 15 }),
+        svgEl('rect', { x: 90, y: 128, width: 150, height: 30, rx: 15 })),
     ],
     // 6 · waves
     5: [
-      ...[70, 110, 150].map((y, i) => line(`M60 ${y}q30-34 60 0t60 0 60 0 60 0`, {
-        'stroke-opacity': String(0.28 - i * 0.08), 'stroke-width': 3,
+      ...[
+        [70, '.3'], [110, '.2'], [150, '.12'],
+      ].map(([y, opacity]) => line(`M60 ${y}q30-34 60 0t60 0 60 0 60 0`, {
+        'stroke-opacity': opacity, 'stroke-width': 3,
       })),
     ],
   };

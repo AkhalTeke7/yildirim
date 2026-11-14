@@ -40,8 +40,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1064,13 +1066,16 @@ fun BentoSessionsScreen() {
 /* ---------------------------------------------------------------- Checklist */
 
 /**
- * The six group voices and their marks, in the order the sheet grows: the 4th,
- * 5th and 6th group get their own colour and ornament instead of the first
- * three again. Every colour is a palette token, so Day / Dawn / Navy / Custom
- * redraw the cards instead of pasting a dark one into a light page.
+ * The six group voices and their marks, in the order the sheet grows. The
+ * drawing names the last three "Style 04 · Rust", "Style 05 · Slate" and
+ * "Style 06 · Olive": the 4th, 5th and 6th group you add arrive with their own
+ * card colour, their own pale title and their own ornament instead of repeating
+ * the first three. A 7th group starts the cycle again. Every colour is a palette
+ * token, so Day / Dawn / Navy / Custom redraw the cards.
  */
 private val CHECKLIST_TONES = listOf(
-    BentoTone.TEAL, BentoTone.NAVY, BentoTone.PLUM, BentoTone.ROSE, BentoTone.VIOLET, BentoTone.LIME,
+    BentoTone.TEAL, BentoTone.NAVY, BentoTone.PLUM,
+    BentoTone.RUST, BentoTone.SLATE, BentoTone.OLIVE,
 )
 private val CHECKLIST_GLYPHS = listOf("markets", "analyze", "warn", "target", "journal", "ai")
 
@@ -1104,25 +1109,26 @@ private fun ChecklistPill(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * One ornament per group — candles, structure, the risk gauge, targets, notes
- * and waves — drawn in the card's own ink at low alpha so it can never fight
- * the questions printed on top of it.
+ * One ornament per group, drawn as the sheet draws it: in the voice's pale
+ * accent — the same hue as the group title — over a 300×210 canvas anchored to
+ * the card's corner. `lime` is the palette action colour, which the structure
+ * ornament uses for the mark it leaves.
  */
-private fun DrawScope.checklistOrnament(index: Int, ink: Color) {
+private fun DrawScope.checklistOrnament(index: Int, accent: Color, lime: Color) {
     val sx = size.width / 300f
     val sy = size.height / 210f
     val unit = if (sx < sy) sx else sy
     fun point(x: Float, y: Float) = Offset(x * sx, y * sy)
-    val soft = ink.copy(alpha = 0.20f)
-    val mid = ink.copy(alpha = 0.34f)
-    val faint = ink.copy(alpha = 0.12f)
+    val soft = accent.copy(alpha = 0.45f)
     when (index % 6) {
         // 1 · candles
         0 -> {
+            val wick = accent.copy(alpha = 0.30f)
+            val bodyFill = accent.copy(alpha = 0.14f)
             listOf(
                 floatArrayOf(170f, 60f, 160f), floatArrayOf(210f, 40f, 140f),
                 floatArrayOf(250f, 24f, 114f), floatArrayOf(130f, 90f, 170f),
-            ).forEach { bar -> drawLine(soft, point(bar[0], bar[1]), point(bar[0], bar[2]), strokeWidth = 2f * unit) }
+            ).forEach { bar -> drawLine(wick, point(bar[0], bar[1]), point(bar[0], bar[2]), strokeWidth = 2f * unit) }
             listOf(
                 floatArrayOf(158f, 86f, 24f, 46f), floatArrayOf(198f, 64f, 24f, 54f),
                 floatArrayOf(238f, 40f, 24f, 44f), floatArrayOf(118f, 110f, 24f, 34f),
@@ -1130,11 +1136,11 @@ private fun DrawScope.checklistOrnament(index: Int, ink: Color) {
                 val topLeft = point(body[0], body[1])
                 val bodySize = Size(body[2] * sx, body[3] * sy)
                 val corner = CornerRadius(6f * unit, 6f * unit)
-                drawRoundRect(faint, topLeft, bodySize, corner)
-                drawRoundRect(soft, topLeft, bodySize, corner, style = Stroke(width = 2f * unit))
+                drawRoundRect(bodyFill, topLeft, bodySize, corner)
+                drawRoundRect(wick, topLeft, bodySize, corner, style = Stroke(width = 2f * unit))
             }
         }
-        // 2 · structure: the impulse, the level it retests, the mark it left
+        // 2 · structure, the level it retests, and the lime mark it left
         1 -> {
             val path = Path().apply {
                 moveTo(70f * sx, 160f * sy)
@@ -1143,53 +1149,55 @@ private fun DrawScope.checklistOrnament(index: Int, ink: Color) {
                 lineTo(220f * sx, 66f * sy)
                 lineTo(270f * sx, 96f * sy)
             }
-            drawPath(path, mid, style = Stroke(width = 3.5f * unit, cap = StrokeCap.Round))
+            drawPath(path, soft, style = Stroke(width = 3.5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
             drawLine(
-                soft, point(160f, 138f), point(300f, 138f), strokeWidth = 2f * unit,
+                accent.copy(alpha = 0.40f), point(160f, 138f), point(300f, 138f), strokeWidth = 2f * unit,
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * unit, 5f * unit)),
             )
-            drawCircle(ink.copy(alpha = 0.40f), radius = 8f * unit, center = point(220f, 66f))
+            drawCircle(lime.copy(alpha = 0.75f), radius = 8f * unit, center = point(220f, 66f))
         }
         // 3 · the risk gauge
         2 -> {
-            val dialTop = point(80f, 90f)
+            val dialTop = point(80f, 180f)
             val dialSize = Size(180f * sx, 180f * sy)
-            val dialStroke = Stroke(width = 16f * unit)
-            drawArc(soft, 180f, 90f, false, dialTop, dialSize, style = dialStroke)
-            drawArc(mid, 200f, 40f, false, dialTop, dialSize, style = dialStroke)
-            drawLine(mid, point(170f, 180f), point(208f, 112f), strokeWidth = 4f * unit)
-            drawCircle(ink.copy(alpha = 0.50f), radius = 9f * unit, center = point(170f, 180f))
+            val wire = Stroke(width = 16f * unit, cap = StrokeCap.Round)
+            drawArc(accent.copy(alpha = 0.22f), 180f, 90f, false, dialTop, dialSize, style = wire)
+            drawArc(accent.copy(alpha = 0.50f), 180f, 38f, false, dialTop, dialSize, style = wire)
+            drawLine(accent.copy(alpha = 0.70f), point(170f, 180f), point(208f, 112f), strokeWidth = 4f * unit, cap = StrokeCap.Round)
+            drawCircle(accent.copy(alpha = 0.75f), radius = 9f * unit, center = point(170f, 180f))
         }
         // 4 · targets
         3 -> {
-            listOf(94f to 0.10f, 64f to 0.18f, 34f to 0.28f).forEach { ring ->
+            listOf(34f to 0.40f, 64f to 0.25f, 94f to 0.14f).forEach { ring ->
                 drawCircle(
-                    ink.copy(alpha = ring.second), radius = ring.first * unit, center = point(230f, 100f),
+                    accent.copy(alpha = ring.second), radius = ring.first * unit, center = point(230f, 100f),
                     style = Stroke(width = 3f * unit),
                 )
             }
-            drawCircle(ink.copy(alpha = 0.45f), radius = 12f * unit, center = point(230f, 100f))
+            drawCircle(accent.copy(alpha = 0.70f), radius = 12f * unit, center = point(230f, 100f))
         }
-        // 5 · notes
+        // 5 · notes, tilted like the sheet's three bars
         4 -> {
-            listOf(
-                floatArrayOf(110f, 40f, 170f, 30f),
-                floatArrayOf(150f, 84f, 130f, 30f),
-                floatArrayOf(90f, 128f, 150f, 30f),
-            ).forEach { note ->
-                drawRoundRect(
-                    color = soft,
-                    topLeft = point(note[0], note[1]),
-                    size = Size(note[2] * sx, note[3] * sy),
-                    cornerRadius = CornerRadius(15f * unit, 15f * unit),
-                    style = Stroke(width = 3f * unit),
-                )
+            rotate(degrees = -8f, pivot = point(200f, 100f)) {
+                listOf(
+                    floatArrayOf(110f, 40f, 170f, 30f),
+                    floatArrayOf(150f, 84f, 130f, 30f),
+                    floatArrayOf(90f, 128f, 150f, 30f),
+                ).forEach { note ->
+                    drawRoundRect(
+                        color = accent.copy(alpha = 0.28f),
+                        topLeft = point(note[0], note[1]),
+                        size = Size(note[2] * sx, note[3] * sy),
+                        cornerRadius = CornerRadius(15f * unit, 15f * unit),
+                        style = Stroke(width = 3f * unit),
+                    )
+                }
             }
         }
         // 6 · waves
         else -> {
-            listOf(70 to 0.28f, 110 to 0.19f, 150 to 0.11f).forEach { waveBand ->
-                val y = waveBand.first.toFloat()
+            listOf(70 to 0.30f, 110 to 0.20f, 150 to 0.12f).forEach { band ->
+                val y = band.first.toFloat()
                 val wave = Path().apply {
                     moveTo(60f * sx, y * sy)
                     var x = 60f
@@ -1201,10 +1209,7 @@ private fun DrawScope.checklistOrnament(index: Int, ink: Color) {
                         x += 60f
                     }
                 }
-                drawPath(
-                    wave, ink.copy(alpha = waveBand.second),
-                    style = Stroke(width = 3f * unit, cap = StrokeCap.Round),
-                )
+                drawPath(wave, accent.copy(alpha = band.second), style = Stroke(width = 3f * unit, cap = StrokeCap.Round))
             }
         }
     }
@@ -1317,20 +1322,27 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
         view.groups.forEachIndexed { index, group ->
             val tone = CHECKLIST_TONES[index % CHECKLIST_TONES.size]
             val ink = bentoToneInk(tone)
+            val title = bentoToneTitle(tone)
             BentoTileCard(
                 Modifier.fillMaxWidth(),
                 tone = tone,
                 gradient = true,
                 radius = 34.dp,
                 pad = BentoPad.LARGE,
-                ornament = { checklistOrnament(index, ink) },
+                ornament = { checklistOrnament(index, title, b.accent) },
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    BentoGlyph(CHECKLIST_GLYPHS[index % CHECKLIST_GLYPHS.size], size = 31.dp, tint = ink)
+                    BentoGlyph(
+                        CHECKLIST_GLYPHS[index % CHECKLIST_GLYPHS.size],
+                        size = 31.dp,
+                        tint = ink,
+                        flower = Color.Black.copy(alpha = 0.32f),
+                        flowerInk = Color.Black.copy(alpha = 0.44f),
+                    )
                     Text(
                         group.title.uppercase(Locale.ROOT),
                         Modifier.weight(1f),
@@ -1338,7 +1350,7 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 10.5.sp,
                         letterSpacing = 2.6.sp,
-                        color = ink,
+                        color = title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

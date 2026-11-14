@@ -58,6 +58,23 @@ data class BentoColors(
     val iconDangerInk: Color,
     val iconOff: Color,
     val iconOffInk: Color,
+    /** The checklist's extra card styles — the drawing's "Style 04 · Rust",
+     * "Style 05 · Slate" and "Style 06 · Olive", used by the 4th, 5th and 6th
+     * group. Like every other voice a card is a token with its own ink. */
+    val rust: Color,
+    val onRust: Color,
+    val slate: Color,
+    val onSlate: Color,
+    val olive: Color,
+    val onOlive: Color,
+    /** A group card's title, printed in a pale tint of that card. Solved for
+     * 4.5:1 against both ends of the card's gradient in every palette. */
+    val ckMint: Color,
+    val ckSky: Color,
+    val ckBlush: Color,
+    val ckPeach: Color,
+    val ckLilac: Color,
+    val ckLime: Color,
     val dark: Boolean,
 ) {
     /** Older shared components still ask for the kit's "action" names. */
@@ -106,6 +123,18 @@ val BentoNight = BentoColors(
     iconDangerInk = Color(0xFFFF9FBE),
     iconOff = Color(0xFF1A1524),
     iconOffInk = Color(0xFF6B6380),
+    rust = Color(0xFF5A2F20),
+    onRust = Color(0xFFFFE9DD),
+    slate = Color(0xFF3A3470),
+    onSlate = Color(0xFFE9E6FF),
+    olive = Color(0xFF3B4A14),
+    onOlive = Color(0xFFF2F9D6),
+    ckMint = Color(0xFF8FD9BD),
+    ckSky = Color(0xFF9FB4E6),
+    ckBlush = Color(0xFFFF8FB0),
+    ckPeach = Color(0xFFFFB08A),
+    ckLilac = Color(0xFFCFC8FF),
+    ckLime = Color(0xFFC8F43C),
     dark = true,
 )
 
@@ -150,6 +179,18 @@ val BentoDay = BentoColors(
     iconDangerInk = Color(0xFF4B1229),
     iconOff = Color(0xFFE7E2D8),
     iconOffInk = Color(0xFF8E8778),
+    rust = Color(0xFF8C4327),
+    onRust = Color(0xFFFFEEDF),
+    slate = Color(0xFF4A4290),
+    onSlate = Color(0xFFF0ECFF),
+    olive = Color(0xFF59661C),
+    onOlive = Color(0xFFF6FFD9),
+    ckMint = Color(0xFFBCE8D7),
+    ckSky = Color(0xFFAEC0EA),
+    ckBlush = Color(0xFFFFD7E3),
+    ckPeach = Color(0xFFFFC9AF),
+    ckLilac = Color(0xFFCFC8FF),
+    ckLime = Color(0xFFC8F43C),
     dark = false,
 )
 
@@ -194,6 +235,18 @@ val BentoDawn = BentoColors(
     iconDangerInk = Color(0xFFFFA3BD),
     iconOff = Color(0xFF241A2B),
     iconOffInk = Color(0xFF776774),
+    rust = Color(0xFF66301C),
+    onRust = Color(0xFFFFEADC),
+    slate = Color(0xFF3C3577),
+    onSlate = Color(0xFFF0ECFF),
+    olive = Color(0xFF414E16),
+    onOlive = Color(0xFFF4FBD5),
+    ckMint = Color(0xFF8FD9BD),
+    ckSky = Color(0xFF9FB4E6),
+    ckBlush = Color(0xFFFFAAC3),
+    ckPeach = Color(0xFFFFB08A),
+    ckLilac = Color(0xFFCFC8FF),
+    ckLime = Color(0xFFC8F43C),
     dark = true,
 )
 
@@ -238,6 +291,18 @@ val BentoNavy = BentoColors(
     iconDangerInk = Color(0xFFFF9FBE),
     iconOff = Color(0xFF0E1F31),
     iconOffInk = Color(0xFF5A7689),
+    rust = Color(0xFF5F3322),
+    onRust = Color(0xFFFFECDF),
+    slate = Color(0xFF38366F),
+    onSlate = Color(0xFFEEF0FF),
+    olive = Color(0xFF3C4A1B),
+    onOlive = Color(0xFFF2F9D8),
+    ckMint = Color(0xFF8FD9BD),
+    ckSky = Color(0xFFAEC0EA),
+    ckBlush = Color(0xFFFFB3C9),
+    ckPeach = Color(0xFFFFB08A),
+    ckLilac = Color(0xFFCFC8FF),
+    ckLime = Color(0xFFC8F43C),
     dark = true,
 )
 
@@ -266,6 +331,21 @@ private fun bentoCustom(backgroundHex: String, filledHex: String): BentoColors? 
     val teal = mix(action, Color(0xFF124A3D), 0.55f)
     val navyTile = mix(action, Color(0xFF17335C), 0.55f)
     val rose = mix(action, Color(0xFFFF6C8E), 0.62f)
+    // The checklist's extra card styles follow the same rule as the kit voices.
+    val rust = mix(action, Color(0xFF5A2F20), 0.55f)
+    val slate = mix(action, Color(0xFF3A3470), 0.55f)
+    val olive = mix(action, Color(0xFF3B4A14), 0.55f)
+    // A group title: the most saturated white tint of its own card that still
+    // clears 4.5:1. The gradient only darkens from the token, so one check holds.
+    fun titleTint(card: Color): Color {
+        var step = 0.30f
+        while (step <= 0.96f) {
+            val candidate = mix(card, Color.White, step)
+            if (contrastRatio(candidate, card) >= 4.7f) return candidate
+            step += 0.04f
+        }
+        return Color.White
+    }
     val surface = mix(page, ink, if (dark) 0.07f else 0.04f)
     val surface2 = mix(page, ink, if (dark) 0.12f else 0.08f)
     // The same solve as js/bento/theme.js: a flower and the ink that reads on
@@ -326,6 +406,18 @@ private fun bentoCustom(backgroundHex: String, filledHex: String): BentoColors? 
         iconDangerInk = iconDanger.second,
         iconOff = iconOff,
         iconOffInk = iconOffInk,
+        rust = rust,
+        onRust = bestInk(rust, Color.White, Color(0xFF101018)),
+        slate = slate,
+        onSlate = bestInk(slate, Color.White, Color(0xFF101018)),
+        olive = olive,
+        onOlive = bestInk(olive, Color.White, Color(0xFF101018)),
+        ckMint = titleTint(teal),
+        ckSky = titleTint(navyTile),
+        ckBlush = titleTint(plum),
+        ckPeach = titleTint(rust),
+        ckLilac = titleTint(slate),
+        ckLime = titleTint(olive),
         dark = dark,
     )
 }

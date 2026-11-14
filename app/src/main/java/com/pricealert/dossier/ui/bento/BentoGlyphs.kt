@@ -217,11 +217,15 @@ fun BentoGlyph(
     tint: Color = Dossier.colors.muted,
     decorated: Boolean = true,
     state: BentoGlyphState = BentoGlyphState.DEFAULT,
+    /** Print the flower as a watermark on a coloured card (the checklist groups). */
+    flower: Color? = null,
+    flowerInk: Color? = null,
 ) {
     val paths = remember(name) { BentoGlyphPaths.paths(name) }
     val filled = remember(name) { name in BentoGlyphPaths.FILLED }
     if (decorated) {
-        val badge = bentoBadgeStyle(name, state)
+        val base = bentoBadgeStyle(name, state)
+        val badge = if (flower != null) base.copy(background = flower, ink = flowerInk ?: flower) else base
         BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha)) {
             BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.5f), 2.3f)
         }

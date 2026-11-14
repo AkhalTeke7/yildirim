@@ -716,11 +716,6 @@ p { margin: 0; }
 .b-tag--up { background: var(--accent); color: var(--on-accent); }
 .b-tag--down { background: var(--plum); color: var(--on-plum); }
 
-.b-check-row { display: flex; align-items: center; gap: 13px; padding: 9px 0; width: 100%; background: none; border: 0; text-align: left; font-size: 14px; }
-.b-check-row__box { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--mint); display: grid; place-items: center; color: var(--on-accent); }
-.b-check-row.is-checked .b-check-row__box { background: var(--mint); }
-.b-check-row.is-checked .b-check-row__text { text-decoration: line-through; opacity: .6; }
-
 .b-tool {
   display: flex;
   flex-direction: column;
@@ -1749,3 +1744,76 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
   .b-feedback-kind strong { font-size: 17px; }
   .b-feedback-attachment__tile strong { font-size: 15px; }
 }
+
+/* --------------------------------------------------------------- checklist */
+/* The design's three voices: a lime score card, a violet plan card, and one
+   card per group. Group colour is a palette token with its own on-ink, so the
+   same markup is a redraw on Day / Dawn / Navy / Custom, never a dark card
+   pasted onto a light page. */
+.b-check { gap: 12px; }
+.b-check-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; width: 100%; }
+.b-check-head__text { display: grid; gap: 2px; min-width: 0; }
+.b-check-head .b-title { margin: 0; line-height: 1; }
+.b-check-head__actions { display: flex; align-items: center; gap: 10px; }
+.b-check-live { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font: 600 10.5px/1 'JetBrains Mono', monospace; letter-spacing: .18em; text-transform: uppercase; }
+.b-check-live i { display: block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+.b-check-hero { display: grid; gap: 12px; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); align-items: stretch; }
+@media (max-width: 899px) { .b-check-hero { grid-template-columns: minmax(0, 1fr); } }
+.b-check-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.b-check-score { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 12px; min-height: 290px; text-align: center; }
+.b-check-score > .b-label { letter-spacing: .28em; color: color-mix(in srgb, currentColor 70%, transparent); }
+.b-check-score__ring { position: relative; width: 128px; height: 128px; }
+.b-check-score__ring > svg { display: block; width: 100%; height: 100%; }
+.b-check-score__center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.b-check-score__value { font: 800 48px/.9 'Space Grotesk', sans-serif; letter-spacing: -.06em; }
+.b-check-score__max { font: 500 12px/1 'JetBrains Mono', monospace; letter-spacing: .14em; color: color-mix(in srgb, currentColor 60%, transparent); }
+.b-check-score > .b-hint { margin: 0; font-size: 15px; font-weight: 500; color: color-mix(in srgb, currentColor 78%, transparent); }
+
+.b-check-plan { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; min-height: 290px; }
+.b-check-plan__title { margin: 0; font: 800 clamp(26px, 4vw, 32px)/1 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
+.b-check-plan__pills { display: flex; flex-wrap: wrap; gap: 10px; }
+.b-check-pill { display: inline-flex; align-items: center; height: 42px; padding: 0 20px; border-radius: 999px; background: var(--ink); color: var(--page); font: 700 14px/1 'Inter', sans-serif; letter-spacing: -.01em; }
+.b-check-plan__note { font-size: 13px; color: color-mix(in srgb, currentColor 76%, transparent); }
+.b-check-plan__actions { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.b-check-plan__actions .b-btn { min-height: 52px; border: 0; border-radius: 999px; font-weight: 700; }
+.b-check-plan__edit { background: var(--accent); color: var(--on-accent); }
+.b-check-plan__reset { background: var(--surface); color: var(--ink); }
+.b-check-plan__restore { background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 45%, transparent) !important; }
+.b-check-plan__restore[disabled] { opacity: .38; cursor: not-allowed; }
+@media (max-width: 620px) {
+  .b-check-plan__actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .b-check-plan__edit { grid-column: 1 / -1; }
+}
+
+.b-check-groups { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); align-items: start; }
+/* Each voice carries the palette token, its own ink and the plaque the rows
+   sit on. The plaque is mixed away from the ink (darker under a light ink,
+   lighter under a dark ink), so the question text never loses its contrast. */
+.b-check-group { position: relative; overflow: hidden; isolation: isolate; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 30px; background: linear-gradient(165deg, color-mix(in srgb, var(--cg) 96%, #fff), var(--cg)); color: var(--cg-ink); }
+.b-check-group--teal { --cg: var(--teal); --cg-ink: var(--on-teal); --cg-row: color-mix(in srgb, var(--teal) 86%, #000); }
+.b-check-group--navy { --cg: var(--navy); --cg-ink: var(--on-navy); --cg-row: color-mix(in srgb, var(--navy) 86%, #000); }
+.b-check-group--plum { --cg: var(--plum); --cg-ink: var(--on-plum); --cg-row: color-mix(in srgb, var(--plum) 86%, #000); }
+.b-check-group--violet { --cg: var(--violet); --cg-ink: var(--on-violet); --cg-row: color-mix(in srgb, var(--violet) 86%, #000); }
+.b-check-group--rose { --cg: var(--rose); --cg-ink: var(--on-rose); --cg-row: color-mix(in srgb, var(--rose) 88%, #fff); }
+.b-check-group--lime { --cg: var(--accent); --cg-ink: var(--on-accent); --cg-row: color-mix(in srgb, var(--accent) 92%, #fff); }
+.b-check-group > .b-tile__art { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.b-check-group__art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.b-check-group__head { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
+.b-check-group__badge { display: grid; place-items: center; flex: none; }
+.b-check-group__label { flex: 1 1 auto; min-width: 0; font: 600 10.5px/1.2 'JetBrains Mono', monospace; letter-spacing: .26em; text-transform: uppercase; }
+.b-check-group__head .b-mono { font-size: 13px; letter-spacing: .14em; color: inherit; }
+.b-check-group__rows { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 9px; }
+.b-check-group__rows .b-hint { color: inherit; opacity: .72; }
+
+.b-check-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; box-sizing: border-box; padding: 10px 16px; border: 0; border-radius: 22px; background: var(--cg-row, var(--ghost)); color: inherit; font: 500 15px/1.35 'Inter', sans-serif; letter-spacing: -.01em; text-align: start; cursor: pointer; transition: filter .15s ease; }
+.b-check-row:hover { filter: brightness(1.07); }
+.b-check-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.b-check-row__box { display: grid; place-items: center; flex: none; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 55%, transparent); color: color-mix(in srgb, currentColor 70%, transparent); }
+.b-check-row__box svg { width: 15px; height: 15px; }
+.b-check-row.is-done .b-check-row__box { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.b-check-row__label { min-width: 0; overflow-wrap: anywhere; }
+
+.b-check-status { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); }
+.b-check-status .b-mono { font-size: 11px; letter-spacing: .18em; color: var(--ink-soft); }

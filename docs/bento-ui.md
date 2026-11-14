@@ -604,3 +604,72 @@ the actual chart toolbar. The floating Bento bottom navigation was removed;
 header drawer navigation remains. BentoPage no longer reserves its former large
 bottom-bar gap, while retaining system navigation-bar insets. These Android
 changes are source-checked, not compiled or device-tested in this environment.
+
+## Checklist page — the design's sections 6 and 7
+
+Sections 6 (web) and 7 (phone) of the reference draw the pre-trade sheet as a
+document: a lime score card, a violet plan card, and one card per group whose
+colour, mark and ornament change with the group. Both surfaces now do the same,
+on top of the same `PUT /api/checklist` bodies and the same redraw-from-answer
+rule the Classic screen already used.
+
+### Web
+
+`views/checklist.js` renders three workspace regions — `heading`, `plan` (the
+hero: score card + plan card) and `groups` (the cards plus the status pill).
+`styles/bento-desktop.css` places them as three rows: the hero is
+`minmax(0,320px) minmax(0,1fr)`, the groups are three columns down to 1200px,
+two down to 1024px and one below; the phone layout is the same document with the
+hero stacked. No `COLUMN_PLANS` entry is used here on purpose — the grid owns
+this page, so `arrangeColumns` must not regroup it.
+
+The score card is `--accent`/`--on-accent`; its ring draws one arc per question
+(`360/total` each, 6° gap, round caps, 11-unit stroke) so a nine-question sheet
+reads as nine and a twenty-question sheet still reads as a ring. The plan card
+is `--violet`/`--on-violet` with pair/timeframe pills in ink-on-page and three
+buttons: **Edit plan** (`--accent`/`--on-accent`), **Reset checks**
+(`--surface`/`--ink`) and **Restore defaults** (a ghost outline in the inherited
+ink, disabled while `sheet.isDefault`).
+
+Six group voices, in order: `teal, navy, plum, rose, violet, accent`, each
+carrying three tokens — `--cg` (the card), `--cg-ink` (its text) and `--cg-row`
+(the plaque the questions sit on). A group card is
+`linear-gradient(165deg, color-mix(--cg 96%, #fff), --cg)` at 30px radius, with
+a flower badge, the group's glyph, its name in mono and a `done / total` count.
+
+`--cg-row` is the one rule worth remembering: the plaque is mixed **away** from
+the ink, not toward it — `--cg 86%` + black under a light ink, `--cg 88%` +
+white under a dark one. Tinting toward the ink (the drawing's `rgba(0,0,0,.26)`)
+is only safe on a bright card; on `dawn/violet` it drops the question text to
+3.5:1. Measured with the current rule, the worst pair over all four themes is
+4.72 (dawn violet card top), the rows and the remaining cards are 5.1–16.4, the
+plan pills 16.1–17.9 and the buttons 8.4–16.2 — all above 4.5:1 in every theme.
+
+### Phone (native Compose)
+
+`BentoChecklistScreen` is the same document: heading + live pill + pencil,
+score card (`BentoTileCard(tone = LIME, gradient = true)` with
+`BentoChecklistRing(..., segmented = true)`), plan card (`VIOLET` with the pills
+and the three pill buttons), one card per group in the same six-voice order, and
+the `n LEFT TO CHECK` footer. `BentoCheckRow` gained optional `plaque`, `strike`
+and `box` parameters — the checklist passes a plaque and keeps its questions
+un-struck, every other caller is unchanged. The plaque colour is chosen from the
+tile ink's luminance (`< .5` → white 18%, else black 24%), which is the native
+equivalent of the CSS rule above and stays correct in Custom themes.
+
+`BentoTileCard` gained `gradient` (a 5% white-to-base vertical wash) and
+`ornament`, a `DrawScope` lambda drawn behind the content; the checklist uses
+the latter for the six group ornaments (candles, structure, risk gauge, targets,
+notes, waves) in the card's own ink at 12–34% alpha. `bentoToneInk(tone)` exposes
+the tone's ink for that drawing.
+
+### Verification
+
+`/tmp/pw/checklist-test.mjs` (jsdom, not committed) drives the view through its
+real signature and asserts the hero, nine ring arcs, the pills and setup note,
+four group cards with four distinct voices, the flower badges, `aria-pressed`,
+and the full tick round-trip payload and repaint — 18 checks. It is a harness,
+not a browser test: the committed gate remains `tools/tests/run-guards.py`
+(55 guards, 10 recorded failures on `main`, no regressions) plus
+`check-bento-journal-reference.py`. Android compilation and device rendering
+were not run in this workspace.

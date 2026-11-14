@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.TextStyle
@@ -196,6 +197,10 @@ private fun tileColors(tone: BentoTone): Pair<Color, Color> {
     }
 }
 
+/** The ink a tone's card paints its text in — for a caller drawing art behind it. */
+@Composable
+fun bentoToneInk(tone: BentoTone): Color = tileColors(tone).second
+
 /* ------------------------------------------------------------- flower mark */
 
 /**
@@ -279,6 +284,10 @@ fun BentoTileCard(
     hero: Boolean = false,
     selected: Boolean = false,
     art: String = "",
+    /** A quiet top-to-bottom voice, as the design paints its group cards. */
+    gradient: Boolean = false,
+    /** Decorative drawing behind the content — the checklist's group ornaments. */
+    ornament: (DrawScope.() -> Unit)? = null,
     pad: BentoPad = BentoPad.NORMAL,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -308,7 +317,13 @@ fun BentoTileCard(
             .then(if (wide) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = minHeight)
             .clip(shape)
-            .background(if (tone == BentoTone.DASHED) b.surface.copy(alpha = 0.35f) else bg)
+            .background(
+                when {
+                    gradient -> Brush.verticalGradient(listOf(lerp(bg, Color.White, 0.05f), bg))
+                    tone == BentoTone.DASHED -> SolidColor(b.surface.copy(alpha = 0.35f))
+                    else -> SolidColor(bg)
+                }
+            )
             .then(
                 if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape) else Modifier,
             )
@@ -368,6 +383,9 @@ fun BentoTileCard(
                     )
                 }
             }
+        }
+        if (ornament != null) {
+            Canvas(Modifier.matchParentSize()) { ornament() }
         }
         CompositionLocalProvider(LocalBentoTileInk provides fg) {
             Column(
@@ -1110,33 +1128,45 @@ fun BentoCheckRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     ringColor: Color = Dossier.bento.mint,
+    /** A plaque under the row (the checklist cards); null keeps the bare row. */
+    plaque: Color? = null,
+    /** The checklist keeps its questions readable, so it does not strike them. */
+    strike: Boolean = true,
+    box: Dp = 25.dp,
 ) {
     val ink = bentoInk()
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(if (plaque != null) 22.dp else 14.dp))
+            .background(plaque ?: Color.Transparent)
             .clickable(onClick = onToggle)
-            .padding(vertical = 8.dp),
+            .defaultMinSize(minHeight = if (plaque != null) 54.dp else 0.dp)
+            .padding(horizontal = if (plaque != null) 14.dp else 0.dp, vertical = if (plaque != null) 8.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(
             Modifier
-                .size(25.dp)
+                .size(box)
                 .clip(CircleShape)
                 .background(if (checked) ringColor else Color.Transparent)
-                .border(2.dp, ringColor, CircleShape),
+                .border(2.dp, if (checked) ringColor else ringColor.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) BentoGlyph("check", size = 13.dp, tint = Dossier.bento.onAccent)
+            BentoGlyph(
+                if (checked) "check" else "minus",
+                size = box * 0.46f,
+                tint = (if (checked) Dossier.bento.onAccent else ink).copy(alpha = if (checked) 1f else 0.72f),
+                decorated = false,
+            )
         }
         Text(
             text,
             fontFamily = Dossier.fonts.inter,
             fontSize = 14.sp,
-            color = ink.copy(alpha = if (checked) 0.56f else 0.94f),
-            textDecoration = if (checked) TextDecoration.LineThrough else null,
+            color = ink.copy(alpha = if (checked && strike) 0.56f else 0.94f),
+            textDecoration = if (checked && strike) TextDecoration.LineThrough else null,
         )
     }
 }

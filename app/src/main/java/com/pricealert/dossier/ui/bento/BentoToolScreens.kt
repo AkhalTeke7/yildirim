@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1084,8 +1085,13 @@ private val CHECKLIST_GLYPHS = listOf("markets", "analyze", "warn", "target", "j
  * ink — darker under a light ink, lighter under a dark one — so the question
  * text keeps the contrast the palette promised, in every theme.
  */
-private fun checklistPlaque(ink: Color): Color =
-    if (ink.luminance() < 0.5f) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.24f)
+/**
+ * The plaque a checklist row sits on: 26% black, as the artifact prints it.
+ * A tint of the card would hide the group's ornament, and the ornament is the
+ * only thing telling MARKET from SETUP from RISK at a glance.
+ */
+private fun checklistPlaque(@Suppress("UNUSED_PARAMETER") ink: Color): Color =
+    Color.Black.copy(alpha = 0.26f)
 
 @Composable
 private fun ChecklistPill(text: String, modifier: Modifier = Modifier) {
@@ -1115,10 +1121,31 @@ private fun ChecklistPill(text: String, modifier: Modifier = Modifier) {
  * ornament uses for the mark it leaves.
  */
 private fun DrawScope.checklistOrnament(index: Int, accent: Color, lime: Color) {
-    val sx = size.width / 300f
-    val sy = size.height / 210f
+    // The sheet prints the ornament in its own box in the card's top-right
+    // corner — 300×210 on the web, 260×190 on the handset — never stretched
+    // across the card. Scaling the drawing to the card (the old behaviour) moved
+    // every candle and arc away from where the design puts it.
+    val boxWidth = size.width * 0.74f
+    val boxHeight = boxWidth * (190f / 260f)
+    val sx = boxWidth / 300f
+    val sy = boxHeight / 210f
     val unit = if (sx < sy) sx else sy
     fun point(x: Float, y: Float) = Offset(x * sx, y * sy)
+    translate(left = size.width - boxWidth, top = 0f) {
+        checklistOrnamentBody(index, accent, lime, ::point, sx, sy, unit)
+    }
+}
+
+/** The six drawings, in the ornament's own 300×210 coordinates. */
+private fun DrawScope.checklistOrnamentBody(
+    index: Int,
+    accent: Color,
+    lime: Color,
+    point: (Float, Float) -> Offset,
+    sx: Float,
+    sy: Float,
+    unit: Float,
+) {
     val soft = accent.copy(alpha = 0.45f)
     when (index % 6) {
         // 1 · candles
@@ -1340,8 +1367,11 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
                         CHECKLIST_GLYPHS[index % CHECKLIST_GLYPHS.size],
                         size = 31.dp,
                         tint = ink,
+                        // A shadow under the glyph, never black ink on it: the
+                        // artifact prints the flower at 32% black and the
+                        // pictogram in the card's own ink.
                         flower = Color.Black.copy(alpha = 0.32f),
-                        flowerInk = Color.Black.copy(alpha = 0.44f),
+                        flowerInk = ink,
                     )
                     Text(
                         group.title.uppercase(Locale.ROOT),

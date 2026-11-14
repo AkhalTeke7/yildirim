@@ -135,6 +135,7 @@ fun BentoMarketsScreen(
                         color = b.accent,
                         glyph = bentoPairGlyph(selected.symbol, selected.pair),
                         glyphColor = b.onAccent,
+                        shape = BentoBadgeShape.SQUIRCLE,
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -233,6 +234,7 @@ fun BentoMarketsScreen(
                         color = if (isSelected) b.accent else b.violetSoft,
                         glyph = bentoPairGlyph(market.symbol, market.pair),
                         glyphColor = if (isSelected) b.onAccent else b.ink,
+                        shape = BentoBadgeShape.SQUIRCLE,
                     )
                     Column(Modifier.weight(1f)) {
                         Text(market.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
@@ -407,6 +409,7 @@ fun BentoAlertsScreen(
                                 color = if (enabled) b.accent else b.rose.copy(alpha = 0.22f),
                                 glyph = bentoPairGlyph(alert.symbol, alert.pair),
                                 glyphColor = if (enabled) b.onAccent else b.rose,
+                                shape = BentoBadgeShape.CLOUD,
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -490,7 +493,7 @@ fun BentoAlertsScreen(
                     onClick = { pairPickerOpen = true },
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        BentoFlowerMark(size = 48.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent)
+                        BentoFlowerMark(size = 48.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent, shape = BentoBadgeShape.SQUIRCLE)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             BentoLabel("Instrument")
@@ -514,7 +517,8 @@ fun BentoAlertsScreen(
                             },
                             leadingIcon = {
                                 BentoFlowerMark(size = 32.dp, color = if (pair == option) b.accent else b.violetSoft,
-                                    glyph = bentoPairGlyph(option.symbol, option.pair), glyphColor = b.ink)
+                                    glyph = bentoPairGlyph(option.symbol, option.pair), glyphColor = b.ink,
+                                    shape = BentoBadgeShape.SQUIRCLE)
                             },
                             onClick = {
                                 pair = option

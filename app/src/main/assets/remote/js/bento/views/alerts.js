@@ -64,7 +64,7 @@ export default async function alertsView(ctx) {
     const level = timed ? (Number.isFinite(stamp) && stamp > 0 ? new Date(stamp).toLocaleString() : alert.targetInput || '—')
       : String(alert.targetInput ?? alert.target ?? '—');
     return el('article', { class: 'b-alert-compact', 'aria-label': `${title} alert` },
-      flower({ glyph: glyph(alert.symbol || title), color: enabled ? 'var(--accent)' : 'var(--ink-dim)', size: 48 }),
+      flower({ glyph: glyph(alert.symbol || title), shape: 'cloud', color: enabled ? 'var(--accent)' : 'var(--ink-dim)', size: 48 }),
       el('div', { class: 'b-grow' },
         el('button', { class: 'b-alert-name', type: 'button', onClick: () => editor(alert), 'aria-label': `Edit ${title}` }, title),
         el('div', { class: 'b-alert-level-line' },
@@ -131,12 +131,12 @@ export default async function alertsView(ctx) {
       render(editorHost); editorSheet?.close(); editorSheet = null;
     };
     const pairOptions = [...new Set([draft.pair, ...list.pairs, ...markets.map((entry) => entry.pair)].filter(Boolean))];
-    const pairGlyph = flower({ glyph: glyph(metaFor(draft.pair)?.symbol || draft.pair), color: 'var(--accent)', size: 48 });
+    const pairGlyph = flower({ glyph: glyph(metaFor(draft.pair)?.symbol || draft.pair), shape: 'cloud', color: 'var(--accent)', size: 48 });
     const pairField = select(pairOptions.map((value) => ({ id: value, label: value })), draft.pair, (value) => {
       draft.pair = value;
       const live = liveFor(value);
       if (!timed) { draft.target = live == null ? '' : Number(live).toFixed(metaFor(value)?.fixed ?? 5); targetField.value = draft.target; }
-      pairGlyph.replaceChildren(...flower({ glyph: glyph(metaFor(value)?.symbol || value), color: 'var(--accent)', size: 48 }).childNodes);
+      pairGlyph.replaceChildren(...flower({ glyph: glyph(metaFor(value)?.symbol || value), shape: 'cloud', color: 'var(--accent)', size: 48 }).childNodes);
       refreshEditorQuote?.();
     });
     pairField.setAttribute('aria-label', 'Instrument');

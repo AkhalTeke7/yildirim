@@ -93,8 +93,16 @@ assert "--i-badge-fill" in css and "--i-badge-ink" in css
 assert ".b-icon-badge.is-on" in css and ".b-icon-badge.is-danger" in css and ".b-icon-badge.is-off" in css
 assert "[aria-pressed='true']" in css, "an active control must move its flower to the on voice"
 assert "button:disabled" in css, "a disabled control must fall back to the off voice"
-for stale in ("#ffb648'\u0020", "'squircle'", "'scallop'", "'rosette'", "'cloud'"):
-    assert stale not in badge_js, f"the old five silhouettes are gone ({stale!r})"
+# The badge has a silhouette *family* again — the artifact's dossier view gives
+# every cell its own backing — but it is still one flower by default and never a
+# per-icon pastel: the five shapes are named once and a stop is always the
+# tilted squircle, so a danger mark can never wear the shape it stops.
+assert "export const BADGE_SHAPES = ['flower', 'wave', 'squircle', 'cloud', 'diamond']" in badge_js, (
+    "the kit's five backing silhouettes, exactly"
+)
+assert "#ffb648" not in badge_js, "no per-icon pastel came back with the shapes"
+assert "resolved === 'danger' ? 'squircle'" in badge_js, "a stop is never the flower it stops"
+assert "'data-badge-shape'" in badge_js, "the silhouette is inspectable, not implied"
 
 # Custom keeps the same floor by solving the pair, not by copying a preset.
 for token in ("--bento-icon-flower", "--bento-icon-danger", "--bento-icon-off-ink"):
@@ -112,8 +120,8 @@ assert "document.documentElement.dataset.bentoUi === 'bento'" in chart_js, (
     "the shared chart must choose its glyph style from the document"
 )
 assert "iconBadge" not in market_js, "Classic's interval star must not import the Bento badge"
-assert "iconBadge(name, paths, size, FILLED.has(name), 2.3, state)" in icons_js, (
-    "Bento's icon() wraps the glyph in the flower and forwards its state"
+assert "iconBadge(name, paths, size, FILLED.has(name), 2.3, state, shape)" in icons_js, (
+    "Bento's icon() wraps the glyph in the section's silhouette and forwards its state"
 )
 
 # The sheet is the whole vocabulary: the chart's drawing tools and its style rows
@@ -149,6 +157,12 @@ assert palette_kt.count("badgePair(") >= 3, "Custom derives its flower with the 
 assert len(re.findall(r"val Bento(?:Night|Day|Dawn|Navy) = BentoColors\(", palette_kt)) == 4
 
 assert badge_kt.count("Triple(") == 9, "the native flower is the same nine circles"
+assert "enum class BentoBadgeShape { FLOWER, WAVE, SQUIRCLE, CLOUD, DIAMOND }" in badge_kt, (
+    "the phone draws the same five silhouettes as the web"
+)
+assert "badge.state == BentoGlyphState.DANGER -> BentoBadgeShape.SQUIRCLE" in glyphs_kt, (
+    "the phone's danger rule matches the web's"
+)
 assert "enum class BentoGlyphState { DEFAULT, ON, DANGER, OFF }" in badge_kt
 assert "palette.iconFlowerInk" in badge_kt and "palette.iconDangerInk" in badge_kt
 assert "bentoGlyphState(name, state)" in badge_kt, "meaning still picks danger, a caller can override"

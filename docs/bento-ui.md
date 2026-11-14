@@ -746,3 +746,97 @@ not a browser test: the committed gate remains `tools/tests/run-guards.py`
 (55 guards, 10 recorded failures on `main`, no regressions) plus
 `check-bento-journal-reference.py`. Android compilation and device rendering
 were not run in this workspace.
+
+## Reading it at arm's length — badges, letters, sizes, arrival
+
+Four complaints from looking at the built app next to the drawing, and what each
+one turned out to be.
+
+### One flower, five backings
+
+The kit drew **every** mark on the same nine-lobed flower. The artifact's dossier
+view does not: each of its eight cells has its own backing — a date on the wave,
+a timeframe on the tilted squircle, strategies on the cloud, tags on the diamond —
+and the dossier is the one screen where the shape carries meaning. The badge now
+has that family everywhere (`BADGE_SHAPES` in `js/bento/icon-badge.js`,
+`BentoBadgeShape` on the phone), drawn from the artifact's own geometry:
+
+    flower    nine soft circles                 the kit's own mark
+    wave      one scalloped path                the brand's flower
+    squircle  76-square, 28 radius, tilted 14°  measurement
+    cloud     three lobes over a bar            groups and lists
+    diamond   two rounded squares, one at 45°   labels
+
+Two rules keep it from becoming a mood: **danger is always the squircle** (a stop
+never wears the silhouette of the thing it stops), and a section names its
+silhouette once, not per icon — markets squircle, alerts cloud, journal cards
+diamond, checklist flower, AI wave. `dossier-art.js` no longer keeps a second
+copy of the geometry; it maps its eight cells onto the shared set.
+
+### "Long" was drawn with the drawing tool
+
+The direction chip used `trend`, which is the *trend-line tool*: a bare diagonal
+with two handles. At 15px it is a line — which is exactly what it looked like.
+The artifact draws a direction as a two-segment trail that turns into a corner
+arrow; that is now `trendUp` / `trendDown` on both surfaces, and `trend` stays
+what it is: a drawing tool.
+
+### Letters where a sign does not exist
+
+Two markets had no sign, so the sheet fell through to what was left: USD/CHF got
+a `+` and the S&P 500 got a slash. A market's mark now reads as its own letters
+when it has none (`MARKS` in `market-instrument.js`, `bentoPairGlyph` on the
+phone): `Au`, `Ag`, `SPX`, `NAS`, `Fr`, `C$`, `A$`, `NZ$`, and the ticker's first
+three characters for anything unknown — never a globe, never punctuation. Three
+letters step the glyph down to 30% of the mark so it stays inside the petals.
+
+### The checklist's three smudges, and the ornaments behind them
+
+Two separate bugs made a group card look wrong:
+
+- the badge was a **black flower with black ink** (`#000 44%`) on a dark card.
+  The artifact prints the flower at 32% black and the pictogram in the card's own
+  ink — that is what keeps MARKET / SETUP / RISK legible across three card
+  colours. Both surfaces now do exactly that.
+- the rows were an opaque tint of the card, so every ornament that the rows
+  covered was invisible. The artifact's plaque is `rgba(0,0,0,.26)`: the drawing
+  reads *through* the rows. Hover deepens the plaque (34%) instead of brightening
+  the card.
+- on the phone the ornament was stretched across the whole card. The sheet prints
+  it in its own box in the top-right corner — 300×210 on the web, 260×190 on the
+  handset — so it is now drawn there, at that size, not rescaled to the card.
+
+### A step up in type
+
+The sheet was drawn on a 1440px board where a 10px mono label reads. On a laptop,
+a phone and a TV in the same room it does not. The small ends of the scale each
+gain a step — body 15→16, mono/label/eyebrow 10→11, hint 13→14, row 16→17,
+group label 10.5→11.5, instrument name 17→18 — on both surfaces, while the
+display sizes keep their `clamp()` so the hierarchy is unchanged. Tracking is
+eased slightly as the sizes grow, so a label does not become a shout.
+
+### Arrival: the page is there before the phone answers
+
+Loading was slow in a way that was partly real and partly self-inflicted:
+
+- `boot()` asked `/api/status` and `/api/features` **one after the other**. They
+  are independent; they are now `Promise.all`.
+- every destination was a dynamic `import()` paid at the moment of the tap. The
+  modules are warmed on `requestIdleCallback` after the shell mounts.
+- `actions.get()` memoises for eight seconds and every write empties the shelf, so
+  stepping back to the page you just left costs nothing. Prices, the trigger
+  list, status and features are never reused — "a moment ago" is the wrong answer
+  for a price.
+- the skeleton used to **replace a finished page**. Now the page on screen stays
+  while the next one is built; a 3px line at the top of the viewport grows (it
+  never fills, it never spins) and the new document rises in once with
+  `b-view-in` — opacity plus 12px of travel on the compositor. A cold entry (first
+  paint, deep link, error) still gets bones in the shape of the page, sweeping.
+  `prefers-reduced-motion` turns all of it off but the information.
+
+`tools/tests/check-bento-badges.py` and `tools/tests/check-bento-load.py` hold
+these decisions; `check-bento-icons.py` was updated where it used to assert the
+*old* single-silhouette rule. Harness results in this workspace: the jsdom badge
+smoke test renders all fifteen destinations (no module errors), and asserts the
+Long arrow, the danger rule, five distinct silhouettes, the dossier's cell
+mapping, and the eight market letters — 27 checks, all green.

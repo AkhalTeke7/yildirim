@@ -112,7 +112,9 @@ export function dossierContent(trade, actions = {}) {
   }
   paintChart();
 
-  const directionIcon = direction.toLowerCase() === 'short' ? 'trendDown' : direction.toLowerCase() === 'long' ? 'trend' : null;
+  // The artifact's Long mark: a trail that turns up into an arrow. `trend` is
+  // the drawing tool (a bare diagonal with handles) and read as "a line".
+  const directionIcon = direction.toLowerCase() === 'short' ? 'trendDown' : direction.toLowerCase() === 'long' ? 'trendUp' : null;
   const resultText = formatRealisedPnl(trade);
   render(root,
     el('div', { class: 'b-dossier-top' },

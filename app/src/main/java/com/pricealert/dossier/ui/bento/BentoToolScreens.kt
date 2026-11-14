@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1224,6 +1225,7 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            BentoCircleButton("pencil", { editorOpen = true }, size = 44.dp, variant = BentoCircleVariant.DEFAULT)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BentoLabel("Trading journal")
                 Text(
@@ -1246,10 +1248,15 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
                     BentoMono("LIVE", color = b.onAccent)
                 }
             }
-            BentoCircleButton("pencil", { editorOpen = true }, size = 44.dp, variant = BentoCircleVariant.DEFAULT)
         }
 
-        BentoTileCard(wide = true, tone = BentoTone.LIME, gradient = true, pad = BentoPad.LARGE) {
+        BentoTileCard(
+            Modifier.fillMaxWidth().heightIn(min = 290.dp),
+            tone = BentoTone.LIME,
+            gradient = true,
+            radius = 34.dp,
+            pad = BentoPad.LARGE,
+        ) {
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1259,7 +1266,7 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
                 BentoChecklistRing(
                     view.done,
                     view.total,
-                    Modifier.size(132.dp),
+                    Modifier.size(128.dp),
                     color = b.onAccent,
                     trackColor = b.onAccent.copy(alpha = 0.22f),
                     segmented = true,
@@ -1273,13 +1280,19 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
             }
         }
 
-        BentoTileCard(wide = true, tone = BentoTone.VIOLET, gradient = true, pad = BentoPad.LARGE) {
+        BentoTileCard(
+            Modifier.fillMaxWidth().heightIn(min = 290.dp),
+            tone = BentoTone.VIOLET,
+            gradient = true,
+            radius = 34.dp,
+            pad = BentoPad.LARGE,
+        ) {
             val planInk = b.onViolet
             Text(
                 "Plan the trade",
                 fontFamily = Dossier.fonts.spaceGrotesk,
                 fontWeight = FontWeight.Bold,
-                fontSize = 28.sp,
+                fontSize = 30.sp,
                 letterSpacing = (-1.1).sp,
                 color = planInk,
             )
@@ -1305,9 +1318,10 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
             val tone = CHECKLIST_TONES[index % CHECKLIST_TONES.size]
             val ink = bentoToneInk(tone)
             BentoTileCard(
-                wide = true,
+                Modifier.fillMaxWidth(),
                 tone = tone,
                 gradient = true,
+                radius = 34.dp,
                 pad = BentoPad.LARGE,
                 ornament = { checklistOrnament(index, ink) },
             ) {

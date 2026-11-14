@@ -288,13 +288,15 @@ fun BentoTileCard(
     gradient: Boolean = false,
     /** Decorative drawing behind the content — the checklist's group ornaments. */
     ornament: (DrawScope.() -> Unit)? = null,
+    /** The design's big document cards are 34dp where the kit's grid tiles are 28dp. */
+    radius: Dp = 28.dp,
     pad: BentoPad = BentoPad.NORMAL,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val b = Dossier.bento
     val (bg, fg) = tileColors(tone)
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(radius)
     val minHeight: Dp = when {
         hero -> 218.dp
         tall -> 150.dp
@@ -1141,8 +1143,8 @@ fun BentoCheckRow(
             .clip(RoundedCornerShape(if (plaque != null) 22.dp else 14.dp))
             .background(plaque ?: Color.Transparent)
             .clickable(onClick = onToggle)
-            .defaultMinSize(minHeight = if (plaque != null) 54.dp else 0.dp)
-            .padding(horizontal = if (plaque != null) 14.dp else 0.dp, vertical = if (plaque != null) 8.dp else 8.dp),
+            .defaultMinSize(minHeight = if (plaque != null) 56.dp else 0.dp)
+            .padding(horizontal = if (plaque != null) 16.dp else 0.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {

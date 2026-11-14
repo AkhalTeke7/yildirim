@@ -663,6 +663,21 @@ the latter for the six group ornaments (candles, structure, risk gauge, targets,
 notes, waves) in the card's own ink at 12–34% alpha. `bentoToneInk(tone)` exposes
 the tone's ink for that drawing.
 
+### Section 7 — the handset document
+
+The same cards, one column. At ≤720px the stylesheet takes the handset
+measurements from the drawing: 60px rows at 22px radius with 28px checks, 42px
+pills, 54px plan buttons, 34px cards, a 20/18px card padding and a 30px plan
+title; the desktop row is 66px at 24px radius with 16px type. On Android the
+screen is that document directly — 34dp card radius (`BentoTileCard(radius =)`),
+290dp score and plan cards, a 128dp segmented ring, 30sp plan title, 44dp round
+edit button, 28dp checks on a 56dp plaque.
+
+One deliberate deviation: the drawing's handset head puts the round edit button
+before the title. We keep the title first and the button beside the live pill,
+so the heading still reads once for a screen reader; the web and the phone agree
+on that order.
+
 ### Verification
 
 `/tmp/pw/checklist-test.mjs` (jsdom, not committed) drives the view through its

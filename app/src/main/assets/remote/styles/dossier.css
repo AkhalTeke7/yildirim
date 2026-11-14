@@ -2006,8 +2006,8 @@ td.mono-cell {
 .chart-interval-item__star-glyph { display: grid; place-items: center; line-height: 0; }
 .chart-interval-item__star-glyph svg { display: block; }
 /* Only fill the star, not an organic badge silhouette that is also a path. */
-.chart-interval-item__star-glyph:not(.is-on) svg path:not(.b-icon-badge__shape) { fill: transparent; }
-.chart-interval-item__star-glyph.is-on svg path:not(.b-icon-badge__shape) { fill: currentColor; }
+.chart-interval-item__star-glyph:not(.is-on) svg path { fill: transparent; }
+.chart-interval-item__star-glyph.is-on svg path { fill: currentColor; }
 .chart-interval-item__star-glyph.is-pop { animation: chart-star-pop .3s cubic-bezier(.2, 1.6, .4, 1); }
 .chart-interval-item__star-glyph.is-off { animation: chart-star-out .18s ease-out; }
 @keyframes chart-star-pop {
@@ -3833,16 +3833,8 @@ button[data-tip], [role='button'][data-tip] { cursor: pointer; }
 .chart-load-error { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: var(--panel); }
 .chart-load-error[hidden] { display: none; }
 
-/* Dossier-shaped icons need a little more room than a bare 19px line glyph.
-   The rail's 36px hit targets stay unchanged, while the marks remain legible. */
-.chart-tool-sidebar .button.button--icon svg.b-icon-badge,
-.chart-drawing-group__trigger svg.b-icon-badge { width: 26px; height: 26px; }
+/* Classic draws bare line glyphs: the Bento flower badge is a Bento-only mark,
+   so these classic controls are sized by their own SVG, not by a badge box. */
 .chart-tool-flyout__icon { flex-basis: 24px; width: 24px; height: 24px; }
-.chart-tool-flyout__icon svg.b-icon-badge { width: 24px; height: 24px; }
 .chart-pinned-tool__icon { flex-basis: 22px; width: 22px; }
-.chart-pinned-tool__icon svg.b-icon-badge { width: 22px; height: 22px; }
-.chart-interval-item__star-glyph svg.b-icon-badge { width: 22px; height: 22px; }
-.chart-text-editor__badge:has(.b-icon-badge) { background: transparent; }
-.chart-text-editor__step[aria-disabled='true'] svg.b-icon-badge { opacity: .4; }
-.remote-ai :is(.ai-skill-new, .ai-newchat, .ai-cache-btn, .ai-chip--provider) svg.b-icon-badge { width: 18px; height: 18px; }
-.remote-ai :is(.ai-attach, .ai-compose-row > .button) svg.b-icon-badge { width: 23px; height: 23px; }
+.chart-text-editor__step[aria-disabled='true'] svg { opacity: .4; }

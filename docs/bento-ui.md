@@ -48,6 +48,55 @@ phone-wide theme through `PUT /api/settings`, while a Bento palette stays in the
 browser. Neither axis overwrites the other. Custom themes use the same
 contrast-derived arithmetic in `theme-custom.js`.
 
+## One icon sheet, and it belongs to Bento
+
+The Bento glyphs come from the kit's icon sheet: the **same nine-lobed flower
+behind every icon**, one 24-unit line pictogram on top, and exactly four states.
+
+| State | Flower | Ink | Used for |
+| --- | --- | --- | --- |
+| `default` | the palette's flower | that flower's ink | every resting icon |
+| `on` | the palette's action colour | its inverted ink | the control that is on (and active parents, via CSS) |
+| `danger` | the palette's rose | a light rose ink | delete, warning, stop |
+| `off` | a dimmed flower | a dimmed ink | disabled controls |
+
+The flower is a palette token, not a fixed pastel. `bento.css` defines eight
+`--bento-icon-*` values inside each `[data-bento-theme]` block — night keeps a
+dark violet flower with a light glyph, Day a soft lavender with dark ink, Dawn a
+plum, Navy a deep blue — and `js/bento/theme.js` **derives** the same eight for
+Custom (`badgePair()`), moving the flower away from its ink until the pair clears
+4.5:1. The glyph never takes a tint of the page, so it cannot sink into the shape
+behind it on any of the five palettes; `off` is the only deliberately dim pair
+(2.4–3.5:1). `BentoPalette.kt` carries the identical eight values per palette and
+the same solve for Custom, and `BentoIconBadge.kt` draws the same nine circles.
+
+The badge is **Bento-only**. Classic's `js/ui.js` draws bare 1.6-stroke glyphs,
+`LineIcons.kt` and `BentoIcon` in Classic mode do the same, and the shared
+`chart.js` picks its factory from `document.documentElement.dataset.bentoUi`, so
+the same chart module shows flowers on `/bento.html` and plain glyphs on `/`.
+`icon(name, size, { state })` and `BentoGlyph(..., state = …)` expose the four
+voices; semantic names (`trash`, `alert`, `bug`, …) pick `danger` on their own.
+
+The sheet is the **whole vocabulary**, not just the drawer: the drawing tools the
+chart asks for are drawn as sheet marks too — `cursor`, `trend`, `ray`,
+`extended`, `hline`, `vline`, `rect`, `ellipse`, `fib`, `channel`, `measure`,
+`longPosition`, `shortPosition`, `eraser`, the level cues `arrowUpBar` /
+`arrowDownBar`, and the style rows `group` / `ungroup` / `lineStyle` /
+`lineWeight` / `channelWidth` / `attach` / `paperclip` / `indicators` / `candle` /
+`chevron` / `columns` / `monitor` / `unlock` / `multiselect` / `function` /
+`playTrail` / `rewind` / `smile` / `stop`. None of them falls back to the link
+glyph any more, on either side. On the phone `ChartIconButton` and the rail's
+`ToolRow` draw through `BentoGlyph` whenever Bento is on and the sheet has the
+name (an active tool is the `on` voice, so no tile sits behind the flower and
+takes its colour); anything the sheet does not draw still falls back to
+`LineIcon`. The browser's chart surface keeps Classic's bare glyphs, because on
+`/bento.html` it is Classic's own canvas under Classic's scoped stylesheet.
+
+`tools/tests/check-bento-icons.py` checks all five palettes (both Custom
+extremes included) for contrast, the single silhouette, native/web token parity
+and the Classic exclusion; `tools/tests/bento-analysis-icons-browser.cjs` reads
+the rendered flower and ink in a real browser.
+
 ## One backend, two complete front ends
 
 No separate backend exists. Both styles use `PriceAlertApp`, Room, DataStore,
@@ -555,3 +604,145 @@ the actual chart toolbar. The floating Bento bottom navigation was removed;
 header drawer navigation remains. BentoPage no longer reserves its former large
 bottom-bar gap, while retaining system navigation-bar insets. These Android
 changes are source-checked, not compiled or device-tested in this environment.
+
+## Checklist page — the design's sections 6 and 7
+
+Sections 6 (web) and 7 (phone) of the reference draw the pre-trade sheet as a
+document: a lime score card, a violet plan card, and one card per group whose
+colour, mark and ornament change with the group. Both surfaces now do the same,
+on top of the same `PUT /api/checklist` bodies and the same redraw-from-answer
+rule the Classic screen already used.
+
+### Web
+
+`views/checklist.js` renders three workspace regions — `heading`, `plan` (the
+hero: score card + plan card) and `groups` (the cards plus the status pill).
+`styles/bento-desktop.css` places them as three rows: the hero is
+`minmax(0,320px) minmax(0,1fr)`, the groups are three columns down to 1200px,
+two down to 1024px and one below; the phone layout is the same document with the
+hero stacked. No `COLUMN_PLANS` entry is used here on purpose — the grid owns
+this page, so `arrangeColumns` must not regroup it.
+
+The score card is `--accent`/`--on-accent`; its ring draws one arc per question
+(`360/total` each, 6° gap, round caps, 11-unit stroke) so a nine-question sheet
+reads as nine and a twenty-question sheet still reads as a ring. The plan card
+is `--violet`/`--on-violet` with pair/timeframe pills in ink-on-page and three
+buttons: **Edit plan** (`--accent`/`--on-accent`), **Reset checks**
+(`--surface`/`--ink`) and **Restore defaults** (a ghost outline in the inherited
+ink, disabled while `sheet.isDefault`).
+
+Six group voices, in order: `teal, navy, plum, rust, slate, olive`. The last
+three are the drawing's *More card styles* — "Style 04 · Rust", "Style 05 ·
+Slate", "Style 06 · Olive" — and they exist for the 4th, 5th and 6th group a
+user adds; a 7th group starts the cycle again, so no card is ever a bare
+surface. Each voice carries four tokens: `--cg` (the card), `--cg-ink` (its
+text), `--cg-accent` (the pale hue its title is printed in) and `--cg-row` (the
+plaque the questions sit on).
+
+A group card is `linear-gradient(165deg, var(--cg), color-mix(--cg 74%, #000))`
+at 34px radius — the drawing's ramp, the token at the top and 26% black at the
+bottom — with the flower printed as a `rgba(0,0,0,.32)` watermark, the group's
+glyph, its name in `--cg-accent`, its ornament in that same accent on a 300×210
+sheet pinned to the top-right corner, and a `done / total` count in the card
+ink. The plaque is `--cg 82%` + black, i.e. a shade darker than the card, so the
+question text gains contrast instead of losing it. The hero cards are ramps too:
+the score card runs `--accent` → 88% black-tinted lime, the plan card `--violet`
+→ 72%, matching 165°/160° in the drawing.
+
+Both the plaque and the title were solved numerically for every voice in every
+palette: the titles clear 4.5:1 against **both** ends of the gradient (worst
+4.75, dawn plum), the questions 7.5:1 or better on their plaque, the card body
+8.5:1 or better, and the plan pills/buttons 8.4–17.9:1. A Custom pair derives
+the three extra voices as hue rotations and each title by walking a white tint
+up from the most saturated step that clears 4.7:1 (measured floor 4.71).
+
+### Phone (native Compose)
+
+`BentoChecklistScreen` is the same document: heading + live pill + pencil,
+score card (`BentoTileCard(tone = LIME, gradient = true)` with
+`BentoChecklistRing(..., segmented = true)`), plan card (`VIOLET` with the pills
+and the three pill buttons), one card per group in the same six-voice order
+(`TEAL, NAVY, PLUM, RUST, SLATE, OLIVE`, cycling), and the `n LEFT TO CHECK`
+footer. `BentoColors` gained the three extra card pairs (`rust/onRust`,
+`slate/onSlate`, `olive/onOlive`) and six title accents (`ckMint … ckLime`) for
+every palette, with the Custom one deriving them the same way `theme.js` does;
+`BentoTone` gained `RUST`, `SLATE`, `OLIVE`, whose title comes from
+`bentoToneTitle(tone)`. The badge is a watermark — `BentoGlyph(flower =,
+flowerInk =)` prints the flower at 32% black on these cards, as the drawing
+does.
+
+`BentoCheckRow` gained optional `plaque`, `strike` and `box` parameters — the
+checklist passes a plaque and keeps its questions un-struck, every other caller
+is unchanged. The plaque colour is chosen from the tile ink's luminance
+(`< .5` → white 18%, else black 24%), which is the native equivalent of the CSS
+rule above and stays correct in Custom themes.
+
+`BentoTileCard` gained `gradient` (a 5% white-to-base vertical wash) and
+`ornament`, a `DrawScope` lambda drawn behind the content; the checklist uses
+the latter for the six group ornaments — candles (fill .14 / stroke .3), the
+structure line and its level (.45 / .4, the mark in the action lime), the risk
+gauge (.22 / .5 wires, .7 needle, .75 hub), targets (.4 / .25 / .14), three
+notes tilted −8°, and three waves (.3 / .2 / .12) — all printed in the voice's
+own accent hue on a 300×210 canvas anchored to the card corner, exactly as the
+sheet draws them. `bentoToneInk(tone)` and `bentoToneTitle(tone)` expose the
+card's ink and its accent for that drawing.
+
+### Section 7 — the handset document
+
+The same cards, one column. At ≤720px the stylesheet takes the handset
+measurements from the drawing: 60px rows at 22px radius with 28px checks, 42px
+pills, 54px plan buttons, 34px cards, a 20/18px card padding and a 30px plan
+title; the desktop row is 66px at 24px radius with 16px type. On Android the
+screen is that document directly — 34dp card radius (`BentoTileCard(radius =)`),
+290dp score and plan cards, a 128dp segmented ring, 30sp plan title, 44dp round
+edit button, 28dp checks on a 56dp plaque.
+
+One deliberate deviation: the drawing's handset head puts the round edit button
+before the title. We keep the title first and the button beside the live pill,
+so the heading still reads once for a screen reader; the web and the phone agree
+on that order.
+
+### A tick has to feel like a tick
+
+The first version waited for the phone before it painted, and it painted the
+whole document: each tap cost a `PUT`, a `GET` (the phone broadcasts
+`checklist.changed`, and the view listened), and a rebuild of every card, ring
+and ornament. On a handset that is seconds.
+
+Now:
+
+- **Web.** `tick()` moves a local mirror of the sheet and patches *one row* —
+  its class, `aria-pressed` and box glyph — plus the three figures that follow
+  it: the ring arcs (`stroke-opacity`), the score, the per-group `n / m` and the
+  footer. Nothing is rebuilt; the answered row is the same DOM node afterwards.
+  The `PUT` is chained behind any save already in flight, so a fast double-tap
+  cannot leave two writes racing, and a rejected write puts the tick back and
+  toasts the error (there is no toast on success — the row is the feedback).
+  The phone's answer is reconciled by shape: same questions → patch any tick
+  that differs, different questions → redraw. The socket echo of our own write
+  (`sameSheet`) is ignored, so a tap never triggers a second fetch or repaint;
+  a change made on another surface is applied from the broadcast in place.
+  `contain: layout paint` on the cards keeps a tick's paint local, and the hover
+  wash is behind `@media (hover: hover)` so a touch device never tracks it.
+- **Phone.** `ChecklistViewModel` keeps `quickChecks` — the checked set the user
+  just asked for — and `sheet` prefers it while it differs from the stored
+  sheet, then drops it once the write lands (`writeToken` keeps an older write
+  from clearing a newer overlay). The DataStore transform toggles *inside* the
+  transaction, so a second tap during the write is not swallowed. Reset clears
+  the overlay with the same rule.
+
+The jsdom harness covers all of it: a tap is `is-done` before the phone answers,
+the score and footer move with it, the row node survives, a rejected write
+reverts, the echo costs no `GET`, and a foreign tick lands from the broadcast
+without a re-fetch.
+
+### Verification
+
+`/tmp/pw/checklist-test.mjs` (jsdom, not committed) drives the view through its
+real signature and asserts the hero, nine ring arcs, the pills and setup note,
+four group cards with four distinct voices, the flower badges, `aria-pressed`,
+and the full tick round-trip payload and repaint — 18 checks. It is a harness,
+not a browser test: the committed gate remains `tools/tests/run-guards.py`
+(55 guards, 10 recorded failures on `main`, no regressions) plus
+`check-bento-journal-reference.py`. Android compilation and device rendering
+were not run in this workspace.

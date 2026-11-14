@@ -10,7 +10,6 @@ import { t } from '../i18n.js';
  */
 
 import { api, query } from '../api.js';
-import { iconBadge } from '../bento/icon-badge.js';
 import { openSendToJournal } from './send-to-journal.js';
 import {
   ALERT_CONDITIONS, applyConditionSelect, buildConfirmationFields,
@@ -1773,11 +1772,19 @@ export default async function marketsView(ctx, container, feature) {
       class: `chart-interval-item__star-glyph${starred ? ' is-on' : ''}`,
       'aria-hidden': 'true',
     });
-    // The glyph still switches from outline to fill with the existing is-on
-    // rule; the badge's inline fill is independent of that selected state.
-    node.append(iconBadge('star', [
-      'M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9z',
-    ], 17, false, 1.3));
+    // Classic draws the bare star; the Bento flower badge is Bento-only.
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '17');
+    svg.setAttribute('height', '17');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.3');
+    svg.setAttribute('stroke-linejoin', 'round');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9z');
+    svg.appendChild(path);
+    node.append(svg);
     return node;
   };
 

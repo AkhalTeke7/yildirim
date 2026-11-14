@@ -42,21 +42,21 @@ const VIEWS = {
 
 /** Destination registry: the brand subtitle is the native app's welcome line. */
 const ROUTES = [
-  { id: 'markets', title: 'Markets', sub: 'Markets', group: 'Trade', icon: 'trend' },
+  { id: 'markets', title: 'Markets', sub: 'Markets', group: 'Trade', icon: 'markets' },
   { id: 'alerts', title: 'Alerts', sub: 'Create & Track Alerts', group: 'Trade', icon: 'bell' },
-  { id: 'journal', title: 'Journal', sub: 'Trading Journal', group: 'Journal', icon: 'book' },
-  { id: 'analysis', title: 'Analyze', sub: 'Trading Journal', group: 'Journal', icon: 'activity' },
+  { id: 'journal', title: 'Journal', sub: 'Trading Journal', group: 'Journal', icon: 'journal' },
+  { id: 'analysis', title: 'Analyze', sub: 'Trading Journal', group: 'Journal', icon: 'analyze' },
   { id: 'checklist', title: 'Checklist', sub: 'Pre-trade Checklist', group: 'Journal', icon: 'checklist' },
   { id: 'sessions', title: 'Sessions', sub: 'Market Sessions', group: 'Tools', icon: 'clock' },
   { id: 'news', title: 'News', sub: 'Weekly Economic Pulse', group: 'Tools', icon: 'news' },
   { menu: false, id: 'indicators', title: 'Indicators', sub: 'Live market chart', group: 'Tools', icon: 'code' },
   { menu: false, id: 'chart-style', title: 'Chart style', sub: 'Live market chart', group: 'Tools', icon: 'palette' },
-  { id: 'ai', title: 'AI console', sub: 'AI Console · Dossier Mode', group: 'Tools', icon: 'sparkles' },
+  { id: 'ai', title: 'AI console', sub: 'AI Console · Dossier Mode', group: 'Tools', icon: 'ai' },
   { id: 'settings', title: 'Settings', sub: 'Settings & API Keys', group: 'System', icon: 'sliders' },
   { id: 'inbox', title: 'Inbox', sub: 'Announcements', group: 'System', icon: 'inbox' },
   { id: 'feedback', title: 'Feedback', sub: 'Send Feedback', group: 'System', icon: 'send' },
-  { id: 'server', title: 'Desktop mode', sub: 'Settings & API Keys', group: 'System', icon: 'device' },
-  { id: 'capabilities', title: 'Every endpoint', sub: 'Settings & API Keys', group: 'System', icon: 'database' },
+  { id: 'server', title: 'Desktop mode', sub: 'Settings & API Keys', group: 'System', icon: 'desktop' },
+  { id: 'capabilities', title: 'Every endpoint', sub: 'Settings & API Keys', group: 'System', icon: 'db' },
 ];
 
 const GROUPS = ['Trade', 'Journal', 'Tools', 'System'];

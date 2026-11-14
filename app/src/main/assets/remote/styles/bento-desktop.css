@@ -197,20 +197,14 @@ body { background: var(--page); }
 .b-region--alerts > .b-tile > .b-grid > .b-tile { flex: 1; padding: 8px 0; border: 0; background: transparent; }
 .b-region--history .b-hint { color: inherit; opacity: .75; }
 
-/* Pre-trade sheet: plan column and independently actionable question columns. */
-.b-workspace--checklist { grid-template-columns: minmax(210px, .8fr) minmax(0, 3fr); align-items: stretch; }
-.b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: 1; }
-.b-workspace--checklist .b-region--plan > .b-tile { min-height: 530px; }
-.b-workspace--checklist .b-region--plan .b-tile__value { font-size: 34px; }
-.b-workspace--checklist .b-region--plan .b-row { align-items: stretch; flex-direction: column; }
-.b-workspace--checklist > .b-region--groups { grid-column: 2; grid-row: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
-.b-region--groups > .b-tile { min-height: 530px; }
-.b-region--groups > .b-tile:nth-child(3n + 1) { background: var(--teal); color: var(--on-teal); }
-.b-region--groups > .b-tile:nth-child(3n + 2) { background: var(--violet-soft); color: var(--on-violet); }
-.b-region--groups > .b-tile:nth-child(3n) { background: var(--plum); color: var(--on-plum); }
-.b-region--groups .b-list-row { align-items: flex-start; font-size: 12px; margin-top: 9px; gap: 8px; background: #0002; color: inherit; }
-.b-region--groups .b-list-row .b-chip { padding: 6px 8px; }
-.b-region--groups .b-label, .b-region--groups .b-mono { color: inherit; }
+/* Pre-trade sheet: the score and plan cards across the top, then one column per
+   group. The cards keep their own colour, so nothing here tints them. */
+.b-workspace--checklist { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.b-workspace--checklist > .b-region--heading { grid-column: 1; grid-row: 1; }
+.b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: 2; }
+.b-workspace--checklist > .b-region--plan > .b-check-hero { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+.b-workspace--checklist > .b-region--groups { grid-column: 1; grid-row: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.b-check-group .b-label, .b-check-group .b-mono, .b-check-group .b-hint { color: inherit; }
 
 /* Session clock is a true large figure, not a mobile-sized tile in a long feed. */
 .b-workspace--sessions { grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch; }
@@ -348,6 +342,7 @@ body { background: var(--page); }
   .b-workspace--indicators { grid-template-columns: 230px minmax(0, 1fr); }
   .b-workspace--indicators > .b-region--attachments { grid-column: 1; grid-row: 4; }
   .b-workspace--indicators > .b-region--editor { grid-row: 3 / 5; }
+  .b-workspace--checklist > .b-region--plan > .b-check-hero { grid-template-columns: minmax(0, 1fr); }
   .b-workspace--checklist > .b-region--groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .b-settings-layout { grid-template-columns: 195px minmax(0, 1fr); }
   .b-route-view--settings > .b-tile { grid-column: 1 / -1; }
@@ -383,11 +378,7 @@ body { background: var(--page); }
   .b-workspace--alerts, .b-workspace--news { grid-template-columns: 1fr; }
   .b-workspace--alerts > .b-region, .b-workspace--news > .b-region { grid-column: 1; grid-row: auto; }
   .b-workspace--news > .b-region--selection { position: static; }
-  .b-workspace--checklist { grid-template-columns: 1fr; }
-  .b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: auto; }
-  .b-workspace--checklist .b-region--plan > .b-tile { min-height: 0; }
-  .b-workspace--checklist > .b-region--groups { grid-column: 1; grid-row: auto; }
-  .b-region--groups > .b-tile { min-height: 300px; }
+  .b-workspace--checklist > .b-region--groups { grid-template-columns: minmax(0, 1fr); }
   .b-workspace--sessions > .b-region--clock { grid-column: 1 / -1; grid-row: auto; }
   .b-workspace--sessions .b-region--clock > .b-tile { min-height: 0; }
   .b-workspace--sessions .b-clock { max-width: 420px; }
@@ -455,18 +446,7 @@ body { background: var(--page); }
 .b-workspace--analysis .b-calendar__day { aspect-ratio: auto; min-height: 28px; border-radius: 8px; padding: 5px; font-size: 10px; }
 .b-workspace--analysis .b-calendar__head { font-size: 7px; }
 .b-workspace--analysis .b-calendar__dot { width: 4px; height: 4px; top: 4px; right: 4px; }
-.b-checklist-desktop-plan { display: grid; gap: 14px; height: 100%; grid-template-rows: auto 1fr; }
-.b-checklist-desktop-plan > .b-tile { min-height: 0 !important; }
-.b-checklist-desktop-plan > .b-tile:first-child { text-align: center; }
-.b-checklist-desktop-plan .b-donut { width: 160px; max-width: 100%; margin: 10px auto; }
-.b-checklist-desktop-plan > .b-tile:last-child { display: grid; align-content: start; gap: 16px; }
-.b-checklist-desktop-plan .b-title { font-size: 20px; }
-.b-workspace--checklist .b-region--plan > .b-tile { display: none; }
-.b-region--groups > .b-tile { min-height: max(530px, calc(100dvh - 132px)); }
-@media (max-width: 1023px) {
-  .b-checklist-desktop-plan { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
-  .b-region--groups > .b-tile { min-height: 340px; }
-}
+.b-workspace--checklist .b-check-group { min-height: 0; }
 .b-market-replay-prompt:empty { display: none; }
 .b-workspace--markets.is-replay-setup .b-region--quotes > .b-stack { display: none; }
 .b-market-replay-prompt .b-title { font-size: 17px; }
@@ -612,9 +592,6 @@ body { background: var(--page); }
 /* Checklist groups grow only with their questions, not the window height. */
 .b-workspace--checklist { align-items: start; }
 .b-workspace--checklist > .b-region--groups { align-items: start; }
-.b-workspace--checklist .b-region--groups > .b-tile { min-height: 0; height: auto; }
-.b-checklist-desktop-plan { height: auto; grid-template-rows: auto auto; }
-.b-checklist-desktop-plan > .b-tile:last-child { gap: 12px; }
 
 /* Conversation input follows actual messages rather than an empty 100vh slot. */
 .b-workspace--ai .b-region--conversation > .b-tile { min-height: 0; }
@@ -675,16 +652,9 @@ body { background: var(--page); }
   .b-workspace--sessions .b-clock { width: min(100%, 300px); }
 }
 @media (min-width: 1024px) {
-  /* Score + compact trade plan above the questions avoids a tall narrow plan
-     leaving a full-height empty area below two-question groups. */
-  .b-workspace--checklist { grid-template-columns: 1fr; }
-  .b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: 1; }
-  .b-workspace--checklist > .b-region--groups { grid-column: 1; grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .b-checklist-desktop-plan { grid-template-columns: minmax(210px, .7fr) minmax(0, 2fr); align-items: start; }
-  .b-checklist-desktop-plan .b-donut { width: 100px; margin: 8px auto; }
-  .b-checklist-desktop-plan > .b-tile:last-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .b-checklist-desktop-plan > .b-tile:last-child > :is(.b-title-row, .b-hint) { grid-column: 1 / -1; }
-  .b-checklist-desktop-plan > .b-tile:last-child > .b-chip { width: fit-content; }
+  /* Three group columns; a 4th, 5th and 6th group wrap onto the next row with
+     their own colour and ornament instead of squeezing the first three. */
+  .b-workspace--checklist > .b-region--groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* Functional workspace revisions: independent chat scrolling and non-overlapping dossiers. */

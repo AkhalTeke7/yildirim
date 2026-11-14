@@ -71,6 +71,20 @@
   --on-navy: #eaf3ff;
   --rose: #ff6c8e;
   --on-rose: #2a0c18;
+  /* The sheet's extra card styles: the 4th, 5th and 6th group. */
+  --rust: #5a2f20;
+  --on-rust: #ffe9dd;
+  --slate: #3a3470;
+  --on-slate: #e9e6ff;
+  --olive: #3b4a14;
+  --on-olive: #f2f9d6;
+  /* Group titles are a light tint of their card, solved for 4.5:1. */
+  --ck-mint: #8fd9bd;
+  --ck-sky: #9fb4e6;
+  --ck-blush: #ff8fb0;
+  --ck-peach: #ffb08a;
+  --ck-lilac: #cfc8ff;
+  --ck-lime: #c8f43c;
   --mint: #76e7c4;
   --gold: #e5c15a;
   --up: #c9ff36;
@@ -79,6 +93,15 @@
   --ring: 0 0 0 2px var(--accent);
   --shadow: 0 24px 60px rgba(0, 0, 0, .55);
   --grain: .045;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #221b30;
+  --bento-icon-flower-ink: #f2eefc;
+  --bento-icon-on: #c9ff36;
+  --bento-icon-on-ink: #17210a;
+  --bento-icon-danger: #3c1730;
+  --bento-icon-danger-ink: #ff9fbe;
+  --bento-icon-off: #1a1524;
+  --bento-icon-off-ink: #6b6380;
   color-scheme: dark;
 }
 
@@ -108,6 +131,20 @@
   --on-navy: #f0f7ff;
   --rose: #f0617f;
   --on-rose: #2a0c18;
+  /* The sheet's extra card styles: the 4th, 5th and 6th group. */
+  --rust: #8c4327;
+  --on-rust: #ffeedf;
+  --slate: #4a4290;
+  --on-slate: #f0ecff;
+  --olive: #59661c;
+  --on-olive: #f6ffd9;
+  /* Group titles are a light tint of their card, solved for 4.5:1. */
+  --ck-mint: #bce8d7;
+  --ck-sky: #aec0ea;
+  --ck-blush: #ffd7e3;
+  --ck-peach: #ffc9af;
+  --ck-lilac: #cfc8ff;
+  --ck-lime: #c8f43c;
   --mint: #2fa886;
   --gold: #9a7512;
   --up: #3f8f1f;
@@ -116,6 +153,15 @@
   --ring: 0 0 0 2px #14121c;
   --shadow: 0 22px 54px rgba(48, 40, 28, .18);
   --grain: .025;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #e2d8ff;
+  --bento-icon-flower-ink: #241a3f;
+  --bento-icon-on: #b6e927;
+  --bento-icon-on-ink: #14121c;
+  --bento-icon-danger: #ffd9e3;
+  --bento-icon-danger-ink: #4b1229;
+  --bento-icon-off: #e7e2d8;
+  --bento-icon-off-ink: #8e8778;
   color-scheme: light;
 }
 
@@ -144,6 +190,20 @@
   --on-navy: #eff5ff;
   --rose: #ff8098;
   --on-rose: #2a0c18;
+  /* The sheet's extra card styles: the 4th, 5th and 6th group. */
+  --rust: #66301c;
+  --on-rust: #ffeadc;
+  --slate: #3c3577;
+  --on-slate: #f0ecff;
+  --olive: #414e16;
+  --on-olive: #f4fbd5;
+  /* Group titles are a light tint of their card, solved for 4.5:1. */
+  --ck-mint: #8fd9bd;
+  --ck-sky: #9fb4e6;
+  --ck-blush: #ffaac3;
+  --ck-peach: #ffb08a;
+  --ck-lilac: #cfc8ff;
+  --ck-lime: #c8f43c;
   --mint: #8ee2c0;
   --gold: #f0c964;
   --up: #ffb648;
@@ -152,6 +212,15 @@
   --ring: 0 0 0 2px var(--accent);
   --shadow: 0 24px 60px rgba(20, 6, 16, .6);
   --grain: .05;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #33203a;
+  --bento-icon-flower-ink: #fff3e9;
+  --bento-icon-on: #ffb648;
+  --bento-icon-on-ink: #241206;
+  --bento-icon-danger: #45182f;
+  --bento-icon-danger-ink: #ffa3bd;
+  --bento-icon-off: #241a2b;
+  --bento-icon-off-ink: #776774;
   color-scheme: dark;
 }
 
@@ -180,6 +249,20 @@
   --on-navy: #f1f9ff;
   --rose: #ff7893;
   --on-rose: #2a0c18;
+  /* The sheet's extra card styles: the 4th, 5th and 6th group. */
+  --rust: #5f3322;
+  --on-rust: #ffecdf;
+  --slate: #38366f;
+  --on-slate: #eef0ff;
+  --olive: #3c4a1b;
+  --on-olive: #f2f9d8;
+  /* Group titles are a light tint of their card, solved for 4.5:1. */
+  --ck-mint: #8fd9bd;
+  --ck-sky: #aec0ea;
+  --ck-blush: #ffb3c9;
+  --ck-peach: #ffb08a;
+  --ck-lilac: #cfc8ff;
+  --ck-lime: #c8f43c;
   --mint: #6ee6d5;
   --gold: #d9b95c;
   --up: #4fe0ff;
@@ -188,6 +271,15 @@
   --ring: 0 0 0 2px var(--accent);
   --shadow: 0 24px 60px rgba(0, 8, 20, .62);
   --grain: .035;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #13263d;
+  --bento-icon-flower-ink: #ecf7ff;
+  --bento-icon-on: #4fe0ff;
+  --bento-icon-on-ink: #04202b;
+  --bento-icon-danger: #33182f;
+  --bento-icon-danger-ink: #ff9fbe;
+  --bento-icon-off: #0e1f31;
+  --bento-icon-off-ink: #5a7689;
   color-scheme: dark;
 }
 
@@ -320,6 +412,44 @@ p { margin: 0; }
 .b-circle--plain { background: var(--ghost); }
 
 .b-flower { flex: 0 0 auto; width: 48px; height: 48px; }
+
+/* ------------------------------------------------------------- icon badge */
+/* One silhouette for every Bento icon: the nine-lobed flower of the icon
+   sheet. The petals take the palette's flower token and the pictogram takes
+   that flower's ink, so the glyph is legible on every theme instead of being
+   tinted by the page underneath. `on` borrows the action colour, `danger` the
+   rose voice, `off` the dimmed pair. Class hooks keep the state controllable
+   from CSS (an active tool, a disabled button) without redrawing the icon. */
+.b-icon-badge {
+  --i-badge-fill: var(--bento-icon-flower, #221b30);
+  --i-badge-ink: var(--bento-icon-flower-ink, #f2eefc);
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.b-icon-badge__shape { fill: var(--i-badge-fill); }
+.b-icon-badge__glyph { color: var(--i-badge-ink); stroke: var(--i-badge-ink); }
+.b-icon-badge__glyph[data-filled='true'] { fill: var(--i-badge-ink); stroke: none; }
+.b-icon-badge.is-on { --i-badge-fill: var(--bento-icon-on, #c9ff36); --i-badge-ink: var(--bento-icon-on-ink, #17210a); }
+.b-icon-badge.is-danger { --i-badge-fill: var(--bento-icon-danger, #3c1730); --i-badge-ink: var(--bento-icon-danger-ink, #ff9fbe); }
+.b-icon-badge.is-off { --i-badge-fill: var(--bento-icon-off, #1a1524); --i-badge-ink: var(--bento-icon-off-ink, #6f6885); }
+.b-icon-badge[data-badge-state='on'] { --i-badge-fill: var(--bento-icon-on, #c9ff36); --i-badge-ink: var(--bento-icon-on-ink, #17210a); }
+/* Selected controls paint their chip in the action colour; the flower joins it
+   and the glyph keeps the inverted ink, so nothing clashes with the parent. */
+:is(.b-tool.is-active, .b-tool-rail__btn.is-active, .b-segment__item.is-active,
+    .b-bottom-nav__item.is-active, .b-chart-sheet .chart-layout-item.is-active,
+    .b-timeframes__item.is-active, [aria-pressed='true'], [aria-selected='true']) .b-icon-badge {
+  --i-badge-fill: var(--bento-icon-on, #c9ff36);
+  --i-badge-ink: var(--bento-icon-on-ink, #17210a);
+}
+.b-drawer__item.is-active .b-icon-badge {
+  --i-badge-fill: var(--bento-icon-on, #c9ff36);
+  --i-badge-ink: var(--bento-icon-on-ink, #17210a);
+}
+:is(button:disabled, [aria-disabled='true'], .is-disabled) .b-icon-badge {
+  --i-badge-fill: var(--bento-icon-off, #1a1524);
+  --i-badge-ink: var(--bento-icon-off-ink, #6f6885);
+}
 .b-brand__name { font-family: 'Space Grotesk', sans-serif; font-size: 23px; font-weight: 700; letter-spacing: -.035em; line-height: 1.05; }
 .b-brand__sub { display: block; margin-top: 3px; font: 600 9px/1.3 'JetBrains Mono', monospace; letter-spacing: .22em; text-transform: uppercase; color: var(--ink-dim); }
 
@@ -641,11 +771,6 @@ p { margin: 0; }
 .b-tag--accent { background: var(--accent); color: var(--on-accent); }
 .b-tag--up { background: var(--accent); color: var(--on-accent); }
 .b-tag--down { background: var(--plum); color: var(--on-plum); }
-
-.b-check-row { display: flex; align-items: center; gap: 13px; padding: 9px 0; width: 100%; background: none; border: 0; text-align: left; font-size: 14px; }
-.b-check-row__box { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--mint); display: grid; place-items: center; color: var(--on-accent); }
-.b-check-row.is-checked .b-check-row__box { background: var(--mint); }
-.b-check-row.is-checked .b-check-row__text { text-decoration: line-through; opacity: .6; }
 
 .b-tool {
   display: flex;
@@ -1674,4 +1799,90 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
   .b-feedback-kind, .b-feedback-attachment__tile { padding: 15px; }
   .b-feedback-kind strong { font-size: 17px; }
   .b-feedback-attachment__tile strong { font-size: 15px; }
+}
+
+/* --------------------------------------------------------------- checklist */
+/* The design's three voices: a lime score card, a violet plan card, and one
+   card per group. Group colour is a palette token with its own on-ink, so the
+   same markup is a redraw on Day / Dawn / Navy / Custom, never a dark card
+   pasted onto a light page. */
+.b-check { gap: 12px; }
+.b-check-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; width: 100%; }
+.b-check-head__text { display: grid; gap: 2px; min-width: 0; }
+.b-check-head .b-title { margin: 0; line-height: 1; }
+.b-check-head__actions { display: flex; align-items: center; gap: 10px; }
+.b-check-live { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px; border-radius: 99px; background: var(--accent); color: var(--on-accent); font: 600 10.5px/1 'JetBrains Mono', monospace; letter-spacing: .18em; text-transform: uppercase; }
+.b-check-live i { display: block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+.b-check-hero { display: grid; gap: 12px; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); align-items: stretch; }
+@media (max-width: 899px) { .b-check-hero { grid-template-columns: minmax(0, 1fr); } }
+.b-check-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.b-check-score { border-radius: 34px; background: linear-gradient(165deg, var(--accent), color-mix(in srgb, var(--accent) 88%, #000)); display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 12px; min-height: 290px; text-align: center; }
+.b-check-score > .b-label { letter-spacing: .28em; color: color-mix(in srgb, currentColor 70%, transparent); }
+.b-check-score__ring { position: relative; width: 128px; height: 128px; }
+.b-check-score__ring > svg { display: block; width: 100%; height: 100%; }
+.b-check-score__center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.b-check-score__value { font: 800 48px/.9 'Space Grotesk', sans-serif; letter-spacing: -.06em; }
+.b-check-score__max { font: 500 12px/1 'JetBrains Mono', monospace; letter-spacing: .14em; color: color-mix(in srgb, currentColor 60%, transparent); }
+.b-check-score > .b-hint { margin: 0; font-size: 15px; font-weight: 500; color: color-mix(in srgb, currentColor 78%, transparent); }
+
+.b-check-plan { border-radius: 34px; background: linear-gradient(160deg, var(--violet), color-mix(in srgb, var(--violet) 72%, #000)); display: flex; flex-direction: column; justify-content: space-between; gap: 16px; min-height: 290px; }
+.b-check-plan__title { margin: 0; font: 800 clamp(26px, 4vw, 32px)/1 'Space Grotesk', sans-serif; letter-spacing: -.045em; }
+.b-check-plan__pills { display: flex; flex-wrap: wrap; gap: 10px; }
+.b-check-pill { display: inline-flex; align-items: center; height: 42px; padding: 0 20px; border-radius: 999px; background: var(--ink); color: var(--page); font: 700 14px/1 'Inter', sans-serif; letter-spacing: -.01em; }
+.b-check-plan__note { font-size: 13px; color: color-mix(in srgb, currentColor 76%, transparent); }
+.b-check-plan__actions { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.b-check-plan__actions .b-btn { min-height: 52px; border: 0; border-radius: 999px; font-weight: 700; }
+.b-check-plan__edit { background: var(--accent); color: var(--on-accent); }
+.b-check-plan__reset { background: var(--surface); color: var(--ink); }
+.b-check-plan__restore { background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 45%, transparent) !important; }
+.b-check-plan__restore[disabled] { opacity: .38; cursor: not-allowed; }
+@media (max-width: 620px) {
+  .b-check-plan__actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .b-check-plan__edit { grid-column: 1 / -1; }
+}
+
+.b-check-groups { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); align-items: start; }
+/* Each voice carries the palette token, its own ink, the lighter hue its title
+   is printed in, and the plaque the rows sit on. The card is the token at the
+   top and 26% black at the bottom — the drawing's ramp — so every voice is a
+   deep card and the pale accents were solved against both ends of it. */
+.b-check-group { position: relative; overflow: hidden; isolation: isolate; contain: layout paint; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 34px; background: linear-gradient(165deg, var(--cg), color-mix(in srgb, var(--cg) 74%, #000)); color: var(--cg-ink); --cg-row: color-mix(in srgb, var(--cg) 82%, #000); }
+.b-check-group--teal { --cg: var(--teal); --cg-ink: var(--on-teal); --cg-accent: var(--ck-mint); }
+.b-check-group--navy { --cg: var(--navy); --cg-ink: var(--on-navy); --cg-accent: var(--ck-sky); }
+.b-check-group--plum { --cg: var(--plum); --cg-ink: var(--on-plum); --cg-accent: var(--ck-blush); }
+.b-check-group--rust { --cg: var(--rust); --cg-ink: var(--on-rust); --cg-accent: var(--ck-peach); }
+.b-check-group--slate { --cg: var(--slate); --cg-ink: var(--on-slate); --cg-accent: var(--ck-lilac); }
+.b-check-group--olive { --cg: var(--olive); --cg-ink: var(--on-olive); --cg-accent: var(--ck-lime); }
+.b-check-group > .b-tile__art { position: absolute; top: 0; right: 0; width: min(300px, 100%); height: 210px; z-index: 0; pointer-events: none; overflow: hidden; color: var(--cg-accent); }
+.b-check-group__art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.b-check-group__head { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
+.b-check-group__badge { display: grid; place-items: center; flex: none; }
+.b-check-group__badge .b-icon-badge { --i-badge-fill: color-mix(in srgb, #000 32%, transparent); --i-badge-ink: color-mix(in srgb, #000 44%, transparent); }
+.b-check-group__label { flex: 1 1 auto; min-width: 0; font: 600 10.5px/1.2 'JetBrains Mono', monospace; letter-spacing: .26em; text-transform: uppercase; color: var(--cg-accent); }
+.b-check-group__head .b-mono { font-size: 13px; letter-spacing: .14em; color: inherit; }
+.b-check-group__rows { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; }
+.b-check-group__rows .b-hint { color: inherit; opacity: .72; }
+
+.b-check-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; box-sizing: border-box; padding: 10px 18px; border: 0; border-radius: 24px; background: var(--cg-row, var(--ghost)); color: inherit; font: 500 16px/1.35 'Inter', sans-serif; letter-spacing: -.01em; text-align: start; cursor: pointer; transition: filter .15s ease; }
+@media (hover: hover) { .b-check-row:hover { filter: brightness(1.07); } }
+.b-check-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.b-check-row__box { display: grid; place-items: center; flex: none; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 55%, transparent); color: color-mix(in srgb, currentColor 70%, transparent); }
+.b-check-row__box svg { width: 15px; height: 15px; }
+.b-check-row.is-done .b-check-row__box { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.b-check-row__label { min-width: 0; overflow-wrap: anywhere; }
+
+.b-check-status { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; min-height: 48px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); }
+.b-check-status .b-mono { font-size: 11px; letter-spacing: .18em; color: var(--ink-soft); }
+
+/* Section 7: the handset document is the same cards, one column, 60px rows. */
+@media (max-width: 720px) {
+  .b-check-groups { gap: 12px; }
+  .b-check-row { min-height: 60px; padding: 10px 16px; border-radius: 22px; font-size: 15px; }
+  .b-check-row__box { width: 28px; height: 28px; }
+  .b-check-group { padding: 20px 18px; }
+  .b-check-group__rows { gap: 9px; }
+  .b-check-plan__actions .b-btn { min-height: 54px; }
+  .b-check-plan__title { font-size: 30px; }
 }

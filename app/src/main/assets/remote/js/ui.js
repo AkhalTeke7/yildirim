@@ -12,7 +12,6 @@
  */
 
 import { t } from './i18n.js';
-import { iconBadge } from './bento/icon-badge.js';
 
 const ICONS = {
   inbox: ['M3 13l3-8h12l3 8', 'M3 13v6h18v-6', 'M3 13h5l1 3h6l1-3h5'],
@@ -98,9 +97,30 @@ const ICONS = {
 
 const FILLED = new Set(['play', 'rewind', 'stop', 'bolt']);
 
+/**
+ * Classic's own line glyph, drawn bare. The Bento flower badge is a Bento-only
+ * mark (`js/bento/icon-badge.js`); the classic dashboard must not inherit it,
+ * so this stays a plain stroked 24-unit drawing.
+ */
 export function icon(name, size = 15) {
   const paths = ICONS[name] || ICONS.link;
-  return iconBadge(name, paths, size, FILLED.has(name), 1.6);
+  const filled = FILLED.has(name);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', filled ? 'currentColor' : 'none');
+  svg.setAttribute('stroke', filled ? 'none' : 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  paths.forEach((d) => {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  });
+  return svg;
 }
 
 /** Creates an element: `el('div', {class: 'card', onClick}, child, child)`. */

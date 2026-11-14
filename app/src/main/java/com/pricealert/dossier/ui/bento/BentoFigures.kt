@@ -221,6 +221,12 @@ fun BentoMultiDonut(
     }
 }
 
+/**
+ * The score ring. `segmented` draws one wedge per question — a nine-question
+ * sheet reads as nine, a twenty-question sheet still reads as a ring — and is
+ * what the checklist page uses; the default keeps the single-arc figure the
+ * other cards were drawn with.
+ */
 @Composable
 fun BentoChecklistRing(
     done: Int,
@@ -228,32 +234,51 @@ fun BentoChecklistRing(
     modifier: Modifier = Modifier,
     color: Color = Color(0xFF10100A),
     trackColor: Color = Color(0x2210100A),
+    segmented: Boolean = false,
 ) {
     val pct = if (total > 0) done.toFloat() / total.toFloat() else 0f
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val strokePx = 11.dp.toPx()
             val inset = strokePx / 2f
-            drawCircle(
-                color = trackColor,
-                radius = size.minDimension / 2f - inset,
-                style = Stroke(width = strokePx),
-            )
-            if (pct > 0f) {
-                drawArc(
+            if (segmented) {
+                val count = total.coerceAtLeast(1)
+                val step = 360f / count
+                val gap = if (count > 1) 6f else 0f
+                val radius = size.minDimension / 2f - inset
+                repeat(count) { index ->
+                    drawArc(
+                        color = if (index < done) color else trackColor,
+                        startAngle = -90f + index * step + gap / 2f,
+                        sweepAngle = (step - gap).coerceAtLeast(1f),
+                        useCenter = false,
+                        topLeft = Offset(center.x - radius, center.y - radius),
+                        size = Size(radius * 2f, radius * 2f),
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                }
+            } else {
+                drawCircle(
+                    color = trackColor,
+                    radius = size.minDimension / 2f - inset,
+                    style = Stroke(width = strokePx),
+                )
+                if (pct > 0f) {
+                    drawArc(
+                        color = color,
+                        startAngle = -90f,
+                        sweepAngle = 360f * pct.coerceIn(0f, 1f),
+                        useCenter = false,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    )
+                }
+                // Start dot at 12 o'clock matching 15_P4_checklist.png
+                drawCircle(
                     color = color,
-                    startAngle = -90f,
-                    sweepAngle = 360f * pct.coerceIn(0f, 1f),
-                    useCenter = false,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    radius = strokePx * 0.48f,
+                    center = Offset(center.x, inset),
                 )
             }
-            // Start dot at 12 o'clock matching 15_P4_checklist.png
-            drawCircle(
-                color = color,
-                radius = strokePx * 0.48f,
-                center = Offset(center.x, inset),
-            )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BentoValue(done.toString(), fontSize = 38.sp)

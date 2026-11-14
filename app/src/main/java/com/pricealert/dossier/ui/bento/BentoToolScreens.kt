@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,12 +31,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.CandleAppearance
@@ -67,7 +80,6 @@ import com.pricealert.dossier.ui.markets.candleThemeOptions
 import com.pricealert.dossier.ui.markets.chartSkinOptions
 import com.pricealert.dossier.ui.news.NewsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -77,6 +89,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 /**
  * The Tools group's Bento document: Analyze, News, Sessions, Checklist, AI,
@@ -1052,6 +1065,155 @@ fun BentoSessionsScreen() {
 
 /* ---------------------------------------------------------------- Checklist */
 
+/**
+ * The six group voices and their marks, in the order the sheet grows. The
+ * drawing names the last three "Style 04 · Rust", "Style 05 · Slate" and
+ * "Style 06 · Olive": the 4th, 5th and 6th group you add arrive with their own
+ * card colour, their own pale title and their own ornament instead of repeating
+ * the first three. A 7th group starts the cycle again. Every colour is a palette
+ * token, so Day / Dawn / Navy / Custom redraw the cards.
+ */
+private val CHECKLIST_TONES = listOf(
+    BentoTone.TEAL, BentoTone.NAVY, BentoTone.PLUM,
+    BentoTone.RUST, BentoTone.SLATE, BentoTone.OLIVE,
+)
+private val CHECKLIST_GLYPHS = listOf("markets", "analyze", "warn", "target", "journal", "ai")
+
+/**
+ * The plaque under a group's questions. It is mixed away from the card's own
+ * ink — darker under a light ink, lighter under a dark one — so the question
+ * text keeps the contrast the palette promised, in every theme.
+ */
+private fun checklistPlaque(ink: Color): Color =
+    if (ink.luminance() < 0.5f) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.24f)
+
+@Composable
+private fun ChecklistPill(text: String, modifier: Modifier = Modifier) {
+    val b = Dossier.bento
+    Box(
+        modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(b.ink)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text,
+            fontFamily = Dossier.fonts.inter,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            color = b.page,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * One ornament per group, drawn as the sheet draws it: in the voice's pale
+ * accent — the same hue as the group title — over a 300×210 canvas anchored to
+ * the card's corner. `lime` is the palette action colour, which the structure
+ * ornament uses for the mark it leaves.
+ */
+private fun DrawScope.checklistOrnament(index: Int, accent: Color, lime: Color) {
+    val sx = size.width / 300f
+    val sy = size.height / 210f
+    val unit = if (sx < sy) sx else sy
+    fun point(x: Float, y: Float) = Offset(x * sx, y * sy)
+    val soft = accent.copy(alpha = 0.45f)
+    when (index % 6) {
+        // 1 · candles
+        0 -> {
+            val wick = accent.copy(alpha = 0.30f)
+            val bodyFill = accent.copy(alpha = 0.14f)
+            listOf(
+                floatArrayOf(170f, 60f, 160f), floatArrayOf(210f, 40f, 140f),
+                floatArrayOf(250f, 24f, 114f), floatArrayOf(130f, 90f, 170f),
+            ).forEach { bar -> drawLine(wick, point(bar[0], bar[1]), point(bar[0], bar[2]), strokeWidth = 2f * unit) }
+            listOf(
+                floatArrayOf(158f, 86f, 24f, 46f), floatArrayOf(198f, 64f, 24f, 54f),
+                floatArrayOf(238f, 40f, 24f, 44f), floatArrayOf(118f, 110f, 24f, 34f),
+            ).forEach { body ->
+                val topLeft = point(body[0], body[1])
+                val bodySize = Size(body[2] * sx, body[3] * sy)
+                val corner = CornerRadius(6f * unit, 6f * unit)
+                drawRoundRect(bodyFill, topLeft, bodySize, corner)
+                drawRoundRect(wick, topLeft, bodySize, corner, style = Stroke(width = 2f * unit))
+            }
+        }
+        // 2 · structure, the level it retests, and the lime mark it left
+        1 -> {
+            val path = Path().apply {
+                moveTo(70f * sx, 160f * sy)
+                lineTo(120f * sx, 110f * sy)
+                lineTo(160f * sx, 138f * sy)
+                lineTo(220f * sx, 66f * sy)
+                lineTo(270f * sx, 96f * sy)
+            }
+            drawPath(path, soft, style = Stroke(width = 3.5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawLine(
+                accent.copy(alpha = 0.40f), point(160f, 138f), point(300f, 138f), strokeWidth = 2f * unit,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * unit, 5f * unit)),
+            )
+            drawCircle(lime.copy(alpha = 0.75f), radius = 8f * unit, center = point(220f, 66f))
+        }
+        // 3 · the risk gauge
+        2 -> {
+            val dialTop = point(80f, 180f)
+            val dialSize = Size(180f * sx, 180f * sy)
+            val wire = Stroke(width = 16f * unit, cap = StrokeCap.Round)
+            drawArc(accent.copy(alpha = 0.22f), 180f, 90f, false, dialTop, dialSize, style = wire)
+            drawArc(accent.copy(alpha = 0.50f), 180f, 38f, false, dialTop, dialSize, style = wire)
+            drawLine(accent.copy(alpha = 0.70f), point(170f, 180f), point(208f, 112f), strokeWidth = 4f * unit, cap = StrokeCap.Round)
+            drawCircle(accent.copy(alpha = 0.75f), radius = 9f * unit, center = point(170f, 180f))
+        }
+        // 4 · targets
+        3 -> {
+            listOf(34f to 0.40f, 64f to 0.25f, 94f to 0.14f).forEach { ring ->
+                drawCircle(
+                    accent.copy(alpha = ring.second), radius = ring.first * unit, center = point(230f, 100f),
+                    style = Stroke(width = 3f * unit),
+                )
+            }
+            drawCircle(accent.copy(alpha = 0.70f), radius = 12f * unit, center = point(230f, 100f))
+        }
+        // 5 · notes, tilted like the sheet's three bars
+        4 -> {
+            rotate(degrees = -8f, pivot = point(200f, 100f)) {
+                listOf(
+                    floatArrayOf(110f, 40f, 170f, 30f),
+                    floatArrayOf(150f, 84f, 130f, 30f),
+                    floatArrayOf(90f, 128f, 150f, 30f),
+                ).forEach { note ->
+                    drawRoundRect(
+                        color = accent.copy(alpha = 0.28f),
+                        topLeft = point(note[0], note[1]),
+                        size = Size(note[2] * sx, note[3] * sy),
+                        cornerRadius = CornerRadius(15f * unit, 15f * unit),
+                        style = Stroke(width = 3f * unit),
+                    )
+                }
+            }
+        }
+        // 6 · waves
+        else -> {
+            listOf(70 to 0.30f, 110 to 0.20f, 150 to 0.12f).forEach { band ->
+                val y = band.first.toFloat()
+                val wave = Path().apply {
+                    moveTo(60f * sx, y * sy)
+                    var x = 60f
+                    var up = true
+                    while (x < 300f) {
+                        val controlY = (if (up) y - 34f else y + 34f) * sy
+                        quadraticBezierTo((x + 30f) * sx, controlY, (x + 60f) * sx, y * sy)
+                        up = !up
+                        x += 60f
+                    }
+                }
+                drawPath(wave, accent.copy(alpha = band.second), style = Stroke(width = 3f * unit, cap = StrokeCap.Round))
+            }
+        }
+    }
+}
 @Composable
 fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
     val state by viewModel.sheet.collectAsState()
@@ -1063,50 +1225,154 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
     var workspaceSheet by remember { mutableStateOf(false) }
 
     BentoPage {
-        BentoTitleRow("Before you enter", right = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BentoCircleButton("pencil", { editorOpen = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
-                BentoCircleButton("refresh", { viewModel.reset() }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BentoCircleButton("pencil", { editorOpen = true }, size = 44.dp, variant = BentoCircleVariant.DEFAULT)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BentoLabel("Trading journal")
+                Text(
+                    "Checklist",
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 34.sp,
+                    letterSpacing = (-1.5).sp,
+                    color = b.ink,
+                )
             }
-        })
-        BentoHint("Ten questions before the order. The sheet is saved on the phone and shared with Classic.")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BentoTileCard(Modifier.weight(1.1f), tone = BentoTone.LIME, art = "ac", tall = true, pad = BentoPad.LARGE) {
-                Box(Modifier.fillMaxWidth().height(142.dp), contentAlignment = Alignment.Center) {
-                    BentoChecklistRing(view.done, view.total, Modifier.size(134.dp))
-                }
-            }
-            Column(Modifier.weight(0.9f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "b", pad = BentoPad.SMALL, onClick = { metaSheet = true }) {
-                    BentoLabel("Pair")
-                    BentoValue(view.pairLabel, fontSize = 19.sp)
-                }
-                BentoTileCard(wide = true, tone = BentoTone.NAVY, art = "c", pad = BentoPad.SMALL, onClick = { metaSheet = true }) {
-                    BentoLabel("Setup")
-                    BentoValue("${view.setupLabel} · ${view.timeframe}", fontSize = 17.sp)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(b.accent)
+                    .padding(horizontal = 13.dp, vertical = 8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(b.onAccent))
+                    BentoMono("LIVE", color = b.onAccent)
                 }
             }
         }
+
+        BentoTileCard(
+            Modifier.fillMaxWidth().heightIn(min = 290.dp),
+            tone = BentoTone.LIME,
+            gradient = true,
+            radius = 34.dp,
+            pad = BentoPad.LARGE,
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                BentoLabel("Your score")
+                BentoChecklistRing(
+                    view.done,
+                    view.total,
+                    Modifier.size(128.dp),
+                    color = b.onAccent,
+                    trackColor = b.onAccent.copy(alpha = 0.22f),
+                    segmented = true,
+                )
+                Text(
+                    if (view.ready) "Ready to enter" else "Finish your pre-trade checks",
+                    fontFamily = Dossier.fonts.inter,
+                    fontSize = 14.sp,
+                    color = b.onAccent.copy(alpha = 0.78f),
+                )
+            }
+        }
+
+        BentoTileCard(
+            Modifier.fillMaxWidth().heightIn(min = 290.dp),
+            tone = BentoTone.VIOLET,
+            gradient = true,
+            radius = 34.dp,
+            pad = BentoPad.LARGE,
+        ) {
+            val planInk = b.onViolet
+            Text(
+                "Plan the trade",
+                fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+                letterSpacing = (-1.1).sp,
+                color = planInk,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChecklistPill(view.pairLabel)
+                ChecklistPill(view.timeframe)
+            }
+            BentoMono("${view.pairLabel} · ${view.setupLabel}", color = planInk.copy(alpha = 0.78f))
+            BentoPillButton("Edit plan", { metaSheet = true }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "sliders")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoPillButton("Reset checks", { viewModel.reset() }, Modifier.weight(1f), BentoButtonVariant.GHOST)
+                BentoPillButton(
+                    "Restore defaults",
+                    { viewModel.restoreDefaults() },
+                    Modifier.weight(1f),
+                    BentoButtonVariant.QUIET,
+                    enabled = !view.isDefault,
+                )
+            }
+        }
+
         view.groups.forEachIndexed { index, group ->
-            val tone = listOf(BentoTone.TEAL, BentoTone.VIOLET, BentoTone.PLUM)[index % 3]
-            val ringColor = listOf(b.mint, Color(0xFFB79CFF), b.rose)[index % 3]
-            BentoTileCard(wide = true, tone = tone, art = "ab", pad = BentoPad.LARGE) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    BentoValue(group.title, fontSize = 20.sp)
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.Black.copy(alpha = 0.25f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) {
-                        BentoMono("${group.done} / ${group.items.size}", color = bentoInkForTile())
-                    }
+            val tone = CHECKLIST_TONES[index % CHECKLIST_TONES.size]
+            val ink = bentoToneInk(tone)
+            val title = bentoToneTitle(tone)
+            BentoTileCard(
+                Modifier.fillMaxWidth(),
+                tone = tone,
+                gradient = true,
+                radius = 34.dp,
+                pad = BentoPad.LARGE,
+                ornament = { checklistOrnament(index, title, b.accent) },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    BentoGlyph(
+                        CHECKLIST_GLYPHS[index % CHECKLIST_GLYPHS.size],
+                        size = 31.dp,
+                        tint = ink,
+                        flower = Color.Black.copy(alpha = 0.32f),
+                        flowerInk = Color.Black.copy(alpha = 0.44f),
+                    )
+                    Text(
+                        group.title.uppercase(Locale.ROOT),
+                        Modifier.weight(1f),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 2.6.sp,
+                        color = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    BentoMono("${group.done} / ${group.items.size}", color = ink)
+                }
+                if (group.items.isEmpty()) {
+                    BentoHint("No questions in this group yet")
                 }
                 group.items.forEach { item ->
-                    BentoCheckRow(item.id in group.checked, item.label, { viewModel.toggle(item.id) }, ringColor = ringColor)
+                    BentoCheckRow(
+                        checked = item.id in group.checked,
+                        text = item.label,
+                        onToggle = { viewModel.toggle(item.id) },
+                        ringColor = b.accent,
+                        plaque = checklistPlaque(ink),
+                        strike = false,
+                        box = 28.dp,
+                    )
                 }
             }
         }
+
         Box(
             Modifier
                 .fillMaxWidth()

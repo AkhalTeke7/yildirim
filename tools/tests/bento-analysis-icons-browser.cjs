@@ -1,4 +1,4 @@
-/** Real-browser regression for the shared dossier badges and Bento Analyze.
+/** Real-browser regression for the Bento icon sheet (one flower, five palettes) and Bento Analyze.
  * npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
  * node tools/tests/bento-analysis-icons-browser.cjs
  * BENTO_PREVIEW_URL can point to an existing sample preview. All journal data
@@ -284,76 +284,146 @@ async function main() {
   await page.getByRole('tab', { name: 'Breakdown', selected: true }).waitFor();
   await page.goto(`${base}/bento.html#/analysis/outcomes`);
   await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor();
+  // ---- the icon sheet: one flower, four states, five palettes --------------
   const badgeAudit = await page.evaluate(async () => {
     const { icon } = await import('/js/bento/icons.js');
-    const { iconBadgeStyle } = await import('/js/bento/icon-badge.js');
-    const names = ['calendar', 'clock', 'target', 'sun', 'text', 'alert'];
-    return names.map((name) => {
-      const svg = icon(name, 20), style = iconBadgeStyle(name);
-      return { ...style, hidden: svg.getAttribute('aria-hidden'), shapes: svg.querySelectorAll('.b-icon-badge__shape').length,
-        glyphs: svg.querySelectorAll('.b-icon-badge__glyph path').length, bare: icon(name, 20, { bare: true }).classList.contains('b-icon-badge') };
+    const { BADGE_STATES, iconBadgeState } = await import('/js/bento/icon-badge.js');
+    const read = (svg) => ({
+      state: svg.getAttribute('data-badge-state'),
+      petals: svg.querySelectorAll('.b-icon-badge__shape circle').length,
+      glyphs: svg.querySelectorAll('.b-icon-badge__glyph path').length,
+      hidden: svg.getAttribute('aria-hidden'),
+      flower: getComputedStyle(svg.querySelector('.b-icon-badge__shape')).fill,
+      ink: getComputedStyle(svg.querySelector('.b-icon-badge__glyph')).stroke,
     });
+    const names = ['calendar', 'clock', 'target', 'sun', 'text', 'alert', 'trash'];
+    return {
+      icons: names.map((name) => ({
+        name, ...read(icon(name, 20)),
+        bare: icon(name, 20, { bare: true }).classList.contains('b-icon-badge'),
+        defaultState: iconBadgeState(name),
+      })),
+      states: BADGE_STATES.map((state) => ({ state, ...read(icon('bell', 20, { state })) })),
+    };
   });
-  assert.equal(new Set(badgeAudit.map((item) => item.shape)).size, 5);
-  for (const item of badgeAudit) assert(item.hidden === 'true' && item.shapes > 0 && item.glyphs > 0 && !item.bare);
-  const luminance = (hex) => {
-    const values = hex.slice(1).match(/../g).map((part) => parseInt(part, 16) / 255).map((x) => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
-    return .2126 * values[0] + .7152 * values[1] + .0722 * values[2];
-  };
-  for (const item of badgeAudit) {
-    const a = luminance(item.background), b = luminance(item.ink);
-    assert((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5, `badge contrast: ${JSON.stringify(item)}`);
+  for (const item of badgeAudit.icons) {
+    assert.equal(item.petals, 9, `${item.name}: the flower is the one silhouette`);
+    assert(item.glyphs > 0 && item.hidden === 'true' && !item.bare, item.name);
+    const danger = item.name === 'alert' || item.name === 'trash';
+    assert.equal(item.defaultState, danger ? 'danger' : 'default', `${item.name}: meaning picks the voice`);
   }
+  assert.equal(new Set(badgeAudit.icons.map((item) => item.petals)).size, 1, 'one silhouette, not five pastels');
+  assert.deepEqual(badgeAudit.states.map((item) => item.state), ['default', 'on', 'danger', 'off']);
+  const parseColor = (value) => {
+    if (value.startsWith('#')) return value.slice(1).match(/../g).map((part) => parseInt(part, 16));
+    return value.match(/[\d.]+/g).slice(0, 3).map(Number);
+  };
+  const luminance = (value) => parseColor(value).map((channel) => channel / 255)
+    .map((channel) => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4)
+    .reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0);
+  const ratio = (a, b) => {
+    const first = luminance(a), second = luminance(b);
+    return (Math.max(first, second) + .05) / (Math.min(first, second) + .05);
+  };
+  for (const item of badgeAudit.states) {
+    const floor = item.state === 'off' ? 2.4 : 4.5;
+    assert(ratio(item.flower, item.ink) >= floor, `${item.state} glyph contrast ${item.flower} / ${item.ink}`);
+  }
+  const paletteAudit = await page.evaluate(async () => {
+    const { setBentoTheme, saveBentoCustom } = await import('/js/bento/theme.js');
+    const read = () => {
+      const css = getComputedStyle(document.documentElement);
+      const get = (key) => css.getPropertyValue(key).trim();
+      return {
+        theme: document.documentElement.dataset.bentoTheme,
+        flower: get('--bento-icon-flower'), flowerInk: get('--bento-icon-flower-ink'),
+        on: get('--bento-icon-on'), onInk: get('--bento-icon-on-ink'),
+        danger: get('--bento-icon-danger'), dangerInk: get('--bento-icon-danger-ink'),
+        off: get('--bento-icon-off'), offInk: get('--bento-icon-off-ink'),
+      };
+    };
+    const audit = {};
+    for (const id of ['night', 'day', 'dawn', 'navy']) { setBentoTheme(id); audit[id] = read(); }
+    saveBentoCustom('#f2f8f2', '#a28fff'); audit['custom-light'] = read();
+    saveBentoCustom('#0b0a10', '#c9ff36'); audit['custom-dark'] = read();
+    setBentoTheme('night');
+    return audit;
+  });
+  for (const [theme, tokens] of Object.entries(paletteAudit)) {
+    const expected = theme.startsWith('custom') ? 'custom' : theme;
+    assert.equal(tokens.theme, expected, `${theme}: the palette applied`);
+    for (const [background, ink] of [
+      [tokens.flower, tokens.flowerInk], [tokens.on, tokens.onInk], [tokens.danger, tokens.dangerInk],
+    ]) {
+      assert(ratio(background, ink) >= 4.5, `${theme}: ${ink} disappears into ${background}`);
+    }
+    const dim = ratio(tokens.off, tokens.offInk);
+    assert(dim >= 2.4, `${theme}: a disabled flower still shows its glyph`);
+    assert(dim < 4.5, `${theme}: disabled stays dimmer than the resting flower`);
+  }
+  assert(new Set(Object.values(paletteAudit).map((tokens) => tokens.flower.toLowerCase())).size >= 4,
+    'the flower is adjusted for each palette, not copied from night');
   for (const route of ['markets', 'alerts', 'journal', 'settings', 'checklist', 'ai']) {
     await page.goto(`${base}/bento.html#/${route}`);
     await page.waitForSelector(`.b-route-view--${route}`);
-    assert(await page.locator('.b-icon-badge').count() > 0, `${route} has dossier badges`);
+    assert(await page.locator('.b-icon-badge').count() > 0, `${route} has the Bento flower`);
   }
-  const exerciseStar = async (skin) => {
+  // The icon sheet is a Bento mark. Classic must not inherit it.
+  await page.goto(`${base}/#/markets`);
+  await page.waitForSelector('.chart-tool-sidebar svg');
+  assert.equal(await page.locator('.b-icon-badge').count(), 0, 'Classic draws bare glyphs, not Bento flowers');
+  assert(await page.locator('.chart-tool-sidebar svg path').count() > 3, 'and its toolbars still draw their line glyphs');
+  const exerciseStar = async (skin, bento) => {
     await page.getByRole('button', { name: 'Select candle interval', exact: true }).click();
     const row = page.locator('.chart-interval-item').filter({ has: page.locator('.chart-interval-item__label:text-is("15M")') });
     const star = row.locator('.chart-interval-item__star');
-    const colors = () => row.evaluate((item) => ({
-      background: getComputedStyle(item.querySelector('.b-icon-badge__shape')).fill,
-      glyph: getComputedStyle(item.querySelector('.b-icon-badge__glyph path')).fill,
-    }));
-    const expectColors = async (expected, message) => {
-      // Chromium may report the old computed fill until the next frame after a
-      // class change. Wait for the rendered state, then assert both colours.
-      await page.waitForFunction((fill) => {
-        const item = [...document.querySelectorAll('.chart-interval-item')]
-          .find((node) => node.querySelector('.chart-interval-item__label')?.textContent === '15M');
-        const glyph = item?.querySelector('.b-icon-badge__glyph path');
-        return glyph && getComputedStyle(glyph).fill === fill;
-      }, expected.glyph, { timeout: 2000 });
-      assert.deepEqual(await colors(), expected, message);
-    };
+    const colors = () => row.evaluate((item) => {
+      const shape = item.querySelector('.b-icon-badge__shape');
+      const glyph = item.querySelector('.b-icon-badge__glyph path')
+        || item.querySelector('.chart-interval-item__star-glyph path');
+      return {
+        badge: shape ? getComputedStyle(shape).fill : null,
+        glyph: glyph ? getComputedStyle(glyph).fill : null,
+      };
+    });
+    const glyphFilled = (filled) => page.waitForFunction((want) => {
+      const item = [...document.querySelectorAll('.chart-interval-item')]
+        .find((node) => node.querySelector('.chart-interval-item__label')?.textContent === '15M');
+      const glyph = item?.querySelector('.b-icon-badge__glyph path')
+        || item?.querySelector('.chart-interval-item__star-glyph path');
+      if (!glyph) return false;
+      const fill = getComputedStyle(glyph).fill;
+      return want ? fill !== 'rgba(0, 0, 0, 0)' : fill === 'rgba(0, 0, 0, 0)';
+    }, filled, { timeout: 2000 });
     await row.waitFor();
     assert.equal(await star.getAttribute('aria-pressed'), 'false', `${skin}: initially unstarred`);
-    await expectColors({ background: 'rgb(255, 167, 131)', glyph: 'rgba(0, 0, 0, 0)' });
+    let seen = await colors();
+    assert.equal(seen.glyph, 'rgba(0, 0, 0, 0)', `${skin}: an unstarred interval shows the outline`);
+    if (bento) assert.equal(seen.badge, 'rgb(34, 27, 48)', `${skin}: the night flower, not a pastel`);
+    else assert.equal(seen.badge, null, `${skin}: Classic draws no Bento badge`);
     await star.click();
     await row.locator('.chart-interval-item__star-glyph.is-on').waitFor();
+    await glyphFilled(true);
     assert.equal(await star.getAttribute('aria-pressed'), 'true');
-    await expectColors({ background: 'rgb(255, 167, 131)', glyph: 'rgb(53, 21, 15)' }, `${skin}: selection fills the star, not its badge`);
+    seen = await colors();
+    if (bento) assert.equal(seen.badge, 'rgb(201, 255, 54)', `${skin}: the chosen interval turns its flower to the on voice`);
     await star.click();
-    // Wait for the actual glyph update, not just a matching accessible name:
-    // the browser can expose the new button label before its next paint.
     await row.locator('.chart-interval-item__star-glyph.is-off:not(.is-on)').waitFor();
+    await glyphFilled(false);
     assert.equal(await star.getAttribute('aria-pressed'), 'false');
+    if (bento) assert.equal((await colors()).badge, 'rgb(34, 27, 48)', `${skin}: the resting flower returns`);
     assert.equal(await star.getAttribute('aria-label'), 'Add 15M to favourites');
-    await expectColors({ background: 'rgb(255, 167, 131)', glyph: 'rgba(0, 0, 0, 0)' }, `${skin}: outline restores cleanly`);
   };
   await page.evaluate(() => localStorage.setItem('yildirim.chart.starredIntervals', '[]'));
   await page.goto(`${base}/bento.html#/markets`);
   await page.waitForSelector('.b-route-view--markets');
-  await exerciseStar('Bento');
+  await exerciseStar('Bento', true);
   await page.goto(`${base}/#/markets`);
-  await page.waitForSelector('.chart-tool-sidebar svg.b-icon-badge');
-  assert(await page.locator('.chart-tool-sidebar svg.b-icon-badge').count() > 3, 'Classic shares the icon artwork without switching its layout');
-  await exerciseStar('Classic');
+  await page.waitForSelector('.chart-tool-sidebar svg');
+  await exerciseStar('Classic', false);
   assert.match(await page.title(), /Desktop Mode/);
   assert.deepEqual(errors, []);
-  console.log('OK - shared high-contrast organic badges, Classic and Bento routes, accurate Analyze filters/day sheets, empty states, races, tabs, donut, and calendar at nine widths');
+  console.log('OK - one high-contrast Bento flower on all five palettes, bare Classic glyphs, accurate Analyze filters/day sheets, empty states, races, tabs, donut, and calendar at nine widths');
 }
 main().catch(async (error) => {
   console.error(error);

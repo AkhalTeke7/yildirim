@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.TextStyle
@@ -104,29 +105,29 @@ data class BentoRoute(
 )
 
 val BENTO_ROUTES = listOf(
-    BentoRoute("markets", "Markets", "Markets", "Trade", "trend"),
+    BentoRoute("markets", "Markets", "Markets", "Trade", "markets"),
     BentoRoute("alerts", "Alerts", "Create & Track Alerts", "Trade", "bell"),
-    BentoRoute("journal", "Journal", "Trading Journal", "Journal", "book"),
-    BentoRoute("analysis", "Analyze", "Trading Journal", "Journal", "activity"),
-    BentoRoute("checklist", "Checklist", "Pre-trade Checklist", "Journal", "checkCircle"),
+    BentoRoute("journal", "Journal", "Trading Journal", "Journal", "journal"),
+    BentoRoute("analysis", "Analyze", "Trading Journal", "Journal", "analyze"),
+    BentoRoute("checklist", "Checklist", "Pre-trade Checklist", "Journal", "checklist"),
     BentoRoute("sessions", "Sessions", "Market Sessions", "Tools", "clock"),
     BentoRoute("news", "News", "Weekly Economic Pulse", "Tools", "news"),
     BentoRoute("indicators", "Indicators", "Live market chart", "Tools", "code"),
     BentoRoute("chart-style", "Chart style", "Live market chart", "Tools", "palette"),
-    BentoRoute("ai", "AI console", "AI Console · Dossier Mode", "Tools", "sparkles"),
+    BentoRoute("ai", "AI console", "AI Console · Dossier Mode", "Tools", "ai"),
     BentoRoute("settings", "Settings", "Settings & API Keys", "System", "sliders"),
     BentoRoute("inbox", "Inbox", "Announcements", "System", "inbox"),
     BentoRoute("feedback", "Feedback", "Send Feedback", "System", "send"),
-    BentoRoute("server", "Desktop mode", "Settings & API Keys", "System", "device"),
-    BentoRoute("capabilities", "Every endpoint", "Settings & API Keys", "System", "database"),
+    BentoRoute("server", "Desktop mode", "Settings & API Keys", "System", "desktop"),
+    BentoRoute("capabilities", "Every endpoint", "Settings & API Keys", "System", "db"),
 )
 
 val BENTO_GROUPS = listOf("Trade", "Journal", "Tools", "System")
 val BENTO_TABS = listOf(
-    BentoRoute("markets", "Markets", "Markets", "", "trend"),
+    BentoRoute("markets", "Markets", "Markets", "", "markets"),
     BentoRoute("alerts", "Alerts", "", "", "bell"),
-    BentoRoute("journal", "Journal", "", "", "calendar"),
-    BentoRoute("ai", "AI", "", "", "sparkles"),
+    BentoRoute("journal", "Journal", "", "", "journal"),
+    BentoRoute("ai", "AI", "", "", "ai"),
 )
 
 /**
@@ -176,7 +177,9 @@ val LocalBentoTileInk = staticCompositionLocalOf<Color?> { null }
 @Composable
 private fun bentoInk(): Color = LocalBentoTileInk.current ?: Dossier.bento.ink
 
-enum class BentoTone { SURFACE, INK, FLAT, LIME, VIOLET, PLUM, TEAL, NAVY, ROSE, DASHED }
+enum class BentoTone {
+    SURFACE, INK, FLAT, LIME, VIOLET, PLUM, TEAL, NAVY, ROSE, RUST, SLATE, OLIVE, DASHED,
+}
 enum class BentoPad(val dp: Dp) { SMALL(15.dp), NORMAL(19.dp), LARGE(22.dp) }
 enum class BentoButtonVariant { ACTION, VIOLET, GHOST, QUIET, ROSE }
 enum class BentoCircleVariant { DEFAULT, ACCENT, VIOLET, PLAIN }
@@ -193,8 +196,33 @@ private fun tileColors(tone: BentoTone): Pair<Color, Color> {
         BentoTone.TEAL -> b.teal to b.onTeal
         BentoTone.NAVY -> b.navyTile to b.onNavy
         BentoTone.ROSE -> b.rose to b.onRose
+        BentoTone.RUST -> b.rust to b.onRust
+        BentoTone.SLATE -> b.slate to b.onSlate
+        BentoTone.OLIVE -> b.olive to b.onOlive
     }
 }
+
+/**
+ * The pale hue a checklist card prints its group title in — the voice's own
+ * `--ck-*` token, solved for 4.5:1 against both ends of the card.
+ */
+@Composable
+fun bentoToneTitle(tone: BentoTone): Color {
+    val b = Dossier.bento
+    return when (tone) {
+        BentoTone.TEAL -> b.ckMint
+        BentoTone.NAVY -> b.ckSky
+        BentoTone.PLUM -> b.ckBlush
+        BentoTone.RUST -> b.ckPeach
+        BentoTone.SLATE -> b.ckLilac
+        BentoTone.OLIVE -> b.ckLime
+        else -> bentoToneInk(tone)
+    }
+}
+
+/** The ink a tone's card paints its text in — for a caller drawing art behind it. */
+@Composable
+fun bentoToneInk(tone: BentoTone): Color = tileColors(tone).second
 
 /* ------------------------------------------------------------- flower mark */
 
@@ -279,13 +307,19 @@ fun BentoTileCard(
     hero: Boolean = false,
     selected: Boolean = false,
     art: String = "",
+    /** A quiet top-to-bottom voice, as the design paints its group cards. */
+    gradient: Boolean = false,
+    /** Decorative drawing behind the content — the checklist's group ornaments. */
+    ornament: (DrawScope.() -> Unit)? = null,
+    /** The design's big document cards are 34dp where the kit's grid tiles are 28dp. */
+    radius: Dp = 28.dp,
     pad: BentoPad = BentoPad.NORMAL,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val b = Dossier.bento
     val (bg, fg) = tileColors(tone)
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(radius)
     val minHeight: Dp = when {
         hero -> 218.dp
         tall -> 150.dp
@@ -308,7 +342,13 @@ fun BentoTileCard(
             .then(if (wide) Modifier.fillMaxWidth() else Modifier)
             .defaultMinSize(minHeight = minHeight)
             .clip(shape)
-            .background(if (tone == BentoTone.DASHED) b.surface.copy(alpha = 0.35f) else bg)
+            .background(
+                when {
+                    gradient -> Brush.verticalGradient(listOf(lerp(bg, Color.White, 0.05f), bg))
+                    tone == BentoTone.DASHED -> SolidColor(b.surface.copy(alpha = 0.35f))
+                    else -> SolidColor(bg)
+                }
+            )
             .then(
                 if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape) else Modifier,
             )
@@ -368,6 +408,9 @@ fun BentoTileCard(
                     )
                 }
             }
+        }
+        if (ornament != null) {
+            Canvas(Modifier.matchParentSize()) { ornament() }
         }
         CompositionLocalProvider(LocalBentoTileInk provides fg) {
             Column(
@@ -1110,33 +1153,45 @@ fun BentoCheckRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     ringColor: Color = Dossier.bento.mint,
+    /** A plaque under the row (the checklist cards); null keeps the bare row. */
+    plaque: Color? = null,
+    /** The checklist keeps its questions readable, so it does not strike them. */
+    strike: Boolean = true,
+    box: Dp = 25.dp,
 ) {
     val ink = bentoInk()
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(if (plaque != null) 22.dp else 14.dp))
+            .background(plaque ?: Color.Transparent)
             .clickable(onClick = onToggle)
-            .padding(vertical = 8.dp),
+            .defaultMinSize(minHeight = if (plaque != null) 56.dp else 0.dp)
+            .padding(horizontal = if (plaque != null) 16.dp else 0.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(
             Modifier
-                .size(25.dp)
+                .size(box)
                 .clip(CircleShape)
                 .background(if (checked) ringColor else Color.Transparent)
-                .border(2.dp, ringColor, CircleShape),
+                .border(2.dp, if (checked) ringColor else ringColor.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) BentoGlyph("check", size = 13.dp, tint = Dossier.bento.onAccent)
+            BentoGlyph(
+                if (checked) "check" else "minus",
+                size = box * 0.46f,
+                tint = (if (checked) Dossier.bento.onAccent else ink).copy(alpha = if (checked) 1f else 0.72f),
+                decorated = false,
+            )
         }
         Text(
             text,
             fontFamily = Dossier.fonts.inter,
             fontSize = 14.sp,
-            color = ink.copy(alpha = if (checked) 0.56f else 0.94f),
-            textDecoration = if (checked) TextDecoration.LineThrough else null,
+            color = ink.copy(alpha = if (checked && strike) 0.56f else 0.94f),
+            textDecoration = if (checked && strike) TextDecoration.LineThrough else null,
         )
     }
 }
@@ -1219,7 +1274,12 @@ fun BentoBottomNav(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    BentoGlyph(tab.icon, size = 19.dp, tint = if (isActive) b.onAccent else b.inkDim)
+                    BentoGlyph(
+                        tab.icon,
+                        size = 19.dp,
+                        tint = if (isActive) b.onAccent else b.inkDim,
+                        state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
+                    )
                     if (isActive) {
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -1306,7 +1366,12 @@ fun BentoDrawer(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                BentoGlyph(route.icon, size = 17.dp, tint = if (isActive) b.onViolet else b.inkSoft)
+                                BentoGlyph(
+                                    route.icon,
+                                    size = 17.dp,
+                                    tint = if (isActive) b.onViolet else b.inkSoft,
+                                    state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
+                                )
                                 Text(
                                     route.title,
                                     Modifier.weight(1f),

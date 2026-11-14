@@ -731,10 +731,10 @@ export function toast(message, opts = {}) {
 /* --------------------------------------------------------------- bottom nav */
 
 const TABS = [
-  { id: 'markets', icon: 'trend', label: 'Markets' },
+  { id: 'markets', icon: 'markets', label: 'Markets' },
   { id: 'alerts', icon: 'bell', label: 'Alerts' },
-  { id: 'journal', icon: 'calendar', label: 'Journal' },
-  { id: 'ai', icon: 'sparkles', label: 'AI' },
+  { id: 'journal', icon: 'journal', label: 'Journal' },
+  { id: 'ai', icon: 'ai', label: 'AI' },
 ];
 
 export function bottomNav(active, go, allowed = null) {

@@ -207,9 +207,9 @@ export default async function journalView(ctx) {
     const pnlText = formatRealisedPnl(trade);
     const directionText = String(trade.direction || '—');
     const directionGlyph = directionText.toLowerCase() === 'short' ? 'trendDown'
-      : directionText.toLowerCase() === 'long' ? 'trend' : null;
+      : directionText.toLowerCase() === 'long' ? 'trendUp' : null;
     const directionIcon = el('span', { class: 'b-journal-card__direction b-chip b-chip--active b-chip--sm' },
-      directionGlyph ? icon(directionGlyph, 13) : null, el('span', { text: directionText }));
+      directionGlyph ? icon(directionGlyph, 13, { shape: 'diamond' }) : null, el('span', { text: directionText }));
     const strategies = strategyNames(trade);
     const tags = String(trade.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
     const preview = (trade.images || []).find((image) => journalImageUrl(image));

@@ -4,7 +4,7 @@
  * drawn on the same 24-unit grid so the stroke weight stays one value.
  */
 
-import { iconBadge } from './icon-badge.js';
+import { BADGE_SHAPES, appendBadgeShape, iconBadge } from './icon-badge.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -13,7 +13,11 @@ const PATHS = {
   bolt: ['M13 3 6 13h5l-1 8 8-11h-5z'],
   bell: ['M6 17V11a6 6 0 0 1 12 0v6l2 2H4z', 'M10 21h4'],
   trend: ['M6 18 18 6', 'M3.5 18.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z', 'M16.5 5.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z'],
-  trendDown: ['M3 7l5 6 4-3 6 8', 'M17 18h4v-4'],
+  // The artifact's Long / Short mark: a two-segment trail that ends in a
+  // corner arrow. `trend` above is the *drawing tool* — a bare diagonal with
+  // two handles — and it read as "a line" wherever it stood for a direction.
+  trendUp: ['m3 17 6-6 4 4 8-8', 'M15 7h6v6'],
+  trendDown: ['M3 7l6 6 4-4 8 8', 'M15 17h6v-6'],
   circle: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'],
   chart: ['M4 20V9', 'M10 20V4', 'M16 20v-7', 'M22 20H2'],
   candles: ['M7 6v12', 'M7 8h3v6H7z', 'M14 4v12', 'M14 7h3v6h-3z'],
@@ -168,9 +172,9 @@ const FILLED = new Set(['bolt', 'play', 'playTrail', 'star', 'pause']);
 /** The flower badge around the kit's 24-unit glyph.
  * `bare` is only for a glyph already inside its own flower or a filled tile;
  * `state` forces the on / danger / off pair when the caller knows it. */
-export function icon(name, size = 18, { bare = false, state = null } = {}) {
+export function icon(name, size = 18, { bare = false, state = null, shape = null } = {}) {
   const paths = PATHS[name] || PATHS.info;
-  if (!bare) return iconBadge(name, paths, size, FILLED.has(name), 2.3, state);
+  if (!bare) return iconBadge(name, paths, size, FILLED.has(name), 2.3, state, shape);
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
@@ -220,10 +224,18 @@ export function flower(opts = {}) {
   svg.setAttribute('class', `b-flower${opts.class ? ` ${opts.class}` : ''}`);
   if (opts.color) svg.style.color = opts.color;
 
-  const shape = document.createElementNS(NS, 'path');
-  shape.setAttribute('d', opts.lobes ? flowerD(opts.lobes) : FLOWER_PATH);
-  shape.setAttribute('fill', 'currentColor');
-  svg.appendChild(shape);
+  // The silhouette: the wave flower by default, or any of the kit's badge
+  // shapes when a section dresses its letter marks in its own backing.
+  const silhouette = opts.shape || 'wave';
+  if (silhouette === 'flower' || !BADGE_SHAPES.includes(silhouette)) {
+    const shape = document.createElementNS(NS, 'path');
+    shape.setAttribute('d', opts.lobes ? flowerD(opts.lobes) : FLOWER_PATH);
+    shape.setAttribute('fill', 'currentColor');
+    svg.appendChild(shape);
+  } else {
+    appendBadgeShape(svg, silhouette, 'currentColor');
+  }
+  svg.setAttribute('data-badge-shape', silhouette);
 
   const ink = opts.glyphColor || '#0b0a10';
   if (opts.glyph) {

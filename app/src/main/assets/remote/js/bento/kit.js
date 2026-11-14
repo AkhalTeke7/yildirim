@@ -760,9 +760,17 @@ export function emptyState(opts = {}) {
     opts.action || null);
 }
 
+/**
+ * The bones of the page that is arriving: the same three tiles the view will
+ * paint, greyed and sweeping, with the destination's name already in place.
+ * A real layout means the swap does not jump, and the label means the tap was
+ * acknowledged before the phone has answered.
+ */
 export function loading(title = 'Reading the phone') {
-  return el('div', { class: 'b-stack', style: { gap: '12px' } },
+  const shell = el('div', { class: 'b-stack b-boot-loading', style: { gap: '12px' },
+    role: 'status', 'aria-live': 'polite', 'aria-label': `Loading ${title}` },
     tile({ wide: true, tall: true, art: 'a' }, label(title)),
     tile({ tone: 'violet', art: 'b' }, label('···')),
     tile({ tone: 'teal', art: 'c' }, label('···')));
+  return shell;
 }

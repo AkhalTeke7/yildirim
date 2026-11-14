@@ -34,7 +34,6 @@ object BentoGlyphPaths {
         "bolt" to listOf("M13 3 6 13h5l-1 8 8-11h-5z"),
         "bell" to listOf("M6 17V11a6 6 0 0 1 12 0v6l2 2H4z", "M10 21h4"),
         "trend" to listOf("M6 18 18 6", "M3.5 18.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", "M16.5 5.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z"),
-        "trendDown" to listOf("M3 7l5 6 4-3 6 8", "M17 18h4v-4"),
         "circle" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"),
         "chart" to listOf("M4 20V9", "M10 20V4", "M16 20v-7", "M22 20H2"),
         "candles" to listOf("M7 6v12", "M7 8h3v6H7z", "M14 4v12", "M14 7h3v6h-3z"),
@@ -84,6 +83,11 @@ object BentoGlyphPaths {
         "undo" to listOf("M9 14 4 9l5-5", "M4 9h10a6 6 0 0 1 0 12h-3"),
         "redo" to listOf("m15 14 5-5-5-5", "M20 9H10a6 6 0 0 0 0 12h3"),
         "cursor" to listOf("M5 3l14 7-6 2-2 6z"),
+        // The artifact's Long / Short mark: a trail that turns into a corner
+        // arrow. "line" is the *drawing tool* — a bare diagonal — and read as
+        // "a line" wherever it stood for a direction.
+        "trendUp" to listOf("m3 17 6-6 4 4 8-8", "M15 7h6v6"),
+        "trendDown" to listOf("M3 7l6 6 4-4 8 8", "M15 17h6v-6"),
         "arrowUpRight" to listOf("M6 18L18 6", "M9 6h9v9"),
         "arrowUp" to listOf("M12 19V5", "M5 12l7-7 7 7"),
         "arrowDown" to listOf("M12 5v14", "M5 12l7 7 7-7"),
@@ -217,7 +221,9 @@ fun BentoGlyph(
     tint: Color = Dossier.colors.muted,
     decorated: Boolean = true,
     state: BentoGlyphState = BentoGlyphState.DEFAULT,
-    /** Print the flower as a watermark on a coloured card (the checklist groups). */
+    /** Which silhouette this section wears; null keeps the kit's flower. */
+    shape: BentoBadgeShape? = null,
+    /** Print the silhouette as a watermark on a coloured card (the checklist groups). */
     flower: Color? = null,
     flowerInk: Color? = null,
 ) {
@@ -226,7 +232,12 @@ fun BentoGlyph(
     if (decorated) {
         val base = bentoBadgeStyle(name, state)
         val badge = if (flower != null) base.copy(background = flower, ink = flowerInk ?: flower) else base
-        BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha)) {
+        // A danger mark is the tilted squircle whatever the section asked for.
+        val silhouette = when {
+            badge.state == BentoGlyphState.DANGER -> BentoBadgeShape.SQUIRCLE
+            else -> shape ?: BentoBadgeShape.FLOWER
+        }
+        BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha), silhouette) {
             BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.5f), 2.3f)
         }
     } else {

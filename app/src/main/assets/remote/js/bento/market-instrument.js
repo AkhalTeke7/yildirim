@@ -1,23 +1,32 @@
 /** Bento's instrument presentation; the shared chart still owns pane/feed writes. */
 import { el, flower, hint, icon, label, mono, openSheet, render } from './kit.js';
 
+/**
+ * The mark on a market row. A metal or a currency reads as its sign; an index
+ * that has none reads as its own letters — "SPX", "Fr", "C$" — because a bare
+ * `+` (what CHF used to show) or a lone diagonal (what the S&P used to show)
+ * named nothing at all. When even that is unknown, the instrument's own first
+ * three characters stand in, never a generic globe.
+ */
+const MARKS = [
+  [/XAU|GOLD/, 'Au'], [/XAG|SILVER/, 'Ag'],
+  [/^BTC|BTC$/, '₿'], [/^ETH|ETH$/, 'Ξ'],
+  [/EUR/, '€'], [/GBP/, '£'], [/^JPY|JPY$/, '¥'],
+  [/CHF/, 'Fr'], [/CAD/, 'C$'], [/AUD/, 'A$'], [/NZD/, 'NZ$'],
+  [/SPX|SP500|US500/, 'SPX'], [/NAS|NDX/, 'NAS'], [/DOW|DJI|US30/, 'DJ'],
+  [/USD/, '$'],
+];
 function identity(pair = {}) {
   const symbol = String(pair.symbol || '').split(':').at(-1).toUpperCase();
-  if (/XAU|GOLD/.test(symbol)) return { glyph: 'Au' };
-  if (/XAG|SILVER/.test(symbol)) return { glyph: 'Ag' };
-  if (/NAS|NDX/.test(symbol)) return { glyphIcon: 'chart' };
-  if (/SPX|SP500|US500/.test(symbol)) return { glyphIcon: 'trend' };
-  if (/BTC/.test(symbol)) return { glyph: '₿' };
-  if (/ETH/.test(symbol)) return { glyph: 'Ξ' };
-  if (/^EUR/.test(symbol)) return { glyph: '€' };
-  if (/^GBP/.test(symbol)) return { glyph: '£' };
-  if (/JPY/.test(symbol)) return { glyph: '¥' };
-  if (/CHF/.test(symbol)) return { glyphIcon: 'plus' };
-  if (/AUD|CAD|NZD|USD/.test(symbol)) return { glyph: '$' };
-  return { glyphIcon: 'globe' };
+  const hit = MARKS.find(([pattern]) => pattern.test(symbol));
+  if (hit) return { glyph: hit[1] };
+  if (!symbol) return { glyphIcon: 'globe' };
+  return { glyph: symbol.slice(0, 3) };
 }
 function mark(pair, selected = false, size = 48) {
-  return flower({ ...identity(pair), color: selected ? 'var(--accent)' : 'var(--violet-soft)',
+  // Markets wear the tilted squircle, not the flower: the shape says which
+  // part of the journal you are looking at before the label is read.
+  return flower({ ...identity(pair), shape: 'squircle', color: selected ? 'var(--accent)' : 'var(--violet-soft)',
     glyphColor: selected ? 'var(--on-accent)' : 'var(--ink)', size });
 }
 function priceFor(pair, quotes) {

@@ -1848,7 +1848,7 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
    is printed in, and the plaque the rows sit on. The card is the token at the
    top and 26% black at the bottom — the drawing's ramp — so every voice is a
    deep card and the pale accents were solved against both ends of it. */
-.b-check-group { position: relative; overflow: hidden; isolation: isolate; contain: layout paint; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 34px; background: linear-gradient(165deg, var(--cg), color-mix(in srgb, var(--cg) 74%, #000)); color: var(--cg-ink); --cg-row: color-mix(in srgb, var(--cg) 82%, #000); }
+.b-check-group { position: relative; overflow: hidden; isolation: isolate; contain: layout paint; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 34px; background: linear-gradient(165deg, var(--cg), color-mix(in srgb, var(--cg) 74%, #000)); color: var(--cg-ink); --cg-row: color-mix(in srgb, #000 26%, transparent); }
 .b-check-group--teal { --cg: var(--teal); --cg-ink: var(--on-teal); --cg-accent: var(--ck-mint); }
 .b-check-group--navy { --cg: var(--navy); --cg-ink: var(--on-navy); --cg-accent: var(--ck-sky); }
 .b-check-group--plum { --cg: var(--plum); --cg-ink: var(--on-plum); --cg-accent: var(--ck-blush); }
@@ -1859,14 +1859,21 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-check-group__art { position: absolute; inset: 0; width: 100%; height: 100%; }
 .b-check-group__head { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
 .b-check-group__badge { display: grid; place-items: center; flex: none; }
-.b-check-group__badge .b-icon-badge { --i-badge-fill: color-mix(in srgb, #000 32%, transparent); --i-badge-ink: color-mix(in srgb, #000 44%, transparent); }
+/* The mark on a group card is a shadow under a glyph, not a second dark
+   disc: the artifact prints the flower at 32% black and the pictogram in
+   the card's own ink, which is what keeps MARKET / SETUP / RISK readable
+   against three different card colours. */
+.b-check-group__badge .b-icon-badge { --i-badge-fill: color-mix(in srgb, #000 32%, transparent); --i-badge-ink: var(--cg-ink); }
 .b-check-group__label { flex: 1 1 auto; min-width: 0; font: 600 10.5px/1.2 'JetBrains Mono', monospace; letter-spacing: .26em; text-transform: uppercase; color: var(--cg-accent); }
 .b-check-group__head .b-mono { font-size: 13px; letter-spacing: .14em; color: inherit; }
 .b-check-group__rows { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; }
 .b-check-group__rows .b-hint { color: inherit; opacity: .72; }
 
+/* The plaque is 26% black, not an opaque tint of the card: the group's
+   ornament is drawn behind the rows and has to read *through* them, the
+   way it does in the artifact. */
 .b-check-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; box-sizing: border-box; padding: 10px 18px; border: 0; border-radius: 24px; background: var(--cg-row, var(--ghost)); color: inherit; font: 500 16px/1.35 'Inter', sans-serif; letter-spacing: -.01em; text-align: start; cursor: pointer; transition: filter .15s ease; }
-@media (hover: hover) { .b-check-row:hover { filter: brightness(1.07); } }
+@media (hover: hover) { .b-check-row:hover { background: color-mix(in srgb, #000 34%, transparent); } }
 .b-check-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .b-check-row__box { display: grid; place-items: center; flex: none; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 55%, transparent); color: color-mix(in srgb, currentColor 70%, transparent); }
 .b-check-row__box svg { width: 15px; height: 15px; }
@@ -1885,4 +1892,99 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
   .b-check-group__rows { gap: 9px; }
   .b-check-plan__actions .b-btn { min-height: 54px; }
   .b-check-plan__title { font-size: 30px; }
+}
+
+/* ==========================================================================
+   Legibility — the sheet was drawn on a 1440px board where a 10px mono label
+   reads; on a laptop, a phone and a TV in the same house it does not. The
+   small ends of the scale each gain a step and the body gains one, while the
+   display sizes keep their clamps — the hierarchy is unchanged, only legible.
+   ========================================================================== */
+body { font-size: 16px; }
+.b-mono { font-size: 11px; }
+.b-label, .b-eyebrow, .b-crumb { font-size: 11px; }
+.b-hint { font-size: 14px; }
+.b-lede { font-size: 15px; }
+.b-tile__note { font-size: 13px; }
+.b-kv__v { font-size: 13px; }
+.b-chip { font-size: 12.5px; }
+.b-chip--sm { font-size: 12px; }
+.b-btn { font-size: 15.5px; }
+.b-btn--sm { font-size: 13px; }
+.b-instrument-option__copy strong { font-size: 18px; }
+.b-instrument-option__copy .b-mono { font-size: 10.5px; }
+.b-check-group__label { font-size: 11.5px; }
+.b-check-group__head .b-mono { font-size: 14px; }
+.b-check-row { font-size: 17px; }
+@media (max-width: 720px) { .b-check-row { font-size: 16px; } }
+.b-check-row__box { width: 30px; height: 30px; }
+.b-check-row__box svg { width: 16px; height: 16px; }
+.b-toast { font-size: 14px; }
+
+/* ------------------------------------------------------------------- motion */
+/* A destination arrives; it does not blink into place. One short rise with a
+   hair of scale, on the compositor, so a slow phone never drops the frame. */
+@keyframes b-view-in {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(.994); }
+  to   { opacity: 1; transform: none; }
+}
+/* The first paint after a click: the previous document's bones, dimmed, while
+   the new one is built. It is a real layout, not a spinner, so nothing jumps. */
+@keyframes b-skeleton {
+  from { background-position: -140% 0; }
+  to   { background-position: 240% 0; }
+}
+@keyframes b-boot-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+
+.b-route-view { animation: b-view-in .34s cubic-bezier(.2, .72, .24, 1) both; }
+/* A view repainted from the last visit is already there: it must not animate,
+   only the fresh one that replaces it. */
+.b-route-view.is-instant { animation: none; }
+.b-route-view.is-swapping { animation: b-view-in .26s cubic-bezier(.2, .72, .24, 1) both; }
+
+.b-boot-loading .b-tile {
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(100deg, transparent 30%, rgba(238, 232, 255, .07) 46%, transparent 62%) 0 0 / 220% 100%,
+    var(--surface);
+  animation: b-skeleton 1.5s linear infinite;
+}
+.b-boot-loading .b-tile:nth-child(2) { animation-delay: .12s; }
+.b-boot-loading .b-tile:nth-child(3) { animation-delay: .24s; }
+.b-boot-loading .b-tile__art, .b-boot-loading .b-label { opacity: .32; }
+
+/* The line that says "the phone is answering". It lives above everything, it
+   never pushes the page under it, and it never pretends to finish. */
+.b-route-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 1600;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s ease;
+  background: linear-gradient(90deg, var(--violet) 0%, var(--accent) 62%, var(--teal) 100%);
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+@keyframes b-progress {
+  0% { transform: scaleX(.05); }
+  42% { transform: scaleX(.48); }
+  76% { transform: scaleX(.7); }
+  100% { transform: scaleX(.86); }
+}
+.b-route-progress.is-live { opacity: 1; animation: b-progress 1.6s cubic-bezier(.16, .8, .3, 1) forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .b-route-view, .b-route-view.is-swapping { animation: none; }
+  .b-route-progress.is-live { animation: none; transform: scaleX(.6); }
+  .b-boot-loading .b-tile { animation: none; }
+  .b-btn, .b-chip, .b-check-row { transition: none; }
 }

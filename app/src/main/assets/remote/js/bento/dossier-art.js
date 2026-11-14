@@ -2,36 +2,30 @@
  * supplied Bento dossier design. The marks are not data or interactive. */
 import { el, icon, svgEl } from './kit.js';
 
-const SCALLOP = 'M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3 8-8 14-8z';
+import { appendBadgeShape } from './icon-badge.js';
+
+/**
+ * The dossier's eight cells, each with its own backing silhouette — the one
+ * place in the app where the shape is part of the meaning. The geometry now
+ * comes from the shared badge set (`icon-badge.js`) instead of a second copy
+ * that could drift: the artifact's scallop is the kit's `wave`, its rosette is
+ * the `diamond`.
+ */
 const BADGES = {
-  date: ['scallop', 'dossierDate'], time: ['squircle', 'dossierTime'],
+  date: ['wave', 'dossierDate'], time: ['squircle', 'dossierTime'],
   entry: ['flower', 'dossierEntry'], stop: ['squircle', 'dossierStop'],
-  target: ['scallop', 'dossierTarget'], risk: ['flower', 'dossierRisk'],
-  strategy: ['cloud', 'dossierStrategy'], tags: ['rosette', 'dossierTag'],
-  chart: ['squircle', 'dossierChart'], notes: ['scallop', 'dossierNote'],
+  target: ['wave', 'dossierTarget'], risk: ['flower', 'dossierRisk'],
+  strategy: ['cloud', 'dossierStrategy'], tags: ['diamond', 'dossierTag'],
+  chart: ['squircle', 'dossierChart'], notes: ['wave', 'dossierNote'],
 };
 
-function badgeShape(shape) {
-  const rect = (attrs) => svgEl('rect', { fill: 'currentColor', ...attrs });
-  const circle = (cx, cy, r) => svgEl('circle', { cx, cy, r, fill: 'currentColor' });
-  if (shape === 'scallop') return [svgEl('path', { d: SCALLOP, fill: 'currentColor' })];
-  if (shape === 'squircle') return [rect({ x: 12, y: 12, width: 76, height: 76, rx: 28, transform: 'rotate(14 50 50)' })];
-  if (shape === 'flower') return [circle(50, 50, 31),
-    ...Array.from({ length: 8 }, (_, i) => {
-      const a = i * Math.PI / 4;
-      return circle(50 + 33 * Math.cos(a), 50 + 33 * Math.sin(a), 16);
-    })];
-  if (shape === 'cloud') return [circle(30, 58, 22), circle(52, 42, 26), circle(74, 58, 20),
-    rect({ x: 30, y: 56, width: 44, height: 24, rx: 12 })];
-  return [rect({ x: 18, y: 18, width: 64, height: 64, rx: 18 }),
-    rect({ x: 18, y: 18, width: 64, height: 64, rx: 18, transform: 'rotate(45 50 50)' })];
-}
-
 export function dossierBadge(kind, size = 46) {
-  const [shape, glyph] = BADGES[kind];
+  const [shape, glyph] = BADGES[kind] || BADGES.date;
+  const frame = svgEl('svg', { viewBox: '0 0 100 100', class: 'b-dossier-badge__shape' });
+  appendBadgeShape(frame, shape, 'currentColor');
   return el('span', { class: `b-dossier-badge b-dossier-badge--${kind}`,
     dataset: { shape, glyph }, 'aria-hidden': 'true', style: { width: `${size}px`, height: `${size}px` } },
-    svgEl('svg', { viewBox: '0 0 100 100', class: 'b-dossier-badge__shape' }, ...badgeShape(shape)),
+    frame,
     icon(glyph, Math.round(size * .48), { bare: true }));
 }
 

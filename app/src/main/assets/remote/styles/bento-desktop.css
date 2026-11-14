@@ -908,3 +908,16 @@ body { background: var(--page); }
 @media (min-width: 1600px) { .b-inbox-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .b-feedback-body { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { .b-inbox-list { grid-template-columns: 1fr; } }
+
+/* --------------------------------------------------------------- legibility */
+/* One step up from the board's 8–12px type, matching the shared scale block in
+   bento.css. The display sizes keep their clamps. */
+.b-desktop-header .b-eyebrow { font-size: 9.5px; }
+.b-desktop-search { font-size: 12px; }
+.b-desktop-link { font-size: 13px; }
+.b-desktop-connection strong { font-size: 15px; }
+.b-desktop-connection .b-mono { font-size: 10px; }
+.b-desktop-sidebar .b-eyebrow { font-size: 9.5px; }
+@media (max-width: 1279px) {
+  .b-desktop-link { font-size: 12px; }
+}

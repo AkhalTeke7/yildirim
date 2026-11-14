@@ -238,33 +238,20 @@ fun BentoFlowerMark(
     glyph: String? = null,
     glyphIcon: String? = null,
     glyphColor: Color = Dossier.bento.onAccent,
+    /** The backing silhouette; sections differ, the kit's wave is the default. */
+    shape: BentoBadgeShape = BentoBadgeShape.WAVE,
     lobes: Int = 9,
 ) {
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            val path = Path()
-            val inner = 38f
-            val outer = 49f
-            val steps = 144
-            for (i in 0..steps) {
-                val angle = (i.toFloat() / steps) * 2f * PI.toFloat() - PI.toFloat() / 2f
-                val radius = (inner + outer) / 2f + ((outer - inner) / 2f) * cos(lobes * angle)
-                val x = 50f + radius * cos(angle)
-                val y = 50f + radius * sin(angle)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
-            val factor = this.size.minDimension / 100f
-            scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
-                drawPath(path = path, color = color)
-            }
-        }
+        Canvas(Modifier.matchParentSize()) { drawBentoBadgeShape(shape, color, lobes) }
         if (glyph != null) {
             Text(
                 glyph,
                 fontFamily = Dossier.fonts.spaceGrotesk,
                 fontWeight = FontWeight.Bold,
-                fontSize = (size.value * 0.38f).sp,
+                // Three letters ("SPX", "NZ$") are the widest mark the kit
+                // prints, so they step down to stay inside the petals.
+                fontSize = (size.value * if (glyph.length > 2) 0.3f else 0.38f).sp,
                 color = glyphColor,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -494,9 +481,11 @@ fun BentoLabel(text: String, modifier: Modifier = Modifier) {
         modifier,
         fontFamily = Dossier.fonts.jetbrainsMono,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        letterSpacing = 2.sp,
-        color = bentoInk().copy(alpha = 0.68f),
+        // The kit was drawn on a 1440px board where a 10px mono label reads; a
+        // phone in daylight is not that board. One step up, tracking eased.
+        fontSize = 11.sp,
+        letterSpacing = 1.7.sp,
+        color = bentoInk().copy(alpha = 0.72f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
@@ -509,8 +498,8 @@ fun BentoMono(text: String, modifier: Modifier = Modifier, color: Color = bentoI
         modifier,
         fontFamily = Dossier.fonts.jetbrainsMono,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        letterSpacing = 1.8.sp,
+        fontSize = 11.sp,
+        letterSpacing = 1.6.sp,
         color = color,
         maxLines = 1,
     )
@@ -523,8 +512,8 @@ fun BentoEyebrow(text: String, modifier: Modifier = Modifier) {
         modifier,
         fontFamily = Dossier.fonts.jetbrainsMono,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        letterSpacing = 2.4.sp,
+        fontSize = 11.sp,
+        letterSpacing = 2.2.sp,
         color = Dossier.bento.inkDim,
     )
 }
@@ -535,8 +524,8 @@ fun BentoHint(text: String, modifier: Modifier = Modifier) {
         text,
         modifier,
         fontFamily = Dossier.fonts.inter,
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
+        fontSize = 14.sp,
+        lineHeight = 21.sp,
         color = bentoInk().copy(alpha = 0.78f),
     )
 }
@@ -1092,18 +1081,36 @@ fun BentoDualCircleMark(c1: Color, c2: Color, size: Dp = 36.dp, modifier: Modifi
     }
 }
 
-fun bentoPairGlyph(symbol: String, pair: String = ""): String = when {
-    symbol.contains("XAU", ignoreCase = true) || pair.contains("Gold", ignoreCase = true) -> "Au"
-    symbol.contains("XAG", ignoreCase = true) || pair.contains("Silver", ignoreCase = true) -> "Ag"
-    symbol.contains("NAS", ignoreCase = true) || symbol.contains("NDX", ignoreCase = true) -> "ND"
-    symbol.contains("SPX", ignoreCase = true) || symbol.contains("US500", ignoreCase = true) -> "SP"
-    symbol.contains("EUR", ignoreCase = true) -> "€"
-    symbol.contains("GBP", ignoreCase = true) -> "£"
-    symbol.contains("JPY", ignoreCase = true) -> "¥"
-    symbol.contains("CHF", ignoreCase = true) -> "₣"
-    symbol.contains("BTC", ignoreCase = true) -> "₿"
-    symbol.contains("ETH", ignoreCase = true) -> "Ξ"
-    else -> symbol.substringAfter(':').take(2).ifBlank { "FX" }
+/**
+ * The letters on a market's mark. A metal or a currency reads as its sign; an
+ * index that has none reads as its own letters — "SPX", "Fr", "C$" — because a
+ * bare `+` or a lone diagonal named nothing at all. When even that is unknown,
+ * the instrument's own first three characters stand in.
+ *
+ * Keep in sync with `MARKS` in `js/bento/market-instrument.js`.
+ */
+fun bentoPairGlyph(symbol: String, pair: String = ""): String {
+    val ticker = symbol.substringAfter(':').uppercase()
+    return when {
+        ticker.contains("XAU") || pair.contains("Gold", ignoreCase = true) -> "Au"
+        ticker.contains("XAG") || pair.contains("Silver", ignoreCase = true) -> "Ag"
+        ticker.contains("BTC") -> "₿"
+        ticker.contains("ETH") -> "Ξ"
+        ticker.contains("EUR") -> "€"
+        ticker.contains("GBP") -> "£"
+        ticker.contains("JPY") -> "¥"
+        ticker.contains("CHF") -> "Fr"
+        ticker.contains("CAD") -> "C$"
+        ticker.contains("AUD") -> "A$"
+        ticker.contains("NZD") -> "NZ$"
+        ticker.contains("SPX") || ticker.contains("US500") -> "SPX"
+        ticker.contains("NAS") || ticker.contains("NDX") -> "NAS"
+        ticker.contains("DOW") || ticker.contains("DJI") || ticker.contains("US30") -> "DJ"
+        ticker.contains("USD") -> "$"
+        ticker.isNotBlank() -> ticker.take(3)
+        pair.isNotBlank() -> pair.take(3).uppercase()
+        else -> "FX"
+    }
 }
 
 @Composable
@@ -1166,7 +1173,7 @@ fun BentoCheckRow(
             .clip(RoundedCornerShape(if (plaque != null) 22.dp else 14.dp))
             .background(plaque ?: Color.Transparent)
             .clickable(onClick = onToggle)
-            .defaultMinSize(minHeight = if (plaque != null) 56.dp else 0.dp)
+            .defaultMinSize(minHeight = if (plaque != null) 60.dp else 0.dp)
             .padding(horizontal = if (plaque != null) 16.dp else 0.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
@@ -1189,7 +1196,9 @@ fun BentoCheckRow(
         Text(
             text,
             fontFamily = Dossier.fonts.inter,
-            fontSize = 14.sp,
+            // The checklist is read while a trade is being decided, one step up
+            // from the toggles that share this row.
+            fontSize = if (plaque != null) 15.sp else 14.sp,
             color = ink.copy(alpha = if (checked && strike) 0.56f else 0.94f),
             textDecoration = if (checked && strike) TextDecoration.LineThrough else null,
         )

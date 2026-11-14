@@ -98,6 +98,7 @@ let disposeView = null;
 let liveChip = null;
 let connectionState = 'connecting';
 let desktopSidebarEl = null;
+let progressEl = null;
 
 applyBentoTheme(getBentoTheme());
 boot();
@@ -105,9 +106,12 @@ boot();
 async function boot() {
   await loadTranslations();
   render(root, gate('Talking to the phone', 'The Bento UI reads the same local API as the classic dashboard.', null));
+  // Status and the feature registry are two independent questions; asking them
+  // one after the other put a whole round trip in front of the first pixel.
   let answer;
+  let payload;
   try {
-    answer = await getStatus();
+    [answer, payload] = await Promise.all([getStatus(), getFeatures()]);
   } catch (error) {
     render(root, gate('The phone is not answering', error.message || 'No response from the local server.',
       btn('Try again', { onClick: boot })));
@@ -118,19 +122,25 @@ async function boot() {
     render(root, pairingGate(answer));
     return;
   }
-  try {
-    const payload = await getFeatures();
-    features = payload.features || [];
-  } catch (error) {
-    render(root, gate('The phone is not answering', error.message || 'The feature registry could not be read.',
-      btn('Try again', { onClick: boot })));
-    return;
-  }
+  features = payload?.features || [];
   document.title = 'Yildirim · Bento';
   mountShell();
   socket.connect();
   navigate();
   window.addEventListener('hashchange', navigate);
+  prefetchViews();
+}
+
+/**
+ * Pull every destination's module while the phone is idle. The first visit to a
+ * page then costs the request it makes, not the request it makes *plus* a
+ * module fetch — the difference between a page that arrives and a page that
+ * assembles itself in front of you.
+ */
+function prefetchViews() {
+  const warm = () => { Object.values(VIEWS).forEach((load) => { load().catch(() => { /* a dead module surfaces on its route */ }); }); };
+  if ('requestIdleCallback' in window) window.requestIdleCallback(warm, { timeout: 2500 });
+  else window.setTimeout(warm, 1200);
 }
 
 on('auth:required', (reason) => {
@@ -154,13 +164,14 @@ on('server.status', (data) => { if (data?.url) status = { ...status, url: data.u
 function mountShell() {
   headerEl = el('div');
   mainEl = el('main', { class: 'b-screen' });
+  progressEl = el('div', { class: 'b-route-progress', 'aria-hidden': 'true' });
   navEl = el('div');
   desktopSidebarEl = desktopSidebar(enabledRoutes(), go, status, session.name, () => setMenu(false));
   appEl = el('div', { class: 'b-app' }, desktopSidebarEl, headerEl, mainEl, navEl);
 
   scrimEl = el('div', { class: 'b-scrim', onClick: () => setMenu(false) });
   drawerEl = el('aside', { class: 'b-drawer', 'aria-label': 'Destinations' });
-  render(root, appEl, scrimEl, drawerEl);
+  render(root, appEl, scrimEl, drawerEl, progressEl);
   buildDrawer();
   setMenu(false);
   window.matchMedia('(min-width: 721px)').addEventListener('change', () => setMenu(false));
@@ -304,11 +315,20 @@ async function navigate() {
   setMenu(false);
   paintChrome(id);
   window.scrollTo({ top: 0, behavior: 'instant' });
-  render(mainEl, loading(ROUTES.find((route) => route.id === id)?.title || 'Yildirim'));
+
+  // The page already on screen stays there while the next one is built: a
+  // skeleton that replaces a finished document is a step *backwards*, and the
+  // progress line is the only thing that has to say "working". Only a cold
+  // entry (first paint, deep link, error) shows the bones.
+  const shown = mainEl.querySelector('.b-route-view');
+  const cold = !shown || shown.classList.contains('b-route-view--failed');
+  if (cold) render(mainEl, loading(ROUTES.find((route) => route.id === id)?.title || 'Yildirim'));
+  beginProgress();
 
   // Classic builds its routes from /api/features. A disabled destination is not
   // merely hidden from the drawer: a deep link to it is blocked here too.
   if (!loader || !routeAllowed(id)) {
+    endProgress();
     const fallback = enabledRoutes()[0]?.id || 'capabilities';
     render(mainEl, tile({ wide: true, pad: 'lg' },
       label('Feature turned off'),
@@ -333,6 +353,7 @@ async function navigate() {
     if (ticket !== generation) return;
     const node = result?.node || result;
     node.classList.add('b-route-view', `b-route-view--${id}`);
+    if (!cold) node.classList.add('is-swapping');
     node.dataset.subroute = parts[0] || '';
     if (id === 'settings') {
       const section = parts[0] || 'appearance';
@@ -346,13 +367,31 @@ async function navigate() {
       render(mainEl, el('div', { class: 'b-settings-layout' }, settingsNav, node));
     } else render(mainEl, node);
     if (typeof result?.dispose === 'function') disposeView = result.dispose;
+    endProgress();
   } catch (error) {
     if (ticket !== generation) return;
-    render(mainEl, tile({ wide: true, pad: 'lg' },
+    endProgress();
+    render(mainEl, tile({ wide: true, pad: 'lg', class: 'b-route-view b-route-view--failed' },
       label('This page could not be drawn'),
       el('p', { class: 'b-hint', text: error?.message || String(error) }),
       btn('Reload', { icon: 'refresh', onClick: () => location.reload() })));
   }
+}
+
+/* The one line that says the phone is being asked. It never blocks the page
+   underneath it and it always finishes, so a slow request looks slow — not
+   broken. */
+function beginProgress() {
+  if (!progressEl) return;
+  progressEl.classList.remove('is-live');
+  // A reflow between the two class changes is what restarts the animation.
+  void progressEl.offsetWidth;
+  progressEl.classList.add('is-live');
+}
+
+function endProgress() {
+  if (!progressEl) return;
+  progressEl.classList.remove('is-live');
 }
 
 function paintConnection() {

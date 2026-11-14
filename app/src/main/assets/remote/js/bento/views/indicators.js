@@ -65,7 +65,7 @@ export default async function indicatorsView(ctx) {
     const control = toggle(visible, (value) => act(() => updateAttachment(item.id, { visible: value }), 'Visibility updated'));
     control.setAttribute('aria-label', `Show ${item.title || item.name || 'study'}`);
     return tile({ tone: ['violet', 'teal', 'navy'][index % 3], art: 'ab', wide: true, pad: 'lg', class: 'b-indicator-card' },
-      el('div', { class: 'b-indicator-card__head' }, icon('trend', 34),
+      el('div', { class: 'b-indicator-card__head' }, icon('analyze', 34),
         el('strong', { text: item.title || item.name || 'Study' }), control),
       el('div', { class: 'b-indicator-card__tags' },
         chip(item.scriptId ? 'Library' : 'Custom', { sm: true }),
@@ -261,7 +261,7 @@ export default async function indicatorsView(ctx) {
         } }));
     if (window.matchMedia('(min-width: 721px)').matches) {
       render(editorHost, titleRow(full?.name || 'My study'), body,
-        btn('Run it now', { icon: 'trend', wide: true, onClick: async () => {
+        btn('Run it now', { icon: 'play', wide: true, onClick: async () => {
           const answer = await report(ctx, () => runIndicator({ code: code.value, ...target, paneIndex }), 'Script evaluated');
           if (answer.ok && answer.result?.error) ctx.toast(answer.result.error.message || 'Script failed', { tone: 'error' });
         } }));

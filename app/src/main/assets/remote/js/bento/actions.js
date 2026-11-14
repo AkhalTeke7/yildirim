@@ -16,10 +16,39 @@ import { api, query } from '../api.js';
 
 export { api, query };
 
-export const get = (path, options) => api.get(path, options);
-export const post = (path, body = {}) => api.post(path, body);
-export const put = (path, body = {}) => api.put(path, body);
-export const del = (path, body) => api.del(path, body);
+/**
+ * Reads the view just made are resolved from memory for a few seconds.
+ *
+ * Moving between two destinations and coming back is the commonest thing a
+ * thumb does, and it should not queue behind the phone twice. Prices and the
+ * live engine's own counters are never reused — they are the one kind of answer
+ * where "a moment ago" is the wrong answer — and every write empties the whole
+ * shelf, so nothing can outlive the change that produced it.
+ */
+const MEMO_TTL = 8000;
+const MEMO_NEVER = /\/api\/(markets\/quotes|alerts\/triggered|status|features|replay)/;
+const memo = new Map();
+
+function memoKey(path, options) {
+  return options ? `${path}?${JSON.stringify(options)}` : path;
+}
+
+export const get = (path, options) => {
+  if (MEMO_NEVER.test(path)) return api.get(path, options);
+  const key = memoKey(path, options);
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < MEMO_TTL) return Promise.resolve(hit.value);
+  return api.get(path, options).then((value) => {
+    memo.set(key, { at: Date.now(), value });
+    return value;
+  });
+};
+
+const forget = () => memo.clear();
+
+export const post = (path, body = {}) => { forget(); return api.post(path, body); };
+export const put = (path, body = {}) => { forget(); return api.put(path, body); };
+export const del = (path, body) => { forget(); return api.del(path, body); };
 
 /** Show the phone's answer (or its error) and return the answer, if any. */
 export async function report(ctx, action, message) {

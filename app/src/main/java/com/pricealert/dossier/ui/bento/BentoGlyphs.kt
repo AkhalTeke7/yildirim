@@ -153,11 +153,43 @@ object BentoGlyphPaths {
         "short" to listOf("M3 7l6 6 4-4 8 8", "M15 17h6v-6"),
         "fx" to listOf("M10 20c1.4 0 2-1 2.4-3l1.6-9c.4-2 1-3 2.6-3M8.5 12h6", "M15.5 15.5l4 4M19.5 15.5l-4 4"),
         "db" to listOf("M5.0 6.0a7.0 3.0 0 1 0 14.0 0a7.0 3.0 0 1 0 -14.0 0z", "M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"),
+        "vline" to listOf("M12 3v18", "M9 7h6", "M9 17h6"),
+        "extended" to listOf("M3 21 21 3", "M3 17v4h4", "M17 3h4v4"),
+        "ellipse" to listOf("M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z"),
+        "fib" to listOf("M5 3v18", "M19 3v18", "M5 8h14", "M5 13h14", "M5 18h14"),
+        "channel" to listOf("M4 18 12 6h8L12 18z"),
+        "measure" to listOf("M4 20 20 4", "M4 20h5", "M4 20v-5", "M20 4h-5", "M20 4v5"),
+        "longPosition" to listOf("M7 3h10a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3H7a3 3 0 0 1 -3 -3V6a3 3 0 0 1 3 -3z", "M4 16h16", "M12 13V8", "M9.5 10.5 12 8l2.5 2.5"),
+        "shortPosition" to listOf("M7 3h10a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3H7a3 3 0 0 1 -3 -3V6a3 3 0 0 1 3 -3z", "M4 8h16", "M12 11v5", "M9.5 13.5 12 16l2.5-2.5"),
+        "arrowUpBar" to listOf("M4 3h16", "M12 21V8", "M6.5 13.5 12 8l5.5 5.5"),
+        "arrowDownBar" to listOf("M4 21h16", "M12 3v13", "M6.5 10.5 12 16l5.5-5.5"),
+        "group" to listOf("M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z", "M16 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-3a2 2 0 0 1 -2 -2v-3a2 2 0 0 1 2 -2z", "M14 7h4v4", "M7 14v4h3"),
+        "ungroup" to listOf("M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z", "M16 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-3a2 2 0 0 1 -2 -2v-3a2 2 0 0 1 2 -2z", "M14 4l5 5", "M19 4l-5 5"),
+        "multiselect" to listOf("M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z", "M16 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-3a2 2 0 0 1 -2 -2v-3a2 2 0 0 1 2 -2z", "M17 4v5", "M14.5 6.5h5"),
+        "lineStyle" to listOf("M3 12h3", "M8 12h3", "M13 12h3", "M18 12h3"),
+        "lineWeight" to listOf("M5 9h14", "M5 15h14", "M3 5v4M21 5v4", "M3 13v4M21 13v4"),
+        "channelWidth" to listOf("M4 19 16 7", "M8 22 20 10", "M14 5l2.5-2.5", "M17 13l2.5-2.5"),
+        "attach" to listOf("M12 3v10", "M8 9l4 4 4-4", "M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-3"),
+        "paperclip" to listOf("M21 11.5 12.8 19.7a5.5 5.5 0 0 1 -7.8 -7.8l8.2 -8.2a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.9 1.9 0 0 1 -2.6 -2.6l7.6 -7.6"),
+        "indicators" to listOf("M3 17l5-8 5 5 8-11", "M4 20h16"),
+        "candle" to listOf("M12 3v4M12 17v4", "M10.5 7h3a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1 -1.5 1.5h-3a1.5 1.5 0 0 1 -1.5 -1.5v-7a1.5 1.5 0 0 1 1.5 -1.5z"),
+        "stop" to listOf("M7 7h10v10H7z"),
+        "chevron" to listOf("m9 6 6 6-6 6"),
+        "columns" to listOf("M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-10a3 3 0 0 1 3 -3z", "M12 4v16"),
+        "monitor" to listOf("M6 4h12a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3z", "M8 20h8M12 16v4"),
+        "unlock" to listOf("M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 7-2.6"),
+        "function" to listOf("M10 20c1.4 0 2-1 2.4-3l1.6-9c.4-2 1-3 2.6-3M8.5 12h6", "M15.5 15.5l4 4M19.5 15.5l-4 4"),
+        "playTrail" to listOf("M7 4l13 8-13 8z"),
+        "rewind" to listOf("M11 6 4 12l7 6zM20 6l-7 6 7 6z"),
+        "smile" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8.5 10v.5", "M15.5 10v.5", "M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2"),
     )
 
-    val FILLED: Set<String> = setOf("bolt", "play", "star", "pause")
+    val FILLED: Set<String> = setOf("bolt", "play", "playTrail", "star", "pause")
 
     private val cache = mutableMapOf<String, List<Path>>()
+
+    /** True when the sheet really draws this mark; callers use it to fall back to Classic. */
+    fun has(name: String): Boolean = PATHS.containsKey(name)
 
     fun paths(name: String): List<Path> = synchronized(cache) {
         cache.getOrPut(name) {

@@ -77,6 +77,21 @@ the same chart module shows flowers on `/bento.html` and plain glyphs on `/`.
 `icon(name, size, { state })` and `BentoGlyph(..., state = …)` expose the four
 voices; semantic names (`trash`, `alert`, `bug`, …) pick `danger` on their own.
 
+The sheet is the **whole vocabulary**, not just the drawer: the drawing tools the
+chart asks for are drawn as sheet marks too — `cursor`, `trend`, `ray`,
+`extended`, `hline`, `vline`, `rect`, `ellipse`, `fib`, `channel`, `measure`,
+`longPosition`, `shortPosition`, `eraser`, the level cues `arrowUpBar` /
+`arrowDownBar`, and the style rows `group` / `ungroup` / `lineStyle` /
+`lineWeight` / `channelWidth` / `attach` / `paperclip` / `indicators` / `candle` /
+`chevron` / `columns` / `monitor` / `unlock` / `multiselect` / `function` /
+`playTrail` / `rewind` / `smile` / `stop`. None of them falls back to the link
+glyph any more, on either side. On the phone `ChartIconButton` and the rail's
+`ToolRow` draw through `BentoGlyph` whenever Bento is on and the sheet has the
+name (an active tool is the `on` voice, so no tile sits behind the flower and
+takes its colour); anything the sheet does not draw still falls back to
+`LineIcon`. The browser's chart surface keeps Classic's bare glyphs, because on
+`/bento.html` it is Classic's own canvas under Classic's scoped stylesheet.
+
 `tools/tests/check-bento-icons.py` checks all five palettes (both Custom
 extremes included) for contrast, the single silhouette, native/web token parity
 and the Classic exclusion; `tools/tests/bento-analysis-icons-browser.cjs` reads

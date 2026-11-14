@@ -116,6 +116,22 @@ assert "iconBadge(name, paths, size, FILLED.has(name), 2.3, state)" in icons_js,
     "Bento's icon() wraps the glyph in the flower and forwards its state"
 )
 
+# The sheet is the whole vocabulary: the chart's drawing tools and its style rows
+# used to fall through to the link glyph because the kit had never drawn them.
+sheet_names = set(re.findall(r"^\s{2}(\w+): \[", icons_js, re.M))
+chart_icons = set(re.findall(r"icon: '([A-Za-z][\w]*)'", chart_js))
+assert chart_icons <= sheet_names, f"the chart asks for marks the sheet lacks: {sorted(chart_icons - sheet_names)}"
+market_screen_kt = (kotlin / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
+chart_modes_kt = (kotlin / "ui/markets/ChartModes.kt").read_text(encoding="utf-8")
+phone_tools = set(re.findall(r'DrawingTool\.[A-Z]+ to "(\w+)"', market_screen_kt))
+assert phone_tools and phone_tools <= sheet_names, (
+    f"the phone rail asks for marks the sheet lacks: {sorted(phone_tools - sheet_names)}"
+)
+assert len(sheet_names) >= 150, "the sheet covers the kit's whole set, not a sample"
+assert 'BentoGlyphPaths.has(icon)' in chart_modes_kt and 'BentoGlyph(\n' in chart_modes_kt, (
+    "Bento's chart rail draws the sheet's flower and falls back to LineIcon"
+)
+
 # ----------------------------------------------------------- native transcription
 for theme, tokens in presets.items():
     start = palette_kt.index(f"val Bento{theme.capitalize()} = BentoColors(")

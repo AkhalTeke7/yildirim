@@ -702,6 +702,40 @@ before the title. We keep the title first and the button beside the live pill,
 so the heading still reads once for a screen reader; the web and the phone agree
 on that order.
 
+### A tick has to feel like a tick
+
+The first version waited for the phone before it painted, and it painted the
+whole document: each tap cost a `PUT`, a `GET` (the phone broadcasts
+`checklist.changed`, and the view listened), and a rebuild of every card, ring
+and ornament. On a handset that is seconds.
+
+Now:
+
+- **Web.** `tick()` moves a local mirror of the sheet and patches *one row* —
+  its class, `aria-pressed` and box glyph — plus the three figures that follow
+  it: the ring arcs (`stroke-opacity`), the score, the per-group `n / m` and the
+  footer. Nothing is rebuilt; the answered row is the same DOM node afterwards.
+  The `PUT` is chained behind any save already in flight, so a fast double-tap
+  cannot leave two writes racing, and a rejected write puts the tick back and
+  toasts the error (there is no toast on success — the row is the feedback).
+  The phone's answer is reconciled by shape: same questions → patch any tick
+  that differs, different questions → redraw. The socket echo of our own write
+  (`sameSheet`) is ignored, so a tap never triggers a second fetch or repaint;
+  a change made on another surface is applied from the broadcast in place.
+  `contain: layout paint` on the cards keeps a tick's paint local, and the hover
+  wash is behind `@media (hover: hover)` so a touch device never tracks it.
+- **Phone.** `ChecklistViewModel` keeps `quickChecks` — the checked set the user
+  just asked for — and `sheet` prefers it while it differs from the stored
+  sheet, then drops it once the write lands (`writeToken` keeps an older write
+  from clearing a newer overlay). The DataStore transform toggles *inside* the
+  transaction, so a second tap during the write is not swallowed. Reset clears
+  the overlay with the same rule.
+
+The jsdom harness covers all of it: a tap is `is-done` before the phone answers,
+the score and footer move with it, the row node survives, a rejected write
+reverts, the echo costs no `GET`, and a foreign tick lands from the broadcast
+without a re-fetch.
+
 ### Verification
 
 `/tmp/pw/checklist-test.mjs` (jsdom, not committed) drives the view through its

@@ -171,7 +171,7 @@ export default async function checklistView(ctx) {
       type: 'button',
       'aria-pressed': String(on),
       dataset: { item: item.id },
-      onClick: () => send({ toggleItem: item.id }),
+      onClick: () => tick(item.id),
     },
     el('span', { class: 'b-check-row__box' }, icon(on ? 'check' : 'minus', 15, { bare: true })),
     el('span', { class: 'b-check-row__label', text: item.label }));
@@ -179,12 +179,15 @@ export default async function checklistView(ctx) {
 
   function groupCard(group, index) {
     const items = group.items || [];
-    return el('section', { class: `b-check-group b-check-group--${voiceFor(index)}` },
+    return el('section', {
+      class: `b-check-group b-check-group--${voiceFor(index)}`,
+      dataset: { group: String(group.id ?? index) },
+    },
       groupArt(index),
       el('div', { class: 'b-check-group__head' },
         el('span', { class: 'b-check-group__badge' }, icon(glyphFor(index), 31)),
         el('span', { class: 'b-check-group__label', text: String(group.title || '').toUpperCase() }),
-        mono(`${group.done ?? items.filter((item) => item.checked).length} / ${group.total ?? items.length}`)),
+        mono(`${group.done ?? items.filter((item) => item.checked).length} / ${group.total ?? items.length}`, 'b-check-group__count')),
       el('div', { class: 'b-check-group__rows' },
         ...(items.length ? items.map(rowFor) : [hint('No questions in this group yet')])));
   }
@@ -216,6 +219,114 @@ export default async function checklistView(ctx) {
           disabled: sheet.isDefault !== false,
           onClick: () => send({ restoreDefaults: true }, 'Default sheet restored'),
         })));
+  }
+
+  /* ------------------------------------------------------------ the tick */
+
+  /**
+   * A tick must feel like a tick. The row, its group's count, the ring and the
+   * footer are painted in place from a local mirror of the sheet, and only then
+   * is the toggle sent; the phone's answer is reconciled when it arrives. A
+   * failed write puts the tick back and says so. Nothing here rebuilds the
+   * document, so a tap costs one class change instead of forty nodes.
+   */
+  const shapeOf = (next) => JSON.stringify({
+    pair: next.pair, setup: next.setup, timeframe: next.timeframe, isDefault: next.isDefault,
+    groups: (next.groups || []).map((group) => ({
+      id: group.id, title: group.title,
+      items: (group.items || []).map((item) => ({ id: item.id, label: item.label })),
+    })),
+  });
+
+  const rowNodes = () => {
+    const rows = new Map();
+    document.querySelectorAll('.b-check-row[data-item]').forEach((node) => rows.set(node.dataset.item, node));
+    return rows;
+  };
+  const rowNode = (id, rows = rowNodes()) => rows.get(String(id)) || null;
+
+  function findItem(id) {
+    for (const group of sheet.groups || []) {
+      const item = (group.items || []).find((row) => row.id === id);
+      if (item) return { group, item };
+    }
+    return null;
+  }
+
+  /** Paint one row's state without touching the rest of the card. */
+  function paintRow(id, on) {
+    const node = rowNode(id);
+    if (!node) return;
+    node.classList.toggle('is-done', on);
+    node.setAttribute('aria-pressed', String(on));
+    const box = node.querySelector('.b-check-row__box');
+    if (box) render(box, icon(on ? 'check' : 'minus', 15, { bare: true }));
+  }
+
+  /** The figures that follow the ticks: ring, score, per-group count, footer. */
+  function paintNumbers() {
+    const done = Number(sheet.done) || 0;
+    const remaining = Number(sheet.remaining) || 0;
+    const value = document.querySelector('.b-check-score__value');
+    if (value) value.textContent = String(done);
+    document.querySelectorAll('.b-check-score__ring path').forEach((arc, index) => {
+      arc.setAttribute('stroke-opacity', index < done ? '1' : '.2');
+    });
+    const ready = document.querySelector('.b-check-score .b-hint');
+    if (ready) ready.textContent = sheet.ready ? 'Ready to enter' : 'Finish your pre-trade checks';
+    const cards = new Map();
+    document.querySelectorAll('.b-check-group[data-group]').forEach((node) => cards.set(node.dataset.group, node));
+    (sheet.groups || []).forEach((group) => {
+      const count = cards.get(String(group.id))?.querySelector('.b-check-group__count');
+      if (count) count.textContent = `${group.done ?? 0} / ${group.total ?? (group.items || []).length}`;
+    });
+    const status = document.querySelector('.b-check-status .b-mono');
+    if (status) status.textContent = remaining === 0 ? 'READY TO ENTER' : `${remaining} LEFT TO CHECK`;
+  }
+
+  /** Move the local mirror, then the pixels. */
+  function moveTick(id, on) {
+    const hit = findItem(id);
+    if (!hit) return;
+    hit.item.checked = on;
+    hit.group.done = (hit.group.items || []).filter((row) => row.checked).length;
+    const all = (sheet.groups || []).flatMap((group) => group.items || []);
+    sheet.done = all.filter((row) => row.checked).length;
+    sheet.remaining = Math.max(0, (sheet.total ?? all.length) - sheet.done);
+    sheet.ready = all.length > 0 && sheet.done === all.length;
+    paintRow(id, on);
+    paintNumbers();
+  }
+
+  let saving = Promise.resolve();
+
+  function tick(id) {
+    const hit = findItem(id);
+    if (!hit) return;
+    const on = !hit.item.checked;
+    moveTick(id, on);
+    // Saves are chained: a fast double-tap cannot leave two writes racing.
+    saving = saving
+      .then(() => saveChecklist({ toggleItem: id }))
+      .then((answer) => reconcile(answer))
+      .catch((error) => {
+        moveTick(id, !on);
+        ctx?.toast?.(error?.message || String(error), { tone: 'error' });
+      });
+  }
+
+  /** The phone's answer: same questions → patch the ticks, otherwise redraw. */
+  function reconcile(answer) {
+    if (!answer || typeof answer !== 'object') return;
+    const sameQuestions = shapeOf(answer) === shapeOf(sheet);
+    sheet = answer;
+    if (!sameQuestions) { paint(); return; }
+    const rows = rowNodes();
+    (sheet.groups || []).forEach((group) => (group.items || []).forEach((item) => {
+      const node = rowNode(item.id, rows);
+      if (node && node.classList.contains('is-done') !== Boolean(item.checked)) paintRow(item.id, Boolean(item.checked));
+    }));
+    paintNumbers();
   }
 
   function paint() {
@@ -320,6 +431,26 @@ export default async function checklistView(ctx) {
   }
 
   await reload();
-  const off = [ctx.on?.('checklist.changed', () => reload().catch(() => {}))].filter(Boolean);
+
+  /**
+   * The phone broadcasts `checklist.changed` on every write — including the one
+   * this surface just made. Re-fetching and rebuilding the document for our own
+   * echo doubled every tap; now an identical sheet is ignored, a sheet with the
+   * same questions is reconciled in place, and only a real structural change
+   * (a new group, a rename, a restore) is reloaded.
+   */
+  const ticksOf = (value) => JSON.stringify((value?.groups || [])
+    .flatMap((group) => (group.items || []).map((item) => [item.id, Boolean(item.checked)])));
+  const sameSheet = (next, current) => Boolean(next && current)
+    && shapeOf(next) === shapeOf(current) && ticksOf(next) === ticksOf(current);
+
+  const off = [ctx.on?.('checklist.changed', (payload) => {
+    if (sameSheet(payload, sheet)) return;
+    if (payload && typeof payload === 'object' && shapeOf(payload) === shapeOf(sheet)) {
+      reconcile(payload);
+      return;
+    }
+    reload().catch(() => {});
+  })].filter(Boolean);
   return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
 }

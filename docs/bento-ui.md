@@ -48,6 +48,40 @@ phone-wide theme through `PUT /api/settings`, while a Bento palette stays in the
 browser. Neither axis overwrites the other. Custom themes use the same
 contrast-derived arithmetic in `theme-custom.js`.
 
+## One icon sheet, and it belongs to Bento
+
+The Bento glyphs come from the kit's icon sheet: the **same nine-lobed flower
+behind every icon**, one 24-unit line pictogram on top, and exactly four states.
+
+| State | Flower | Ink | Used for |
+| --- | --- | --- | --- |
+| `default` | the palette's flower | that flower's ink | every resting icon |
+| `on` | the palette's action colour | its inverted ink | the control that is on (and active parents, via CSS) |
+| `danger` | the palette's rose | a light rose ink | delete, warning, stop |
+| `off` | a dimmed flower | a dimmed ink | disabled controls |
+
+The flower is a palette token, not a fixed pastel. `bento.css` defines eight
+`--bento-icon-*` values inside each `[data-bento-theme]` block — night keeps a
+dark violet flower with a light glyph, Day a soft lavender with dark ink, Dawn a
+plum, Navy a deep blue — and `js/bento/theme.js` **derives** the same eight for
+Custom (`badgePair()`), moving the flower away from its ink until the pair clears
+4.5:1. The glyph never takes a tint of the page, so it cannot sink into the shape
+behind it on any of the five palettes; `off` is the only deliberately dim pair
+(2.4–3.5:1). `BentoPalette.kt` carries the identical eight values per palette and
+the same solve for Custom, and `BentoIconBadge.kt` draws the same nine circles.
+
+The badge is **Bento-only**. Classic's `js/ui.js` draws bare 1.6-stroke glyphs,
+`LineIcons.kt` and `BentoIcon` in Classic mode do the same, and the shared
+`chart.js` picks its factory from `document.documentElement.dataset.bentoUi`, so
+the same chart module shows flowers on `/bento.html` and plain glyphs on `/`.
+`icon(name, size, { state })` and `BentoGlyph(..., state = …)` expose the four
+voices; semantic names (`trash`, `alert`, `bug`, …) pick `danger` on their own.
+
+`tools/tests/check-bento-icons.py` checks all five palettes (both Custom
+extremes included) for contrast, the single silhouette, native/web token parity
+and the Classic exclusion; `tools/tests/bento-analysis-icons-browser.cjs` reads
+the rendered flower and ink in a real browser.
+
 ## One backend, two complete front ends
 
 No separate backend exists. Both styles use `PriceAlertApp`, Room, DataStore,

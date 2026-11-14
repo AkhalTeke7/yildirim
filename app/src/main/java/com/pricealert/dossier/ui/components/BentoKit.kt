@@ -87,7 +87,7 @@ fun BentoFlower(
             drawCircle(color = color, radius = r * 0.68f, center = center)
         }
         if (glyph != null) {
-            LineIcon(glyph, size = 18.dp, tint = glyphColor ?: bentoContentColor(), decorated = false)
+            LineIcon(glyph, size = 18.dp, tint = glyphColor ?: bentoContentColor())
         }
     }
 }

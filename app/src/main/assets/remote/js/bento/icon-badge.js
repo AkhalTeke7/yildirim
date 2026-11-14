@@ -1,33 +1,49 @@
 /**
- * The dossier's organic icon badges, shared by Bento and the Classic chart/UI.
- * The surrounding shape is decorative; the actual glyph stays the caller's
- * original 24-unit path, so chart tools and actions remain recognisable.
+ * Bento's icon badge — one flower, three voices.
+ *
+ * Every Bento icon sits in the same nine-lobed flower and the flower is the
+ * *only* decoration: no second silhouette, no per-icon pastel. The petals are
+ * filled from the palette (`--bento-icon-flower*` in bento.css, derived by
+ * js/bento/theme.js for Custom) and the glyph is drawn in that flower's own ink
+ * token, never in a tint of the page — so a small pictogram can never sink into
+ * the shape behind it, on any of the five palettes.
+ *
+ *   default  the resting flower of this palette (dark violet at night, a soft
+ *            lavender on the paper palette, plum at dawn, blue at sea)
+ *   on       the palette's action colour: the icon that is currently chosen
+ *   danger   the rose voice: delete, warning, stop
+ *   off      the dimmed pair for a disabled control
+ *
+ * This module is Bento-only. Classic keeps its own line set in js/ui.js and the
+ * shared chart draws bare glyphs there; see `bentoIconFactory()` in chart.js.
  */
 const NS = 'http://www.w3.org/2000/svg';
-const SCALLOP = 'M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3 8-8 14-8z';
 
-// Every ink/background pair has at least 4.5:1 contrast. Fixed colours keep the
-// tiny pictograms legible even on a custom theme or a coloured action button.
-const STYLES = [
-  { shape: 'scallop', background: '#ffb648', ink: '#241206' },
-  { shape: 'squircle', background: '#dbe6ff', ink: '#14224a' },
-  { shape: 'flower', background: '#ffa783', ink: '#35150f' },
-  { shape: 'cloud', background: '#e6d7ff', ink: '#321d5a' },
-  { shape: 'rosette', background: '#6fe0b4', ink: '#10342b' },
+/** The nine soft circles from the kit's icon sheet (100-unit box). */
+const PETALS = [
+  [50, 50, 31],
+  [83, 50, 16],
+  [73.3, 73.3, 16],
+  [50, 83, 16],
+  [26.7, 73.3, 16],
+  [17, 50, 16],
+  [26.7, 26.7, 16],
+  [50, 17, 16],
+  [73.3, 26.7, 16],
 ];
-const DANGER = new Set(['trash', 'delete', 'alert', 'warning', 'bug', 'stop', 'dossierRisk']);
-const POSITIVE = new Set(['check', 'checkCircle', 'target', 'dossierTarget']);
-const NAVIGATION = new Set(['menu', 'close', 'chevron', 'chevronLeft', 'chevronRight', 'chevronUp', 'chevronDown', 'back', 'clock', 'dossierTime']);
-const ACTION = new Set(['plus', 'plusCircle', 'pencil', 'edit', 'copy', 'share', 'send', 'calendar', 'dossierDate']);
 
-export function iconBadgeStyle(name) {
-  if (DANGER.has(name)) return { shape: 'squircle', background: '#ffc1d6', ink: '#481a32' };
-  if (POSITIVE.has(name)) return STYLES[4];
-  if (NAVIGATION.has(name)) return STYLES[1];
-  if (ACTION.has(name)) return STYLES[0];
-  const hash = [...String(name)].reduce((sum, char) => sum + char.codePointAt(0), 0);
-  return STYLES[hash % STYLES.length];
-}
+/** Four states, in the order the kit's swatch row shows them. */
+export const BADGE_STATES = ['default', 'on', 'danger', 'off'];
+
+const DANGER = new Set([
+  'trash', 'delete', 'alert', 'warning', 'warn', 'bug', 'stop', 'dossierRisk', 'linkOff', 'eyeOff',
+]);
+
+const STATE_CLASS = {
+  on: 'is-on',
+  danger: 'is-danger',
+  off: 'is-off',
+};
 
 function node(tag, attrs = {}) {
   const element = document.createElementNS(NS, tag);
@@ -35,46 +51,54 @@ function node(tag, attrs = {}) {
   return element;
 }
 
-/** The shape geometry is identical to the dossier view. */
-export function appendBadgeShape(svg, shape, background) {
-  const add = (tag, attrs) => {
-    const element = node(tag, attrs);
-    // Keep the silhouette independent of the surrounding control's tint.
-    element.style.fill = background;
-    element.setAttribute('class', 'b-icon-badge__shape');
-    svg.appendChild(element);
-  };
-  const rect = (x, y, width, height, rx, transform) => add('rect', { x, y, width, height, rx, ...(transform ? { transform } : {}) });
-  const circle = (cx, cy, r) => add('circle', { cx, cy, r });
-  if (shape === 'scallop') add('path', { d: SCALLOP });
-  else if (shape === 'squircle') rect(12, 12, 76, 76, 28, 'rotate(14 50 50)');
-  else if (shape === 'flower') {
-    circle(50, 50, 31);
-    for (let i = 0; i < 8; i += 1) {
-      const angle = i * Math.PI / 4;
-      circle(50 + 33 * Math.cos(angle), 50 + 33 * Math.sin(angle), 16);
-    }
-  } else if (shape === 'cloud') {
-    circle(30, 58, 22); circle(52, 42, 26); circle(74, 58, 20);
-    rect(30, 56, 44, 24, 12);
-  } else {
-    rect(18, 18, 64, 64, 18);
-    rect(18, 18, 64, 64, 18, 'rotate(45 50 50)');
-  }
+/**
+ * The state an icon earns from its meaning. `state` wins when a caller knows
+ * better (a selected tool is "on", a disabled button is "off").
+ */
+export function iconBadgeState(name, state = null) {
+  if (state && BADGE_STATES.includes(state)) return state;
+  return DANGER.has(name) ? 'danger' : 'default';
 }
 
-/** Keep the original glyph paths and action semantics; only their artwork changes. */
-export function iconBadge(name, paths, size, filled = false, strokeWidth = 1.8) {
-  const style = iconBadgeStyle(name);
-  const svg = node('svg', { viewBox: '0 0 100 100', width: Math.round(size * 1.35), height: Math.round(size * 1.35),
-    class: 'b-icon-badge', 'aria-hidden': 'true', 'data-icon': name, 'data-badge-shape': style.shape });
-  svg.style.color = style.ink;
+/** A flower silhouette in the caller's 100-unit box. Decorative, not semantic. */
+export function appendBadgeShape(svg) {
+  const group = node('g', { class: 'b-icon-badge__shape', 'aria-hidden': 'true' });
+  PETALS.forEach(([cx, cy, r]) => group.appendChild(node('circle', { cx, cy, r })));
+  svg.appendChild(group);
+}
+
+/**
+ * Wrap one 24-unit glyph in the flower.
+ *
+ * `paths` stays the caller's own artwork (the poster has one picture per
+ * action); only the surround and its colours come from here.
+ */
+export function iconBadge(name, paths, size, filled = false, strokeWidth = 2.3, state = null) {
+  const resolved = iconBadgeState(name, state);
+  const svg = node('svg', {
+    viewBox: '0 0 100 100',
+    width: Math.round(size * 1.35),
+    height: Math.round(size * 1.35),
+    class: `b-icon-badge${resolved === 'default' ? '' : ` ${STATE_CLASS[resolved]}`}`,
+    'aria-hidden': 'true',
+    'data-icon': name,
+    'data-badge-state': resolved,
+  });
   svg.style.flexShrink = '0';
-  appendBadgeShape(svg, style.shape, style.background);
-  // Slightly larger glyph in small controls than in a 46px dossier tile.
-  const glyph = node('g', { class: 'b-icon-badge__glyph', transform: 'translate(21 21) scale(2.4167)',
-    fill: filled ? 'currentColor' : 'none', stroke: filled ? 'none' : 'currentColor',
-    'stroke-width': strokeWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  appendBadgeShape(svg);
+
+  // 24 units inside the middle half of the flower, exactly as in the sheet:
+  // a 2.3 stroke at that scale is the kit's one icon weight.
+  const glyph = node('g', {
+    class: 'b-icon-badge__glyph',
+    transform: 'translate(25 25) scale(2.0833)',
+    'data-filled': filled ? 'true' : 'false',
+    fill: filled ? 'currentColor' : 'none',
+    stroke: filled ? 'none' : 'currentColor',
+    'stroke-width': strokeWidth,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
   paths.forEach((d) => glyph.appendChild(node('path', { d })));
   svg.appendChild(glyph);
   return svg;

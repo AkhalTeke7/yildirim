@@ -6,7 +6,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -17,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.pricealert.dossier.ui.bento.BentoBadgeFrame
 import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.bento.bentoBadgeStyle
+import com.pricealert.dossier.ui.theme.LocalBentoMode
 import java.util.Locale
 
 /**
@@ -84,6 +84,14 @@ private val MATERIAL_TO_LINE: Map<String, String> = mapOf(
 internal fun bentoGlyphForMaterialName(name: String): String? =
     MATERIAL_TO_LINE[name.substringAfterLast('.').lowercase(Locale.ROOT)]
 
+/**
+ * One icon, two styles, and only one of them draws the flower.
+ *
+ * In Bento this is the kit's line glyph inside the palette's flower badge. In
+ * Classic it is the Material vector the caller passed, bare — the Bento icon
+ * sheet (flower, states, per-theme inks) is not a Classic decoration, so the
+ * classic screens keep their own glyph language.
+ */
 @Composable
 fun BentoIcon(
     imageVector: ImageVector,
@@ -91,6 +99,10 @@ fun BentoIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
 ) {
+    if (!LocalBentoMode.current) {
+        Icon(imageVector, contentDescription = contentDescription, modifier = modifier, tint = tint)
+        return
+    }
     val glyph = bentoGlyphForMaterialName(imageVector.name)
     // Respect a caller's explicit size and retain the semantics Material Icon supplied.
     val description = contentDescription
@@ -102,8 +114,8 @@ fun BentoIcon(
         BentoGlyph(glyph, modifier = glyphModifier, size = 20.dp, tint = tint)
     } else {
         val badge = bentoBadgeStyle(imageVector.name.substringAfterLast('.').lowercase(Locale.ROOT))
-        BentoBadgeFrame(badge, glyphModifier.size(27.dp).alpha(tint.alpha)) {
-            Icon(imageVector, contentDescription = null, modifier = Modifier.fillMaxSize(0.58f), tint = badge.ink)
+        BentoBadgeFrame(badge, glyphModifier.size(27.dp)) {
+            Icon(imageVector, contentDescription = null, modifier = Modifier.fillMaxSize(0.5f), tint = badge.ink)
         }
     }
 }

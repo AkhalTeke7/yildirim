@@ -47,6 +47,17 @@ data class BentoColors(
     val ring: Color,
     val shadow: Color,
     val grain: Float,
+    /** Icon flowers. Same eight tokens as bento.css: the surround and the glyph
+     * ink that is guaranteed to read on it, for the resting / on / danger / off
+     * states. A theme never tints a glyph with the page. */
+    val iconFlower: Color,
+    val iconFlowerInk: Color,
+    val iconOn: Color,
+    val iconOnInk: Color,
+    val iconDanger: Color,
+    val iconDangerInk: Color,
+    val iconOff: Color,
+    val iconOffInk: Color,
     val dark: Boolean,
 ) {
     /** Older shared components still ask for the kit's "action" names. */
@@ -87,6 +98,14 @@ val BentoNight = BentoColors(
     ring = Color(0xFFC9FF36),
     shadow = Color(0xFF000000),
     grain = 0.045f,
+    iconFlower = Color(0xFF221B30),
+    iconFlowerInk = Color(0xFFF2EEFC),
+    iconOn = Color(0xFFC9FF36),
+    iconOnInk = Color(0xFF17210A),
+    iconDanger = Color(0xFF3C1730),
+    iconDangerInk = Color(0xFFFF9FBE),
+    iconOff = Color(0xFF1A1524),
+    iconOffInk = Color(0xFF6B6380),
     dark = true,
 )
 
@@ -123,6 +142,14 @@ val BentoDay = BentoColors(
     ring = Color(0xFF14121C),
     shadow = Color(0xFF30281C),
     grain = 0.025f,
+    iconFlower = Color(0xFFE2D8FF),
+    iconFlowerInk = Color(0xFF241A3F),
+    iconOn = Color(0xFFB6E927),
+    iconOnInk = Color(0xFF14121C),
+    iconDanger = Color(0xFFFFD9E3),
+    iconDangerInk = Color(0xFF4B1229),
+    iconOff = Color(0xFFE7E2D8),
+    iconOffInk = Color(0xFF8E8778),
     dark = false,
 )
 
@@ -159,6 +186,14 @@ val BentoDawn = BentoColors(
     ring = Color(0xFFFFB648),
     shadow = Color(0xFF140610),
     grain = 0.05f,
+    iconFlower = Color(0xFF33203A),
+    iconFlowerInk = Color(0xFFFFF3E9),
+    iconOn = Color(0xFFFFB648),
+    iconOnInk = Color(0xFF241206),
+    iconDanger = Color(0xFF45182F),
+    iconDangerInk = Color(0xFFFFA3BD),
+    iconOff = Color(0xFF241A2B),
+    iconOffInk = Color(0xFF776774),
     dark = true,
 )
 
@@ -195,6 +230,14 @@ val BentoNavy = BentoColors(
     ring = Color(0xFF4FE0FF),
     shadow = Color(0xFF000814),
     grain = 0.035f,
+    iconFlower = Color(0xFF13263D),
+    iconFlowerInk = Color(0xFFECF7FF),
+    iconOn = Color(0xFF4FE0FF),
+    iconOnInk = Color(0xFF04202B),
+    iconDanger = Color(0xFF33182F),
+    iconDangerInk = Color(0xFFFF9FBE),
+    iconOff = Color(0xFF0E1F31),
+    iconOffInk = Color(0xFF5A7689),
     dark = true,
 )
 
@@ -225,6 +268,24 @@ private fun bentoCustom(backgroundHex: String, filledHex: String): BentoColors? 
     val rose = mix(action, Color(0xFFFF6C8E), 0.62f)
     val surface = mix(page, ink, if (dark) 0.07f else 0.04f)
     val surface2 = mix(page, ink, if (dark) 0.12f else 0.08f)
+    // The same solve as js/bento/theme.js: a flower and the ink that reads on
+    // it, pushed apart until the pair clears 4.5:1.
+    val iconInkLight = mix(Color.White, violet, 0.06f)
+    val iconInkDark = mix(Color(0xFF101018), violet, 0.08f)
+    val iconFlower = badgePair(mix(page, violet, if (dark) 0.20f else 0.16f), iconInkLight, iconInkDark)
+    // The kit's rose, not a rotation of the action colour: delete must stay
+    // recognisable on a Custom palette too.
+    val iconDanger = badgePair(mix(page, Color(0xFFFF6C8E), if (dark) 0.24f else 0.26f), Color(0xFFFFB4C8), Color(0xFF4A1024))
+    val iconOff = mix(page, ink, if (dark) 0.07f else 0.05f)
+    // Dim on purpose, never invisible: the first step that clears 2.4:1 wins.
+    var iconOffInk = mix(ink, iconOff, 0.58f)
+    var offStep = 0.56f
+    while (offStep >= 0.24f) {
+        val candidate = mix(ink, iconOff, offStep)
+        iconOffInk = candidate
+        if (contrastRatio(candidate, iconOff) >= 2.4f) break
+        offStep -= 0.04f
+    }
     return BentoColors(
         page = page,
         page2 = mix(page, ink, if (dark) 0.04f else 0.025f),
@@ -257,12 +318,34 @@ private fun bentoCustom(backgroundHex: String, filledHex: String): BentoColors? 
         ring = action,
         shadow = if (dark) Color(0xFF000000) else Color(0xFF28221A),
         grain = if (dark) 0.045f else 0.025f,
+        iconFlower = iconFlower.first,
+        iconFlowerInk = iconFlower.second,
+        iconOn = action,
+        iconOnInk = onAccent,
+        iconDanger = iconDanger.first,
+        iconDangerInk = iconDanger.second,
+        iconOff = iconOff,
+        iconOffInk = iconOffInk,
         dark = dark,
     )
 }
 
 private fun bestInk(surface: Color, a: Color, b: Color): Color =
     if (contrastRatio(a, surface) >= contrastRatio(b, surface)) a else b
+
+/** Flower + ink, with the same 4.5:1 floor the web derivation enforces. */
+private fun badgePair(base: Color, light: Color, dark: Color): Pair<Color, Color> {
+    var flower = base
+    fun pick(): Color = if (contrastRatio(light, flower) >= contrastRatio(dark, flower)) light else dark
+    var ink = pick()
+    var step = 0
+    while (contrastRatio(ink, flower) < 4.5f && step < 16) {
+        flower = mix(flower, if (ink == light) Color.Black else Color.White, 0.12f)
+        ink = pick()
+        step += 1
+    }
+    return flower to ink
+}
 
 /**
  * The existing shared screens read `Dossier.colors`. In Bento mode that local

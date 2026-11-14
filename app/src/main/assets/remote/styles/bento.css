@@ -79,6 +79,15 @@
   --ring: 0 0 0 2px var(--accent);
   --shadow: 0 24px 60px rgba(0, 0, 0, .55);
   --grain: .045;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #221b30;
+  --bento-icon-flower-ink: #f2eefc;
+  --bento-icon-on: #c9ff36;
+  --bento-icon-on-ink: #17210a;
+  --bento-icon-danger: #3c1730;
+  --bento-icon-danger-ink: #ff9fbe;
+  --bento-icon-off: #1a1524;
+  --bento-icon-off-ink: #6b6380;
   color-scheme: dark;
 }
 
@@ -116,6 +125,15 @@
   --ring: 0 0 0 2px #14121c;
   --shadow: 0 22px 54px rgba(48, 40, 28, .18);
   --grain: .025;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #e2d8ff;
+  --bento-icon-flower-ink: #241a3f;
+  --bento-icon-on: #b6e927;
+  --bento-icon-on-ink: #14121c;
+  --bento-icon-danger: #ffd9e3;
+  --bento-icon-danger-ink: #4b1229;
+  --bento-icon-off: #e7e2d8;
+  --bento-icon-off-ink: #8e8778;
   color-scheme: light;
 }
 
@@ -152,6 +170,15 @@
   --ring: 0 0 0 2px var(--accent);
   --shadow: 0 24px 60px rgba(20, 6, 16, .6);
   --grain: .05;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #33203a;
+  --bento-icon-flower-ink: #fff3e9;
+  --bento-icon-on: #ffb648;
+  --bento-icon-on-ink: #241206;
+  --bento-icon-danger: #45182f;
+  --bento-icon-danger-ink: #ffa3bd;
+  --bento-icon-off: #241a2b;
+  --bento-icon-off-ink: #776774;
   color-scheme: dark;
 }
 
@@ -188,6 +215,15 @@
   --ring: 0 0 0 2px var(--accent);
   --shadow: 0 24px 60px rgba(0, 8, 20, .62);
   --grain: .035;
+  /* Icons: one flower per palette, glyph always in its own high-contrast ink. */
+  --bento-icon-flower: #13263d;
+  --bento-icon-flower-ink: #ecf7ff;
+  --bento-icon-on: #4fe0ff;
+  --bento-icon-on-ink: #04202b;
+  --bento-icon-danger: #33182f;
+  --bento-icon-danger-ink: #ff9fbe;
+  --bento-icon-off: #0e1f31;
+  --bento-icon-off-ink: #5a7689;
   color-scheme: dark;
 }
 
@@ -320,6 +356,44 @@ p { margin: 0; }
 .b-circle--plain { background: var(--ghost); }
 
 .b-flower { flex: 0 0 auto; width: 48px; height: 48px; }
+
+/* ------------------------------------------------------------- icon badge */
+/* One silhouette for every Bento icon: the nine-lobed flower of the icon
+   sheet. The petals take the palette's flower token and the pictogram takes
+   that flower's ink, so the glyph is legible on every theme instead of being
+   tinted by the page underneath. `on` borrows the action colour, `danger` the
+   rose voice, `off` the dimmed pair. Class hooks keep the state controllable
+   from CSS (an active tool, a disabled button) without redrawing the icon. */
+.b-icon-badge {
+  --i-badge-fill: var(--bento-icon-flower, #221b30);
+  --i-badge-ink: var(--bento-icon-flower-ink, #f2eefc);
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.b-icon-badge__shape { fill: var(--i-badge-fill); }
+.b-icon-badge__glyph { color: var(--i-badge-ink); stroke: var(--i-badge-ink); }
+.b-icon-badge__glyph[data-filled='true'] { fill: var(--i-badge-ink); stroke: none; }
+.b-icon-badge.is-on { --i-badge-fill: var(--bento-icon-on, #c9ff36); --i-badge-ink: var(--bento-icon-on-ink, #17210a); }
+.b-icon-badge.is-danger { --i-badge-fill: var(--bento-icon-danger, #3c1730); --i-badge-ink: var(--bento-icon-danger-ink, #ff9fbe); }
+.b-icon-badge.is-off { --i-badge-fill: var(--bento-icon-off, #1a1524); --i-badge-ink: var(--bento-icon-off-ink, #6f6885); }
+.b-icon-badge[data-badge-state='on'] { --i-badge-fill: var(--bento-icon-on, #c9ff36); --i-badge-ink: var(--bento-icon-on-ink, #17210a); }
+/* Selected controls paint their chip in the action colour; the flower joins it
+   and the glyph keeps the inverted ink, so nothing clashes with the parent. */
+:is(.b-tool.is-active, .b-tool-rail__btn.is-active, .b-segment__item.is-active,
+    .b-bottom-nav__item.is-active, .b-chart-sheet .chart-layout-item.is-active,
+    .b-timeframes__item.is-active, [aria-pressed='true'], [aria-selected='true']) .b-icon-badge {
+  --i-badge-fill: var(--bento-icon-on, #c9ff36);
+  --i-badge-ink: var(--bento-icon-on-ink, #17210a);
+}
+.b-drawer__item.is-active .b-icon-badge {
+  --i-badge-fill: var(--bento-icon-on, #c9ff36);
+  --i-badge-ink: var(--bento-icon-on-ink, #17210a);
+}
+:is(button:disabled, [aria-disabled='true'], .is-disabled) .b-icon-badge {
+  --i-badge-fill: var(--bento-icon-off, #1a1524);
+  --i-badge-ink: var(--bento-icon-off-ink, #6f6885);
+}
 .b-brand__name { font-family: 'Space Grotesk', sans-serif; font-size: 23px; font-weight: 700; letter-spacing: -.035em; line-height: 1.05; }
 .b-brand__sub { display: block; margin-top: 3px; font: 600 9px/1.3 'JetBrains Mono', monospace; letter-spacing: .22em; text-transform: uppercase; color: var(--ink-dim); }
 

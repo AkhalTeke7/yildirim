@@ -1,12 +1,10 @@
 package com.pricealert.dossier.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -17,8 +15,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.pricealert.dossier.ui.bento.BentoBadgeFrame
-import com.pricealert.dossier.ui.bento.bentoBadgeStyle
 import com.pricealert.dossier.ui.theme.Dossier
 
 /**
@@ -168,17 +164,9 @@ fun LineIcon(
     size: Dp = 20.dp,
     tint: Color = Dossier.colors.muted,
     strokeWidth: Float = 1.6f,
-    decorated: Boolean = true,
 ) {
     val paths = remember(name) { LineIconPaths.paths(name) }
-    if (decorated) {
-        val badge = bentoBadgeStyle(name)
-        BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha)) {
-            LineIconCanvas(paths, badge.ink, strokeWidth, Modifier.fillMaxSize(0.58f))
-        }
-    } else {
-        LineIconCanvas(paths, tint, strokeWidth, modifier.size(size))
-    }
+    LineIconCanvas(paths, tint, strokeWidth, modifier.size(size))
 }
 
 /** The caller's modifier owns the size. */
@@ -190,10 +178,7 @@ fun LineIconAt(
     strokeWidth: Float = 1.6f,
 ) {
     val paths = remember(name) { LineIconPaths.paths(name) }
-    val badge = bentoBadgeStyle(name)
-    BentoBadgeFrame(badge, modifier.alpha(tint.alpha)) {
-        LineIconCanvas(paths, badge.ink, strokeWidth, Modifier.fillMaxSize(0.58f))
-    }
+    LineIconCanvas(paths, tint, strokeWidth, modifier)
 }
 
 @Composable

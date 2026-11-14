@@ -104,29 +104,29 @@ data class BentoRoute(
 )
 
 val BENTO_ROUTES = listOf(
-    BentoRoute("markets", "Markets", "Markets", "Trade", "trend"),
+    BentoRoute("markets", "Markets", "Markets", "Trade", "markets"),
     BentoRoute("alerts", "Alerts", "Create & Track Alerts", "Trade", "bell"),
-    BentoRoute("journal", "Journal", "Trading Journal", "Journal", "book"),
-    BentoRoute("analysis", "Analyze", "Trading Journal", "Journal", "activity"),
-    BentoRoute("checklist", "Checklist", "Pre-trade Checklist", "Journal", "checkCircle"),
+    BentoRoute("journal", "Journal", "Trading Journal", "Journal", "journal"),
+    BentoRoute("analysis", "Analyze", "Trading Journal", "Journal", "analyze"),
+    BentoRoute("checklist", "Checklist", "Pre-trade Checklist", "Journal", "checklist"),
     BentoRoute("sessions", "Sessions", "Market Sessions", "Tools", "clock"),
     BentoRoute("news", "News", "Weekly Economic Pulse", "Tools", "news"),
     BentoRoute("indicators", "Indicators", "Live market chart", "Tools", "code"),
     BentoRoute("chart-style", "Chart style", "Live market chart", "Tools", "palette"),
-    BentoRoute("ai", "AI console", "AI Console · Dossier Mode", "Tools", "sparkles"),
+    BentoRoute("ai", "AI console", "AI Console · Dossier Mode", "Tools", "ai"),
     BentoRoute("settings", "Settings", "Settings & API Keys", "System", "sliders"),
     BentoRoute("inbox", "Inbox", "Announcements", "System", "inbox"),
     BentoRoute("feedback", "Feedback", "Send Feedback", "System", "send"),
-    BentoRoute("server", "Desktop mode", "Settings & API Keys", "System", "device"),
-    BentoRoute("capabilities", "Every endpoint", "Settings & API Keys", "System", "database"),
+    BentoRoute("server", "Desktop mode", "Settings & API Keys", "System", "desktop"),
+    BentoRoute("capabilities", "Every endpoint", "Settings & API Keys", "System", "db"),
 )
 
 val BENTO_GROUPS = listOf("Trade", "Journal", "Tools", "System")
 val BENTO_TABS = listOf(
-    BentoRoute("markets", "Markets", "Markets", "", "trend"),
+    BentoRoute("markets", "Markets", "Markets", "", "markets"),
     BentoRoute("alerts", "Alerts", "", "", "bell"),
-    BentoRoute("journal", "Journal", "", "", "calendar"),
-    BentoRoute("ai", "AI", "", "", "sparkles"),
+    BentoRoute("journal", "Journal", "", "", "journal"),
+    BentoRoute("ai", "AI", "", "", "ai"),
 )
 
 /**
@@ -1219,7 +1219,12 @@ fun BentoBottomNav(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    BentoGlyph(tab.icon, size = 19.dp, tint = if (isActive) b.onAccent else b.inkDim)
+                    BentoGlyph(
+                        tab.icon,
+                        size = 19.dp,
+                        tint = if (isActive) b.onAccent else b.inkDim,
+                        state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
+                    )
                     if (isActive) {
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -1306,7 +1311,12 @@ fun BentoDrawer(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                BentoGlyph(route.icon, size = 17.dp, tint = if (isActive) b.onViolet else b.inkSoft)
+                                BentoGlyph(
+                                    route.icon,
+                                    size = 17.dp,
+                                    tint = if (isActive) b.onViolet else b.inkSoft,
+                                    state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
+                                )
                                 Text(
                                     route.title,
                                     Modifier.weight(1f),

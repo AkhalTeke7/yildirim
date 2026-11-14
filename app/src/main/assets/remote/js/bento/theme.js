@@ -57,6 +57,22 @@ export function getCustomDraft() {
 const bestInk = (surface, a = INK_LIGHT, b = INK_DARK) =>
   (contrastRatio(a, surface) >= contrastRatio(b, surface) ? a : b);
 
+/**
+ * A flower and its ink. Whichever candidate reads better wins, and if the pair
+ * is still under 4.5:1 the flower moves away from that ink until it is not —
+ * an icon badge is allowed to be subtle, never unreadable.
+ */
+function badgePair(base, light, dark) {
+  let flower = base;
+  const pick = () => (contrastRatio(light, flower) >= contrastRatio(dark, flower) ? light : dark);
+  let ink = pick();
+  for (let step = 0; step < 16 && contrastRatio(ink, flower) < 4.5; step += 1) {
+    flower = mixHex(flower, ink === light ? '#000000' : '#ffffff', .12);
+    ink = pick();
+  }
+  return [flower, ink];
+}
+
 /** The set of tokens a custom pair is allowed to override. */
 const CUSTOM_TOKENS = [
   '--page', '--page-2', '--surface', '--surface-2', '--hairline', '--hairline-strong',
@@ -64,6 +80,8 @@ const CUSTOM_TOKENS = [
   '--violet', '--on-violet', '--violet-soft', '--plum', '--on-plum', '--teal', '--on-teal',
   '--navy', '--on-navy', '--rose', '--on-rose', '--mint', '--gold', '--up', '--down',
   '--ghost', '--ring', '--shadow', '--grain',
+  '--bento-icon-flower', '--bento-icon-flower-ink', '--bento-icon-on', '--bento-icon-on-ink',
+  '--bento-icon-danger', '--bento-icon-danger-ink', '--bento-icon-off', '--bento-icon-off-ink',
 ];
 
 function clearTokens() {
@@ -116,6 +134,28 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
   const navy = voice(196, .52, dark ? .28 : .38);
   const rose = voice(-14, .72, dark ? .62 : .58);
 
+  // Icon flowers. The badge is the one surface whose colour is *not* free: the
+  // glyph inside it must stay legible, so each pair is solved for 4.5:1 and the
+  // flower is pushed further from its ink until it clears it. This is why a
+  // custom page can never produce a flower that swallows its own pictogram.
+  const iconLight = hslToHex(hue, .18, .97);
+  const iconDark = hslToHex(hue, .3, .1);
+  const flower = badgePair(mixHex(bg, violet.hex, dark ? .2 : .16), iconLight, iconDark);
+  // Delete keeps the kit's rose even when the action color is not rose: the voice
+  // has to stay recognisable on a custom palette, so it is mixed from the kit's
+  // rose rather than from a hue rotation of the page.
+  const danger = badgePair(mixHex(bg, '#ff6c8e', dark ? .24 : .26), '#ffb4c8', '#4a1024');
+  const offFlower = mixHex(bg, ink, dark ? .07 : .05);
+  // Disabled is dim on purpose, but it still has to be a glyph: walk the ink
+  // back from the flower until the pair reaches 2.4:1, and stop at the first
+  // step that does so. A saturated page cannot swallow the icon this way.
+  let offInk = mixHex(ink, offFlower, .58);
+  for (let step = .56; step >= .24; step -= .04) {
+    const candidate = mixHex(ink, offFlower, step);
+    offInk = candidate;
+    if (contrastRatio(candidate, offFlower) >= 2.4) break;
+  }
+
   return {
     '--page': bg,
     '--page-2': page2,
@@ -148,6 +188,14 @@ export function deriveBentoTheme(backgroundHex, filledHex) {
     '--ring': `0 0 0 2px ${accent}`,
     '--shadow': dark ? '0 24px 60px rgba(0,0,0,.6)' : '0 22px 54px rgba(40,34,26,.18)',
     '--grain': String(dark ? .045 : .025),
+    '--bento-icon-flower': flower[0],
+    '--bento-icon-flower-ink': flower[1],
+    '--bento-icon-on': accent,
+    '--bento-icon-on-ink': onAccent,
+    '--bento-icon-danger': danger[0],
+    '--bento-icon-danger-ink': danger[1],
+    '--bento-icon-off': offFlower,
+    '--bento-icon-off-ink': offInk,
     colorScheme: dark ? 'dark' : 'light',
   };
 }

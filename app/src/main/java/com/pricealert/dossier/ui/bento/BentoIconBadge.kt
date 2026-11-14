@@ -23,7 +23,9 @@ import com.pricealert.dossier.ui.theme.Dossier
  * behind it — on night, day, dawn, navy and a derived Custom pair alike. The
  * badge is Bento-only: Classic keeps its bare line/Material glyphs.
  */
-internal enum class BentoGlyphState { DEFAULT, ON, DANGER, OFF }
+/** The four voices a flower can be painted in. Public because [BentoGlyph] is
+ * public and takes one; everything that *resolves* a state stays internal. */
+enum class BentoGlyphState { DEFAULT, ON, DANGER, OFF }
 
 private val badgeDangerNames = setOf(
     "trash", "delete", "alert", "warning", "warn", "bug", "stop", "dossierRisk", "linkOff", "eyeOff",

@@ -544,6 +544,110 @@ p { margin: 0; }
 
 /* The organic blobs are the kit's signature: two overlapping soft shapes with
    different radii, never a gradient-only wash. */
+/* Classic's chrome drawn inside the Bento document — the chart rail, its
+   flyouts, the toolbar, the drawing menus — wears the sheet's badges now (see
+   `icon()` in `js/ui.js`), so it is sized like the phone's rail: 26 px inside a
+   36 px button, 22 px in a tight row. */
+[data-bento-ui='bento'] :is(.chart-drawing-rail, .chart-tool-sidebar, .chart-tool-flyout, .chart-toolbar, .chart-dmenu, .chart-object-menu, .chart-drawing-group) .b-icon-badge { width: 26px; height: 26px; }
+[data-bento-ui='bento'] :is(.chart-pinned-tool, .chart-active-indicators, .chart-text-editor) .b-icon-badge { width: 22px; height: 22px; }
+
+/* ------------------------------------------------------------ desktop mode */
+
+/* The serving hero speaks in one voice: its ground is the action lime, so
+   nothing on it may read as a hairline. The labels step up to 10 px at 700 in
+   the display face's mono companion, the values to 15 px, and the four counters
+   are boxes with a real edge instead of ghost tiles that vanish into the lime.
+   `Serving` itself keeps the kit's display face and clamp. */
+.b-workspace--server .b-region--status > .b-tile .b-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .16em;
+  color: color-mix(in srgb, var(--on-accent) 80%, transparent);
+}
+.b-workspace--server .b-region--status > .b-tile .b-hint { font-size: 13px; font-weight: 500; }
+.b-server-stats { gap: 10px; }
+.b-server-stat {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 12px 14px;
+  border: 1.5px solid color-mix(in srgb, var(--on-accent) 20%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--on-accent) 7%, transparent);
+}
+.b-server-stat .b-mono { font-size: 15px; font-weight: 700; color: var(--on-accent); }
+
+/* Pairing: the six digits, the address they open and the code that carries them
+   are one block, at a size a phone can be read at — the QR beside it, not adrift
+   in the middle of the card. */
+.b-pairing-card { display: grid; gap: 16px; }
+.b-pairing-card .b-label { font-size: 10.5px; letter-spacing: .16em; }
+.b-pairing-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.b-pairing-card__body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: start; }
+.b-pairing-card__details { display: grid; gap: 14px; min-width: 0; }
+.b-pairing-card__code { font: 700 clamp(38px, 9vw, 62px)/1 'Space Grotesk', sans-serif; letter-spacing: -.055em; color: var(--on-violet); }
+.b-pairing-card__url { display: grid; gap: 6px; min-width: 0; }
+.b-pairing-card__url .b-mono { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; color: var(--on-violet); }
+.b-pairing-card__qr { display: grid; gap: 8px; justify-items: center; }
+.b-pairing-card__qr img { width: 132px; height: 132px; padding: 8px; border-radius: 16px; background: #fff; }
+.b-pairing-card__qr .b-label { font-size: 9.5px; color: color-mix(in srgb, var(--on-violet) 75%, transparent); }
+@media (max-width: 420px) {
+  .b-pairing-card__body { grid-template-columns: 1fr; }
+  .b-pairing-card__qr { justify-items: start; }
+}
+
+/* --------------------------------------------------------- confirmation */
+
+/* The alert confirmation block, built from the kit rather than Classic's form:
+   one row of equal chips (never a 44 px pill beside a 28 px one), a switch per
+   yes/no row, and the approved field tile for every number. */
+.b-confirm { display: grid; gap: 12px; }
+.b-confirm-chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.b-confirm-chips > .b-chip {
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.b-confirm-advanced { border: 1px solid var(--hairline); border-radius: 20px; padding: 12px 14px; }
+.b-confirm-advanced[hidden] { display: none; }
+.b-confirm-advanced > summary {
+  cursor: pointer;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.b-confirm-body { display: grid; gap: 16px; margin-top: 14px; }
+.b-confirm-group { display: grid; gap: 12px; }
+.b-confirm-group[hidden] { display: none; }
+.b-confirm-tfs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.b-confirm-tfs > .b-label { flex: 0 0 100%; }
+.b-confirm-tf { flex: 1 1 58px; justify-content: center; min-height: 42px; font-weight: 700; }
+.b-confirm-rows { display: grid; }
+.b-confirm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.b-confirm-row:last-child { border-bottom: 0; }
+.b-confirm-row[hidden] { display: none; }
+.b-confirm-row__text { display: grid; gap: 2px; min-width: 0; }
+.b-confirm-row__title { font-size: 14px; font-weight: 600; }
+.b-confirm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.b-confirm-fields > .b-field { min-height: 0; }
+.b-confirm .b-hint { font-size: 12px; line-height: 1.55; }
+@media (max-width: 560px) {
+  .b-confirm-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .b-confirm-fields { grid-template-columns: 1fr; }
+}
+
 /* The card's ground is a pattern of bubbles, not three fixed circles: the kit
    hands every shape a seat, a size, a tilt and an opacity (--bubble-*), and the
    page rolls a new set per visit. Nothing here names a corner. */

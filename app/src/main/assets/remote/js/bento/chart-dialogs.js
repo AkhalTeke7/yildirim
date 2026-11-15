@@ -4,7 +4,8 @@ import indicatorsView from './views/indicators.js';
 import chartStyleView from './views/chart-style.js';
 import { bentoSheet, openSendToJournalSheet, openHistoricalBacktestSheet } from './flows.js';
 import { saveAlert, report } from './actions.js';
-import { ALERT_CONDITIONS, DEFAULT_CONFIRMATION_CONFIG, applyConditionSelect, buildConfirmationFields, conditionHelp } from '../alert-condition.js';
+import { DEFAULT_CONFIRMATION_CONFIG } from '../alert-condition.js';
+import { bentoConfirmation } from './confirmation.js';
 import { btn, el, hint, input, label, openSheet, render, select, textarea, tile } from './kit.js';
 
 export function createChartDialogs(ctx) {
@@ -32,14 +33,9 @@ export function createChartDialogs(ctx) {
       channel: channels[0] || 'Phone', note: '', confirmationMode: 'none',
       confirmationConfig: { ...DEFAULT_CONFIRMATION_CONFIG } };
     let when = localTime;
-    const help = hint(conditionHelp(draft.confirmationMode, draft.confirmationConfig));
-    const condition = select(ALERT_CONDITIONS.map(([id, text]) => ({ id, label: text })), 'none', (value) => {
-      applyConditionSelect(draft, value); confirmation.sync(); help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
-    });
-    condition.setAttribute('aria-label', 'Confirmation condition');
-    const confirmation = buildConfirmationFields(draft, { selectNode: condition,
-      onSummaryChange: () => { help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig); } });
-    confirmation.classList.add('b-confirmation-fields');
+    // The chart's alert sheet uses the same Bento confirmation block as the
+    // Alerts page: one model, one set of chips, one field tile.
+    const confirmation = bentoConfirmation(draft);
     const target = input({ value: timed ? when : draft.target, type: timed ? 'datetime-local' : 'text',
       label: timed ? 'When' : 'Target price', mono: !timed, onInput: (value) => { if (timed) when = value; else draft.target = value; } });
     const delivery = select(channels.map((channel) => ({ id: channel, label: channel })), draft.channel, (value) => { draft.channel = value; });
@@ -64,7 +60,7 @@ export function createChartDialogs(ctx) {
         el('div', { class: 'b-grid b-form-grid' },
           tile({ pad: 'lg', class: 'b-form-card' }, label(timed ? 'When' : 'Target price'), target),
           tile({ pad: 'lg', class: 'b-form-card' }, label('Delivery channel'), delivery)),
-        timed ? null : tile({ pad: 'lg', class: 'b-form-card' }, label('Confirmation'), condition, confirmation, help),
+        timed ? null : tile({ pad: 'lg', class: 'b-form-card' }, label('Confirmation'), confirmation.node),
         tile({ pad: 'lg', class: 'b-form-card' }, label('Note'), note),
         el('div', { class: 'b-form-actions' }, btn('Cancel', { variant: 'ghost', onClick: () => dialog.close() }), save)) });
     return dialog;

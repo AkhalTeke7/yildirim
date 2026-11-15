@@ -4,10 +4,8 @@ import {
   report, getAlerts, getQuotes, getMarketPairs, getTriggered,
   saveAlert, updateAlert, deleteAlert, checkTargets, testSound,
 } from '../actions.js';
-import {
-  ALERT_CONDITIONS, applyConditionSelect, conditionHelp,
-  DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft, buildConfirmationFields,
-} from '../../alert-condition.js';
+import { DEFAULT_CONFIRMATION_CONFIG } from '../../alert-condition.js';
+import { bentoConfirmation } from '../confirmation.js';
 import {
   btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
   select, tile, titleRow, toggle, textarea, flower, emptyState, icon,
@@ -163,35 +161,10 @@ export default async function alertsView(ctx) {
     }));
     // Keep the real shared multi-condition builder; the form never posts an
     // Above/Below/Crosses field. AlertFactory infers state from the live quote.
-    const help = hint(conditionHelp(draft.confirmationMode, draft.confirmationConfig));
-    const conditionField = select(ALERT_CONDITIONS.map(([id, title]) => ({ id, label: title })), selectValueForDraft(draft));
-    const immediate = chip('Immediate', { active: draft.confirmationMode === 'none', onClick: () => {
-      applyConditionSelect(draft, 'none'); configHost.sync(); syncCondition();
-    } });
-    const rsi = chip('RSI', { onClick: () => {
-      const active = draft.confirmationMode !== 'none' && draft.confirmationConfig.enableRsi;
-      draft.confirmationMode = 'mss1m';
-      draft.confirmationConfig.enableMss = true; draft.confirmationConfig.enableRsi = !active;
-      configHost.sync(); syncCondition();
-    } });
-    const syncCondition = () => {
-      immediate.classList.toggle('b-chip--active', draft.confirmationMode === 'none');
-      immediate.setAttribute('aria-pressed', String(draft.confirmationMode === 'none'));
-      rsi.classList.toggle('b-chip--active', draft.confirmationMode !== 'none' && draft.confirmationConfig.enableRsi);
-      rsi.setAttribute('aria-pressed', String(draft.confirmationMode !== 'none' && draft.confirmationConfig.enableRsi));
-      help.textContent = conditionHelp(draft.confirmationMode, draft.confirmationConfig);
-      advanced.hidden = draft.confirmationMode === 'none';
-    };
-    const configHost = buildConfirmationFields(draft, { selectNode: conditionField, onSummaryChange: syncCondition });
-    configHost.classList.add('b-confirmation-fields');
-    const conditionPills = configHost.querySelector('.cond-pills');
-    [...conditionPills.children].forEach((button, index) => {
-      const title = button.querySelector('span:not(.cond-pill__check)');
-      button.setAttribute('aria-label', title.textContent);
-      title.textContent = ['MSS', 'FVG', 'iFVG'][index];
-    });
-    const advanced = el('details', { class: 'b-alert-confirmation-details' },
-      el('summary', { text: 'Confirmation settings' }), configHost);
+    // One Bento block for the whole confirmation model: equal chips, switches for
+    // the yes/no rows and the approved field tile for every number. The model is
+    // still the shared one, so the phone and the chart dialog agree with it.
+    const confirmation = bentoConfirmation(draft);
     const noteField = textarea({ value: draft.note, label: 'Note', maxlength: 500, placeholder: 'Why this level?', onInput: (value) => { draft.note = value; } });
     const body = el('div', { class: 'b-stack b-alert-form' },
       tile({ wide: true, tone: 'violet', art: 'ab', pad: 'lg', class: 'b-alert-instrument' }, pairGlyph,
@@ -202,8 +175,8 @@ export default async function alertsView(ctx) {
           circleBtn('plus', { variant: 'violet', label: 'Increase level', onClick: () => step(1) }))), timed ? null : liveLabel),
       tile({ wide: true, pad: 'lg', class: 'b-alert-note-field' }, label('Note'), noteField),
       el('div', { class: 'b-stack' }, label('Deliver via'), channelRow),
-      timed ? null : el('div', { class: 'b-stack b-alert-confirmation b-confirmation-fields' }, label('Confirmation'),
-        el('div', { class: 'b-alert-condition-chips' }, immediate, conditionPills, rsi), advanced, help),
+      timed ? null : el('div', { class: 'b-stack b-alert-confirmation' }, label('Confirmation'),
+        confirmation.node),
       btn(alert ? 'Save changes' : 'Arm alert', { icon: 'bell', wide: true, onClick: async (event) => {
         const value = timed ? new Date(targetField.value).getTime() : Number(draft.target);
         if (!targetField.value.trim() || !Number.isFinite(value) || (timed ? value <= Date.now() : value <= 0)) {
@@ -215,7 +188,7 @@ export default async function alertsView(ctx) {
         if (!answer.ok) { button.disabled = false; return; }
         dismiss(); await reload();
       } }), btn('Cancel', { variant: 'ghost', onClick: dismiss }));
-    paintChannels(); syncCondition(); refreshEditorQuote = refreshQuote; refreshQuote();
+    paintChannels(); refreshEditorQuote = refreshQuote; refreshQuote();
     if (desktop) {
       editorHost.hidden = false; page.classList.add('has-alert-editor');
       render(editorHost, titleRow(alert ? 'Edit alert' : 'New alert', { right: circleBtn('close', { size: 'sm', label: 'Close alert editor', onClick: dismiss }) }), body);

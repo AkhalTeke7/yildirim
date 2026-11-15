@@ -161,8 +161,20 @@ assert "[data-badge-tone='quiet']" in css, "dense chrome needs the sheet's quiet
 assert ":is(.b-tool, .b-tool-rail__btn, .b-tools" in css, "a tool rail goes quiet instead of sixteen tints"
 
 # ------------------------------------------------------------------- Bento only
-assert "from './bento/icon-badge.js'" not in ui_js and "b-icon-badge" not in ui_js, (
-    "Classic's kit draws bare glyphs; the Bento badge is not a Classic decoration"
+# Classic's own line stays bare on Classic's document; on the Bento document the
+# very same call draws the sheet's badge, so the chart rail and every shared
+# surface wear the same marks as the phone. The delegation must be a runtime
+# branch — never an unconditional badge — and the bare path must survive.
+assert "export function icon(name, size = 15)" in ui_js
+assert "if (isBentoDocument()) {" in ui_js, (
+    "Classic's icon() must choose its drawing from the document, not always badge"
+)
+assert "const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');" in ui_js, (
+    "Classic's own bare glyph must still be drawn on the Classic dashboard"
+)
+assert "svg.setAttribute('stroke-width', '1.6')" in ui_js, "the Classic stroke weight is unchanged"
+assert ui_js.index("if (isBentoDocument()) {") < ui_js.index("const svg = document.createElementNS"), (
+    "the Bento branch is the one that returns early"
 )
 assert "document.documentElement.dataset.bentoUi === 'bento'" in chart_js, (
     "the shared chart must choose its glyph style from the document"

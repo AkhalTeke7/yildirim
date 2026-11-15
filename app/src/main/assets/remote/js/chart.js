@@ -16,6 +16,7 @@ import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
 import { iconBadge } from './bento/icon-badge.js';
+import { SHEET } from './bento/icon-sheet.js';
 
 /**
  * The chart is shared by both documents, so its toolbar glyphs are too. The
@@ -24,7 +25,12 @@ import { iconBadge } from './bento/icon-badge.js';
  */
 const isBentoDocument = () => document.documentElement.dataset.bentoUi === 'bento';
 function chartIcon(name, paths, size, filled = false, strokeWidth = 1.6) {
-  if (isBentoDocument()) return iconBadge(name, paths, size, filled, 2.3);
+  if (isBentoDocument()) {
+    // The sheet's own drawing when it names the mark (`starFill` is the sheet's
+    // `starfill`), the caller's line inside the same badge when it does not.
+    const art = SHEET[name] || SHEET[String(name).toLowerCase()] || null;
+    return iconBadge(name, art ? [] : paths, size, filled, 2.3, null, null, art);
+  }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));

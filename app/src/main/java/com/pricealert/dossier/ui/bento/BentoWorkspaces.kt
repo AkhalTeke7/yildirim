@@ -209,6 +209,48 @@ private fun BentoActionChips(actions: List<Pair<String, () -> Unit>>) {
     }
 }
 
+/** A single-choice timeframe bar — every chip the same weight, 1M to 1H. */
+@Composable
+private fun BentoConfirmTimeframes(title: String, selected: Int, onSelect: (Int) -> Unit) {
+    BentoLabel(title)
+    BentoScrollRow {
+        listOf(1, 3, 5, 15, 30, 60).forEach { minutes ->
+            BentoChip(
+                if (minutes >= 60) "${minutes / 60}H" else "${minutes}M",
+                active = selected == minutes,
+                sm = true,
+                onClick = { onSelect(minutes) },
+            )
+        }
+    }
+}
+
+/** A labelled switch: the title and its explanation on the left, the toggle right. */
+@Composable
+private fun BentoConfirmSwitch(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontFamily = Dossier.fonts.inter,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = Dossier.bento.ink,
+            )
+            BentoHint(detail)
+        }
+        BentoToggle(checked, onChange)
+    }
+}
+
 @Composable
 private fun BentoControlGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -493,31 +535,105 @@ private fun BentoAlertEditSheet(
                 BentoChip(name, active = channel == name, sm = true, onClick = { channel = name })
             }
         }
+        // Confirmation: the same model the browser edits — mode chips, the
+        // structure switches and every number on the approved field tile — so a
+        // trigger can be configured here and not only in the web dashboard.
         BentoLabel("Confirmation")
-        BentoActionChips(listOf(
-            "None · at target" to {
+        BentoScrollRow {
+            val plain = mode == StructureConfirmationConfig.MODE_NONE
+            BentoChip("Immediate", active = plain, sm = true, onClick = {
                 mode = StructureConfirmationConfig.MODE_NONE
-                config = StructureConfirmationConfig.MSS_1M
-            },
-            "Market structure shift" to {
-                mode = StructureConfirmationConfig.MODE_MSS_1M
-                config = config.copy(enableMss = true, enableFvg = false, enableIfvg = false)
-            },
-            "Fair Value Gap" to {
-                mode = StructureConfirmationConfig.MODE_MSS_1M
-                config = config.copy(enableMss = false, enableFvg = true, enableIfvg = false)
-            },
-            "Inverse FVG" to {
-                mode = StructureConfirmationConfig.MODE_MSS_1M
-                config = config.copy(enableMss = false, enableFvg = false, enableIfvg = true)
-            },
-        ))
-        BentoInput(
-            config.zoneRadius.toString(),
-            { value -> value.toDoubleOrNull()?.let { config = config.copy(zoneRadius = it.coerceAtLeast(0.0)) } },
-            "Zone radius · 0 = exact line",
-            placeholder = "0",
-        )
+                config = StructureConfirmationConfig()
+            })
+            BentoChip("MSS", active = !plain && config.enableMss, sm = true, onClick = {
+                val next = !(!plain && config.enableMss)
+                config = config.copy(enableMss = next)
+                mode = if (next || config.enableFvg || config.enableIfvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+            BentoChip("FVG", active = !plain && config.enableFvg, sm = true, onClick = {
+                val next = !(!plain && config.enableFvg)
+                config = config.copy(enableFvg = next)
+                mode = if (next || config.enableMss || config.enableIfvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+            BentoChip("iFVG", active = !plain && config.enableIfvg, sm = true, onClick = {
+                val next = !(!plain && config.enableIfvg)
+                config = config.copy(enableIfvg = next)
+                mode = if (next || config.enableMss || config.enableFvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+            BentoChip("RSI", active = !plain && config.enableRsi, sm = true, onClick = {
+                val next = !(!plain && config.enableRsi)
+                config = config.copy(enableRsi = next, enableMss = config.enableMss || next)
+                mode = if (config.enableMss || config.enableFvg || config.enableIfvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+        }
+        if (mode == StructureConfirmationConfig.MODE_MSS_1M) {
+            if (config.enableMss) {
+                BentoConfirmTimeframes("MSS timeframe", config.mssTimeframe) {
+                    config = config.copy(mssTimeframe = it)
+                }
+                BentoConfirmSwitch("Require FVG for shift", "The breakout leg must leave a gap",
+                    config.requireDisplacement) { config = config.copy(requireDisplacement = it) }
+                if (config.mssTimeframe != 5) {
+                    BentoConfirmSwitch("Also confirm 5M MSS", "Wait for the 5M swing to break too",
+                        config.requireMss5m) { config = config.copy(requireMss5m = it) }
+                }
+                BentoConfirmSwitch("Require 5M FVG", "A closed 5M reversal gap is needed",
+                    config.requireFvg5m) { config = config.copy(requireFvg5m = it) }
+                BentoConfirmSwitch("Require RSI cross", "Wilder RSI must cross its level",
+                    config.enableRsi) { config = config.copy(enableRsi = it) }
+                if (config.enableRsi) {
+                    BentoConfirmTimeframes("RSI timeframe", config.rsiTimeframe) {
+                        config = config.copy(rsiTimeframe = it)
+                    }
+                    BentoInput(config.rsiLength.toString(),
+                        { value -> value.toIntOrNull()?.let { config = config.copy(rsiLength = it.coerceIn(2, 200)) } },
+                        "RSI period", placeholder = "14")
+                    BentoInput(config.rsiBullLevel.toString(),
+                        { value -> value.toDoubleOrNull()?.let { config = config.copy(rsiBullLevel = it.coerceIn(0.0, 100.0)) } },
+                        "RSI buy at", placeholder = "50")
+                    BentoInput(config.rsiBearLevel.toString(),
+                        { value -> value.toDoubleOrNull()?.let { config = config.copy(rsiBearLevel = it.coerceIn(0.0, 100.0)) } },
+                        "RSI sell at", placeholder = "50")
+                }
+                BentoInput(config.zoneRadius.toString(),
+                    { value -> value.toDoubleOrNull()?.let { config = config.copy(zoneRadius = it.coerceAtLeast(0.0)) } },
+                    "Zone radius", placeholder = "0")
+                BentoInput(config.pivotLength.toString(),
+                    { value -> value.toIntOrNull()?.let { config = config.copy(pivotLength = it.coerceIn(1, 50)) } },
+                    "Pivot length", placeholder = "5")
+                BentoInput(config.minPivotAtr.toString(),
+                    { value -> value.toDoubleOrNull()?.let { config = config.copy(minPivotAtr = it.coerceAtLeast(0.0)) } },
+                    "Min pivot separation · ATR", placeholder = "0.75")
+                BentoInput(config.minPivotBars.toString(),
+                    { value -> value.toIntOrNull()?.let { config = config.copy(minPivotBars = it.coerceAtLeast(1)) } },
+                    "Min pivot separation · bars", placeholder = "5")
+                BentoInput(config.minBreakAtr.toString(),
+                    { value -> value.toDoubleOrNull()?.let { config = config.copy(minBreakAtr = it.coerceAtLeast(0.0)) } },
+                    "Min break distance · ATR", placeholder = "0.1")
+                BentoInput(config.displacementLookback.toString(),
+                    { value -> value.toIntOrNull()?.let { config = config.copy(displacementLookback = it.coerceAtLeast(1)) } },
+                    "FVG displacement lookback", placeholder = "10")
+            }
+            if (config.enableFvg) {
+                BentoConfirmTimeframes("FVG timeframe", config.fvgTimeframe) {
+                    config = config.copy(fvgTimeframe = it)
+                }
+            }
+            if (config.enableIfvg) {
+                BentoConfirmTimeframes("iFVG timeframe", config.ifvgTimeframe) {
+                    config = config.copy(ifvgTimeframe = it)
+                }
+            }
+            BentoHint(config.summary())
+        }
         BentoPillButton("Update alert", {
             save(alert.id, pair, target, note, channel, config, mode) {
                 onNotice("Alert updated")

@@ -983,3 +983,86 @@ these decisions; `check-bento-icons.py` was updated where it used to assert the
 smoke test renders all fifteen destinations (no module errors), and asserts the
 Long arrow, the danger rule, five distinct silhouettes, the dossier's cell
 mapping, and the eight market letters — 27 checks, all green.
+
+## The second review round — hover, chart icons, two heroes, confirmations
+
+Five points came back from screenshots, and each one turned out to have a cause
+that was worth naming rather than a colour to nudge.
+
+### The icon that vanished on hover
+
+The desktop rail inverted its badge on the active row: fill `--on-accent`, ink
+`--accent`. On a light palette both resolve to something dark, and the glyph
+became a black blob on a black plaque — the "black on black" of the report. The
+active and hovered row now wears the *same* plaque the flower mark wears
+(`--bento-icon-flower` fill, `--bento-icon-flower-ink` ink), which every one of
+the four palettes defines as a contrast pair, and the badge simply inherits the
+row's ink otherwise. Nothing inverts anymore; a badge is never repainted with
+two colours that were not chosen to face each other.
+
+### The web and the chart now wear the phone's sheet
+
+`ui.js` — Classic's `icon()` — is the single door every shared surface draws
+through: the chart rail, the pinned tools, the tool flyouts, the object menus.
+On the Bento document it now returns `iconBadge()` with the sheet's own drawing
+when the requested name has one (`SHEET_NAMES` maps the Classic names onto the
+sheet: `longPosition→long`, `shortPosition→short`, `brush→pen`,
+`extended→expand`, `refresh→sync`, `code→fx`, `rewind→replay`, `activity→live`,
+`book→journal`, `device→desktop`, `bug→warn`, `sparkles→ray`), and keeps the
+Classic line inside the same flower when it does not. `chart.js` does the same
+through `isBentoDocument()`. The Classic dashboard is untouched: it still gets a
+bare 15px stroked SVG at 1.6, because a badge on Classic is a Bento decoration
+sitting on the wrong page.
+
+Names with no honest pictogram (`eye`, `lock`, `key`, `function`,
+`indicators`) are deliberately **not** mapped: an unfamiliar drawing that says
+the right thing beats a familiar drawing that says the wrong one.
+
+Chart chrome needed its own sizes, because Classic drew those tools at 15px:
+26px in the rail, flyouts, toolbar, menus and drawing groups; 22px on pinned
+tools, the indicator strip and the text editor. A 26px badge holds a legible
+glyph; a 15px one does not.
+
+### Two heroes, at reading size
+
+**Desktop mode.** The eyebrow was 9.5px and the figures were the same size as
+the words around them. It is now 10px/700 at `.16em` in 80% `--on-accent`, the
+hint is 13px/500, and each figure is a 15px mono numeral in a bordered tile
+(1.5px hairline, 7% `--on-accent` fill) so "1 client · 2 sessions" reads as data
+rather than as a sentence.
+
+**Pair a browser.** The code, the URL and the QR were three things at three
+scales scattered across the card. The card is now a head (label plus an
+`expires in Ns` chip) over a two-column body: on the left the code at
+`clamp(38px, 6vw, 62px)` Space Grotesk with the mono URL under a label; on the
+right a 132px QR on white padding with "Scan to pair" beneath. Below 420px the
+two columns stack. No code yet means an honest sentence and the "Issue a pairing
+code" action, not an empty box.
+
+### Confirmation, in Bento's hand
+
+Classic's confirmation builder was the last Classic form still standing inside a
+Bento sheet, and it looked it: a 28px pill next to a 44px one, `?` badges
+floating beside labels, bare `<input>`s in a grid. `bento/confirmation.js` keeps
+the *model* (`confirmationMode`, `confirmationConfig`, every field and every
+default from `js/alert-condition.js`) and rebuilds the *markup*:
+
+- one row of five equal chips — Immediate, MSS, FVG, iFVG, RSI — each 46px tall,
+  never a tall pill beside a short one;
+- one switch per yes/no row (require FVG for shift, confirm 5M MSS, require 5M
+  FVG, require RSI cross), with its explanation under the title instead of a
+  `?` badge;
+- one timeframe bar per timeframe, chips on a shared flex basis so six chips
+  fill the row evenly, `1M`…`1H`;
+- the approved field tile for every number (zone radius, pivot length, two
+  pivot separations, break distance, FVG lookback, RSI period and both levels);
+- a summary line under the block, and the advanced settings behind a disclosure
+  that disappears entirely when the mode is Immediate.
+
+The Alerts page and the chart's alert sheet both use it, so the two cannot drift.
+
+On the phone, `BentoAlertEditSheet` had the mode chips and one field: the rest of
+the confirmation could only be set from the browser. It now carries the whole
+model — the same five chips, the timeframe bars, the same switches, and every
+number on `BentoInput`. Mode chips are toggles: turning the last structure off
+returns the alert to Immediate rather than leaving an empty MSS.

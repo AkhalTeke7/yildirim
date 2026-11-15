@@ -34,9 +34,15 @@ body { background: var(--page); }
 .b-desktop-link > .b-icon-badge:first-child { width: 32px; height: 32px; }
 .b-desktop-link > .b-icon-badge:last-child { width: 26px; height: 26px; opacity: .5; }
 .b-desktop-link.is-active > .b-icon-badge:last-child { opacity: .75; }
-/* On the lime row the mark inverts: a dark flower with the action lime inside,
-   so the chosen destination keeps its drawing instead of losing it in the pill. */
-.b-desktop-link.is-active > .b-icon-badge:first-child { --i-badge-fill: var(--on-accent); --i-badge-ink: var(--accent); }
+/* A row under the pointer, or the row you are on, pins the mark's pair to the
+   palette's own resting flower. Repainting it in the pill's colours (`--on-accent`
+   under `--accent`) made the mark a solid dark blob on Day, Dawn and Navy: black
+   on black, the drawing gone. The tint belongs to the resting rail; the two
+   interactive states only ever borrow a pair that is legible on any ground. */
+.b-desktop-link:is(:hover, .is-active) > .b-icon-badge:first-child {
+  --i-badge-fill: var(--bento-icon-flower);
+  --i-badge-ink: var(--bento-icon-flower-ink);
+}
 .b-desktop-link:hover { background: var(--surface-2); color: var(--ink); }
 .b-desktop-link.is-active { background: var(--accent); color: var(--on-accent); }
 .b-desktop-connection { position: relative; margin-top: auto; display: grid; gap: 4px; text-align: left; padding: 16px; border: 0; border-radius: 20px; background: linear-gradient(115deg, var(--violet), var(--violet-soft)); color: var(--on-violet); overflow: hidden; min-height: 92px; }

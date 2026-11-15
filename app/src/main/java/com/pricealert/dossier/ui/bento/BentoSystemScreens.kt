@@ -810,7 +810,9 @@ fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit) {
             val ops = feature.capabilities.flatMap { it.operations }
             BentoTileCard(wide = true, tone = if (index == 0) BentoTone.VIOLET else BentoTone.SURFACE, art = if (index % 2 == 0) "ab" else "bc", pad = BentoPad.LARGE) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 46.dp, color = b.accent, glyph = feature.rune, glyphColor = b.onAccent)
+                    // The group's letter mark is the largest mark on the page,
+                    // the same 54 dp the browser draws in `.b-capability__head`.
+                    BentoFlowerMark(size = 54.dp, color = b.accent, glyph = feature.rune, glyphColor = b.onAccent)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         BentoValue(feature.title, fontSize = 19.sp)

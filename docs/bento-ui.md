@@ -126,6 +126,54 @@ tint contrast, native/web parity, the vector-only rule and the Classic exclusion
 override; `tools/tests/bento-analysis-icons-browser.cjs` reads the rendered badge
 in a real browser.
 
+## The app icon
+
+The app icon is the one mark that has to survive being 20 px in a tab and 512 px
+on a home screen, so it is drawn once as a **single 512-unit vector** and every
+surface reads that drawing — the browser's header, the phone's header, the
+favicons, the launcher.
+
+The approved app-icon sheet (screen 11) keeps the original's **heavy rounded
+bolt** and its **offset shadow**, so the app still reads as Yildirim, and dresses
+it as a Bento badge: the kit's scalloped flower, the lime, a soft lower edge. Four
+layers, in the sheet's order:
+
+| Layer | What it is |
+| --- | --- |
+| scallop, lower | the same 100-unit flower six units down, in the deep lime `#7f9c14` — the soft edge |
+| scallop, upper | the lime `#c8f43c` flower three units up |
+| bolt, shadow | the bolt at 26 % ink, eight units right and two up |
+| bolt | the heavy rounded bolt — 24 stroke, round join — in the ink `#17210a`, eight units left and twenty up |
+
+The sheet prints three dressings. Two ship:
+
+- **A · Badge** — the mark inside the app (header lockup, desktop rail, drawer
+  head), the favicons, the PWA icon and Classic's header logo. Background
+  transparent, because a badge is not a tile.
+- **B · Night** — the home screen: the Night wash `#241c33 → #0f0b16` under a
+  squircle, the flower in the sheet's dark `#221b30`, the bolt in lime over its
+  rust shadow. This is the Android launcher icon and the iOS touch icon (iOS
+  paints its own corner mask, so the touch icon is the wash full bleed).
+- **C · Violet** — drawn by the generator for completeness; not shipped.
+
+Geometry lives in one place per platform, and the two are checked against each
+other: `js/bento/app-icon.js` (`appIcon(size)`) and `BentoAppIcon(size)` in
+`BentoDesign.kt` draw the same four layers on a 512-unit box, so the header mark
+is genuine vector at 20, 44, 45 or 128 — never an upscaled bitmap.
+
+On Android the launcher is an **adaptive vector pair**: `ic_launcher_background`
+is the Night gradient, `ic_app_adaptive_foreground` is B's artwork scaled into the
+66 dp safe zone (`66 / 420` — the sheet draws the mark across 420 of its 512
+units), so no mask crops the bolt. `minSdk` is 26, so there are no density
+bitmaps left to go blurry; the notification glyph keeps the same bolt as a
+one-colour vector, because the system tints that one.
+
+`tools/gen-app-icon.py` redraws every PNG (needs Pillow; nothing else in `tools/`
+does) and writes the standalone SVG; `tools/tests/check-brand-assets.py` holds the
+path data, the tones and the transforms identical across the four copies, reads
+the PNG sizes straight from the IHDR header, and checks the adaptive pair and the
+brand sites.
+
 ## Every field is a tile
 
 The approved form-fields sheet (screen 10) is one sentence of policy: wherever the

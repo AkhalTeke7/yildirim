@@ -9,8 +9,9 @@
  */
 
 import { flower, icon } from './icons.js';
+import { appIcon } from './app-icon.js';
 
-export { flower, icon };
+export { flower, icon, appIcon };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -88,7 +89,7 @@ export const clockNow = () => new Date().toLocaleTimeString('en-GB', { hour: '2-
 export function brand(subtitle, onMenu) {
   return el('header', { class: 'b-brand' },
     el('button', { class: 'b-menu', type: 'button', 'aria-label': 'Open the menu', onClick: onMenu }, icon('menu', 20)),
-    flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 48 }),
+    appIcon(48),
     el('div', { class: 'b-grow' },
       el('div', { class: 'b-brand__name', text: 'Yildirim' }),
       el('span', { class: 'b-brand__sub', text: subtitle })),

@@ -24,6 +24,7 @@ body { background: var(--page); }
 .b-desktop-brand strong { font: 700 19px 'Space Grotesk', sans-serif; letter-spacing: -.04em; }
 .b-desktop-brand .b-eyebrow { display: block; font-size: 7px; letter-spacing: .18em; margin-top: 1px; }
 .b-desktop-brand .b-flower { width: 38px; height: 38px; }
+.b-desktop-brand .b-app-icon { width: 38px; height: 38px; }
 .b-desktop-sidebar__nav { display: grid; align-content: start; gap: 4px; overflow-y: auto; scrollbar-width: thin; min-height: 0; padding: 0 1px 15px; }
 .b-desktop-sidebar__nav > .b-eyebrow { font-size: 8px; margin: 12px 13px 5px; }
 .b-desktop-link { display: flex; align-items: center; gap: 11px; padding: 10px 13px; min-height: 38px; border-radius: 999px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
@@ -354,6 +355,7 @@ body { background: var(--page); }
   .b-desktop-brand { gap: 5px; padding-inline: 4px; }
   .b-desktop-brand strong { font-size: 17px; }
   .b-desktop-brand .b-flower { width: 30px; height: 30px; }
+  .b-desktop-brand .b-app-icon { width: 30px; height: 30px; }
   .b-desktop-header { gap: 8px; }
   .b-desktop-search { padding: 9px; }
   .b-desktop-search span { display: none; }

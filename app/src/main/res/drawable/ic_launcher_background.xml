@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#FFFFFF" />
+<!-- The Night wash of the app icon (approved sheet, screen 11): #241c33 → #0f0b16,
+     the same diagonal the sheet's squircle uses. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:endColor="#0F0B16"
+        android:startColor="#241C33"
+        android:type="linear" />
 </shape>

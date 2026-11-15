@@ -431,6 +431,10 @@ p { margin: 0; }
 
 .b-flower { flex: 0 0 auto; width: 48px; height: 48px; }
 
+/* The app icon (sheet 11, variant A) — the brand mark, never a decoration, so it
+   keeps its own name instead of borrowing the flower's. */
+.b-app-icon { flex: 0 0 auto; width: 48px; height: 48px; display: block; }
+
 /* ------------------------------------------------------------- icon badge */
 /* One silhouette for every Bento icon: the nine-lobed flower of the icon
    sheet. The petals take the palette's flower token and the pictogram takes

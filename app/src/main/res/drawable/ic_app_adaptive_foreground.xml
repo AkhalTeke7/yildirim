@@ -1,7 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Original supplied artwork, including its shadow. Density-specific Lanczos sampling avoids runtime downsampling artifacts; larger insets reduce the mark. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:left="12dp" android:top="12dp" android:right="12dp" android:bottom="12dp">
-        <bitmap android:src="@drawable/ic_app_launcher_art" android:gravity="fill" android:filter="true" />
-    </item>
-</layer-list>
+<!--
+  B · Night — the home-screen dressing of the app icon (approved sheet, screen 11).
+
+  The launcher's background layer is the Night wash; this layer is the artwork on
+  top of it: the kit's scalloped flower in the sheet's dark, the original's heavy
+  rounded bolt in lime with its rust shadow. The composition is scaled into the
+  adaptive icon's 66dp safe zone (the sheet draws it across 420 of its 512 units),
+  so no mask crops the bolt.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 66 / 420 = 0.157142857, centred: 54 - 256 × 0.157142857 = 13.7714286 -->
+    <group
+        android:scaleX="0.157142857"
+        android:scaleY="0.157142857"
+        android:translateX="13.7714286"
+        android:translateY="13.7714286">
+
+        <group
+            android:scaleX="4.2"
+            android:scaleY="4.2"
+            android:translateX="46"
+            android:translateY="46">
+            <path
+                android:fillColor="#221B30"
+                android:pathData="M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3 8-8 14-8z" />
+        </group>
+
+        <group
+            android:translateX="8"
+            android:translateY="-2">
+            <path
+                android:fillAlpha="0.7"
+                android:fillColor="#C2563A"
+                android:pathData="M292 102 150 275H236L206 408 366 218H282z"
+                android:strokeColor="#C2563A"
+                android:strokeLineJoin="round"
+                android:strokeWidth="24" />
+        </group>
+
+        <group
+            android:translateX="-8"
+            android:translateY="-20">
+            <path
+                android:fillColor="#C8F43C"
+                android:pathData="M292 102 150 275H236L206 408 366 218H282z"
+                android:strokeColor="#C8F43C"
+                android:strokeLineJoin="round"
+                android:strokeWidth="24" />
+        </group>
+    </group>
+</vector>

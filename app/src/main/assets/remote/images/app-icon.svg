@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A · Badge: the sheet's primary app icon (screen 11). -->
+  <g transform="translate(0 6) scale(5.12)"><path d="M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3 8-8 14-8z" fill="#7f9c14"/></g>
+  <g transform="translate(0 -3) scale(5.12)"><path d="M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3 8-8 14-8z" fill="#c8f43c"/></g>
+  <g transform="translate(8 -2)"><path d="M292 102 150 275H236L206 408 366 218H282z" fill="#17210a" fill-opacity=".26" stroke="#17210a" stroke-width="24" stroke-linejoin="round"/></g>
+  <g transform="translate(-8 -20)"><path d="M292 102 150 275H236L206 408 366 218H282z" fill="#17210a" stroke="#17210a" stroke-width="24" stroke-linejoin="round"/></g>
+</svg>

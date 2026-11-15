@@ -70,6 +70,12 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -270,6 +276,64 @@ fun BentoFlowerMark(
         } else if (glyphIcon != null) {
             BentoGlyph(glyphIcon, size = size * 0.46f, tint = glyphColor, decorated = false)
         }
+    }
+}
+
+/* --------------------------------------------------------------- app icon */
+
+/**
+ * The app icon, drawn from the approved app-icon sheet (screen 11, variant A).
+ *
+ * The sheet keeps the original's heavy rounded bolt and its offset shadow — so
+ * the app still reads as Yildirim — and dresses it as a Bento badge: the kit's
+ * scalloped flower in two lime tones, with a soft lower edge. It is one 512-unit
+ * vector, so the same four layers draw the 20 pt favicon and the 128 pt tile.
+ * `js/bento/app-icon.js` holds the identical numbers for the browser.
+ */
+private const val BENTO_APP_ICON_SCALLOP =
+    "M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3" +
+        "-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3" +
+        " 8-8 14-8z"
+private const val BENTO_APP_ICON_BOLT = "M292 102 150 275H236L206 408 366 218H282z"
+private val BentoAppIconLime = Color(0xFFC8F43C)
+private val BentoAppIconLimeDeep = Color(0xFF7F9C14)
+private val BentoAppIconInk = Color(0xFF17210A)
+
+@Composable
+fun BentoAppIcon(
+    size: Dp = 48.dp,
+    modifier: Modifier = Modifier,
+    // Only when the mark stands alone: beside the word it is decorative.
+    label: String? = null,
+) {
+    val scallop = remember { PathParser().parsePathString(BENTO_APP_ICON_SCALLOP).toPath() }
+    val bolt = remember { PathParser().parsePathString(BENTO_APP_ICON_BOLT).toPath() }
+    val spoken = label?.let { text -> Modifier.semantics { contentDescription = text } } ?: Modifier
+    Canvas(modifier.size(size).then(spoken)) {
+        val unit = this.size.minDimension / 512f
+        // The scallop is printed twice: its darker self six units lower makes the
+        // soft lower edge, the lime copy sits three units up. Then the bolt — the
+        // shadow at 26 %, the main one up and to the left of it.
+        fun layer(path: Path, dx: Float, dy: Float, scaleBy: Float, color: Color, alpha: Float = 1f, stroke: Float = 0f) {
+            withTransform({
+                translate(dx * unit, dy * unit)
+                scale(scaleBy * unit, scaleBy * unit, pivot = Offset.Zero)
+            }) {
+                if (stroke > 0f) {
+                    drawPath(
+                        path,
+                        color,
+                        alpha = alpha,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+                drawPath(path, color, alpha = alpha)
+            }
+        }
+        layer(scallop, 0f, 6f, 5.12f, BentoAppIconLimeDeep)
+        layer(scallop, 0f, -3f, 5.12f, BentoAppIconLime)
+        layer(bolt, 8f, -2f, 1f, BentoAppIconInk, alpha = 0.26f, stroke = 24f)
+        layer(bolt, -8f, -20f, 1f, BentoAppIconInk, stroke = 24f)
     }
 }
 
@@ -1566,7 +1630,7 @@ fun BentoBrandHeader(subtitle: String, onMenu: () -> Unit, modifier: Modifier = 
     ) {
         BentoCircleButton("menu", onMenu, size = 50.dp)
         Spacer(Modifier.width(12.dp))
-        BentoFlowerMark(size = 45.dp, color = b.accent, glyphIcon = "bolt", glyphColor = b.onAccent)
+        BentoAppIcon(size = 45.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1699,7 +1763,7 @@ fun BentoDrawer(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 44.dp, color = b.accent, glyphIcon = "bolt", glyphColor = b.onAccent)
+                    BentoAppIcon(size = 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         BentoTitle("Yildirim", fontSize = 23.sp)

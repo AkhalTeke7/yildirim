@@ -227,35 +227,216 @@ export function toggle(on, onChange) {
   return node;
 }
 
+/* ------------------------------------------------------------------ fields */
+
+/**
+ * The badge a field wears, chosen from the sheet's own catalogue.
+ *
+ * A field is a tile with a pictogram in it — the form-fields sheet prints the
+ * instrument field on the markets badge, the date on the calendar, the levels
+ * on the entry/stop/target/exit marks — so the badge is the field's meaning,
+ * not decoration. Callers can always say `icon:` and get exactly what they
+ * meant; this table is only the answer for the ones that do not.
+ */
+const FIELD_ICONS = [
+  // Order matters: a pairing code is not an instrument, and an endpoint is not
+  // a market. The narrow meanings come first.
+  [/pairing|token|secret|passcode/i, 'ring'],
+  [/endpoint|webhook|api ?key|\burl\b|host/i, 'db'],
+  [/search|filter/i, 'search'],
+  [/instrument|\bpair\b|symbol|market/i, 'markets'],
+  [/\bdate\b|day|calendar|start/i, 'cal'],
+  [/\btime\b|hour|timeframe/i, 'timer'],
+  [/entry|open price/i, 'entry'],
+  [/stop|risk/i, 'stop'],
+  [/target|take ?profit/i, 'target'],
+  [/exit|close price/i, 'exit'],
+  [/strategy/i, 'tag'],
+  [/tag|label/i, 'tag'],
+  [/note|reason|journal|comment|message/i, 'note'],
+  [/emotion|feeling/i, 'journal'],
+  [/mistake|lesson/i, 'warn'],
+  [/size|amount|quantity|lots/i, 'posup'],
+  [/p&l|profit|pnl|result|outcome/i, 'tick'],
+  [/import|code|pine|script/i, 'fx'],
+  [/name|title|group|question/i, 'note'],
+  [/caption|image|photo/i, 'image'],
+  [/sort|order/i, 'sort'],
+  [/country|globe|language|region/i, 'globe'],
+  [/direction/i, 'posup'],
+  [/alert|ring|channel|delivery/i, 'bolt'],
+  [/prompt|system|tagline|rune/i, 'ai'],
+  [/folder|journal/i, 'journal'],
+];
+
+function fieldIcon(opts = {}) {
+  if (opts.icon) return opts.icon;
+  const haystack = `${opts.label || ''} ${opts.placeholder || ''}`;
+  const hit = FIELD_ICONS.find(([pattern]) => pattern.test(haystack));
+  return hit ? hit[1] : 'note';
+}
+
+/**
+ * Let a tile stand in for the control inside it.
+ *
+ * Every caller in the document treats the return value of `input()` as the
+ * input itself — `fields.pair.value`, `field.focus()`, a `dataset` marker that
+ * is restored after a repaint. The tile is a real element around the control,
+ * so those call sites are handed the tile and it forwards the small surface
+ * they use. Nothing about the control's own behaviour is reimplemented.
+ */
+function forwardControl(host, control) {
+  // `label.control` is a native read-only property, so the raw element is
+  // published as `inputEl`: a caller that needs the real control asks for it
+  // by that name instead of guessing what the tile returned.
+  host.inputEl = control;
+  ['value', 'type', 'files', 'checked', 'disabled', 'readOnly', 'min', 'max', 'step',
+    'selectionStart', 'selectionEnd', 'name', 'maxLength'].forEach((key) => {
+    Object.defineProperty(host, key, {
+      configurable: true,
+      get: () => control[key],
+      set: (next) => { control[key] = next; },
+    });
+  });
+  host.focus = (...args) => control.focus(...args);
+  host.blur = () => control.blur();
+  host.select = () => control.select?.();
+  host.setSelectionRange = (...args) => control.setSelectionRange?.(...args);
+  host.addEventListener = (type, handler, options) => {
+    // Events belong to the control, not to its chrome.
+    if (type === 'input' || type === 'change' || type === 'keydown' || type === 'focus' || type === 'blur') {
+      control.addEventListener(type, handler, options);
+      return undefined;
+    }
+    return HTMLElement.prototype.addEventListener.call(host, type, handler, options);
+  };
+  return host;
+}
+
+/**
+ * A field tile: badge, mono label, big value.
+ *
+ * `opts.label` is the mono line above the value, `opts.value` a static value
+ * (a picker shows one instead of a control), `opts.control` the thing the user
+ * types into, `opts.chevron` adds the picker's mini badge, `opts.key` a keyboard
+ * hint, `opts.hint` a line under the value and `opts.error` / `opts.off` the two
+ * non-default states from the sheet.
+ */
+export function field(opts = {}) {
+  const badge = fieldIcon(opts);
+  const classes = ['b-field',
+    opts.variant === 'search' ? 'b-field--search' : '',
+    opts.variant === 'notes' ? 'b-field--notes' : '',
+    opts.variant === 'inline' ? 'b-field--inline' : '',
+    opts.variant === 'row' ? 'b-field--row' : '',
+    opts.pick ? 'b-field--pick' : '',
+    opts.off ? 'is-off' : '', opts.error ? 'is-error' : '',
+    opts.class || ''].filter(Boolean).join(' ');
+  const wrap = el(opts.pick ? 'label' : 'div', { class: classes });
+  if (opts.tone) wrap.dataset.tone = opts.tone;
+  const text = el('div', { class: 'b-field__text' });
+  if (opts.label) text.appendChild(el('span', { class: 'b-field__label', text: opts.label }));
+  if (opts.value !== undefined) {
+    text.appendChild(el('span', {
+      class: `b-field__value${opts.mono ? ' b-field__value--mono' : ''}`,
+      text: opts.value,
+    }));
+  }
+  if (opts.control) text.appendChild(opts.control);
+  if (opts.hint) text.appendChild(el('span', { class: 'b-field__hint', text: opts.hint }));
+  wrap.appendChild(el('span', { class: 'b-field__badge' }, icon(badge, opts.badgeSize || 28)));
+  wrap.appendChild(text);
+  if (opts.key) wrap.appendChild(el('span', { class: 'b-field__key', text: opts.key }));
+  if (opts.chevron) wrap.appendChild(el('span', { class: 'b-field__chev' }, icon('chevd', 18, { bare: false })));
+  if (opts.control) forwardControl(wrap, opts.control);
+  return wrap;
+}
+
 export function input(opts = {}) {
-  const node = el('input', {
+  const control = el('input', {
     class: `b-input${opts.mono ? ' b-input--mono' : ''}${opts.class ? ` ${opts.class}` : ''}`,
     type: opts.type || 'text', value: opts.value ?? '', placeholder: opts.placeholder || '',
     maxlength: opts.maxlength, 'aria-label': opts.label || opts.placeholder || 'Value',
   });
-  if (opts.onInput) node.addEventListener('input', (event) => opts.onInput(event.target.value));
-  return node;
+  if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
+  const tile = field({ ...opts, control });
+  if (opts.error) tile.classList.add('is-error');
+  return tile;
 }
 
 export function textarea(opts = {}) {
-  const node = el('textarea', {
+  const control = el('textarea', {
     class: 'b-textarea', placeholder: opts.placeholder || '', maxlength: opts.maxlength || 4000,
     'aria-label': opts.label || 'Message',
   });
-  node.value = opts.value || '';
-  if (opts.onInput) node.addEventListener('input', (event) => opts.onInput(event.target.value));
-  return node;
+  control.value = opts.value || '';
+  if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
+  return field({ icon: 'note', variant: 'notes', label: opts.label, ...opts, control });
 }
 
-export function select(options, value, onChange) {
-  const node = el('select', { class: 'b-select', 'aria-label': 'Pick one' },
+/**
+ * A picker: the tile, its badge, the chosen value and a chevron badge, over a
+ * transparent native `<select>` — so the phone's own wheel does the choosing
+ * while the field stays the sheet's tile.
+ */
+export function select(options, value, onChange, opts = {}) {
+  const control = el('select', { class: 'b-select', 'aria-label': opts.label || 'Pick one' },
     ...options.map((option) => {
       const entry = typeof option === 'string' ? { id: option, label: option } : option;
       return el('option', { value: entry.id, text: entry.label, selected: entry.id === value ? 'selected' : null });
     }));
-  node.value = value;
-  if (onChange) node.addEventListener('change', () => onChange(node.value));
-  return node;
+  control.value = value;
+  if (onChange) control.addEventListener('change', () => onChange(control.value));
+  const tile = field({
+    ...opts,
+    icon: opts.icon || fieldIcon({ label: opts.label }),
+    pick: true,
+    value: control.value,
+    chevron: true,
+  });
+  // The tile prints the chosen value; the select is the invisible layer that
+  // opens the phone's own picker on top of it.
+  const valueNode = tile.querySelector('.b-field__value');
+  control.addEventListener('change', () => { if (valueNode) valueNode.textContent = control.value; });
+  tile.querySelector('.b-field__text').appendChild(control);
+  return forwardControl(tile, control);
+}
+
+/**
+ * The sheet's number tile — a tinted wash, its own badge, a mono value and a
+ * −/+ pair. Entry, stop, target and exit are the four it is printed for.
+ */
+export function numberTile(opts = {}) {
+  const control = el('input', {
+    class: 'b-numtile__input',
+    inputmode: 'decimal',
+    placeholder: opts.placeholder || '0.00',
+    value: opts.value ?? '',
+    'aria-label': opts.label || 'Level',
+  });
+  const step = Number(opts.step || 0.5);
+  const bump = (delta) => {
+    const base = Number.parseFloat(control.value) || 0;
+    control.value = (base + delta).toFixed(opts.digits ?? 2);
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    opts.onInput?.(control.value);
+  };
+  const iconName = opts.icon || fieldIcon({ label: opts.label, placeholder: opts.placeholder });
+  const host = el('div', {
+    class: 'b-numtile',
+    style: { '--tint': `var(--bento-tint-${opts.tone || 'la'})` },
+  });
+  host.appendChild(el('div', { class: 'b-numtile__top' },
+    el('span', { class: 'b-numtile__badge' }, icon(iconName, 24)),
+    el('span', { class: 'b-numtile__label', text: opts.label || '' })));
+  host.appendChild(control);
+  if (opts.stepper !== false) {
+    host.appendChild(el('div', { class: 'b-numtile__step' },
+      el('button', { class: 'b-numtile__btn', type: 'button', 'aria-label': 'Decrease', text: '−', onClick: () => bump(-step) }),
+      el('button', { class: 'b-numtile__btn', type: 'button', 'aria-label': 'Increase', text: '+', onClick: () => bump(step) })));
+  }
+  if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
+  return forwardControl(host, control);
 }
 
 export function stepper(value, onChange, opts = {}) {
@@ -280,9 +461,11 @@ export function swatch(color, opts = {}) {
   }, opts.selected && opts.check ? el('span', { class: 'b-swatch__check' }, icon('check', 17)) : null);
 }
 
-export function search(placeholder, onInput) {
-  const field = input({ placeholder, onInput, label: placeholder });
-  return el('div', { class: 'b-search b-input' }, icon('search', 17), field);
+export function search(placeholder, onInput, opts = {}) {
+  return input({
+    variant: 'search', icon: 'search', badgeSize: 30, placeholder, label: opts.label,
+    hint: opts.hint, key: opts.key, onInput, class: 'b-field--row',
+  });
 }
 
 export function bar(percent, opts = {}) {

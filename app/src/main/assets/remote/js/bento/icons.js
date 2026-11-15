@@ -4,7 +4,8 @@
  * drawn on the same 24-unit grid so the stroke weight stays one value.
  */
 
-import { BADGE_SHAPES, appendBadgeShape, iconBadge } from './icon-badge.js';
+import { BADGE_SHAPES, appendBadgeShape, iconBadge, sheetGlyph } from './icon-badge.js';
+import { SHEET, SHEET_NAMES } from './icon-sheet.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -169,12 +170,29 @@ const PATHS = {
 
 const FILLED = new Set(['bolt', 'play', 'playTrail', 'star', 'pause']);
 
-/** The flower badge around the kit's 24-unit glyph.
- * `bare` is only for a glyph already inside its own flower or a filled tile;
- * `state` forces the on / danger / off pair when the caller knows it. */
-export function icon(name, size = 18, { bare = false, state = null, shape = null } = {}) {
+/**
+ * One icon: the sheet's drawing when the sheet names it, the kit's own line
+ * when it does not.
+ *
+ * `tone` forces a tint, `shape` a silhouette (a section may still say "this
+ * card's marks all wear the cloud"); with neither, the icon wears the pair the
+ * sheet printed beside it. `bare` is only for a glyph already inside its own
+ * badge or a filled tile; `state` forces the on / danger / off pair when the
+ * caller knows better than the name does.
+ */
+export function icon(name, size = 18, { bare = false, state = null, shape = null, tone = null, quiet = false } = {}) {
+  const art = SHEET[name] || null;
+  const tint = quiet ? 'quiet' : tone;
+  if (bare && art) {
+    const bareGlyph = sheetGlyph(art, size, 2);
+    bareGlyph.classList.add('b-icon-badge__glyph');
+    return bareGlyph;
+  }
+  if (!bare) {
+    return iconBadge(name, art ? [] : (PATHS[name] || PATHS.info), size,
+      art ? false : FILLED.has(name), 2.3, state, shape, art, tint);
+  }
   const paths = PATHS[name] || PATHS.info;
-  if (!bare) return iconBadge(name, paths, size, FILLED.has(name), 2.3, state, shape);
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
@@ -269,3 +287,7 @@ export function flower(opts = {}) {
 }
 
 export const ICON_NAMES = Object.keys(PATHS);
+/** The names the approved sheet draws; `ICON_NAMES` is still the whole vocabulary. */
+export const SHEET_ICON_NAMES = SHEET_NAMES;
+/** True when the icon is drawn by the sheet itself, not by the kit's fallback line. */
+export const onSheet = (name) => Object.hasOwn(SHEET, name);

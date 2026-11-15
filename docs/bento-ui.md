@@ -50,36 +50,65 @@ contrast-derived arithmetic in `theme-custom.js`.
 
 ## One icon sheet, and it belongs to Bento
 
-The Bento glyphs come from the kit's icon sheet: the **same nine-lobed flower
-behind every icon**, one 24-unit line pictogram on top, and exactly four states.
+The Bento glyphs come from the approved icon sheet (`Bento Journal` · screen 5 ·
+"Icon set"): **sixteen badge silhouettes** and **sixty-nine two-tone glyphs**, and
+no two icons wear the same pair.
 
-| State | Flower | Ink | Used for |
+| Piece | Where it comes from | Notes |
+| --- | --- | --- |
+| silhouette | the sheet's `sh0`…`sh15` | flower, blob, squircle, cloud, circle, diamond, hex, rosette, bloom, leaf, pill, octagon, shield, quarter, sun, cross — plus the kit's scalloped `wave` |
+| tint | the sheet's six pastels | peach `pe`, amber `am`, mint `mi`, lilac `la`, sky `sk`, rose `ro` |
+| ink | the sheet's deep ink | `#1b1426`, always — a tint is a backing, the ink is the readable half |
+| glyph | the sheet's 24-unit drawing | a 28 % backing tone under one 2.2 line, with the odd solid dot for an eye |
+
+The pair is the *meaning*: `markets` is the sky circle, `journal` the peach
+diamond, `trash` the rose squircle, `globe` the sky rosette. `icon(name, size)` and
+`BentoGlyph(name, size)` read the pair from the sheet, so a screen that asks for a
+mark gets the sheet's own drawing instead of deciding a colour per call site.
+
+Four voices still exist, and they win over the pair:
+
+| Voice | Badge | Ink | Used for |
 | --- | --- | --- | --- |
-| `default` | the palette's flower | that flower's ink | every resting icon |
+| the sheet's pair | the icon's silhouette and tint | the sheet's deep ink | every resting icon |
 | `on` | the palette's action colour | its inverted ink | the control that is on (and active parents, via CSS) |
-| `danger` | the palette's rose | a light rose ink | delete, warning, stop |
-| `off` | a dimmed flower | a dimmed ink | disabled controls |
+| `danger` | the palette's rose, always on the tilted squircle | a light rose ink | delete, warning, stop |
+| `off` | a dimmed pair | a dimmed ink | disabled controls |
 
-The flower is a palette token, not a fixed pastel. `bento.css` defines eight
-`--bento-icon-*` values inside each `[data-bento-theme]` block — night keeps a
-dark violet flower with a light glyph, Day a soft lavender with dark ink, Dawn a
+Dense chrome goes **quiet** instead of taking sixteen tints: `bento.css` paints a
+badge inside a tool rail, a segmented control or a `b-tools` row in the palette's
+resting flower, and `BentoGlyph(quiet = true)` does the same on the phone. That is
+the sheet's own "quiet" row — a toolbar is a column of marks, not a swatch board.
+
+The sheet is **vectors end to end**. Every silhouette is one of three primitives
+(circles, rounded squares with the sheet's rotations, closed paths that are a fill
+plus a fat round-joined line) and every glyph is a path, so the same icon is drawn
+at 14 px in a list and at 120 px as a hero mark by the same maths: nothing is a
+bitmap that goes soft when it is enlarged. `js/bento/icon-sheet.js` and
+`BentoIconSheet.kt` are the two copies of the same numbers, and
+`tools/tests/check-bento-icons.py` fails if a name, a silhouette, a tint or an ink
+drifts between them.
+
+The palette's flower is still a token, not a fixed pastel: `bento.css` defines the
+eight `--bento-icon-*` values inside each `[data-bento-theme]` block — night keeps
+a dark violet flower with a light glyph, Day a soft lavender with dark ink, Dawn a
 plum, Navy a deep blue — and `js/bento/theme.js` **derives** the same eight for
 Custom (`badgePair()`), moving the flower away from its ink until the pair clears
-4.5:1. The glyph never takes a tint of the page, so it cannot sink into the shape
-behind it on any of the five palettes; `off` is the only deliberately dim pair
-(2.4–3.5:1). `BentoPalette.kt` carries the identical eight values per palette and
-the same solve for Custom, and `BentoIconBadge.kt` draws the same nine circles.
+4.5:1. The six tints are palette-independent, and the sheet's ink on every tint
+clears 9:1, so a tinted badge reads on all five palettes. `BentoPalette.kt`
+carries the identical eight icon values per palette and the same solve for Custom.
 
 The badge is **Bento-only**. Classic's `js/ui.js` draws bare 1.6-stroke glyphs,
 `LineIcons.kt` and `BentoIcon` in Classic mode do the same, and the shared
 `chart.js` picks its factory from `document.documentElement.dataset.bentoUi`, so
-the same chart module shows flowers on `/bento.html` and plain glyphs on `/`.
-`icon(name, size, { state })` and `BentoGlyph(..., state = …)` expose the four
-voices; semantic names (`trash`, `alert`, `bug`, …) pick `danger` on their own.
+the same chart module shows sheet badges on `/bento.html` and plain glyphs on `/`.
+`icon(name, size, { state, tone, shape, quiet })` and
+`BentoGlyph(..., state = …, shape = …, quiet = …)` expose the voices; semantic
+names (`trash`, `alert`, `bug`, …) still pick `danger` on their own.
 
 The sheet is the **whole vocabulary**, not just the drawer: the drawing tools the
-chart asks for are drawn as sheet marks too — `cursor`, `trend`, `ray`,
-`extended`, `hline`, `vline`, `rect`, `ellipse`, `fib`, `channel`, `measure`,
+chart asks for are drawn as marks too — `cursor`, `trend`, `ray`, `extended`,
+`hline`, `vline`, `rect`, `ellipse`, `fib`, `channel`, `measure`,
 `longPosition`, `shortPosition`, `eraser`, the level cues `arrowUpBar` /
 `arrowDownBar`, and the style rows `group` / `ungroup` / `lineStyle` /
 `lineWeight` / `channelWidth` / `attach` / `paperclip` / `indicators` / `candle` /
@@ -87,15 +116,57 @@ chart asks for are drawn as sheet marks too — `cursor`, `trend`, `ray`,
 `playTrail` / `rewind` / `smile` / `stop`. None of them falls back to the link
 glyph any more, on either side. On the phone `ChartIconButton` and the rail's
 `ToolRow` draw through `BentoGlyph` whenever Bento is on and the sheet has the
-name (an active tool is the `on` voice, so no tile sits behind the flower and
-takes its colour); anything the sheet does not draw still falls back to
-`LineIcon`. The browser's chart surface keeps Classic's bare glyphs, because on
-`/bento.html` it is Classic's own canvas under Classic's scoped stylesheet.
+name; anything the sheet does not draw still falls back to `LineIcon`. The
+browser's chart surface keeps Classic's bare glyphs, because on `/bento.html` it
+is Classic's own canvas under Classic's scoped stylesheet.
 
-`tools/tests/check-bento-icons.py` checks all five palettes (both Custom
-extremes included) for contrast, the single silhouette, native/web token parity
-and the Classic exclusion; `tools/tests/bento-analysis-icons-browser.cjs` reads
-the rendered flower and ink in a real browser.
+`tools/tests/check-bento-icons.py` checks the sheet's pairs and unique pairs, the
+tint contrast, native/web parity, the vector-only rule and the Classic exclusion;
+`tools/tests/check-bento-badges.py` holds the section rules and the danger
+override; `tools/tests/bento-analysis-icons-browser.cjs` reads the rendered badge
+in a real browser.
+
+## Every field is a tile
+
+The approved form-fields sheet (screen 10) is one sentence of policy: wherever the
+app takes input from the user, the field is the sheet's tile. Not one screen.
+
+A tile is a soft rounded slab with four parts and no second border inside it:
+
+| Part | What it is |
+| --- | --- |
+| badge | the field's own icon, from the sheet's catalogue |
+| label | a mono, uppercase line naming what is being asked |
+| value | the big value, in the display face; placeholders sit in the dim ink |
+| chrome | the control is border-less and transparent — the tile owns the box |
+
+Four states, exactly as printed: resting, **focus** (action-colour border, a 4 px
+halo of the same colour, the badge turning lime with it, and a lighter wash),
+**error** (the rose voice, label included) and **off** (dashed, dimmed, no text
+cursor). A picker keeps the phone's own wheel under an invisible `<select>` and
+shows the chosen value plus a chevron badge. A number tile adds a tinted wash and
+a `−`/`+` pair — entry on sky, stop on rose, target on mint, exit on lilac — which
+is what the journal's four levels are drawn with.
+
+The coverage is enforced, not assumed:
+
+- **Web** — `js/bento/kit.js` owns `field()`, `input()`, `textarea()`, `select()`,
+  `search()` and `numberTile()`, and all of them return the tile. `input()` also
+  forwards `value`, `focus()`, `setSelectionRange()` and `input`/`change`
+  listeners to the control it wraps (`tile.inputEl`), so the screens kept their
+  code while their fields changed shape. Nothing under `js/bento/` builds a text
+  control of its own; the only raw inputs left are file pickers and colour probes.
+- **Phone** — `BentoInput`, `BentoTextArea`, `BentoSelectField` and
+  `BentoNumberTile` in `BentoDesign.kt`, plus `BentoSearchField`. No screen holds
+  a bare `BasicTextField`: `tools/tests/check-bento-fields.py` fails if one does.
+
+The badge is chosen by meaning, from one catalogue shared by both documents
+(`FIELD_ICONS` in `kit.js`, `bentoFieldIcon()` in `BentoDesign.kt`): an instrument
+field wears `markets`, a date `cal`, a strategy `tag`, notes `note`, a pairing code
+`shield`. Callers pass `icon:` when they know better. The tile's fill is a wash of
+the palette's own ink (`--bento-field`, `bento.field`) so the tile lifts on Day as
+well as Night without a fifth hand-picked colour; the focus halo is the action
+colour at 16 %, and the token is `--bento-field-ring`.
 
 ## One backend, two complete front ends
 

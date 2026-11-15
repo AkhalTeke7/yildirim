@@ -1,6 +1,7 @@
 package com.pricealert.dossier.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
 /**
  * The native Bento document's palette — a literal transcription of the five
@@ -80,6 +81,17 @@ data class BentoColors(
     /** Older shared components still ask for the kit's "action" names. */
     val action: Color get() = accent
     val onAction: Color get() = onAccent
+
+    /**
+     * A field tile's fill: a 4 % wash of the palette's own ink over the raised
+     * surface — the native twin of `--bento-field` in bento.css, which is the
+     * same `color-mix`. On Day the ink is dark, so the tile still lifts off the
+     * paper instead of needing a fifth hand-picked colour.
+     */
+    val field: Color get() = ink.copy(alpha = 0.04f).compositeOver(surface2)
+
+    /** The tile once it has focus: the same wash at 8 %. */
+    val fieldFocus: Color get() = ink.copy(alpha = 0.08f).compositeOver(surface2)
 }
 
 /* ------------------------------------------------------------------ Night */

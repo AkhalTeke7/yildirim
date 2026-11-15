@@ -33,7 +33,7 @@ import {
   clampLookbackMonths, nextSpeed,
 } from '../replay-timeframes.js';
 import {
-  btn, chip, crumb, el, eyebrow, hint, input, label, mono, openSheet, render,
+  btn, chip, crumb, el, eyebrow, hint, input, label, mono, numberTile, openSheet, render,
   scrollRow, select, textarea, tile, titleRow, candleChart, bar, toast,
 } from './kit.js';
 
@@ -156,12 +156,14 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
   const fields = {
     pair: input({ value: draft.pair, label: 'Instrument', onInput: (v) => { draft.pair = v; } }),
     date: input({ value: draft.journalDate, label: 'Date YYYY-MM-DD', mono: true, onInput: (v) => { draft.journalDate = v; } }),
-    direction: select(directionChoices, draft.direction, (v) => { draft.direction = v; }),
-    result: select(outcomeChoices, draft.result, (v) => { draft.result = v; }),
-    entry: input({ value: draft.entry, label: 'Entry', mono: true, onInput: (v) => { draft.entry = v; } }),
-    stop: input({ value: draft.stop, label: 'Stop', mono: true, onInput: (v) => { draft.stop = v; } }),
-    target: input({ value: draft.target, label: 'Target', mono: true, onInput: (v) => { draft.target = v; } }),
-    exit: input({ value: draft.exit, label: 'Exit', mono: true, onInput: (v) => { draft.exit = v; } }),
+    direction: select(directionChoices, draft.direction, (v) => { draft.direction = v; }, { label: 'Direction', icon: 'posup' }),
+    result: select(outcomeChoices, draft.result, (v) => { draft.result = v; }, { label: 'Outcome', icon: 'tick' }),
+    // The four levels are the sheet's number tiles: entry on sky, stop on rose,
+    // target on mint, exit on lilac — the same four the form-fields sheet prints.
+    entry: numberTile({ value: draft.entry, label: 'Entry', icon: 'entry', tone: 'sk', step: 0.5, onInput: (v) => { draft.entry = v; } }),
+    stop: numberTile({ value: draft.stop, label: 'Stop', icon: 'stop', tone: 'ro', step: 0.5, onInput: (v) => { draft.stop = v; } }),
+    target: numberTile({ value: draft.target, label: 'Target', icon: 'target', tone: 'mi', step: 0.5, onInput: (v) => { draft.target = v; } }),
+    exit: numberTile({ value: draft.exit, label: 'Exit', icon: 'exit', tone: 'la', step: 0.5, onInput: (v) => { draft.exit = v; } }),
     risk: input({ value: draft.risk, label: 'Risk', mono: true, onInput: (v) => { draft.risk = v; } }),
     pnl: input({ value: draft.pnl, label: 'P&L', mono: true, onInput: (v) => { draft.pnl = v; } }),
     timeframe: input({ value: draft.timeframe, label: 'Timeframe', placeholder: '15M', onInput: (v) => { draft.timeframe = v; } }),
@@ -171,7 +173,7 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
     exitReason: textarea({ value: draft.exitReason, label: 'Exit reason', onInput: (v) => { draft.exitReason = v; } }),
     emotion: input({ value: draft.emotion, label: 'Emotion', onInput: (v) => { draft.emotion = v; } }),
     mistake: textarea({ value: draft.mistake, label: 'Lesson or mistake', onInput: (v) => { draft.mistake = v; } }),
-    journal: select([], draft.journal, (v) => { draft.journal = v; }),
+    journal: select([], draft.journal, (v) => { draft.journal = v; }, { label: 'Journal', icon: 'journal' }),
     quickStrategy: input({ label: 'Quick add strategy', placeholder: 'Breakout' }),
   };
   fields.direction.setAttribute('aria-label', 'Direction');
@@ -182,7 +184,9 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
     const choices = new Map([['live', 'Live'], ['backtest', 'Backtest']]);
     folders.forEach((folder) => { if (folder.id) choices.set(String(folder.id), folder.name || folder.id); });
     if (!choices.has(draft.journal)) choices.set(draft.journal, draft.journal);
-    render(fields.journal, ...[...choices].map(([id, name]) => el('option', { value: id, text: name })));
+    // The picker's options belong to the control inside the tile; repainting
+    // the tile itself would throw its badge and label away.
+    render(fields.journal.inputEl, ...[...choices].map(([id, name]) => el('option', { value: id, text: name })));
     fields.journal.value = draft.journal;
   }
   paintFolders();

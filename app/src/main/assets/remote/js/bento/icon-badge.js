@@ -1,37 +1,35 @@
 /**
- * Bento's icon badge — one flower, three voices.
+ * Bento's icon badge — the sheet's sixteen silhouettes, four voices.
  *
- * Every Bento icon sits in the same nine-lobed flower and the flower is the
- * *only* decoration: no second silhouette, no per-icon pastel. The petals are
- * filled from the palette (`--bento-icon-flower*` in bento.css, derived by
- * js/bento/theme.js for Custom) and the glyph is drawn in that flower's own ink
- * token, never in a tint of the page — so a small pictogram can never sink into
- * the shape behind it, on any of the five palettes.
+ * Every icon on the approved sheet owns a **pair**: one of the sixteen badge
+ * silhouettes and one of the six soft tints, and no two icons share a pair. The
+ * glyph is the sheet's two-tone drawing in the sheet's deep ink, so the
+ * pictogram can never sink into the shape behind it — a tint is a backing, the
+ * ink is always the readable half.
  *
- *   default  the resting flower of this palette (dark violet at night, a soft
- *            lavender on the paper palette, plum at dawn, blue at sea)
+ *   (a tone) the sheet's own pair for that icon: its silhouette, its tint
  *   on       the palette's action colour: the icon that is currently chosen
- *   danger   the rose voice: delete, warning, stop
+ *   danger   the rose voice: delete, warning, stop (and always the squircle)
  *   off      the dimmed pair for a disabled control
  *
- * This module is Bento-only. Classic keeps its own line set in js/ui.js and the
- * shared chart draws bare glyphs there; see `bentoIconFactory()` in chart.js.
+ * Dense chrome — a tool rail, a segmented control — goes quiet instead: bento.css
+ * paints those badges in the palette's resting flower, which is the sheet's own
+ * "quiet" row. This module is Bento-only: Classic keeps its line set in
+ * js/ui.js and `bentoIconFactory()` in chart.js picks the style per document.
  */
+import { SHEET_SHAPES, SHAPE_PARTS } from './icon-sheet.js';
+
 const NS = 'http://www.w3.org/2000/svg';
 
 /**
- * The five silhouettes the kit draws behind a glyph, each in its own 100-unit
- * box, taken from the artifact's dossier view — where the backing shape is part
- * of the meaning: a date sits on the flower, a timeframe on the tilted squircle,
- * strategies on the cloud, tags on the diamond.
+ * The silhouettes a caller may name.
  *
- *   flower    nine soft circles — the kit's own mark
- *   wave      the single scalloped path — the brand's flower, one line
- *   squircle  a 76-unit square, 28 radius, tilted 14° — measurement
- *   cloud     three lobes over a bar — groups and lists
- *   diamond   two rounded squares, one turned 45° — labels
+ * The first sixteen are the sheet's (`sh0`…`sh15`) in its own order; `wave` is
+ * the kit's one-line scalloped flower, kept because the brand marks and the
+ * dossier's date cells were drawn with it and a silhouette is a meaning, not a
+ * decoration to swap out from under them.
  */
-export const BADGE_SHAPES = ['flower', 'wave', 'squircle', 'cloud', 'diamond'];
+export const BADGE_SHAPES = [...SHEET_SHAPES, 'wave'];
 
 /** Which silhouette a section wears. Danger overrides all of them. */
 export const SHAPE_FOR_SECTION = {
@@ -68,7 +66,11 @@ const STATE_CLASS = {
 
 function node(tag, attrs = {}) {
   const element = document.createElementNS(NS, tag);
-  Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, String(value)));
+  Object.entries(attrs).forEach(([key, value]) => {
+    // A null means "the sheet does not set this" — never the string "null".
+    if (value === null || value === undefined || value === false) return;
+    element.setAttribute(key, String(value));
+  });
   return element;
 }
 
@@ -90,12 +92,44 @@ const WAVE_D = 'M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 
   + '-11 1-16 3-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16'
   + ' 11-1 16-3 8-8 14-8z';
 
-/** An ellipse is not available in the kit's vocabulary; every lobe is a circle. */
+/** The sheet's `cloud`: three lobes over one bar, in the 100-unit box. */
 function cloudGroup() {
   const group = node('g', {});
-  [[30, 58, 22], [52, 42, 26], [74, 58, 20]].forEach(([cx, cy, r]) => group.appendChild(node('circle', { cx, cy, r })));
-  group.appendChild(node('rect', { x: 30, y: 56, width: 44, height: 24, rx: 12 }));
+  [[28, 62, 20], [50, 44, 25], [73, 62, 19]].forEach(([cx, cy, r]) => group.appendChild(node('circle', { cx, cy, r })));
+  group.appendChild(node('rect', { x: 28, y: 54, width: 45, height: 28 }));
   return group;
+}
+
+/**
+ * Draw one of the sheet's silhouettes into `group`, in the 100-unit box.
+ *
+ * The three primitives are the three the sheet uses: circles (every lobed
+ * flower), rounded squares (with the sheet's rotations) and one closed path
+ * that is a fill plus a fat round-joined line — the hexagon, octagon and
+ * shield, which the sheet draws that way so their corners come out soft.
+ */
+function appendShapeParts(group, parts, fill) {
+  parts.forEach((part) => {
+    if (part[0] === 'dot') {
+      group.appendChild(node('circle', { cx: part[1], cy: part[2], r: part[3] }));
+    } else if (part[0] === 'box') {
+      const [, x, y, w, h, rx, rotate] = part;
+      group.appendChild(node('rect', {
+        x, y, width: w, height: h, rx,
+        transform: rotate ? `rotate(${rotate} 50 50)` : null,
+      }));
+    } else {
+      const [, d, stroke] = part;
+      group.appendChild(node('path', {
+        d,
+        fill: 'currentColor',
+        stroke: stroke ? 'currentColor' : null,
+        'stroke-width': stroke || null,
+        'stroke-linejoin': stroke ? 'round' : null,
+      }));
+    }
+  });
+  if (fill) group.style.fill = fill;
 }
 
 /** The silhouette [shape] in the caller's 100-unit box. Decorative, not semantic. */
@@ -108,32 +142,68 @@ export function appendBadgeShape(svg, shape = 'flower', fill = null) {
   });
   // A badge is painted by its own tokens in bento.css; a bare letter mark has
   // no badge around it, so it takes the colour it is handed.
-  if (fill) group.style.fill = fill;
-  if (resolved === 'flower') PETALS.forEach(([cx, cy, r]) => group.appendChild(node('circle', { cx, cy, r })));
-  else if (resolved === 'wave') group.appendChild(node('path', { d: WAVE_D }));
-  else if (resolved === 'squircle') {
-    group.appendChild(node('rect', {
-      x: 12, y: 12, width: 76, height: 76, rx: 28, transform: 'rotate(14 50 50)',
-    }));
-  } else if (resolved === 'cloud') group.appendChild(cloudGroup());
-  else {
-    group.appendChild(node('rect', { x: 18, y: 18, width: 64, height: 64, rx: 18 }));
-    group.appendChild(node('rect', { x: 18, y: 18, width: 64, height: 64, rx: 18, transform: 'rotate(45 50 50)' }));
+  if (resolved === 'wave') {
+    if (fill) group.style.fill = fill;
+    group.appendChild(node('path', { d: WAVE_D }));
+  } else if (resolved === 'cloud') {
+    // The sheet's cloud is one group, so the bar stays under the three lobes.
+    const inner = cloudGroup();
+    if (fill) inner.style.fill = fill;
+    group.appendChild(inner);
+  } else if (SHAPE_PARTS[resolved]) {
+    appendShapeParts(group, SHAPE_PARTS[resolved], fill);
+  } else if (fill) {
+    group.style.fill = fill;
   }
   svg.appendChild(group);
 }
 
 /**
- * Wrap one 24-unit glyph in the flower.
+ * Paint the sheet's two-tone glyph into the middle half of the badge.
  *
- * `paths` stays the caller's own artwork (the poster has one picture per
- * action); only the surround and its colours come from here.
+ * The 24-unit box is translated to (25, 25) and scaled by 2.0833, exactly as
+ * the sheet places it: the drawing therefore keeps the sheet's proportions at
+ * every badge size, and because it is a path — not a bitmap — asking for a
+ * 120 px badge is as sharp as asking for a 22 px one.
  */
-export function iconBadge(name, paths, size, filled = false, strokeWidth = 2.3, state = null, shape = null) {
+export function appendSheetGlyph(svg, art, strokeWidth = 2.2) {
+  const glyph = node('g', {
+    class: 'b-icon-badge__glyph',
+    transform: 'translate(25 25) scale(2.0833)',
+    'data-filled': (art.fill || []).length ? 'true' : 'false',
+    fill: 'none',
+    stroke: 'none',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  // The 28 % backing tone goes under the line, never over it.
+  (art.fill || []).forEach((d) => glyph.appendChild(node('path', { d, fill: 'currentColor', 'fill-opacity': '.28' })));
+  (art.solid || []).forEach((d) => glyph.appendChild(node('path', { d, fill: 'currentColor' })));
+  (art.stroke || []).forEach((d, index) => glyph.appendChild(node('path', {
+    d,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': (art.widths && art.widths[index]) || strokeWidth,
+  })));
+  svg.appendChild(glyph);
+}
+
+/**
+ * Wrap one 24-unit glyph in one of the sheet's silhouettes.
+ *
+ * `paths` stays the caller's own artwork for the ninety-odd marks the sheet
+ * does not name (the poster has one picture per action); `art` is the sheet's
+ * own two-tone drawing, and it wins when present. Only the surround and its
+ * colours come from here.
+ */
+export function iconBadge(name, paths, size, filled = false, strokeWidth = 2.3, state = null, shape = null, art = null, tone = null) {
   const resolved = iconBadgeState(name, state);
   // Danger takes the tilted squircle whatever the section asked for: a stop is
   // never the same silhouette as the thing it stops.
-  const silhouette = resolved === 'danger' ? 'squircle' : (shape || 'flower');
+  const silhouette = resolved === 'danger'
+    ? 'squircle'
+    : (shape || (art && art.shape) || 'flower');
+  const tint = tone || (art && art.tone) || null;
   const svg = node('svg', {
     viewBox: '0 0 100 100',
     width: Math.round(size * 1.35),
@@ -143,12 +213,17 @@ export function iconBadge(name, paths, size, filled = false, strokeWidth = 2.3, 
     'data-icon': name,
     'data-badge-state': resolved,
     'data-badge-shape': BADGE_SHAPES.includes(silhouette) ? silhouette : 'flower',
+    'data-badge-tone': tint,
   });
   svg.style.flexShrink = '0';
   appendBadgeShape(svg, silhouette);
 
-  // 24 units inside the middle half of the flower, exactly as in the sheet:
-  // a 2.3 stroke at that scale is the kit's one icon weight.
+  if (art) {
+    appendSheetGlyph(svg, art, strokeWidth);
+    return svg;
+  }
+
+  // A caller's own artwork: 24 units inside the middle half of the badge.
   const glyph = node('g', {
     class: 'b-icon-badge__glyph',
     transform: 'translate(25 25) scale(2.0833)',
@@ -161,5 +236,33 @@ export function iconBadge(name, paths, size, filled = false, strokeWidth = 2.3, 
   });
   paths.forEach((d) => glyph.appendChild(node('path', { d })));
   svg.appendChild(glyph);
+  return svg;
+}
+
+/**
+ * A sheet glyph with no badge at all — the bare 24-unit line the chart, the
+ * spinner and every inline mark use. Exported so a caller that must keep a
+ * tight optical size does not have to reach into a badge for its drawing.
+ */
+export function sheetGlyph(art, size = 18, strokeWidth = 2) {
+  const svg = node('svg', {
+    viewBox: '0 0 24 24',
+    width: size,
+    height: size,
+    class: 'b-sheet-glyph',
+    'aria-hidden': 'true',
+    fill: 'none',
+    stroke: 'none',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
+  (art.fill || []).forEach((d) => svg.appendChild(node('path', { d, fill: 'currentColor', 'fill-opacity': '.28' })));
+  (art.solid || []).forEach((d) => svg.appendChild(node('path', { d, fill: 'currentColor' })));
+  (art.stroke || []).forEach((d, index) => svg.appendChild(node('path', {
+    d,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': (art.widths && art.widths[index]) || strokeWidth,
+  })));
   return svg;
 }

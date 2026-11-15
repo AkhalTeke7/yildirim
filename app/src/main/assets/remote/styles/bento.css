@@ -102,6 +102,24 @@
   --bento-icon-danger-ink: #ff9fbe;
   --bento-icon-off: #1a1524;
   --bento-icon-off-ink: #6b6380;
+  /* The sheet's six soft tints, and the one ink that sits on them. These are
+     the sheet's own values rather than palette tokens: a tint is a backing for
+     a drawing, and the drawing is always the sheet's deep ink, so the pair
+     clears 8:1 on every palette and never needs re-solving for Day or Dawn. */
+  --bento-tint-pe: #ffb08a;
+  --bento-tint-am: #ffc65c;
+  --bento-tint-mi: #6fe0b4;
+  --bento-tint-la: #cfc3ff;
+  --bento-tint-sk: #a9c8ff;
+  --bento-tint-ro: #ff9db8;
+  --bento-tint-ink: #1b1426;
+  /* Field tiles: a wash of the palette's own ink over the raised surface, so
+     the tile lifts on Day as well as Night without a fifth hand-picked colour,
+     and a focus halo that is the action colour at 16 %. */
+  --bento-field: color-mix(in srgb, var(--ink) 4%, var(--surface-2));
+  --bento-field-focus: color-mix(in srgb, var(--ink) 8%, var(--surface-2));
+  --bento-field-ring: color-mix(in srgb, var(--accent) 16%, transparent);
+  --bento-field-ring-error: color-mix(in srgb, var(--rose) 16%, transparent);
   color-scheme: dark;
 }
 
@@ -428,8 +446,29 @@ p { margin: 0; }
   overflow: visible;
 }
 .b-icon-badge__shape { fill: var(--i-badge-fill); }
-.b-icon-badge__glyph { color: var(--i-badge-ink); stroke: var(--i-badge-ink); }
-.b-icon-badge__glyph[data-filled='true'] { fill: var(--i-badge-ink); stroke: none; }
+/* The glyph paints itself now — the sheet is a two-tone drawing (a 28 % fill
+   under a line), so its paths carry their own fill and stroke and this rule
+   only hands them the ink. */
+.b-icon-badge__glyph { color: var(--i-badge-ink); }
+.b-sheet-glyph { color: inherit; }
+
+/* One pair per icon: the sheet's silhouette and the sheet's tint. Six tints,
+   so a badge is coloured by *which* icon it is, not by where it sits. */
+.b-icon-badge[data-badge-tone='pe'] { --i-badge-fill: var(--bento-tint-pe); --i-badge-ink: var(--bento-tint-ink); }
+.b-icon-badge[data-badge-tone='am'] { --i-badge-fill: var(--bento-tint-am); --i-badge-ink: var(--bento-tint-ink); }
+.b-icon-badge[data-badge-tone='mi'] { --i-badge-fill: var(--bento-tint-mi); --i-badge-ink: var(--bento-tint-ink); }
+.b-icon-badge[data-badge-tone='la'] { --i-badge-fill: var(--bento-tint-la); --i-badge-ink: var(--bento-tint-ink); }
+.b-icon-badge[data-badge-tone='sk'] { --i-badge-fill: var(--bento-tint-sk); --i-badge-ink: var(--bento-tint-ink); }
+.b-icon-badge[data-badge-tone='ro'] { --i-badge-fill: var(--bento-tint-ro); --i-badge-ink: var(--bento-tint-ink); }
+/* `quiet` is the sheet's own quiet row: the palette's resting flower. */
+.b-icon-badge[data-badge-tone='quiet'] { --i-badge-fill: var(--bento-icon-flower); --i-badge-ink: var(--bento-icon-flower-ink); }
+/* Dense chrome goes quiet — the sheet's own "quiet" row: the palette's resting
+   flower. A tool rail is a column of marks, and sixteen tints in it would read
+   as a swatch board rather than a toolbar. */
+:is(.b-tool, .b-tool-rail__btn, .b-tools, .b-swatch-row, .b-chart-tools) .b-icon-badge {
+  --i-badge-fill: var(--bento-icon-flower, #221b30);
+  --i-badge-ink: var(--bento-icon-flower-ink, #f2eefc);
+}
 .b-icon-badge.is-on { --i-badge-fill: var(--bento-icon-on, #c9ff36); --i-badge-ink: var(--bento-icon-on-ink, #17210a); }
 .b-icon-badge.is-danger { --i-badge-fill: var(--bento-icon-danger, #3c1730); --i-badge-ink: var(--bento-icon-danger-ink, #ff9fbe); }
 .b-icon-badge.is-off { --i-badge-fill: var(--bento-icon-off, #1a1524); --i-badge-ink: var(--bento-icon-off-ink, #6f6885); }
@@ -638,6 +677,115 @@ p { margin: 0; }
 .b-toggle.is-on { background: var(--accent); border-color: transparent; }
 .b-toggle.is-on::before { transform: translateX(27px); background: var(--on-accent); }
 
+/* Every field is a tile — the form-fields sheet's one shape.
+   A soft rounded tile carries the badge of what is being asked for, a mono
+   label and a big value; the control itself is invisible chrome inside it. On
+   focus the tile takes the action colour, its badge turns lime with it, and a
+   4 px halo of the same colour says "you are here" without a second border.
+   The control keeps its class names (`b-input`, `b-select`, `b-textarea`) so
+   every existing rule that reaches for one still finds it. */
+.b-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 74px;
+  padding: 11px 16px 11px 11px;
+  border-radius: 28px;
+  background: var(--bento-field);
+  border: 1px solid var(--hairline);
+  transition: border-color .15s, box-shadow .15s, background .15s;
+  cursor: text;
+}
+.b-field__badge { width: 46px; height: 46px; }
+.b-field__text { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0; }
+.b-field__label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-field__value {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -.03em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-field__hint { font-size: 11.5px; line-height: 1.35; color: var(--ink-dim); }
+.b-field__key {
+  flex: none;
+  padding: 6px 11px;
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink-dim);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: .1em;
+}
+.b-field :is(.b-input, .b-textarea, .b-select) {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  outline: none;
+  color: var(--ink);
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -.03em;
+  line-height: 1.25;
+}
+.b-field :is(.b-input, .b-textarea, .b-select)::placeholder { color: var(--ink-dim); font-weight: 600; }
+.b-field .b-input--mono, .b-field .b-textarea--mono { font-family: 'JetBrains Mono', monospace; letter-spacing: -.01em; font-weight: 600; font-size: 18px; }
+.b-field .b-textarea { min-height: 92px; resize: none; font-weight: 600; font-size: 16px; line-height: 1.45; letter-spacing: -.01em; }
+.b-field--notes { align-items: flex-start; padding-top: 13px; }
+.b-field--notes .b-field__badge { margin-top: 2px; }
+.b-field:focus-within {
+  border-color: var(--accent);
+  background: var(--bento-field-focus);
+  box-shadow: 0 0 0 4px var(--bento-field-ring);
+}
+.b-field:focus-within .b-icon-badge {
+  --i-badge-fill: var(--accent);
+  --i-badge-ink: var(--on-accent);
+}
+.b-field.is-error { border-color: var(--rose); box-shadow: 0 0 0 4px var(--bento-field-ring-error); }
+.b-field.is-error .b-field__label { color: var(--rose); }
+.b-field.is-off { background: var(--surface); border-style: dashed; border-color: var(--hairline); cursor: not-allowed; }
+.b-field.is-off .b-icon-badge { --i-badge-fill: var(--bento-icon-off); --i-badge-ink: var(--bento-icon-off-ink); }
+.b-field.is-off :is(.b-input, .b-textarea, .b-select) { color: var(--ink-dim); }
+.b-field--pick { cursor: pointer; }
+.b-field--pick .b-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.b-field--pick .b-field__chev { width: 30px; height: 30px; flex: none; }
+.b-field--search {
+  border-radius: 999px;
+  min-height: 78px;
+  padding-left: 13px;
+  background: var(--bento-field-focus);
+}
+.b-field--search .b-field__badge { width: 50px; height: 50px; }
+.b-field--search :is(.b-input, .b-textarea) { font-size: 19px; font-weight: 600; }
+.b-field--row { flex: 1 1 100%; }
+.b-field--inline { min-height: 62px; border-radius: 22px; padding: 8px 14px 8px 9px; gap: 10px; }
+.b-field--inline .b-field__badge { width: 38px; height: 38px; }
+.b-field--inline :is(.b-input, .b-textarea, .b-select) { font-size: 16px; }
+.b-field--plain .b-field__label { display: none; }
+
+/* A field's tight variant: the same tile with the label inline, for a sheet
+   header or a row of filters where 74 px would be two rows of chrome. */
 .b-input, .b-textarea, .b-select {
   width: 100%;
   border: 1px solid var(--hairline);
@@ -653,6 +801,78 @@ p { margin: 0; }
 .b-input::placeholder, .b-textarea::placeholder { color: var(--ink-dim); }
 .b-search { display: flex; align-items: center; gap: 10px; border-radius: 999px; padding-inline: 18px; }
 .b-search .b-input { border: 0; background: transparent; padding-inline: 0; }
+
+/* Number tile — the sheet's level tile: a tinted wash, its own badge, a mono
+   value and a −/+ pair. Used for entry, stop, target and exit. */
+.b-numtile {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 190px;
+  min-width: 0;
+  padding: 14px 14px 12px 12px;
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--tint, var(--surface-2)) 16%, var(--surface-2));
+  border: 1px solid var(--hairline);
+  transition: border-color .15s, box-shadow .15s;
+}
+.b-numtile:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--bento-field-ring); }
+.b-numtile__top { display: flex; align-items: center; gap: 9px; }
+.b-numtile__badge { width: 34px; height: 34px; }
+.b-numtile__label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
+}
+.b-numtile input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0 0 0 3px;
+  outline: none;
+  color: var(--ink);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -.04em;
+}
+.b-numtile input::placeholder { color: color-mix(in srgb, var(--ink) 25%, transparent); }
+.b-numtile__step { display: flex; gap: 7px; }
+.b-numtile__btn {
+  width: 36px;
+  height: 28px;
+  border-radius: 99px;
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+  font: 700 17px/28px 'Space Grotesk', sans-serif;
+  text-align: center;
+  padding: 0;
+  cursor: pointer;
+}
+.b-numtile__btn:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+
+/* The sheet's chips and tags, on Bento's palette. */
+.b-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 700 13px 'Space Grotesk', sans-serif;
+  cursor: pointer;
+}
+.b-tag.is-on { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 
 .b-stepper { display: flex; align-items: center; gap: 9px; }
 .b-stepper__btn { width: 46px; height: 46px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--surface-2); color: var(--ink); font-size: 22px; }

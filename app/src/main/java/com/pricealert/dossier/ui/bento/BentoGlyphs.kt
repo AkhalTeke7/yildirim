@@ -192,8 +192,13 @@ object BentoGlyphPaths {
 
     private val cache = mutableMapOf<String, List<Path>>()
 
-    /** True when the sheet really draws this mark; callers use it to fall back to Classic. */
-    fun has(name: String): Boolean = PATHS.containsKey(name)
+    /**
+     * True when the icon sheet really draws this mark; callers use it to fall
+     * back to Classic. The approved sheet's sixty-nine glyphs count even when
+     * the legacy 24-unit map does not name them, which is what keeps the chart
+     * rail from falling back to a line icon for a mark the sheet owns.
+     */
+    fun has(name: String): Boolean = BENTO_SHEET_GLYPHS.containsKey(name) || PATHS.containsKey(name)
 
     fun paths(name: String): List<Path> = synchronized(cache) {
         cache.getOrPut(name) {
@@ -204,14 +209,55 @@ object BentoGlyphPaths {
     }
 }
 
+/** Parsed sheet outlines, so a two-tone glyph is parsed once, not every frame. */
+private val sheetPathCache = mutableMapOf<String, Path>()
+
+private fun sheetPath(d: String): Path = synchronized(sheetPathCache) {
+    sheetPathCache.getOrPut(d) { PathParser().parsePathString(d).toPath() }
+}
+
 /**
- * The kit's glyph inside the one Bento flower.
+ * The sheet's glyph — a 28 % backing tone, its solid ink dots and one 2.2 line.
  *
- * The glyph takes the flower's own ink, not the caller's tint: a rose page tint
- * on a violet flower is exactly the clash the icon sheet rules out. `tint` is
- * therefore only read for its alpha (a disabled control still fades as a
- * whole), and `state` lets a caller say "this one is on" or "this one is off".
- * A bare glyph is used only where the caller already draws the flower itself.
+ * It is drawn straight into a 24-unit box and scaled by the caller's size, so
+ * the same drawing serves a 14 dp inline mark and a 120 dp hero badge: vectors
+ * do not get soft when they get big.
+ */
+@Composable
+private fun BentoSheetGlyphCanvas(
+    art: BentoSheetGlyph,
+    ink: Color,
+    modifier: Modifier,
+) {
+    Canvas(modifier) {
+        val factor = this.size.minDimension / 24f
+        scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
+            val backing = ink.copy(alpha = ink.alpha * 0.28f)
+            art.fill.forEach { d -> drawPath(sheetPath(d), backing) }
+            art.solid.forEach { d -> drawPath(sheetPath(d), ink) }
+            art.stroke.forEachIndexed { index, d ->
+                drawPath(
+                    sheetPath(d),
+                    ink,
+                    style = Stroke(
+                        width = art.widths.getOrElse(index) { 2.2f },
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One icon of the sheet: its pair, its two-tone drawing.
+ *
+ * `quiet` asks for the palette's resting flower instead of the sheet's tint —
+ * the sheet's own "quiet" row, for dense chrome where sixteen tints would read
+ * as a swatch board rather than a toolbar. A caller's `shape` still wins for a
+ * section that dresses all of its marks alike, and danger still forces the
+ * tilted squircle.
  */
 @Composable
 fun BentoGlyph(
@@ -221,25 +267,34 @@ fun BentoGlyph(
     tint: Color = Dossier.colors.muted,
     decorated: Boolean = true,
     state: BentoGlyphState = BentoGlyphState.DEFAULT,
-    /** Which silhouette this section wears; null keeps the kit's flower. */
+    /** Which silhouette this section wears; null keeps the sheet's own pair. */
     shape: BentoBadgeShape? = null,
     /** Print the silhouette as a watermark on a coloured card (the checklist groups). */
     flower: Color? = null,
     flowerInk: Color? = null,
+    /** Dense chrome: the palette's resting flower, not the icon's own tint. */
+    quiet: Boolean = false,
 ) {
+    val art = remember(name) { BENTO_SHEET_GLYPHS[name] }
     val paths = remember(name) { BentoGlyphPaths.paths(name) }
     val filled = remember(name) { name in BentoGlyphPaths.FILLED }
     if (decorated) {
-        val base = bentoBadgeStyle(name, state)
+        val base = bentoBadgeStyle(name, state, quiet)
         val badge = if (flower != null) base.copy(background = flower, ink = flowerInk ?: flower) else base
         // A danger mark is the tilted squircle whatever the section asked for.
         val silhouette = when {
             badge.state == BentoGlyphState.DANGER -> BentoBadgeShape.SQUIRCLE
-            else -> shape ?: BentoBadgeShape.FLOWER
+            else -> shape ?: art?.shape ?: BentoBadgeShape.FLOWER
         }
         BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha), silhouette) {
-            BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.5f), 2.3f)
+            if (art != null) {
+                BentoSheetGlyphCanvas(art, badge.ink, Modifier.fillMaxSize(0.5f))
+            } else {
+                BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.5f), 2.3f)
+            }
         }
+    } else if (art != null) {
+        BentoSheetGlyphCanvas(art, tint, modifier.size(size))
     } else {
         BentoGlyphCanvas(paths, filled, tint, modifier.size(size), 1.8f)
     }

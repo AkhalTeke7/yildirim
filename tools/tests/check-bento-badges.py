@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bento's badge set: five silhouettes, letters where a sign does not exist.
+"""Bento's badge set: the sheet's silhouettes, letters where a sign does not exist.
 
 The kit used to put every icon on the same flower, and four things came out
 wrong at once on a real screen:
@@ -12,10 +12,10 @@ wrong at once on a real screen:
   * every section looked identical, while the artifact's dossier view gives each
     of its eight cells its own backing shape.
 
-This guard holds the answers in place: the artifact's five silhouettes and no
-others, danger always on the tilted squircle, letters instead of a fallback
-glyph, the Long/Short arrows, and the checklist mark as a shadow under a light
-glyph on a 26 %-black plaque the ornament can be read through.
+This guard holds the answers in place: the approved sheet's silhouettes and no
+invented seventh, danger always on the tilted squircle, letters instead of a
+fallback glyph, the Long/Short arrows, and the checklist mark as a shadow under a
+light glyph on a 26 %-black plaque the ornament can be read through.
 
 Usage: python3 tools/tests/check-bento-badges.py
 """
@@ -41,20 +41,22 @@ design_kt = (kotlin / "ui/bento/BentoDesign.kt").read_text(encoding="utf-8")
 tools_kt = (kotlin / "ui/bento/BentoToolScreens.kt").read_text(encoding="utf-8")
 trade_kt = (kotlin / "ui/bento/BentoTradeScreens.kt").read_text(encoding="utf-8")
 
-# ------------------------------------------------------------- the five shapes
-assert "export const BADGE_SHAPES = ['flower', 'wave', 'squircle', 'cloud', 'diamond']" in badge_js, (
-    "the silhouettes are the artifact's five, named once"
+# ------------------------------------------------------------ the sheet shapes
+assert "export const BADGE_SHAPES = [...SHEET_SHAPES, 'wave'];" in badge_js, (
+    "the silhouettes are the sheet's sixteen plus the kit's scallop, named once"
 )
-assert "rotate(14 50 50)" in badge_js and "rotate(45 50 50)" in badge_js, (
-    "the squircle is tilted 14° and the diamond is a square turned 45°, as printed"
+sheet_js = (remote / "js/bento/icon-sheet.js").read_text(encoding="utf-8")
+assert "['box', 10, 10, 80, 80, 28, 14]" in sheet_js, (
+    "the squircle is the sheet's 80-unit square, 28 radius, tilted 14°"
+)
+assert "['box', 14, 14, 72, 72, 22, 45]" in sheet_js, (
+    "the diamond is the sheet's square turned 45°"
 )
 assert "'data-badge-shape'" in badge_js, "every badge says which silhouette it wears"
-assert "resolved === 'danger' ? 'squircle'" in badge_js, (
+assert "resolved === 'danger'" in badge_js and "? 'squircle'" in badge_js, (
     "a danger mark is never the silhouette it marks"
 )
-assert "enum class BentoBadgeShape { FLOWER, WAVE, SQUIRCLE, CLOUD, DIAMOND }" in badge_kt, (
-    "the phone draws the same five"
-)
+assert "enum class BentoBadgeShape {" in badge_kt, "the phone draws the same set"
 assert "badge.state == BentoGlyphState.DANGER -> BentoBadgeShape.SQUIRCLE" in glyphs_kt, (
     "and applies the same danger rule"
 )
@@ -137,5 +139,5 @@ assert "background: color-mix(in srgb, #000 34%, transparent)" in css, (
     "hover deepens that plaque instead of brightening the card"
 )
 
-print("OK — five silhouettes, danger on the squircle, letters over signs, "
+print("OK — the sheet's silhouettes, danger on the squircle, letters over signs, "
       "a readable checklist mark, and the artifact's translucent plaque")

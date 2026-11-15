@@ -921,3 +921,18 @@ body { background: var(--page); }
 @media (max-width: 1279px) {
   .b-desktop-link { font-size: 12px; }
 }
+
+/* Field tiles on wide screens — the tile owns the box, so the control inside it
+   keeps no chrome even where a desktop rule still styles `.b-input`/`.b-select`
+   for Classic's bare fields (replay row, filter row, alert editor). */
+.b-field :is(.b-input, .b-select, .b-textarea),
+.b-field :is(.b-input, .b-select, .b-textarea):focus {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: inherit;
+}
+.b-field { flex: 1 1 240px; }
+.b-field--search { flex: 1 1 100%; }
+.b-field .b-select { padding-right: 0; }

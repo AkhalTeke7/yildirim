@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -531,32 +530,24 @@ fun BentoAlertsScreen(
             }
             BentoTileCard(wide = true, pad = BentoPad.LARGE, art = "c") {
                 BentoLabel("Level")
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BasicTextField(
-                        value = target,
-                        onValueChange = { target = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = TextStyle(
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 34.sp,
-                            letterSpacing = (-1.2).sp,
-                            color = b.ink,
-                        ),
-                        cursorBrush = SolidColor(b.accent),
-                    )
-                    BentoCircleButton("minus", {
-                        val step = if (pair.fixed >= 4) 0.0010 else 0.50
-                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice ?: 0.0).minus(step).coerceAtLeast(step))
-                    }, size = 40.dp, variant = BentoCircleVariant.PLAIN)
-                    Spacer(Modifier.width(8.dp))
-                    BentoCircleButton("plus", {
-                        val step = if (pair.fixed >= 4) 0.0010 else 0.50
-                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice ?: 0.0) + step)
-                    }, size = 40.dp, variant = BentoCircleVariant.VIOLET)
-                }
+                // The level is the sheet's number tile: tinted wash, its own
+                // badge, a mono value and a −/+ pair — the same tile the web
+                // document prints for entry, stop, target and exit.
+                BentoNumberTile(
+                    label = "Level",
+                    value = target,
+                    onValueChange = { target = it },
+                    icon = "target",
+                    tint = BentoTint.LILAC,
+                    step = if (pair.fixed >= 4) 0.0010 else 0.50,
+                    onStep = { delta ->
+                        target = "%.${pair.fixed}f".format(
+                            Locale.US,
+                            ((target.toDoubleOrNull() ?: currentPrice ?: 0.0) + delta).coerceAtLeast(0.0),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BentoMono(currentPrice?.let { "now ${"%.${pair.fixed}f".format(Locale.US, it)}" } ?: "Live quote unavailable", color = b.inkDim)
                     if (delta != null) {

@@ -27,9 +27,16 @@ body { background: var(--page); }
 .b-desktop-brand .b-app-icon { width: 38px; height: 38px; }
 .b-desktop-sidebar__nav { display: grid; align-content: start; gap: 4px; overflow-y: auto; scrollbar-width: thin; min-height: 0; padding: 0 1px 15px; }
 .b-desktop-sidebar__nav > .b-eyebrow { font-size: 8px; margin: 12px 13px 5px; }
-.b-desktop-link { display: flex; align-items: center; gap: 11px; padding: 10px 13px; min-height: 38px; border-radius: 999px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
+.b-desktop-link { display: flex; align-items: center; gap: 11px; padding: 8px 13px; min-height: 46px; border-radius: 999px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
 .b-desktop-link > span { flex: 1; }
-.b-desktop-link > svg:last-child { opacity: .3; }
+/* A rail is a column of marks: each one is large enough to name its destination
+   without the label, and the chevron is the same size on every row. */
+.b-desktop-link > .b-icon-badge:first-child { width: 32px; height: 32px; }
+.b-desktop-link > .b-icon-badge:last-child { width: 26px; height: 26px; opacity: .5; }
+.b-desktop-link.is-active > .b-icon-badge:last-child { opacity: .75; }
+/* On the lime row the mark inverts: a dark flower with the action lime inside,
+   so the chosen destination keeps its drawing instead of losing it in the pill. */
+.b-desktop-link.is-active > .b-icon-badge:first-child { --i-badge-fill: var(--on-accent); --i-badge-ink: var(--accent); }
 .b-desktop-link:hover { background: var(--surface-2); color: var(--ink); }
 .b-desktop-link.is-active { background: var(--accent); color: var(--on-accent); }
 .b-desktop-connection { position: relative; margin-top: auto; display: grid; gap: 4px; text-align: left; padding: 16px; border: 0; border-radius: 20px; background: linear-gradient(115deg, var(--violet), var(--violet-soft)); color: var(--on-violet); overflow: hidden; min-height: 92px; }
@@ -268,7 +275,11 @@ body { background: var(--page); }
    has its own address/pairing column alongside devices and sessions. */
 .b-settings-layout { display: grid; grid-template-columns: 245px minmax(0, 1fr); gap: 18px; align-items: start; }
 .b-settings-nav { display: grid; gap: 10px; position: sticky; top: 16px; }
-.b-settings-nav a { display: flex; gap: 12px; align-items: center; padding: 18px 16px; border: 1px solid var(--hairline); border-radius: 22px; background: var(--surface); font-weight: 600; font-size: 13px; }
+.b-settings-nav a { display: flex; gap: 14px; align-items: center; padding: 16px; border: 1px solid var(--hairline); border-radius: 22px; background: var(--surface); font-weight: 600; font-size: 15px; min-height: 74px; }
+/* Five sections, five drawings large enough to tell apart: the rail's mark is
+   the section's face, so it is sized like a field's badge and never smaller. */
+.b-settings-nav .b-nav-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; }
+.b-settings-nav .b-nav-icon > svg { width: 44px; height: 44px; }
 .b-settings-nav a.is-active { border-color: var(--accent); background: var(--violet-soft); }
 .b-settings-nav a:nth-child(2) { background: var(--teal); color: var(--on-teal); }
 .b-settings-nav a:nth-child(3) { background: var(--navy); color: var(--on-navy); }
@@ -687,8 +698,9 @@ body { background: var(--page); }
 .b-chat-workspace .b-region--provider > .b-tile { display: grid; gap: 10px; }
 .b-chat-workspace .b-ai-composer > .b-tile { display: none; }
 .b-workspace--news > .b-workspace-column--context { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+/* Feedback is one column: the screenshot controls belong to the message, not
+   to a column beside it. */
 .b-route-view--feedback > .b-feedback-compose { grid-column: 1; grid-row: 3; }
-.b-route-view--feedback > .b-feedback-attachment { grid-column: 2; grid-row: 3; }
 .b-route-view--feedback > .b-btn { grid-column: 1; grid-row: 5; }
 .b-route-view--feedback > .b-hint:empty { display: none; }
 .b-feedback-compose .b-textarea { min-height: 240px; }
@@ -903,12 +915,17 @@ body { background: var(--page); }
 .b-workspace--chart-style.b-style-show-candles > .b-workspace-column--appearance { grid-column: 1 / -1; }
 .b-workspace--chart-style.b-style-show-candles > .b-workspace-column--background { display: none; }
 .b-route-view--feedback.b-feedback-page, .b-route-view--inbox.b-inbox-page { display: flex; flex-direction: column; align-items: stretch; }
-.b-feedback-body { grid-template-columns: minmax(0, 1.2fr) minmax(290px, .8fr); gap: 18px; }
-.b-feedback-page > .b-btn { width: min(100%, 540px); }
+/* A form is read top to bottom, so it is one centred column at a reading
+   width rather than a page-wide split that pushes the buttons into a corner. */
+.b-feedback-page { width: min(100%, 760px); margin-inline: auto; }
+.b-feedback-body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.b-feedback-page > .b-btn { width: 100%; }
+.b-feedback-page > .b-hint { text-align: center; }
 .b-inbox-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .b-route-view--inbox .b-inbox-card { min-height: 0; }
 @media (min-width: 1600px) { .b-inbox-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .b-feedback-body { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .b-feedback-page { width: 100%; } }
 @media (max-width: 800px) { .b-inbox-list { grid-template-columns: 1fr; } }
 
 /* --------------------------------------------------------------- legibility */

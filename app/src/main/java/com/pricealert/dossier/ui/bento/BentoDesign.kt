@@ -433,40 +433,26 @@ fun BentoTileCard(
             }
         }
         if (art.isNotEmpty()) {
+            // The ground of a card is a pattern of bubbles, not three fixed
+            // circles in three fixed corners: each card is dealt its own seats,
+            // sizes and tilts from a seed rolled once per run. See
+            // `js/bento/kit.js` for the browser's half of the same idea.
+            val bubbles = remember(art) { BentoBubbleField.deal(art.length) }
             Canvas(Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
-                val baseR = kotlin.math.min(w, kotlin.math.max(h * 1.1f, w * 0.48f))
-                val lightBlob = fg.copy(alpha = if (tone == BentoTone.LIME) 0.08f else if (b.dark) 0.11f else 0.09f)
-                val darkBlob = Color(0xFF0A0814).copy(alpha = if (tone == BentoTone.LIME) 0.09f else 0.16f)
-                if (art.contains('a')) {
+                bubbles.forEach { bubble ->
                     drawOrganicBlob(
-                        center = Offset(w * 0.90f, h * 0.12f),
-                        radius = baseR * 0.56f,
-                        color = lightBlob,
-                        lobes = 7,
-                        wobble = 0.15f,
-                        phase = 0.25f,
-                    )
-                }
-                if (art.contains('b')) {
-                    drawOrganicBlob(
-                        center = Offset(w * 0.82f, h * 1.04f),
-                        radius = baseR * 0.44f,
-                        color = if (b.dark) darkBlob else lightBlob,
-                        lobes = 6,
-                        wobble = 0.12f,
-                        phase = 1.1f,
-                    )
-                }
-                if (art.contains('c')) {
-                    drawOrganicBlob(
-                        center = Offset(w * 0.04f, h * 0.96f),
-                        radius = baseR * 0.48f,
-                        color = fg.copy(alpha = 0.055f),
-                        lobes = 9,
-                        wobble = 0.12f,
-                        phase = 0.7f,
+                        center = Offset(w * bubble.x, h * bubble.y),
+                        radius = bubble.radius * w,
+                        color = when {
+                            !bubble.light && b.dark -> Color(0xFF0A0814).copy(alpha = if (tone == BentoTone.LIME) 0.09f else 0.16f)
+                            !bubble.light -> fg.copy(alpha = if (tone == BentoTone.LIME) 0.08f else 0.09f)
+                            else -> fg.copy(alpha = if (tone == BentoTone.LIME) 0.09f else if (b.dark) 0.11f else 0.09f)
+                        },
+                        lobes = bubble.lobes,
+                        wobble = bubble.wobble,
+                        phase = bubble.phase,
                     )
                 }
             }
@@ -479,6 +465,62 @@ fun BentoTileCard(
                 Modifier.padding(pad.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) { content() }
+        }
+    }
+}
+
+/**
+ * The seats a card's bubbles are dealt.
+ *
+ * `seed` is rolled once when the process starts, so a restart is a new page
+ * while a recomposition keeps the card it is drawing. `used` is the pass: no
+ * two bubbles on the page share a coordinate, and the table clears itself so a
+ * long session cannot exhaust the seats. The browser's twin lives in
+ * `art()` in `js/bento/kit.js`.
+ */
+internal data class BentoBubble(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val lobes: Int,
+    val wobble: Float,
+    val phase: Float,
+    val light: Boolean,
+)
+
+internal object BentoBubbleField {
+    private val seed = kotlin.random.Random(System.nanoTime())
+    private val used = mutableListOf<Pair<Float, Float>>()
+
+    /** `count` bubbles for one card: varied, and never on an occupied seat. */
+    fun deal(count: Int): List<BentoBubble> {
+        if (used.size > 96) used.clear()
+        val safeCount = count.coerceIn(2, 5)
+        return List(safeCount) { index ->
+            var x = 0f
+            var y = 0f
+            var radius = 0f
+            var tries = 0
+            do {
+                x = -0.14f + seed.nextFloat() * 1.04f
+                y = -0.14f + seed.nextFloat() * 1.04f
+                radius = 0.16f + seed.nextFloat() * 0.24f
+                tries++
+            } while (tries < 24 && used.any { seat ->
+                val dx = seat.first - x
+                val dy = seat.second - y
+                kotlin.math.sqrt(dx * dx + dy * dy) < (radius + 0.2f) * 0.8f
+            })
+            used.add(x to y)
+            BentoBubble(
+                x = x,
+                y = y,
+                radius = radius,
+                lobes = 6 + (seed.nextFloat() * 4f).toInt(),
+                wobble = 0.11f + seed.nextFloat() * 0.05f,
+                phase = seed.nextFloat() * 6.28f,
+                light = index % 3 != 2,
+            )
         }
     }
 }
@@ -979,7 +1021,7 @@ fun BentoInput(
     ) {
         BentoGlyph(
             icon.ifBlank { bentoFieldIcon(label, placeholder) },
-            size = 32.dp,
+            size = 42.dp,
             flower = when {
                 !enabled -> b.iconOff
                 focused -> b.accent
@@ -1076,7 +1118,7 @@ fun BentoSelectField(
         ) {
             BentoGlyph(
                 icon.ifBlank { bentoFieldIcon(label) },
-                size = 32.dp,
+                size = 42.dp,
                 flower = when {
                     !enabled -> b.iconOff
                     focused -> b.accent
@@ -1111,9 +1153,13 @@ fun BentoSelectField(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            BentoGlyph("chevd", size = 18.dp, quiet = true)
+            BentoGlyph("chevd", size = 28.dp, quiet = true)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.background(b.surface),
+        ) {
             options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option, color = b.ink, fontFamily = Dossier.fonts.inter) },
@@ -1788,7 +1834,7 @@ fun BentoDrawer(
                             ) {
                                 BentoGlyph(
                                     route.icon,
-                                    size = 17.dp,
+                                    size = 26.dp,
                                     tint = if (isActive) b.onViolet else b.inkSoft,
                                     state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
                                 )
@@ -2072,17 +2118,18 @@ fun BentoEmptyState(title: String, text: String, modifier: Modifier = Modifier, 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(168.dp), contentAlignment = Alignment.Center) {
-            BentoFlowerMark(size = 130.dp, color = b.violet, glyphIcon = "bell", glyphColor = b.accent)
+        // One box, one mark, two satellites — everything inside its frame.
+        Box(Modifier.size(172.dp), contentAlignment = Alignment.Center) {
+            BentoFlowerMark(size = 116.dp, color = b.violet, glyphIcon = "bell", glyphColor = b.accent)
             BentoFlowerMark(
-                Modifier.align(Alignment.TopEnd).size(44.dp),
-                size = 44.dp,
+                Modifier.align(Alignment.TopEnd).size(40.dp),
+                size = 40.dp,
                 color = b.accent,
                 glyphColor = b.onAccent,
             )
             BentoFlowerMark(
-                Modifier.align(Alignment.BottomStart).size(30.dp),
-                size = 30.dp,
+                Modifier.align(Alignment.BottomStart).size(26.dp),
+                size = 26.dp,
                 color = b.rose,
                 glyphColor = b.onRose,
             )

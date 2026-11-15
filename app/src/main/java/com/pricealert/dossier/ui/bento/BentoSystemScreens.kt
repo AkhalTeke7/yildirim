@@ -111,7 +111,7 @@ private fun BentoSettingsIndexTile(
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             BentoLabel(entry.group)
-            BentoGlyph("chevronRight", size = 18.dp)
+            BentoGlyph("chevronRight", size = 26.dp)
         }
         if (entry.wide) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -601,7 +601,7 @@ fun BentoFeedbackScreen() {
                     onClick = { kind = id },
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        BentoGlyph(if (isBug) "bug" else "sparkles", size = 34.dp)
+                        BentoGlyph(if (isBug) "bug" else "sparkles", size = 44.dp)
                         Box(
                             Modifier.size(18.dp).clip(CircleShape)
                                 .background(if (active) b.accent else Color.Black.copy(alpha = 0.25f))
@@ -628,7 +628,7 @@ fun BentoFeedbackScreen() {
                 tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE,
                 onClick = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             ) {
-                BentoGlyph("image", size = 22.dp)
+                BentoGlyph("image", size = 36.dp)
                 BentoValue("Attach a screenshot", fontSize = 17.sp)
                 BentoHint(if (imageUri != null) "Screenshot attached" else "PNG or JPEG")
             }
@@ -643,7 +643,7 @@ fun BentoFeedbackScreen() {
                     } else status = "No image on the clipboard"
                 },
             ) {
-                BentoGlyph("copy", size = 22.dp)
+                BentoGlyph("copy", size = 36.dp)
                 BentoValue("Paste screenshot", fontSize = 17.sp)
                 BentoHint("From the clipboard")
             }

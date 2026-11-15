@@ -70,7 +70,7 @@ export function desktopSidebar(routes, go, status, browserName, closeMenu) {
   ]) {
     nav.append(eyebrow(group), ...entries.map((route) => el('a', {
       class: 'b-desktop-link', href: `#/${route.id}`, dataset: { route: route.id }, onClick: closeMenu,
-    }, icon(route.icon, 17), el('span', { text: route.title }), icon('chevronRight', 12))));
+    }, icon(route.icon, 24), el('span', { text: route.title }), icon('chevronRight', 20, { quiet: true }))));
   }
   return el('aside', { class: 'b-desktop-sidebar', id: 'b-desktop-navigation', 'aria-label': 'Desktop workspace', 'aria-hidden': 'true', inert: true },
     el('div', { class: 'b-desktop-sidebar__head' },

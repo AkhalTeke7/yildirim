@@ -300,9 +300,11 @@ export default async function journalView(ctx) {
       region('metrics', metricTiles(info)),
       region('search', tile({ wide: true, pad: 'lg', class: 'b-journal-search-tile' },
         label('FIND A DOSSIER'),
-        el('div', { class: 'b-journal-search' }, icon('search', 16),
-          input({ value: search, placeholder: 'Search a pair, strategy, tag, note…', label: 'Search',
-            onInput: (value) => { search = value; refine(); } })),
+        // One field, one mark. The field's own large search badge *is* the
+        // pictogram — a second glyph beside it read as a duplicate at half size.
+        input({ value: search, placeholder: 'Search a pair, strategy, tag, note…', label: 'Search',
+          icon: 'search', variant: 'search',
+          onInput: (value) => { search = value; refine(); } }),
         hint(`${shownRows.length} of ${data.trades.length} shown · field:value, "phrase", -exclude`))),
       region('filters', el('div', { class: 'b-journal-filters' },
         tile({ pad: 'lg' }, label('PAIR'), journalSelect('Pair', [{ id: '', label: 'All pairs' },

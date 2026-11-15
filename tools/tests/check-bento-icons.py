@@ -132,10 +132,17 @@ pairs = [(shape, tone) for _, shape, tone in glyph_pairs_web]
 assert len(pairs) == len(set(pairs)), "no two icons share the same silhouette-and-tint pair"
 assert len({shape for shape, _ in pairs}) == len(SHEET_SHAPES), "every silhouette is used at least once"
 
-# The two-tone drawing: a 28 % backing under the sheet's 2.2 line, in the
-# middle half of the badge — the geometry the sheet prints.
+# The two-tone drawing: a 28 % backing under the sheet's 2.2 line, and a glyph
+# big enough to read. The sheet prints a pictogram, not a stamp: it fills 70 % of
+# the badge and sits centred in it. (The old middle-half geometry is what made a
+# whole column of icons look like the same smudge.)
 assert "'fill-opacity': '.28'" in badge_js, "the backing tone is the sheet's 28 %"
-assert "translate(25 25) scale(2.0833)" in badge_js, "the 24-unit glyph sits in the badge's middle half"
+glyph_scale = float(re.search(r"const GLYPH_SCALE = ([0-9.]+)", badge_js).group(1))
+assert glyph_scale >= 2.5, f"the badge glyph fills {24 * glyph_scale:.0f} % of the box — too small to read"
+assert 24 * glyph_scale <= 78, "a glyph wider than the badge spills past its silhouette"
+origin = float(re.search(r"const GLYPH_ORIGIN = Number\(\(\(100 - 24 \* GLYPH_SCALE\) / 2\)\.toFixed\(1\)\)", badge_js) and
+               str((100 - 24 * glyph_scale) / 2))
+assert abs((100 - 24 * glyph_scale) / 2 - origin) < 0.06, "the glyph is centred, not pushed into a corner"
 assert "strokeWidth = 2.2" in badge_js or "strokeWidth = 2.3" in badge_js, "one stroke weight"
 assert "data-badge-tone" in badge_js, "the tint is inspectable, not implied"
 assert "data-badge-shape" in badge_js, "the silhouette is inspectable, not implied"
@@ -243,7 +250,14 @@ assert "art.fill.forEach { d -> drawPath(sheetPath(d), backing) }" in glyphs_kt,
     "the phone's backing tone is drawn under the line, not over it"
 )
 assert "ink.alpha * 0.28f" in glyphs_kt, "the phone's backing is the sheet's 28 %"
-assert "Modifier.fillMaxSize(0.5f)" in glyphs_kt, "the glyph keeps the sheet's middle half"
+kt_glyph = re.search(r"Modifier\.fillMaxSize\(([0-9.]+)f\)", glyphs_kt)
+assert kt_glyph, "the phone draws the sheet's glyph inside the badge"
+assert float(kt_glyph.group(1)) >= 0.65, (
+    f"the phone's badge glyph fills {float(kt_glyph.group(1)):.0%} of the box — the web's is 70 %"
+)
+assert abs(float(kt_glyph.group(1)) - 24 * glyph_scale / 100) < 0.03, (
+    "the phone and the web put the same-sized glyph in the badge"
+)
 assert "BentoBadgeFrame" not in line_icons_kt, "Classic's line icons are bare"
 assert "LocalBentoMode.current" in bento_icons_kt, "the shared icon follows the UI style"
 assert "BentoGlyph(glyph" in bento_icons_kt

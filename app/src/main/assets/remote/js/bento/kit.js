@@ -111,11 +111,104 @@ export function titleRow(title, opts = {}) {
 
 /* ------------------------------------------------------------------- shapes */
 
+/**
+ * The bubbles on a card's ground.
+ *
+ * The old highlight was three fixed circles in three fixed corners: identical on
+ * every card, on every visit, and the most recognisable thing on the page. The
+ * pattern is now drawn — a handful of round shapes at coordinates this page has
+ * never used — from a seed that is rolled once when the document loads. Two
+ * rules hold it together:
+ *
+ *   · per visit, never per repaint.  `art()` is called again every time a view
+ *     paints, so the seed is separate from the seat: the same card keeps the
+ *     same bubbles while the page is open, and a reload is a new page.
+ *   · no two bubbles share a seat.  Each paint starts a fresh pass and the
+ *     generator refuses a coordinate already taken in it, so a grid of cards
+ *     reads as a pattern of shapes rather than one shape repeated.
+ */
+const BUBBLE_SEED = (() => {
+  try {
+    if (globalThis.crypto?.getRandomValues) {
+      const buffer = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(buffer);
+      if (buffer[0]) return buffer[0];
+    }
+  } catch { /* a phone without WebCrypto still gets a random page */ }
+  return Math.floor(Math.random() * 0xffffffff) || 1;
+})();
+
+let bubblePass = 0;
+let bubbleCursor = 0;
+let bubbleSeats = [];
+
+/** One deterministic stream per card, so a repaint cannot move a shape. */
+function bubbleRandom(seat) {
+  let state = (BUBBLE_SEED ^ Math.imul(seat + 1, 0x9e3779b1)) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The card's place in this paint; a paint is one pass, then the seats clear. */
+function bubbleSeat() {
+  if (!bubblePass) {
+    bubblePass = 1;
+    bubbleCursor = 0;
+    bubbleSeats = [];
+    const reset = () => { bubblePass = 0; };
+    if (typeof queueMicrotask === 'function') queueMicrotask(reset);
+    else Promise.resolve().then(reset);
+  }
+  return bubbleCursor++;
+}
+
+function bubbleSpots(count, random) {
+  const spots = [];
+  for (let index = 0; index < count; index += 1) {
+    let x = 0;
+    let y = 0;
+    let width = 0;
+    let tries = 0;
+    do {
+      // Percentages of the card: shapes may sit half off its edge, exactly as
+      // the organic highlight always did, but never twice in the same place.
+      x = -16 + random() * 106;
+      y = -16 + random() * 106;
+      width = 22 + random() * 28;
+      tries += 1;
+    } while (tries < 24 && bubbleSeats.some((seat) => Math.hypot(seat.x - x, seat.y - y) < (seat.width + width) * 0.4));
+    bubbleSeats.push({ x, y, width });
+    spots.push({
+      x, y, width,
+      ratio: 0.82 + random() * 0.46,
+      rotate: Math.round(-42 + random() * 84),
+      opacity: 0.5 + random() * 0.5,
+    });
+  }
+  return spots;
+}
+
 export function art(variant = 'ab') {
-  const shapes = { a: 'b-blob--a', b: 'b-blob--b', c: 'b-blob--c' };
-  return el('div', { class: 'b-tile__art' },
-    ...[...variant].map((key, index) => el('span', {
-      class: `b-blob ${shapes[key] || shapes.a}${index > 0 ? ' b-blob--ink' : ''}`,
+  // The variant's letters no longer name a corner; they only say how busy the
+  // card's ground is. Three bubbles is the resting pattern.
+  const count = Math.min(5, Math.max(3, String(variant || 'ab').length + 1));
+  const random = bubbleRandom(bubbleSeat());
+  return el('div', { class: 'b-tile__art', 'aria-hidden': 'true' },
+    ...bubbleSpots(count, random).map((spot, index) => el('span', {
+      class: `b-blob${index === count - 1 && count > 2 ? ' b-blob--ink' : ''}`,
+      style: {
+        '--bubble-x': `${spot.x.toFixed(2)}%`,
+        '--bubble-y': `${spot.y.toFixed(2)}%`,
+        '--bubble-w': `${spot.width.toFixed(2)}%`,
+        '--bubble-h': `${(spot.width * spot.ratio).toFixed(2)}%`,
+        '--bubble-r': `${spot.rotate}deg`,
+        '--bubble-o': spot.opacity.toFixed(2),
+      },
     })));
 }
 
@@ -213,7 +306,10 @@ export function circleBtn(name, opts = {}) {
   return el('button', {
     class: classes, type: 'button', 'aria-label': opts.label || name,
     onClick: opts.onClick,
-  }, typeof name === 'string' ? icon(name, opts.iconSize || 18) : name);
+  }, typeof name === 'string'
+    // A circle is a button's mark, not its frame: the badge takes most of the
+    // circle, so an arrow reads as an arrow instead of a dot in a ring.
+    ? icon(name, opts.iconSize || (opts.size === 'sm' ? 22 : 26)) : name);
 }
 
 export function toggle(on, onChange) {
@@ -345,10 +441,10 @@ export function field(opts = {}) {
   }
   if (opts.control) text.appendChild(opts.control);
   if (opts.hint) text.appendChild(el('span', { class: 'b-field__hint', text: opts.hint }));
-  wrap.appendChild(el('span', { class: 'b-field__badge' }, icon(badge, opts.badgeSize || 28)));
+  wrap.appendChild(el('span', { class: 'b-field__badge' }, icon(badge, opts.badgeSize || 34)));
   wrap.appendChild(text);
   if (opts.key) wrap.appendChild(el('span', { class: 'b-field__key', text: opts.key }));
-  if (opts.chevron) wrap.appendChild(el('span', { class: 'b-field__chev' }, icon('chevd', 18, { bare: false })));
+  if (opts.chevron) wrap.appendChild(el('span', { class: 'b-field__chev' }, icon('chevd', 30, { bare: false })));
   if (opts.control) forwardControl(wrap, opts.control);
   return wrap;
 }
@@ -934,11 +1030,16 @@ export function bottomNav(active, go, allowed = null) {
 /* ------------------------------------------------------------------- empties */
 
 export function emptyState(opts = {}) {
+  // One composition, three sizes that add up: a 116 px mark with a glyph at
+  // 1.9× its own grid — 46 % of the mark, the same proportion the phone's
+  // `BentoFlowerMark` draws — a 40 px satellite and a 26 px one, laid out in a
+  // fixed box the art can never leave.
   return el('div', { class: 'b-empty' },
     el('div', { class: 'b-empty__art' },
-      flower({ glyphIcon: opts.icon || 'bell', color: 'var(--violet)', size: 130, glyphColor: 'var(--accent)' }),
-      flower({ color: 'var(--accent)', size: 44, class: 'b-empty__sat b-empty__sat--a' }),
-      flower({ color: 'var(--rose)', size: 30, class: 'b-empty__sat b-empty__sat--b' })),
+      flower({ glyphIcon: opts.icon || 'bell', color: 'var(--violet)', size: 116,
+        glyphScale: 1.9, glyphColor: 'var(--accent)', class: 'b-empty__main' }),
+      flower({ color: 'var(--accent)', size: 40, class: 'b-empty__sat b-empty__sat--a' }),
+      flower({ color: 'var(--rose)', size: 26, class: 'b-empty__sat b-empty__sat--b' })),
     el('div', { class: 'b-empty__title', text: opts.title || 'Nothing here yet' }),
     hint(opts.text || ''),
     opts.action || null);

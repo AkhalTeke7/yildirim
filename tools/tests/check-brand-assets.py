@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
-"""The app icon is the approved sheet's, everywhere, and it is one artwork.
+"""The app icon inside the app is the approved sheet's; the launcher is original.
 
-Screen 11 of the design bundle ("App icon") replaces the old bolt-on-white: the
-original's heavy rounded bolt keeps the app recognisable, and the Bento scalloped
-flower, the lime and the soft lower edge dress it as the kit's badge. Variant A
-(the badge) is the mark inside the app and the web icons; variant B (the Night
-squircle) is the launcher and the iOS touch icon.
+Screen 11 of the design bundle ("App icon") replaces the in-app mark with the
+kit's badge: the original's heavy rounded bolt keeps the app recognisable, and
+the Bento scalloped flower, the lime and the soft lower edge dress it as the
+sheet draws it — variant A (the badge) inside the app and in the favicons,
+variant B (the Night squircle) on the iOS touch icon.
 
-That only holds if the four copies of the artwork agree — the browser module, the
-phone composable, the launcher vector and the standalone SVG — so this guard
-compares their path data, their tones and their transforms, then checks the files
-that ship them:
+**The phone's launcher icon is not part of that change.** The product owner
+asked for the original bolt-on-white to stay on the home screen, so this guard
+protects it exactly as it was before the sheet: the supplied mark's hash, the
+white background, the density bitmaps and the 12dp adaptive inset. A redesign of
+the launcher must fail here.
+
+For the marks that do change, the four copies have to agree — the browser
+module, the phone composable, the standalone SVG and the generated PNGs — so the
+guard compares their path data, their tones and their transforms, then checks
+the files that ship them:
 
   * favicons and the PWA icon are the A mark at the right sizes (read from the
     PNG header, so the guard needs nothing installed);
   * the iOS touch icon is the opaque Night squircle (iOS masks its own corners);
-  * the Android icon is an adaptive vector pair — Night gradient background, B
-    foreground scaled into the 66dp safe zone — with no legacy bitmap left over
-    (minSdk is 26, so every launcher reads the vector);
   * both HTML documents ask for the SVG favicon as well as the PNGs;
-  * the brand sites on both sides wear the icon, not a flower.
+  * the brand sites on both sides wear the icon, not a flower;
+  * the launcher is byte-for-byte the artwork it shipped with.
 
 Usage: python3 tools/tests/check-brand-assets.py
 """
@@ -66,14 +70,13 @@ def png_size(path: Path) -> tuple[int, int, bool]:
     return width, height, colour in (4, 6)
 
 
-# ------------------------------------------------- the four copies of the artwork
+# ------------------------------------------------- the three copies of the artwork
 web = read(remote / "js/bento/app-icon.js")
 phone = read(main / "java/com/pricealert/dossier/ui/bento/BentoDesign.kt")
-launcher = read(res / "drawable/ic_app_adaptive_foreground.xml")
 svg = read(remote / "images/app-icon.svg")
 
 for name, text in [("js/bento/app-icon.js", web), ("BentoDesign.kt", phone),
-                   ("ic_app_adaptive_foreground.xml", launcher), ("app-icon.svg", svg)]:
+                   ("app-icon.svg", svg)]:
     body = squash(text)
     assert squash(SCALLOP) in body, f"{name} does not draw the sheet's scallop"
     assert squash(BOLT) in body, f"{name} does not draw the sheet's bolt"
@@ -106,11 +109,7 @@ for name, text in [("js/bento/app-icon.js", web), ("BentoDesign.kt", phone), ("a
     canon = text.lower().replace("0xff", "#")
     for colour in ("#c8f43c", "#7f9c14", "#17210a"):
         assert colour in canon, f"{name} does not use the sheet's {colour}"
-launcher_tones = launcher.lower()
-for colour in ("#c8f43c", "#221b30", "#c2563a"):
-    assert colour in launcher_tones, f"the launcher is not B · Night: missing {colour}"
 assert ".26" in web and "0.26f" in phone, "the bolt's shadow is 26 % on both sides"
-assert 'fillalpha="0.7"' in launcher.lower(), "B · Night prints its rust shadow at 70 %"
 
 # ------------------------------------------------------------- the shipped files
 for name, size, alpha in [
@@ -138,37 +137,46 @@ for doc in ("bento.html", "index.html"):
     for asset in ("favicon-32.png", "favicon-192.png", "apple-touch-icon.png"):
         assert f"/images/{asset}" in html, f"{doc} lost {asset}"
 
-# --------------------------------------------------------------- adaptive icon
-background = ET.parse(res / "drawable/ic_launcher_background.xml").getroot()
-gradient = background.find("gradient")
-assert gradient is not None, "the launcher background is the Night wash, not a flat colour"
-assert gradient.get(ns + "startColor").lower() == "#241c33"
-assert gradient.get(ns + "endColor").lower() == "#0f0b16"
-assert gradient.get(ns + "angle") == "315", "the wash runs corner to corner, as the sheet's does"
+# ------------------------------------------------------- the original launcher
+# Unchanged on purpose: the home screen keeps the supplied bolt on white.
+import hashlib
 
-foreground = ET.parse(res / "drawable/ic_app_adaptive_foreground.xml").getroot()
-assert foreground.tag == "vector", "the launcher foreground is vector artwork"
-assert foreground.find(f".//bitmap") is None, "no bitmap belongs in the launcher foreground"
-outer = foreground.find("group")
-assert outer is not None, "the artwork is scaled as a group"
-scale = float(outer.get(ns + "scaleX"))
-translate = float(outer.get(ns + "translateX"))
-assert abs(scale - 66 / 420) < 1e-6, f"the mark must fit the 66dp safe zone, got {scale}"
-assert abs(translate - (54 - 256 * scale)) < 1e-6, "the mark sits centred in the safe zone"
-assert float(outer.get(ns + "scaleY")) == scale
-assert float(outer.get(ns + "translateY")) == translate
+mark = res / "drawable-nodpi/ic_brand_mark.png"
+assert hashlib.sha256(mark.read_bytes()).hexdigest() == (
+    "cb459af7b59e04fab059058de346fb8bc2e2a6e5832d7850f0d81e55a8580351"
+), "the supplied brand mark must stay byte-identical"
+
+background = ET.parse(res / "drawable/ic_launcher_background.xml").getroot()
+solid = background.find("solid")
+assert solid is not None, "the launcher background is the original flat white"
+assert solid.get(ns + "color").lower() == "#ffffff", "the launcher ground is white, not the Night wash"
+assert background.find("gradient") is None, "the Night wash belongs to the touch icon, not the launcher"
+
+layer_list = ET.parse(res / "drawable/ic_app_adaptive_foreground.xml").getroot()
+assert layer_list.tag == "layer-list", "the launcher foreground is the original layer list"
+foreground = layer_list.find("item")
+assert foreground is not None, "the supplied artwork is the layer list's one item"
+for side in ("left", "top", "right", "bottom"):
+    assert foreground.get(ns + side) == "12dp", f"the original inset is 12dp on every side ({side})"
+bitmap = foreground.find("bitmap")
+assert bitmap is not None, "the launcher foreground is the supplied artwork, not a new vector"
+assert bitmap.get(ns + "src") == "@drawable/ic_app_launcher_art"
+
+for density, size in [("mdpi", 84), ("hdpi", 126), ("xhdpi", 168),
+                      ("xxhdpi", 252), ("xxxhdpi", 336)]:
+    art = res / f"drawable-{density}/ic_app_launcher_art.png"
+    got_w, got_h, _ = png_size(art)
+    assert (got_w, got_h) == (size, size), f"{art.name} is {got_w}x{got_h}, not {size}"
 
 for name in ("ic_launcher", "ic_launcher_round"):
     adaptive = ET.parse(res / f"mipmap-anydpi-v26/{name}.xml").getroot()
-    assert adaptive.find("background").get(ns + "drawable") == "@drawable/ic_launcher_background"
     assert adaptive.find("foreground").get(ns + "drawable") == "@drawable/ic_app_adaptive_foreground"
+    assert adaptive.find("monochrome") is None, (
+        "the original artwork is not to be replaced by a themed monochrome layer"
+    )
 
-gradle = read(root / "app/build.gradle.kts")
-min_sdk = int(re.search(r"minSdk\s*=\s*(\d+)", gradle).group(1))
-assert min_sdk >= 26, f"minSdk {min_sdk} would need legacy launcher bitmaps"
-legacy = list(res.glob("drawable-*dpi/ic_app_launcher_art.png"))
-assert not legacy, f"the adaptive vector replaced these bitmaps: {[p.name for p in legacy]}"
-assert not list(res.glob("mipmap-*dpi")), "an adaptive icon needs no density mipmaps"
+# The notification mark stays Android-compatible monochrome vector.
+assert ET.parse(res / "drawable/ic_launcher_foreground.xml").getroot().tag == "vector"
 
 # ------------------------------------------------------------- the brand sites
 brand_block = read(remote / "js/bento/kit.js").split("export function brand(", 1)[1].split("export function crumb", 1)[0]
@@ -182,5 +190,5 @@ assert "BentoFlowerMark(" not in header, "the phone's brand header is not a flow
 drawer = phone.split("BentoAppIcon(size = 44.dp)", 1)
 assert len(drawer) == 2, "the drawer head wears the app icon too"
 
-print("OK — one app icon from the sheet: A · Badge inside the app and in the favicons, "
-      "B · Night on the launcher, the same path data on the web, the phone and the vector")
+print("OK — A · Badge inside the app and in the favicons, B · Night on the iOS touch icon, "
+      "the original bolt-on-white still on the launcher")

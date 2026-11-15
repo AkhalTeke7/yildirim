@@ -363,7 +363,7 @@ async function navigate() {
       const settingsNav = el('nav', { class: 'b-settings-nav b-desktop-only', 'aria-label': 'Settings sections' },
         ...entries.map(([key, text, glyph]) => el('a', { href: `#/settings/${key}`,
           class: key === section ? 'is-active' : '', 'aria-current': key === section ? 'page' : null },
-          el('span', { class: 'b-nav-icon' }, icon(glyph, 22)), el('span', { text }))));
+          el('span', { class: 'b-nav-icon' }, icon(glyph, 30)), el('span', { text }))));
       render(mainEl, el('div', { class: 'b-settings-layout' }, settingsNav, node));
     } else render(mainEl, node);
     if (typeof result?.dispose === 'function') disposeView = result.dispose;

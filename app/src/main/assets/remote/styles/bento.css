@@ -431,6 +431,10 @@ p { margin: 0; }
 
 .b-flower { flex: 0 0 auto; width: 48px; height: 48px; }
 
+/* The app icon (sheet 11, variant A) — the brand mark, never a decoration, so it
+   keeps its own name instead of borrowing the flower's. */
+.b-app-icon { flex: 0 0 auto; width: 48px; height: 48px; display: block; }
+
 /* ------------------------------------------------------------- icon badge */
 /* One silhouette for every Bento icon: the nine-lobed flower of the icon
    sheet. The petals take the palette's flower token and the pictogram takes
@@ -445,7 +449,10 @@ p { margin: 0; }
   flex: 0 0 auto;
   overflow: visible;
 }
-.b-icon-badge__shape { fill: var(--i-badge-fill); }
+.b-icon-badge .b-icon-badge__shape { fill: var(--i-badge-fill); }
+/* A flower outside a badge is decoration — the empty-state mark, the pairing
+   bloom — and must keep the colour it was given, not the icon chrome. */
+.b-flower > .b-icon-badge__shape { fill: currentColor; }
 /* The glyph paints itself now — the sheet is a two-tone drawing (a 28 % fill
    under a line), so its paths carry their own fill and stroke and this rule
    only hands them the ink. */
@@ -537,17 +544,23 @@ p { margin: 0; }
 
 /* The organic blobs are the kit's signature: two overlapping soft shapes with
    different radii, never a gradient-only wash. */
+/* The card's ground is a pattern of bubbles, not three fixed circles: the kit
+   hands every shape a seat, a size, a tilt and an opacity (--bubble-*), and the
+   page rolls a new set per visit. Nothing here names a corner. */
 .b-blob {
   position: absolute;
   z-index: -1;
   pointer-events: none;
+  left: var(--bubble-x, 18%);
+  top: var(--bubble-y, 6%);
+  width: var(--bubble-w, 42%);
+  height: var(--bubble-h, 38%);
+  transform: rotate(var(--bubble-r, 0deg));
+  opacity: var(--bubble-o, .8);
   border-radius: 58% 42% 47% 53% / 46% 55% 45% 54%;
   background: rgba(255, 255, 255, .10);
 }
 [data-bento-theme='day'] .b-blob { background: rgba(20, 18, 28, .085); }
-.b-blob--a { width: 62%; aspect-ratio: 1; right: -16%; top: -28%; transform: rotate(18deg); }
-.b-blob--b { width: 46%; aspect-ratio: 1; right: 6%; bottom: -30%; transform: rotate(-24deg); opacity: .8; }
-.b-blob--c { width: 48%; aspect-ratio: 1; left: -18%; bottom: -24%; transform: rotate(32deg); opacity: .65; }
 .b-blob--ink { background: rgba(10, 8, 20, .16); }
 
 /* Tiles carry one voice each; the ink is chosen per voice so a lime tile is
@@ -699,7 +712,10 @@ p { margin: 0; }
   transition: border-color .15s, box-shadow .15s, background .15s;
   cursor: text;
 }
-.b-field__badge { width: 46px; height: 46px; }
+.b-field__badge { width: 52px; height: 52px; display: grid; place-items: center; flex: none; }
+/* The badge box decides the size; the drawing fills it, so one field and the
+   next are the same weight whatever the caller passed. */
+.b-field__badge > svg { width: 100%; height: 100%; }
 .b-field__text { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0; }
 .b-field__label {
   font-family: 'JetBrains Mono', monospace;
@@ -769,18 +785,24 @@ p { margin: 0; }
 .b-field.is-off :is(.b-input, .b-textarea, .b-select) { color: var(--ink-dim); }
 .b-field--pick { cursor: pointer; }
 .b-field--pick .b-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.b-field--pick .b-field__chev { width: 30px; height: 30px; flex: none; }
+.b-field--pick .b-field__chev { width: 42px; height: 42px; flex: none; }
+/* The popup is the phone's or the browser's own list, drawn on top of the tile:
+   its rows carry the palette's ground and ink, so an option is readable before
+   it is hovered. Without this the list was white-on-white. */
+.b-select option, .b-select optgroup { background: var(--surface); color: var(--ink); }
+.b-select option:checked { background: var(--violet); color: var(--on-violet); }
+[data-bento-theme='day'] .b-select option, [data-bento-theme='day'] .b-select optgroup { background: var(--surface); color: var(--ink); }
 .b-field--search {
   border-radius: 999px;
   min-height: 78px;
   padding-left: 13px;
   background: var(--bento-field-focus);
 }
-.b-field--search .b-field__badge { width: 50px; height: 50px; }
+.b-field--search .b-field__badge { width: 66px; height: 66px; }
 .b-field--search :is(.b-input, .b-textarea) { font-size: 19px; font-weight: 600; }
 .b-field--row { flex: 1 1 100%; }
 .b-field--inline { min-height: 62px; border-radius: 22px; padding: 8px 14px 8px 9px; gap: 10px; }
-.b-field--inline .b-field__badge { width: 38px; height: 38px; }
+.b-field--inline .b-field__badge { width: 42px; height: 42px; }
 .b-field--inline :is(.b-input, .b-textarea, .b-select) { font-size: 16px; }
 .b-field--plain .b-field__label { display: none; }
 
@@ -1154,11 +1176,14 @@ p { margin: 0; }
 .b-divider { height: 1px; background: var(--hairline); margin: 6px 0; }
 .b-center { text-align: center; }
 .b-empty { display: grid; justify-items: center; gap: 14px; padding: 34px 16px; text-align: center; }
-.b-empty__art { display: grid; place-items: center; position: relative; width: 168px; height: 168px; }
-.b-empty__art .b-flower { width: 130px; height: 130px; }
-.b-empty__sat { position: absolute; width: 44px; height: 44px; }
-.b-empty__sat--a { right: 0; top: 4px; }
-.b-empty__sat--b { left: 0; bottom: 8px; width: 30px; height: 30px; }
+/* One box, one mark, two satellites — the composition the alerts page inherits.
+   116 + 40 leaves every shape inside the 172 px box instead of hanging off it. */
+.b-empty__art { display: grid; place-items: center; position: relative; width: 172px; height: 172px; margin-inline: auto; }
+.b-empty__art .b-flower { width: 116px; height: 116px; }
+.b-empty__main { grid-area: 1 / 1; }
+.b-empty__sat { position: absolute; }
+.b-empty__sat--a { width: 40px; height: 40px; right: 2px; top: 2px; }
+.b-empty__sat--b { width: 26px; height: 26px; left: 4px; bottom: 6px; }
 .b-empty__title { font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; }
 .b-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hairline); }
 .b-kv:last-child { border-bottom: 0; }
@@ -1441,15 +1466,17 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
   .b-alert-name { font-size: 17px; }
   .b-alert-level .b-circle { width: 38px; height: 38px; }
 }
-.b-alert-document .b-empty__art > .b-empty__sat--a { width: 44px; height: 44px; }
-.b-alert-document .b-empty__art > .b-empty__sat--b { width: 30px; height: 30px; }
+.b-alert-document .b-empty__art > .b-empty__sat--a { width: 40px; height: 40px; }
+.b-alert-document .b-empty__art > .b-empty__sat--b { width: 26px; height: 26px; }
 .b-alert-condition-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .b-alert-condition-chips .cond-pills { display: contents; }
 .b-alert-confirmation-details { border: 1px solid var(--hairline); border-radius: 18px; padding: 14px; }
 .b-alert-confirmation-details[hidden] { display: none; }
 .b-alert-confirmation-details > summary { color: var(--ink-soft); font-size: 12px; cursor: pointer; }
 .b-alert-confirmation-details[open] > summary { margin-bottom: 16px; }
-.b-alert-document .b-empty__art > .b-flower:not(.b-empty__sat) > g { transform: translate(26px, 26px) scale(2); }
+/* The old rule scaled *every* group inside the mark — the silhouette and the
+   glyph — by 2 and pushed it 26 units right, which is what hung the artwork off
+   the card. The glyph's size now lives in the kit (`glyphScale`), as geometry. */
 
 /* Bento chart instrument: one compact violet market card, not a native select.
    Explicit styles also keep the canonical chart's scoped resets out of it. */

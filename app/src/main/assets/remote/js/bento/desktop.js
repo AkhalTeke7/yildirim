@@ -1,7 +1,7 @@
 /** Desktop-only composition. Region wrappers are display:contents on mobile;
  * the original controls, listeners and API contracts remain the single source.
  * No Android resources or Classic dashboard styles are involved. */
-import { btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, openSheet, render } from './kit.js';
+import { appIcon, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, openSheet, render } from './kit.js';
 import { BENTO_THEMES, getBentoTheme, setBentoTheme } from './theme.js';
 
 export const region = (name, ...children) => el('div', { class: `b-region b-region--${name}`, dataset: { region: name } }, ...children);
@@ -70,12 +70,12 @@ export function desktopSidebar(routes, go, status, browserName, closeMenu) {
   ]) {
     nav.append(eyebrow(group), ...entries.map((route) => el('a', {
       class: 'b-desktop-link', href: `#/${route.id}`, dataset: { route: route.id }, onClick: closeMenu,
-    }, icon(route.icon, 17), el('span', { text: route.title }), icon('chevronRight', 12))));
+    }, icon(route.icon, 24), el('span', { text: route.title }), icon('chevronRight', 20, { quiet: true }))));
   }
   return el('aside', { class: 'b-desktop-sidebar', id: 'b-desktop-navigation', 'aria-label': 'Desktop workspace', 'aria-hidden': 'true', inert: true },
     el('div', { class: 'b-desktop-sidebar__head' },
     el('a', { class: 'b-desktop-brand', href: '#/markets', 'aria-label': 'Yildirim home', onClick: closeMenu },
-      flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 40 }),
+      appIcon(40),
       el('div', {}, el('strong', { text: 'Yildirim' }), eyebrow('Desktop mode'))),
       circleBtn('close', { label: 'Close the menu', size: 'sm', onClick: closeMenu })),
     nav,
@@ -125,7 +125,7 @@ export function desktopHeader(id, routes, go, parts = [], toggleMenu) {
 
 export function pairingIntro() {
   return el('section', { class: 'b-pairing-intro b-desktop-only' },
-    el('div', { class: 'b-desktop-brand' }, flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 44 }),
+    el('div', { class: 'b-desktop-brand' }, appIcon(44),
       el('div', {}, el('strong', { text: 'Yildirim' }), eyebrow('Desktop mode'))),
     el('div', { class: 'b-pairing-intro__copy' }, eyebrow('The phone serves · The browser shows'),
       el('h1', { text: 'Pair this browser' }),

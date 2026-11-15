@@ -159,17 +159,22 @@ export function appendBadgeShape(svg, shape = 'flower', fill = null) {
 }
 
 /**
- * Paint the sheet's two-tone glyph into the middle half of the badge.
+ * Paint the sheet's two-tone glyph, large, inside the badge.
  *
- * The 24-unit box is translated to (25, 25) and scaled by 2.0833, exactly as
- * the sheet places it: the drawing therefore keeps the sheet's proportions at
- * every badge size, and because it is a path — not a bitmap — asking for a
- * 120 px badge is as sharp as asking for a 22 px one.
+ * The 24-unit box is scaled by 2.9 and centred (15.2, 15.2), so the drawing
+ * fills 70 % of the badge instead of the middle half. The sheet prints a
+ * pictogram you can read across the room; at a 46 px field badge the old
+ * half-size glyph was a smudge. Keeping it a path — never a bitmap — is what
+ * lets the same mark be honoured at 22 px and at 120 px.
  */
+/** The badge's glyph fills 70 % of the 100-unit box, centred: large by design. */
+const GLYPH_SCALE = 2.9;
+const GLYPH_ORIGIN = Number(((100 - 24 * GLYPH_SCALE) / 2).toFixed(1));
+
 export function appendSheetGlyph(svg, art, strokeWidth = 2.2) {
   const glyph = node('g', {
     class: 'b-icon-badge__glyph',
-    transform: 'translate(25 25) scale(2.0833)',
+    transform: `translate(${GLYPH_ORIGIN} ${GLYPH_ORIGIN}) scale(${GLYPH_SCALE})`,
     'data-filled': (art.fill || []).length ? 'true' : 'false',
     fill: 'none',
     stroke: 'none',
@@ -226,7 +231,7 @@ export function iconBadge(name, paths, size, filled = false, strokeWidth = 2.3, 
   // A caller's own artwork: 24 units inside the middle half of the badge.
   const glyph = node('g', {
     class: 'b-icon-badge__glyph',
-    transform: 'translate(25 25) scale(2.0833)',
+    transform: `translate(${GLYPH_ORIGIN} ${GLYPH_ORIGIN}) scale(${GLYPH_SCALE})`,
     'data-filled': filled ? 'true' : 'false',
     fill: filled ? 'currentColor' : 'none',
     stroke: filled ? 'none' : 'currentColor',

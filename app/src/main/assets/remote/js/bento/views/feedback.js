@@ -68,7 +68,7 @@ export default async function feedbackView(ctx) {
         kind = entry.id; paintKind();
         kinds.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
       } },
-    el('div', { class: 'b-feedback-kind__head' }, icon(entry.glyph, 34),
+    el('div', { class: 'b-feedback-kind__head' }, icon(entry.glyph, 44),
       el('span', { class: `b-feedback-kind__choice${kind === entry.id ? ' is-active' : ''}`, 'aria-hidden': 'true' })),
     el('strong', { text: entry.title }), hint(entry.detail))));
   }
@@ -97,6 +97,9 @@ export default async function feedbackView(ctx) {
     status.textContent = '';
     submit.disabled = sending || message.value.trim().length < 3;
   });
+  // One centred column, in the order a report is written: kind, message, then
+  // the screenshot controls *under* the message — they act on it, so they sit
+  // with it instead of in a second column across the page.
   page.append(
     eyebrow('Straight to the team'),
     titleRow('Feedback'),
@@ -105,16 +108,16 @@ export default async function feedbackView(ctx) {
       el('div', { class: 'b-stack b-feedback-compose' },
         kinds,
         tile({ wide: true, pad: 'lg', class: 'b-feedback-message' },
-          el('div', { class: 'b-row b-row--between' }, label('Message'), counter), message)),
-      el('div', { class: 'b-stack b-feedback-attachment' },
-        el('div', { class: 'b-feedback-attachment__grid' },
-          tile({ tone: 'navy', art: 'bc', pad: 'lg', class: 'b-feedback-attachment__tile',
-            attrs: { 'aria-label': 'Attach a screenshot' }, click: () => picker.click() },
-          icon('image', 25), el('strong', { text: 'Attach a screenshot' }), attachmentHint),
-          tile({ tone: 'violet', art: 'ab', pad: 'lg', class: 'b-feedback-attachment__tile',
-            attrs: { 'aria-label': 'Paste screenshot' }, click: pasteImage },
-          icon('copy', 25), el('strong', { text: 'Paste screenshot' }), hint('From the clipboard'))),
-        picker, preview, remove)),
+          el('div', { class: 'b-row b-row--between' }, label('Message'), counter), message),
+        el('div', { class: 'b-stack b-feedback-attachment' },
+          el('div', { class: 'b-feedback-attachment__grid' },
+            tile({ tone: 'navy', art: 'bc', pad: 'lg', class: 'b-feedback-attachment__tile',
+              attrs: { 'aria-label': 'Attach a screenshot' }, click: () => picker.click() },
+            icon('image', 40), el('strong', { text: 'Attach a screenshot' }), attachmentHint),
+            tile({ tone: 'violet', art: 'ab', pad: 'lg', class: 'b-feedback-attachment__tile',
+              attrs: { 'aria-label': 'Paste screenshot' }, click: pasteImage },
+            icon('copy', 40), el('strong', { text: 'Paste screenshot' }), hint('From the clipboard'))),
+          picker, preview, remove))),
     hint('Only the team sees this — nobody else.'), status, submit);
   return { node: page, dispose: () => page.removeEventListener('paste', onPaste) };
 }

@@ -111,7 +111,7 @@ private fun BentoSettingsIndexTile(
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             BentoLabel(entry.group)
-            BentoGlyph("chevronRight", size = 18.dp)
+            BentoGlyph("chevronRight", size = 26.dp)
         }
         if (entry.wide) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -601,7 +601,7 @@ fun BentoFeedbackScreen() {
                     onClick = { kind = id },
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        BentoGlyph(if (isBug) "bug" else "sparkles", size = 34.dp)
+                        BentoGlyph(if (isBug) "bug" else "sparkles", size = 44.dp)
                         Box(
                             Modifier.size(18.dp).clip(CircleShape)
                                 .background(if (active) b.accent else Color.Black.copy(alpha = 0.25f))
@@ -628,7 +628,7 @@ fun BentoFeedbackScreen() {
                 tone = BentoTone.NAVY, art = "bc", pad = BentoPad.LARGE,
                 onClick = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             ) {
-                BentoGlyph("image", size = 22.dp)
+                BentoGlyph("image", size = 36.dp)
                 BentoValue("Attach a screenshot", fontSize = 17.sp)
                 BentoHint(if (imageUri != null) "Screenshot attached" else "PNG or JPEG")
             }
@@ -643,7 +643,7 @@ fun BentoFeedbackScreen() {
                     } else status = "No image on the clipboard"
                 },
             ) {
-                BentoGlyph("copy", size = 22.dp)
+                BentoGlyph("copy", size = 36.dp)
                 BentoValue("Paste screenshot", fontSize = 17.sp)
                 BentoHint("From the clipboard")
             }
@@ -810,7 +810,9 @@ fun BentoCapabilitiesScreen(onNavigate: (String) -> Unit) {
             val ops = feature.capabilities.flatMap { it.operations }
             BentoTileCard(wide = true, tone = if (index == 0) BentoTone.VIOLET else BentoTone.SURFACE, art = if (index % 2 == 0) "ab" else "bc", pad = BentoPad.LARGE) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 46.dp, color = b.accent, glyph = feature.rune, glyphColor = b.onAccent)
+                    // The group's letter mark is the largest mark on the page,
+                    // the same 54 dp the browser draws in `.b-capability__head`.
+                    BentoFlowerMark(size = 54.dp, color = b.accent, glyph = feature.rune, glyphColor = b.onAccent)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         BentoValue(feature.title, fontSize = 19.sp)

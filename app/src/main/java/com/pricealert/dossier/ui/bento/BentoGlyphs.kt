@@ -288,9 +288,9 @@ fun BentoGlyph(
         }
         BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha), silhouette) {
             if (art != null) {
-                BentoSheetGlyphCanvas(art, badge.ink, Modifier.fillMaxSize(0.5f))
+                BentoSheetGlyphCanvas(art, badge.ink, Modifier.fillMaxSize(0.70f))
             } else {
-                BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.5f), 2.3f)
+                BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.70f), 2.3f)
             }
         }
     } else if (art != null) {

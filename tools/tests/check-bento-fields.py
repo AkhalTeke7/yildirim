@@ -82,7 +82,7 @@ assert "fieldIcon(opts = {})" in kit_js and "FIELD_ICONS" in kit_js, (
 assert "chevron: true" in kit_js and "b-field__chev" in kit_js, "a picker wears the chevron badge"
 assert "b-field--search" in kit_js, "the search helper returns the search tile"
 assert "b-numtile" in kit_js and "'--tint'" in kit_js, "the number tile takes its sheet tint"
-assert "icon(badge, opts.badgeSize || 28)" in kit_js, "every tile carries its badge"
+assert "icon(badge, opts.badgeSize || 34)" in kit_js, "every tile carries its badge"
 # The journal's four levels are the sheet's number tiles, not generic inputs.
 for level, tone in (("entry", "sk"), ("stop", "ro"), ("target", "mi"), ("exit", "la")):
     assert f"{level}: numberTile({{ value: draft.{level}, label:" in flows_js, (

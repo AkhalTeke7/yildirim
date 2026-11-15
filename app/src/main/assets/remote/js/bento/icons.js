@@ -171,6 +171,20 @@ const PATHS = {
 const FILLED = new Set(['bolt', 'play', 'playTrail', 'star', 'pause']);
 
 /**
+ * Names that are not the sheet's own word for the drawing.
+ *
+ * A caller asking for `palette` means the appearance mark, `bug` the warning
+ * mark, and a structural chevron is the sheet's `chevr`. Before this table the
+ * unknown names all fell through to the same generic info mark — which is why a
+ * whole column of icons could look like the same icon.
+ */
+const ALIASES = {
+  chevronRight: 'chevr', chevronDown: 'chevd', arrowUpRight: 'upright',
+  chevronLeft: 'chevr', chevronUp: 'chevd', expandMore: 'chevd',
+  palette: 'sun', notifications: 'bell', settings: 'sliders', terminal: 'db',
+};
+
+/**
  * One icon: the sheet's drawing when the sheet names it, the kit's own line
  * when it does not.
  *
@@ -181,7 +195,12 @@ const FILLED = new Set(['bolt', 'play', 'playTrail', 'star', 'pause']);
  * caller knows better than the name does.
  */
 export function icon(name, size = 18, { bare = false, state = null, shape = null, tone = null, quiet = false } = {}) {
-  const art = SHEET[name] || null;
+  // One lookup, one drawing. The sheet's drawing wins, then the kit's own line,
+  // then the alias table's drawing — and only a name none of them knows becomes
+  // the generic mark. Nothing silently collapses into the same icon any more.
+  const alias = SHEET[name] || PATHS[name] ? null : (ALIASES[name] || null);
+  const art = SHEET[name] || (alias ? SHEET[alias] : null) || null;
+  const paths = PATHS[name] || (alias ? PATHS[alias] : null) || PATHS.info;
   const tint = quiet ? 'quiet' : tone;
   if (bare && art) {
     const bareGlyph = sheetGlyph(art, size, 2);
@@ -189,10 +208,9 @@ export function icon(name, size = 18, { bare = false, state = null, shape = null
     return bareGlyph;
   }
   if (!bare) {
-    return iconBadge(name, art ? [] : (PATHS[name] || PATHS.info), size,
+    return iconBadge(name, art ? [] : paths, size,
       art ? false : FILLED.has(name), 2.3, state, shape, art, tint);
   }
-  const paths = PATHS[name] || PATHS.info;
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
@@ -242,6 +260,11 @@ export function flower(opts = {}) {
   svg.setAttribute('class', `b-flower${opts.class ? ` ${opts.class}` : ''}`);
   if (opts.color) svg.style.color = opts.color;
 
+  // A decorative flower is not a badge: its silhouette takes the colour it was
+  // handed instead of the badge's token, so a 130 px empty-state mark is the
+  // violet it asked for rather than a piece of icon chrome.
+  svg.setAttribute('fill', 'currentColor');
+
   // The silhouette: the wave flower by default, or any of the kit's badge
   // shapes when a section dresses its letter marks in its own backing.
   const silhouette = opts.shape || 'wave';
@@ -270,7 +293,14 @@ export function flower(opts = {}) {
     svg.appendChild(text);
   } else if (opts.glyphIcon) {
     const group = document.createElementNS(NS, 'g');
-    group.setAttribute('transform', 'translate(38, 38)');
+    // The glyph is drawn on the 24-unit grid and centred in the 100-unit box;
+    // `glyphScale` enlarges it about that centre so a big flower carries a big
+    // pictogram instead of a stamp in the middle of a plate.
+    const scale = opts.glyphScale || 1;
+    const offset = Number((50 - 50 * scale).toFixed(2));
+    group.setAttribute('transform', scale === 1
+      ? 'translate(38, 38)'
+      : `translate(${offset}, ${offset}) scale(${scale}) translate(38, 38)`);
     group.setAttribute('fill', 'none');
     group.setAttribute('stroke', ink);
     group.setAttribute('stroke-width', '1.9');

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -1601,42 +1600,29 @@ fun BentoAiScreen(
                 BentoChip(suggestion, sm = true, onClick = { prompt = suggestion })
             }
         }
-        // 20_P3 Sleek rounded pill composer
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(999.dp))
-                .background(b.surface)
-                .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
-                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.weight(1f)) {
-                if (prompt.isEmpty()) {
-                    Text("Ask the console…", fontFamily = Dossier.fonts.inter, fontSize = 14.sp, color = b.inkDim)
-                }
-                BasicTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    textStyle = TextStyle(fontFamily = Dossier.fonts.inter, fontSize = 14.sp, color = b.ink),
-                    cursorBrush = SolidColor(b.accent),
+        // The composer is a field tile like every other place the app asks the
+        // user for something: its badge, a mono label, the value, and the send
+        // action living inside the tile instead of beside it.
+        BentoInput(
+            prompt,
+            { prompt = it },
+            "Message",
+            placeholder = "Ask the console…",
+            icon = "ai",
+            trailing = {
+                BentoCircleButton(
+                    "send",
+                    {
+                        if (prompt.isNotBlank() && !stream.sending) {
+                            viewModel.send(prompt)
+                            prompt = ""
+                        }
+                    },
+                    size = 42.dp,
+                    variant = BentoCircleVariant.ACCENT,
                 )
-            }
-            BentoCircleButton(
-                "send",
-                {
-                    if (prompt.isNotBlank() && !stream.sending) {
-                        viewModel.send(prompt)
-                        prompt = ""
-                    }
-                },
-                size = 42.dp,
-                variant = BentoCircleVariant.ACCENT,
-            )
-        }
+            },
+        )
     }
 
     if (workspaceSheet) {

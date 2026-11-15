@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,12 +37,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -56,6 +64,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -824,6 +835,48 @@ fun BentoSegment(
     }
 }
 
+/**
+ * The badge a field wears, from the sheet's catalogue.
+ *
+ * The form-fields sheet prints the instrument field on the markets mark, the
+ * date on the calendar, the levels on entry/stop/target/exit — so a field's
+ * badge is its meaning. This mirrors `FIELD_ICONS` in `js/bento/kit.js`; a
+ * caller that knows better passes `icon =`.
+ */
+internal fun bentoFieldIcon(label: String, placeholder: String = ""): String {
+    val haystack = "$label $placeholder"
+    fun has(vararg needles: String) = needles.any { haystack.contains(it, ignoreCase = true) }
+    return when {
+        // Order matters: a pairing code is not an instrument, and an endpoint is
+        // not a market. The narrow meanings come first.
+        has("pairing", "token", "secret", "passcode") -> "ring"
+        has("endpoint", "webhook", "api key", "url", "host") -> "db"
+        has("search", "filter") -> "search"
+        has("instrument", "pair", "symbol", "market") -> "markets"
+        has("date", "day", "calendar") -> "cal"
+        has("time", "hour", "timeframe") -> "timer"
+        has("entry", "open price") -> "entry"
+        has("stop", "risk") -> "stop"
+        has("target", "take profit") -> "target"
+        has("exit", "close price") -> "exit"
+        has("strategy", "tag", "label") -> "tag"
+        has("note", "reason", "comment", "message") -> "note"
+        has("emotion", "feeling") -> "journal"
+        has("mistake", "lesson") -> "warn"
+        has("size", "amount", "quantity", "lots") -> "posup"
+        has("p&l", "profit", "result", "outcome") -> "tick"
+        has("code", "pine", "script") -> "fx"
+        has("caption", "image", "photo") -> "image"
+        has("sort", "order") -> "sort"
+        has("country", "globe", "language", "region") -> "globe"
+        has("direction") -> "posup"
+        has("alert", "ring", "channel", "delivery") -> "bolt"
+        has("prompt", "system", "tagline") -> "ai"
+        has("folder", "journal") -> "journal"
+        else -> "note"
+    }
+}
+
 @Composable
 fun BentoInput(
     value: String,
@@ -835,56 +888,177 @@ fun BentoInput(
     singleLine: Boolean = true,
     minLines: Int = 1,
     keyboardType: KeyboardType = KeyboardType.Text,
+    icon: String = "",
+    error: Boolean = false,
+    enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val b = Dossier.bento
-    val shape = RoundedCornerShape(22.dp)
-    Column(
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(28.dp)
+    val border = when {
+        !enabled -> b.hairline
+        error -> b.rose
+        focused -> b.accent
+        else -> b.hairline
+    }
+    Row(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(b.surface2)
-            .border(1.dp, b.hairline, shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .background(if (focused) b.fieldFocus else if (enabled) b.field else b.surface)
+            .border(1.dp, border, shape)
+            .padding(horizontal = 11.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (label.isNotBlank()) {
-            Text(
-                label.uppercase(),
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp,
-                letterSpacing = 1.8.sp,
-                color = b.inkDim,
-                maxLines = 1,
-            )
-        }
-        Box(Modifier.fillMaxWidth()) {
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
+        BentoGlyph(
+            icon.ifBlank { bentoFieldIcon(label, placeholder) },
+            size = 32.dp,
+            flower = when {
+                !enabled -> b.iconOff
+                focused -> b.accent
+                else -> null
+            },
+            flowerInk = when {
+                !enabled -> b.iconOffInk
+                focused -> b.onAccent
+                else -> null
+            },
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (label.isNotBlank()) {
                 Text(
-                    placeholder,
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 14.sp,
-                    color = b.inkDim.copy(alpha = 0.72f),
-                    maxLines = if (singleLine) 1 else 3,
+                    label.uppercase(),
+                    fontFamily = Dossier.fonts.jetbrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 1.9.sp,
+                    color = if (error) b.rose else b.inkDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (!singleLine) Modifier.heightIn(min = (minLines * 20).dp) else Modifier),
-                singleLine = singleLine,
-                textStyle = TextStyle(
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = b.ink,
-                ),
-                cursorBrush = SolidColor(b.accent),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            Box(Modifier.fillMaxWidth()) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        placeholder,
+                        fontFamily = Dossier.fonts.spaceGrotesk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.4).sp,
+                        color = b.inkDim,
+                        maxLines = if (singleLine) 1 else 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (!singleLine) Modifier.heightIn(min = (minLines * 22).dp) else Modifier),
+                    enabled = enabled,
+                    singleLine = singleLine,
+                    interactionSource = interaction,
+                    textStyle = TextStyle(
+                        fontFamily = Dossier.fonts.spaceGrotesk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.4).sp,
+                        lineHeight = 25.sp,
+                        color = b.ink,
+                    ),
+                    cursorBrush = SolidColor(b.accent),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+                )
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+/**
+ * A picker with the field tile's body: badge, mono label, the chosen value and
+ * a chevron badge, over the phone's own menu.
+ */
+@Composable
+fun BentoSelectField(
+    label: String,
+    value: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: String = "",
+    enabled: Boolean = true,
+) {
+    val b = Dossier.bento
+    var open by remember { mutableStateOf(false) }
+    val focused = open
+    val shape = RoundedCornerShape(28.dp)
+    Box(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(if (focused) b.fieldFocus else if (enabled) b.field else b.surface)
+                .border(1.dp, if (focused) b.accent else b.hairline, shape)
+                .clickable(enabled = enabled) { open = true }
+                .padding(horizontal = 11.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BentoGlyph(
+                icon.ifBlank { bentoFieldIcon(label) },
+                size = 32.dp,
+                flower = when {
+                    !enabled -> b.iconOff
+                    focused -> b.accent
+                    else -> null
+                },
+                flowerInk = when {
+                    !enabled -> b.iconOffInk
+                    focused -> b.onAccent
+                    else -> null
+                },
             )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (label.isNotBlank()) {
+                    Text(
+                        label.uppercase(),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 1.9.sp,
+                        color = b.inkDim,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    value,
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    letterSpacing = (-0.4).sp,
+                    color = b.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BentoGlyph("chevd", size = 18.dp, quiet = true)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option, color = b.ink, fontFamily = Dossier.fonts.inter) },
+                    onClick = {
+                        open = false
+                        onSelect(option)
+                    },
+                )
+            }
         }
     }
 }
@@ -895,50 +1069,70 @@ fun BentoSearchField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    initialFocus: Boolean = false,
 ) {
     val b = Dossier.bento
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(initialFocus) { if (initialFocus) focusRequester.requestFocus() }
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 62.dp)
             .clip(shape)
-            .background(b.surface)
-            .border(1.dp, b.hairline, shape)
-            .padding(horizontal = 16.dp),
+            .background(if (focused) b.fieldFocus else b.field)
+            .border(1.dp, if (focused) b.accent else b.hairline, shape)
+            .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        BentoGlyph("search", size = 16.dp, tint = b.inkDim)
+        BentoGlyph(
+            "search",
+            size = 34.dp,
+            flower = if (focused) b.accent else null,
+            flowerInk = if (focused) b.onAccent else null,
+        )
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) {
                 Text(
                     placeholder,
-                    fontFamily = Dossier.fonts.inter,
-                    fontSize = 14.sp,
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
                     color = b.inkDim,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = Dossier.fonts.inter, fontSize = 14.sp, color = b.ink),
+                interactionSource = interaction,
+                textStyle = TextStyle(
+                    fontFamily = Dossier.fonts.spaceGrotesk,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    color = b.ink,
+                ),
                 cursorBrush = SolidColor(b.accent),
             )
         }
         if (value.isNotEmpty()) {
             Box(
                 Modifier
-                    .size(22.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .background(b.ghost)
                     .clickable { onValueChange("") },
                 contentAlignment = Alignment.Center,
             ) {
-                BentoGlyph("close", size = 11.dp, tint = b.inkSoft)
+                BentoGlyph("close", size = 12.dp, tint = b.inkSoft)
             }
         }
     }
@@ -951,16 +1145,169 @@ fun BentoTextArea(
     label: String,
     modifier: Modifier = Modifier,
     placeholder: String = "",
+    maxLength: Int = 0,
+    icon: String = "note",
 ) {
-    BentoInput(
-        value,
-        onValueChange,
-        label,
-        modifier,
-        placeholder,
-        singleLine = false,
-        minLines = 5,
-    )
+    val b = Dossier.bento
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(30.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (focused) b.fieldFocus else b.field)
+            .border(1.dp, if (focused) b.accent else b.hairline, shape)
+            .padding(horizontal = 11.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        BentoGlyph(
+            icon,
+            size = 28.dp,
+            flower = if (focused) b.accent else null,
+            flowerInk = if (focused) b.onAccent else null,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (label.isNotBlank()) {
+                    Text(
+                        label.uppercase(),
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 1.9.sp,
+                        color = b.inkDim,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (maxLength > 0) {
+                    Text(
+                        "${value.length} / $maxLength",
+                        fontFamily = Dossier.fonts.jetbrainsMono,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 1.4.sp,
+                        color = b.inkDim,
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth()) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        placeholder,
+                        fontFamily = Dossier.fonts.spaceGrotesk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                        color = b.inkDim,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = { next -> if (maxLength <= 0 || next.length <= maxLength) onValueChange(next) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 104.dp),
+                    interactionSource = interaction,
+                    textStyle = TextStyle(
+                        fontFamily = Dossier.fonts.spaceGrotesk,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                        color = b.ink,
+                    ),
+                    cursorBrush = SolidColor(b.accent),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The sheet's level tile: a tinted wash, its own badge, a mono value and a −/+
+ * pair. Entry, stop, target and exit are the four it is printed for.
+ */
+@Composable
+internal fun BentoNumberTile(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: String = "",
+    tint: BentoTint = BentoTint.SKY,
+    onStep: (Double) -> Unit = {},
+    step: Double = 0.5,
+    keyboardType: KeyboardType = KeyboardType.Decimal,
+) {
+    val b = Dossier.bento
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(tint.fill.copy(alpha = 0.16f).compositeOver(b.surface2))
+            .border(1.dp, if (focused) b.accent else b.hairline, shape)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            BentoGlyph(icon.ifBlank { bentoFieldIcon(label) }, size = 26.dp, quiet = true)
+            Text(
+                label.uppercase(),
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 9.5.sp,
+                letterSpacing = 1.9.sp,
+                color = b.inkSoft,
+                maxLines = 1,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            interactionSource = interaction,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            textStyle = TextStyle(
+                fontFamily = Dossier.fonts.jetbrainsMono,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 26.sp,
+                letterSpacing = (-1).sp,
+                color = b.ink,
+            ),
+            cursorBrush = SolidColor(b.accent),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            BentoStepButton("−") { onStep(-step) }
+            BentoStepButton("+") { onStep(step) }
+        }
+    }
+}
+
+@Composable
+private fun BentoStepButton(text: String, onClick: () -> Unit) {
+    val b = Dossier.bento
+    Box(
+        Modifier
+            .size(width = 38.dp, height = 28.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(b.ink.copy(alpha = 0.1f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            fontFamily = Dossier.fonts.spaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            color = b.ink,
+        )
+    }
 }
 
 @Composable

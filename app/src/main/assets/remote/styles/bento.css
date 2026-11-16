@@ -449,7 +449,9 @@ p { margin: 0; }
   flex: 0 0 auto;
   overflow: visible;
 }
-.b-icon-badge .b-icon-badge__shape { fill: var(--i-badge-fill); }
+/* Closed-path silhouettes also use currentColor for their rounded strokes.
+   Set both channels, otherwise a dark glyph disappears into a dark backing. */
+.b-icon-badge .b-icon-badge__shape { fill: var(--i-badge-fill); color: var(--i-badge-fill); }
 /* A flower outside a badge is decoration — the empty-state mark, the pairing
    bloom — and must keep the colour it was given, not the icon chrome. */
 .b-flower > .b-icon-badge__shape { fill: currentColor; }
@@ -542,8 +544,6 @@ p { margin: 0; }
 .b-tile--tall { min-height: 150px; }
 .b-tile--hero { min-height: 218px; display: flex; flex-direction: column; justify-content: space-between; }
 
-/* The organic blobs are the kit's signature: two overlapping soft shapes with
-   different radii, never a gradient-only wash. */
 /* Classic's chrome drawn inside the Bento document — the chart rail, its
    flyouts, the toolbar, the drawing menus — wears the sheet's badges now (see
    `icon()` in `js/ui.js`), so it is sized like the phone's rail: 26 px inside a
@@ -648,24 +648,20 @@ p { margin: 0; }
   .b-confirm-fields { grid-template-columns: 1fr; }
 }
 
-/* The card's ground is a pattern of bubbles, not three fixed circles: the kit
-   hands every shape a seat, a size, a tilt and an opacity (--bubble-*), and the
-   page rolls a new set per visit. Nothing here names a corner. */
-.b-blob {
+/* Soft card patterns use the card's own ink, so they remain decorative and
+   readable in every palette. Preserve each silhouette's proportions. */
+.b-card-pattern__shape {
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  left: var(--bubble-x, 18%);
-  top: var(--bubble-y, 6%);
-  width: var(--bubble-w, 42%);
-  height: var(--bubble-h, 38%);
-  transform: rotate(var(--bubble-r, 0deg));
-  opacity: var(--bubble-o, .8);
-  border-radius: 58% 42% 47% 53% / 46% 55% 45% 54%;
-  background: rgba(255, 255, 255, .10);
+  left: var(--pattern-x, 70%);
+  top: var(--pattern-y, 35%);
+  width: min(var(--pattern-size, 40%), 150px);
+  height: auto;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(var(--pattern-rotation, 0deg));
+  opacity: var(--pattern-opacity, .09);
 }
-[data-bento-theme='day'] .b-blob { background: rgba(20, 18, 28, .085); }
-.b-blob--ink { background: rgba(10, 8, 20, .16); }
 
 /* Tiles carry one voice each; the ink is chosen per voice so a lime tile is
    always black-on-lime and a violet tile is always white-on-violet. */
@@ -1530,6 +1526,16 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-alert-document .b-alert-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .b-alert-document .b-alert-quick > .b-tile { display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 18px; min-height: 190px; text-align: start; }
 .b-alert-quick__icons { display: flex; justify-content: space-between; align-items: center; }
+/* Invert each card's own ink and ground for a legible, distinct mark on every
+   preset and custom palette (a fixed peach can disappear on a custom plum). */
+.b-alert-quick--check .b-alert-quick__icons > .b-icon-badge {
+  --i-badge-fill: var(--on-accent);
+  --i-badge-ink: var(--accent);
+}
+.b-alert-quick--ring .b-alert-quick__icons > .b-icon-badge {
+  --i-badge-fill: var(--on-plum);
+  --i-badge-ink: var(--plum);
+}
 .b-alert-document .b-alert-quick strong { font: 700 23px/1.08 'Space Grotesk', sans-serif; letter-spacing: -.045em; max-width: 200px; }
 .b-alert-document .b-alert-quick .b-hint { color: inherit; opacity: .7; }
 .b-alert-document .b-armed-alerts { background: var(--surface); color: var(--ink); padding: 24px; }
@@ -1783,7 +1789,9 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-journal-metric__bars { display: flex; align-items: flex-end; gap: 8px; height: 54px; }
 .b-journal-metric__bars span { width: 26px; border-radius: 8px 8px 3px 3px; background: color-mix(in srgb, currentColor 34%, transparent); }
 .b-journal-metric__bars span:first-child { background: var(--accent); }
-.b-journal-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* A filter needs room for both its badge and its selected value. */
+.b-journal-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 8px; }
+.b-journal-filters > .b-tile { padding: 10px; border-radius: 20px; }
 .b-journal-search { display: flex; align-items: center; gap: 9px; }
 .b-journal-search .b-input { flex: 1; }
 .b-journal-search-tile { display: grid; gap: 9px; }
@@ -1819,7 +1827,6 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
   .b-workspace--journal > .b-region--actions { order: 4; }
   .b-workspace--journal > .b-region--transfer { order: 5; }
   .b-workspace--journal > .b-region--folders .b-scroll-x { flex-wrap: wrap; }
-  .b-workspace--journal > .b-region--filters .b-journal-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Motifs are ornament anchored where the kit prints them, never a wash. */
 .b-journal-card > .b-motif { inset: -20px -30px auto auto; width: 62%; height: 74%; }
@@ -1973,6 +1980,19 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-analysis-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 12px; }
 .b-analysis-filter { display: grid; gap: 7px; min-width: 0; }
 .b-analysis-filter :is(.b-input,.b-select) { width: 100%; min-width: 0; }
+/* Compact filter fields leave room for the chosen label and both pictograms.
+   Wrap longer choices to a second line instead of hiding them at phone widths. */
+:is(.b-journal-filters, .b-analysis-filter) .b-field--pick {
+  min-height: 58px; padding: 7px; gap: 6px; border-radius: 18px;
+}
+:is(.b-journal-filters, .b-analysis-filter) .b-field--pick .b-field__badge { width: 32px; height: 32px; }
+:is(.b-journal-filters, .b-analysis-filter) .b-field--pick .b-field__chev { width: 22px; height: 22px; }
+:is(.b-journal-filters, .b-analysis-filter) .b-field--pick .b-field__chev > svg { width: 100%; height: 100%; }
+:is(.b-journal-filters, .b-analysis-filter) .b-field--pick .b-field__value {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-size: 14px; line-height: 1.2; letter-spacing: -.02em;
+  white-space: normal; overflow-wrap: anywhere;
+}
 .b-analysis-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .b-analysis-hero { min-height: 220px; display: flex; flex-direction: column; gap: 10px; }
 .b-analysis-hero__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
@@ -2038,8 +2058,15 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
   .b-analysis-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .b-analysis-strategies { grid-column: 1 / -1; }
 }
+@media (max-width: 720px) {
+  .b-analysis-filters {
+    grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+    padding: 14px;
+  }
+  /* Give search and strategy names space without squeezing the other filters. */
+  .b-analysis-filter:first-child, .b-analysis-filter:last-child { grid-column: 1 / -1; }
+}
 @media (max-width: 600px) {
-  .b-analysis-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .b-analysis-scope__row { flex: 1 1 100%; }
   .b-analysis-calendar-card .b-calendar { gap: 3px; }
   .b-workspace--analysis .b-analysis-calendar-card .b-calendar__day { padding: 6px 3px; }

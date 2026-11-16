@@ -3,12 +3,13 @@
  *
  * No framework and no classic components: `el()` makes real DOM nodes and the
  * kit provides the composition primitives the screens are built from. Tiles,
- * flower marks, the big-number type, the blob art, the donut/spark/candle/clock
+ * flower marks, the big-number type, the card patterns, the donut/spark/candle/clock
  * figures and the bottom sheet are all here, so a screen added later inherits
  * the same graphics instead of inventing a new shade of the same idea.
  */
 
 import { flower, icon } from './icons.js';
+import { appendBadgeShape } from './icon-badge.js';
 import { appIcon } from './app-icon.js';
 
 export { flower, icon, appIcon };
@@ -112,39 +113,29 @@ export function titleRow(title, opts = {}) {
 /* ------------------------------------------------------------------- shapes */
 
 /**
- * The bubbles on a card's ground.
- *
- * The old highlight was three fixed circles in three fixed corners: identical on
- * every card, on every visit, and the most recognisable thing on the page. The
- * pattern is now drawn — a handful of round shapes at coordinates this page has
- * never used — from a seed that is rolled once when the document loads. Two
- * rules hold it together:
- *
- *   · per visit, never per repaint.  `art()` is called again every time a view
- *     paints, so the seed is separate from the seat: the same card keeps the
- *     same bubbles while the page is open, and a reload is a new page.
- *   · no two bubbles share a seat.  Each paint starts a fresh pass and the
- *     generator refuses a coordinate already taken in it, so a grid of cards
- *     reads as a pattern of shapes rather than one shape repeated.
+ * A card's quiet background is dealt from three distinct silhouettes. A page
+ * gets a random starting pattern and each card in a paint takes the next one,
+ * so neighbouring cards do not all end up as the same anonymous blob. The
+ * seeded coordinates stay still on repaint and change only on a new visit.
+ * The phone draws the same circle, flower and cloud from the icon sheet.
  */
-const BUBBLE_SEED = (() => {
+const CARD_PATTERNS = ['circle', 'flower', 'cloud'];
+const ART_SEED = (() => {
   try {
     if (globalThis.crypto?.getRandomValues) {
       const buffer = new Uint32Array(1);
       globalThis.crypto.getRandomValues(buffer);
       if (buffer[0]) return buffer[0];
     }
-  } catch { /* a phone without WebCrypto still gets a random page */ }
+  } catch { /* WebCrypto is optional on a local phone connection. */ }
   return Math.floor(Math.random() * 0xffffffff) || 1;
 })();
 
-let bubblePass = 0;
-let bubbleCursor = 0;
-let bubbleSeats = [];
+let artPass = false;
+let artCursor = 0;
 
-/** One deterministic stream per card, so a repaint cannot move a shape. */
-function bubbleRandom(seat) {
-  let state = (BUBBLE_SEED ^ Math.imul(seat + 1, 0x9e3779b1)) >>> 0;
+function artRandom(seat) {
+  let state = (ART_SEED ^ Math.imul(seat + 1, 0x9e3779b1)) >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
     let t = state;
@@ -154,67 +145,55 @@ function bubbleRandom(seat) {
   };
 }
 
-/** The card's place in this paint; a paint is one pass, then the seats clear. */
-function bubbleSeat() {
-  if (!bubblePass) {
-    bubblePass = 1;
-    bubbleCursor = 0;
-    bubbleSeats = [];
-    const reset = () => { bubblePass = 0; };
+/** A synchronous paint is one pass; the same seat gets the same pattern. */
+function artSeat() {
+  if (!artPass) {
+    artPass = true;
+    artCursor = 0;
+    const reset = () => { artPass = false; };
     if (typeof queueMicrotask === 'function') queueMicrotask(reset);
     else Promise.resolve().then(reset);
   }
-  return bubbleCursor++;
+  return artCursor++;
 }
 
-function bubbleSpots(count, random) {
+function artSpots(count, random) {
   const spots = [];
   for (let index = 0; index < count; index += 1) {
-    let x = 0;
-    let y = 0;
-    let width = 0;
-    let tries = 0;
+    // Keep one shape mostly in view; the others can peep from the edges.
+    let x, y, width, tries = 0;
     do {
-      // Percentages of the card: shapes may sit half off its edge, exactly as
-      // the organic highlight always did, but never twice in the same place.
-      x = -16 + random() * 106;
-      y = -16 + random() * 106;
-      width = 22 + random() * 28;
+      x = index === 0 ? 68 + random() * 14 : 12 + random() * 76;
+      y = index === 0 ? 28 + random() * 18 : 12 + random() * 76;
+      width = index === 0 ? 38 + random() * 10 : 20 + random() * 20;
       tries += 1;
-    } while (tries < 24 && bubbleSeats.some((seat) => Math.hypot(seat.x - x, seat.y - y) < (seat.width + width) * 0.4));
-    bubbleSeats.push({ x, y, width });
-    spots.push({
-      x, y, width,
-      ratio: 0.82 + random() * 0.46,
-      rotate: Math.round(-42 + random() * 84),
-      opacity: 0.5 + random() * 0.5,
-    });
+    } while (tries < 20 && spots.some((spot) => Math.hypot(spot.x - x, spot.y - y) < (spot.width + width) * 0.42));
+    spots.push({ x, y, width, rotate: Math.round(-12 + random() * 24), opacity: 0.07 + random() * 0.05 });
   }
   return spots;
 }
 
 export function art(variant = 'ab') {
-  // The variant's letters no longer name a corner; they only say how busy the
-  // card's ground is. Three bubbles is the resting pattern.
-  const count = Math.min(5, Math.max(3, String(variant || 'ab').length + 1));
-  const random = bubbleRandom(bubbleSeat());
-  return el('div', { class: 'b-tile__art', 'aria-hidden': 'true' },
-    ...bubbleSpots(count, random).map((spot, index) => el('span', {
-      class: `b-blob${index === count - 1 && count > 2 ? ' b-blob--ink' : ''}`,
-      style: {
-        '--bubble-x': `${spot.x.toFixed(2)}%`,
-        '--bubble-y': `${spot.y.toFixed(2)}%`,
-        '--bubble-w': `${spot.width.toFixed(2)}%`,
-        '--bubble-h': `${(spot.width * spot.ratio).toFixed(2)}%`,
-        '--bubble-r': `${spot.rotate}deg`,
-        '--bubble-o': spot.opacity.toFixed(2),
-      },
-    })));
+  const seat = artSeat();
+  const pattern = CARD_PATTERNS[(ART_SEED + seat) % CARD_PATTERNS.length];
+  const count = Math.min(4, Math.max(2, String(variant || 'ab').length + 1));
+  const shapes = artSpots(count, artRandom(seat)).map((spot) => {
+    const shape = svgEl('svg', { class: 'b-card-pattern__shape', viewBox: '0 0 100 100',
+      'data-motif': pattern, 'aria-hidden': 'true' });
+    shape.style.setProperty('--pattern-x', `${spot.x.toFixed(2)}%`);
+    shape.style.setProperty('--pattern-y', `${spot.y.toFixed(2)}%`);
+    shape.style.setProperty('--pattern-size', `${spot.width.toFixed(2)}%`);
+    shape.style.setProperty('--pattern-rotation', `${spot.rotate}deg`);
+    shape.style.setProperty('--pattern-opacity', spot.opacity.toFixed(3));
+    appendBadgeShape(shape, pattern, 'currentColor');
+    return shape;
+  });
+  return el('div', { class: 'b-tile__art', 'data-art-pattern': pattern, 'aria-hidden': 'true' }, ...shapes);
 }
 
 /**
- * A tile. `tone` picks one of the kit's five voices; `art` adds the organic
- * blobs; everything else is content. Buttons get `click` and stay real buttons.
+ * A tile. `tone` picks one of the kit's voices; `art` adds decorative
+ * silhouettes; everything else is content. Buttons get `click` and stay real buttons.
  */
 export function tile(opts = {}, ...children) {
   const classes = [
@@ -248,7 +227,7 @@ export function statTile(opts = {}) {
     opts.children || null);
 }
 
-/** A wide hero: eyebrow + huge result + a lime equity line over the blobs. */
+/** A wide hero: eyebrow + huge result + a lime equity line. */
 export function heroResult(opts = {}) {
   const values = (opts.values || []).map(Number).filter(Number.isFinite);
   const value = Number(opts.value ?? 0);
@@ -295,7 +274,7 @@ export function btn(text, opts = {}) {
   return el('button', {
     class: classes, type: 'button', disabled: opts.disabled,
     onClick: opts.onClick, 'aria-label': opts.ariaLabel || null,
-  }, opts.icon ? icon(opts.icon, 17) : null, el('span', { text }));
+  }, opts.icon ? icon(opts.icon, opts.bareIcon ? 20 : 17, { bare: Boolean(opts.bareIcon) }) : null, el('span', { text }));
 }
 
 export function circleBtn(name, opts = {}) {
@@ -456,7 +435,9 @@ export function input(opts = {}) {
     maxlength: opts.maxlength, 'aria-label': opts.label || opts.placeholder || 'Value',
   });
   if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
-  const tile = field({ ...opts, control });
+  // The editable control already displays its value; printing a static copy as
+  // well would leave stale duplicate text when the user edits the field.
+  const tile = field({ ...opts, value: undefined, control });
   if (opts.error) tile.classList.add('is-error');
   return tile;
 }
@@ -468,7 +449,7 @@ export function textarea(opts = {}) {
   });
   control.value = opts.value || '';
   if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
-  return field({ icon: 'note', variant: 'notes', label: opts.label, ...opts, control });
+  return field({ icon: 'note', variant: 'notes', label: opts.label, ...opts, value: undefined, control });
 }
 
 /**
@@ -477,26 +458,36 @@ export function textarea(opts = {}) {
  * while the field stays the sheet's tile.
  */
 export function select(options, value, onChange, opts = {}) {
-  const control = el('select', { class: 'b-select', 'aria-label': opts.label || 'Pick one' },
+  const control = el('select', { class: 'b-select', 'aria-label': opts.ariaLabel || opts.label || 'Pick one' },
     ...options.map((option) => {
       const entry = typeof option === 'string' ? { id: option, label: option } : option;
       return el('option', { value: entry.id, text: entry.label, selected: entry.id === value ? 'selected' : null });
     }));
   control.value = value;
   if (onChange) control.addEventListener('change', () => onChange(control.value));
+  // IDs are sent to the phone; people should see the option's label instead
+  // (including labels such as "All pairs" whose ID is the empty string).
+  const selectedLabel = () => control.options[control.selectedIndex]?.textContent || '';
   const tile = field({
     ...opts,
-    icon: opts.icon || fieldIcon({ label: opts.label }),
+    icon: opts.icon || fieldIcon({ label: opts.label || opts.ariaLabel }),
     pick: true,
-    value: control.value,
+    value: selectedLabel(),
     chevron: true,
   });
-  // The tile prints the chosen value; the select is the invisible layer that
-  // opens the phone's own picker on top of it.
+  // The tile prints the chosen label; the transparent select keeps the native
+  // picker. Keep the display in sync for user changes and programmatic writes.
   const valueNode = tile.querySelector('.b-field__value');
-  control.addEventListener('change', () => { if (valueNode) valueNode.textContent = control.value; });
+  const updateLabel = () => { if (valueNode) valueNode.textContent = selectedLabel(); };
+  control.addEventListener('change', updateLabel);
   tile.querySelector('.b-field__text').appendChild(control);
-  return forwardControl(tile, control);
+  forwardControl(tile, control);
+  Object.defineProperty(tile, 'value', {
+    configurable: true,
+    get: () => control.value,
+    set: (next) => { control.value = next; updateLabel(); },
+  });
+  return tile;
 }
 
 /**
@@ -1037,7 +1028,7 @@ export function emptyState(opts = {}) {
   return el('div', { class: 'b-empty' },
     el('div', { class: 'b-empty__art' },
       flower({ glyphIcon: opts.icon || 'bell', color: 'var(--violet)', size: 116,
-        glyphScale: 1.9, glyphColor: 'var(--accent)', class: 'b-empty__main' }),
+        glyphScale: 1.9, glyphColor: opts.glyphColor || 'var(--accent)', class: 'b-empty__main' }),
       flower({ color: 'var(--accent)', size: 40, class: 'b-empty__sat b-empty__sat--a' }),
       flower({ color: 'var(--rose)', size: 26, class: 'b-empty__sat b-empty__sat--b' })),
     el('div', { class: 'b-empty__title', text: opts.title || 'Nothing here yet' }),

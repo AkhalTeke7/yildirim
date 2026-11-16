@@ -94,9 +94,6 @@ import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
 import com.pricealert.dossier.ui.theme.ThemeMode
 import com.pricealert.dossier.ui.theme.UiStyle
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * The mobile-first Bento document, transcribed from `styles/bento.css` and
@@ -339,27 +336,6 @@ fun BentoAppIcon(
 
 /* -------------------------------------------------------------------- tile */
 
-private fun DrawScope.drawOrganicBlob(
-    center: Offset,
-    radius: Float,
-    color: Color,
-    lobes: Int = 7,
-    wobble: Float = 0.14f,
-    phase: Float = 0.4f,
-) {
-    val path = Path()
-    val steps = 96
-    for (i in 0..steps) {
-        val angle = (i.toFloat() / steps) * 2f * PI.toFloat()
-        val r = radius * (1f + wobble * cos(lobes * angle + phase))
-        val x = center.x + r * cos(angle)
-        val y = center.y + r * sin(angle)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    drawPath(path = path, color = color)
-}
-
 @Composable
 fun BentoTileCard(
     modifier: Modifier = Modifier,
@@ -433,27 +409,25 @@ fun BentoTileCard(
             }
         }
         if (art.isNotEmpty()) {
-            // The ground of a card is a pattern of bubbles, not three fixed
-            // circles in three fixed corners: each card is dealt its own seats,
-            // sizes and tilts from a seed rolled once per run. See
-            // `js/bento/kit.js` for the browser's half of the same idea.
-            val bubbles = remember(art) { BentoBubbleField.deal(art.length) }
-            Canvas(Modifier.matchParentSize()) {
-                val w = size.width
-                val h = size.height
-                bubbles.forEach { bubble ->
-                    drawOrganicBlob(
-                        center = Offset(w * bubble.x, h * bubble.y),
-                        radius = bubble.radius * w,
-                        color = when {
-                            !bubble.light && b.dark -> Color(0xFF0A0814).copy(alpha = if (tone == BentoTone.LIME) 0.09f else 0.16f)
-                            !bubble.light -> fg.copy(alpha = if (tone == BentoTone.LIME) 0.08f else 0.09f)
-                            else -> fg.copy(alpha = if (tone == BentoTone.LIME) 0.09f else if (b.dark) 0.11f else 0.09f)
-                        },
-                        lobes = bubble.lobes,
-                        wobble = bubble.wobble,
-                        phase = bubble.phase,
-                    )
+            // Deal once per card: recomposition must not move the artwork.
+            // The silhouettes are the same vectors used by the web kit.
+            val motifs = remember(art) { BentoCardPatternField.deal(art.length) }
+            // Composite the whole pattern once so a flower's overlapping petals
+            // remain one silhouette instead of building up darker bubbles.
+            Canvas(Modifier.matchParentSize().alpha(motifs.first().opacity)) {
+                val dimension = size.minDimension
+                motifs.forEach { motif ->
+                    // Like the web, size by card width and cap the silhouette;
+                    // a wide, shallow card should not reduce it to a tiny dot.
+                    val diameter = (motif.size * size.width).coerceAtMost(150.dp.toPx())
+                    if (dimension > 0f && diameter > 0f) {
+                        withTransform({
+                            translate(size.width * motif.x - diameter / 2f, size.height * motif.y - diameter / 2f)
+                            scale(diameter / dimension, diameter / dimension, pivot = Offset.Zero)
+                        }) {
+                            drawBentoBadgeShape(motif.shape, fg)
+                        }
+                    }
                 }
             }
         }
@@ -469,59 +443,51 @@ fun BentoTileCard(
     }
 }
 
-/**
- * The seats a card's bubbles are dealt.
- *
- * `seed` is rolled once when the process starts, so a restart is a new page
- * while a recomposition keeps the card it is drawing. `used` is the pass: no
- * two bubbles on the page share a coordinate, and the table clears itself so a
- * long session cannot exhaust the seats. The browser's twin lives in
- * `art()` in `js/bento/kit.js`.
- */
-internal data class BentoBubble(
+/** A quiet, non-interactive silhouette on a tile's ground. */
+internal data class BentoCardMotif(
     val x: Float,
     val y: Float,
-    val radius: Float,
-    val lobes: Int,
-    val wobble: Float,
-    val phase: Float,
-    val light: Boolean,
+    val size: Float,
+    val opacity: Float,
+    val shape: BentoBadgeShape,
 )
 
-internal object BentoBubbleField {
-    private val seed = kotlin.random.Random(System.nanoTime())
-    private val used = mutableListOf<Pair<Float, Float>>()
+/**
+ * A random starting pattern followed by a rotation through circles, flowers and
+ * clouds. Adjacent cards therefore differ, while `remember` keeps a card's
+ * arrangement stable during recomposition. All positions belong to that card;
+ * a long session never exhausts a global set of occupied coordinates.
+ */
+internal object BentoCardPatternField {
+    private val random = kotlin.random.Random(System.nanoTime())
+    private val patterns = listOf(BentoBadgeShape.CIRCLE, BentoBadgeShape.FLOWER, BentoBadgeShape.CLOUD)
+    private var nextPattern = random.nextInt(patterns.size)
 
-    /** `count` bubbles for one card: varied, and never on an occupied seat. */
-    fun deal(count: Int): List<BentoBubble> {
-        if (used.size > 96) used.clear()
-        val safeCount = count.coerceIn(2, 5)
-        return List(safeCount) { index ->
-            var x = 0f
-            var y = 0f
-            var radius = 0f
+    @Synchronized
+    fun deal(count: Int): List<BentoCardMotif> {
+        val shape = patterns[nextPattern]
+        nextPattern = (nextPattern + 1) % patterns.size
+        val opacity = 0.07f + random.nextFloat() * 0.05f
+        val spots = mutableListOf<BentoCardMotif>()
+        repeat((count + 1).coerceIn(2, 4)) { index ->
+            var x: Float
+            var y: Float
+            var diameter: Float
             var tries = 0
             do {
-                x = -0.14f + seed.nextFloat() * 1.04f
-                y = -0.14f + seed.nextFloat() * 1.04f
-                radius = 0.16f + seed.nextFloat() * 0.24f
+                x = if (index == 0) 0.68f + random.nextFloat() * 0.14f else 0.12f + random.nextFloat() * 0.76f
+                y = if (index == 0) 0.28f + random.nextFloat() * 0.18f else 0.12f + random.nextFloat() * 0.76f
+                diameter = if (index == 0) 0.38f + random.nextFloat() * 0.10f else 0.20f + random.nextFloat() * 0.20f
                 tries++
-            } while (tries < 24 && used.any { seat ->
-                val dx = seat.first - x
-                val dy = seat.second - y
-                kotlin.math.sqrt(dx * dx + dy * dy) < (radius + 0.2f) * 0.8f
+            } while (tries < 20 && spots.any { spot ->
+                val dx = spot.x - x
+                val dy = spot.y - y
+                val minDistance = (spot.size + diameter) * 0.42f
+                dx * dx + dy * dy < minDistance * minDistance
             })
-            used.add(x to y)
-            BentoBubble(
-                x = x,
-                y = y,
-                radius = radius,
-                lobes = 6 + (seed.nextFloat() * 4f).toInt(),
-                wobble = 0.11f + seed.nextFloat() * 0.05f,
-                phase = seed.nextFloat() * 6.28f,
-                light = index % 3 != 2,
-            )
+            spots.add(BentoCardMotif(x, y, diameter, opacity, shape))
         }
+        return spots
     }
 }
 
@@ -726,6 +692,15 @@ fun BentoCrumb(text: String, onBack: (() -> Unit)? = null, modifier: Modifier = 
 
 /* --------------------------------------------------------------- controls */
 
+/** A filter section's badge identifies its meaning even when every choice says “All”. */
+@Composable
+fun BentoFilterLabel(text: String, icon: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BentoGlyph(icon, size = 18.dp)
+        BentoLabel(text)
+    }
+}
+
 @Composable
 fun BentoChip(
     text: String,
@@ -788,6 +763,8 @@ fun BentoPillButton(
     variant: BentoButtonVariant = BentoButtonVariant.ACTION,
     leadingIcon: String? = null,
     enabled: Boolean = true,
+    /** Filled buttons can use a full-contrast inline glyph instead of a badge. */
+    leadingIconBare: Boolean = false,
 ) {
     val b = Dossier.bento
     val bg = when (variant) {
@@ -821,7 +798,7 @@ fun BentoPillButton(
         horizontalArrangement = Arrangement.Center,
     ) {
         if (leadingIcon != null) {
-            BentoGlyph(leadingIcon, size = 17.dp, tint = fg)
+            BentoGlyph(leadingIcon, size = if (leadingIconBare) 20.dp else 17.dp, tint = fg, decorated = !leadingIconBare)
             Spacer(Modifier.width(9.dp))
         }
         Text(

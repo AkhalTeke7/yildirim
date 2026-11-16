@@ -118,9 +118,10 @@ export default async function analysisView(ctx) {
     });
   }
   function filterSelect(text, options, value, onChange) {
-    const control = select(options, value, (next) => { onChange(next); requestReload(); });
-    control.setAttribute('aria-label', text);
-    control.dataset.focusKey = `filter-${text}`;
+    const icons = { Pair: 'markets', Outcome: 'tick', Strategy: 'tag' };
+    const control = select(options, value, (next) => { onChange(next); requestReload(); },
+      { ariaLabel: text, icon: icons[text] });
+    control.inputEl.dataset.focusKey = `filter-${text}`;
     return el('div', { class: 'b-analysis-filter' }, label(text), control);
   }
   function scopeChip(text, key, active, onClick) {
@@ -140,7 +141,7 @@ export default async function analysisView(ctx) {
     searchInput = input({ value: search, label: 'Search trades', placeholder: 'Pair, strategy, notes…', onInput: (value) => {
       search = value; requestReload(300);
     } });
-    searchInput.dataset.focusKey = 'analysis-search';
+    searchInput.inputEl.dataset.focusKey = 'analysis-search';
     return tile({ wide: true, pad: 'lg', class: 'b-analysis-filters' },
       el('div', { class: 'b-analysis-filter' }, label('Search'), searchInput),
       filterSelect('Pair', [{ id: '', label: 'All pairs' }, ...pairs.map((p) => ({ id: p, label: p }))], pair, (value) => { pair = value; }),
@@ -269,7 +270,7 @@ export default async function analysisView(ctx) {
   function paint() {
     const focused = page.contains(document.activeElement) ? document.activeElement : null;
     const focusKey = focused?.dataset?.focusKey;
-    const selection = focused && focused === searchInput ? [searchInput.selectionStart, searchInput.selectionEnd] : null;
+    const selection = focused && focused === searchInput?.inputEl ? [searchInput.selectionStart, searchInput.selectionEnd] : null;
     const scope = el('div', { class: 'b-analysis-scope' },
       el('div', { class: 'b-analysis-scope__row' }, label('Range'), scrollRow(...RANGES.map((entry) =>
         scopeChip(entry.label, `range-${entry.id}`, days === entry.id, () => { days = entry.id; requestReload(); })))),
@@ -286,7 +287,7 @@ export default async function analysisView(ctx) {
     if (focusKey) {
       const next = [...page.querySelectorAll('[data-focus-key]')].find((node) => node.dataset.focusKey === focusKey);
       next?.focus({ preventScroll: true });
-      if (selection && next === searchInput) searchInput.setSelectionRange(...selection);
+      if (selection && next === searchInput?.inputEl) searchInput.setSelectionRange(...selection);
     }
   }
 

@@ -98,18 +98,18 @@ export default async function alertsView(ctx) {
     }
     render(feedHost,
         region('quick', el('div', { class: 'b-alert-quick' },
-          tile({ tone: 'lime', art: 'bc', pad: 'lg', attrs: { 'aria-label': 'Check targets now' }, click: () => act(checkTargets, 'Targets checked') },
-            el('div', { class: 'b-alert-quick__icons' }, flower({ glyphIcon: 'bolt', color: 'var(--on-accent)', glyphColor: 'var(--accent)', size: 38 }), icon('arrowUpRight', 20)),
+          tile({ tone: 'lime', art: 'bc', pad: 'lg', class: 'b-alert-quick--check', attrs: { 'aria-label': 'Check targets now' }, click: () => act(checkTargets, 'Targets checked') },
+            el('div', { class: 'b-alert-quick__icons' }, icon('target', 42), icon('arrowUpRight', 22, { bare: true })),
             el('strong', { text: 'Check targets now' }), hint('Evaluate alerts against live prices')),
-          tile({ tone: 'plum', art: 'ab', pad: 'lg', attrs: { 'aria-label': 'Ring the phone alarm' }, click: () => report(ctx, testSound, 'Phone alarm requested') },
-            el('div', { class: 'b-alert-quick__icons' }, flower({ glyphIcon: 'alert', color: 'var(--rose)', size: 38 }), icon('arrowUpRight', 20)),
+          tile({ tone: 'plum', art: 'ab', pad: 'lg', class: 'b-alert-quick--ring', attrs: { 'aria-label': 'Ring the phone alarm' }, click: () => report(ctx, testSound, 'Phone alarm requested') },
+            el('div', { class: 'b-alert-quick__icons' }, icon('ring', 42), icon('arrowUpRight', 22, { bare: true })),
             el('strong', { text: 'Ring the phone alarm' }), hint('Play the alarm on the paired phone')))),
         region('alerts', tile({ wide: true, pad: 'lg', class: 'b-armed-alerts' },
           el('div', { class: 'b-row b-row--between b-armed-alerts__head' }, label('Armed alerts'),
             el('div', { class: 'b-row' }, chip('History', { sm: true, onClick: history }),
               circleBtn('plus', { variant: 'accent', label: 'New alert', onClick: () => editor(null) }))),
           list.alerts.length ? el('div', { class: 'b-alert-list' }, ...list.alerts.map(alertTile)) :
-            emptyState({ title: 'No alerts armed', icon: 'bell',
+            emptyState({ title: 'No alerts armed', icon: 'phone', glyphColor: 'var(--on-violet)',
               text: 'Pick an instrument, a level and a delivery channel. The phone checks every tick, with a REST fallback, so no alert hangs on one socket.',
               action: btn('New alert', { icon: 'plus', onClick: () => editor(null) }) })),
           list.alerts.length ? tile({ wide: true, tone: 'dashed', class: 'b-alert-add', click: () => editor(null), attrs: { 'aria-label': 'New alert' } }, icon('plus', 18), label('New alert')) : null));
@@ -136,8 +136,7 @@ export default async function alertsView(ctx) {
       if (!timed) { draft.target = live == null ? '' : Number(live).toFixed(metaFor(value)?.fixed ?? 5); targetField.value = draft.target; }
       pairGlyph.replaceChildren(...flower({ glyph: glyph(metaFor(value)?.symbol || value), shape: 'cloud', color: 'var(--accent)', size: 48 }).childNodes);
       refreshEditorQuote?.();
-    });
-    pairField.setAttribute('aria-label', 'Instrument');
+    }, { ariaLabel: 'Instrument', icon: 'markets' });
     const liveLabel = mono('');
     const refreshQuote = () => {
       const live = liveFor(draft.pair), value = Number(draft.target), fixed = metaFor(draft.pair)?.fixed ?? 5;

@@ -5,13 +5,14 @@ The sheet prints the Yildirim bolt twice — kept from the original app icon, wi
 its offset shadow — over the Bento scalloped flower, in three dressings:
 
     A · Badge      lime scallop (a darker copy peeking at the bottom) + ink bolt
-                   → the mark inside the app, the favicons, the PWA icon
+                   → the Bento mark, the favicons, the PWA icon
     B · Night      the Night gradient squircle, a dark scallop, the bolt in lime
-                   with its rust shadow → the launcher icon, the iOS touch icon
+                   with its rust shadow → the iOS touch icon
     C · Violet     the violet squircle and a bone bolt
 
-Only A and B are shipped (B is what the sheet calls the "home screen squircle"),
-but all three are drawn here so the geometry lives in one place.
+Only A and B are shipped, but all three are drawn here so the geometry lives in
+one place. Android's launcher stays the original adaptive bolt-on-white icon;
+Classic's web header also receives a byte-identical copy of that original mark.
 
     python3 tools/gen-app-icon.py            # write every asset
     python3 tools/gen-app-icon.py --preview  # also write captures/app-icon.png
@@ -336,8 +337,11 @@ def main(argv=None):
     badge(32).save(IMAGES / "favicon-32.png")
     # iOS masks the corners itself, so the touch icon is the Night wash full bleed.
     night(180, rounded=False).convert("RGB").save(IMAGES / "apple-touch-icon.png")
-    # Classic's in-app logo gets the same mark at launcher size.
+    # Keep the standalone Bento badge raster; Classic now uses the launcher mark.
     badge(1024).save(RES / "drawable-nodpi/ic_app_logo.png")
+    # The web server can only serve assets/remote, so publish the exact source
+    # of Android's launcher artwork rather than a hand-drawn approximation.
+    (IMAGES / "launcher-mark.png").write_bytes((RES / "drawable-nodpi/ic_brand_mark.png").read_bytes())
 
     if args.preview:
         CAPTURES.mkdir(exist_ok=True)
@@ -352,7 +356,7 @@ def main(argv=None):
         board.save(CAPTURES / "app-icon.png")
 
     print("wrote app-icon.svg, app-icon.png, favicon-32.png, favicon-192.png, "
-          "apple-touch-icon.png, ic_app_logo.png")
+          "apple-touch-icon.png, ic_app_logo.png, launcher-mark.png")
 
 
 if __name__ == "__main__":

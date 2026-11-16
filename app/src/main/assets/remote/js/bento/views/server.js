@@ -38,7 +38,7 @@ export default async function serverView(ctx) {
   }
   function paint() {
     if (!status) return;
-    const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim' });
+    const hostname = input({ value: status.hostname || '', label: 'Local name (.local)', placeholder: 'yildirim', icon: 'globe' });
     renderWorkspace(page, 'server',
       region('heading', titleRow('Desktop mode', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Reload', onClick: reload }) })),
       region('status', tile({ tone: status.running ? 'lime' : 'plum', wide: true, art: 'ab', pad: 'lg' },

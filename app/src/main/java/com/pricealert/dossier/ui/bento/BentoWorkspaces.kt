@@ -1436,7 +1436,7 @@ private fun BentoServerControls(scope: BentoWorkspaceScope) {
             notice = "Port ${port.trim()} applied"
         }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "check",
             enabled = port.isNotBlank())
-        BentoInput(hostname, { hostname = it }, "Local name", placeholder = "yildirim")
+        BentoInput(hostname, { hostname = it }, "Local name", placeholder = "yildirim", icon = "globe")
         BentoPillButton("Save local name", {
             vm.applyHostname(hostname)
             notice = "Local name saved"

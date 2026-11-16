@@ -3,8 +3,8 @@ package com.pricealert.dossier.ui.bento
 import androidx.compose.ui.graphics.Color
 
 /**
- * The approved Bento icon sheet, transcribed — sixteen silhouettes and
- * sixty-nine two-tone glyphs.
+ * The Bento icon sheet, adapted — sixteen silhouettes and sixty-nine two-tone
+ * glyphs, with key outlines reinforced for legibility.
  *
  * This is the phone's copy of `js/bento/icon-sheet.js`; the two files carry the
  * same numbers, in the sheet's own 100-unit badge box and 24-unit glyph grid, so
@@ -175,8 +175,8 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "bell" to BentoSheetGlyph(
         BentoBadgeShape.BLOB, BentoTint.AMBER,
-        stroke = listOf("M12 2v1.6", "M9 9.6a3.1 3.1 0 0 1 2-2.4", "M2.8 9.2c.3-1.8 1-3.2 2-4.2M21.2 9.2c-.3-1.8-1-3.2-2-4.2"),
-        widths = listOf(2.2f, 1.6f, 1.8f),
+        stroke = listOf("M12 3.6c-3.3 0-5.5 2.4-5.5 5.7v3.1c0 1.2-.5 2.3-1.4 3.2L4 16.7h16l-1.1-1.1c-.9-.9-1.4-2-1.4-3.2V9.3c0-3.3-2.2-5.7-5.5-5.7z", "M12 2v1.6", "M9 9.6a3.1 3.1 0 0 1 2-2.4", "M2.8 9.2c.3-1.8 1-3.2 2-4.2M21.2 9.2c-.3-1.8-1-3.2-2-4.2"),
+        widths = listOf(2f, 2.2f, 1.6f, 1.8f),
         fill = listOf("M12 3.6c-3.3 0-5.5 2.4-5.5 5.7v3.1c0 1.2-.5 2.3-1.4 3.2L4 16.7h16l-1.1-1.1c-.9-.9-1.4-2-1.4-3.2V9.3c0-3.3-2.2-5.7-5.5-5.7z"),
         solid = listOf("M10.3 19.8a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0z"),
     ),
@@ -243,9 +243,9 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "desktop" to BentoSheetGlyph(
         BentoBadgeShape.QUARTER, BentoTint.MINT,
-        stroke = listOf("M9.5 4v12.5M8 20.5h8M12 16.5v4"),
-        widths = listOf(2.2f),
-        fill = listOf("M6 4h12a3 3 0 0 1 3 3v6.5a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-6.5a3 3 0 0 1 3 -3z"),
+        stroke = listOf("M5.5 4.5h13A2.5 2.5 0 0 1 21 7v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z", "M3 13h18", "M12 16.5V20M8.5 20h7"),
+        widths = listOf(2f, 1.6f, 2f),
+        fill = listOf("M5.5 4.5h13A2.5 2.5 0 0 1 21 7v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z"),
     ),
     "edit" to BentoSheetGlyph(
         BentoBadgeShape.BLOB, BentoTint.SKY,
@@ -292,8 +292,8 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "globe" to BentoSheetGlyph(
         BentoBadgeShape.ROSETTE, BentoTint.SKY,
-        stroke = listOf("M3 12h18M12 3c2.6 2.6 3.6 5.7 3.6 9s-1 6.4-3.6 9c-2.6-2.6-3.6-5.7-3.6-9s1-6.4 3.6-9z"),
-        widths = listOf(2.2f),
+        stroke = listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0z", "M3 12h18M12 3c2.6 2.6 3.6 5.7 3.6 9s-1 6.4-3.6 9c-2.6-2.6-3.6-5.7-3.6-9s1-6.4 3.6-9z"),
+        widths = listOf(2f, 2.2f),
         fill = listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"),
     ),
     "history" to BentoSheetGlyph(
@@ -437,8 +437,8 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "ring" to BentoSheetGlyph(
         BentoBadgeShape.SHIELD, BentoTint.PEACH,
-        stroke = listOf("M10.5 6.8h3", "M3.8 8.5c-.8 2.2-.8 4.8 0 7M20.2 8.5c.8 2.2.8 4.8 0 7"),
-        widths = listOf(2.2f, 1.9f),
+        stroke = listOf("M10 3.5h4a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3z", "M10.5 6.8h3", "M3.8 8.5c-.8 2.2-.8 4.8 0 7M20.2 8.5c.8 2.2.8 4.8 0 7"),
+        widths = listOf(2f, 1.6f, 1.9f),
         fill = listOf("M10 3.5h4a3 3 0 0 1 3 3v11a3 3 0 0 1 -3 3h-4a3 3 0 0 1 -3 -3v-11a3 3 0 0 1 3 -3z"),
         solid = listOf("M11 17.2a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z"),
     ),
@@ -456,8 +456,8 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "send" to BentoSheetGlyph(
         BentoBadgeShape.OCTAGON, BentoTint.AMBER,
-        stroke = listOf("M10 13 21 3", "M3 16h3M5 19.5h3"),
-        widths = listOf(2.2f, 1.9f),
+        stroke = listOf("M21 3 3 10l7 3 3 7z", "M10 13 21 3", "M3 16h3M5 19.5h3"),
+        widths = listOf(2f, 1.8f, 1.6f),
         fill = listOf("M21 3 3 10l7 3 3 7z"),
     ),
     "share" to BentoSheetGlyph(
@@ -522,6 +522,8 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "tag" to BentoSheetGlyph(
         BentoBadgeShape.LEAF, BentoTint.ROSE,
+        stroke = listOf("M3.5 12.2V5.5a2 2 0 0 1 2-2h6.7l8.3 8.3a2 2 0 0 1 0 2.8l-5.9 5.9a2 2 0 0 1-2.8 0z"),
+        widths = listOf(2f),
         fill = listOf("M3.5 12.2V5.5a2 2 0 0 1 2-2h6.7l8.3 8.3a2 2 0 0 1 0 2.8l-5.9 5.9a2 2 0 0 1-2.8 0z"),
         solid = listOf("M6.4 8a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z"),
     ),

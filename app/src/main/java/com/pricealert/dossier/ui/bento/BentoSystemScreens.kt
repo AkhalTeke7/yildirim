@@ -90,7 +90,7 @@ private val BENTO_SETTINGS_PANES = listOf(
     BentoSettingsPane("bots", "Telegram & Bale bots", "Messaging", BentoTone.NAVY, "send", false),
     BentoSettingsPane("ai", "AI provider keys", "AI", BentoTone.LIME, "key", false),
     BentoSettingsPane("skills", "Custom skills", "AI", BentoTone.PLUM, "sparkles", false),
-    BentoSettingsPane("remote", "Desktop mode", "Connection", BentoTone.INK, "wifi", true),
+    BentoSettingsPane("remote", "Desktop mode", "Connection", BentoTone.INK, "desktop", true),
 )
 
 /** Compact settings navigation uses the dossier's actual organic icon badges,
@@ -408,7 +408,7 @@ fun BentoSettingsScreen(
                     cell { BentoTileCard(tone = BentoTone.LIME) { BentoLabel("State"); BentoValue(remoteStatus.state.name, fontSize = 20.sp) } }
                     cell { BentoTileCard(tone = BentoTone.NAVY) { BentoLabel("Requests"); BentoValue(remoteStatus.requestsServed.toString(), fontSize = 26.sp) } }
                 }
-                BentoPillButton("Desktop mode", { onNavigate("server") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "device")
+                BentoPillButton("Desktop mode", { onNavigate("server") }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "desktop")
             }
         }
         BentoHint(if (busy) "Working on the phone…" else "Every setting is stored on this device.")
@@ -688,6 +688,7 @@ fun BentoFeedbackScreen() {
             BentoButtonVariant.ACTION,
             "send",
             enabled = !sending && message.trim().length >= 3,
+            leadingIconBare = true,
         )
     }
 
@@ -754,7 +755,7 @@ fun BentoServerScreen(
         }
         BentoTileCard(wide = true, pad = BentoPad.LARGE) {
             BentoLabel("Local name")
-            BentoInput(hostname, { hostname = it }, "Local name")
+            BentoInput(hostname, { hostname = it }, "Local name", icon = "globe")
             BentoPillButton("Save name", { viewModel.applyHostname(hostname) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
         }
         if (devices.isNotEmpty()) {

@@ -1,12 +1,10 @@
 /**
  * The approved Bento icon sheet — sixteen silhouettes and sixty-nine glyphs.
  *
- * This is the artwork from the kit's icon-set sheet, transcribed exactly: every
- * badge silhouette is one of the sixteen shapes printed there, and every glyph
- * is the two-tone 24-unit drawing from the same sheet (a 28 % fill under a 2.2
- * line, with the odd solid dot for an eye). Nothing here is a photograph or a
- * scaled bitmap: the sheet is vectors, so an icon asked for at 22 px and the
- * same icon asked for at 120 px are drawn by the same maths and stay sharp.
+ * The artwork starts with the kit's icon-set sheet: sixteen badge silhouettes
+ * and two-tone 24-unit glyphs. Key outlines are reinforced for legibility, with
+ * a 28 % fill under the strokes and the odd solid dot for an eye. Nothing here
+ * is a photograph or a scaled bitmap: the vectors stay sharp at any size.
  *
  * `shape` and `tone` are the pair the sheet prints beside each icon — no two
  * icons share the same pair. The tones are the six soft tints; the ink on a
@@ -78,7 +76,7 @@ export const SHEET = {
   },
   bell: {
     shape: 'blob', tone: 'am',
-    stroke: ['M12 2v1.6', 'M9 9.6a3.1 3.1 0 0 1 2-2.4', 'M2.8 9.2c.3-1.8 1-3.2 2-4.2M21.2 9.2c-.3-1.8-1-3.2-2-4.2'], widths: [2.2, 1.6, 1.8],
+    stroke: ['M12 3.6c-3.3 0-5.5 2.4-5.5 5.7v3.1c0 1.2-.5 2.3-1.4 3.2L4 16.7h16l-1.1-1.1c-.9-.9-1.4-2-1.4-3.2V9.3c0-3.3-2.2-5.7-5.5-5.7z', 'M12 2v1.6', 'M9 9.6a3.1 3.1 0 0 1 2-2.4', 'M2.8 9.2c.3-1.8 1-3.2 2-4.2M21.2 9.2c-.3-1.8-1-3.2-2-4.2'], widths: [2, 2.2, 1.6, 1.8],
     fill: ['M12 3.6c-3.3 0-5.5 2.4-5.5 5.7v3.1c0 1.2-.5 2.3-1.4 3.2L4 16.7h16l-1.1-1.1c-.9-.9-1.4-2-1.4-3.2V9.3c0-3.3-2.2-5.7-5.5-5.7z'],
     solid: ['M10.3 19.8a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0z'],
   },
@@ -136,8 +134,8 @@ export const SHEET = {
   },
   desktop: {
     shape: 'quarter', tone: 'mi',
-    stroke: ['M9.5 4v12.5M8 20.5h8M12 16.5v4'], widths: [2.2],
-    fill: ['M6 4h12a3 3 0 0 1 3 3v6.5a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-6.5a3 3 0 0 1 3 -3z'],
+    stroke: ['M5.5 4.5h13A2.5 2.5 0 0 1 21 7v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z', 'M3 13h18', 'M12 16.5V20M8.5 20h7'], widths: [2, 1.6, 2],
+    fill: ['M5.5 4.5h13A2.5 2.5 0 0 1 21 7v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z'],
   },
   edit: {
     shape: 'blob', tone: 'sk',
@@ -177,7 +175,7 @@ export const SHEET = {
   },
   globe: {
     shape: 'rosette', tone: 'sk',
-    stroke: ['M3 12h18M12 3c2.6 2.6 3.6 5.7 3.6 9s-1 6.4-3.6 9c-2.6-2.6-3.6-5.7-3.6-9s1-6.4 3.6-9z'], widths: [2.2],
+    stroke: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0z', 'M3 12h18M12 3c2.6 2.6 3.6 5.7 3.6 9s-1 6.4-3.6 9c-2.6-2.6-3.6-5.7-3.6-9s1-6.4 3.6-9z'], widths: [2, 2.2],
     fill: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z'],
   },
   history: {
@@ -301,7 +299,7 @@ export const SHEET = {
   },
   ring: {
     shape: 'shield', tone: 'pe',
-    stroke: ['M10.5 6.8h3', 'M3.8 8.5c-.8 2.2-.8 4.8 0 7M20.2 8.5c.8 2.2.8 4.8 0 7'], widths: [2.2, 1.9],
+    stroke: ['M10 3.5h4a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3z', 'M10.5 6.8h3', 'M3.8 8.5c-.8 2.2-.8 4.8 0 7M20.2 8.5c.8 2.2.8 4.8 0 7'], widths: [2, 1.6, 1.9],
     fill: ['M10 3.5h4a3 3 0 0 1 3 3v11a3 3 0 0 1 -3 3h-4a3 3 0 0 1 -3 -3v-11a3 3 0 0 1 3 -3z'],
     solid: ['M11 17.2a1 1 0 1 0 2 0a1 1 0 1 0 -2 0z'],
   },
@@ -317,7 +315,7 @@ export const SHEET = {
   },
   send: {
     shape: 'octagon', tone: 'am',
-    stroke: ['M10 13 21 3', 'M3 16h3M5 19.5h3'], widths: [2.2, 1.9],
+    stroke: ['M21 3 3 10l7 3 3 7z', 'M10 13 21 3', 'M3 16h3M5 19.5h3'], widths: [2, 1.8, 1.6],
     fill: ['M21 3 3 10l7 3 3 7z'],
   },
   share: {
@@ -373,6 +371,7 @@ export const SHEET = {
   },
   tag: {
     shape: 'leaf', tone: 'ro',
+    stroke: ['M3.5 12.2V5.5a2 2 0 0 1 2-2h6.7l8.3 8.3a2 2 0 0 1 0 2.8l-5.9 5.9a2 2 0 0 1-2.8 0z'], widths: [2],
     fill: ['M3.5 12.2V5.5a2 2 0 0 1 2-2h6.7l8.3 8.3a2 2 0 0 1 0 2.8l-5.9 5.9a2 2 0 0 1-2.8 0z'],
     solid: ['M6.4 8a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z'],
   },

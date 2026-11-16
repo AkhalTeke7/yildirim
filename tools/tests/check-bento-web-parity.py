@@ -100,11 +100,16 @@ for path in (W / "views").glob("*.js"):
 # Other pages retain Bento flows. Markets mounts the canonical chart.
 for token in (
     "readShareImage", "drawShareCard", "parseArticle", "advanceHistoryTrade",
-    "bucketStart", "REPLAY_SEED_BARS", "reservedDayStart", "host.paint?.(",
+    "aggregateHistory", "mergeReplayBars", "REPLAY_SEED_BARS", "reservedDayStart", "host.paint?.(",
     "host.enter?.(", "host?.exit?.()", "host?.onSendToJournal", "sheet.setTimeframe",
     "Continue across gap", "Stop download", "openShareCardSheet",
 ):
     assert token in flows, f"flows.js lost Classic-equivalent behaviour: {token}"
+# Bucket alignment now lives in the shared simulation helper; Bento uses that
+# helper and merges overlapping M1 responses before aggregating them.
+replay_simulation = read(ASSETS / 'historical-simulation.js')
+assert 'const t = bucketStart(b.t, m);' in replay_simulation
+assert 'bars = mergeReplayBars(bars, chunk);' in flows
 assert "export { readImage as readShareImage" in share
 assert "openShareCard(" not in flows and "openHistoricalBacktest(" not in flows
 classic_markets = read(ASSETS / 'views' / 'markets.js')

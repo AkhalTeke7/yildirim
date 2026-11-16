@@ -750,6 +750,15 @@ async function testAbandonedRoute(browser, base) {
   await page.waitForSelector('.b-route-view--capabilities');
   release(); await page.waitForTimeout(150);
   assert.equal(await page.evaluate(()=>[...window.__intervals.values()].filter(x=>x.ms===30000).length),0,'abandoned async view is disposed');
+  await page.evaluate(()=>{
+    const gate=document.createElement('div'); gate.className='b-gate__loading';
+    gate.append(document.createElement('i')); document.body.append(gate);
+  });
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  assert.equal(await page.locator('.b-gate__loading i').evaluate(node=>getComputedStyle(node).animationName),'b-gate-pulse');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await page.locator('.b-gate__loading i').evaluate(node=>getComputedStyle(node).animationName),'none',
+    'connection loading animation respects reduced motion');
   assert.deepEqual(errors,[]); await page.close();
 }
 
@@ -768,6 +777,6 @@ async function testAbandonedRoute(browser, base) {
     await testAi(browser,base); console.log('OK — AI skills, provider, chat races and long-layout responsiveness');
     await testReplay(browser,base); console.log('OK — replay bounds, UTC−5 payload, overlap, gaps and download');
     await testAppearanceLink(browser,base); console.log('OK — direct Bento appearance link, custom colours and Classic switch');
-    await testAbandonedRoute(browser,base); console.log('OK — abandoned asynchronous route is disposed');
+    await testAbandonedRoute(browser,base); console.log('OK — abandoned route disposal and reduced-motion loading');
   } finally { await browser.close(); server.close(); }
 })().catch(error=>{console.error(error);server.close();process.exitCode=1;});

@@ -2374,13 +2374,6 @@ body { font-size: 16px; }
 }
 .b-route-progress.is-live { opacity: 1; animation: b-progress 1.6s cubic-bezier(.16, .8, .3, 1) forwards; }
 
-@media (prefers-reduced-motion: reduce) {
-  .b-route-view, .b-route-view.is-swapping { animation: none; }
-  .b-route-progress.is-live { animation: none; transform: scaleX(.6); }
-  .b-boot-loading .b-tile { animation: none; }
-  .b-btn, .b-chip, .b-check-row { transition: none; }
-}
-
 /* Shared mobile polish: the drawer uses the desktop rail's clear active pill. */
 .b-drawer { background: var(--page); padding-inline: 16px; }
 .b-drawer__group { gap: 4px; margin-bottom: 22px; }
@@ -2408,7 +2401,13 @@ body { font-size: 16px; }
 .b-gate__loading i:nth-child(2) { animation-delay: .18s; }
 .b-gate__loading i:nth-child(3) { animation-delay: .36s; }
 @keyframes b-gate-pulse { from { opacity: .3; transform: translateY(0); } to { opacity: 1; transform: translateY(-5px); } }
-@media (prefers-reduced-motion: reduce) { .b-gate__loading i { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .b-route-view, .b-route-view.is-swapping { animation: none; }
+  .b-route-progress.is-live { animation: none; transform: scaleX(.6); }
+  .b-boot-loading .b-tile { animation: none; }
+  .b-gate__loading i { animation: none; }
+  .b-btn, .b-chip, .b-check-row { transition: none; }
+}
 
 /* Settings index: one restrained backing per glyph, no stacked flower shadows. */
 .b-settings-index__body { position: relative; display: flex; align-items: center; gap: 13px; margin-top: 18px; }

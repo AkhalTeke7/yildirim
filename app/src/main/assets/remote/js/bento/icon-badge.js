@@ -245,9 +245,9 @@ export function iconBadge(name, paths, size, filled = false, strokeWidth = 2.3, 
 }
 
 /**
- * A sheet glyph with no badge at all — the bare 24-unit line the chart, the
- * spinner and every inline mark use. Exported so a caller that must keep a
- * tight optical size does not have to reach into a badge for its drawing.
+ * A sheet glyph with no badge at all — a bare 24-unit line for spinners and
+ * inline marks. Exported so a caller that must keep a tight optical size does
+ * not have to reach into a badge for its drawing.
  */
 export function sheetGlyph(art, size = 18, strokeWidth = 2) {
   const svg = node('svg', {

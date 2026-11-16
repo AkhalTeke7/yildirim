@@ -108,27 +108,24 @@ Custom (`badgePair()`), moving the flower away from its ink until the pair clear
 clears 9:1, so a tinted badge reads on all five palettes. `BentoPalette.kt`
 carries the identical eight icon values per palette and the same solve for Custom.
 
-The badge is **Bento-only**. Classic's `js/ui.js` draws bare 1.6-stroke glyphs,
-`LineIcons.kt` and `BentoIcon` in Classic mode do the same, and the shared
-`chart.js` picks its factory from `document.documentElement.dataset.bentoUi`, so
-the same chart module shows sheet badges on `/bento.html` and plain glyphs on `/`.
-`icon(name, size, { state, tone, shape, quiet })` and
-`BentoGlyph(..., state = …, shape = …, quiet = …)` expose the voices; semantic
-names (`trash`, `alert`, `bug`, …) still pick `danger` on their own.
+Badges are **Bento-only**, with one deliberate exception inside Bento: the shared
+chart uses Classic icons in both styles. `js/ui.js` exposes the bare 1.6-stroke
+`classicIcon()` for the chart while its normal `icon()` still selects Bento
+badges for other shared surfaces. The chart's text editor also draws its own
+Classic paths in both documents. On the phone, chart controls and drawing tools
+use `LineIcon`, and the on-chart indicator and drawing menus use the same Material
+vectors as Classic. Bento dialogs and other screens keep `BentoGlyph` and
+`BentoIcon`. The chart's container, state and actions remain independent of the
+glyphs.
 
-The sheet is the **whole vocabulary**, not just the drawer: the drawing tools the
-chart asks for are drawn as marks too — `cursor`, `trend`, `ray`, `extended`,
-`hline`, `vline`, `rect`, `ellipse`, `fib`, `channel`, `measure`,
-`longPosition`, `shortPosition`, `eraser`, the level cues `arrowUpBar` /
-`arrowDownBar`, and the style rows `group` / `ungroup` / `lineStyle` /
-`lineWeight` / `channelWidth` / `attach` / `paperclip` / `indicators` / `candle` /
-`chevron` / `columns` / `monitor` / `unlock` / `multiselect` / `function` /
-`playTrail` / `rewind` / `smile` / `stop`. None of them falls back to the link
-glyph any more, on either side. On the phone `ChartIconButton` and the rail's
-`ToolRow` draw through `BentoGlyph` whenever Bento is on and the sheet has the
-name; anything the sheet does not draw still falls back to `LineIcon`. The
-browser's chart surface keeps Classic's bare glyphs, because on `/bento.html` it
-is Classic's own canvas under Classic's scoped stylesheet.
+The sheet remains available for the full Bento vocabulary, including drawing
+tool names. Its `icon(name, size, { state, tone, shape, quiet })` and
+`BentoGlyph(..., state = …, shape = …, quiet = …)` expose the voices; semantic
+names (`trash`, `alert`, `bug`, …) still pick `danger` on their own. The chart
+uses the corresponding Classic paths instead, including the rail, pinned tools,
+flyouts, toolbar, indicator strip, object menus and text editor. The line-path
+parity and chart-only exception are checked by `check-chart-classic-icons.py`
+and `chart-classic-icons-browser.cjs`.
 
 `tools/tests/check-bento-icons.py` checks the sheet's pairs and unique pairs, the
 tint contrast, native/web parity, the vector-only rule and the Classic exclusion;
@@ -337,8 +334,8 @@ the current tree transcribes the document into Compose:
 - `ui/components/BentoKit.kt` — legacy bridge kept for Classic/shared use.
 - `ui/bento/*` — the exact native mobile document; it covers all ten native destinations
   and all 15 web routes plus their nested surfaces.
-- `ui/components/BentoIcons.kt` + `LineIcons.kt` — one `BentoIcon()` call site per
-  icon: Material glyph in Classic, 1.6-stroke line glyph in Bento.
+- `ui/components/BentoIcons.kt` + `LineIcons.kt` — shared Material glyphs in
+  Classic and sheet badges in Bento, except the chart's own Classic icons.
 - `ui/nav/BentoAppScaffold.kt` — feature-gated shell; `BentoDesign.gateAllows()`
   filters drawer and tabs, and `InboxStore` drives the unread badge.
 - `data/SettingsStore.kt`, `remote/RemoteJson.kt`, `remote/FeatureRoutes.kt`,
@@ -383,11 +380,11 @@ The ten destinations are only the top of the tree. Nested indicator editors,
 chart controls, article sheets, trade cards, replay panels and dialogs answer
 the same style axis:
 
-- **Shapes / fonts / icons** — outside `ui/bento/`, all `RoundedCornerShape(...)`
-  call sites go through `Dossier.corner()` / `Dossier.corners()`, all Material
-  `Icon(...)` call sites go through `BentoIcon()`, and Material `Shapes` and the
-  six named fonts swap to Bento voices. The exact document uses the kit's literal
-  radii and its own line-glyph Canvas.
+- **Shapes / fonts / icons** — outside `ui/bento/`, `RoundedCornerShape(...)`
+  call sites go through `Dossier.corner()` / `Dossier.corners()`, and Material
+  `Icon(...)` calls normally use `BentoIcon()` (except the chart's Classic
+  controls). Material `Shapes` and the six named fonts swap to Bento voices.
+  The exact document uses the kit's literal radii and its own line-glyph Canvas.
 - **Charts** — `ChartStyle.kt` adds `forBento()`, `rememberChartSkin()`,
   `chartSkinOptions()`, `BENTO_CANDLE_THEME` and `candleThemeOptions()`;
   `PriceChart.kt` uses Bento colours for labels, error chips, position traces
@@ -1004,28 +1001,18 @@ the four palettes defines as a contrast pair, and the badge simply inherits the
 row's ink otherwise. Nothing inverts anymore; a badge is never repainted with
 two colours that were not chosen to face each other.
 
-### The web and the chart now wear the phone's sheet
+### Shared web icons and the chart exception
 
-`ui.js` — Classic's `icon()` — is the single door every shared surface draws
-through: the chart rail, the pinned tools, the tool flyouts, the object menus.
-On the Bento document it now returns `iconBadge()` with the sheet's own drawing
-when the requested name has one (`SHEET_NAMES` maps the Classic names onto the
-sheet: `longPosition→long`, `shortPosition→short`, `brush→pen`,
-`extended→expand`, `refresh→sync`, `code→fx`, `rewind→replay`, `activity→live`,
-`book→journal`, `device→desktop`, `bug→warn`, `sparkles→ray`), and keeps the
-Classic line inside the same flower when it does not. `chart.js` does the same
-through `isBentoDocument()`. The Classic dashboard is untouched: it still gets a
-bare 15px stroked SVG at 1.6, because a badge on Classic is a Bento decoration
-sitting on the wrong page.
+`ui.js` keeps the document-aware `icon()` for shared UI: on Bento it uses the
+sheet's own drawing when one is mapped (`longPosition→long`, `brush→pen`,
+`rewind→replay`, and so on), and otherwise places the Classic path in a badge.
+Names with no honest pictogram (`eye`, `lock`, `key`, `function`, `indicators`)
+are deliberately **not** mapped.
 
-Names with no honest pictogram (`eye`, `lock`, `key`, `function`,
-`indicators`) are deliberately **not** mapped: an unfamiliar drawing that says
-the right thing beats a familiar drawing that says the wrong one.
-
-Chart chrome needed its own sizes, because Classic drew those tools at 15px:
-26px in the rail, flyouts, toolbar, menus and drawing groups; 22px on pinned
-tools, the indicator strip and the text editor. A 26px badge holds a legible
-glyph; a 15px one does not.
+The chart is an explicitly scoped exception: it calls `classicIcon()` directly
+and passes that factory to its icon buttons, while `chart.js` uses bare paths in
+the text editor. Both web documents and both phone styles therefore use their
+Classic chart icons; Bento badges elsewhere are unchanged.
 
 ### Two heroes, at reading size
 

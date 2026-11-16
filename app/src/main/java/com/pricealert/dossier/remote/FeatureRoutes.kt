@@ -307,15 +307,19 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 val day = LocalDate.parse(body.text("date", 10))
                                 val clock = runCatching { LocalTime.parse(body.text("time", 5)) }.getOrElse { LocalTime.MIDNIGHT }
                                 val start = day.atTime(clock).toInstant(ZoneOffset.ofHours(-5)).toEpochMilli()
-                                val first = store.atOrAfter(symbol, start)
-                                if (first == null) {
+                                val end = store.last(symbol)?.time
+                                val ceiling = end?.let(ReplayClock::reservedDayStart)
+                                val first = if (ceiling != null && start < ceiling) store.atOrAfter(symbol, start) else null
+                                // A weekend or data gap can skip a valid requested day straight
+                                // into the reserved day. Neither the start nor the seed may
+                                // reveal those bars, even when the client is an older version.
+                                if (first == null || ceiling == null || first.time >= ceiling) {
                                     JSONObject().put("found", false).put("gap", false)
                                         .put("end", JSONObject.NULL).put("start", JSONObject.NULL)
                                         .put("context", JSONArray()).put("contextStart", JSONObject.NULL)
                                         .put("candles", JSONArray())
                                 } else {
-                                    val end = store.last(symbol)?.time ?: first.time
-                                    val seed = store.range(symbol, first.time - 1, Long.MAX_VALUE, ReplayClock.SEED_BARS)
+                                    val seed = store.range(symbol, first.time - 1, ceiling, ReplayClock.SEED_BARS)
                                     contextJson(store, symbol, first.time, months, minutes)
                                         .put("found", true).put("gap", false)
                                         .put("end", end).put("start", first.time)
@@ -333,8 +337,9 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                 require(after > 0) { "Invalid replay timestamp" }
                                 val steps = body.optInt("steps", 1).coerceIn(1, MAX_REPLAY_BURST)
                                 if (steps <= 1) {
+                                    val ceiling = store.last(symbol)?.let { ReplayClock.reservedDayStart(it.time) }
                                     val next = store.next(symbol, after)
-                                    if (next == null) {
+                                    if (next == null || (ceiling != null && next.time >= ceiling)) {
                                         JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
                                     } else {
                                         // One *displayed* candle: **every** M1 bar in the next bar's
@@ -350,41 +355,23 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                         // showed a hole where the missing minutes should have been.
                                         val bucketOpens = ReplayClock.bucketStart(next.time, minutes)
                                         val from = minOf(after, bucketOpens - ReplayClock.MINUTE_MS)
-                                        val until = ReplayClock.bucketEnd(next.time, minutes)
-                                        var chunk = store.range(symbol, from, until, minutes)
-                                        // Fill tiny M1 holes inside the bucket with flat bars so
-                                        // 1m-5m replay does not show a price gap. Whole empty
-                                        // buckets (weekend) stay empty — we only fill when the
-                                        // bucket had at least one real bar.
-                                        if (chunk.isNotEmpty()) {
-                                            val map = chunk.associateBy { it.time }
-                                            val filled = mutableListOf<Candle>()
-                                            var t = bucketOpens
-                                            var lastClose = chunk.firstOrNull()?.close ?: 0.0
-                                            // Use previous bar's close for leading missing minutes
-                                            if (chunk.firstOrNull()?.time != bucketOpens) {
-                                                val prev = store.window(symbol, bucketOpens - 1, 1).firstOrNull()
-                                                if (prev != null) lastClose = prev.close
-                                            }
-                                            while (t < until) {
-                                                val real = map[t]
-                                                if (real != null) { filled.add(real); lastClose = real.close }
-                                                else if (map.isNotEmpty()) filled.add(Candle(t, lastClose, lastClose, lastClose, lastClose, 0.0))
-                                                t += ReplayClock.MINUTE_MS
-                                            }
-                                            if (filled.size != chunk.size) chunk = filled
-                                        }
-                                        val gap = (chunk.firstOrNull()?.time?.minus(bucketOpens) ?: 0L) >
-                                            ReplayClock.MINUTE_MS ||
-                                            chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+                                        val until = minOf(ReplayClock.bucketEnd(next.time, minutes), ceiling ?: Long.MAX_VALUE)
+                                        val chunk = store.range(symbol, from, until, minutes)
+                                        // Whole buckets can contain already-revealed bars. Detect
+                                        // risk only on fresh real minutes, and never fabricate
+                                        // leading, interior or trailing prices in a missing interval.
+                                        val fresh = chunk.filter { it.time > after }
+                                        val gap = next.time - after > ReplayClock.MINUTE_MS ||
+                                            fresh.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
                                         val withhold = gap && body.optBoolean("positionOpen", false) &&
                                             !body.optBoolean("allowGap", false)
                                         val revealed: List<Candle> = if (withhold) emptyList() else chunk
-                                        if (revealed.isNotEmpty()) {
+                                        val newlyRevealed = revealed.filter { it.time > after }
+                                        if (newlyRevealed.isNotEmpty()) {
                                             runCatching {
                                                 JournalResolver.settleBacktestBars(
                                                     providerSymbol = symbol,
-                                                    bars = revealed,
+                                                    bars = newlyRevealed,
                                                     openTrades = { deps.app.journal.tradesOnce() },
                                                     save = { trade -> deps.app.journal.saveTrade(trade) },
                                                 )
@@ -408,56 +395,42 @@ private fun Route.marketsRoutes(deps: ServerDeps) {
                                     for (i in 0 until steps) {
                                         if (revealedBars >= MAX_REPLAY_BURST_BARS) break
                                         val next = store.next(symbol, cursor) ?: break
+                                        // Do not even use a reserved-day bar to synthesize a
+                                        // preceding part of a bucket that crosses midnight.
+                                        if (ceiling != null && next.time >= ceiling) break
                                         // Whole buckets only — see the single-step branch for why.
                                         val bucketOpens = ReplayClock.bucketStart(next.time, minutes)
                                         val from = minOf(cursor, bucketOpens - ReplayClock.MINUTE_MS)
-                                        val until = ReplayClock.bucketEnd(next.time, minutes)
-                                        var bucket = store.range(symbol, from, until, minutes)
+                                        val bucketEnd = ReplayClock.bucketEnd(next.time, minutes)
+                                        val until = minOf(bucketEnd, ceiling ?: Long.MAX_VALUE)
+                                        val bucket = store.range(symbol, from, until, minutes)
                                         if (bucket.isEmpty()) break
-                                        // Fill tiny M1 holes inside this bucket with flat bars for 1m-5m continuity.
-                                        if (bucket.isNotEmpty()) {
-                                            val map = bucket.associateBy { it.time }
-                                            val filled = mutableListOf<Candle>()
-                                            var t = bucketOpens
-                                            var lastClose = bucket.first().close
-                                            val prevBar = revealed.lastOrNull() ?: store.window(symbol, bucketOpens - 1, 1).firstOrNull()
-                                            if (bucket.first().time != bucketOpens && prevBar != null) lastClose = prevBar.close
-                                            while (t < until) {
-                                                val real = map[t]
-                                                if (real != null) { filled.add(real); lastClose = real.close }
-                                                else if (map.isNotEmpty()) filled.add(Candle(t, lastClose, lastClose, lastClose, lastClose, 0.0))
-                                                t += ReplayClock.MINUTE_MS
-                                            }
-                                            if (filled.size != bucket.size) bucket = filled
-                                        }
-                                        var beforeCeiling = if (ceiling != null) bucket.filter { it.time < ceiling } else bucket
-                                        if (beforeCeiling.isEmpty()) break // reserved day reached: nothing more to offer
-                                        val served = revealed.lastOrNull()?.time
-                                        val gap = (beforeCeiling.firstOrNull()?.time?.minus(served ?: (bucketOpens - ReplayClock.MINUTE_MS)) ?: 0L) >
-                                            ReplayClock.MINUTE_MS ||
-                                            beforeCeiling.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+                                        val fresh = bucket.filter { it.time > cursor }
+                                        if (fresh.isEmpty()) break
+                                        val gap = next.time - cursor > ReplayClock.MINUTE_MS ||
+                                            fresh.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
                                         if (gap && body.optBoolean("positionOpen", false) && !body.optBoolean("allowGap", false)) {
-                                            gapStop = true // everything up to the gap has been revealed; stop here
+                                            gapStop = true // return everything safely revealed before the gap
                                             break
                                         }
-                                        revealed.addAll(beforeCeiling)
-                                        revealedBars += beforeCeiling.size
-                                        // Advance to the *end of the bucket*, not to the last bar in
-                                        // it: a bucket can be missing its final minutes, and leaving
-                                        // the cursor there re-opened the same bucket on the next
-                                        // iteration, so the client got overlapping partial candles.
-                                        cursor = until - ReplayClock.MINUTE_MS
+                                        revealed.addAll(bucket)
+                                        revealedBars += bucket.size
+                                        // The range already contains every real minute in this
+                                        // bucket. Keep the last real cursor so missing trailing
+                                        // minutes cannot hide a gap before the next bucket.
+                                        cursor = fresh.last().time
                                         servedAny = true
-                                        if (beforeCeiling.size < bucket.size) break // the ceiling cut this bucket: done
+                                        if (until < bucketEnd) break // the ceiling cut this bucket: done
                                     }
                                     if (!servedAny && !gapStop) {
                                         JSONObject().put("found", false).put("gap", false).put("candles", JSONArray())
                                     } else {
-                                        if (revealed.isNotEmpty()) {
+                                        val newlyRevealed = revealed.filter { it.time > after }
+                                        if (newlyRevealed.isNotEmpty()) {
                                             runCatching {
                                                 JournalResolver.settleBacktestBars(
                                                     providerSymbol = symbol,
-                                                    bars = revealed,
+                                                    bars = newlyRevealed,
                                                     openTrades = { deps.app.journal.tradesOnce() },
                                                     save = { trade -> deps.app.journal.saveTrade(trade) },
                                                 )
@@ -1878,7 +1851,7 @@ private fun Route.newsRoutes(deps: ServerDeps) {
          */
         get("events") {
             call.require(deps) ?: return@get
-            val offset = call.query("week")?.toIntOrNull()?.coerceIn(-8, 8) ?: defaultWeekOffset()
+            val offset = call.query("week")?.toIntOrNull()?.coerceIn(-52, 8) ?: defaultWeekOffset()
             val countries = call.query("countries")?.take(200)?.ifBlank { COUNTRIES } ?: COUNTRIES
             val range = currentWeekRange(offset)
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
@@ -1894,11 +1867,11 @@ private fun Route.newsRoutes(deps: ServerDeps) {
             val savedAt = if (shared) cache.savedAt(range.first) else 0L
             val age = System.currentTimeMillis() - savedAt
             val freshCache = savedAt > 0L && age in 0L..300_000L
-            // Return the same saved week the phone can already display without waiting
-            // for another upstream timeout. Stale rows are labeled and can be refreshed.
-            val useCache = hasCache && call.query("refresh") != "1"
-            var warning: String? = if (useCache && !freshCache)
-                "Showing previously saved events for this week. Refresh to request the latest calendar." else null
+            // Fresh cache is safe to reuse; an old copy must trigger a real
+            // upstream request rather than remain stale indefinitely. Keep that
+            // copy only as an explicitly labelled fallback if the request fails.
+            val useCache = hasCache && freshCache && call.query("refresh") != "1"
+            var warning: String? = null
             var usingCache = useCache
             val fetched = if (useCache) cached else try {
                 deps.app.eventsApi.fetchCalendarWeek(fromIso, toIso, countries).also { fresh ->
@@ -2502,7 +2475,13 @@ private fun Route.indicatorRoutes(deps: ServerDeps) {
                 call.fail(HttpStatusCode.NotFound, "No chart indicator with id '$id'")
                 return@get
             }
-            call.json(RemoteJson.attachment(item))
+            // Input editing must work even before a pane has candles (or when
+            // the browser is looking at a different pane). Prefer a live run on
+            // the client when available; this declaration probe is the fallback.
+            val inputs = withContext(Dispatchers.Default) {
+                PineEngine.collectInputs(deps.app.indicators.executionCode(item.code))
+            }
+            call.json(RemoteJson.attachment(item).put("inputs", jsonArray(inputs, RemoteJson::input)))
         }
 
         put("chart/{id}") {
@@ -2814,6 +2793,13 @@ private fun Route.checklistRoutes(deps: ServerDeps) {
                         next = next.copy(checked = wanted)
                     }
                     if (body.has("toggleItem")) next = next.toggle(body.optString("toggleItem"))
+                    body.optJSONObject("setItem")?.let { edit ->
+                        val id = edit.optString("id")
+                        if (next.items.any { it.id == id } && edit.has("checked")) {
+                            val checked = if (edit.optBoolean("checked")) next.checked + id else next.checked - id
+                            next = next.copy(checked = checked)
+                        }
+                    }
                     if (body.optBoolean("reset", false)) next = next.copy(checked = emptySet())
                     if (body.optBoolean("resetPlan", false)) next = next.copy(setup = "", timeframe = PreTradeChecklist.TIMEFRAMES.first())
                     changed = next != current

@@ -5,7 +5,10 @@ import io.ktor.http.HttpStatusCode
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
-class App { val cacheDir=File(System.getProperty("java.io.tmpdir")) }
+class App {
+ val cacheDir=File(System.getProperty("java.io.tmpdir"))
+ val journal=com.pricealert.dossier.data.journal.JournalRepository()
+}
 class ServerDeps { val app=App() }
 class PairMeta(val symbol:String)
 val TRACKED_PAIRS=listOf(PairMeta("OANDA:XAUUSD"), PairMeta("OANDA:BTCUSD"))

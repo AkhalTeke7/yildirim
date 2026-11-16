@@ -93,7 +93,8 @@ for level, tone in (("entry", "sk"), ("stop", "ro"), ("target", "mi"), ("exit", 
     )
 
 # Nothing under js/bento/ may build its own text control: the only raw inputs are
-# file pickers and colour probes, which are not fields.
+# file pickers and colour probes, which are not fields. The compact replay
+# calendar and clock also use the kit's labelled controls.
 raw_text = []
 for path in bento_sources:
     if path.name == "kit.js":

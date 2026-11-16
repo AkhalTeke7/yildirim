@@ -76,6 +76,8 @@ import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,6 +109,12 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
+    private val _showingCache = MutableStateFlow(false)
+    val showingCache = _showingCache.asStateFlow()
+    private val _savedAt = MutableStateFlow(0L)
+    val savedAt = _savedAt.asStateFlow()
+    private var requestSerial = 0L
+    private var loadJob: Job? = null
 
     /** 0 = the week we are living in, -1 = last week, +1 = next week. */
     private val _weekOffset = MutableStateFlow(defaultWeekOffset())
@@ -147,6 +155,8 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         }
         _weekOffset.value = target
         _events.value = emptyList()
+        _showingCache.value = false
+        _savedAt.value = 0L
         _error.value = null
         load()
     }
@@ -161,29 +171,37 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
         }
         _weekOffset.value = target
         _events.value = emptyList()
+        _showingCache.value = false
+        _savedAt.value = 0L
         _error.value = null
         load()
     }
 
     fun cacheKey(offset: Int = 0): String = container.newsEventCache.key(currentWeekRange(offset).first)
 
-    private fun readCachedEvents(offset: Int): List<EconEvent> {
-        val (from, to) = currentWeekRange(offset)
-        return container.newsEventCache.read(from, to)
-    }
-
-    private fun saveCachedEvents(offset: Int, events: List<EconEvent>) {
-        container.newsEventCache.write(currentWeekRange(offset).first, events)
-    }
-
-    fun load() = viewModelScope.launch {
+    fun load(): Job {
+        val serial = ++requestSerial
+        loadJob?.cancel()
+        return viewModelScope.launch {
         val offset = _weekOffset.value
         val (from, to) = currentWeekRange(offset)
+        // An unchanged relative offset can point to a new absolute week after
+        // midnight Monday. Never offer last week's rows as this week's fallback.
+        if (loadedRange != null && loadedRange != (from to to)) {
+            _events.value = emptyList()
+            _showingCache.value = false
+            _savedAt.value = 0L
+        }
+        loadedRange = from to to
         _loading.value = true
         _error.value = null
         if (_events.value.isEmpty()) {
-            val cached = withContext(Dispatchers.IO) { readCachedEvents(offset) }
-            if (_weekOffset.value == offset && cached.isNotEmpty()) _events.value = cached
+            val cached = withContext(Dispatchers.IO) { container.newsEventCache.read(from, to) }
+            if (serial == requestSerial && _weekOffset.value == offset && cached.isNotEmpty()) {
+                _events.value = cached
+                _showingCache.value = true
+                _savedAt.value = container.newsEventCache.savedAt(from)
+            }
         }
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -196,26 +214,35 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
             val fromIso = iso.format(Date(from))
             val toIso = iso.format(Date(to))
             val freshEvents = container.eventsApi.fetchCalendarWeek(fromIso, toIso, COUNTRIES)
-            if (_weekOffset.value != offset) return@launch
+            if (serial != requestSerial || _weekOffset.value != offset) return@launch
             // Calendar feeds are rarely perfectly ordered — own the ordering here.
             val ordered = freshEvents
                 .filter { it.time in from until to }
                 .sortedBy { it.time }
             _events.value = ordered
-            withContext(Dispatchers.IO) { saveCachedEvents(offset, ordered) }
+            _showingCache.value = false
+            // Bind the write to the range requested above. Recomputing it after
+            // a slow fetch could save the old response under a newly rolled week.
+            withContext(Dispatchers.IO) { container.newsEventCache.write(from, ordered) }
+            if (serial != requestSerial || _weekOffset.value != offset) return@launch
             loadedRange = from to to
             loadedAt = System.currentTimeMillis()
+            _savedAt.value = container.newsEventCache.savedAt(from)
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
-            if (_weekOffset.value != offset) return@launch
+            if (serial != requestSerial || _weekOffset.value != offset) return@launch
             val reason = if (e is SocketTimeoutException) {
                 "TradingView's economic calendar timed out. Check the device network/proxy and retry, or open the TradingView calendar below."
             } else {
                 e.message ?: "Could not load events — check your connection"
             }
+            _showingCache.value = _events.value.isNotEmpty()
             _error.value = if (_events.value.isNotEmpty()) "$reason Showing saved events below." else reason
         } finally {
-            if (_weekOffset.value == offset) _loading.value = false
+            if (serial == requestSerial && _weekOffset.value == offset) _loading.value = false
         }
+        }.also { loadJob = it }
     }
 
     /**
@@ -233,6 +260,8 @@ class NewsViewModel(app: Application) : AndroidViewModel(app) {
             if (auto != _weekOffset.value) {
                 _weekOffset.value = auto
                 _events.value = emptyList()
+                _showingCache.value = false
+                _savedAt.value = 0L
                 load()
                 return
             }

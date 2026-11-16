@@ -124,16 +124,16 @@ ok(/ReplayClock\.bucketStart\(next\.time, minutes\)/.test(routes),
   'the server anchors the window to the bucket start');
 ok((routes.match(/val from = minOf\(/g) || []).length === 2,
   'both the single-step and burst branches use it');
-ok(/cursor = until - ReplayClock\.MINUTE_MS/.test(routes),
-  'the burst cursor advances to the bucket end, not the last bar in it');
-ok(!/cursor = beforeCeiling\.last\(\)\.time/.test(routes),
-  'the old mid-bucket cursor advance is gone');
+ok(/cursor = fresh\.last\(\)\.time/.test(routes),
+  'the burst cursor stays on the last real minute, preserving missing-tail gaps');
+ok(!/cursor = until - ReplayClock\.MINUTE_MS/.test(routes),
+  'the burst no longer advances through unobserved trailing minutes');
 
-// The client measured gaps against a hard-coded minute at every timeframe.
+// The response still contains M1 bars even when the chart groups them into 5m.
 const view = read('app/src/main/assets/remote/js/views/historical-backtest.js');
-ok(/const expectedStep = timeframe \* 60000/.test(view),
-  'the client gap threshold follows the selected timeframe');
-ok(!/bar\.t - prior\.t > 60000/.test(view),
-  'the one-minute hard-code is gone');
+ok(/const expectedStep = 60000/.test(view),
+  'the client measures gaps between real M1 bars');
+ok(!/const expectedStep = timeframe \* 60000/.test(view),
+  'a higher display timeframe cannot hide a one-minute data gap');
 
 console.log(`\n${pass} checks passed`);

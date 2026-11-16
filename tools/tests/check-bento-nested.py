@@ -4,8 +4,8 @@
 The ten destinations are only the top of the tree. Under them live indicator
 editors, chart skins, candle presets, drawing toolbars, markdown bubbles, inbox
 article sheets, journal dialogs, settings panes, the crash screen and the alarm
-activity. This guard makes sure none of those kept a Classic-only shape, font,
-icon or colour after the second UI was added.
+activity. This guard checks their Bento shape, font, icon and colour adaptations.
+The shared chart deliberately retains Classic icons in both UI styles.
 """
 from __future__ import annotations
 
@@ -53,18 +53,23 @@ used = {
 }
 assert not (used - mapped), f"unmapped Material icons: {sorted(used - mapped)}"
 
-# Every direct RoundedCornerShape / Icon call moved behind the Bento-aware
-# helpers. Only Theme.kt still constructs a shape, and only BentoIcons.kt
-# still calls Material's Icon (for Classic).
+# Direct RoundedCornerShape / Icon calls normally use Bento-aware helpers.
 # The exact mobile Bento document is a separate view tree. Its literal kit
 # radii (28dp tiles, 20dp fields, 999dp pills) are the source of truth, so they
 # are deliberately exempt from the shared Classic `Dossier.corner` bridge.
+# The replay start sheet is also Bento-only despite living with Markets replay
+# state. The shared chart's on-canvas indicator and drawing-menu controls are a
+# separate, narrowly scoped exception: they intentionally use Classic icons.
 BENTO_DOCUMENT = "ui/bento/"
+BENTO_ONLY_FILES = {"ui/markets/BentoReplayStartSheet.kt"}
+def is_bento_document(relative):
+    return relative.startswith(BENTO_DOCUMENT) or relative in BENTO_ONLY_FILES
+
 shape_offenders = [
     p.relative_to(K).as_posix()
     for p in K.rglob("*.kt")
     if p.name != "Theme.kt"
-    and not p.relative_to(K).as_posix().startswith(BENTO_DOCUMENT)
+    and not is_bento_document(p.relative_to(K).as_posix())
     and re.search(r"(?<![A-Za-z])RoundedCornerShape\(", p.read_text())
 ]
 assert not shape_offenders, f"Classic-only corners remain: {shape_offenders}"
@@ -76,21 +81,28 @@ for p in K.rglob("*.kt"):
     relative = p.relative_to(K).as_posix()
     if "package com.pricealert.dossier.ui.theme" in source or p.name == "Theme.kt":
         continue
-    if relative.startswith(BENTO_DOCUMENT):
+    if is_bento_document(relative):
         continue
     if "Dossier.corner(" in source and "import com.pricealert.dossier.ui.theme.corner" not in source:
         corner_import_offenders.append(p.relative_to(K).as_posix() + " (corner)")
     if "Dossier.corners(" in source and "import com.pricealert.dossier.ui.theme.corners" not in source:
         corner_import_offenders.append(p.relative_to(K).as_posix() + " (corners)")
 assert not corner_import_offenders, f"missing corner extension imports: {corner_import_offenders}"
-icon_offenders = [
-    p.relative_to(K).as_posix()
-    for p in K.rglob("*.kt")
-    if p.name not in ("BentoIcons.kt", "LineIcons.kt")
-    and not p.relative_to(K).as_posix().startswith(BENTO_DOCUMENT)
-    and re.search(r"(?<![A-Za-z])Icon\(", p.read_text(encoding="utf-8"))
-]
-assert not icon_offenders, f"Classic-only icons remain: {icon_offenders}"
+chart_icon_sections = []
+for function in ("QuickIndicatorList", "DrawingMenuCard", "DrawingMenuItem"):
+    start = markets.index(f"private fun {function}(")
+    end = markets.index("\n}\n", start) + 2
+    chart_icon_sections.append((start, end))
+icon_offenders = []
+for p in K.rglob("*.kt"):
+    relative = p.relative_to(K).as_posix()
+    if p.name in ("BentoIcons.kt", "LineIcons.kt") or is_bento_document(relative):
+        continue
+    for match in re.finditer(r"(?<![A-Za-z])Icon\(", p.read_text(encoding="utf-8")):
+        if relative == "ui/markets/MarketsScreen.kt" and any(start <= match.start() < end for start, end in chart_icon_sections):
+            continue
+        icon_offenders.append(relative)
+assert not icon_offenders, f"Classic-only icons outside the chart remain: {icon_offenders}"
 
 # ------------------------------------------- the exact mobile Bento document
 bento_design = read(BENTO_DOCUMENT + "BentoDesign.kt")
@@ -175,5 +187,4 @@ adapted_files = sum(
 )
 print(f"OK — nested Bento reaches {len(SCREENS)} screen trees, "
       f"{len(NESTED)} named panels, the exact mobile document, charts/indicators, "
-      f"alarm and crash ({adapted_files} adapted Kotlin files, no Classic-only "
-      "corners or icons outside the kit package)")
+      f"alarm and crash ({adapted_files} adapted Kotlin files; Classic icons scoped to the chart)")

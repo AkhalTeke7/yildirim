@@ -24,16 +24,17 @@ import {
 import { detectTradePlan, isPosition } from '../drawing/geometry.js';
 import { positionTrace } from '../drawing/position-trace.js';
 import { downscaleImage } from '../image-downscale.js';
+import { replayPicker } from './replay-picker.js';
 import {
-  aggregateHistory, mergeAggregated, advanceHistoryTrade, openHistoryTrade, closeHistoryTrade,
+  aggregateHistory, mergeAggregated, mergeReplayBars, advanceHistoryTrade, openHistoryTrade, closeHistoryTrade,
 } from '../historical-simulation.js';
 import {
   REPLAY_LOOKBACK_MONTHS, REPLAY_STEP_MS, REPLAY_SEED_BARS, SUPPORTED_MINUTES,
-  MINUTE_MS, bucketStart, minutesForInterval, intervalForMinutes, labelForMinutes,
+  MINUTE_MS, minutesForInterval, intervalForMinutes, labelForMinutes,
   clampLookbackMonths, nextSpeed,
 } from '../replay-timeframes.js';
 import {
-  btn, chip, crumb, el, eyebrow, hint, input, label, mono, numberTile, openSheet, render,
+  btn, chip, continuous, crumb, el, eyebrow, hint, input, label, mono, numberTile, openSheet, render,
   scrollRow, select, textarea, tile, titleRow, candleChart, bar, toast,
 } from './kit.js';
 
@@ -228,8 +229,8 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
       label('Target / exit'), el('div', { class: 'b-grid' }, fields.target, fields.exit),
       label('Risk / P&L'), el('div', { class: 'b-grid' }, fields.risk, fields.pnl)),
     tile({ wide: true, pad: 'lg' }, label('Strategies · one or more'), strategyRow,
-      el('div', { class: 'b-row' }, fields.quickStrategy,
-        btn('Add', { sm: true, variant: 'ghost', onClick: async () => {
+      continuous(fields.quickStrategy,
+        btn('Add', { sm: true, icon: 'plus', onClick: async () => {
           const name = fields.quickStrategy.value.trim();
           if (!name) return;
           const answer = await report(ctx, () => createStrategy(name), 'Strategy added');
@@ -244,8 +245,7 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
         label('Lesson / mistake'), fields.mistake)),
     tile({ wide: true, pad: 'lg' }, label('Charts · up to six'), imageRow, addImageInput,
       btn('Add images', { sm: true, variant: 'ghost', onClick: () => addImageInput.click() }),
-      el('div', { class: 'b-row' }, imageLink,
-        btn('Add link', { sm: true, variant: 'ghost', onClick: addImageLink }))),
+      continuous(imageLink, btn('Add link', { sm: true, icon: 'plus', onClick: addImageLink }))),
     error,
     btn(trade ? 'Save dossier' : 'File the dossier', { icon: 'check', wide: true, onClick: save }));
   paintImages();
@@ -663,13 +663,13 @@ export function openSendToJournalSheet(ctx, { chart = null, snapshot = null, onS
     tile({ wide: true, pad: 'lg' }, label('Plan'),
       hint(`${hasPlan ? (isShort ? 'Short' : 'Long') : 'Analysis'} · entry ${entry != null ? number(entry) : '—'} · stop ${stop != null ? number(stop) : '—'} · target ${target != null ? number(target) : '—'}`),
       hint(decided ? `The chart decided this trade: ${decidedResult}` : 'Files as OPEN until the box reaches its stop, target or right edge.')),
-    tile({ wide: true, pad: 'lg' }, label('Journal'), journalRow, newFolder,
-      btn('Add journal', { sm: true, variant: 'ghost', onClick: async () => {
+    tile({ wide: true, pad: 'lg' }, label('Journal'), journalRow, continuous(newFolder,
+      btn('Add journal', { sm: true, icon: 'plus', onClick: async () => {
         const name = newFolder.value.trim(); if (!name) return;
         const answer = await report(ctx, () => createFolder(name), 'Journal created');
         if (!answer.ok) return;
         folders.push(answer.result); journalSel = answer.result.id; paintJournals();
-      } })),
+      } }))),
     tile({ wide: true, pad: 'lg' }, label('Strategies'), strategyRow, hint('At least one is needed for Analyze.')),
     tile({ wide: true, pad: 'lg' }, label('Note'), note),
     tile({ wide: true, pad: 'lg' }, label('Extra photos · up to 5'), attachmentRow, attachInput,
@@ -827,6 +827,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   let available = false, bars = [], context = [], position = null, trades = [];
   let uncertain = false, uncertainCount = 0;
   let oldestMs = 0, lastMs = 0, providerSymbol = '';
+  let windowListener = null;
   let timeframe = 1, speed = 1, sessionStart = 0, sessionEnd = 0;
   let lookbackMonths = REPLAY_LOOKBACK_MONTHS;
   let message = 'Checking history on the phone…';
@@ -840,15 +841,21 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   };
   const calendarMonths = (ms, months) => {
     const day = new Date(ms - 5 * 3600_000);
+    const date = day.getUTCDate();
+    // Date.setUTCMonth overflows Jan 31 into March. Match the phone's
+    // LocalDate.plusMonths/minusMonths by clamping to the target month's end.
+    day.setUTCDate(1);
     day.setUTCMonth(day.getUTCMonth() + months);
+    const last = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
+    day.setUTCDate(Math.min(date, last));
     return day.getTime() + 5 * 3600_000;
   };
   const setMessage = (text) => { message = text; };
   const request = (action, extra = {}) => controlHistory({ symbol, action, ...extra });
 
-  const date = input({ value: '2000-01-01', type: 'date', label: 'Start date · UTC−5' });
-  const time = input({ value: '00:00', type: 'time', label: 'Start time · UTC−5' });
-  const lookback = input({ value: String(REPLAY_LOOKBACK_MONTHS), type: 'number', label: 'Months of context' });
+  const picker = replayPicker('2000-01-01', '00:00');
+  const { date, time } = picker;
+  const lookback = input({ value: String(REPLAY_LOOKBACK_MONTHS), type: 'number', label: 'Months of context', badgeSize: 24 });
   const rangeNote = hint('');
   rangeNote.hidden = true;
   const indexWarning = hint('This index CFD is from a different provider than the live chart; quotes and contract details differ.');
@@ -866,9 +873,9 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
   const buttonText = (node, text) => { const span = node.querySelector('span'); if (span) span.textContent = text; };
 
   function syncControls() {
-    buttonText(downloadButton, downloading ? 'Stop download' : 'Download history');
-    downloadButton.disabled = busy && !downloading;
-    openButton.disabled = !available || busy || downloading || running || started || !!position;
+    buttonText(downloadButton, stopDownload && downloading ? 'Stopping…' : downloading ? 'Stop download' : 'Download history');
+    downloadButton.disabled = (stopDownload && downloading) || (busy && !downloading);
+    openButton.disabled = !available || busy || downloading || running || started || !!position || Boolean(date.min && date.max && date.min > date.max);
     buttonText(playButton, running ? 'Pause' : 'Play');
     buttonText(speedButton, `Speed ${speed}×`);
     nextButton.disabled = !bars.length || busy || running || pendingGap;
@@ -986,8 +993,8 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       crumb('Markets', () => sheet.close()),
       titleRow(`Historical replay · ${symbol}`),
       vpnNote, indexWarning, hint(message), rangeNote,
-      tile({ wide: true, pad: 'lg' }, label('Archive'),
-        el('div', { class: 'b-grid' }, date, time, lookback),
+      tile({ wide: true, pad: 'lg', class: 'b-replay-archive' }, label('Archive'),
+        picker.node, lookback,
         el('div', { class: 'b-row b-row--wrap' }, downloadButton, openButton),
         hint('Keep this sheet open while downloading. Stopping keeps completed periods; the newest downloaded day stays on the live chart.')),
       started ? tile({ wide: true, pad: 'lg' }, label('Revealed history'), chartNode,
@@ -1025,54 +1032,61 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     overlay.hidden = false;
   }
 
-  async function refreshAvailability() {
+  async function refreshAvailability({ keepMessage = false } = {}) {
     const info = await getHistory(symbol);
+    if (disposed) return;
     available = Boolean(info.available);
     providerSymbol = info.symbol || '';
     oldestMs = Number(info.first) || 0;
     lastMs = Number(info.last) || 0;
     indexWarning.hidden = !info.differentFeed;
-    setMessage(available ? 'Local history ready. Choose a start date, time and lookback.'
+    if (!keepMessage) setMessage(available ? 'Local history ready. Choose a start date, time and lookback.'
       : 'No history on this phone yet. Download periods below.');
     const applyWindow = () => {
       if (lastMs) date.max = utcMinus5Day(reservedDayStart(lastMs) - DAY_MS);
       else date.removeAttribute('max');
       const months = clampLookbackMonths(lookback.value);
       if (oldestMs) {
-        const earliestMs = calendarMonths(oldestMs, months);
-        const floorDay = new Date(earliestMs - 5 * 3600_000);
-        floorDay.setUTCHours(0, 0, 0, 0);
-        let floorMs = floorDay.getTime() + 5 * 3600_000;
-        if (floorMs < earliestMs) floorMs += DAY_MS;
+        // The phone measures context from midnight on the selected day. Start
+        // at the clamped calendar-month estimate, then advance until subtracting
+        // those months really lands at or after the oldest stored candle. This
+        // also handles month ends and archives that start later than midnight.
+        let floorMs = calendarMonths(reservedDayStart(oldestMs), months);
+        while (oldestMs > calendarMonths(floorMs, -months)) floorMs += DAY_MS;
         const earliest = utcMinus5Day(floorMs);
         date.min = earliest;
         if (date.value && date.value < earliest) date.value = earliest;
+        if (date.max && date.value > date.max && date.max >= earliest) date.value = date.max;
         const latest = lastMs ? utcMinus5Day(reservedDayStart(lastMs) - DAY_MS) : 'the newest downloaded day';
-        rangeNote.textContent = `Data through ${utcMinus5Day(lastMs || oldestMs)} (UTC−5) — pick a start between ${earliest} and ${latest}. The final day stays on the chart.`;
+        rangeNote.textContent = date.max && earliest > date.max
+          ? `Not enough history for ${months} months of context. Download more history or reduce the context.`
+          : `Data through ${utcMinus5Day(lastMs || oldestMs)} (UTC−5) — pick a start between ${earliest} and ${latest}. The final day stays on the chart.`;
         rangeNote.hidden = false;
       } else {
         date.removeAttribute('min');
         rangeNote.hidden = true;
       }
+      syncControls();
     };
     applyWindow();
-    lookback.addEventListener('input', applyWindow);
+    if (windowListener) lookback.inputEl.removeEventListener('input', windowListener);
+    windowListener = applyWindow;
+    lookback.addEventListener('input', windowListener);
     if (!date.value || date.value === '2000-01-01') date.value = date.min || utcMinus5Day(oldestMs || Date.now());
     syncControls();
     paint();
   }
   async function pollProgress() {
-    if (disposed || !downloading) return;
+    if (disposed || !downloading || stopDownload) return;
     try {
       const state = await getHistoryProgress(symbol);
-      if (downloading && !disposed && state.active && state.message) setMessage(state.message);
+      if (downloading && !stopDownload && !disposed && state.active && state.message) setMessage(state.message);
     } catch { /* the download request itself is authoritative */ }
-    if (downloading && !disposed) progressTimer = window.setTimeout(pollProgress, 1000);
+    if (downloading && !stopDownload && !disposed) progressTimer = window.setTimeout(pollProgress, 1000);
   }
   async function download() {
     if (downloading) {
       stopDownload = true;
-      downloading = false;
       window.clearTimeout(progressTimer);
       setMessage('Stopping after the current period finishes on the phone…');
       syncControls(); paint(); return;
@@ -1101,7 +1115,14 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     } finally {
       downloading = false;
       window.clearTimeout(progressTimer);
-      syncControls(); paint();
+      // A download (even a partial one) can change both archive bounds.
+      // Re-read them before offering the picker or enabling Open replay.
+      busy = true; syncControls();
+      if (!disposed) {
+        try { await refreshAvailability({ keepMessage: true }); }
+        catch { /* keep the completion/error message and last known bounds */ }
+      }
+      busy = false; syncControls(); paint();
     }
   }
   async function openReplay() {
@@ -1113,8 +1134,8 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       paint(); return;
     }
     const months = clampLookbackMonths(lookback.value);
-    if (oldestMs && oldestMs > calendarMonths(start, -months)) {
-      setMessage(`That date needs ${months} months of earlier history. The earliest start with that context is ${utcMinus5Day(calendarMonths(oldestMs, months))}.`);
+    if (oldestMs && oldestMs > calendarMonths(reservedDayStart(start), -months)) {
+      setMessage(`That date needs ${months} months of earlier history. ${rangeNote.textContent}`);
       paint(); return;
     }
     lookbackMonths = months;
@@ -1124,14 +1145,17 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         date: date.value, time: time.value || '00:00',
         lookbackMonths, timeframeMinutes: timeframe,
       });
+      if (disposed) return;
       if (!data.found) { setMessage('No downloaded bars at or after this start.'); return; }
       providerSymbol = data.symbol || providerSymbol;
-      const seed = Array.isArray(data.candles) ? data.candles : [];
-      bars = seed.slice(0, Math.min(seed.length, REPLAY_SEED_BARS));
+      const newest = lastMs || Number(data.end) || 0;
+      const ceiling = newest ? reservedDayStart(newest) : Number.MAX_SAFE_INTEGER;
+      const seed = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => Number(bar.t) < ceiling);
+      bars = seed.slice(0, REPLAY_SEED_BARS);
+      if (!bars.length) { setMessage('No replayable bars remain before the final reserved day.'); return; }
       context = Array.isArray(data.context) ? data.context : [];
       sessionStart = Number(data.start || bars[0]?.t || 0);
-      sessionEnd = Math.min(Number(data.end || bars.at(-1)?.t || 0),
-        lastMs ? reservedDayStart(lastMs) : Number.MAX_SAFE_INTEGER);
+      sessionEnd = ceiling;
       position = null; trades = []; pendingGap = false; uncertain = false; uncertainCount = 0;
       contextCache.clear(); contextCache.set(timeframe, { context, contextStart: sessionStart });
       started = true; keepRunning = Boolean(host);
@@ -1148,6 +1172,10 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
       busy = false; syncControls(); paint();
     }
   }
+  function pauseAtReplayGap() {
+    pendingGap = true; running = false;
+    setMessage('Gap before the next candle. The outcome inside it is unknown: close now or continue under an assumption.');
+  }
   async function advance(allowGap = false, steps = 1) {
     if (busy || !bars.length || disposed) return false;
     if (bars.at(-1).t >= sessionEnd) {
@@ -1163,37 +1191,26 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         allowGap, steps,
       });
       if (disposed) return false;
-      if (data.gap) {
-        pendingGap = true; running = false;
-        setMessage('Gap before the next candle. The outcome inside it is unknown: close now or continue under an assumption.');
-        return false;
-      }
-      if (!data.found) { running = false; setMessage('End of downloaded history.'); return false; }
-      let chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
+      const hitGap = Boolean(data.gap);
+      if (!data.found && !hitGap) { running = false; setMessage('End of downloaded history.'); return false; }
+      const chunk = (Array.isArray(data.candles) ? data.candles : []).filter((bar) => bar.t < sessionEnd);
       if (!chunk.length) {
-        running = false;
-        setMessage('End of the offered history — the newest downloaded day stays on the chart.');
+        if (hitGap) pauseAtReplayGap();
+        else { running = false; setMessage('End of the offered history — the newest downloaded day stays on the chart.'); }
         return false;
       }
-      // Fill only tiny missing M1s inside a bucket that had at least one real
-      // bar. A whole empty bucket (weekend) is never fabricated.
-      if (chunk.length) {
-        const byT = new Map(chunk.map((bar) => [bar.t, bar]));
-        const bucketOpens = bucketStart(chunk[0].t, timeframe);
-        const bucketEnd = bucketOpens + timeframe * MINUTE_MS;
-        const filled = [];
-        let lastClose = previous.c;
-        let hadMissing = false;
-        for (let t = bucketOpens; t < bucketEnd && t < sessionEnd; t += MINUTE_MS) {
-          const real = byT.get(t);
-          if (real) { filled.push(real); lastClose = real.c; }
-          else if (byT.size) { hadMissing = true; filled.push({ t, o: lastClose, h: lastClose, l: lastClose, c: lastClose, v: 0 }); }
-        }
-        if (hadMissing && filled.length) chunk = filled;
+      // Aggregate only actual minutes. Filling a trailing hole can move the
+      // cursor past unknown data and conceal a gap before the next real bar.
+      const fresh = chunk.filter((bar) => bar.t > previous.t);
+      if (!fresh.length) {
+        if (hitGap) pauseAtReplayGap();
+        else { running = false; setMessage('End of downloaded history.'); }
+        return false;
       }
+      if (allowGap && pendingGap && position) uncertain = true;
       let prior = previous, hadGap = false;
-      for (const bar of chunk) {
-        const gap = bar.t - prior.t > timeframe * MINUTE_MS;
+      for (const bar of fresh) {
+        const gap = bar.t - prior.t > MINUTE_MS;
         if (gap) hadGap = true;
         if (gap && position) uncertain = true;
         if (position) {
@@ -1209,7 +1226,10 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
         }
         prior = bar;
       }
-      bars = bars.concat(chunk);
+      // Retain older bucket minutes for the chart, but process positions only
+      // against the newly revealed minutes above.
+      bars = mergeReplayBars(bars, chunk);
+      if (hitGap) { pauseAtReplayGap(); return false; }
       pendingGap = false;
       if (hadGap) setMessage('Data gap before this candle; no missing bars were fabricated.');
       return true;
@@ -1277,6 +1297,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     if (sheet.panel.isConnected) sheet.close();
     host?.exit?.();
     disposed = true;
+    if (windowListener) lookback.inputEl.removeEventListener('input', windowListener);
     observer?.disconnect();
   }
   function dispose() {
@@ -1287,6 +1308,7 @@ export function openHistoricalBacktestSheet(ctx, symbol, host = null) {
     host?.inspector?.replaceChildren();
     if (started) host?.exit?.();
     disposed = true;
+    if (windowListener) lookback.inputEl.removeEventListener('input', windowListener);
     observer?.disconnect();
   }
 

@@ -3,6 +3,8 @@ package com.pricealert.dossier.ui.bento
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,10 +56,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.CandleAppearance
 import com.pricealert.dossier.data.EconEvent
+import com.pricealert.dossier.data.ai.Skill
 import com.pricealert.dossier.data.TRACKED_PAIRS
+import com.pricealert.dossier.data.checklist.ChecklistCategory
 import com.pricealert.dossier.data.checklist.ChecklistItem
+import com.pricealert.dossier.data.checklist.ChecklistState
 import com.pricealert.dossier.data.checklist.PreTradeChecklist
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
+import com.pricealert.dossier.data.indicators.IndicatorSettings
+import com.pricealert.dossier.pine.PineInputKind
+import com.pricealert.dossier.pine.PineInputSpec
 import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.ui.ai.AiViewModel
 import com.pricealert.dossier.ui.checklist.ChecklistViewModel
@@ -259,7 +268,7 @@ fun BentoAnalysisScreen(
                             modifier = Modifier.padding(bottom = 7.dp, start = 2.dp),
                         )
                     }
-                    BentoSparkline(equity, color = b.accent, fill = true)
+                    BentoRealisedCurve(equity)
                 }
                 // 03_J1 2x2 KPI Grid
                 BentoGrid {
@@ -620,7 +629,7 @@ fun BentoAnalysisScreen(
 
     if (filterSheet) {
         BentoSheet("Analysis filters", "Search & scope", { filterSheet = false }) {
-            BentoInput(filters.search, { viewModel.setFilters(filters.copy(search = it)) }, "Search trades", placeholder = "Pair, strategy, note")
+            BentoInput(filters.search, { viewModel.setFilters(filters.copy(search = it)) }, "Search trades", placeholder = "Pair, strategy, note", compact = true)
             BentoFilterLabel("Pair", "markets")
             BentoScrollRow {
                 BentoChip("All", active = filters.pair.isBlank(), sm = true, onClick = { viewModel.setFilters(filters.copy(pair = "")) })
@@ -715,6 +724,8 @@ fun BentoNewsScreen(
     val events by viewModel.events.collectAsState()
     val loading by viewModel.loading.collectAsState()
     val error by viewModel.error.collectAsState()
+    val showingCache by viewModel.showingCache.collectAsState()
+    val savedAt by viewModel.savedAt.collectAsState()
     val week by viewModel.weekOffset.collectAsState()
     val b = Dossier.bento
     var importance by remember { mutableStateOf("medium") }
@@ -731,17 +742,22 @@ fun BentoNewsScreen(
     val filtered = remember(events, importance, country) {
         events.filter { ev ->
             val impOk = when (importance) {
-                "high" -> ev.importance >= 3
-                "medium" -> ev.importance >= 2
+                "high" -> ev.importance >= 1
+                "medium" -> ev.importance >= 0
                 else -> true
             }
-            val countryOk = country == "all" || ev.country.equals(country, ignoreCase = true)
+            val countryOk = country == "all" || ev.country.equals(country, ignoreCase = true) ||
+                (country == "EU" && ev.country.equals("ERL", ignoreCase = true))
             impOk && countryOk
         }
     }
     val activeDay = days.firstOrNull { it.key == selectedDayKey } ?: days.first()
     val dayEvents = remember(filtered, activeDay) {
         filtered.filter { newsDayKey(it.time) == activeDay.key }.sortedBy { it.time }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.refreshIfStale()
+        while (true) { delay(60_000); viewModel.refreshIfStale() }
     }
 
     BentoPage {
@@ -762,7 +778,14 @@ fun BentoNewsScreen(
                 }
             }
             BentoValue(viewModel.rangeLabel(week), fontSize = 30.sp)
-            BentoHint("${filtered.size} events · ${viewModel.timeZoneLabel} · ${if (loading) "syncing" else "saved copy"}")
+            val status = when {
+                loading -> "syncing"
+                showingCache -> "saved copy"
+                error != null -> "unavailable"
+                else -> "up to date"
+            }
+            val saved = if (showingCache && savedAt > 0L) " · saved ${SimpleDateFormat("MMM d HH:mm", Locale.US).format(Date(savedAt))}" else ""
+            BentoHint("${filtered.size} events · ${viewModel.timeZoneLabel} · $status$saved")
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 days.forEach { day ->
@@ -896,14 +919,14 @@ fun BentoNewsScreen(
             val utcFmt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
             val tones = listOf(BentoTone.NAVY, BentoTone.TEAL, BentoTone.VIOLET, BentoTone.PLUM)
             dayEvents.forEachIndexed { idx, event ->
-                val tone = if (event.importance >= 3) BentoTone.PLUM else tones[idx % tones.size]
+                val tone = if (event.importance >= 1) BentoTone.PLUM else tones[idx % tones.size]
                 BentoTileCard(wide = true, tone = tone, art = "ab", pad = BentoPad.LARGE, onClick = { pickedEvent = event }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             BentoValue(timeFmt.format(Date(event.time)), fontSize = 26.sp)
                             BentoMono("${utcFmt.format(Date(event.time))} UTC", color = bentoInkForTile().copy(alpha = 0.65f))
                         }
-                        BentoSignalBars(event.importance.coerceIn(1, 3), activeColor = if (event.importance >= 3) b.rose else b.accent)
+                        BentoSignalBars((event.importance + 2).coerceIn(1, 3), activeColor = if (event.importance >= 1) b.rose else b.accent)
                         Spacer(Modifier.width(10.dp))
                         Box(
                             Modifier
@@ -1032,7 +1055,7 @@ fun BentoSessionsScreen() {
         }
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
             Box(Modifier.fillMaxWidth().height(270.dp), contentAlignment = Alignment.Center) {
-                BentoClock(view.rows.map { it.city }, view.clock, Modifier.size(252.dp))
+                BentoClock(view.rows, view.clock, Modifier.size(252.dp))
             }
         }
         BentoGrid {
@@ -1242,6 +1265,29 @@ private fun DrawScope.checklistOrnamentBody(
         }
     }
 }
+/** Restrained plan motif: chart grid and a rising line behind the heading. */
+private fun DrawScope.checklistPlanArt(ink: Color, accent: Color) {
+    val left = size.width * .52f
+    val width = size.width * .43f
+    val top = size.height * .08f
+    val height = size.height * .28f
+    for (index in 0..3) {
+        val x = left + width * index / 3f
+        drawLine(ink.copy(alpha = .11f), Offset(x, top), Offset(x, top + height), 1.dp.toPx())
+        val y = top + height * index / 3f
+        drawLine(ink.copy(alpha = .11f), Offset(left, y), Offset(left + width, y), 1.dp.toPx())
+    }
+    val line = Path().apply {
+        moveTo(left, top + height * .82f)
+        lineTo(left + width * .25f, top + height * .62f)
+        lineTo(left + width * .43f, top + height * .7f)
+        lineTo(left + width * .72f, top + height * .32f)
+        lineTo(left + width, top + height * .13f)
+    }
+    drawPath(line, accent.copy(alpha = .65f), style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawCircle(accent.copy(alpha = .7f), 3.dp.toPx(), Offset(left + width, top + height * .13f))
+}
+
 @Composable
 fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
     val state by viewModel.sheet.collectAsState()
@@ -1319,6 +1365,7 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
             gradient = true,
             radius = 34.dp,
             pad = BentoPad.LARGE,
+            ornament = { checklistPlanArt(b.onViolet, b.accent) },
         ) {
             val planInk = b.onViolet
             Text(
@@ -1441,46 +1488,57 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
     }
 
     if (editorOpen) {
-        var newQuestion by remember { mutableStateOf("") }
-        var newGroup by remember { mutableStateOf(state.groups.firstOrNull()?.id.orEmpty()) }
-        var renameId by remember { mutableStateOf<String?>(null) }
-        var renameLabel by remember { mutableStateOf("") }
-        BentoSheet("Edit the questions", "Checklist editor", { editorOpen = false }) {
-            BentoScrollRow {
-                state.groups.forEach { group ->
-                    BentoChip(group.title, active = newGroup == group.id, sm = true, onClick = { newGroup = group.id })
-                }
-            }
-            BentoInput(newQuestion, { newQuestion = it }, "New question", placeholder = "What must be true before entry?")
-            BentoPillButton("Add question", {
-                if (newQuestion.isNotBlank() && newGroup.isNotBlank()) {
-                    val item = ChecklistItem("q${System.currentTimeMillis()}", newQuestion.trim(), newGroup)
-                    viewModel.replaceSheet(state.groups, state.items + item)
-                    newQuestion = ""
-                }
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "plus")
-            state.items.forEach { item ->
-                BentoListRow {
-                    if (renameId == item.id) {
-                        BentoInput(renameLabel, { renameLabel = it }, "Question", Modifier.weight(1f))
-                        BentoCircleButton("check", {
-                            viewModel.replaceSheet(state.groups, state.items.map { old ->
-                                if (old.id == item.id) old.copy(label = renameLabel) else old
+        // Draft the complete sheet locally: cancelling does not partially edit it.
+        var groups by remember { mutableStateOf(state.groups) }
+        var items by remember { mutableStateOf(state.items) }
+        var drafts by remember { mutableStateOf(emptyMap<String, String>()) }
+        var newGroup by remember { mutableStateOf("") }
+        BentoSheet("The questions", "Checklist editor", { editorOpen = false }) {
+            BentoHint("Organise the checks you want to answer before entering a trade.")
+            groups.forEachIndexed { index, group ->
+                key(group.id) {
+                    BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BentoGlyph(CHECKLIST_GLYPHS[index % CHECKLIST_GLYPHS.size], size = 22.dp, tint = b.accent, decorated = false)
+                            BentoLabel("Group ${index + 1}")
+                        }
+                        BentoInput(group.title, { title -> groups = groups.map { if (it.id == group.id) it.copy(title = title.take(PreTradeChecklist.MAX_LABEL)) else it } },
+                            "Group name", icon = "folder", compact = true)
+                        items.filter { it.group == group.id }.forEachIndexed { questionIndex, item ->
+                            key(item.id) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    BentoInput(item.label, { text -> items = items.map { if (it.id == item.id) it.copy(label = text.take(PreTradeChecklist.MAX_LABEL)) else it } },
+                                        "Question ${questionIndex + 1}", modifier = Modifier.weight(1f), icon = "check", compact = true)
+                                    BentoCircleButton("trash", { items = items.filterNot { it.id == item.id } }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
+                                }
+                            }
+                        }
+                        val draft = drafts[group.id].orEmpty()
+                        BentoInput(draft, { drafts = drafts + (group.id to it.take(PreTradeChecklist.MAX_LABEL)) },
+                            "New question", icon = "plus", compact = true, trailing = {
+                                BentoInlineAdd("Add", {
+                                    items = items + ChecklistItem(ChecklistState.newItemId(items), draft.trim(), group.id)
+                                    drafts = drafts + (group.id to "")
+                                }, enabled = draft.isNotBlank() && items.size < PreTradeChecklist.MAX_ITEMS)
                             })
-                            renameId = null
-                        }, size = 38.dp, variant = BentoCircleVariant.ACCENT)
-                    } else {
-                        Text(item.label, Modifier.weight(1f), fontFamily = Dossier.fonts.inter, fontSize = 14.sp, color = b.ink)
-                        BentoCircleButton("pencil", {
-                            renameId = item.id
-                            renameLabel = item.label
-                        }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
+                        BentoPillButton("Remove group", {
+                            groups = groups.filterNot { it.id == group.id }
+                            items = items.filterNot { it.group == group.id }
+                        }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "trash")
                     }
-                    BentoCircleButton("trash", {
-                        viewModel.replaceSheet(state.groups, state.items.filterNot { it.id == item.id })
-                    }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
                 }
             }
+            BentoInput(newGroup, { newGroup = it.take(PreTradeChecklist.MAX_LABEL) }, "New group", icon = "folder", compact = true, trailing = {
+                BentoInlineAdd("Add group", {
+                    groups = groups + ChecklistCategory("g${System.nanoTime().toString(36)}", newGroup.trim())
+                    newGroup = ""
+                }, enabled = newGroup.isNotBlank() && groups.size < PreTradeChecklist.MAX_GROUPS)
+            })
+            BentoPillButton("Save list", {
+                viewModel.replaceSheet(groups, items)
+                editorOpen = false
+            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check",
+                enabled = groups.all { it.title.isNotBlank() } && items.all { it.label.isNotBlank() })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BentoPillButton("Restore defaults", {
                     viewModel.restoreDefaults()
@@ -1503,6 +1561,85 @@ fun BentoChecklistScreen(viewModel: ChecklistViewModel) {
 
 /* ----------------------------------------------------------------------- AI */
 
+/** Give the built-in skills their own motif; custom IDs use a stable fallback. */
+private fun aiSkillPattern(id: String): Int = when (id) {
+    "daily-brief" -> 0
+    "global-macro" -> 1
+    "market-analyst" -> 2
+    "alert-architect" -> 3
+    "journal-coach" -> 4
+    "macro-news" -> 5
+    "order-blocks" -> 6
+    else -> (id.hashCode() and Int.MAX_VALUE) % 7
+}
+
+private fun DrawScope.aiSkillArt(id: String, ink: Color) {
+    val pattern = aiSkillPattern(id)
+    val color = ink.copy(alpha = .16f)
+    val x = size.width * .79f
+    val y = size.height * .50f
+    val unit = size.minDimension * .12f
+    when (pattern) {
+        0 -> (1..3).forEach { drawCircle(color, unit * it, Offset(x, y), style = Stroke(width = 2.dp.toPx())) }
+        1 -> {
+            drawCircle(color, unit * 2.2f, Offset(x, y), style = Stroke(width = 2.dp.toPx()))
+            drawOval(color, Offset(x - unit, y - unit * 2.2f), Size(unit * 2, unit * 4.4f), style = Stroke(width = 2.dp.toPx()))
+            drawLine(color, Offset(x - unit * 2.2f, y), Offset(x + unit * 2.2f, y), 2.dp.toPx())
+        }
+        2 -> (0..2).forEach { i ->
+            val px = x - unit * 1.5f + i * unit * 1.4f
+            drawLine(color, Offset(px, y - unit * 2), Offset(px, y + unit * 2), 2.dp.toPx())
+            drawRoundRect(color, Offset(px - unit * .32f, y - unit * (i + 1) * .42f),
+                Size(unit * .64f, unit * (i + 2) * .6f), CornerRadius(unit * .2f))
+        }
+        3 -> (0..2).forEach { i ->
+            drawArc(color, 180f, 90f, false, topLeft = Offset(x - unit * (i + 1), y - unit * (i + 1)),
+                size = Size(unit * (i + 1) * 2, unit * (i + 1) * 2), style = Stroke(width = 2.dp.toPx()))
+        }
+        4 -> (0..2).forEach { i ->
+            drawRoundRect(color, Offset(x - unit * 2 + i * unit * .3f, y - unit * 1.5f + i * unit),
+                Size(unit * (4f - i * .3f), unit * .6f), CornerRadius(unit * .3f), style = Stroke(width = 2.dp.toPx()))
+        }
+        5 -> (0..3).forEach { i ->
+            drawLine(color, Offset(x - unit * 2, y - unit * 1.5f + i * unit),
+                Offset(x + unit * 2, y - unit * 1.5f + i * unit), 3.dp.toPx(), cap = StrokeCap.Round)
+        }
+        else -> (0..1).forEach { row -> (0..1).forEach { col ->
+            drawRoundRect(color, Offset(x - unit * 1.8f + col * unit * 1.6f, y - unit * 1.8f + row * unit * 1.6f),
+                Size(unit * 1.25f, unit * 1.25f), CornerRadius(unit * .3f), style = Stroke(width = 2.dp.toPx()))
+        } }
+    }
+}
+
+@Composable
+private fun BentoAiSkillCard(skill: Skill, active: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+    val tones = listOf(BentoTone.OLIVE, BentoTone.NAVY, BentoTone.TEAL, BentoTone.PLUM, BentoTone.VIOLET, BentoTone.RUST, BentoTone.OLIVE)
+    val tone = if (active) BentoTone.LIME else tones[aiSkillPattern(skill.id)]
+    val ink = bentoToneInk(tone)
+    val surface = bentoToneSurface(tone)
+    BentoTileCard(modifier = Modifier.width(174.dp).heightIn(min = 104.dp), tone = tone, pad = BentoPad.SMALL,
+        ornament = { aiSkillArt(skill.id, ink) }, onClick = { if (enabled) onSelect() }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val glyph = when (skill.id) {
+                "daily-brief" -> "sun"
+                "global-macro" -> "globe"
+                "market-analyst" -> "candles"
+                "alert-architect" -> "bell"
+                "journal-coach" -> "journal"
+                "macro-news" -> "news"
+                "order-blocks" -> "grid"
+                else -> "sparkles"
+            }
+            BentoFlowerMark(size = 34.dp, color = ink, glyphIcon = glyph, glyphColor = surface)
+            Column(Modifier.weight(1f)) {
+                Text(skill.name, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BentoMono(if (skill.builtin) "CORE" else "CUSTOM", color = ink.copy(alpha = .7f))
+            }
+        }
+    }
+}
+
 @Composable
 fun BentoAiScreen(
     viewModel: AiViewModel,
@@ -1514,21 +1651,38 @@ fun BentoAiScreen(
     val stream by viewModel.stream.collectAsState()
     val proposals by viewModel.proposals.collectAsState()
     val notice by viewModel.notice.collectAsState()
+    val aiSettings by viewModel.settings.collectAsState()
     val b = Dossier.bento
+    val activeSkill = skills.firstOrNull { it.id == activeSkillId }
     var prompt by remember { mutableStateOf("") }
     var workspaceSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.bindThread() }
 
     BentoPage {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BentoScrollRow(Modifier.weight(1f)) {
-                skills.forEach { skill ->
-                    BentoChip(skill.name, active = skill.id == activeSkillId, onClick = { viewModel.selectSkill(skill.id) }, sm = true)
-                }
+        BentoTitleRow("Ask the market", right = {
+            BentoCircleButton("sliders", { workspaceSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
+        })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BentoLabel("Skills")
+            Spacer(Modifier.weight(1f))
+            BentoChip("+ New skill", sm = true, onClick = { onNavigate("settings/skills") })
+        }
+        BentoScrollRow(Modifier.fillMaxWidth()) {
+            skills.forEach { skill ->
+                BentoAiSkillCard(skill, skill.id == activeSkillId, enabled = !stream.sending) { viewModel.selectSkill(skill.id) }
             }
-            BentoCircleButton("plus", { viewModel.newChat() }, size = 36.dp, variant = BentoCircleVariant.ACCENT)
-            BentoCircleButton("sliders", { workspaceSheet = true }, size = 36.dp, variant = BentoCircleVariant.DEFAULT)
+        }
+        BentoTileCard(wide = true, tone = BentoTone.VIOLET, pad = BentoPad.NORMAL, art = "ab") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BentoGlyph("sparkles", size = 32.dp, tint = b.accent)
+                Column(Modifier.weight(1f)) {
+                    BentoLabel("Skill")
+                    BentoValue(activeSkill?.name ?: "Select a skill", fontSize = 22.sp)
+                    BentoHint("Provider · ${aiSettings.activeProvider}")
+                }
+                BentoPillButton("New chat", { viewModel.newChat() }, variant = BentoButtonVariant.ACTION, enabled = !stream.sending)
+            }
         }
         if (notice != null) {
             BentoTileCard(wide = true, tone = BentoTone.LIME, pad = BentoPad.SMALL, onClick = { viewModel.clearNotice() }) {
@@ -1542,7 +1696,7 @@ fun BentoAiScreen(
         if (thread.isEmpty() && !stream.sending && stream.text.isBlank()) {
             BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BentoFlowerMark(size = 44.dp, color = b.accent, glyphIcon = "sparkles", glyphColor = b.onAccent)
+                    BentoAppIcon(size = 44.dp)
                     Column {
                         BentoValue("Yildirim AI", fontSize = 22.sp)
                         BentoHint("Ask for your daily brief, live alerts, or strategy edge.")
@@ -1550,7 +1704,7 @@ fun BentoAiScreen(
                 }
             }
         }
-        thread.takeLast(12).forEach { message ->
+        thread.forEach { message ->
             if (message.role == "user") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Box(
@@ -1567,14 +1721,14 @@ fun BentoAiScreen(
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        BentoFlowerMark(size = 24.dp, color = b.accent, glyphIcon = "sparkles", glyphColor = b.onAccent)
+                        BentoAppIcon(size = 28.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("Yildirim AI", fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = b.ink)
                         Spacer(Modifier.weight(1f))
                         BentoMono(message.time.takeLast(5), color = b.inkDim)
                     }
-                    BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-                        Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 22.sp, color = b.onViolet)
+                    BentoTileCard(wide = true, tone = BentoTone.SURFACE, pad = BentoPad.LARGE) {
+                        Text(message.content, fontFamily = Dossier.fonts.inter, fontSize = 14.sp, lineHeight = 22.sp, color = b.ink)
                     }
                 }
             }
@@ -1650,14 +1804,13 @@ fun BentoIndicatorsScreen(
     val chart by marketsViewModel.chartState.collectAsState()
     val library by viewModel.library.collectAsState()
     val attached by viewModel.attached.collectAsState()
+    val runtimes by viewModel.runtimes.collectAsState()
     val status by viewModel.status.collectAsState()
     val b = Dossier.bento
     var tab by remember { mutableStateOf("chart") }
     var term by remember { mutableStateOf("") }
     var settingsOpen by remember { mutableStateOf(bentoRouteParts(route).contains("settings")) }
-    var pivot by remember { mutableIntStateOf(4) }
-    var lookback by remember { mutableIntStateOf(10) }
-    var selectedSwatch by remember { mutableIntStateOf(2) }
+    var settingsId by remember { mutableStateOf<String?>(null) }
     var codeTarget by remember { mutableStateOf<ChartIndicatorEntity?>(null) }
     var codeDraft by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
@@ -1780,7 +1933,7 @@ fun BentoIndicatorsScreen(
                                 codeTarget = item
                                 codeDraft = item.code
                             }, Modifier.weight(1f), BentoButtonVariant.QUIET, "pencil")
-                            BentoPillButton("Settings", { settingsOpen = true }, Modifier.weight(1f), BentoButtonVariant.QUIET, "sun")
+                            BentoPillButton("Settings", { settingsId = item.id; settingsOpen = true }, Modifier.weight(1f), BentoButtonVariant.QUIET, "sliders")
                             Box(
                                 Modifier
                                     .size(44.dp)
@@ -1806,74 +1959,79 @@ fun BentoIndicatorsScreen(
                 }
             }
         } else {
-            val active = attached.firstOrNull()
-            BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 48.dp, color = b.accent, glyphIcon = "trend", glyphColor = b.onAccent)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        BentoValue(active?.title ?: "ICT Market Structure", fontSize = 19.sp)
-                        BentoHint("v6 · overlay · 0 boxes · 0 plots")
-                    }
-                    if (active != null) BentoToggle(active.visible, { viewModel.setVisible(active, it) })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BentoChip("☀ INPUTS", active = true, sm = true)
-                    BentoChip("✎ CODE", sm = true, onClick = {
-                        active?.let { codeTarget = it; codeDraft = it.code }
-                    })
-                    BentoChip("HIDE", sm = true, onClick = { active?.let { viewModel.setVisible(it, !it.visible) } })
-                }
-            }
-            BentoLabel("Structure settings")
-            BentoGrid {
-                cell {
-                    BentoTileCard(art = "a", pad = BentoPad.LARGE) {
-                        BentoLabel("Pivot length")
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            BentoValue(pivot.toString(), fontSize = 36.sp, modifier = Modifier.weight(1f))
-                            BentoCircleButton("minus", { if (pivot > 1) pivot -= 1 }, size = 34.dp, variant = BentoCircleVariant.DEFAULT)
-                            Spacer(Modifier.width(6.dp))
-                            BentoCircleButton("plus", { pivot += 1 }, size = 34.dp, variant = BentoCircleVariant.ACCENT)
+            val active = if (settingsId == null) attached.firstOrNull() else attached.firstOrNull { it.id == settingsId }
+            if (active == null) {
+                BentoEmptyState("Study unavailable", "Attach a study to the chart before editing its inputs.")
+            } else {
+                // Draft the selected attachment's real settings, preserving keys
+                // from scripts that the interpreter cannot currently describe.
+                var draft by remember(active.id) { mutableStateOf(IndicatorSettings.decode(active.settingsJson)) }
+                var discovered by remember(active.id, active.code) { mutableStateOf<List<PineInputSpec>>(emptyList()) }
+                LaunchedEffect(active.id, active.code) { discovered = viewModel.inputSpecs(active) }
+                val liveSpecs = runtimes.firstOrNull { it.attachment.id == active.id }?.inputs.orEmpty()
+                val specs = (discovered + liveSpecs).associateBy { it.id }.values.toList()
+                BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BentoFlowerMark(size = 48.dp, color = b.accent, glyphIcon = "trend", glyphColor = b.onAccent)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            BentoValue(active.title.ifBlank { "Study" }, fontSize = 19.sp)
+                            BentoHint(if (active.overlay) "Overlay · chart study" else "Separate pane · chart study")
                         }
-                        BentoHint("Swing pivot detection")
+                        BentoToggle(active.visible, { viewModel.setVisible(active, it) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BentoChip("INPUTS", active = true, sm = true)
+                        BentoChip("CODE", sm = true, onClick = { codeTarget = active; codeDraft = active.code })
                     }
                 }
-                cell {
-                    BentoTileCard(art = "a", pad = BentoPad.LARGE) {
-                        BentoLabel("Displacement")
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            BentoValue(lookback.toString(), fontSize = 36.sp, modifier = Modifier.weight(1f))
-                            BentoCircleButton("minus", { if (lookback > 1) lookback -= 1 }, size = 34.dp, variant = BentoCircleVariant.DEFAULT)
-                            Spacer(Modifier.width(6.dp))
-                            BentoCircleButton("plus", { lookback += 1 }, size = 34.dp, variant = BentoCircleVariant.ACCENT)
+                BentoLabel("Study inputs")
+                if (specs.isEmpty() && draft.isEmpty()) {
+                    BentoHint("No declared inputs found. If the script needs a live feed, open its chart and try again.")
+                }
+                specs.groupBy { it.group }.forEach { (group, entries) ->
+                    if (group.isNotBlank()) BentoEyebrow(group)
+                    entries.forEach { spec ->
+                        val value = draft[spec.id] ?: spec.defaultValue
+                        BentoTileCard(wide = true, pad = BentoPad.NORMAL) {
+                            if (spec.kind == PineInputKind.BOOL) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        BentoLabel(spec.title)
+                                        if (spec.tooltip.isNotBlank()) BentoHint(spec.tooltip)
+                                    }
+                                    BentoToggle(value.equals("true", ignoreCase = true), { next ->
+                                        draft = draft + (spec.id to next.toString())
+                                    })
+                                }
+                            } else if (spec.options.isNotEmpty() || spec.kind == PineInputKind.TIMEFRAME) {
+                                BentoLabel(spec.title)
+                                val options = spec.options.ifEmpty { listOf("1", "5", "15", "60", "240", "1D", "1W") }
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    options.forEach { option ->
+                                        BentoChip(option, active = value == option, sm = true,
+                                            onClick = { draft = draft + (spec.id to option) })
+                                    }
+                                }
+                                if (spec.tooltip.isNotBlank()) BentoHint(spec.tooltip)
+                            } else {
+                                BentoInput(value, { next -> draft = draft + (spec.id to next) }, spec.title,
+                                    placeholder = if (spec.kind == PineInputKind.COLOR) "#RRGGBB" else "Value")
+                                if (spec.tooltip.isNotBlank()) BentoHint(spec.tooltip)
+                            }
                         }
-                        BentoHint("Break-leg window")
                     }
                 }
-            }
-            BentoLabel("Visual styling")
-            val colors = listOf(
-                Color(0xFF2EC4B6), Color(0xFFFF6F61), Color(0xFF2962FF), Color(0xFFFF9F0A),
-                Color(0xFFF3EFE2), Color(0xFF8C929B), Color(0xFFB84DFF), Color(0xFF12B5CB),
-            )
-            listOf("Bullish Break (BOS/MSS)", "Bearish Break", "Liquidity Sweep").forEach { group ->
-                BentoTileCard(wide = true, pad = BentoPad.LARGE) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(group, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
-                        BentoChip("#2962FF", sm = true)
-                    }
-                    BentoGrid(columns = 4, gap = 9.dp) {
-                        colors.forEachIndexed { index, color ->
-                            cell { BentoSwatch(color, { selectedSwatch = index }, selected = index == selectedSwatch, round = true) }
-                        }
-                    }
+                val declared = specs.map { it.id }.toSet()
+                draft.filterKeys { it !in declared }.forEach { (key, value) ->
+                    BentoInput(value, { next -> draft = draft + (key to next) }, key)
                 }
+                BentoPillButton("Save study settings", {
+                    viewModel.updateSettings(active, draft)
+                    settingsOpen = false
+                }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
             }
-            BentoPillButton("Save study settings", {
-                active?.let { viewModel.updateSettings(it, mapOf("pivotLength" to pivot.toString(), "displacement" to lookback.toString())) }
-                settingsOpen = false
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
         }
     }
 

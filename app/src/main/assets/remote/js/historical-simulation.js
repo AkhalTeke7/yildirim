@@ -22,6 +22,22 @@ export function aggregateHistory(bars, minutes) {
   return out;
 }
 
+/**
+ * Merge a complete bucket into the revealed M1 tape. A timeframe change can
+ * return older minutes for chart aggregation, but those must not be duplicated
+ * or replayed through an open position. Both lists are ordered by timestamp.
+ */
+export function mergeReplayBars(revealed, bucket) {
+  const out = [];
+  let left = 0, right = 0;
+  while (left < revealed.length && right < bucket.length) {
+    if (revealed[left].t < bucket[right].t) out.push(revealed[left++]);
+    else if (revealed[left].t > bucket[right].t) out.push(bucket[right++]);
+    else { out.push(revealed[left++]); right += 1; }
+  }
+  return out.concat(revealed.slice(left), bucket.slice(right));
+}
+
 /** Joins two ordered aggregated candle lists, merging one shared bucket. */
 export function mergeAggregated(left, right) {
   if (!left.length) return right.slice();

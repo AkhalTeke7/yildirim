@@ -350,10 +350,16 @@ internal val BENTO_SHEET_GLYPHS: Map<String, BentoSheetGlyph> = mapOf(
     ),
     "markets" to BentoSheetGlyph(
         BentoBadgeShape.CIRCLE, BentoTint.SKY,
-        stroke = listOf("M3.5 21.5h17", "M6.5 4.5V8M6.5 15v3.5M12 3V6M12 15v3.5M17.5 7V10M17.5 16v3"),
-        widths = listOf(2.2f, 2.2f),
-        fill = listOf("M5.7 8h1.6a1.2 1.2 0 0 1 1.2 1.2v4.6a1.2 1.2 0 0 1 -1.2 1.2h-1.6a1.2 1.2 0 0 1 -1.2 -1.2v-4.6a1.2 1.2 0 0 1 1.2 -1.2z", "M16.7 10h1.6a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1 -1.2 1.2h-1.6a1.2 1.2 0 0 1 -1.2 -1.2v-3.6a1.2 1.2 0 0 1 1.2 -1.2z"),
-        solid = listOf("M11.2 6h1.6a1.2 1.2 0 0 1 1.2 1.2v6.6a1.2 1.2 0 0 1 -1.2 1.2h-1.6a1.2 1.2 0 0 1 -1.2 -1.2v-6.6a1.2 1.2 0 0 1 1.2 -1.2z"),
+        stroke = listOf("M4 4v16h16", "M8 6v10M13 4v13M18 8v9"),
+        widths = listOf(1.8f, 1.7f),
+        fill = listOf("M6.5 9h3v5h-3z", "M11.5 7h3v7h-3z", "M16.5 10h3v4h-3z"),
+        solid = listOf("M6.5 9h3v5h-3z", "M16.5 10h3v4h-3z"),
+    ),
+    "settings" to BentoSheetGlyph(
+        BentoBadgeShape.CIRCLE, BentoTint.LILAC,
+        stroke = listOf("M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4", "M6.5 12a5.5 5.5 0 1 0 11 0a5.5 5.5 0 0 0 -11 0z"),
+        widths = listOf(2f, 1.8f),
+        solid = listOf("M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 0 0 -3 0z"),
     ),
     "menu" to BentoSheetGlyph(
         BentoBadgeShape.FLOWER, BentoTint.SKY,

@@ -342,31 +342,23 @@ fun BentoAlertsScreen(
             cell {
                 BentoTileCard(tone = BentoTone.LIME, art = "abc", pad = BentoPad.LARGE, onClick = { viewModel.checkNow() }) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(36.dp).clip(CircleShape).background(b.onAccent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BentoGlyph("bolt", size = 16.dp, tint = b.accent)
-                        }
-                        BentoGlyph("arrowUpRight", size = 16.dp, tint = b.onAccent)
+                        BentoFlowerMark(size = 36.dp, color = b.onAccent, glyphIcon = "target", glyphColor = b.accent)
+                        BentoGlyph("arrowUpRight", size = 16.dp, tint = b.onAccent, decorated = false)
                     }
                     Spacer(Modifier.height(6.dp))
                     BentoValue("Check targets\nnow", fontSize = 20.sp)
+                    BentoHint("Evaluate alerts against live prices")
                 }
             }
             cell {
                 BentoTileCard(tone = BentoTone.PLUM, art = "ab", pad = BentoPad.LARGE, onClick = { viewModel.testSound() }) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(36.dp).clip(CircleShape).background(b.rose.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BentoGlyph("alert", size = 16.dp, tint = b.rose)
-                        }
-                        BentoGlyph("arrowUpRight", size = 16.dp, tint = b.onPlum.copy(alpha = 0.72f))
+                        BentoGlyph("ring", size = 36.dp, tint = b.onPlum, decorated = false)
+                        BentoGlyph("arrowUpRight", size = 16.dp, tint = b.onPlum.copy(alpha = 0.72f), decorated = false)
                     }
                     Spacer(Modifier.height(6.dp))
                     BentoValue("Ring the phone\nalarm", fontSize = 20.sp)
+                    BentoHint("Play the alarm on this phone")
                 }
             }
         }
@@ -833,7 +825,7 @@ fun BentoJournalScreen(
     if (filterSheet) {
         BentoSheet("Filter dossiers", "Search & scope", { filterSheet = false }) {
             BentoInput(filters.search, { viewModel.setFilters(filters.copy(search = it)) },
-                "Search dossiers", placeholder = "Pair, note or tag · tag:breakout -news")
+                "Search dossiers", placeholder = "Pair, note or tag · tag:breakout -news", compact = true)
             BentoHint("Use field:value, quoted phrases, or -words to exclude results.")
             BentoFilterLabel("Journal", "journal")
             BentoScrollRow {
@@ -881,26 +873,26 @@ fun BentoJournalScreen(
 
     if (manageSheet) {
         BentoSheet("Manage the journal", "Strategies & folders", { manageSheet = false }) {
-            BentoInput(newStrategy, { newStrategy = it }, "New strategy")
-            BentoPillButton("Add strategy", {
-                if (newStrategy.isNotBlank()) {
+            BentoLabel("Strategies")
+            BentoInput(newStrategy, { newStrategy = it }, "New strategy", compact = true, trailing = {
+                BentoInlineAdd("Add strategy", {
                     viewModel.addStrategy(newStrategy.trim())
                     newStrategy = ""
-                }
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "plus", enabled = newStrategy.isNotBlank())
+                }, enabled = newStrategy.isNotBlank())
+            })
             strategies.forEach { entry ->
                 BentoListRow {
                     Text(entry.name, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontSize = 14.sp, color = b.ink)
                     BentoCircleButton("trash", { pendingDeleteStrategy = entry.name }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
                 }
             }
-            BentoInput(newFolder, { newFolder = it }, "New folder")
-            BentoPillButton("Create folder", {
-                if (newFolder.isNotBlank()) {
+            BentoLabel("Folders")
+            BentoInput(newFolder, { newFolder = it }, "New folder", compact = true, trailing = {
+                BentoInlineAdd("Add folder", {
                     viewModel.createFolder(newFolder.trim())
                     newFolder = ""
-                }
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "plus", enabled = newFolder.isNotBlank())
+                }, enabled = newFolder.isNotBlank())
+            })
             folders.forEach { entry ->
                 BentoListRow {
                     Text(entry.name, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontSize = 14.sp, color = b.ink)

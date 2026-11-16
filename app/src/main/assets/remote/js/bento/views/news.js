@@ -8,7 +8,7 @@ import { region, renderWorkspace } from '../desktop.js';
  */
 import { getNews, getNewsCountries } from '../actions.js';
 import {
-  btn, chip, circleBtn, el, hint, label, mono, openSheet, render,
+  btn, chip, el, hint, label, mono, openSheet, render,
   scrollRow, select, tile, titleRow,
 } from '../kit.js';
 
@@ -19,17 +19,41 @@ const IMPORTANCE = [
   { id: 'MEDIUM', label: 'Medium', matches: (value) => value === 0 },
   { id: 'LOW', label: 'Low', matches: (value) => value < 0 },
 ];
+// A relative offset such as 0 is not a durable key: on Monday it denotes a
+// different week. Cache by the phone's actual Monday and only reuse an entry if
+// it still matches the requested calendar week in the phone's time zone.
 const weekCache = new Map();
+const DAY_MS = 86_400_000;
+function localDay(time, zone) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date(time));
+  const pick = (type) => parts.find((part) => part.type === type)?.value;
+  return `${pick('year')}-${pick('month')}-${pick('day')}`;
+}
+function matchingWeek(entry, following, offset) {
+  const zone = entry.timeZone || 'UTC';
+  const first = Number(entry.from ?? entry.days?.[0]);
+  if (!Number.isFinite(first) || !entry.receivedAt) return false;
+  const now = (Number(entry.serverTime) || entry.receivedAt) + Math.max(0, Date.now() - entry.receivedAt);
+  const today = Date.parse(`${localDay(now, zone)}T00:00:00Z`);
+  const weekday = new Date(today).getUTCDay();
+  const wantedOffset = following ? (weekday === 0 || weekday === 6 ? 1 : 0) : (offset ?? 0);
+  const monday = today - ((weekday + 6) % 7) * DAY_MS + wantedOffset * 7 * DAY_MS;
+  return localDay(first, zone) === new Date(monday).toISOString().slice(0, 10);
+}
 
 export default async function newsView(ctx) {
   const page = el('div', { class: 'b-stack' });
   const selectionHost = el('div', { class: 'b-desktop-only b-news-selection' });
   let selectedEvent = null;
   let selectedDay = null;
-  let week = ctx.params?.week == null ? null : Number(ctx.params.week);
+  let followCalendar = ctx.params?.week == null;
+  const requestedWeek = Number(ctx.params?.week);
+  let week = followCalendar ? null : Number.isFinite(requestedWeek) ? Math.max(-52, Math.min(8, Math.trunc(requestedWeek))) : 0;
   let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let dayStarts = [];
   let serverNow = 0;
+  let serverReceivedAt = 0;
   let events = [];
   let countries = [];
   let importance = 'MEDIUM_PLUS';
@@ -41,55 +65,70 @@ export default async function newsView(ctx) {
   let timeout = 0;
   let generation = 0;
   let disposed = false;
+  let lastAttempt = 0;
 
   async function load(force = false) {
     controller?.abort();
     const version = ++generation;
     controller = new AbortController();
     const request = controller;
-    timeout = window.setTimeout(() => request.abort(), 65_000);
-    phase = 'loading'; failure = null; savedCopy = false; events = []; selectedDay = null;
+    const requestTimeout = window.setTimeout(() => request.abort(), 65_000);
+    timeout = requestTimeout;
+    const previous = [...weekCache.values()].reverse().find((entry) => matchingWeek(entry, followCalendar, week));
+    lastAttempt = Date.now();
+    phase = 'loading'; failure = null;
+    events = previous?.events || [];
+    savedCopy = Boolean(previous?.stale);
+    if (previous) {
+      timeZone = previous.timeZone || timeZone; dayStarts = previous.days || [];
+      serverNow = Number(previous.serverTime) || previous.receivedAt; serverReceivedAt = previous.receivedAt;
+    } else { dayStarts = []; }
     paint();
     try {
-      const payload = await getNews({ week, refresh: force ? 1 : null }, { signal: request.signal });
+      const payload = await getNews({ week: followCalendar ? null : week, refresh: force ? 1 : null }, { signal: request.signal });
       if (disposed || version !== generation) return;
       week = Number.isInteger(payload.weekOffset) ? payload.weekOffset : (week ?? 0);
       timeZone = payload.timeZone || timeZone;
       dayStarts = payload.days || [];
-      serverNow = payload.serverTime || Date.now();
+      serverNow = Number(payload.serverTime) || Date.now(); serverReceivedAt = Date.now();
       events = payload.events || [];
-      weekCache.set(week, payload);
+      if (selectedDay && !dayStarts.some((day) => localDay(day, timeZone) === selectedDay)) selectedDay = null;
+      if (selectedEvent) selectedEvent = events.find((event) => event.time === selectedEvent.time && event.title === selectedEvent.title) || null;
+      const first = Number(payload.from ?? dayStarts[0]);
+      if (Number.isFinite(first)) weekCache.set(`${timeZone}:${localDay(first, timeZone)}`, { ...payload, receivedAt: serverReceivedAt });
       if (weekCache.size > 17) weekCache.delete(weekCache.keys().next().value);
       phase = 'ready';
       savedCopy = Boolean(payload.stale);
-      failure = savedCopy ? 'Showing saved calendar events · refresh to request the latest updates.' : null;
+      const savedAt = Number(payload.savedAt);
+      const age = Number.isFinite(savedAt) && savedAt > 0 ? ` Last saved ${new Date(savedAt).toLocaleString()}.` : '';
+      failure = savedCopy ? `${payload.warning || 'Showing saved calendar events because the refresh failed.'}${age}` : null;
       paint();
     } catch (error) {
       if (disposed || version !== generation) return;
       phase = 'failed';
-      const cached = weekCache.get(week);
+      // Only a cache entry for the same absolute week is a safe fallback.
+      const cached = previous;
       events = cached?.events || [];
       savedCopy = Boolean(cached);
-      failure = cached ? 'Refresh unavailable · showing the saved copy for this week.'
-        : (request.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message);
-      if (cached) { timeZone = cached.timeZone || timeZone; dayStarts = cached.days || []; serverNow = cached.serverTime || Date.now(); }
+      const reason = request.signal.aborted ? 'Request timed out. Check the phone’s internet connection and retry.' : error.message;
+      failure = cached ? `${reason} Showing the saved copy for this week.` : reason;
+      if (cached) {
+        timeZone = cached.timeZone || timeZone; dayStarts = cached.days || [];
+        serverNow = Number(cached.serverTime) || cached.receivedAt; serverReceivedAt = cached.receivedAt;
+      }
       paint();
-    } finally { window.clearTimeout(timeout); }
+    } finally { window.clearTimeout(requestTimeout); }
   }
 
-  function dayKey(time) {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
-      .formatToParts(new Date(time));
-    const pick = (type) => parts.find((part) => part.type === type)?.value;
-    return `${pick('year')}-${pick('month')}-${pick('day')}`;
-  }
+  function dayKey(time) { return localDay(time, timeZone); }
+  function currentTime() { return serverNow ? serverNow + Math.max(0, Date.now() - serverReceivedAt) : Date.now(); }
   function dateLabel(time, options) {
     return new Date(time).toLocaleString('en-US', { timeZone, ...options });
   }
   function calendarDays() {
     const days = dayStarts.map((time) => ({ time, key: dayKey(time) }));
     if (week !== 0 || window.matchMedia('(min-width: 721px)').matches) return days;
-    const today = dayKey(serverNow || Date.now());
+    const today = dayKey(currentTime());
     const upcoming = days.filter((day) => day.key >= today);
     return upcoming.length ? upcoming : days.slice(-1);
   }
@@ -119,7 +158,7 @@ export default async function newsView(ctx) {
   }
   function eventCard(event, index) {
     const actual = String(event.actual ?? '').trim();
-    const released = event.time <= (serverNow || Date.now()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
+    const released = event.time <= (currentTime()) && actual && !['-', '—', 'n/a', 'null'].includes(actual.toLowerCase());
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
     const level = Number(event.importance) || 0;
     return tile({ tone: level >= 1 ? 'plum' : ['navy', 'teal', 'violet'][index % 3], wide: true, pad: 'lg', class: 'b-news-event',
@@ -169,18 +208,20 @@ export default async function newsView(ctx) {
     }
     const days = dayStarts.length ? calendarDays() : [...grouped].map(([key, entries]) => ({ time: entries[0].time, key }));
     renderWorkspace(page, 'news',
-      region('heading', titleRow('Weekly events', { right: circleBtn('refresh', { size: 'sm', variant: 'plain', label: 'Refresh the week',
-        onClick: () => load(true) }) })),
+      region('heading', titleRow('Weekly events')),
       region('week', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
         label(`Week ${String(week ?? 0).padStart(2, '0')}`),
         el('span', { class: 'b-tile__value b-tile__value--xl', text: weekTitle }),
         hint(`${rows.length} visible · ${events.length} fetched · ${timeZone}${savedCopy ? ' · saved copy' : ''}`),
         scrollRow(
-          btn('← Previous', { sm: true, variant: 'ghost', onClick: () => { week = (week ?? 0) - 1; load(); } }),
-          btn('This week', { sm: true, variant: 'ghost', onClick: () => { week = 0; load(); } }),
-          btn('Next →', { sm: true, variant: 'ghost', onClick: () => { week = (week ?? 0) + 1; load(); } }),
+          btn('← Previous', { sm: true, variant: 'ghost', disabled: (week ?? 0) <= -52,
+            onClick: () => { followCalendar = false; week = Math.max(-52, (week ?? 0) - 1); selectedDay = selectedEvent = null; load(); } }),
+          btn('This week', { sm: true, variant: 'ghost', onClick: () => { followCalendar = false; week = 0; selectedDay = selectedEvent = null; load(); } }),
+          btn('Next →', { sm: true, variant: 'ghost', disabled: (week ?? 0) >= 8,
+            onClick: () => { followCalendar = false; week = Math.min(8, (week ?? 0) + 1); selectedDay = selectedEvent = null; load(); } }),
+          btn('Refresh', { sm: true, icon: 'refresh', disabled: phase === 'loading', onClick: () => load(true) }),
           ...days.map((day) => chip(dateLabel(day.time, { weekday: 'short', day: 'numeric' }), { sm: true,
-            active: selectedDay ? day.key === selectedDay : day.key === dayKey(serverNow || Date.now()), onClick: () => {
+            active: selectedDay ? day.key === selectedDay : day.key === dayKey(currentTime()), onClick: () => {
               if (window.matchMedia('(min-width: 721px)').matches) { selectedDay = selectedDay === day.key ? null : day.key; paint(); }
               else ctx.toast(dateLabel(day.time, { weekday: 'long', month: 'long', day: 'numeric' }));
             } }))))),
@@ -190,8 +231,7 @@ export default async function newsView(ctx) {
             label: `${entry.label} · ${countryEvents().filter((event) => entry.matches(Number(event.importance) || 0)).length}` }))],
           importance, (value) => { importance = value; paint(); }, { ariaLabel: 'Impact', icon: 'bell' }),
           select([{ id: '', label: 'All countries' }, ...countries.map((entry) => ({ id: entry, label: entry }))],
-            country, (value) => { country = value; paint(); }, { ariaLabel: 'Country', icon: 'globe' })),
-        btn('Refresh', { sm: true, disabled: phase === 'loading', onClick: () => load(true) }))),
+            country, (value) => { country = value; paint(); }, { ariaLabel: 'Country', icon: 'globe' })))),
       region('notice', phase === 'loading' ? tile({ wide: true, pad: 'lg' }, label('Loading the calendar'),
         hint('The phone is requesting the feed. This request is limited to 65 seconds.')) : null,
         failure ? tile({ tone: 'plum', wide: true, pad: 'lg' }, label('Calendar notice'), hint(failure),
@@ -212,10 +252,19 @@ export default async function newsView(ctx) {
     const event = rows.find((entry) => entry === selectedEvent);
     if (!event) { render(selectionHost, hint('Select an event to see its release details.')); return; }
     const utc4 = new Date(Number(event.time) - 4 * 3600000).toISOString().slice(11, 16);
-    eventSheet(event, event.time <= (serverNow || Date.now()) && Boolean(String(event.actual ?? '').trim()), utc4);
+    eventSheet(event, event.time <= (currentTime()) && Boolean(String(event.actual ?? '').trim()), utc4);
   }
 
   getNewsCountries().then((payload) => { if (!disposed) { countries = payload.countries || []; paint(); } }).catch(() => {});
-  await load();
-  return { node: page, dispose: () => { disposed = true; ++generation; controller?.abort(); window.clearTimeout(timeout); } };
+  // Mount the loading state immediately, so week navigation stays usable even
+  // while an upstream feed is slow. Keep an open calendar fresh without
+  // stacking requests, and stop both the timer and request on navigation.
+  load();
+  const refreshTimer = window.setInterval(() => {
+    if (!disposed && phase !== 'loading' && Date.now() - lastAttempt >= 300_000) load();
+  }, 60_000);
+  return { node: page, dispose: () => {
+    disposed = true; ++generation; controller?.abort();
+    window.clearTimeout(timeout); window.clearInterval(refreshTimer);
+  } };
 }

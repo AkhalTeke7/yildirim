@@ -14,7 +14,7 @@ import { region, renderWorkspace } from '../desktop.js';
 
 import { getChecklist, saveChecklist, report } from '../actions.js';
 import {
-  btn, chip, circleBtn, el, eyebrow, hint, icon, input, label, mono,
+  btn, chip, circleBtn, continuous, el, eyebrow, hint, icon, input, label, mono,
   openSheet, render, svgEl, tile,
 } from '../kit.js';
 
@@ -39,21 +39,25 @@ function scoreArt() {
         ...[[64, 48], [336, 52], [52, 236], [348, 232]].map(([cx, cy]) => svgEl('circle', { cx, cy, r: 4 })))));
 }
 
-/** The plan card: a faded grid, one dashed zone and the trail into it. */
+/** A quiet trading-plan motif, confined to the top right behind the heading. */
 function planArt() {
-  return el('div', { class: 'b-tile__art' },
+  return el('div', { class: 'b-tile__art b-check-plan__art' },
     svgEl('svg', { viewBox: '0 0 460 290', preserveAspectRatio: 'xMidYMid slice', class: 'b-check-art', 'aria-hidden': 'true' },
-      svgEl('defs', {},
-        svgEl('linearGradient', { id: 'b-check-plan-fade', x1: 0, y1: 0, x2: 1, y2: 0 },
-          svgEl('stop', { offset: '0', 'stop-color': '#fff', 'stop-opacity': '0' }),
-          svgEl('stop', { offset: '1', 'stop-color': '#fff', 'stop-opacity': '1' })),
-        svgEl('mask', { id: 'b-check-plan-mask' },
-          svgEl('rect', { width: 460, height: 290, fill: 'url(#b-check-plan-fade)' }))),
-      svgEl('g', { mask: 'url(#b-check-plan-mask)', stroke: 'currentColor', 'stroke-opacity': '.16', 'stroke-width': 1 },
-        svgEl('path', { d: 'M0 50H460M0 100H460M0 150H460M0 200H460M0 250H460M60 0V290M140 0V290M220 0V290M300 0V290M380 0V290' })),
-      svgEl('rect', { x: 250, y: 96, width: 170, height: 64, rx: 14, fill: 'currentColor', 'fill-opacity': '.08', stroke: 'currentColor', 'stroke-opacity': '.34', 'stroke-dasharray': '6 5' }),
-      svgEl('path', { d: 'M110 220 L190 170 L250 196 L330 120 L420 70', fill: 'none', stroke: 'var(--accent)', 'stroke-opacity': '.62', 'stroke-width': 3, 'stroke-dasharray': '2 8', 'stroke-linecap': 'round' }),
-      svgEl('circle', { cx: 420, cy: 70, r: 7, fill: 'var(--accent)', 'fill-opacity': '.85' })));
+      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-opacity': '.12', 'stroke-width': 1 },
+        svgEl('path', { d: 'M230 28H440M230 67H440M230 106H440M264 12V120M320 12V120M376 12V120M432 12V120' })),
+      svgEl('rect', { x: 315, y: 30, width: 105, height: 62, rx: 18, fill: 'currentColor', 'fill-opacity': '.08',
+        stroke: 'currentColor', 'stroke-opacity': '.26', 'stroke-width': 1.5 }),
+      svgEl('path', { d: 'M245 99 L282 78 L310 88 L350 51 L395 34', fill: 'none', stroke: 'var(--accent)',
+        'stroke-opacity': '.72', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+      svgEl('circle', { cx: 350, cy: 51, r: 4, fill: 'var(--accent)' }),
+      svgEl('circle', { cx: 395, cy: 34, r: 5, fill: 'var(--accent)' })));
+}
+
+/** A simple check inside the row's own circle — no nested badge or tiny mark. */
+function tickMark(on) {
+  return svgEl('svg', { viewBox: '0 0 24 24', width: 17, height: 17, 'aria-hidden': 'true' },
+    on ? svgEl('path', { d: 'M5 12.5l4.4 4.4L19 7', fill: 'none', stroke: 'currentColor',
+      'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }) : null);
 }
 
 /**
@@ -156,13 +160,64 @@ function scoreRing(done, total) {
 export default async function checklistView(ctx) {
   const page = el('div', { class: 'b-stack b-check' });
   let sheet = null;
+  let confirmed = null;
+  let loadVersion = 0;
+  let pendingWrites = 0;
+  let refreshAfterWrite = false;
+  let disposed = false;
+  let saving = Promise.resolve();
+  const pendingTicks = [];
+  const copySheet = (value) => JSON.parse(JSON.stringify(value));
+
+  // Every mutation shares one queue. Socket echoes and earlier GETs must never
+  // overwrite a tap that is still waiting for the phone to acknowledge it.
+  function enqueue(write) {
+    pendingWrites += 1;
+    ++loadVersion;
+    const result = saving.then(write);
+    saving = result.catch(() => {}).then(() => {
+      pendingWrites -= 1;
+      if (!pendingWrites && refreshAfterWrite && !disposed) {
+        refreshAfterWrite = false;
+        reload().catch(() => {});
+      }
+    });
+    return result;
+  }
+
+  function projectConfirmed() {
+    if (!confirmed || disposed) return;
+    const next = copySheet(confirmed);
+    // Reapply taps made after the acknowledged write, in their original order.
+    for (const { id, checked } of pendingTicks) {
+      const item = (next.groups || []).flatMap((group) => group.items || []).find((row) => row.id === id);
+      if (item) item.checked = checked;
+    }
+    const all = (next.groups || []).flatMap((group) => {
+      group.done = (group.items || []).filter((item) => item.checked).length;
+      return group.items || [];
+    });
+    next.done = all.filter((item) => item.checked).length;
+    next.remaining = Math.max(0, (next.total ?? all.length) - next.done);
+    next.ready = all.length > 0 && next.done === all.length;
+    if (sheet) reconcile(next); else { sheet = next; paint(); }
+  }
 
   async function send(body, message = '') {
-    const answer = await report(ctx, () => saveChecklist(body), message);
-    if (answer.ok) { sheet = answer.result; paint(); }
-    return answer;
+    return enqueue(async () => {
+      const answer = await report(ctx, () => saveChecklist(body), message);
+      if (answer.ok) { confirmed = answer.result; projectConfirmed(); }
+      return answer;
+    });
   }
-  async function reload() { sheet = await getChecklist(); paint(); }
+  async function reload() {
+    const version = ++loadVersion;
+    const next = await getChecklist();
+    if (disposed || version !== loadVersion) return;
+    if (pendingWrites) { refreshAfterWrite = true; return; }
+    confirmed = next;
+    projectConfirmed();
+  }
 
   function rowFor(item) {
     const on = Boolean(item.checked);
@@ -173,7 +228,7 @@ export default async function checklistView(ctx) {
       dataset: { item: item.id },
       onClick: () => tick(item.id),
     },
-    el('span', { class: 'b-check-row__box' }, icon(on ? 'check' : 'minus', 15, { bare: true })),
+    el('span', { class: 'b-check-row__box' }, tickMark(on)),
     el('span', { class: 'b-check-row__label', text: item.label }));
   }
 
@@ -240,7 +295,7 @@ export default async function checklistView(ctx) {
 
   const rowNodes = () => {
     const rows = new Map();
-    document.querySelectorAll('.b-check-row[data-item]').forEach((node) => rows.set(node.dataset.item, node));
+    page.querySelectorAll('.b-check-row[data-item]').forEach((node) => rows.set(node.dataset.item, node));
     return rows;
   };
   const rowNode = (id, rows = rowNodes()) => rows.get(String(id)) || null;
@@ -260,27 +315,27 @@ export default async function checklistView(ctx) {
     node.classList.toggle('is-done', on);
     node.setAttribute('aria-pressed', String(on));
     const box = node.querySelector('.b-check-row__box');
-    if (box) render(box, icon(on ? 'check' : 'minus', 15, { bare: true }));
+    if (box) render(box, tickMark(on));
   }
 
   /** The figures that follow the ticks: ring, score, per-group count, footer. */
   function paintNumbers() {
     const done = Number(sheet.done) || 0;
     const remaining = Number(sheet.remaining) || 0;
-    const value = document.querySelector('.b-check-score__value');
+    const value = page.querySelector('.b-check-score__value');
     if (value) value.textContent = String(done);
-    document.querySelectorAll('.b-check-score__ring path').forEach((arc, index) => {
+    page.querySelectorAll('.b-check-score__ring path').forEach((arc, index) => {
       arc.setAttribute('stroke-opacity', index < done ? '1' : '.2');
     });
-    const ready = document.querySelector('.b-check-score .b-hint');
+    const ready = page.querySelector('.b-check-score .b-hint');
     if (ready) ready.textContent = sheet.ready ? 'Ready to enter' : 'Finish your pre-trade checks';
     const cards = new Map();
-    document.querySelectorAll('.b-check-group[data-group]').forEach((node) => cards.set(node.dataset.group, node));
+    page.querySelectorAll('.b-check-group[data-group]').forEach((node) => cards.set(node.dataset.group, node));
     (sheet.groups || []).forEach((group) => {
       const count = cards.get(String(group.id))?.querySelector('.b-check-group__count');
       if (count) count.textContent = `${group.done ?? 0} / ${group.total ?? (group.items || []).length}`;
     });
-    const status = document.querySelector('.b-check-status .b-mono');
+    const status = page.querySelector('.b-check-status .b-mono');
     if (status) status.textContent = remaining === 0 ? 'READY TO ENTER' : `${remaining} LEFT TO CHECK`;
   }
 
@@ -298,21 +353,23 @@ export default async function checklistView(ctx) {
     paintNumbers();
   }
 
-  let saving = Promise.resolve();
-
   function tick(id) {
     const hit = findItem(id);
     if (!hit) return;
-    const on = !hit.item.checked;
-    moveTick(id, on);
-    // Saves are chained: a fast double-tap cannot leave two writes racing.
-    saving = saving
-      .then(() => saveChecklist({ toggleItem: id }))
-      .then((answer) => reconcile(answer))
-      .catch((error) => {
-        moveTick(id, !on);
+    const operation = { id, checked: !hit.item.checked };
+    pendingTicks.push(operation);
+    moveTick(id, operation.checked);
+    enqueue(async () => {
+      try {
+        confirmed = await saveChecklist({ setItem: operation });
+      } catch (error) {
         ctx?.toast?.(error?.message || String(error), { tone: 'error' });
-      });
+      } finally {
+        const index = pendingTicks.indexOf(operation);
+        if (index !== -1) pendingTicks.splice(index, 1);
+        if (!disposed) projectConfirmed();
+      }
+    });
   }
 
   /** The phone's answer: same questions → patch the ticks, otherwise redraw. */
@@ -392,31 +449,32 @@ export default async function checklistView(ctx) {
     function repaint() {
       const newGroup = input({ label: 'New group', placeholder: 'Psychology' });
       render(root,
-        ...rows.map((group) => tile({ wide: true, pad: 'lg' },
-          input({ value: group.title, label: 'Group name', onInput: (value) => { group.title = value.slice(0, 60); } }),
-          ...group.items.map((item, index) => el('div', { class: 'b-row' },
-            input({ value: item.label, label: 'Question', onInput: (value) => { item.label = value.slice(0, 60); } }),
-            btn('×', { sm: true, variant: 'quiet', onClick: () => { group.items.splice(index, 1); repaint(); } }))),
-          input({ value: group.draft, label: 'New question', placeholder: 'Volume agrees…',
+        hint('Organise the checks you want to answer before entering a trade.'),
+        ...rows.map((group, groupIndex) => tile({ wide: true, pad: 'lg', class: 'b-question-editor' },
+          el('div', { class: 'b-question-editor__heading' }, icon(glyphFor(groupIndex), 22, { bare: true }), label(`Group ${groupIndex + 1}`)),
+          input({ value: group.title, label: 'Group name', icon: 'folder', badgeSize: 22, onInput: (value) => { group.title = value.slice(0, 60); } }),
+          ...group.items.map((item, index) => el('div', { class: 'b-question-editor__row' },
+            input({ value: item.label, label: `Question ${index + 1}`, icon: 'check', badgeSize: 22, onInput: (value) => { item.label = value.slice(0, 60); } }),
+            circleBtn('trash', { size: 'sm', label: `Remove question ${index + 1}`, onClick: () => { group.items.splice(index, 1); repaint(); } }))),
+          continuous(input({ value: group.draft, label: 'New question', icon: 'plus', badgeSize: 22, placeholder: 'Volume agrees…',
             onInput: (value) => { group.draft = value.slice(0, 60); } }),
-          btn('Add question', { sm: true, variant: 'ghost', onClick: () => {
+          btn('Add question', { sm: true, icon: 'plus', onClick: () => {
             if (!group.draft.trim()) return;
             group.items.push({ id: nextId('u'), label: group.draft.trim() });
             group.draft = '';
             repaint();
-          } }),
-          btn('Remove group', { sm: true, variant: 'quiet', onClick: () => {
+          } })),
+          btn('Remove group', { sm: true, icon: 'trash', variant: 'quiet', onClick: () => {
             if (!window.confirm(`Remove ${group.title} and its questions?`)) return;
             rows.splice(rows.indexOf(group), 1);
             repaint();
           } }))),
-        newGroup,
-        btn('Add group', { sm: true, variant: 'ghost', onClick: () => {
+        continuous(newGroup, btn('Add group', { sm: true, icon: 'plus', onClick: () => {
           const title = newGroup.value.trim();
           if (!title) return;
           rows.push({ id: nextId('g'), title, items: [], draft: '' });
           repaint();
-        } }),
+        } })),
         btn('Save list', { icon: 'check', wide: true, onClick: async () => {
           if (rows.some((group) => !group.title.trim())) { ctx.toast('Every group needs a name', { tone: 'error' }); return; }
           const groups = rows.map((group) => ({ id: group.id, title: group.title.trim() }));
@@ -432,25 +490,12 @@ export default async function checklistView(ctx) {
 
   await reload();
 
-  /**
-   * The phone broadcasts `checklist.changed` on every write — including the one
-   * this surface just made. Re-fetching and rebuilding the document for our own
-   * echo doubled every tap; now an identical sheet is ignored, a sheet with the
-   * same questions is reconciled in place, and only a real structural change
-   * (a new group, a rename, a restore) is reloaded.
-   */
-  const ticksOf = (value) => JSON.stringify((value?.groups || [])
-    .flatMap((group) => (group.items || []).map((item) => [item.id, Boolean(item.checked)])));
-  const sameSheet = (next, current) => Boolean(next && current)
-    && shapeOf(next) === shapeOf(current) && ticksOf(next) === ticksOf(current);
-
-  const off = [ctx.on?.('checklist.changed', (payload) => {
-    if (sameSheet(payload, sheet)) return;
-    if (payload && typeof payload === 'object' && shapeOf(payload) === shapeOf(sheet)) {
-      reconcile(payload);
-      return;
-    }
+  // Broadcasts can arrive out of order, including echoes of our own writes.
+  // Fetch the current phone state instead of trusting an older event payload;
+  // defer that read until all local changes have landed.
+  const off = [ctx.on?.('checklist.changed', () => {
+    if (pendingWrites) { refreshAfterWrite = true; return; }
     reload().catch(() => {});
   })].filter(Boolean);
-  return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
+  return { node: page, dispose: () => { disposed = true; ++loadVersion; off.forEach((dispose) => dispose()); } };
 }

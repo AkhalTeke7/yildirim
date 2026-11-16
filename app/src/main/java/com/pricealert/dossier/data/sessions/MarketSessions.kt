@@ -3,6 +3,7 @@ package com.pricealert.dossier.data.sessions
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -194,9 +195,9 @@ object MarketSessions {
             ?: windows.firstOrNull { it.second.isAfter(dayStart) && it.first.isBefore(dayEnd) }
             ?: windows[2]
 
-        val startMinute = minutesSince(dayStart, todayWindow.first)
-        val endMinute = minutesSince(dayStart, todayWindow.second)
-        val segments = segmentsOf(windows, dayStart, dayEnd)
+        val startMinute = wallMinute(todayWindow.first.atZone(zone).toLocalDateTime(), displayDate).coerceIn(0, 2880)
+        val endMinute = wallMinute(todayWindow.second.atZone(zone).toLocalDateTime(), displayDate).coerceIn(0, 2880)
+        val segments = segmentsOf(windows, dayStart, dayEnd, zone, displayDate)
 
         return SessionRow(
             id = session.id,
@@ -225,23 +226,33 @@ object MarketSessions {
         }
     }
 
-    /** Clips every window into the displayed day, splitting at midnight. */
+    /**
+     * Project actual instants onto the displayed 00:00–24:00 wall-clock face.
+     * Elapsed minutes since midnight are wrong after a DST jump: 09:00 would
+     * appear at 08:00 in spring and 10:00 in autumn. Split at zone transitions
+     * so a skipped hour stays empty and a repeated hour can be merged safely.
+     */
     private fun segmentsOf(
         windows: List<Pair<Instant, Instant>>,
         dayStart: Instant,
         dayEnd: Instant,
+        zone: ZoneId,
+        date: LocalDate,
     ): List<SessionSegment> {
         val out = mutableListOf<SessionSegment>()
         windows.forEach { (open, close) ->
-            val from = maxOf(open, dayStart)
+            var from = maxOf(open, dayStart)
             val to = minOf(close, dayEnd)
-            if (!to.isAfter(from)) return@forEach
-            val start = Duration.between(dayStart, from).toMinutes().toInt().coerceIn(0, 1440)
-            val end = Duration.between(dayStart, to).toMinutes().toInt().coerceIn(0, 1440)
-            if (end > start) out += SessionSegment(start, end)
+            while (from.isBefore(to)) {
+                val transition = zone.rules.nextTransition(from)?.takeIf { !it.instant.isAfter(to) }
+                val until = transition?.instant ?: to
+                val start = wallMinute(from.atZone(zone).toLocalDateTime(), date).coerceIn(0, 1440)
+                val endClock = transition?.dateTimeBefore ?: until.atZone(zone).toLocalDateTime()
+                val end = wallMinute(endClock, date).coerceIn(0, 1440)
+                if (end > start) out += SessionSegment(start, end)
+                from = until
+            }
         }
-        // A window that opened before midnight and is still open would otherwise
-        // be two ranges joined at 00:00: merge them back into one.
         return out.sortedBy { it.startMinute }.fold(mutableListOf<SessionSegment>()) { acc, segment ->
             val last = acc.lastOrNull()
             if (last != null && segment.startMinute <= last.endMinute) {
@@ -266,27 +277,31 @@ object MarketSessions {
         val a = rows.first { it.id == first.id }
         val b = rows.first { it.id == second.id }
 
-        // Both floors can wrap past midnight, so the overlap is the intersection of
-        // their displayed segments rather than of two start/close pairs.
-        val shared = mutableListOf<SessionSegment>()
-        a.segments.forEach { one ->
-            b.segments.forEach { other ->
-                val start = maxOf(one.startMinute, other.startMinute)
-                val end = minOf(one.endMinute, other.endMinute)
-                if (end > start) shared += SessionSegment(start, end)
-            }
-        }
-        val merged = shared.sortedBy { it.startMinute }
+        // Intersect actual instants before projecting to the wall clock. On the
+        // autumn DST change two different instants can share the same clock time.
+        val firstWindows = windowsAround(first, now, ZoneId.of(first.zoneId))
+        val secondWindows = windowsAround(second, now, ZoneId.of(second.zoneId))
+        val shared = firstWindows.flatMap { one -> secondWindows.mapNotNull { other ->
+            val start = maxOf(one.first, other.first)
+            val end = minOf(one.second, other.second)
+            if (end.isAfter(start)) start to end else null
+        } }
+        val dayFrom = dayStart.toInstant()
+        val dayTo = dayStart.plusDays(1).toInstant()
+        val merged = segmentsOf(shared, dayFrom, dayTo, dayStart.zone, dayStart.toLocalDate())
         val active = openCities.contains(first.city) && openCities.contains(second.city)
-        val window = merged.firstOrNull()
+        val clockMinute = wallMinute(now.atZone(dayStart.zone).toLocalDateTime(), dayStart.toLocalDate())
+        val window = (if (active) merged.firstOrNull { clockMinute in it.startMinute until it.endMinute } else null)
+            ?: merged.firstOrNull()
         val startMinute = window?.startMinute ?: 0
         val endMinute = window?.endMinute ?: 0
-        val minutesLeft: Long = if (active && window != null) {
-            (endMinute - minutesSince(dayStart.toInstant(), now)).coerceAtLeast(0).toLong()
-        } else {
-            0L
-        }
-        val times = if (window != null) "${minuteLabel(startMinute)} – ${minuteLabel(endMinute)}" else "—"
+        // Countdown is elapsed real time to the first close, not wall-clock
+        // arithmetic, which is ambiguous at DST and across midnight.
+        val minutesLeft = if (active) minOf(a.minutesToChange, b.minutesToChange) else 0L
+        val actualWindow = (if (active) shared.firstOrNull { !now.isBefore(it.first) && now.isBefore(it.second) } else null)
+            ?: shared.firstOrNull { !it.first.isBefore(dayFrom) && it.first.isBefore(dayTo) }
+            ?: shared.firstOrNull { it.second.isAfter(dayFrom) && it.first.isBefore(dayTo) }
+        val times = actualWindow?.let { "${clock(it.first, dayStart.zone)} – ${clock(it.second, dayStart.zone)}" } ?: "—"
         val note = when {
             active -> "${first.city} and ${second.city} are both open. The overlap ends in ${duration(minutesLeft)}."
             window != null -> "The ${first.city}–${second.city} overlap runs $times, when volume is at its peak."
@@ -320,14 +335,11 @@ object MarketSessions {
 
     // ------------------------------------------------------------------ helpers
 
-    private fun minutesSince(origin: Instant, moment: Instant): Int =
-        Duration.between(origin, moment).toMinutes().toInt().coerceIn(0, 2880)
+    private fun wallMinute(time: LocalDateTime, date: LocalDate): Int =
+        ((time.toLocalDate().toEpochDay() - date.toEpochDay()) * 1440L + time.hour * 60 + time.minute).toInt()
 
     private fun clock(at: Instant, zone: ZoneId): String =
         at.atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
-
-    private fun minuteLabel(minute: Int): String =
-        String.format(Locale.US, "%02d:%02d", (minute % 1440) / 60, minute % 60)
 
     /** "1h 11m" / "48m" — never "1h 0m". */
     fun duration(minutes: Long): String {

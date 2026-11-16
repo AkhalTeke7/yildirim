@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -129,7 +131,7 @@ val BENTO_ROUTES = listOf(
     BentoRoute("indicators", "Indicators", "Live market chart", "Tools", "code"),
     BentoRoute("chart-style", "Chart style", "Live market chart", "Tools", "palette"),
     BentoRoute("ai", "AI console", "AI Console · Dossier Mode", "Tools", "ai"),
-    BentoRoute("settings", "Settings", "Settings & API Keys", "System", "sliders"),
+    BentoRoute("settings", "Settings", "Settings & API Keys", "System", "settings"),
     BentoRoute("inbox", "Inbox", "Announcements", "System", "inbox"),
     BentoRoute("feedback", "Feedback", "Send Feedback", "System", "send"),
     BentoRoute("server", "Desktop mode", "Settings & API Keys", "System", "desktop"),
@@ -237,6 +239,9 @@ fun bentoToneTitle(tone: BentoTone): Color {
 /** The ink a tone's card paints its text in — for a caller drawing art behind it. */
 @Composable
 fun bentoToneInk(tone: BentoTone): Color = tileColors(tone).second
+
+@Composable
+fun bentoToneSurface(tone: BentoTone): Color = tileColors(tone).first
 
 /* ------------------------------------------------------------- flower mark */
 
@@ -974,6 +979,7 @@ fun BentoInput(
     icon: String = "",
     error: Boolean = false,
     enabled: Boolean = true,
+    compact: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val b = Dossier.bento
@@ -992,13 +998,13 @@ fun BentoInput(
             .clip(shape)
             .background(if (focused) b.fieldFocus else if (enabled) b.field else b.surface)
             .border(1.dp, border, shape)
-            .padding(horizontal = 11.dp, vertical = 11.dp),
+            .padding(horizontal = 11.dp, vertical = if (compact) 7.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
         BentoGlyph(
             icon.ifBlank { bentoFieldIcon(label, placeholder) },
-            size = 42.dp,
+            size = if (compact) 24.dp else 42.dp,
             flower = when {
                 !enabled -> b.iconOff
                 focused -> b.accent
@@ -1029,7 +1035,7 @@ fun BentoInput(
                         placeholder,
                         fontFamily = Dossier.fonts.spaceGrotesk,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 19.sp,
+                        fontSize = if (compact) 15.sp else 19.sp,
                         letterSpacing = (-0.4).sp,
                         color = b.inkDim,
                         maxLines = if (singleLine) 1 else 3,
@@ -1048,9 +1054,9 @@ fun BentoInput(
                     textStyle = TextStyle(
                         fontFamily = Dossier.fonts.spaceGrotesk,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
+                        fontSize = if (compact) 15.sp else 19.sp,
                         letterSpacing = (-0.4).sp,
-                        lineHeight = 25.sp,
+                        lineHeight = if (compact) 20.sp else 25.sp,
                         color = b.ink,
                     ),
                     cursorBrush = SolidColor(b.accent),
@@ -1515,36 +1521,11 @@ fun BentoDualCircleMark(c1: Color, c2: Color, size: Dp = 36.dp, modifier: Modifi
     }
 }
 
-/**
- * The letters on a market's mark. A metal or a currency reads as its sign; an
- * index that has none reads as its own letters — "SPX", "Fr", "C$" — because a
- * bare `+` or a lone diagonal named nothing at all. When even that is unknown,
- * the instrument's own first three characters stand in.
- *
- * Keep in sync with `MARKS` in `js/bento/market-instrument.js`.
- */
+/** First two letters of the instrument ticker, consistently with the web picker. */
 fun bentoPairGlyph(symbol: String, pair: String = ""): String {
-    val ticker = symbol.substringAfter(':').uppercase()
-    return when {
-        ticker.contains("XAU") || pair.contains("Gold", ignoreCase = true) -> "Au"
-        ticker.contains("XAG") || pair.contains("Silver", ignoreCase = true) -> "Ag"
-        ticker.contains("BTC") -> "₿"
-        ticker.contains("ETH") -> "Ξ"
-        ticker.contains("EUR") -> "€"
-        ticker.contains("GBP") -> "£"
-        ticker.contains("JPY") -> "¥"
-        ticker.contains("CHF") -> "Fr"
-        ticker.contains("CAD") -> "C$"
-        ticker.contains("AUD") -> "A$"
-        ticker.contains("NZD") -> "NZ$"
-        ticker.contains("SPX") || ticker.contains("US500") -> "SPX"
-        ticker.contains("NAS") || ticker.contains("NDX") -> "NAS"
-        ticker.contains("DOW") || ticker.contains("DJI") || ticker.contains("US30") -> "DJ"
-        ticker.contains("USD") -> "$"
-        ticker.isNotBlank() -> ticker.take(3)
-        pair.isNotBlank() -> pair.take(3).uppercase()
-        else -> "FX"
-    }
+    val ticker = symbol.substringAfter(':').filter { it.isLetterOrDigit() }.uppercase()
+    val base = ticker.ifBlank { pair.substringBefore('/').filter { it.isLetterOrDigit() }.uppercase() }
+    return base.take(2).ifBlank { "FX" }
 }
 
 @Composable
@@ -1587,6 +1568,22 @@ fun BentoTag(text: String, modifier: Modifier = Modifier, tone: BentoTone = Bent
     }
 }
 
+/** Compact trailing action for continuous input-and-add controls. */
+@Composable
+fun BentoInlineAdd(text: String, onClick: () -> Unit, enabled: Boolean = true) {
+    val b = Dossier.bento
+    Row(
+        Modifier.height(42.dp).clip(RoundedCornerShape(999.dp)).background(b.accent)
+            .alpha(if (enabled) 1f else .45f).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BentoGlyph("plus", size = 14.dp, tint = b.onAccent, decorated = false)
+        Text(text, fontFamily = Dossier.fonts.inter, fontWeight = FontWeight.Bold, fontSize = 11.sp,
+            color = b.onAccent, maxLines = 1)
+    }
+}
+
 @Composable
 fun BentoCheckRow(
     checked: Boolean,
@@ -1606,7 +1603,7 @@ fun BentoCheckRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(if (plaque != null) 22.dp else 14.dp))
             .background(plaque ?: Color.Transparent)
-            .clickable(onClick = onToggle)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
             .defaultMinSize(minHeight = if (plaque != null) 60.dp else 0.dp)
             .padding(horizontal = if (plaque != null) 16.dp else 0.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1620,12 +1617,20 @@ fun BentoCheckRow(
                 .border(2.dp, if (checked) ringColor else ringColor.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            BentoGlyph(
-                if (checked) "check" else "minus",
-                size = box * 0.46f,
-                tint = (if (checked) Dossier.bento.onAccent else ink).copy(alpha = if (checked) 1f else 0.72f),
-                decorated = false,
-            )
+            if (checked) {
+                // The sheet's "check" glyph is a clipboard, not a checkmark.
+                // Draw the same simple tick used by the web inside this circle.
+                val tickInk = if (com.pricealert.dossier.ui.theme.contrastRatio(Color.Black, ringColor) >=
+                    com.pricealert.dossier.ui.theme.contrastRatio(Color.White, ringColor)) Color.Black else Color.White
+                Canvas(Modifier.size(box * 0.62f)) {
+                    val path = Path().apply {
+                        moveTo(size.width * .20f, size.height * .52f)
+                        lineTo(size.width * .40f, size.height * .72f)
+                        lineTo(size.width * .80f, size.height * .30f)
+                    }
+                    drawPath(path, tickInk, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
         }
         Text(
             text,
@@ -1802,18 +1807,19 @@ fun BentoDrawer(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(if (isActive) b.violet else b.ghost)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isActive) b.accent else Color.Transparent)
                                     .clickable { onNavigate(route.id); onDismiss() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 BentoGlyph(
                                     route.icon,
                                     size = 26.dp,
-                                    tint = if (isActive) b.onViolet else b.inkSoft,
-                                    state = if (isActive) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
+                                    tint = if (isActive) b.onAccent else b.inkSoft,
+                                    flower = if (isActive) b.onAccent else null,
+                                    flowerInk = if (isActive) b.accent else null,
                                 )
                                 Text(
                                     route.title,
@@ -1821,12 +1827,11 @@ fun BentoDrawer(
                                     fontFamily = Dossier.fonts.inter,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp,
-                                    color = if (isActive) b.onViolet else b.inkSoft,
+                                    color = if (isActive) b.onAccent else b.inkSoft,
                                 )
-                                if (route.id == "capabilities") BentoMono("API", color = b.inkDim)
-                                if (route.id == "inbox" && unread > 0) {
-                                    BentoMono("$unread NEW", color = b.accent)
-                                }
+                                if (route.id == "capabilities") BentoMono("API", color = if (isActive) b.onAccent else b.inkDim)
+                                else if (route.id == "inbox" && unread > 0) BentoMono("$unread NEW", color = if (isActive) b.onAccent else b.accent)
+                                else BentoGlyph("chevronRight", size = 17.dp, tint = if (isActive) b.onAccent else b.inkDim, quiet = true)
                             }
                         }
                     }
@@ -2074,12 +2079,27 @@ fun BentoUiStyleCard(
         pad = BentoPad.LARGE,
         onClick = onClick,
     ) {
-        BentoFlowerMark(
-            size = 44.dp,
-            color = if (bento) b.accent else b.inkSoft,
-            glyphIcon = if (bento) "grid" else "layers",
-            glyphColor = if (bento) b.onAccent else b.page,
-        )
+        // A small interface preview makes the two choices recognisable before
+        // switching: Classic's compact ruled panels versus Bento's rounded tiles.
+        val previewShape = RoundedCornerShape(if (bento) 12.dp else 3.dp)
+        Column(Modifier.fillMaxWidth().height(68.dp).clip(previewShape)
+            .background(if (bento) b.page else Color(0xFF171619)).padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (bento) b.accent else Color(0xFFC75151)))
+                Box(Modifier.width(38.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = .55f)))
+            }
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.weight(1.4f).fillMaxHeight().clip(previewShape)
+                    .background(if (bento) b.violet else Color(0xFF393336)))
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().clip(previewShape)
+                        .background(if (bento) b.accent else Color(0xFF604344)))
+                    Box(Modifier.weight(1f).fillMaxWidth().clip(previewShape)
+                        .background(if (bento) b.teal else Color(0xFF393336)))
+                }
+            }
+        }
         BentoValue(label, fontSize = 22.sp)
         BentoHint(hint)
     }

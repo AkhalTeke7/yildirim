@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.CandleAppearance
+import com.pricealert.dossier.data.sessions.SessionRow
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.theme.Dossier
 import java.time.LocalDate
@@ -147,6 +149,54 @@ fun BentoSparkline(
             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
         )
         if (dot) drawCircle(color = color, radius = 3.5.dp.toPx(), center = points.last())
+    }
+}
+
+/** The actual cumulative journal series, in percentage points, not an account
+ * balance. Open/analysis records stay flat because they have no realised P&L. */
+@Composable
+fun BentoRealisedCurve(values: List<Float>, modifier: Modifier = Modifier) {
+    val data = values.filter { it.isFinite() }
+    if (data.size < 2) { BentoHint("No journal entries in this selection."); return }
+    val b = Dossier.bento
+    val low = min(0f, data.minOrNull() ?: 0f)
+    val high = max(0f, data.maxOrNull() ?: 0f)
+    val padding = if (high == low) .5f else (high - low) * .08f
+    val bottom = low - padding
+    val top = high + padding
+    val last = data.last()
+    Column(modifier.fillMaxWidth().semantics {
+        contentDescription = "Cumulative realised P and L in percentage points, ${data.size - 1} journal records, ending ${"%.2f".format(Locale.US, last)} percent"
+    }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            BentoMono("REALISED P&L · % POINTS", color = b.onViolet.copy(alpha = .75f))
+            BentoMono("${if (last >= 0) "+" else ""}${"%.2f".format(Locale.US, last)}%", color = b.onViolet)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.width(54.dp).height(88.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                BentoMono("${"%.2f".format(Locale.US, top)}", color = b.onViolet.copy(alpha = .65f))
+                BentoMono("${"%.2f".format(Locale.US, bottom)}", color = b.onViolet.copy(alpha = .65f))
+            }
+            Canvas(Modifier.weight(1f).height(88.dp)) {
+                fun y(value: Float) = (top - value) / (top - bottom) * size.height
+                val zero = y(0f)
+                drawLine(b.onViolet.copy(alpha = .35f), Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+                val path = Path().apply {
+                    data.forEachIndexed { index, value ->
+                        val x = index.toFloat() / (data.size - 1) * size.width
+                        if (index == 0) moveTo(x, y(value)) else lineTo(x, y(value))
+                    }
+                }
+                drawPath(path, b.accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawCircle(b.accent, radius = 3.dp.toPx(), center = Offset(size.width, y(last)))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            BentoMono("START · 0", color = b.onViolet.copy(alpha = .7f))
+            BentoMono("${data.size - 1} RECORDS", color = b.onViolet.copy(alpha = .7f))
+        }
+        BentoHint("In trade order; dashed line is zero. Open and analysis entries do not add realised P&L.")
     }
 }
 
@@ -560,22 +610,15 @@ fun BentoCandleChart(
     }
 }
 
-private data class BentoClockRing(val radius: Float, val color: Color, val from: Float, val to: Float)
-
 @Composable
-fun BentoClock(sessions: List<String> = emptyList(), clock: String = "15:11", modifier: Modifier = Modifier) {
+fun BentoClock(sessions: List<SessionRow> = emptyList(), clock: String = "15:11", modifier: Modifier = Modifier) {
     val b = Dossier.bento
     val parts = clock.split(':')
     val hours = parts.getOrNull(0)?.toIntOrNull() ?: 15
     val minutes = parts.getOrNull(1)?.toIntOrNull() ?: 0
     val current = hours + minutes / 60f
     val angle = (current / 24f) * 2f * PI.toFloat() - PI.toFloat() / 2f
-    val rings = listOf(
-        BentoClockRing(74f, b.accent, 11.5f, 20.5f),
-        BentoClockRing(60f, b.mint, 16.5f, 20.5f),
-        BentoClockRing(60f, b.rose, 3.5f, 7.5f),
-        BentoClockRing(46f, b.inkSoft, 0.5f, 9.5f),
-    )
+    val colors = listOf(b.accent, b.mint, b.rose, b.inkSoft)
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val scale = size.minDimension / 210f
@@ -590,26 +633,31 @@ fun BentoClock(sessions: List<String> = emptyList(), clock: String = "15:11", mo
                 topLeft = Offset(center.x - px(88f), center.y - px(88f)),
                 size = Size(px(176f), px(176f)),
             )
-            listOf(74f, 60f, 46f).forEach { radius ->
-                drawCircle(b.ghost, radius = px(radius), style = Stroke(width = px(11f)))
+            listOf(74f, 64f, 54f, 44f).forEach { radius ->
+                drawCircle(b.ghost, radius = px(radius), style = Stroke(width = px(7f)))
             }
-            rings.forEach { ring ->
-                val length = ((ring.to - ring.from + 24f) % 24f) / 24f
-                drawArc(
-                    ring.color,
-                    startAngle = (ring.from / 24f) * 360f - 90f,
-                    sweepAngle = length * 360f,
-                    useCenter = false,
-                    style = Stroke(width = px(10f), cap = StrokeCap.Round),
-                )
+            sessions.take(4).forEachIndexed { index, session ->
+                val radius = 74f - index * 10f
+                session.segments.forEach { segment ->
+                    drawArc(
+                        colors[index],
+                        startAngle = segment.startMinute / 1440f * 360f - 90f,
+                        sweepAngle = (segment.endMinute - segment.startMinute) / 1440f * 360f,
+                        useCenter = false,
+                        topLeft = Offset(center.x - px(radius), center.y - px(radius)),
+                        size = Size(px(radius * 2), px(radius * 2)),
+                        style = Stroke(width = px(7f), cap = StrokeCap.Round),
+                    )
+                }
             }
+            // Keep the hand inside the labels, which are drawn above this canvas.
             drawLine(
                 b.ink,
                 Offset(center.x, center.y),
-                Offset(center.x + cos(angle) * px(78f), center.y + sin(angle) * px(78f)),
+                Offset(center.x + cos(angle) * px(67f), center.y + sin(angle) * px(67f)),
                 px(1.5f),
             )
-            drawCircle(b.ink, radius = px(4.5f), center = Offset(center.x + cos(angle) * px(78f), center.y + sin(angle) * px(78f)))
+            drawCircle(b.ink, radius = px(3f), center = Offset(center.x + cos(angle) * px(67f), center.y + sin(angle) * px(67f)))
         }
         Text("00", Modifier.align(Alignment.TopCenter).padding(top = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))
         Text("06", Modifier.align(Alignment.CenterEnd).padding(end = 2.dp), fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = b.onViolet.copy(alpha = 0.65f))

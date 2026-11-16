@@ -30,6 +30,7 @@ import com.pricealert.dossier.data.journal.JournalResolver
 import com.pricealert.dossier.data.local.Candle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -59,9 +60,9 @@ import java.util.Locale
  * Two rules keep it honest:
  *  - nothing here writes to the live feed, the alert engine or settings — the
  *    replay is a lens over downloaded data, not a second trading surface;
- *  - [busy] is released in a `finally` that is never cancelled, and [stopDownload]
- *    clears it synchronously, so cancelling a download can never leave the UI with
- *    every control disabled — the freeze that was reported.
+ *  - download cancellation closes the socket immediately, and [busy] is released
+ *    in a non-cancellable `finally` after cleanup. A second download cannot race
+ *    the first job's cleanup or leave the controls disabled.
  */
 @Stable
 internal class ChartReplayState(
@@ -78,6 +79,7 @@ internal class ChartReplayState(
     var firstBarMs by mutableStateOf(0L); private set
     var busy by mutableStateOf(false); private set
     var downloading by mutableStateOf(false); private set
+    var stopping by mutableStateOf(false); private set
     var message by mutableStateOf("Checking local history…"); private set
     /** Revealed M1 bars, kept in order for the simulation and progress. */
     var candles by mutableStateOf<List<Candle>>(emptyList()); private set
@@ -144,13 +146,16 @@ internal class ChartReplayState(
 
     private fun startDownload(scope: CoroutineScope) {
         downloading = true
+        stopping = false
         busy = true
         message = "Contacting HistData to list available periods…"
         // The trailing months are still growing on the provider: re-fetch them
         // instead of honouring the "already saved" skip on a moving file.
         val today = java.time.YearMonth.now(java.time.ZoneOffset.UTC)
         val fresh = HistDataDownload().also { client = it }
-        downloadJob = scope.launch {
+        // Enter the try/finally before returning, so an immediate Stop cannot
+        // cancel an unstarted job and strand the busy flags.
+        downloadJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val periods = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
@@ -188,7 +193,8 @@ internal class ChartReplayState(
                 message = "Download stopped; completed periods are kept."
                 throw e
             } catch (e: Exception) {
-                message = if (e is java.net.SocketTimeoutException || e is HistDataDownload.CancellationSignal)
+                message = if (stopping) "Download stopped; completed periods are kept."
+                else if (e is java.net.SocketTimeoutException || e is HistDataDownload.CancellationSignal)
                     "HistData stopped responding. A VPN may be required to download; completed periods are kept."
                 else "Download failed: ${e.message ?: "network error"}. Completed periods are kept."
             } finally {
@@ -203,6 +209,7 @@ internal class ChartReplayState(
                     downloadJob = null
                     client = null
                     downloading = false
+                    stopping = false
                     busy = false
                     available = last != null
                 }
@@ -210,20 +217,13 @@ internal class ChartReplayState(
         }
     }
 
-    /**
-     * Stops at once: the socket in flight is closed ([HistDataDownload.cancel]) so
-     * the blocking read returns immediately, the job is cancelled, and the busy
-     * flag is cleared here rather than waiting for the coroutine to unwind.
-     */
+    /** Close the in-flight socket immediately; keep controls guarded until cleanup finishes. */
     fun stopDownload() {
-        if (!downloading) return
+        if (!downloading || stopping) return
+        stopping = true
+        message = "Stopping download; completed periods are kept…"
         client?.cancel()
         downloadJob?.cancel()
-        downloadJob = null
-        client = null
-        downloading = false
-        busy = false
-        message = "Download stopped; completed periods are kept."
     }
 
     fun deleteHistory(scope: CoroutineScope) {
@@ -271,8 +271,8 @@ internal class ChartReplayState(
                     return@launch
                 }
                 val first = withContext(Dispatchers.IO) { store.atOrAfter(symbol, start) }
-                if (first == null) {
-                    message = "No downloaded bars at or after that moment."
+                if (first == null || (newest > 0L && first.time >= ReplayClock.sessionCeiling(newest))) {
+                    message = "No replayable bars at or after that moment; the final day stays on the chart."
                     return@launch
                 }
                 // Whatever date the user picks, it must carry the months behind it.
@@ -283,7 +283,7 @@ internal class ChartReplayState(
                 }
                 startMs = first.time
                 val seed = withContext(Dispatchers.IO) {
-                    store.range(symbol, startMs - 1, Long.MAX_VALUE, ReplayClock.SEED_BARS)
+                    store.range(symbol, startMs - 1, ReplayClock.sessionCeiling(newest), ReplayClock.SEED_BARS)
                 }
                 val freshContext = withContext(Dispatchers.IO) { contextFor(timeframe) }
                 candles = seed
@@ -356,8 +356,8 @@ internal class ChartReplayState(
                 return false
             }
             val next = withContext(Dispatchers.IO) { store.next(symbol, previous.time) }
-            if (next == null) {
-                message = "End of downloaded history."
+            if (next == null || next.time >= sessionEnd) {
+                message = "End of the offered history — the newest downloaded day stays on the chart."
                 running = false
                 return false
             }
@@ -375,57 +375,26 @@ internal class ChartReplayState(
                 running = false
                 return false
             }
-            // Measured from the bucket's own first minute — which is the first bar
-            // the window serves, at every timeframe, because `range` is strictly
-            // greater than `from`. Comparing against `previous.time` instead would
-            // flag every candle after a timeframe switch as gapped.
-            val bucketOpens = ReplayClock.bucketStart(next.time, timeframe)
-            // Fill tiny M1 holes inside the bucket with flat bars so 1m-5m
-            // replay does not show price gaps / white spacing. Only a bucket
-            // that had at least one real bar is filled; whole empty buckets
-            // (weekend) stay empty and are simply skipped — no invented weekend.
-            val filledChunk = if (chunk.isNotEmpty()) {
-                val filled = mutableListOf<Candle>()
-                val map = chunk.associateBy { it.time }
-                var t = bucketOpens
-                var lastClose = previous.close
-                // The bucket may be truncated by sessionEnd — only fill up to `until`.
-                while (t < until) {
-                    val real = map[t]
-                    if (real != null) {
-                        filled.add(real)
-                        lastClose = real.close
-                    } else if (map.isNotEmpty()) {
-                        // Missing minute inside a bucket that otherwise traded:
-                        // invent a flat M1 so the bucket's candle stays continuous
-                        // and low timeframes do not show a price gap.
-                        // We keep the gap flag for position risk but do not block.
-                        filled.add(Candle(t, lastClose, lastClose, lastClose, lastClose, 0.0))
-                    }
-                    t += ReplayClock.MINUTE_MS
-                    // Stop when we've covered the actual chunk's span and the
-                    // bucket — for a 1m bucket this is one iteration, for 5m five.
-                    if (t >= until) break
-                    // Early exit: if we have passed the last real bar and the
-                    // bucket is almost done, trailing empties are still flat.
-                }
-                if (filled.isEmpty()) chunk else filled
-            } else chunk
-            val hadMissing = filledChunk.size != chunk.size
-            val hasGap = chunk.first().time - bucketOpens > ReplayClock.MINUTE_MS ||
-                chunk.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
+            // Only real bars after the cursor can introduce a new gap. Older
+            // minutes are returned for whole-bucket chart aggregation, not for
+            // re-evaluating a position opened after those minutes were revealed.
+            val freshReal = chunk.filter { it.time > previous.time }
+            val hasGap = next.time - previous.time > ReplayClock.MINUTE_MS ||
+                freshReal.zipWithNext().any { (a, b) -> b.time - a.time > ReplayClock.MINUTE_MS }
             val open = position
-            if (hasGap && open != null && !allowOpenPositionGap && !hadMissing) {
-                // Only hard-block on gaps we did NOT already fill (large holes).
+            if (hasGap && open != null && !allowOpenPositionGap) {
                 pendingGap = true
                 message = "Gap before the next candle: whether the position survived inside it is unknown."
                 running = false
                 return false
             }
-            if ((hasGap || hadMissing) && open != null) openPositionHasGap = true
+            // Aggregate only actual M1 records. A synthetic tail can advance
+            // the cursor over an unknown interval and conceal the next gap.
+            if (hasGap && open != null) openPositionHasGap = true
             pendingGap = false
+            val newlyRevealed = freshReal
             var prior = previous
-            for (bar in filledChunk) {
+            for (bar in newlyRevealed) {
                 if (bar.time - prior.time > ReplayClock.MINUTE_MS && position != null) openPositionHasGap = true
                 val current = position
                 if (current != null) when (val step = advanceSimPosition(current, bar)) {
@@ -440,9 +409,15 @@ internal class ChartReplayState(
                 }
                 prior = bar
             }
-            simTail.addAll(filledChunk); out.addAll(filledChunk)
-            if (hadMissing) message = "Filled ${filledChunk.size - chunk.size} missing minute(s) with flat bars for continuity."
-            else if (hasGap) message = "Data gap before this candle; no bars were invented."
+            // Keep older bucket minutes for chart aggregation without replaying
+            // them through the simulation or settling the journal a second time.
+            for (bar in chunk) {
+                if (bar.time > previous.time) break
+                val index = simTail.binarySearchBy(bar.time) { it.time }
+                if (index < 0) simTail.add(-index - 1, bar)
+            }
+            simTail.addAll(newlyRevealed); out.addAll(newlyRevealed)
+            if (hasGap) message = "Data gap before this candle; no bars were invented."
             return true
         } catch (e: CancellationException) {
             throw e
@@ -459,7 +434,7 @@ internal class ChartReplayState(
         val out = mutableListOf<Candle>()
         if (!advanceInternal(out, allowOpenPositionGap, fixedDigits)) return false
         if (out.isNotEmpty()) {
-            candles = candles + out
+            candles = simTail.toList()
             settleBacktestJournal(out)
         }
         updateProgress()
@@ -487,7 +462,7 @@ internal class ChartReplayState(
                     // One snapshot per tick: the chart redraws once, the candles list
                     // is rebuilt once — 60 candles per tick costs what one used to.
                     if (out.isNotEmpty()) {
-                        candles = candles + out
+                        candles = simTail.toList()
                         settleBacktestJournal(out)
                     }
                     updateProgress()
@@ -587,6 +562,7 @@ internal class ChartReplayState(
         playJob?.cancel(); playJob = null
         running = false
         downloading = false
+        stopping = false
         busy = false
     }
 

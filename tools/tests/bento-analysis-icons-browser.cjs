@@ -373,24 +373,21 @@ async function main() {
   await page.waitForSelector('.chart-tool-sidebar svg');
   assert.equal(await page.locator('.b-icon-badge').count(), 0, 'Classic draws bare glyphs, not Bento flowers');
   assert(await page.locator('.chart-tool-sidebar svg path').count() > 3, 'and its toolbars still draw their line glyphs');
-  const exerciseStar = async (skin, bento) => {
+  const exerciseStar = async (skin) => {
     await page.getByRole('button', { name: 'Select candle interval', exact: true }).click();
     const row = page.locator('.chart-interval-item').filter({ has: page.locator('.chart-interval-item__label:text-is("15M")') });
     const star = row.locator('.chart-interval-item__star');
     const colors = () => row.evaluate((item) => {
-      const shape = item.querySelector('.b-icon-badge__shape');
-      const glyph = item.querySelector('.b-icon-badge__glyph path')
-        || item.querySelector('.chart-interval-item__star-glyph path');
+      const glyph = item.querySelector('.chart-interval-item__star-glyph path');
       return {
-        badge: shape ? getComputedStyle(shape).fill : null,
+        badge: item.querySelector('.b-icon-badge__shape') ? getComputedStyle(item.querySelector('.b-icon-badge__shape')).fill : null,
         glyph: glyph ? getComputedStyle(glyph).fill : null,
       };
     });
     const glyphFilled = (filled) => page.waitForFunction((want) => {
       const item = [...document.querySelectorAll('.chart-interval-item')]
         .find((node) => node.querySelector('.chart-interval-item__label')?.textContent === '15M');
-      const glyph = item?.querySelector('.b-icon-badge__glyph path')
-        || item?.querySelector('.chart-interval-item__star-glyph path');
+      const glyph = item?.querySelector('.chart-interval-item__star-glyph path');
       if (!glyph) return false;
       const fill = getComputedStyle(glyph).fill;
       return want ? fill !== 'rgba(0, 0, 0, 0)' : fill === 'rgba(0, 0, 0, 0)';
@@ -399,28 +396,26 @@ async function main() {
     assert.equal(await star.getAttribute('aria-pressed'), 'false', `${skin}: initially unstarred`);
     let seen = await colors();
     assert.equal(seen.glyph, 'rgba(0, 0, 0, 0)', `${skin}: an unstarred interval shows the outline`);
-    if (bento) assert.equal(seen.badge, 'rgb(34, 27, 48)', `${skin}: the night flower, not a pastel`);
-    else assert.equal(seen.badge, null, `${skin}: Classic draws no Bento badge`);
+    assert.equal(seen.badge, null, `${skin}: the chart draws bare glyphs, not Bento flowers`);
     await star.click();
     await row.locator('.chart-interval-item__star-glyph.is-on').waitFor();
     await glyphFilled(true);
     assert.equal(await star.getAttribute('aria-pressed'), 'true');
     seen = await colors();
-    if (bento) assert.equal(seen.badge, 'rgb(201, 255, 54)', `${skin}: the chosen interval turns its flower to the on voice`);
+    assert.notEqual(seen.glyph, 'rgba(0, 0, 0, 0)', `${skin}: the starred interval fills its star`);
     await star.click();
     await row.locator('.chart-interval-item__star-glyph.is-off:not(.is-on)').waitFor();
     await glyphFilled(false);
     assert.equal(await star.getAttribute('aria-pressed'), 'false');
-    if (bento) assert.equal((await colors()).badge, 'rgb(34, 27, 48)', `${skin}: the resting flower returns`);
     assert.equal(await star.getAttribute('aria-label'), 'Add 15M to favourites');
   };
   await page.evaluate(() => localStorage.setItem('yildirim.chart.starredIntervals', '[]'));
   await page.goto(`${base}/bento.html#/markets`);
   await page.waitForSelector('.b-route-view--markets');
-  await exerciseStar('Bento', true);
+  await exerciseStar('Bento');
   await page.goto(`${base}/#/markets`);
   await page.waitForSelector('.chart-tool-sidebar svg');
-  await exerciseStar('Classic', false);
+  await exerciseStar('Classic');
   assert.match(await page.title(), /Desktop Mode/);
   assert.deepEqual(errors, []);
   console.log('OK - one high-contrast Bento flower on all five palettes, bare Classic glyphs, accurate Analyze filters/day sheets, empty states, races, tabs, donut, and calendar at nine widths');

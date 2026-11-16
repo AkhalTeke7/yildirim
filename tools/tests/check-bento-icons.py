@@ -160,24 +160,16 @@ assert "button:disabled" in css, "a disabled control must fall back to the off v
 assert "[data-badge-tone='quiet']" in css, "dense chrome needs the sheet's quiet row"
 assert ":is(.b-tool, .b-tool-rail__btn, .b-tools" in css, "a tool rail goes quiet instead of sixteen tints"
 
-# ------------------------------------------------------------------- Bento only
-# Classic's own line stays bare on Classic's document; on the Bento document the
-# very same call draws the sheet's badge, so the chart rail and every shared
-# surface wear the same marks as the phone. The delegation must be a runtime
-# branch — never an unconditional badge — and the bare path must survive.
+# ------------------------------------------------------------------- bare charts
+# Inside the plot the chart keeps Classic's line set on every document and on
+# the phone: Bento chrome lives outside the plot, never in the tool rail.
 assert "export function icon(name, size = 15)" in ui_js
-assert "if (isBentoDocument()) {" in ui_js, (
-    "Classic's icon() must choose its drawing from the document, not always badge"
-)
-assert "const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');" in ui_js, (
-    "Classic's own bare glyph must still be drawn on the Classic dashboard"
+assert "iconBadge" not in ui_js, (
+    "the chart chrome draws bare Classic glyphs on every document"
 )
 assert "svg.setAttribute('stroke-width', '1.6')" in ui_js, "the Classic stroke weight is unchanged"
-assert ui_js.index("if (isBentoDocument()) {") < ui_js.index("const svg = document.createElementNS"), (
-    "the Bento branch is the one that returns early"
-)
-assert "document.documentElement.dataset.bentoUi === 'bento'" in chart_js, (
-    "the shared chart must choose its glyph style from the document"
+assert "isBentoDocument" not in chart_js, (
+    "the shared chart never swaps its glyphs for Bento badges"
 )
 assert "iconBadge" not in market_js, "Classic's interval star must not import the Bento badge"
 assert "iconBadge(name, art ? [] :" in icons_js, "Bento's icon() hands the badge the sheet's own drawing"
@@ -197,12 +189,16 @@ phone_tools = set(re.findall(r'DrawingTool\.[A-Z]+ to "(\w+)"', market_screen_kt
 assert phone_tools and phone_tools <= (sheet_names | legacy_names), (
     f"the phone rail asks for marks the sheet lacks: {sorted(phone_tools - sheet_names - legacy_names)}"
 )
+line_icon_names = set(re.findall(r'"(\w+)" to listOf', line_icons_kt))
+assert phone_tools <= line_icon_names, (
+    f"the phone rail draws LineIcons it lacks: {sorted(phone_tools - line_icon_names)}"
+)
 assert len(legacy_names) >= 150, "the kit's own fallback vocabulary is still complete"
 assert "BENTO_SHEET_GLYPHS.containsKey(name) || PATHS.containsKey(name)" in glyphs_kt, (
-    "the phone's `has()` counts the sheet, so the chart rail never falls back for a sheet mark"
+    "the phone's `has()` covers both vocabularies, so no Bento surface falls back"
 )
-assert "BentoGlyphPaths.has(icon)" in chart_modes_kt and "BentoGlyph(" in chart_modes_kt, (
-    "Bento's chart rail draws the sheet's badge and falls back to LineIcon"
+assert "BentoGlyph" not in chart_modes_kt, (
+    "the chart rail draws Classic LineIcons; Bento glyphs stay outside the plot"
 )
 
 # ----------------------------------------------------------- native transcription

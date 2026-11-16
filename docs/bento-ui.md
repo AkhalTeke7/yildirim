@@ -1000,28 +1000,17 @@ the four palettes defines as a contrast pair, and the badge simply inherits the
 row's ink otherwise. Nothing inverts anymore; a badge is never repainted with
 two colours that were not chosen to face each other.
 
-### The web and the chart now wear the phone's sheet
+### The chart keeps the Classic line set, everywhere
 
-`ui.js` — Classic's `icon()` — is the single door every shared surface draws
-through: the chart rail, the pinned tools, the tool flyouts, the object menus.
-On the Bento document it now returns `iconBadge()` with the sheet's own drawing
-when the requested name has one (`SHEET_NAMES` maps the Classic names onto the
-sheet: `longPosition→long`, `shortPosition→short`, `brush→pen`,
-`extended→expand`, `refresh→sync`, `code→fx`, `rewind→replay`, `activity→live`,
-`book→journal`, `device→desktop`, `bug→warn`, `sparkles→ray`), and keeps the
-Classic line inside the same flower when it does not. `chart.js` does the same
-through `isBentoDocument()`. The Classic dashboard is untouched: it still gets a
-bare 15px stroked SVG at 1.6, because a badge on Classic is a Bento decoration
-sitting on the wrong page.
-
-Names with no honest pictogram (`eye`, `lock`, `key`, `function`,
-`indicators`) are deliberately **not** mapped: an unfamiliar drawing that says
-the right thing beats a familiar drawing that says the wrong one.
-
-Chart chrome needed its own sizes, because Classic drew those tools at 15px:
-26px in the rail, flyouts, toolbar, menus and drawing groups; 22px on pinned
-tools, the indicator strip and the text editor. A 26px badge holds a legible
-glyph; a 15px one does not.
+Inside the plot the chart draws Classic's bare line glyphs on every surface —
+`ui.js`'s `icon()` (the door the chart rail, the pinned tools, the tool flyouts
+and the object menus draw through) and `chart.js`'s `chartIcon()` both render
+the stroked SVG unconditionally, and the phone's rail (`ChartIconButton`,
+`ToolRow` in `ui/markets/ChartModes.kt`) draws `LineIcon` in both styles. Bento
+keeps its badges everywhere else: the kit chrome around the chart — the
+navigation, the tiles, the dialogs and the instrument picker — is drawn by
+`js/bento/icons.js` and keeps the sheet's flower. A badge is a Bento-chrome
+decoration; inside the plot the Classic line set is the rule.
 
 ### Two heroes, at reading size
 

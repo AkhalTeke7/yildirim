@@ -43,9 +43,6 @@ import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.data.PairMeta
 import com.pricealert.dossier.data.TRACKED_PAIRS
 import com.pricealert.dossier.data.local.ChartTimeframe
-import com.pricealert.dossier.ui.bento.BentoGlyph
-import com.pricealert.dossier.ui.bento.BentoGlyphPaths
-import com.pricealert.dossier.ui.bento.BentoGlyphState
 import com.pricealert.dossier.ui.components.LineIcon
 import com.pricealert.dossier.ui.components.SpotlightDropdownMenuItem
 import com.pricealert.dossier.ui.i18n.Text
@@ -653,43 +650,25 @@ internal fun ChartIconButton(
     tint: Color? = null,
 ) {
     val palette = Dossier.colors
-    // Bento's chart controls carry the sheet's flower; an active one is the "on"
-    // voice, so the state is told by the mark itself instead of a filled tile
-    // that would sit behind (and swallow) the badge.
-    val bento = if (Dossier.bentoMode) Dossier.bento else null
-    val flowering = bento != null && BentoGlyphPaths.has(icon)
     val description = contentDescription
     Box(
         modifier
             .size(size)
-            .clip(Dossier.corner(if (flowering) 999.dp else 8.dp))
-            .background(if (active && !flowering) palette.filled else Color.Transparent)
+            .clip(Dossier.corner(8.dp))
+            .background(if (active) palette.filled else Color.Transparent)
             .clickable(onClick = onClick)
             .semantics { this.contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        if (flowering) {
-            BentoGlyph(
-                icon,
-                size = size * 0.62f,
-                tint = when {
-                    active -> bento!!.onAccent
-                    tint != null -> tint
-                    else -> palette.muted
-                },
-                state = if (active) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
-            )
-        } else {
-            LineIcon(
-                icon,
-                size = size * 0.55f,
-                tint = when {
-                    active -> palette.onFilled
-                    tint != null -> tint
-                    else -> palette.muted
-                },
-            )
-        }
+        LineIcon(
+            icon,
+            size = size * 0.55f,
+            tint = when {
+                active -> palette.onFilled
+                tint != null -> tint
+                else -> palette.muted
+            },
+        )
     }
 }
 
@@ -742,33 +721,13 @@ internal fun ChartToolRail(
         ToolRow(DrawingTool.NONE, "cursor", "Select", tool, onTool)
         ToolRow(DrawingTool.TREND, "trend", "Trend line", tool, onTool)
         ToolRow(DrawingTool.RECT, "rect", "Rectangle", tool, onTool)
-        if (b != null) {
-            Box(
-                Modifier
-                    .size(ChartModeSpec.activeTile)
-                    .clip(CircleShape)
-                    .clickable { moreOpen = !moreOpen }
-                    .semantics {
-                        contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools"
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                BentoGlyph(
-                    "pencil",
-                    size = ChartModeSpec.activeTile * 0.54f,
-                    tint = b.onViolet,
-                    state = if (moreOpen) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
-                )
-            }
-        } else {
-            ChartIconButton(
-                icon = "pencil",
-                contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools",
-                onClick = { moreOpen = !moreOpen },
-                active = moreOpen || tool in allTools.map { it.first },
-                size = ChartModeSpec.activeTile,
-            )
-        }
+        ChartIconButton(
+            icon = "pencil",
+            contentDescription = if (moreOpen) "Hide the other drawing tools" else "More drawing tools",
+            onClick = { moreOpen = !moreOpen },
+            active = moreOpen || tool in allTools.map { it.first },
+            size = ChartModeSpec.activeTile,
+        )
         if (moreOpen) {
             val listed = allTools.filterNot { it.first.id in pinnedTools }
             listed.forEach { (kind, icon) ->
@@ -810,7 +769,6 @@ private fun ToolRow(
     val bentoMode = Dossier.bentoMode
     val b = if (bentoMode) Dossier.bento else null
     val active = tool == kind
-    val flowering = b != null && BentoGlyphPaths.has(icon)
     val shape = if (bentoMode) CircleShape else Dossier.corner(10.dp)
     Box(
         Modifier
@@ -818,10 +776,7 @@ private fun ToolRow(
             .clip(shape)
             .background(
                 when {
-                    // The on-voice flower is the active mark; a lime tile behind a
-                    // lime flower would be the exact clash the sheet forbids. The
-                    // tiles below only appear for a name the sheet cannot draw.
-                    !active || flowering -> Color.Transparent
+                    !active -> Color.Transparent
                     b != null -> b.accent
                     else -> palette.filled
                 }
@@ -836,25 +791,16 @@ private fun ToolRow(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        if (flowering) {
-            BentoGlyph(
-                icon,
-                size = ChartModeSpec.activeTile * 0.54f,
-                tint = if (active) b!!.onAccent else b.inkSoft,
-                state = if (active) BentoGlyphState.ON else BentoGlyphState.DEFAULT,
-            )
-        } else {
-            LineIcon(
-                icon,
-                size = ChartModeSpec.activeTile * 0.52f,
-                tint = when {
-                    active && b != null -> b.onAccent
-                    active -> palette.onFilled
-                    b != null -> b.inkSoft
-                    else -> palette.bone
-                },
-            )
-        }
+        LineIcon(
+            icon,
+            size = ChartModeSpec.activeTile * 0.52f,
+            tint = when {
+                active && b != null -> b.onAccent
+                active -> palette.onFilled
+                b != null -> b.inkSoft
+                else -> palette.bone
+            },
+        )
     }
 }
 

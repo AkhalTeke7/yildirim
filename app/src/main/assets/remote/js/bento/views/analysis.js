@@ -6,7 +6,7 @@ import { openCalendarDaySheet } from '../flows.js';
 import { finiteNumber, tradeOutcome } from '../../journal-values.js';
 import {
   bar, btn, calendarGrid, chip, circleBtn, donut, el, histogram, hint, input, label,
-  mono, scrollRow, select, sparkline, streak, tile, titleRow,
+  mono, scrollRow, select, svgEl, streak, tile, titleRow,
 } from '../kit.js';
 
 const RANGES = [{ id: 7, label: '7D' }, { id: 30, label: '30D' }, { id: 90, label: '90D' }, { id: 0, label: 'ALL' }];
@@ -31,6 +31,34 @@ function statCard(tone, name, value, detail, decoration = null) {
     el('div', { class: 'b-analysis-metric__head' }, label(name), decoration),
     el('strong', { class: 'b-analysis-metric__value', text: value, title: value }),
     detail ? el('span', { class: 'b-analysis-metric__detail', text: detail }) : null);
+}
+
+/** One point per filtered journal record, taken from the phone's realised P&L
+ * series. Values are percentage points, not an invented account balance. */
+function realisedCurve(values) {
+  if (values.length < 2) return hint('No journal entries in this selection.');
+  const low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const padding = high === low ? 0.5 : (high - low) * 0.08;
+  const bottom = low - padding, top = high + padding;
+  const x = (index) => 44 + index / (values.length - 1) * 546;
+  const y = (value) => 12 + (top - value) / (top - bottom) * 104;
+  const path = values.map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(2)},${y(value).toFixed(2)}`).join(' ');
+  const ticks = high === low ? [0] : [...new Set([high, 0, low])];
+  const chart = svgEl('svg', { class: 'b-realised-curve__svg', viewBox: '0 0 600 130', preserveAspectRatio: 'none',
+    role: 'img', 'aria-label': `Cumulative realised P and L in percentage points, ${values.length - 1} journal records, ending ${percent(values.at(-1))}` },
+    ...ticks.flatMap((tick) => [
+      svgEl('line', { x1: 44, y1: y(tick), x2: 590, y2: y(tick), stroke: 'currentColor',
+        'stroke-opacity': tick === 0 ? '.48' : '.18', 'stroke-dasharray': tick === 0 ? '4 4' : null }),
+      svgEl('text', { x: 39, y: y(tick) + 3, 'text-anchor': 'end', fill: 'currentColor', 'font-size': '9' }, `${tick.toFixed(2)}`),
+    ]),
+    svgEl('path', { d: path, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }),
+    svgEl('circle', { cx: x(values.length - 1), cy: y(values.at(-1)), r: 3.5, fill: 'var(--accent)' }));
+  return el('div', { class: 'b-realised-curve' },
+    el('div', { class: 'b-realised-curve__heading' }, mono('CUMULATIVE REALISED P&L · % POINTS'), mono(`END ${percent(values.at(-1))}`)),
+    chart,
+    el('div', { class: 'b-realised-curve__axis' }, mono('START · 0'), mono(`${values.length - 1} JOURNAL RECORDS`)),
+    hint('In trade order; open and analysis entries do not add realised P&L.'));
 }
 
 function bucketList(entries, empty = 'No results yet.') {
@@ -157,7 +185,7 @@ export default async function analysisView(ctx) {
       el('div', { class: 'b-analysis-hero__head' }, label(`Net result · ${days ? `${days} days` : 'all time'}`),
         chip(`${count(stats.totalTrades ?? stats.trades)} trades`, { active: true, sm: true })),
       el('strong', { class: 'b-analysis-hero__value', text: percent(stats.net) }),
-      equity.length > 1 ? sparkline(equity, { color: 'var(--accent)', fill: true, height: 94 }) : hint('No equity points yet.'));
+      realisedCurve(equity));
     const ring = donut(winRate ?? 0, { value: '', thickness: 10, track: 'color-mix(in srgb, var(--on-accent) 20%, transparent)',
       parts: winRate === null ? [] : [{ value: winRate, color: 'var(--on-accent)' }, { value: Math.max(0, 100 - winRate), color: 'transparent' }] });
     const metrics = el('div', { class: 'b-analysis-metrics' },

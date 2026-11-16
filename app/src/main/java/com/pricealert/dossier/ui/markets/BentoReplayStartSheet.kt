@@ -1,0 +1,271 @@
+package com.pricealert.dossier.ui.markets
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pricealert.dossier.backtest.ReplayClock
+import com.pricealert.dossier.ui.bento.BentoButtonVariant
+import com.pricealert.dossier.ui.bento.BentoChip
+import com.pricealert.dossier.ui.bento.BentoGlyph
+import com.pricealert.dossier.ui.bento.BentoHint
+import com.pricealert.dossier.ui.bento.BentoInput
+import com.pricealert.dossier.ui.bento.BentoLabel
+import com.pricealert.dossier.ui.bento.BentoPillButton
+import com.pricealert.dossier.ui.bento.BentoSheet
+import com.pricealert.dossier.ui.theme.Dossier
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.YearMonth
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val replayZone = ZoneOffset.ofHours(-5)
+private val replayDateLabel = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
+private val replayMonthLabel = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
+
+private fun replayDate(milliseconds: Long): LocalDate = Instant.ofEpochMilli(milliseconds).atOffset(replayZone).toLocalDate()
+
+/** Bento's own replay prompt; selections are always in HistData's fixed UTC−5 clock. */
+@Composable
+internal fun BentoReplayStartSheet(state: ChartReplayState, symbol: String, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var expanded by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val months = (state.lookbackMonths.toIntOrNull() ?: ReplayClock.LOOKBACK_MONTHS)
+        .coerceIn(1, ReplayClock.MAX_LOOKBACK_MONTHS)
+    val earliest = state.firstBarMs.takeIf { it > 0L }?.let { replayDate(ReplayClock.earliestStartWithLookback(it, months)) }
+    val latest = state.lastBarMs.takeIf { it > 0L }?.let { replayDate(ReplayClock.maxStartMillis(it)) }
+    val hasRange = earliest != null && latest != null && earliest <= latest
+    val chosen = runCatching { LocalDate.parse(state.startDate) }.getOrNull()
+    var month by remember { mutableStateOf(YearMonth.from(chosen ?: LocalDate.of(2000, 1, 1))) }
+    var yearDraft by remember { mutableStateOf(month.year.toString()) }
+    val time = runCatching { LocalTime.parse(state.startTime) }.getOrDefault(LocalTime.MIDNIGHT)
+    var hourDraft by remember { mutableStateOf("%02d".format(Locale.US, time.hour)) }
+    var minuteDraft by remember { mutableStateOf("%02d".format(Locale.US, time.minute)) }
+    val hour = hourDraft.toIntOrNull()
+    val minute = minuteDraft.toIntOrNull()
+    val validTime = hour != null && hour in 0..23 && minute != null && minute in 0..59
+
+    LaunchedEffect(earliest, latest) {
+        if (earliest != null && latest != null && earliest <= latest) {
+            val current = runCatching { LocalDate.parse(state.startDate) }.getOrNull()
+            val bounded = when {
+                current == null || current < earliest -> earliest
+                current > latest -> latest
+                else -> current
+            }
+            state.startDate = bounded.toString()
+        }
+    }
+    LaunchedEffect(chosen) { if (chosen != null) month = YearMonth.from(chosen) }
+    LaunchedEffect(month.year) { yearDraft = month.year.toString() }
+    // Do not dispose the scope while state.open is still loading: on success the
+    // chart takes over; on failure the message remains visible in this sheet.
+    LaunchedEffect(state.active) { if (state.active) onDismiss() }
+
+    BentoSheet("Historical replay", symbol, { if (!state.downloading && !state.busy) onDismiss() }) {
+        BentoHint("HistData bid M1 · fixed UTC−5. Earlier candles provide context; the final downloaded day stays on the live chart.")
+        Text(
+            "If downloads fail or stall, turn on a VPN and try again. Completed periods are kept.",
+            fontFamily = Dossier.fonts.inter, fontSize = 13.sp, color = Dossier.bento.rose,
+        )
+        BentoHint(state.message)
+        BentoPillButton(
+            if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download history",
+            { state.toggleDownload(scope) }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST,
+            enabled = !state.stopping && (!state.busy || state.downloading),
+        )
+        if (state.available && !confirmDelete) {
+            BentoPillButton("Delete history", { confirmDelete = true }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET,
+                enabled = !state.downloading && !state.busy)
+        }
+        if (confirmDelete) {
+            BentoHint("Delete every downloaded $symbol bar from this phone?")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoPillButton("Cancel", { confirmDelete = false }, Modifier.weight(1f), BentoButtonVariant.GHOST,
+                    enabled = !state.busy)
+                BentoPillButton("Delete", { state.deleteHistory(scope); confirmDelete = false }, Modifier.weight(1f), BentoButtonVariant.ROSE,
+                    enabled = !state.busy && !state.downloading)
+            }
+        }
+        BentoInput(
+            state.lookbackMonths, { state.lookbackMonths = it.filter(Char::isDigit).take(2) }, "Months of context · 1–12",
+            keyboardType = KeyboardType.Number, compact = true, enabled = !state.busy && !state.downloading,
+        )
+        if (earliest != null && latest != null) {
+            BentoHint(if (hasRange) "Choose ${earliest.format(replayDateLabel)} to ${latest.format(replayDateLabel)} · UTC−5."
+                else "Not enough history for $months months of context. Download more history or reduce the context.")
+        }
+        ReplayChoice("Start date · UTC−5", chosen?.format(replayDateLabel) ?: "Choose a date", "calendar") {
+            expanded = if (expanded == "date") "" else "date"
+        }
+        if (expanded == "date") {
+            ReplayCalendar(
+                month = month, selectedDate = chosen, earliest = earliest, latest = latest,
+                yearDraft = yearDraft,
+                onYear = { value ->
+                    yearDraft = value.filter(Char::isDigit).take(4)
+                    val year = yearDraft.toIntOrNull()
+                    if (yearDraft.length == 4 && year != null && year in 1900..9999) {
+                        val requested = YearMonth.of(year, month.monthValue)
+                        val minMonth = earliest?.let(YearMonth::from)
+                        val maxMonth = latest?.let(YearMonth::from)
+                        month = when {
+                            minMonth != null && maxMonth != null && minMonth > maxMonth -> requested
+                            minMonth != null && requested < minMonth -> minMonth
+                            maxMonth != null && requested > maxMonth -> maxMonth
+                            else -> requested
+                        }
+                    }
+                },
+                onMonth = { month = it },
+                onDate = { state.startDate = it.toString(); expanded = "" },
+            )
+        }
+        ReplayChoice("Start time · UTC−5", "${state.startTime} · 24-hour", "clock") {
+            expanded = if (expanded == "time") "" else "time"
+        }
+        if (expanded == "time") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoInput(hourDraft, { hourDraft = it.filter(Char::isDigit).take(2) }, "Hour · 00–23",
+                    Modifier.weight(1f), keyboardType = KeyboardType.Number, compact = true, error = hourDraft.isNotEmpty() && (hour == null || hour !in 0..23))
+                BentoInput(minuteDraft, { minuteDraft = it.filter(Char::isDigit).take(2) }, "Minute · 00–59",
+                    Modifier.weight(1f), keyboardType = KeyboardType.Number, compact = true, error = minuteDraft.isNotEmpty() && (minute == null || minute !in 0..59))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf(0, 15, 30, 45).forEach { value ->
+                    BentoChip(":%02d".format(Locale.US, value), sm = true, onClick = { minuteDraft = "%02d".format(Locale.US, value) })
+                }
+            }
+            BentoPillButton("Set time", {
+                state.startTime = "%02d:%02d".format(Locale.US, hour, minute)
+                expanded = ""
+            }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, enabled = validTime)
+        }
+        BentoPillButton("Open replay", { state.open(scope) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION,
+            enabled = state.available && hasRange && !state.downloading && !state.busy && expanded != "time")
+    }
+}
+
+@Composable
+private fun ReplayChoice(label: String, value: String, glyph: String, onClick: () -> Unit) {
+    val b = Dossier.bento
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(b.surface)
+            .border(1.dp, b.hairline, RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        BentoGlyph(glyph, size = 34.dp, tint = b.ink)
+        Column(Modifier.weight(1f)) {
+            BentoLabel(label)
+            Text(value, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = b.ink)
+        }
+        BentoGlyph("chevronDown", size = 18.dp, tint = b.inkDim, decorated = false)
+    }
+}
+
+@Composable
+private fun ReplayCalendar(
+    month: YearMonth,
+    selectedDate: LocalDate?,
+    earliest: LocalDate?,
+    latest: LocalDate?,
+    yearDraft: String,
+    onYear: (String) -> Unit,
+    onMonth: (YearMonth) -> Unit,
+    onDate: (LocalDate) -> Unit,
+) {
+    val b = Dossier.bento
+    val minMonth = earliest?.let(YearMonth::from)
+    val maxMonth = latest?.let(YearMonth::from)
+    val rangeValid = minMonth == null || maxMonth == null || minMonth <= maxMonth
+    val previous = month.minusMonths(1)
+    val next = month.plusMonths(1)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(b.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ReplayMonthArrow("Previous month", "‹", rangeValid && (minMonth == null || previous >= minMonth)) { onMonth(previous) }
+            Text(month.format(replayMonthLabel), Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk,
+                fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center, color = b.ink)
+            ReplayMonthArrow("Next month", "›", rangeValid && (maxMonth == null || next <= maxMonth)) { onMonth(next) }
+        }
+        BentoInput(yearDraft, onYear, "Jump to year", keyboardType = KeyboardType.Number, compact = true)
+        Row(Modifier.fillMaxWidth()) {
+            listOf("S", "M", "T", "W", "T", "F", "S").forEach { day ->
+                Text(day, Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 11.sp, color = b.inkDim)
+            }
+        }
+        val leading = month.atDay(1).dayOfWeek.value % 7
+        val days: List<LocalDate?> = List(leading) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+        days.chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth()) {
+                repeat(7) { index ->
+                    val day = week.getOrNull(index)
+                    val allowed = day != null && (earliest == null || day >= earliest) && (latest == null || day <= latest)
+                    val isSelected = day != null && day == selectedDate
+                    Box(
+                        Modifier.weight(1f).aspectRatio(1f).padding(2.dp).clip(CircleShape)
+                            .background(if (isSelected) b.accent else Color.Transparent)
+                            .then(if (day == null) Modifier else Modifier
+                                .clickable(enabled = allowed, role = Role.Button) { onDate(day) }
+                                .semantics { contentDescription = day.toString(); selected = isSelected }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (day != null) Text(day.dayOfMonth.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (isSelected) b.onAccent else if (allowed) b.ink else b.inkDim.copy(alpha = 0.4f))
+                    }
+                }
+            }
+        }
+        BentoLabel("HistData · fixed UTC−5")
+    }
+}
+
+@Composable
+private fun ReplayMonthArrow(label: String, glyph: String, enabled: Boolean, onClick: () -> Unit) {
+    val b = Dossier.bento
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(b.page)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(glyph, fontSize = 23.sp, color = if (enabled) b.ink else b.inkDim.copy(alpha = 0.4f))
+    }
+}

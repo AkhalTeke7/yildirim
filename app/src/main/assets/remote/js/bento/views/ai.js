@@ -15,8 +15,8 @@ import {
   activateProvider, saveAlert,
 } from '../actions.js';
 import {
-  btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
-  textarea, tile, titleRow, flower,
+  appIcon, btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
+  svgEl, textarea, tile, titleRow, flower,
 } from '../kit.js';
 
 const STARTERS = [
@@ -24,6 +24,36 @@ const STARTERS = [
   'Where is momentum shifting on NASDAQ / US?',
   'Map the key levels on BTC / USD for the week',
 ];
+
+// The seven core skills keep recognisable motifs and colours. Custom skills
+// receive a stable motif rather than all falling back to the same decoration.
+const CORE_SKILL_ART = { 'daily-brief': 0, 'global-macro': 1, 'market-analyst': 2,
+  'alert-architect': 3, 'journal-coach': 4, 'macro-news': 5, 'order-blocks': 6 };
+const SKILL_GLYPHS = { 'daily-brief': 'sun', 'global-macro': 'globe', 'market-analyst': 'candles',
+  'alert-architect': 'bell', 'journal-coach': 'journal', 'macro-news': 'news', 'order-blocks': 'grid' };
+function skillStyle(id) {
+  if (Object.hasOwn(CORE_SKILL_ART, id)) return CORE_SKILL_ART[id];
+  let hash = 2166136261;
+  const value = String(id || '');
+  for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619) >>> 0;
+  return hash % 7;
+}
+function skillArt(index) {
+  const common = { fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  const patterns = [
+    () => [14, 24, 34].map((r) => svgEl('circle', { cx: 50, cy: 60, r, ...common })),
+    () => [svgEl('circle', { cx: 50, cy: 45, r: 36, ...common }),
+      svgEl('ellipse', { cx: 50, cy: 45, rx: 17, ry: 36, ...common }),
+      svgEl('path', { d: 'M14 45h72', ...common })],
+    () => [25, 45, 65].flatMap((x, i) => [svgEl('path', { d: `M${x} 12v65`, ...common }),
+      svgEl('rect', { x: x - 5, y: 25 + i * 7, width: 10, height: 25, rx: 3, fill: 'currentColor' })]),
+    () => [18, 28, 38].map((r) => svgEl('path', { d: `M12 ${80 - r}a${r} ${r} 0 0 1 ${r} -${r}`, ...common })),
+    () => [20, 39, 58].map((y, i) => svgEl('rect', { x: 14 + i * 5, y, width: 58 - i * 5, height: 10, rx: 5, ...common })),
+    () => [20, 34, 48, 62].map((y, i) => svgEl('path', { d: `M${14 + i * 3} ${y}h${62 - i * 6}`, ...common })),
+    () => [0, 1, 2, 3].map((i) => svgEl('rect', { x: 17 + i % 2 * 27, y: 17 + Math.floor(i / 2) * 27, width: 20, height: 20, rx: 5, ...common })),
+  ];
+  return svgEl('svg', { class: 'b-ai-skill__pattern', viewBox: '0 0 90 90', 'aria-hidden': 'true', 'data-pattern': index }, ...patterns[index]());
+}
 
 export default async function aiView(ctx) {
   const page = el('div', { class: 'b-stack b-chat-workspace' });
@@ -43,24 +73,37 @@ export default async function aiView(ctx) {
   let disposed = false;
   let usedTools = [];
   let threadGeneration = 0;
+  let skillsGeneration = 0;
+  let providersGeneration = 0;
 
   async function loadSkills() {
+    const ticket = ++skillsGeneration;
     const payload = await getSkills();
+    if (disposed || ticket !== skillsGeneration) return false;
+    const previous = active;
     skills = payload.skills || [];
     if (!active || !skills.some((skill) => skill.id === active)) active = skills[0]?.id || null;
+    if (active !== previous) {
+      ++threadGeneration;
+      messages = []; proposals = []; streaming = null; usedTools = [];
+    }
     paint();
+    return active !== previous;
   }
   async function loadProviders() {
+    const ticket = ++providersGeneration;
     const payload = await getProviders();
+    if (disposed || ticket !== providersGeneration) return;
     providers = payload.providers || [];
     activeProvider = payload.active || 'demo';
     paint();
   }
   async function loadThread() {
-    if (!active) { messages = []; paint(); return; }
     const ticket = ++threadGeneration;
-    const payload = await getThread(active);
-    if (disposed || ticket !== threadGeneration) return;
+    const skillId = active;
+    if (!skillId) { messages = []; paint(); return; }
+    const payload = await getThread(skillId);
+    if (disposed || ticket !== threadGeneration || active !== skillId) return;
     messages = payload.messages || [];
     proposals = [];
     paint();
@@ -68,19 +111,37 @@ export default async function aiView(ctx) {
 
   function skillCard(entry) {
     const builtin = Boolean(entry.builtin || entry.builtIn);
-    return tile({ wide: true, pad: 'sm', class: `b-ai-skill${entry.id === active ? ' is-active' : ''}` },
-      el('span', { class: 'b-desktop-only b-ai-skill-flower' }, flower({ glyphIcon: 'sparkles', color: 'var(--accent)', size: 32 })),
-      chip(entry.name || entry.id, { active: entry.id === active, onClick: () => {
-        if (sending) { ctx.toast('Wait for the current reply before changing skill'); return; }
-        active = entry.id;
-        paint();
-        loadThread().catch((error) => ctx.toast(error.message, { tone: 'error' }));
-      } }),
-      builtin ? mono('CORE') : btn('Delete', { sm: true, variant: 'quiet', onClick: async () => {
+    const pattern = skillStyle(entry.id);
+    const voices = [['var(--olive)', 'var(--on-olive)'], ['var(--navy)', 'var(--on-navy)'],
+      ['var(--teal)', 'var(--on-teal)'], ['var(--plum)', 'var(--on-plum)'],
+      ['var(--violet)', 'var(--on-violet)'], ['var(--rust)', 'var(--on-rust)'], ['var(--olive)', 'var(--on-olive)']];
+    const [background, foreground] = entry.id === active ? ['var(--accent)', 'var(--on-accent)'] : voices[pattern];
+    const name = entry.name || entry.id;
+    return tile({ wide: true, pad: 'sm', class: `b-ai-skill${entry.id === active ? ' is-active' : ''}`,
+      style: { background, color: foreground }, attrs: { 'data-skill': entry.id } },
+      skillArt(pattern),
+      el('button', { class: 'b-ai-skill__select', type: 'button', 'aria-label': name,
+        'aria-pressed': String(entry.id === active), onClick: () => {
+          if (sending) { ctx.toast('Wait for the current reply before changing skill'); return; }
+          if (active === entry.id) return;
+          active = entry.id; ++threadGeneration;
+          messages = []; proposals = []; streaming = null; usedTools = [];
+          paint();
+          loadThread().catch((error) => { if (!disposed) ctx.toast(error.message, { tone: 'error' }); });
+        } },
+        el('span', { class: 'b-ai-skill-flower' }, flower({ glyphIcon: SKILL_GLYPHS[entry.id] || 'sparkles', color: foreground, glyphColor: background, size: 32, glyphScale: 1.9 })),
+        el('span', { class: 'b-ai-skill__text' }, el('strong', { text: name }), mono(builtin ? 'CORE' : 'CUSTOM'))),
+      builtin ? null : btn('Delete', { class: 'b-ai-skill__delete', sm: true, variant: 'quiet', ariaLabel: `Delete ${name}`, onClick: async () => {
+        if (sending) { ctx.toast('Wait for the current reply before deleting a skill'); return; }
         const answer = await report(ctx, () => deleteSkill(entry.id), 'Skill deleted');
-        if (answer.ok) {
-          if (active === entry.id) active = null;
-          await Promise.all([loadSkills(), loadThread()]);
+        if (answer.ok && !disposed) {
+          if (active === entry.id) {
+            active = null; ++threadGeneration;
+            messages = []; proposals = []; streaming = null; usedTools = [];
+            paint();
+          }
+          await loadSkills();
+          await loadThread();
         }
       } }));
   }
@@ -111,7 +172,7 @@ export default async function aiView(ctx) {
     const provider = providers.find((entry) => entry.id === activeProvider);
     const skillCards = skills.length ? skills.map(skillCard) : [hint('No skills on this phone.')];
     renderWorkspace(page, 'ai',
-      region('heading', titleRow('AI console', { right: circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'Provider keys', onClick: providerSheet }) })),
+      region('heading', titleRow('AI console', { right: circleBtn('sliders', { size: 'sm', variant: 'plain', label: 'AI tools', onClick: toolsSheet }) })),
       region('provider', providerDetails, tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
         label(skill?.name || 'No skill selected'),
         el('span', { class: 'b-tile__value b-tile__value--md', text: skill?.tagline || 'Dossier Mode' }),
@@ -123,9 +184,11 @@ export default async function aiView(ctx) {
           btn('Wipe', { sm: true, variant: 'quiet', onClick: wipeHistory })))),
       region('skills', tile({ wide: true, pad: 'lg' }, label('Skills'), ...skillCards)),
       region('conversation', tile({ wide: true, pad: 'lg' },
-        el('div', { class: 'b-desktop-only b-ai-conversation-head' }, el('strong', { text: skill?.name || 'Conversation' }),
+        el('div', { class: 'b-desktop-only b-ai-conversation-head' },
+          flower({ glyphIcon: SKILL_GLYPHS[active] || 'sparkles', color: 'var(--on-violet)', glyphColor: 'var(--violet)', size: 40, glyphScale: 1.8 }),
+          el('div', { class: 'b-ai-conversation-head__identity' }, label('Skill'), el('strong', { text: skill?.name || 'Conversation' })),
           chip(provider?.name || activeProvider, { sm: true, onClick: providerSheet }),
-          btn('New chat', { sm: true, variant: 'ghost', onClick: newChat })),
+          btn('New chat', { sm: true, onClick: newChat })),
         label('Conversation'), threadRoot, proposalRoot, composerRoot())));
     paintThread();
   }
@@ -157,14 +220,14 @@ export default async function aiView(ctx) {
     const follow = threadRoot.scrollHeight - threadRoot.clientHeight - threadRoot.scrollTop < 80;
     const nodes = messages.map((message) => el('article', { class: `b-ai-message b-ai-message--${message.role === 'user' ? 'user' : 'assistant'}` },
       el('div', { class: 'b-ai-message-meta b-row b-row--between' },
-        el('div', { class: 'b-row' }, flower({ glyphIcon: message.role === 'user' ? 'sparkles' : 'bolt', color: 'var(--accent)', size: 24 }),
+        el('div', { class: 'b-row' }, message.role === 'user' ? flower({ glyphIcon: 'sparkles', color: 'var(--accent)', size: 24 }) : appIcon(28),
           mono(message.role === 'user' ? 'You' : message.role === 'tool' ? 'Tool result' : 'Yildirim AI')),
         mono(messageTime(message.time))),
       message.role === 'user' ? el('p', { class: 'b-dossier-prose', text: message.content || '' }) : reportContent(message.content)));
     if (streaming) nodes.push(el('article', { class: 'b-ai-message b-ai-message--streaming', role: 'status' },
       label('Streaming · phone response'), reportContent(streaming.text || 'Waiting for the provider…')));
     render(threadRoot, ...(nodes.length ? nodes : [tile({ tone: 'violet', art: 'ab', pad: 'lg' },
-      flower({ glyphIcon: 'sparkles', color: 'var(--accent)', size: 44 }), titleRow('Ask the market'),
+      appIcon(44), titleRow('Ask the market'),
       hint(activeProvider === 'demo' ? 'Demo is an offline example, not a live model. Choose and activate a provider to use live AI.' : 'Choose a skill and ask a question. Replies stream from the provider through your phone.'))]));
     if (follow) requestAnimationFrame(() => { if (!disposed) threadRoot.scrollTop = threadRoot.scrollHeight; });
     paintProposals();
@@ -191,6 +254,8 @@ export default async function aiView(ctx) {
   async function send(textNode) {
     const message = (textNode?.value || draft || '').trim();
     if (!message || !active || sending) return;
+    const skillId = active;
+    ++threadGeneration; // An older thread read must not erase the new turn.
     sending = true;
     usedTools = [];
     draft = '';
@@ -200,26 +265,31 @@ export default async function aiView(ctx) {
     if (composer) { composer.sendButton.disabled = true; composer.input.disabled = true; }
     paintThread();
     try {
-      const result = await postChat({ skillId: active, message });
+      const result = await postChat({ skillId, message });
+      if (disposed || active !== skillId) return;
       streaming = null;
       messages = result.messages || messages;
       proposals = [...proposals, ...(result.proposals || [])];
       if (result.error) ctx.toast(result.error, { tone: 'error' });
     } catch (error) {
-      streaming = null;
-      ctx.toast(error.message, { tone: 'error' });
+      if (!disposed && active === skillId) {
+        streaming = null;
+        ctx.toast(error.message, { tone: 'error' });
+      }
     } finally {
       sending = false;
       if (textNode) textNode.value = '';
-      paint();
+      if (!disposed) paint();
     }
   }
 
   async function newChat() {
     if (sending || !active) return;
     if (messages.length && !window.confirm('Clear this skill’s thread and start a new chat?')) return;
-    const answer = await report(ctx, () => clearThread(active), 'Thread cleared');
-    if (answer.ok) { messages = []; proposals = []; paint(); }
+    const skillId = active;
+    ++threadGeneration;
+    const answer = await report(ctx, () => clearThread(skillId), 'Thread cleared');
+    if (answer.ok && !disposed && active === skillId) { messages = []; proposals = []; paint(); }
   }
 
   async function exportHistory() {
@@ -238,8 +308,9 @@ export default async function aiView(ctx) {
   async function wipeHistory() {
     if (sending) { ctx.toast('A turn is still running', { tone: 'error' }); return; }
     if (!window.confirm('Delete every AI thread on the phone? This cannot be undone.')) return;
+    ++threadGeneration;
     const answer = await report(ctx, clearMessages, 'History + cache cleared');
-    if (answer.ok) { messages = []; proposals = []; streaming = null; draft = ''; paint(); }
+    if (answer.ok && !disposed) { messages = []; proposals = []; streaming = null; draft = ''; paint(); }
   }
 
   function skillSheet() {
@@ -262,6 +333,21 @@ export default async function aiView(ctx) {
         const answer = await report(ctx, () => saveSkill(draftSkill), 'Skill stored on the phone');
         if (answer.ok) { ctx.closeSheet(); await loadSkills(); }
       } })) });
+  }
+
+  function toolsSheet() {
+    const provider = providers.find((entry) => entry.id === activeProvider);
+    openSheet({ eyebrow: 'AI console', title: 'AI tools', body: el('div', { class: 'b-stack' },
+      tile({ tone: 'violet', pad: 'lg' }, label('Provider · next reply'),
+        el('strong', { class: 'b-tile__value b-tile__value--md', text: provider?.name || activeProvider }),
+        hint(`${provider?.model || provider?.defaultModel || 'Phone default model'} · keys stay on the phone`),
+        btn('Provider keys', { sm: true, onClick: () => { ctx.closeSheet(); providerSheet(); } })),
+      tile({ pad: 'lg' }, label('This turn · tools'),
+        usedTools.length ? el('div', { class: 'b-stack' }, ...usedTools.map((tool) => mono(`✓ ${tool}`))) : hint('No tool calls reported for this turn.'),
+        hint(sending ? 'Streaming from the phone…' : 'Ready for your next question')),
+      btn('New skill', { wide: true, onClick: () => { ctx.closeSheet(); skillSheet(); } }),
+      btn('Export history', { wide: true, variant: 'ghost', onClick: exportHistory }),
+      btn('Wipe history', { wide: true, variant: 'quiet', onClick: wipeHistory })) });
   }
 
   function providerSheet() {
@@ -306,12 +392,18 @@ export default async function aiView(ctx) {
     }),
     ctx.on('ai.proposal', (data) => { if (data?.proposal && (!data.skillId || data.skillId === active)) { proposals.push(data.proposal); paintProposals(); } }),
     ctx.on('messages.changed', (data) => {
-      if (!data || data.skillId !== active) return;
-      messages = data.messages || messages;
+      if (!data || data.skillId !== active || !Array.isArray(data.messages)) return;
+      ++threadGeneration; // The socket is newer than any outstanding GET.
+      messages = data.messages;
       paintThread();
     }),
-    ctx.on('skills.changed', () => loadSkills().catch(() => {})),
-    ctx.on('settings.changed', (data) => { if (data?.activeProvider) { activeProvider = data.activeProvider; paint(); } }),
+    ctx.on('skills.changed', () => loadSkills().then((changed) => changed && loadThread()).catch(() => {})),
+    ctx.on('settings.changed', (data) => {
+      if (data?.activeProvider) { ++providersGeneration; activeProvider = data.activeProvider; paint(); }
+    }),
   ];
-  return { node: page, dispose: () => { disposed = true; off.forEach((dispose) => dispose()); } };
+  return { node: page, dispose: () => {
+    disposed = true; ++threadGeneration; ++skillsGeneration; ++providersGeneration;
+    off.forEach((dispose) => dispose());
+  } };
 }

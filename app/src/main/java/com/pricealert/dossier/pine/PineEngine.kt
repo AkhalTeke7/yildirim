@@ -24,10 +24,25 @@ object PineEngine {
         return match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 5
     }
 
-    /** Collects inputs without executing: used to build the settings UI early. */
+    /**
+     * Discover declarations before a chart feed is ready. The interpreter skips
+     * all statements for an empty series, so use one neutral bar solely for
+     * discovery; its drawings and prices are never exposed as market data.
+     * An unrelated runtime failure does not prevent later declarations being
+     * inspected. Unparseable scripts still yield no invented controls.
+     */
     fun collectInputs(source: String): List<PineInputSpec> {
-        val outcome = execute(source, emptyList(), emptyMap(), "60", "TEST")
-        return outcome.inputSpecs
+        val version = detectVersion(source)
+        if (version !in SUPPORTED_VERSIONS) return emptyList()
+        val program = try {
+            PineParser(PineLexer(source).tokenize(), version).parseProgram()
+        } catch (_: StackOverflowError) {
+            return emptyList()
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        val probe = PineBar(0L, 1.0, 1.0, 1.0, 1.0)
+        return PineInterpreter(listOf(probe), emptyMap(), "60", "TEST", maxSteps = 300_000).discoverInputs(program)
     }
 
     fun execute(

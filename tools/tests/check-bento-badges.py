@@ -97,29 +97,13 @@ assert "'trend'" not in dossier_js and "icon('trend', " not in (
     remote / "js/bento/views/indicators.js"
 ).read_text(encoding="utf-8"), "the bare diagonal is the tool, not a direction or a signal"
 
-# ------------------------------------------------- letters instead of a fallback
-assert "glyphIcon: 'plus'" not in market_js, "no market is a plus sign any more"
-assert "glyphIcon: 'trend'" not in market_js, "and none is a slash"
-for pattern, glyph in (
-    ("XAU|GOLD", "Au"), ("SPX|SP500|US500", "SPX"), ("CHF", "Fr"), ("CAD", "C$"),
-    ("AUD", "A$"), ("NZD", "NZ$"), ("EUR", "€"), ("GBP", "£"), ("^JPY|JPY$", "¥"),
-):
-    assert f"[/{pattern}/, '{glyph}']" in market_js, f"the web names {glyph} for {pattern}"
-assert "symbol.slice(0, 3)" in market_js, "an unknown instrument shows its own letters, not a globe"
-# The phone spells the S&P and the indices out; `when` arms also carry the
-# compound checks (`SPX` or `US500`, `DOW` or `DJI` or `US30`).
-assert 'ticker.contains("CHF") -> "Fr"' in design_kt
-assert 'ticker.contains("CAD") -> "C$"' in design_kt
-assert 'ticker.contains("AUD") -> "A$"' in design_kt
-assert 'ticker.contains("NZD") -> "NZ$"' in design_kt
-assert 'ticker.contains("SPX") || ticker.contains("US500") -> "SPX"' in design_kt
-assert 'ticker.contains("NAS") || ticker.contains("NDX") -> "NAS"' in design_kt
-assert 'ticker.contains("DOW") || ticker.contains("DJI") || ticker.contains("US30") -> "DJ"' in design_kt
-assert 'ticker.contains("USD") -> "$"' in design_kt
-assert "ticker.take(3)" in design_kt, "and falls back to the ticker's own letters"
-assert "glyph.length > 2) 0.3f else 0.38f" in design_kt, (
-    "three letters step down to stay inside the petals"
-)
+# ------------------------------------------------- ticker letters on the marks
+# The requested instrument grid uses a consistent two-character ticker mark,
+# including crypto pairs: BTCUSD must not inherit USD's generic dollar sign.
+assert "glyphIcon: 'plus'" not in market_js and "glyphIcon: 'trend'" not in market_js
+assert "base.slice(0, 2)" in market_js and "split(':').at(-1)" in market_js
+assert "base.take(2)" in design_kt and "symbol.substringAfter(':')" in design_kt
+assert 'ticker.contains("USD") -> "$"' not in design_kt
 
 # --------------------------------------------------- the checklist group mark
 assert "--i-badge-ink: var(--cg-ink)" in css, (

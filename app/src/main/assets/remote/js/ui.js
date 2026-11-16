@@ -125,23 +125,20 @@ const SHEET_BY_NAME = Object.fromEntries(
 /** True while the Bento document is the one being drawn. */
 const isBentoDocument = () => document.documentElement.dataset.bentoUi === 'bento';
 
-/**
- * Classic's own line glyph, drawn bare on the Classic dashboard.
- *
- * On the Bento document the very same call draws the sheet's badge instead: the
- * chart rail, the chart's menus and every shared surface are Classic code
- * rendered inside Bento, and they must wear the same marks as the phone — the
- * sheet's two-tone glyph in its tinted flower where the sheet names the tool,
- * the Classic drawing in the same flower where it does not. Nothing silently
- * becomes the generic mark.
- */
+/** Shared surfaces normally follow the document's icon style. */
 export function icon(name, size = 15) {
+  if (isBentoDocument()) {
+    const paths = ICONS[name] || ICONS.link;
+    const art = SHEET_BY_NAME[name] || null;
+    return iconBadge(name, art ? [] : paths, size, FILLED.has(name), 2.3, null, null, art);
+  }
+  return classicIcon(name, size);
+}
+
+/** The chart deliberately uses Classic's bare glyphs in both documents. */
+export function classicIcon(name, size = 15) {
   const paths = ICONS[name] || ICONS.link;
   const filled = FILLED.has(name);
-  if (isBentoDocument()) {
-    const art = SHEET_BY_NAME[name] || null;
-    return iconBadge(name, art ? [] : paths, size, filled, 2.3, null, null, art);
-  }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
@@ -493,6 +490,7 @@ export function button(label, {
   disabled = false,
   title = null,
   type = 'button',
+  iconFactory = icon,
 } = {}) {
   const variants = { bone: '', ghost: 'button--ghost', red: 'button--red', quiet: 'button--quiet' };
   return el('button', {
@@ -501,10 +499,10 @@ export function button(label, {
     disabled,
     title,
     onClick,
-  }, iconName ? icon(iconName) : null, label ? el('span', { text: label }) : null);
+  }, iconName ? iconFactory(iconName) : null, label ? el('span', { text: label }) : null);
 }
 
-export function iconButton(iconName, { onClick = null, title = '', danger = false } = {}) {
+export function iconButton(iconName, { onClick = null, title = '', danger = false, iconFactory = icon } = {}) {
   return el('button', {
     class: 'button button--icon',
     type: 'button',
@@ -512,7 +510,7 @@ export function iconButton(iconName, { onClick = null, title = '', danger = fals
     'aria-label': title,
     onClick,
     style: danger ? { color: 'var(--red)' } : null,
-  }, icon(iconName));
+  }, iconFactory(iconName));
 }
 
 export function card({ title = null, rune = null, actions = null, flush = false, raised = false } = {}, ...children) {

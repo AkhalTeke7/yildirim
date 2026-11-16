@@ -1,28 +1,16 @@
 /** Bento's instrument presentation; the shared chart still owns pane/feed writes. */
 import { el, flower, hint, icon, label, mono, openSheet, render } from './kit.js';
+import { classicIcon } from '../ui.js';
 
-/**
- * The mark on a market row. A metal or a currency reads as its sign; an index
- * that has none reads as its own letters — "SPX", "Fr", "C$" — because a bare
- * `+` (what CHF used to show) or a lone diagonal (what the S&P used to show)
- * named nothing at all. When even that is unknown, the instrument's own first
- * three characters stand in, never a generic globe.
- */
-const MARKS = [
-  [/XAU|GOLD/, 'Au'], [/XAG|SILVER/, 'Ag'],
-  [/^BTC|BTC$/, '₿'], [/^ETH|ETH$/, 'Ξ'],
-  [/EUR/, '€'], [/GBP/, '£'], [/^JPY|JPY$/, '¥'],
-  [/CHF/, 'Fr'], [/CAD/, 'C$'], [/AUD/, 'A$'], [/NZD/, 'NZ$'],
-  [/SPX|SP500|US500/, 'SPX'], [/NAS|NDX/, 'NAS'], [/DOW|DJI|US30/, 'DJ'],
-  [/USD/, '$'],
-];
+/** Each instrument wears the first two letters of its own ticker, not the
+ * quote currency's generic dollar sign. Shared with the native market picker. */
 function identity(pair = {}) {
-  const symbol = String(pair.symbol || '').split(':').at(-1).toUpperCase();
-  const hit = MARKS.find(([pattern]) => pattern.test(symbol));
-  if (hit) return { glyph: hit[1] };
-  if (!symbol) return { glyphIcon: 'globe' };
-  return { glyph: symbol.slice(0, 3) };
+  const ticker = String(pair.symbol || '').split(':').at(-1).replace(/[^a-z0-9]/gi, '').toUpperCase();
+  const name = String(pair.pair || '').split('/')[0].replace(/[^a-z0-9]/gi, '').toUpperCase();
+  const base = ticker || name;
+  return base ? { glyph: base.slice(0, 2) } : { glyphIcon: 'globe' };
 }
+
 function mark(pair, selected = false, size = 48) {
   // Markets wear the tilted squircle, not the flower: the shape says which
   // part of the journal you are looking at before the label is read.
@@ -54,7 +42,7 @@ export function createMarketInstrument({ onSelect }) {
     'aria-haspopup': 'dialog', 'aria-expanded': 'false', onClick: () => open() },
     el('span', { class: 'b-market-picker__art', 'aria-hidden': 'true' }), art,
     el('span', { class: 'b-market-picker__copy' }, label('Market'), name), badge,
-    el('span', { class: 'b-market-picker__arrow', 'aria-hidden': 'true' }, icon('chevronDown', 20)));
+    el('span', { class: 'b-market-picker__arrow', 'aria-hidden': 'true' }, classicIcon('chevron', 20)));
 
   function paintRows() {
     if (!list) return;

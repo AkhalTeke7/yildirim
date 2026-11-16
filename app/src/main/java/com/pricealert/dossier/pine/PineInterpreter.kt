@@ -147,6 +147,29 @@ class PineInterpreter(
     /** Inputs discovered so far — used when the run aborted mid-way. */
     fun partialInputs(): List<PineInputSpec> = inputSpecs.values.toList()
 
+    /**
+     * Settings discovery is not a chart run. Evaluate top-level statements on
+     * the supplied neutral bar, isolating errors so an unrelated calculation
+     * before an input does not hide every later declaration. The usual step
+     * budget still bounds scripts and no drawings from this probe are used.
+     */
+    fun discoverInputs(program: PineProgram): List<PineInputSpec> {
+        functions.putAll(program.functions)
+        methods.putAll(program.methods)
+        typeDecls.putAll(program.typeDecls)
+        for (statement in program.statements) {
+            if (steps >= maxSteps) break
+            try {
+                execute(statement)
+            } catch (_: StackOverflowError) {
+                break
+            } catch (_: Exception) {
+                // Keep any inputs already seen and try the next declaration.
+            }
+        }
+        return partialInputs()
+    }
+
     // ------------------------------------------------------------ statements
 
     private fun executeBlock(stmts: List<Stmt>): Any? {

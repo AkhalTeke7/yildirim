@@ -17,7 +17,7 @@ import {
 } from '../actions.js';
 import { openTradeDetailSheet, openTradeEditorSheet } from '../flows.js';
 import {
-  btn, chip, donut, el, heroResult, hint, icon, input, label, mono, motif,
+  btn, chip, continuous, donut, el, heroResult, hint, icon, input, label, mono, motif,
   openSheet, render, scrollRow, select, tile, titleRow,
 } from '../kit.js';
 
@@ -371,9 +371,8 @@ export default async function journalView(ctx) {
     const strategyName = input({ label: 'New strategy', placeholder: 'Breakout' });
     function repaint() {
       render(root,
-        titleRow('Folders & strategies'),
-        tile({ wide: true, pad: 'lg' }, label('Folders'), folderName,
-          btn('Add folder', { sm: true, onClick: () => act(() => createFolder(folderName.value.trim()), 'Folder created') }),
+        tile({ wide: true, pad: 'lg', class: 'b-manage-list' }, label('Folders'),
+          continuous(folderName, btn('Add folder', { sm: true, icon: 'plus', onClick: () => act(() => createFolder(folderName.value.trim()), 'Folder created') })),
           ...data.folders.map((folder) => el('div', { class: 'b-row b-row--between' },
             el('span', { text: folder.name }),
             folder.builtin || folder.id === 'live' || folder.id === 'backtest' ? label('Built-in')
@@ -383,8 +382,8 @@ export default async function journalView(ctx) {
                   if (journal === folder.id) { journal = 'live'; resetCards(); }
                 });
               } })))),
-        tile({ wide: true, pad: 'lg' }, label('Strategies'), strategyName,
-          btn('Add strategy', { sm: true, onClick: () => act(() => createStrategy(strategyName.value.trim()), 'Strategy added') }),
+        tile({ wide: true, pad: 'lg', class: 'b-manage-list' }, label('Strategies'),
+          continuous(strategyName, btn('Add strategy', { sm: true, icon: 'plus', onClick: () => act(() => createStrategy(strategyName.value.trim()), 'Strategy added') })),
           ...data.strategies.map((entry) => el('div', { class: 'b-row b-row--between' },
             el('span', { text: entry.name }),
             btn('Delete', { sm: true, variant: 'quiet', ariaLabel: `Remove strategy ${entry.name}`, onClick: () => {

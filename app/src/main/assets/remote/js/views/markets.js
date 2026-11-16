@@ -16,10 +16,14 @@ import {
   conditionHelp, DEFAULT_CONFIRMATION_CONFIG, selectValueForDraft,
 } from '../alert-condition.js';
 import {
-  button, chip, clear, el, field, fmt, icon, iconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
+  button, chip, clear, el, field, fmt, classicIcon as icon, icon as themedIcon, iconButton as sharedIconButton, modal as classicModal, mono, pill, render, sectionLabel, state, toast as classicToast,
 } from '../ui.js';
 import { createChart, DRAWING_TOOLS, timeAlertLabel } from '../chart.js';
 import { openHistoricalBacktest } from './historical-backtest.js';
+
+// These controls belong to the shared chart, even when it is hosted by Bento.
+// Other shared UI still follows the document's normal icon style.
+const iconButton = (name, options = {}) => sharedIconButton(name, { ...options, iconFactory: icon });
 
 const NOTE_POSITION_CHOICES = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const NOTE_POSITION_LABELS = Object.fromEntries(NOTE_POSITION_CHOICES.map(value => [value, value.split('-').map(part => part.toUpperCase()).join(' ')]));
@@ -529,7 +533,7 @@ export default async function marketsView(ctx, container, feature) {
       replay: replayFlag === true,
     };
   }
-  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', title: 'Replay', onClick: () => {
+  const historyButton = button('Replay', { variant: 'ghost', icon: 'rewind', iconFactory: icon, title: 'Replay', onClick: () => {
     if (!snapshot.symbol) { toast('Choose an instrument first'); return; }
     const liveSymbol = snapshot.liveSymbol || String(snapshot.symbol).replace(/^HISTDATA:/i, '');
     snapshot = { ...snapshot, symbol: liveSymbol, liveSymbol };
@@ -570,7 +574,7 @@ export default async function marketsView(ctx, container, feature) {
   historyButton.setAttribute('aria-label', 'Replay backtest');
   // Send to journal: the same action the phone puts on the chart rail. The chart
   // argument is resolved lazily because the canvas is created further down.
-  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', title: 'Send to journal', onClick: () => {
+  const journalButton = button('Journal', { variant: 'ghost', icon: 'image', iconFactory: icon, title: 'Send to journal', onClick: () => {
     sendToJournal({
       chart,
       snapshot: snapshotForJournal(replaying === true),
@@ -607,7 +611,7 @@ export default async function marketsView(ctx, container, feature) {
   const historySelect = el('select', { 'aria-label': 'Requested candle history', onChange: () => openChart() },
     [300, 1000, 2000, 5000].map((count) => el('option', { value: String(count), text: `${count} bars` })));
   const historyWrap = el('span', { class: 'chart-select' }, historySelect);
-  const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', onClick: () => {
+  const alertButton = button('Alert', { variant: 'ghost', icon: 'alert', iconFactory: icon, onClick: () => {
     closeObjectMenu();
     alertPicking = !alertPicking;
     chart.setAlertMode(alertPicking);
@@ -1293,9 +1297,10 @@ export default async function marketsView(ctx, container, feature) {
     ], actions: [button('Cancel', { variant: 'ghost', onClick: () => dialog.close() }), button('Save alert', { icon: 'check', onClick: async (event) => {
       const target = Number(draft.target);
       if (!Number.isFinite(target) || target <= 0) { toast('Enter a positive target price', { tone: 'error' }); return; }
-      event.currentTarget.disabled = true;
+      const buttonEl = event.currentTarget;
+      buttonEl.disabled = true;
       try { await api.post('/api/alerts', draft); dialog.close(); await loadAlerts(); toast('Alert saved and armed on the phone', { tone: 'ok' }); }
-      catch (error) { event.currentTarget.disabled = false; toast(error.message, { tone: 'error' }); }
+      catch (error) { buttonEl.disabled = false; toast(error.message, { tone: 'error' }); }
     } })] });
     alertDialog = dialog;
   }
@@ -1490,14 +1495,15 @@ export default async function marketsView(ctx, container, feature) {
           const value = new Date(draft.triggerTime).getTime();
           if (!Number.isFinite(value)) { toast('Pick the moment the alert should fire.', { tone: 'error' }); return; }
           if (value <= Date.now()) { toast('That moment has already passed.', { tone: 'error' }); return; }
-          event.currentTarget.disabled = true;
+          const buttonEl = event.currentTarget;
+          buttonEl.disabled = true;
           try {
             await api.post('/api/alerts', { ...draft, kind: 'time', triggerTime: value });
             dialog.close();
             await loadAlerts();
             toast('Time alert armed on the phone', { tone: 'ok' });
           } catch (error) {
-            event.currentTarget.disabled = false;
+            buttonEl.disabled = false;
             toast(error.message, { tone: 'error', title: 'Rejected' });
           }
         } })] });
@@ -1800,7 +1806,7 @@ export default async function marketsView(ctx, container, feature) {
     const sections = INTERVAL_FAMILY_ORDER
       .filter((family) => families.has(family))
       .map((family) => el('section', { class: 'chart-interval-family' },
-        el('div', { class: 'chart-interval-family__label' }, icon('clock', 15),
+        el('div', { class: 'chart-interval-family__label' }, themedIcon('clock', 15),
           el('span', { text: family.toUpperCase() })),
         el('div', { class: 'chart-interval-family__items' },
           ...families.get(family).map((entry) => {
@@ -2095,7 +2101,7 @@ export default async function marketsView(ctx, container, feature) {
             class: 'chart-active-indicators__action', title: `${visible ? 'Hide' : 'Show'} ${item.title || 'indicator'}`,
             'aria-pressed': String(visible), onClick: () => toggleIndicator(pane, item, visible) },
             icon(visible ? 'eye' : 'eyeOff', 15)),
-          el('button', { type: 'button', class: 'chart-active-indicators__action', title: 'Indicator settings', 'aria-label': `Settings for ${item.title || 'indicator'}`, onClick: () => openIndicatorSettings(item, pane) }, icon('sliders', 15)),
+          el('button', { type: 'button', class: 'chart-active-indicators__action', title: 'Indicator settings', 'aria-label': `Settings for ${item.title || 'indicator'}`, onClick: () => openIndicatorSettings(item, pane, index) }, icon('sliders', 15)),
           hasDashboard ? el('button', { type: 'button', class: 'chart-active-indicators__action chart-active-indicators__table',
             'aria-expanded': String(expandedSet.has(item.id)),
             'aria-label': `${expandedSet.has(item.id) ? 'Collapse' : 'Show'} table for ${item.title || 'indicator'}`,
@@ -2138,11 +2144,11 @@ export default async function marketsView(ctx, container, feature) {
   }
 
   /** Phone's AttachedRow twin: edit the stored input.* values for this chart indicator. */
-  async function openIndicatorSettings(item, pane) {
+  async function openIndicatorSettings(item, pane, paneIndex = 0) {
     let full = item;
     try { full = await api.get(`/api/indicators/chart/${encodeURIComponent(item.id)}`); } catch (e) { toast(e.message, { tone: 'error', title: 'Could not load indicator' }); return; }
     const draft = { settings: { ...(full.settings || {}) } };
-    let specs = [];
+    let specs = Array.isArray(full.inputs) ? full.inputs : [];
     const inputsRoot = el('div', { class: 'stack indicator-settings__groups' });
     const loading = mono('Reading the script inputs…');
     const paintInputs = () => {
@@ -2155,9 +2161,15 @@ export default async function marketsView(ctx, container, feature) {
       }
       const groups = new Map();
       specs.forEach((spec) => { const k = spec.group || 'Inputs'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(spec); });
+      const declared = new Set(specs.map((spec) => spec.id));
+      const extra = Object.keys(draft.settings).filter((key) => !declared.has(key));
       render(inputsRoot, [...groups.entries()].map(([group, entries]) => el('section', { class: 'indicator-settings__group' },
         el('div', { class: 'indicator-settings__group-label', text: group.toUpperCase() }),
-        el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))));
+        el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))),
+      extra.length ? el('section', { class: 'indicator-settings__group' },
+        el('div', { class: 'indicator-settings__group-label', text: 'SAVED VALUES' }),
+        el('div', { class: 'indicator-settings__grid' }, extra.map((key) => field({ label: key,
+          value: String(draft.settings[key] ?? ''), onInput: (next) => { draft.settings[key] = next; } })))) : null);
     };
     const inputControl = (spec) => {
       const value = draft.settings[spec.id] ?? spec.default ?? '';
@@ -2171,7 +2183,7 @@ export default async function marketsView(ctx, container, feature) {
       if (kind === 'COLOR') {
         return el('div', { class: 'indicator-settings__row' }, label, el('div', { class: 'indicator-settings__colors' }, (spec.options || []).length
           ? spec.options.map((hex) => el('button', { class: `indicator-swatch${String(value).toLowerCase() === String(hex).toLowerCase() ? ' is-on' : ''}`, type: 'button', title: hex, 'aria-label': hex, style: { background: hex }, onClick: () => commit(hex) }))
-          : [el('input', { class: 'indicator-settings__color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#2962ff', 'aria-label': spec.title || spec.id, onInput: (e) => commit(e.target.value) })]));
+          : [el('input', { class: 'indicator-settings__color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#2962ff', 'aria-label': spec.title || spec.id, onInput: (e) => { draft.settings[spec.id] = e.target.value; } })]));
       }
       if (kind === 'TIMEFRAME') {
         return el('div', { class: 'indicator-settings__row' }, label, el('div', { class: 'indicator-settings__chips' }, ['1','5','15','60','240','1D','1W'].map((tf) => el('button', { class: `indicator-chip${String(value) === tf ? ' is-on' : ''}`, type: 'button', text: tf, 'aria-pressed': String(String(value)===tf), onClick: () => commit(tf) }))));
@@ -2182,11 +2194,28 @@ export default async function marketsView(ctx, container, feature) {
       const numeric = kind === 'INT' || kind === 'FLOAT';
       return el('div', { class: 'indicator-settings__row' }, label, el('input', { class: 'indicator-settings__input', type: numeric ? 'number' : 'text', value: String(value), step: numeric ? String(spec.step ?? (kind==='INT'?1:0.1)) : null, 'aria-label': spec.title || spec.id, onInput: (e) => { draft.settings[spec.id] = e.target.value; } }));
     };
-    const dialog = modal({ title: full.title || 'Indicator settings', rune: '◐', body: el('div', { class: 'stack indicator-settings' }, sectionLabel('', `${full.symbol || pane?.symbol || snapshot.symbol || ''} · all timeframes`), loading, inputsRoot), actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }), button('Save', { icon: 'check', onClick: async (e) => { e.currentTarget.disabled = true; try { await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}`, { settings: draft.settings }); dialog.close(); toast('Settings saved', { tone: 'ok' }); scheduleInsights(0); } catch (err) { toast(err.message, { tone: 'error' }); e.currentTarget.disabled = false; } } })] });
+    paintInputs();
+    const dialog = modal({ title: full.title || 'Indicator settings', rune: '◐', body: el('div', { class: 'stack indicator-settings' }, sectionLabel('', `${full.symbol || pane?.symbol || snapshot.symbol || ''} · all timeframes`), loading, inputsRoot), actions: [button('Cancel', { variant: 'quiet', onClick: () => dialog.close() }), button('Save', { icon: 'check', onClick: async (e) => { const buttonEl = e.currentTarget; buttonEl.disabled = true; try { await api.put(`/api/indicators/chart/${encodeURIComponent(item.id)}`, { settings: draft.settings }); dialog.close(); toast('Settings saved', { tone: 'ok' }); scheduleInsights(0); } catch (err) { toast(err.message, { tone: 'error' }); buttonEl.disabled = false; } } })] });
     try {
-      const probe = await api.post('/api/indicators/run', { attachmentId: item.id, symbol: full.symbol || pane?.symbol || snapshot.symbol, interval: snapshot.interval, settings: draft.settings });
-      specs = probe.inputs || []; loading.remove(); paintInputs();
-    } catch { loading.textContent = 'No declared inputs — editing raw values.'; paintInputs(); }
+      const probe = await api.post('/api/indicators/run', { attachmentId: item.id, symbol: full.symbol || pane?.symbol || snapshot.symbol, interval: pane?.interval || snapshot.interval, paneIndex, settings: draft.settings });
+      const combined = [...new Map([...specs, ...(probe.inputs || [])].map((spec) => [spec.id, spec])).values()];
+      const changed = JSON.stringify(combined) !== JSON.stringify(specs);
+      specs = combined;
+      loading.remove();
+      // Keep the caret and draft intact if the user started typing before the
+      // run finished. Add any newly discovered controls once focus leaves.
+      if (changed && inputsRoot.contains(document.activeElement)) {
+        const onBlur = () => queueMicrotask(() => {
+          if (!inputsRoot.isConnected || !inputsRoot.contains(document.activeElement)) {
+            inputsRoot.removeEventListener('focusout', onBlur);
+            if (inputsRoot.isConnected) paintInputs();
+          }
+        });
+        inputsRoot.addEventListener('focusout', onBlur);
+      } else if (changed && inputsRoot.isConnected) paintInputs();
+    } catch {
+      loading.textContent = specs.length ? 'Using declarations saved with this study.' : 'No live inputs available; saved values remain editable.';
+    }
   }
 
   async function loadInsights() {

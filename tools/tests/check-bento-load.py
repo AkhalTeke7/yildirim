@@ -88,7 +88,8 @@ assert "role: 'status', 'aria-live': 'polite'" in kit_js, (
     "the loading state is announced, not only drawn"
 )
 reduced = css.split("@media (prefers-reduced-motion: reduce)")[-1]
-for rule in (".b-route-view", ".b-boot-loading .b-tile", ".b-route-progress.is-live"):
+for rule in (".b-route-view", ".b-boot-loading .b-tile", ".b-route-progress.is-live", ".b-gate__loading i"):
     assert rule in reduced, f"{rule} must be switched off for reduced motion"
+assert ".b-gate__loading i { animation: none; }" in reduced, "the connection gate must not pulse under reduced motion"
 
 print("OK — one step up in type, an instant-feeling arrival, and motion that can be switched off")

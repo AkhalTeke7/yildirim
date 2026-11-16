@@ -102,7 +102,15 @@ object ReplayClock {
         oldest <= lookbackStart(start, months)
 
     /** The earliest start (UTC−5 local midnight) that still has [months] of prior data. */
-    fun earliestStartWithLookback(oldest: Long, months: Int): Long =
-        Instant.ofEpochMilli(oldest).atOffset(reservedDayZone).toLocalDate()
-            .plusMonths(months.coerceIn(1, MAX_LOOKBACK_MONTHS).toLong()).atStartOfDay().toInstant(reservedDayZone).toEpochMilli()
+    fun earliestStartWithLookback(oldest: Long, months: Int): Long {
+        val count = months.coerceIn(1, MAX_LOOKBACK_MONTHS).toLong()
+        var day = Instant.ofEpochMilli(oldest).atOffset(reservedDayZone).toLocalDate().plusMonths(count)
+        // Calendar-month addition is not the inverse of subtraction at month
+        // ends. Also, an archive may start after midnight. Move forward until
+        // the lookback really reaches a stored bar, just like hasPriorCoverage.
+        while (day.minusMonths(count).atStartOfDay().toInstant(reservedDayZone).toEpochMilli() < oldest) {
+            day = day.plusDays(1)
+        }
+        return day.atStartOfDay().toInstant(reservedDayZone).toEpochMilli()
+    }
 }

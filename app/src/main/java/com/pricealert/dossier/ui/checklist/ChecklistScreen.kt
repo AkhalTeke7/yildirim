@@ -73,9 +73,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The pre-trade sheet, saved in settings so the browser sees the same answers.
@@ -97,12 +101,13 @@ class ChecklistViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val quickChecks = MutableStateFlow<Set<String>?>(null)
     private var writeToken = 0
+    private val checklistWrites = Mutex()
 
     val settings: StateFlow<AppSettings> = container.settings.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
     val sheet: StateFlow<ChecklistState> =
-        combine(container.settings.settings, quickChecks) { stored, quick ->
+        combine(settings, quickChecks) { stored, quick ->
             val decoded = ChecklistState.decode(stored.checklist, pairFallback)
             if (quick == null || quick == decoded.checked) decoded else decoded.copy(checked = quick)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, ChecklistState(pair = pairFallback))
@@ -111,27 +116,39 @@ class ChecklistViewModel(app: Application) : AndroidViewModel(app) {
         .map { rows -> rows.map { it.name } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private fun write(transform: (ChecklistState) -> ChecklistState) = viewModelScope.launch {
-        container.settings.updateChecklist { raw ->
-            transform(ChecklistState.decode(raw, TRACKED_PAIRS.firstOrNull()?.pair.orEmpty())).encode()
+    private suspend fun update(transform: (ChecklistState) -> ChecklistState): String {
+        var committed = ""
+        checklistWrites.withLock {
+            container.settings.updateChecklist { raw ->
+                transform(ChecklistState.decode(raw, pairFallback)).encode().also { committed = it }
+            }
         }
+        return committed
     }
 
-    /** Paint the tick at once, then let the store catch up behind it. */
-    fun toggle(itemId: String) {
-        val current = sheet.value.checked
-        val next = if (itemId in current) current - itemId else current + itemId
+    private fun write(transform: (ChecklistState) -> ChecklistState) = viewModelScope.launch { update(transform) }
+
+    private fun writeChecks(next: Set<String>, transform: (ChecklistState) -> ChecklistState) {
         val token = ++writeToken
         quickChecks.value = next
         viewModelScope.launch {
-            runCatching {
-                // Toggle inside the transaction, so a second tap made while this
-                // write is in flight cannot be swallowed by a stale copy.
-                container.settings.updateChecklist { raw ->
-                    ChecklistState.decode(raw, pairFallback).toggle(itemId).encode()
-                }
+            val committed = runCatching { update(transform) }.getOrNull()
+            // DataStore's eager StateFlow may lag the completed edit. Keep the
+            // optimistic value until it has observed this commit; a bounded wait
+            // also permits a newer browser write that overtakes this emission.
+            if (committed != null) withTimeoutOrNull(500) {
+                settings.first { it.checklist == committed }
             }
             if (token == writeToken) quickChecks.value = null
+        }
+    }
+
+    /** Paint immediately, while transactions preserve the order of rapid taps. */
+    fun toggle(itemId: String) {
+        val current = quickChecks.value ?: sheet.value.checked
+        val next = if (itemId in current) current - itemId else current + itemId
+        writeChecks(next) { state ->
+            state.copy(checked = if (itemId in next) state.checked + itemId else state.checked - itemId)
         }
     }
     fun restoreDefaults() = write { it.restoreDefaults() }
@@ -139,10 +156,7 @@ class ChecklistViewModel(app: Application) : AndroidViewModel(app) {
     fun setPair(pair: String) = write { it.copy(pair = pair) }
     fun setSetup(setup: String) = write { it.copy(setup = setup) }
     fun setTimeframe(timeframe: String) = write { it.copy(timeframe = timeframe) }
-    fun reset() {
-        quickChecks.value = emptySet()
-        write { it.copy(checked = emptySet()) }
-    }
+    fun reset() = writeChecks(emptySet()) { it.copy(checked = emptySet()) }
 }
 
 /**

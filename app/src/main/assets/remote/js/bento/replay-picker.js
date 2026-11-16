@@ -1,0 +1,118 @@
+/** Bento's replay clock. Dates are calendar days in HistData's fixed UTC−5,
+ * not browser-local timestamps. The API still receives YYYY-MM-DD / HH:mm. */
+import { el, icon, input, label, mono, render, select } from './kit.js';
+
+const pad = (value) => String(value).padStart(2, '0');
+const iso = (year, month, day) => `${year}-${pad(month + 1)}-${pad(day)}`;
+const parts = (value) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+    ? { year, month: month - 1, day } : null;
+};
+
+export function replayPicker(initialDate = '2000-01-01', initialTime = '00:00') {
+  let selectedDate = initialDate, selectedTime = initialTime, min = '', max = '';
+  let { year, month } = parts(selectedDate) || { year: 2000, month: 0 };
+  let opened = '';
+  const dateValue = el('strong');
+  const timeValue = el('strong');
+  const dateButton = el('button', { type: 'button', class: 'b-replay-picker__field',
+    'aria-expanded': 'false', 'aria-label': 'Choose replay start date', onClick: () => toggle('date') },
+    icon('calendar', 24, { bare: true }), el('span', {}, label('Start date · UTC−5'), dateValue), icon('chevronDown', 16, { bare: true }));
+  const timeButton = el('button', { type: 'button', class: 'b-replay-picker__field',
+    'aria-expanded': 'false', 'aria-label': 'Choose replay start time', onClick: () => toggle('time') },
+    icon('clock', 24, { bare: true }), el('span', {}, label('Start time · UTC−5'), timeValue), icon('chevronDown', 16, { bare: true }));
+  const panel = el('div', { class: 'b-replay-picker__panel', hidden: true });
+  const node = el('div', { class: 'b-replay-picker' },
+    el('div', { class: 'b-replay-picker__fields' }, dateButton, timeButton), panel);
+
+  function updateButtons() {
+    const chosen = parts(selectedDate);
+    dateValue.textContent = chosen ? new Intl.DateTimeFormat('en', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
+      .format(new Date(Date.UTC(chosen.year, chosen.month, chosen.day))) : 'Choose a date';
+    timeValue.textContent = `${selectedTime || '00:00'} · UTC−5`;
+    dateButton.setAttribute('aria-expanded', String(opened === 'date'));
+    timeButton.setAttribute('aria-expanded', String(opened === 'time'));
+  }
+  function toggle(next) {
+    opened = opened === next ? '' : next;
+    if (opened === 'date') ({ year, month } = parts(selectedDate) || { year, month });
+    paint();
+  }
+  function monthShift(amount) {
+    const next = new Date(Date.UTC(year, month + amount, 1));
+    year = next.getUTCFullYear(); month = next.getUTCMonth(); paint();
+  }
+  function canVisit(y, m) {
+    const first = iso(y, m, 1);
+    const last = iso(y, m, new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
+    return (!min || last >= min) && (!max || first <= max);
+  }
+  function calendar() {
+    const previous = new Date(Date.UTC(year, month - 1, 1));
+    const next = new Date(Date.UTC(year, month + 1, 1));
+    const arrow = (direction, enabled) => el('button', { type: 'button', class: 'b-replay-calendar__arrow',
+      'aria-label': direction < 0 ? 'Previous month' : 'Next month', disabled: !enabled,
+      onClick: () => monthShift(direction) }, icon(direction < 0 ? 'chevronLeft' : 'chevronRight', 18, { bare: true }));
+    const monthSelect = select(Array.from({ length: 12 }, (_, i) => ({ id: String(i),
+      label: new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, i, 1))) })),
+    String(month), (value) => { month = Number(value); paint(); }, { label: 'Month', icon: 'calendar', badgeSize: 22 });
+    const lower = Math.min(year, parts(min)?.year ?? 1900), upper = Math.max(year, parts(max)?.year ?? new Date().getUTCFullYear() + 1);
+    const yearSelect = select(Array.from({ length: Math.min(501, upper - lower + 1) }, (_, i) => ({ id: String(lower + i), label: String(lower + i) })),
+      String(year), (value) => { year = Number(value); paint(); }, { label: 'Year', icon: 'calendar', badgeSize: 22 });
+    const grid = el('div', { class: 'b-replay-calendar__grid', role: 'group', 'aria-label': 'Days of the selected month' },
+      ...['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => el('span', { class: 'b-replay-calendar__weekday', text: day })));
+    const leading = new Date(Date.UTC(year, month, 1)).getUTCDay();
+    for (let i = 0; i < leading; i += 1) grid.append(el('span'));
+    const total = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    for (let day = 1; day <= total; day += 1) {
+      const value = iso(year, month, day);
+      const enabled = (!min || value >= min) && (!max || value <= max);
+      grid.append(el('button', { type: 'button', class: `b-replay-calendar__day${value === selectedDate ? ' is-selected' : ''}`,
+        disabled: !enabled, 'aria-label': value, 'aria-pressed': String(value === selectedDate), text: day,
+        onClick: () => { selectedDate = value; opened = ''; paint(); dateButton.focus(); } }));
+    }
+    return [el('div', { class: 'b-replay-calendar__head' },
+      arrow(-1, canVisit(previous.getUTCFullYear(), previous.getUTCMonth())), monthSelect, yearSelect,
+      arrow(1, canVisit(next.getUTCFullYear(), next.getUTCMonth()))), grid,
+    mono('HISTDATA · FIXED UTC−5')];
+  }
+  function clock() {
+    const [h, m] = selectedTime.split(':');
+    const hour = input({ type: 'number', value: h || '00', label: 'Hour in UTC minus five', icon: 'clock', mono: true, badgeSize: 22 });
+    const minute = input({ type: 'number', value: m || '00', label: 'Minute', icon: 'clock', mono: true, badgeSize: 22 });
+    hour.min = 0; hour.max = 23; hour.step = 1;
+    minute.min = 0; minute.max = 59; minute.step = 1;
+    const notice = el('span', { class: 'b-replay-clock__notice', role: 'status' });
+    const apply = () => {
+      const hh = Number(hour.value), mm = Number(minute.value);
+      if (hour.value.trim() === '' || minute.value.trim() === '' || !Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+        notice.textContent = 'Use hours 00–23 and minutes 00–59.'; return;
+      }
+      selectedTime = `${pad(hh)}:${pad(mm)}`; opened = ''; paint(); timeButton.focus();
+    };
+    [hour, minute].forEach((field) => field.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }));
+    return [label('24-hour time · UTC−5'),
+      el('div', { class: 'b-replay-clock__inputs' }, hour, el('strong', { text: ':' }), minute),
+      el('div', { class: 'b-replay-clock__shortcuts' }, ...[0, 15, 30, 45].map((value) => el('button', {
+        type: 'button', text: `:${pad(value)}`, onClick: () => { minute.value = pad(value); },
+      }))), notice, el('button', { type: 'button', class: 'b-btn b-btn--sm', text: 'Set time', onClick: apply })];
+  }
+  function paint() {
+    updateButtons(); panel.hidden = !opened;
+    render(panel, ...(opened === 'date' ? calendar() : opened === 'time' ? clock() : []));
+  }
+  const date = {
+    get value() { return selectedDate; },
+    set value(value) { selectedDate = String(value || ''); const chosen = parts(selectedDate); if (chosen) ({ year, month } = chosen); paint(); },
+    get min() { return min; }, set min(value) { min = String(value || ''); paint(); },
+    get max() { return max; }, set max(value) { max = String(value || ''); paint(); },
+    removeAttribute(name) { if (name === 'min') min = ''; if (name === 'max') max = ''; paint(); },
+  };
+  const time = { get value() { return selectedTime; }, set value(value) { selectedTime = String(value || '00:00'); paint(); } };
+  paint();
+  return { node, date, time };
+}

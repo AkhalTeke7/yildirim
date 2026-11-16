@@ -319,6 +319,11 @@ class IndicatorsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Declarations for the settings screen, even while the live feed is loading. */
+    suspend fun inputSpecs(item: ChartIndicatorEntity): List<PineInputSpec> = withContext(Dispatchers.Default) {
+        PineEngine.collectInputs(store.executionCode(item.code))
+    }
+
     fun updateSettings(item: ChartIndicatorEntity, settings: Map<String, String>) = viewModelScope.launch {
         cache.remove(item.id)
         withContext(Dispatchers.IO) { store.updateSettings(item, settings) }

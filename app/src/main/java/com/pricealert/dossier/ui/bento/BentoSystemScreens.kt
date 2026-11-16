@@ -56,6 +56,7 @@ import com.pricealert.dossier.data.ai.PROVIDER_CATALOG
 import com.pricealert.dossier.ui.admin.InboxArticleSheet
 import com.pricealert.dossier.remote.RemoteFeatures
 import com.pricealert.dossier.ui.components.clipboardImageUri
+import com.pricealert.dossier.ui.components.ColorPickerDialog
 import com.pricealert.dossier.ui.i18n.Text
 import com.pricealert.dossier.ui.nav.AppViewModel
 import com.pricealert.dossier.ui.remote.RemoteAccessViewModel
@@ -85,8 +86,8 @@ private data class BentoSettingsPane(
 )
 
 private val BENTO_SETTINGS_PANES = listOf(
-    BentoSettingsPane("appearance", "Appearance", "Preferences", BentoTone.VIOLET, "moon", true),
-    BentoSettingsPane("engine", "Live alert engine", "Alerts", BentoTone.TEAL, "trend", false),
+    BentoSettingsPane("appearance", "Appearance", "Preferences", BentoTone.VIOLET, "palette", true),
+    BentoSettingsPane("engine", "Live alert engine", "Alerts", BentoTone.TEAL, "activity", false),
     BentoSettingsPane("bots", "Telegram & Bale bots", "Messaging", BentoTone.NAVY, "send", false),
     BentoSettingsPane("ai", "AI provider keys", "AI", BentoTone.LIME, "key", false),
     BentoSettingsPane("skills", "Custom skills", "AI", BentoTone.PLUM, "sparkles", false),
@@ -115,16 +116,26 @@ private fun BentoSettingsIndexTile(
         }
         if (entry.wide) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BentoGlyph(entry.icon, size = 34.dp)
+                BentoSettingsMark(entry.icon)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     BentoValue(entry.title, fontSize = 20.sp)
                     BentoHint(if (entry.id == "remote") remoteUrl ?: "Tap to start local server" else "Themes, custom palette & UI style")
                 }
             }
         } else {
-            BentoGlyph(entry.icon, size = 30.dp)
+            BentoSettingsMark(entry.icon)
             BentoValue(entry.title, fontSize = 17.sp)
         }
+    }
+}
+
+/** One centred mark with one backing, rather than overlapping badge shadows. */
+@Composable
+private fun BentoSettingsMark(icon: String) {
+    val ink = bentoSystemInk()
+    Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(ink.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center) {
+        BentoGlyph(icon, size = 23.dp, tint = ink, decorated = false)
     }
 }
 
@@ -156,6 +167,8 @@ fun BentoSettingsScreen(
     val b = Dossier.bento
     var backgroundHex by remember { mutableStateOf(settings.themeBackground.ifBlank { "#0B0A10" }) }
     var filledHex by remember { mutableStateOf(settings.themeFilled.ifBlank { "#C9FF36" }) }
+    var pickColor by remember { mutableStateOf<String?>(null) }
+    var pickedArgb by remember { mutableStateOf(0xFF0B0A10L) }
     var telegramToken by remember { mutableStateOf(settings.telegramBotToken) }
     var telegramChat by remember { mutableStateOf(settings.telegramChatId) }
     var baleToken by remember { mutableStateOf(settings.baleBotToken) }
@@ -248,20 +261,17 @@ fun BentoSettingsScreen(
                 }
                 BentoLabel("Custom theme")
                 BentoHint("Two colours run the whole Bento page. Text, tiles, hairlines and states derive themselves.")
-                BentoGrid {
-                    cell {
-                        BentoTileCard(art = "c", pad = BentoPad.LARGE) {
-                            BentoLabel("Page")
-                            BentoValue(backgroundHex, fontSize = 16.sp)
-                            BentoInput(backgroundHex, { backgroundHex = it }, "Page hex")
-                        }
-                    }
-                    cell {
-                        BentoTileCard(art = "c", pad = BentoPad.LARGE) {
-                            BentoLabel("Button")
-                            BentoValue(filledHex, fontSize = 16.sp)
-                            BentoInput(filledHex, { filledHex = it }, "Button hex")
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Page" to backgroundHex, "Button" to filledHex).forEach { (name, hex) ->
+                        val color = hex.removePrefix("#").toLongOrNull(16)?.or(0xFF000000L) ?: 0xFF000000L
+                        BentoInput(hex, { if (name == "Page") backgroundHex = it else filledHex = it },
+                            "$name hex", compact = true, trailing = {
+                                Box(Modifier.size(34.dp).clip(CircleShape).background(Color(color))
+                                    .border(1.dp, b.hairline, CircleShape).clickable { pickedArgb = color; pickColor = name },
+                                    contentAlignment = Alignment.Center) {
+                                    BentoGlyph("palette", size = 16.dp, tint = b.ink, decorated = false)
+                                }
+                            })
                     }
                 }
                 BentoPillButton("Apply custom theme", { appViewModel.setCustomTheme(backgroundHex, filledHex) }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
@@ -434,6 +444,15 @@ fun BentoSettingsScreen(
                 }
             }
         }
+    }
+
+    pickColor?.let { name ->
+        ColorPickerDialog(value = pickedArgb, title = "$name colour", onDismiss = { pickColor = null },
+            onLivePreview = { pickedArgb = it }, onPick = { color ->
+                val hex = String.format(Locale.US, "#%06X", color and 0xFFFFFF)
+                if (name == "Page") backgroundHex = hex else filledHex = hex
+                pickColor = null
+            })
     }
 
     if (workspaceSheet) {

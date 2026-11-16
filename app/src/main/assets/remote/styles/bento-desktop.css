@@ -983,3 +983,40 @@ body { background: var(--page); }
 .b-field { flex: 1 1 240px; }
 .b-field--search { flex: 1 1 100%; }
 .b-field .b-select { padding-right: 0; }
+
+/* Skill artwork stays behind a full-width, left-aligned selection target. */
+.b-workspace--ai .b-region--skills .b-tile .b-ai-skill { padding: 0; }
+.b-workspace--ai .b-ai-skill__text .b-mono { color: inherit; }
+
+/* The AI reference is a skills rail alongside one conversation, not three
+   competing columns. Secondary provider/history controls remain in AI tools. */
+@media (min-width: 801px) {
+  .b-workspace--ai.b-chat-workspace {
+    grid-template-columns: clamp(190px, 22%, 320px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: calc(100dvh - 110px);
+    align-items: stretch;
+  }
+  .b-workspace--ai.b-chat-workspace > .b-region--skills { grid-column: 1; grid-row: 1; min-height: 0; max-height: 100%; }
+  .b-workspace--ai.b-chat-workspace > .b-region--provider { display: none; }
+  .b-workspace--ai.b-chat-workspace > .b-region--conversation {
+    grid-column: 2; grid-row: 1; height: 100%; min-height: 0;
+    grid-template-rows: minmax(0, 1fr); align-content: stretch;
+  }
+  .b-workspace--ai.b-chat-workspace .b-region--conversation > .b-tile { height: 100%; }
+  .b-ai-conversation-head {
+    flex-wrap: nowrap; padding: 16px 20px; border: 0; border-radius: 24px;
+    background: var(--violet); color: var(--on-violet); min-width: 0;
+  }
+  .b-ai-conversation-head__identity { flex: 1; min-width: 0; display: grid; gap: 3px; }
+  .b-ai-conversation-head__identity .b-label { color: inherit; opacity: .7; }
+  .b-ai-conversation-head__identity strong { font: 700 25px/1.1 'Space Grotesk', sans-serif; overflow-wrap: anywhere; }
+  .b-ai-conversation-head .b-chip { background: color-mix(in srgb, var(--on-violet) 14%, transparent); border: 0; color: inherit; }
+  .b-chat-workspace .b-chat-thread {
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: 24px;
+    padding: 16px; max-height: none;
+  }
+  .b-chat-workspace .b-region--conversation > .b-tile > .b-stack:not(.b-chat-thread):not(.b-ai-composer) {
+    max-height: 25dvh; overflow-y: auto; flex-shrink: 1;
+  }
+}

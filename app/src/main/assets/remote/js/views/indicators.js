@@ -193,7 +193,8 @@ export default async function indicatorsView(ctx, container, feature) {
               toast('A script needs code', { tone: 'error' });
               return;
             }
-            event.currentTarget.disabled = true;
+            const buttonEl = event.currentTarget;
+            buttonEl.disabled = true;
             try {
               const saved = await api.post('/api/indicators/library', {
                 id: script?.id || undefined,
@@ -205,7 +206,7 @@ export default async function indicatorsView(ctx, container, feature) {
               await loadLibrary();
             } catch (error) {
               toast(error.message, { tone: 'error' });
-              event.currentTarget.disabled = false;
+              buttonEl.disabled = false;
             }
           },
         }),
@@ -228,7 +229,8 @@ export default async function indicatorsView(ctx, container, feature) {
               toast('A script needs a name', { tone: 'error' });
               return;
             }
-            event.currentTarget.disabled = true;
+            const buttonEl = event.currentTarget;
+            buttonEl.disabled = true;
             try {
               await api.put(`/api/indicators/library/${encodeURIComponent(script.id)}`, { name: draft.name });
               dialog.close();
@@ -236,7 +238,7 @@ export default async function indicatorsView(ctx, container, feature) {
               await loadLibrary();
             } catch (error) {
               toast(error.message, { tone: 'error' });
-              event.currentTarget.disabled = false;
+              buttonEl.disabled = false;
             }
           },
         }),
@@ -354,7 +356,7 @@ export default async function indicatorsView(ctx, container, feature) {
     // The code snapshot stays in the dialog (it is part of "settings" on the
     // phone too), but the declared inputs are what the user actually tunes.
     const draft = { settings: { ...(full.settings || {}) }, code: full.code || '', codeTouched: false };
-    let specs = [];
+    let specs = Array.isArray(full.inputs) ? full.inputs : [];
     const inputsRoot = el('div', { class: 'stack indicator-settings__groups' });
     const loading = mono('Reading the script inputs…');
     const paintInputs = () => {
@@ -375,9 +377,15 @@ export default async function indicatorsView(ctx, container, feature) {
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(spec);
       });
+      const declared = new Set(specs.map((spec) => spec.id));
+      const extra = Object.keys(draft.settings).filter((key) => !declared.has(key));
       render(inputsRoot, [...groups.entries()].map(([group, entries]) => el('section', { class: 'indicator-settings__group' },
         el('div', { class: 'indicator-settings__group-label', text: group.toUpperCase() }),
-        el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))));
+        el('div', { class: 'indicator-settings__grid' }, entries.map((spec) => inputControl(spec))))),
+      extra.length ? el('section', { class: 'indicator-settings__group' },
+        el('div', { class: 'indicator-settings__group-label', text: 'SAVED VALUES' }),
+        el('div', { class: 'indicator-settings__grid' }, extra.map((key) => field({ label: key,
+          value: String(draft.settings[key] ?? ''), onInput: (next) => { draft.settings[key] = next; } })))) : null);
     };
     const inputControl = (spec) => {
       const value = draft.settings[spec.id] ?? spec.default ?? '';
@@ -404,7 +412,7 @@ export default async function indicatorsView(ctx, container, feature) {
               onClick: () => commit(hex),
             }))
             : [el('input', { class: 'indicator-settings__color', type: 'color', value: /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : '#2962ff',
-              'aria-label': spec.title || spec.id, onInput: (event) => commit(event.target.value) })]));
+              'aria-label': spec.title || spec.id, onInput: (event) => { draft.settings[spec.id] = event.target.value; } })]));
       }
       if (kind === 'TIMEFRAME') {
         return el('div', { class: 'indicator-settings__row' }, label,
@@ -433,6 +441,7 @@ export default async function indicatorsView(ctx, container, feature) {
           onInput: (event) => { draft.settings[spec.id] = event.target.value; },
         }));
     };
+    paintInputs();
     const dialog = modal({
       title: full.title,
       rune: '𐰀',
@@ -443,7 +452,7 @@ export default async function indicatorsView(ctx, container, feature) {
           chip(full.visible ? 'visible' : 'hidden'),
           mono(`attached ${fmt.relative(full.createdAt)}`)),
         sectionLabel('', 'Inputs'),
-        loading,
+        loading, inputsRoot,
         el('details', { class: 'indicator-settings__code' },
           el('summary', { text: 'Code snapshot' }),
           field({
@@ -459,7 +468,8 @@ export default async function indicatorsView(ctx, container, feature) {
         button('Run and save', {
           icon: 'check',
           onClick: async (event) => {
-            event.currentTarget.disabled = true;
+            const buttonEl = event.currentTarget;
+            buttonEl.disabled = true;
             try {
               const patch = { settings: draft.settings };
               if (draft.codeTouched && draft.code.trim()) patch.code = draft.code;
@@ -477,24 +487,33 @@ export default async function indicatorsView(ctx, container, feature) {
               renderRun();
             } catch (error) {
               toast(error.message, { tone: 'error' });
-              event.currentTarget.disabled = false;
+              buttonEl.disabled = false;
             }
           },
         }),
       ],
     });
-    // Ask the engine for the declared specs. A run with the *current* settings is
-    // the only route the dashboard has to them, and it is cheap (no network).
+    // Enrich the detail's declarations with a live run if one is available.
     try {
       const probe = await api.post('/api/indicators/run', {
         attachmentId: item.id, symbol: full.symbol || target.symbol, interval: target.interval,
         settings: draft.settings,
       });
-      specs = probe.inputs || [];
+      const combined = [...new Map([...specs, ...(probe.inputs || [])].map((spec) => [spec.id, spec])).values()];
+      const changed = JSON.stringify(combined) !== JSON.stringify(specs);
+      specs = combined;
       lastRun = probe;
-    } catch { specs = []; }
+      if (changed && inputsRoot.contains(document.activeElement)) {
+        const onBlur = () => queueMicrotask(() => {
+          if (!inputsRoot.isConnected || !inputsRoot.contains(document.activeElement)) {
+            inputsRoot.removeEventListener('focusout', onBlur);
+            if (inputsRoot.isConnected) paintInputs();
+          }
+        });
+        inputsRoot.addEventListener('focusout', onBlur);
+      } else if (changed && inputsRoot.isConnected) paintInputs();
+    } catch { /* retain declarations from the attachment detail */ }
     loading.remove();
-    paintInputs();
   }
 
   // ---------------------------------------------------------------------- run

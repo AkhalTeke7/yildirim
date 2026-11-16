@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -165,7 +166,10 @@ internal fun ReplayStartDialog(
     val palette = Dossier.colors
     val scope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!state.downloading) onDismiss() }) {
+    // Keep the prompt's coroutine scope alive until opening succeeds. Closing it
+    // immediately after launch cancels the open and also hides validation errors.
+    LaunchedEffect(state.active) { if (state.active) onDismiss() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!state.downloading && !state.busy) onDismiss() }) {
         Column(
             Modifier
                 .clip(Dossier.corner(14.dp))
@@ -197,8 +201,9 @@ internal fun ReplayStartDialog(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DossierButton(
-                    text = if (state.downloading) "Stop download" else "Download history",
+                    text = if (state.stopping) "Stopping…" else if (state.downloading) "Stop download" else "Download history",
                     onClick = { state.toggleDownload(scope) },
+                    enabled = !state.stopping && (!state.busy || state.downloading),
                 )
                 DossierButton("Delete history", {
                     if (confirmDelete) {
@@ -232,11 +237,9 @@ internal fun ReplayStartDialog(
                 placeholder = "3",
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DossierButton("Start replay", {
-                    state.open(scope)
-                    onDismiss()
-                }, enabled = state.available && !state.downloading && !state.busy)
-                DossierButton("Close", onDismiss, enabled = !state.downloading)
+                DossierButton("Start replay", { state.open(scope) },
+                    enabled = state.available && !state.downloading && !state.busy)
+                DossierButton("Close", onDismiss, enabled = !state.downloading && !state.busy)
             }
             Text(
                 "Play and +1 candle reveal one candle of the chart's selected timeframe; Speed reveals more candles per tick. " +

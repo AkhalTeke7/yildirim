@@ -26,7 +26,11 @@ export { api, query };
  * shelf, so nothing can outlive the change that produced it.
  */
 const MEMO_TTL = 8000;
-const MEMO_NEVER = /\/api\/(markets\/quotes|alerts\/triggered|status|features|replay)/;
+// These resources can change on the phone or via a socket while this browser is
+// idle. In particular, caching checklist GETs replays old ticks over new ones,
+// caching News makes Refresh return an earlier response, and AI threads/skills
+// and provider state can also change on the phone or through another client.
+const MEMO_NEVER = /\/api\/(markets\/quotes|alerts\/triggered|status|features|replay|checklist(?:[/?]|$)|news\/events(?:[/?]|$)|indicators\/chart(?:[/?]|$)|ai(?:[/?]|$))/;
 const memo = new Map();
 
 function memoKey(path, options) {

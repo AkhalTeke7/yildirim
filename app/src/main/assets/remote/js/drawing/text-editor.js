@@ -95,8 +95,8 @@ export function createTextEditor(host, {
   let value = { text: '', fontFamily: fonts[0], fontSize: 16, fontWeight: 500, fontStyle: 'normal', color: '#f0b90b' };
 
   function build() {
-    // The host provides the shared organic badge without making this editor
-    // depend on a particular dashboard. Standalone callers keep plain glyphs.
+    // The host supplies the chart's Classic glyphs without coupling the editor
+    // to a dashboard. Standalone callers also keep plain glyphs.
     const mark = (name, ...paths) => iconFactory ? iconFactory(name, paths, 14, false, 1.8) : glyph(...paths);
     const input = tag('input', {
       class: 'chart-text-editor__input', type: 'text', dir: 'auto', maxlength: limit,

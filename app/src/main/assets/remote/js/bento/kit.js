@@ -74,6 +74,8 @@ export const stack = (...children) => el('div', { class: 'b-stack' }, ...childre
 export const row = (...children) => el('div', { class: 'b-row' }, ...children);
 export const grid = (...children) => el('div', { class: 'b-grid' }, ...children);
 export const scrollRow = (...children) => el('div', { class: 'b-scroll-x' }, ...children);
+/** A single continuous field with its action at the trailing edge. */
+export const continuous = (field, action) => el('div', { class: 'b-continuous' }, field, action);
 
 export const pct = (value, digits = 2) => `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(digits)}%`;
 export const signed = (value, digits = 2) => `${Number(value) >= 0 ? '+' : ''}${Number(value).toFixed(digits)}`;
@@ -845,33 +847,32 @@ export function radialClock(sessions = [], clock = clockNow()) {
   const [hours, minutes] = clock.split(':').map(Number);
   const current = (Number.isFinite(hours) ? hours : 15) + (Number.isFinite(minutes) ? minutes : 0) / 60;
   const angle = (current / 24) * Math.PI * 2 - Math.PI / 2;
-  const rings = [
-    { radius: 76, color: 'var(--accent)', from: 11.5, to: 20.5 },
-    { radius: 62, color: 'var(--mint)', from: 16.5, to: 20.5 },
-    { radius: 62, color: 'var(--rose)', from: 3.5, to: 7.5 },
-    { radius: 48, color: 'var(--ink-soft)', from: 0.5, to: 9.5 },
-  ];
-  const arcs = rings.map((ring) => {
-    const length = ((ring.to - ring.from + 24) % 24) / 24;
-    const circumference = 2 * Math.PI * ring.radius;
-    const rotation = (ring.from / 24) * 360 - 90;
-    return svgEl('circle', {
-      cx: 100, cy: 100, r: ring.radius, fill: 'none', stroke: ring.color,
-      'stroke-width': 10, 'stroke-linecap': 'round',
-      'stroke-dasharray': `${length * circumference} ${circumference}`,
-      transform: `rotate(${rotation} 100 100)`, opacity: .95,
+  // Draw the phone's actual local-time session segments, not decorative hours.
+  const colors = ['var(--accent)', 'var(--mint)', 'var(--rose)', 'var(--ink-soft)'];
+  const arcs = sessions.slice(0, 4).flatMap((session, index) => {
+    const radius = 76 - index * 10;
+    const segments = Array.isArray(session.segments) ? session.segments : [];
+    return segments.map((segment) => {
+      const from = Math.max(0, Math.min(1440, Number(segment.start) || 0));
+      const to = Math.max(from, Math.min(1440, Number(segment.end) || 0));
+      const circumference = 2 * Math.PI * radius;
+      return svgEl('circle', {
+        cx: 100, cy: 100, r: radius, fill: 'none', stroke: colors[index],
+        'stroke-width': 7, 'stroke-linecap': 'round',
+        'stroke-dasharray': `${(to - from) / 1440 * circumference} ${circumference}`,
+        transform: `rotate(${from / 1440 * 360 - 90} 100 100)`, opacity: .95,
+      });
     });
   });
   return el('div', { class: 'b-clock' },
     svgEl('svg', { viewBox: '0 0 200 200', 'aria-hidden': 'true' },
       svgEl('circle', { cx: 100, cy: 100, r: 88, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1 }),
-      svgEl('circle', { cx: 100, cy: 100, r: 76, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 12 }),
-      svgEl('circle', { cx: 100, cy: 100, r: 62, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 12 }),
-      svgEl('circle', { cx: 100, cy: 100, r: 48, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 12 }),
+      ...[76, 66, 56, 46].map((radius) => svgEl('circle', { cx: 100, cy: 100, r: radius, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 7 })),
       ...arcs,
-      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 78, y2: 100 + Math.sin(angle) * 78,
+      // Stop the hand inside the hour labels; paint the numerals last.
+      svgEl('line', { x1: 100, y1: 100, x2: 100 + Math.cos(angle) * 69, y2: 100 + Math.sin(angle) * 69,
         stroke: 'var(--ink)', 'stroke-width': 1.4 }),
-      svgEl('circle', { cx: 100 + Math.cos(angle) * 78, cy: 100 + Math.sin(angle) * 78, r: 4, fill: 'var(--ink)' }),
+      svgEl('circle', { cx: 100 + Math.cos(angle) * 69, cy: 100 + Math.sin(angle) * 69, r: 3, fill: 'var(--ink)' }),
       svgEl('text', { x: 100, y: 16, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '00'),
       svgEl('text', { x: 188, y: 104, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '06'),
       svgEl('text', { x: 100, y: 194, fill: 'var(--ink-dim)', 'font-size': 9, 'text-anchor': 'middle', 'font-family': 'JetBrains Mono' }, '12'),

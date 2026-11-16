@@ -13,13 +13,13 @@ import {
   getProviders, saveProvider, activateProvider, testProvider, removeProvider,
   getSkills, saveSkill, deleteSkill,
 } from '../actions.js';
-import { switchUi, getUiStyle, UI_STYLES } from '../../ui-style.js';
+import { switchUi, UI_STYLES } from '../../ui-style.js';
 import {
   applyBentoTheme, BENTO_THEMES, getBentoTheme, getCustomDraft, previewBentoCustom,
   saveBentoCustom, setBentoTheme,
 } from '../theme.js';
 import {
-  btn, chip, circleBtn, crumb, el, eyebrow, hint, input, label, mono, openSheet,
+  btn, chip, circleBtn, crumb, el, eyebrow, hint, icon, input, label, mono, openSheet,
   render, scrollRow, select, textarea, tile, titleRow, toggle,
 } from '../kit.js';
 
@@ -52,7 +52,7 @@ async function overview(ctx) {
   const keyed = (providers.providers || []).filter((entry) => entry.hasKey).length;
   const custom = (skills.skills || []).filter((entry) => !entry.builtin).length;
   const index = [
-    { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'moon', wide: true,
+    { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'palette', wide: true,
       detail: `Browser theme · ${getBentoTheme()}` },
     { id: 'engine', title: 'Live alert engine', group: 'Alerts', tone: 'teal', icon: 'activity',
       detail: 'Every tick · no polling interval' },
@@ -72,14 +72,15 @@ async function overview(ctx) {
       click: () => ctx.go(`settings/${entry.id}`),
     },
       el('div', { class: 'b-row b-row--between' }, label(entry.group),
-        circleBtn('chevronRight', { size: 'sm', variant: 'plain', label: `Open ${entry.title}` })),
-      el('strong', { class: 'b-tile__value b-tile__value--md', text: entry.title }),
-      hint(entry.detail))),
+        el('span', { class: 'b-settings-index__arrow', 'aria-hidden': 'true' }, icon('chevronRight', 18, { bare: true }))),
+      el('div', { class: 'b-settings-index__body' },
+        el('span', { class: 'b-settings-index__mark' }, icon(entry.icon, 24, { bare: true })),
+        el('div', {}, el('strong', { class: 'b-tile__value b-tile__value--md', text: entry.title }), hint(entry.detail))))),
     tile({ wide: true, pad: 'lg' },
       label('Interface style'),
       el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
         ...UI_STYLES.map((style) => chip(style.label, {
-          active: getUiStyle() === style.id, onClick: () => switchUi(style.id),
+          active: style.id === 'bento', onClick: () => switchUi(style.id),
         }))),
       hint('Browser appearance and phone-backed services.')));
 }
@@ -110,37 +111,54 @@ async function appearance(ctx) {
       el('span', { class: 'b-theme-card__name', text: entry.label }));
   }
 
+  function colorField(name, value, setValue) {
+    let picker;
+    const field = input({ value, label: `${name} hex`, mono: true, badgeSize: 22, onInput: (next) => {
+      setValue(next);
+      if (/^#[0-9a-f]{6}$/i.test(next)) picker.value = next;
+      if (/^#[0-9a-f]{6}$/i.test(background) && /^#[0-9a-f]{6}$/i.test(filled)) previewBentoCustom(background, filled);
+    } });
+    picker = el('input', { type: 'color', class: 'b-custom-color__picker',
+      value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000', 'aria-label': `Pick ${name.toLowerCase()} colour`,
+      onInput: (event) => {
+        setValue(event.target.value);
+        field.value = event.target.value;
+        if (/^#[0-9a-f]{6}$/i.test(background) && /^#[0-9a-f]{6}$/i.test(filled)) previewBentoCustom(background, filled);
+      } });
+    return el('div', { class: 'b-custom-color' }, field, picker);
+  }
+
+  function styleChoice(style) {
+    const bento = style.id === 'bento';
+    return tile({ selected: bento, pad: 'lg', class: `b-style-choice b-style-choice--${style.id}`,
+      click: () => switchUi(style.id) },
+      el('div', { class: 'b-ui-preview', 'aria-hidden': 'true' },
+        el('span', { class: 'b-ui-preview__head' }),
+        el('span', { class: 'b-ui-preview__chart' }, el('i'), el('i'), el('i'), el('i'), el('i')),
+        el('span', { class: 'b-ui-preview__tiles' }, el('i'), el('i'), el('i'))),
+      el('strong', { class: 'b-tile__value b-tile__value--md', text: style.label }),
+      hint(bento ? 'Rounded tiles, bright actions and Bento marks.' : 'The original dossier, compact panels and chart.'));
+  }
+
   function body() {
     return [
       crumb('Settings / Preferences', () => ctx.go('settings')),
       titleRow('Appearance'),
       label('Bento theme'),
       hint('Bento keeps five palettes of its own in this browser; switching one never recolours the other.'),
-      el('div', { class: 'b-grid' }, ...BENTO_THEMES.map((theme) => window.matchMedia('(min-width: 721px)').matches
-        ? themeTile({ ...theme, bg: theme.page }) : el('button', {
-        class: 'b-swatch b-swatch--round', type: 'button', 'aria-label': `Bento theme ${theme.label}`,
-        style: { background: theme.pill }, onClick: () => {
-          active = setBentoTheme(theme.id); ctx.applyTheme?.(theme.id); render(page, ...body());
-          ctx.toast(`${theme.label} theme applied`, { tone: 'ok' });
-        },
-      }))),
+      el('div', { class: 'b-grid' }, ...BENTO_THEMES.map((theme) => themeTile({ ...theme, bg: theme.page }))),
       control('Custom Bento theme', 'Two colours run the whole Bento page, kept in this browser only.',
-        el('div', { class: 'b-grid' },
-          input({ value: background, label: 'Page hex', mono: true, onInput: (value) => {
-            background = value; if (/^#[0-9a-fA-F]{6}$/i.test(value)) previewBentoCustom(background, filled);
-          } }),
-          input({ value: filled, label: 'Button hex', mono: true, onInput: (value) => {
-            filled = value; if (/^#[0-9a-fA-F]{6}$/i.test(value)) previewBentoCustom(background, filled);
-          } })),
+        el('div', { class: 'b-grid b-custom-colors' },
+          colorField('Page', background, (value) => { background = value; }),
+          colorField('Button', filled, (value) => { filled = value; })),
         btn('Apply custom Bento theme', { icon: 'check', wide: true, onClick: () => {
-          saveBentoCustom(background, filled); active = 'custom'; applyBentoTheme('custom');
+          if (!saveBentoCustom(background, filled)) { ctx.toast('Use two six-digit hex colours.', { tone: 'error' }); return; }
+          active = 'custom'; applyBentoTheme('custom');
           ctx.applyTheme?.('custom'); render(page, ...body());
           ctx.toast('Custom theme applied — to Bento only', { tone: 'ok' });
         } })),
       label('Interface style'),
-      el('div', { class: 'b-grid' }, ...UI_STYLES.map((style) => tile({
-        selected: window.matchMedia('(min-width: 721px)').matches ? style.id === 'bento' : getUiStyle() === style.id, art: 'ab', pad: 'lg', click: () => switchUi(style.id),
-      }, el('strong', { class: 'b-tile__value b-tile__value--md', text: style.label }), hint(style.hint)))),
+      el('div', { class: 'b-grid' }, ...UI_STYLES.map(styleChoice)),
     ];
   }
 
@@ -160,14 +178,12 @@ async function engine(ctx) {
       label('Evaluation'), el('span', { class: 'b-tile__value', text: 'Every tick' }),
       hint('Alerts are evaluated on incoming prices. There is no polling interval to tune.')),
     control('Delivery channels', 'A test is a real delivery attempt through the configured bot; the phone alarm really rings.',
-      ...list.map((channel) => el('div', { class: 'b-row b-row--between' },
-        el('span', { text: channel.label || channel.id }),
+      el('div', { class: 'b-channel-list' }, ...list.map((channel) => el('div', { class: 'b-channel-row' },
+        el('strong', { text: channel.label || channel.id }),
         chip(channel.configured ? 'configured' : 'not configured', { sm: true, active: Boolean(channel.configured) }),
-        btn('Test', { sm: true, variant: 'ghost', onClick: () => report(ctx,
-          () => testChannel(channel.id || channel.label), `${channel.label || channel.id} test sent`) }))),
-      !list.length ? hint('No channels reported by the phone.') : null,
-      btn('Ring the phone', { icon: 'bell', wide: true, variant: 'ghost',
-        onClick: () => report(ctx, () => testChannel('Phone'), 'Phone alarm rung') })),
+        btn('Test', { sm: true, variant: 'violet', icon: 'send', ariaLabel: `Test ${channel.label || channel.id}`, onClick: () => report(ctx,
+          () => testChannel(channel.id || channel.label), `${channel.label || channel.id} test sent`) })))),
+      !list.length ? hint('No channels reported by the phone.') : null),
     hint('Delivery tests use your saved credentials.'));
 }
 

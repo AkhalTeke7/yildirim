@@ -161,48 +161,23 @@ assert "[data-badge-tone='quiet']" in css, "dense chrome needs the sheet's quiet
 assert ":is(.b-tool, .b-tool-rail__btn, .b-tools" in css, "a tool rail goes quiet instead of sixteen tints"
 
 # ------------------------------------------------------------------- Bento only
-# Classic's own line stays bare on Classic's document; on the Bento document the
-# very same call draws the sheet's badge, so the chart rail and every shared
-# surface wear the same marks as the phone. The delegation must be a runtime
-# branch — never an unconditional badge — and the bare path must survive.
+# Shared non-chart surfaces still follow the document style. The shared chart
+# deliberately opts into the same Classic glyphs on both documents and phones;
+# check-chart-classic-icons.py and its browser companion cover that exception.
 assert "export function icon(name, size = 15)" in ui_js
-assert "if (isBentoDocument()) {" in ui_js, (
-    "Classic's icon() must choose its drawing from the document, not always badge"
-)
-assert "const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');" in ui_js, (
-    "Classic's own bare glyph must still be drawn on the Classic dashboard"
-)
+assert "if (isBentoDocument()) {" in ui_js, "shared UI must retain Bento badges"
+assert "export function classicIcon(name, size = 15)" in ui_js
+assert "return classicIcon(name, size)" in ui_js
 assert "svg.setAttribute('stroke-width', '1.6')" in ui_js, "the Classic stroke weight is unchanged"
-assert ui_js.index("if (isBentoDocument()) {") < ui_js.index("const svg = document.createElementNS"), (
-    "the Bento branch is the one that returns early"
-)
-assert "document.documentElement.dataset.bentoUi === 'bento'" in chart_js, (
-    "the shared chart must choose its glyph style from the document"
-)
-assert "iconBadge" not in market_js, "Classic's interval star must not import the Bento badge"
+assert "classicIcon as icon" in market_js, "the shared chart opts into bare Classic glyphs"
+assert "iconBadge" not in chart_js, "the chart editor must not select Bento badges"
 assert "iconBadge(name, art ? [] :" in icons_js, "Bento's icon() hands the badge the sheet's own drawing"
 assert "sheetGlyph(art, size, 2)" in icons_js, "a bare sheet glyph skips the badge but keeps the drawing"
 
-# The sheet is the whole vocabulary: the chart's drawing tools ask for marks, and
-# a mark the sheet owns must never fall back to a line icon.
-sheet_names = {name for name, _, _ in glyph_pairs_web}
 legacy_names = set(re.findall(r"^\s{2}(\w+): \[", icons_js, re.M))
-chart_icons = set(re.findall(r"icon: '([A-Za-z][\w]*)'", chart_js))
-assert chart_icons <= (sheet_names | legacy_names), (
-    f"the chart asks for marks the sheet lacks: {sorted(chart_icons - sheet_names - legacy_names)}"
-)
-market_screen_kt = (kotlin / "ui/markets/MarketsScreen.kt").read_text(encoding="utf-8")
-chart_modes_kt = (kotlin / "ui/markets/ChartModes.kt").read_text(encoding="utf-8")
-phone_tools = set(re.findall(r'DrawingTool\.[A-Z]+ to "(\w+)"', market_screen_kt))
-assert phone_tools and phone_tools <= (sheet_names | legacy_names), (
-    f"the phone rail asks for marks the sheet lacks: {sorted(phone_tools - sheet_names - legacy_names)}"
-)
 assert len(legacy_names) >= 150, "the kit's own fallback vocabulary is still complete"
 assert "BENTO_SHEET_GLYPHS.containsKey(name) || PATHS.containsKey(name)" in glyphs_kt, (
-    "the phone's `has()` counts the sheet, so the chart rail never falls back for a sheet mark"
-)
-assert "BentoGlyphPaths.has(icon)" in chart_modes_kt and "BentoGlyph(" in chart_modes_kt, (
-    "Bento's chart rail draws the sheet's badge and falls back to LineIcon"
+    "the phone's `has()` counts both sheet and fallback glyphs"
 )
 
 # ----------------------------------------------------------- native transcription

@@ -64,10 +64,9 @@ export const DESKTOP_TITLES = {
 
 export function desktopSidebar(routes, go, status, browserName, closeMenu) {
   const nav = el('nav', { class: 'b-desktop-sidebar__nav', 'aria-label': 'Desktop destinations' });
-  for (const [group, entries] of [
-    ['The app', routes.filter((route) => !['server', 'capabilities'].includes(route.id))],
-    ['This server', routes.filter((route) => ['server', 'capabilities'].includes(route.id))],
-  ]) {
+  for (const group of ['Trade', 'Journal', 'Tools', 'System']) {
+    const entries = routes.filter((route) => route.group === group);
+    if (!entries.length) continue;
     nav.append(eyebrow(group), ...entries.map((route) => el('a', {
       class: 'b-desktop-link', href: `#/${route.id}`, dataset: { route: route.id }, onClick: closeMenu,
     }, icon(route.icon, 24), el('span', { text: route.title }), icon('chevronRight', 20, { quiet: true }))));

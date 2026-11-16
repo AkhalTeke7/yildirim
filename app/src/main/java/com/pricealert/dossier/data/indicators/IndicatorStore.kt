@@ -244,8 +244,10 @@ class IndicatorStore(
         attachDao.update(stored.copy(visible = visible))
     }
 
-    suspend fun updateSettings(item: ChartIndicatorEntity, settings: Map<String, String>) =
-        attachDao.update(item.copy(settingsJson = IndicatorSettings.encode(settings)))
+    suspend fun updateSettings(item: ChartIndicatorEntity, settings: Map<String, String>) {
+        val stored = attachDao.byId(item.id) ?: return
+        attachDao.update(stored.copy(settingsJson = IndicatorSettings.encode(settings)))
+    }
 
     suspend fun updateAttachmentCodeById(id: String, code: String) {
         val item = attachDao.byId(id) ?: return

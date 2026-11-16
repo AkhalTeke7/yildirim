@@ -225,7 +225,9 @@ assert 'BentoGlyph("grid"' in workspaces
 assert 'BentoCircleButton("search", { filterSheet = true }' in tools
 assert "JournalFilters()" in tools
 assert "viewModel.setFilters(filters.copy(" in tools
-assert "viewModel.replaceSheet(state.groups" in tools
+# The editor stages both lists locally and commits them together on Save.
+assert "mutableStateOf(state.groups)" in tools and "mutableStateOf(state.items)" in tools
+assert "viewModel.replaceSheet(groups, items)" in tools
 assert "viewModel.updateCode(it, codeDraft)" in tools
 assert "current.copy(showWick = value)" in tools
 assert "settingsViewModel.createSkill(" in system

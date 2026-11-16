@@ -728,13 +728,13 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
     }
 
     BentoControlGroup("Folders · ${folders.size}") {
-        BentoInput(folderDraft, { folderDraft = it }, "New folder", placeholder = "November")
-        BentoPillButton("Add folder", {
-            vm.createFolder(folderDraft.trim())
-            notice = "Folder created"
-            folderDraft = ""
-        }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "plus",
-            enabled = folderDraft.isNotBlank())
+        BentoInput(folderDraft, { folderDraft = it }, "New folder", placeholder = "November", compact = true, trailing = {
+            BentoInlineAdd("Add folder", {
+                vm.createFolder(folderDraft.trim())
+                notice = "Folder created"
+                folderDraft = ""
+            }, enabled = folderDraft.isNotBlank())
+        })
         BentoActionChips(folders.map { folder ->
             folder.name to { vm.setFilters(filters.copy(journal = folder.id)) }
         })
@@ -744,13 +744,13 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
     }
 
     BentoControlGroup("Strategies · ${strategies.size}") {
-        BentoInput(strategyDraft, { strategyDraft = it }, "New strategy", placeholder = "BOS retest")
-        BentoPillButton("Add strategy", {
-            vm.addStrategy(strategyDraft.trim())
-            notice = "Strategy added"
-            strategyDraft = ""
-        }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "plus",
-            enabled = strategyDraft.isNotBlank())
+        BentoInput(strategyDraft, { strategyDraft = it }, "New strategy", placeholder = "BOS retest", compact = true, trailing = {
+            BentoInlineAdd("Add strategy", {
+                vm.addStrategy(strategyDraft.trim())
+                notice = "Strategy added"
+                strategyDraft = ""
+            }, enabled = strategyDraft.isNotBlank())
+        })
         BentoActionChips(strategies.map { entity ->
             "Remove ${entity.name}" to { pendingStrategy = entity.name }
         })

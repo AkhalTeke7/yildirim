@@ -889,7 +889,7 @@ See `docs/drawing-phase3.md` for behavior, sync restrictions and verification li
 
 ### Android on-device historical replay
 
-`bash tools/tests/run-histdata-protocol.sh` tests the user-provided EURUSD 2000 ZIP, catalog and form parsing, local fake HTTP requests (including same-origin redirects and HTTP retries), annual-to-monthly fallback, resume, cancellation and reveal-only aggregation. `python3 tools/tests/histdata-sqlite.py` exercises the production schema and SQLite query/rollback assumptions. `bash tools/tests/run-histdata-ui-compile.sh` compiles Android/replay Kotlin against stubs; it is not an Android build. See `docs/backtest-history.md` for limitations and unverified real-device/network behavior.
+`bash tools/tests/run-histdata-protocol.sh` tests the user-provided EURUSD 2000 ZIP, catalog and form parsing, local fake HTTP requests (including same-origin redirects and HTTP retries), annual-to-monthly fallback, resume, cancellation and reveal-only aggregation. `python3 tools/tests/histdata-sqlite.py` exercises the production schema and SQLite query/rollback assumptions. The older `run-histdata-ui-compile.sh` is stale (it references a removed UI source and obsolete stubs); use `run-native-replay.sh` for the focused state/prompt JVM-stub test below. Neither is an Android build. See `docs/backtest-history.md` for limitations and unverified real-device/network behavior.
 
 ### Pine table merging
 
@@ -1120,7 +1120,22 @@ shared provider configuration flow.
 ```sh
 npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
 node tools/tests/bento-classic-chart-browser.cjs
+python3 tools/tests/check-chart-classic-icons.py
+node tools/tests/chart-classic-icons-browser.cjs
 ```
+
+`check-chart-classic-icons.py` compares the native and web Classic drawing-tool
+paths and checks chart-only icon selection; it is a source guard, not an Android
+build or device test. `chart-classic-icons-browser.cjs` compares the rendered
+Classic and Bento chart SVGs on desktop and touch/mobile widths, in the card and
+fullscreen. It checks the toolbar, dynamically recreated reload button, flyouts,
+saved pins, indicators, drawing menu and text editor; draws a box and toggles an
+indicator; checks control slots and four Bento themes; and verifies that badges
+remain on other Bento pages and sheets. It uses sample APIs and can reuse a server via
+`CHART_ICON_PREVIEW_URL`; do not use it against a real phone because it resets
+the sample drawing list. On a real Android device, verify both UI styles in the
+chart card and fullscreen, selected tools and long-press pinning, and light/dark
+and custom themes.
 
 Supersedes the old Bento-specific Markets interaction selectors. Exercises the
 actual shared Classic controller through Bento: grouped/starred/draggable tools,
@@ -1261,3 +1276,31 @@ available on `LD_LIBRARY_PATH`). Set `BENTO_SCREENSHOTS` to save captures or
 `BENTO_PREVIEW_URL` to reuse a server. The Python guard checks native/web glyph
 path parity and native screen wiring; it is not a Kotlin compile or a visual test
 on an Android device.
+
+### Bento request: functional state and replay regressions
+
+```sh
+npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
+node tools/tests/bento-request-browser.cjs
+JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-sessions.sh
+JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-pine-input-discovery.sh
+JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-history-route.sh
+JAVA_HOME=/path/to/jdk KOTLINC=/path/to/kotlinc bash tools/tests/run-native-replay.sh
+```
+
+The Chromium fixture covers queued checklist writes and rollback, sessions
+refresh/disposal, News bounds and phone-zone week/cache rollover, instrument-
+specific ticker marks, indicator input enrichment and failed-run/save retry,
+nested chart sheets, AI skills, providers, history, ordering races and disposal,
+the replay picker's bounds, calendar jumps, time validation and partial buckets,
+and direct-link Appearance/style switching. All API responses are fixtures, not a
+paired phone. `run-sessions.sh` compiles the production session
+clock on the JVM and checks DST wall-clock segments and a cross-midnight
+countdown. The Pine test compiles the input-discovery code in isolation. The
+history route test extracts production replay routes with mocked Ktor, storage
+and journal; the native replay test compiles the production state and prompt
+sources against JVM-shaped Android/Compose stubs. It tests state only, not
+actual Compose rendering. These checks are not an Android build, device test,
+real feed download or live pairing. On Android and a paired browser, verify the
+requested screens, keyboard/sheet behavior, shared persistence and replay with
+real data before release.

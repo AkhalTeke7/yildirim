@@ -18,7 +18,7 @@ import { createSocket } from '../socket.js';
 import { getUiStyle, switchUi } from '../ui-style.js';
 import { applyBentoTheme, BENTO_THEMES, getBentoTheme, setBentoTheme } from './theme.js';
 import {
-  brand, bottomNav, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label,
+  appIcon, brand, bottomNav, btn, chip, circleBtn, el, eyebrow, flower, hint, icon, input, label,
   loading, openSheet, closeSheet, closeAllSheets, render, tile, toast,
 } from './kit.js';
 
@@ -52,7 +52,7 @@ const ROUTES = [
   { menu: false, id: 'indicators', title: 'Indicators', sub: 'Live market chart', group: 'Tools', icon: 'code' },
   { menu: false, id: 'chart-style', title: 'Chart style', sub: 'Live market chart', group: 'Tools', icon: 'palette' },
   { id: 'ai', title: 'AI console', sub: 'AI Console · Dossier Mode', group: 'Tools', icon: 'ai' },
-  { id: 'settings', title: 'Settings', sub: 'Settings & API Keys', group: 'System', icon: 'sliders' },
+  { id: 'settings', title: 'Settings', sub: 'Settings & API Keys', group: 'System', icon: 'settings' },
   { id: 'inbox', title: 'Inbox', sub: 'Announcements', group: 'System', icon: 'inbox' },
   { id: 'feedback', title: 'Feedback', sub: 'Send Feedback', group: 'System', icon: 'send' },
   { id: 'server', title: 'Desktop mode', sub: 'Settings & API Keys', group: 'System', icon: 'desktop' },
@@ -240,8 +240,8 @@ function buildDrawer() {
     ...routes.filter((route) => route.group === group).map((route) => el('button', {
       class: 'b-drawer__item', type: 'button', dataset: { route: route.id },
       onClick: () => { setMenu(false); go(route.id); },
-    }, icon(ICON_BY_ID[route.id] || 'info', 17), el('span', { text: route.title }),
-    el('span', { class: 'b-mono', text: route.id === 'capabilities' ? 'API' : '' })))));
+    }, icon(ICON_BY_ID[route.id] || 'info', 30), el('span', { class: 'b-drawer__item-title', text: route.title }),
+    route.id === 'capabilities' ? el('span', { class: 'b-mono', text: 'API' }) : icon('chevronRight', 20, { quiet: true })))));
 
   liveChip = liveChip || chip('connecting', { sm: true });
   const styleRow = el('div', { class: 'b-drawer__group' },
@@ -261,7 +261,7 @@ function buildDrawer() {
 
   render(drawerEl,
     el('div', { class: 'b-drawer__head' },
-      flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 44 }),
+      appIcon(44),
       el('div', { class: 'b-grow' }, el('div', { class: 'b-brand__name', text: 'Yildirim' }),
         el('span', { class: 'b-brand__sub', text: 'Bento UI' })),
       circleBtn('close', { onClick: () => setMenu(false), size: 'sm' })),
@@ -350,7 +350,13 @@ async function navigate() {
     const module = await (loader ? loader() : VIEWS.capabilities());
     if (ticket !== generation) return;
     const result = await module.default(ctx);
-    if (ticket !== generation) return;
+    if (ticket !== generation) {
+      // A view can finish loading after the user has already navigated away.
+      // Dispose its timers, socket subscriptions and requests even though its
+      // node never made it into the document.
+      try { result?.dispose?.(); } catch { /* the abandoned view is already gone */ }
+      return;
+    }
     const node = result?.node || result;
     node.classList.add('b-route-view', `b-route-view--${id}`);
     if (!cold) node.classList.add('is-swapping');
@@ -407,13 +413,16 @@ function paintConnection() {
 /* -------------------------------------------------------------- gates */
 
 function gate(title, text, action) {
+  const waiting = !action;
   return el('div', { class: 'b-gate' },
-    el('div', { class: 'b-gate__card' },
-      el('div', { class: 'b-row', style: { gap: '12px', marginBottom: '16px' } },
-        flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 44 }),
-        el('div', {}, eyebrow('Yildirim · Bento'), el('h1', { text: title }))),
+    el('div', { class: 'b-gate__card', role: waiting ? 'status' : 'alert', 'aria-live': 'polite' },
+      el('div', { class: 'b-gate__art', 'aria-hidden': 'true' },
+        el('span', { class: 'b-gate__orbit b-gate__orbit--one' }),
+        el('span', { class: 'b-gate__orbit b-gate__orbit--two' }), appIcon(72)),
+      eyebrow('Yildirim · Bento'),
+      el('h1', { text: title }),
       el('p', { text }),
-      action || null));
+      waiting ? el('div', { class: 'b-gate__loading', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')) : action));
 }
 
 function pairingGate(info) {

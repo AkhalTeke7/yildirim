@@ -285,87 +285,105 @@ export default async function indicatorsView(ctx) {
     catch (error) { ctx.toast(error.message, { tone: 'error' }); return; }
     if (disposed) return;
     const draftSettings = { ...(full.settings || {}) };
-    const code = textarea({ value: full.code || '', label: 'Code snapshot' });
+    const targetAtOpen = { ...target, paneIndex };
+    const originalCode = full.code || '';
+    const code = textarea({ value: originalCode, label: 'Code snapshot' });
     code.style.minHeight = '180px';
-    let specs = [];
-    try {
-      // Attachments are stored in a shared symbol scope, so their persisted
-      // interval is not necessarily a chart timeframe. Run on the focused pane.
-      const answer = await runIndicator({ attachmentId: item.id, ...target, paneIndex, settings: draftSettings });
-      specs = answer.inputs || [];
-    } catch { /* plain key/value fields still work */ }
-    const controls = [];
-    const declared = new Set();
-    for (const spec of specs) {
-      if (!spec.id || declared.has(spec.id)) continue;
-      declared.add(spec.id);
-      const kind = String(spec.kind || '').toUpperCase();
-      const title = spec.title || spec.id;
-      const current = String(draftSettings[spec.id] ?? spec.default ?? '');
-      // Saved values must keep their declared controls when the sheet is reopened:
-      // a Boolean is still a switch and an option is still a selectable chip.
-      if (kind === 'BOOL') {
-        const control = toggle(current.toLowerCase() === 'true', (value) => { draftSettings[spec.id] = String(value); });
-        control.setAttribute('aria-label', title);
-        controls.push(tile({ pad: 'sm' }, label(title), control));
-      } else if (Array.isArray(spec.options) && spec.options.length) {
-        const values = spec.options.map(String);
-        if (current && !values.includes(current)) values.push(current);
-        const row = scrollRow();
-        row.setAttribute('role', 'group');
-        row.setAttribute('aria-label', title);
-        const paintOptions = (focus = null) => {
-          const buttons = values.map((value) => {
-            const active = String(draftSettings[spec.id] ?? spec.default ?? '') === value;
-            const button = chip(value, { sm: true, active, onClick: () => {
-              draftSettings[spec.id] = value;
-              paintOptions(value);
-            } });
-            button.setAttribute('aria-pressed', String(active));
-            return button;
-          });
-          render(row, ...buttons);
-          if (focus !== null) buttons.find((button) => button.textContent === focus)?.focus({ preventScroll: true });
-        };
-        paintOptions();
-        controls.push(tile({ pad: 'sm' }, label(title), row));
-      } else {
-        const numeric = kind === 'INT' || kind === 'FLOAT';
-        controls.push(tile({ pad: 'sm' }, label(title),
-          input({ type: numeric ? 'number' : 'text', value: current, label: title,
-            onInput: (value) => { draftSettings[spec.id] = value; } })));
+    // Paint the phone's declarations immediately; a slow live run must never
+    // hold the settings sheet hostage. The run can enrich them afterwards.
+    let specs = Array.isArray(full.inputs) ? full.inputs : [];
+    const controlsRoot = el('div', { class: 'b-stack b-indicator-inputs' });
+    function paintInputs() {
+      const controls = [];
+      const declared = new Set();
+      for (const spec of specs) {
+        if (!spec.id || declared.has(spec.id)) continue;
+        declared.add(spec.id);
+        const kind = String(spec.kind || '').toUpperCase();
+        const title = spec.title || spec.id;
+        const current = String(draftSettings[spec.id] ?? spec.default ?? '');
+        if (kind === 'BOOL') {
+          const control = toggle(current.toLowerCase() === 'true', (value) => { draftSettings[spec.id] = String(value); });
+          control.setAttribute('aria-label', title);
+          controls.push(tile({ pad: 'sm' }, label(title), control));
+        } else if ((Array.isArray(spec.options) && spec.options.length) || kind === 'TIMEFRAME') {
+          const values = (spec.options?.length ? spec.options : ['1', '5', '15', '60', '240', '1D', '1W']).map(String);
+          if (current && !values.includes(current)) values.push(current);
+          const row = scrollRow();
+          row.setAttribute('role', 'group');
+          row.setAttribute('aria-label', title);
+          const paintOptions = (focus = null) => {
+            const buttons = values.map((value) => {
+              const active = String(draftSettings[spec.id] ?? spec.default ?? '') === value;
+              const button = chip(value, { sm: true, active, onClick: () => {
+                draftSettings[spec.id] = value;
+                paintOptions(value);
+              } });
+              button.setAttribute('aria-pressed', String(active));
+              return button;
+            });
+            render(row, ...buttons);
+            if (focus !== null) buttons.find((button) => button.textContent === focus)?.focus({ preventScroll: true });
+          };
+          paintOptions();
+          controls.push(tile({ pad: 'sm' }, label(title), row));
+        } else {
+          const numeric = kind === 'INT' || kind === 'FLOAT';
+          controls.push(tile({ pad: 'sm' }, label(title),
+            input({ type: numeric ? 'number' : 'text', value: current, label: title,
+              onInput: (value) => { draftSettings[spec.id] = value; } })));
+        }
       }
+      // Preserve values for declarations this interpreter cannot yet describe.
+      for (const [key, value] of Object.entries(draftSettings)) {
+        if (declared.has(key)) continue;
+        controls.push(tile({ pad: 'sm' }, label(key),
+          input({ value: String(value), mono: true, label: key, onInput: (next) => { draftSettings[key] = next; } })));
+      }
+      render(controlsRoot, ...(controls.length ? controls : [hint('No declared inputs.')]));
     }
-    // Retain inputs from older/newer scripts even if the interpreter could not
-    // return their declarations; saving must not silently discard their values.
-    for (const [key, value] of Object.entries(draftSettings)) {
-      if (declared.has(key)) continue;
-      controls.push(tile({ pad: 'sm' }, label(key),
-        input({ value: String(value), mono: true, label: key, onInput: (next) => { draftSettings[key] = next; } })));
-    }
-    if (disposed) return;
-    openSheet({ eyebrow: 'Attached study', title: item.title || item.name || 'Settings',
+    paintInputs();
+    const sheetUi = openSheet({ eyebrow: 'Attached study', title: item.title || item.name || 'Settings',
       body: el('div', { class: 'b-stack' },
-        tile({ wide: true, pad: 'lg' }, label('Inputs'),
-          ...(controls.length ? controls : [hint('No declared inputs.')]), label('Code'), code),
+        tile({ wide: true, pad: 'lg' }, label('Inputs'), controlsRoot, label('Code'), code),
         btn('Overlay', { wide: true, variant: 'ghost', onClick: async () => {
           const answer = await act(() => updateAttachment(item.id, { overlay: !full.overlay }), 'Overlay updated');
-          if (answer.ok) ctx.closeSheet();
+          if (answer.ok) sheetUi.close();
         } }),
         btn(hidden.has(item.id) ? 'Show on this chart' : 'Hide on this chart', { wide: true, variant: 'ghost', onClick: async () => {
           const answer = await act(() => hideAttachment(item.id, {
-            ...target, hidden: !hidden.has(item.id),
+            symbol: targetAtOpen.symbol, interval: targetAtOpen.interval, hidden: !hidden.has(item.id),
           }), 'Visibility updated');
-          if (answer.ok) ctx.closeSheet();
+          if (answer.ok) sheetUi.close();
         } }),
-        btn('Save settings', { icon: 'check', wide: true, onClick: async () => {
+        btn('Save settings', { icon: 'check', wide: true, onClick: async (event) => {
+          const changedCode = code.value !== originalCode;
+          if (changedCode && !code.value.trim()) { ctx.toast('Code cannot be empty', { tone: 'error' }); return; }
+          const buttonEl = event.currentTarget;
+          buttonEl.disabled = true;
           const answer = await report(ctx, () => updateAttachment(item.id,
-            { settings: draftSettings, ...(code.value.trim() ? { code: code.value } : {}) }), 'Study settings saved');
-          if (!answer.ok) return;
-          await runIndicator({ attachmentId: item.id, ...target, paneIndex, settings: draftSettings }).catch(() => {});
-          ctx.closeSheet();
+            { settings: draftSettings, ...(changedCode ? { code: code.value } : {}) }), 'Study settings saved');
+          if (!answer.ok) { buttonEl.disabled = false; return; }
+          sheetUi.close();
+          runIndicator({ attachmentId: item.id, ...targetAtOpen, settings: draftSettings }).catch(() => {});
           await reload();
         } })) });
+
+    runIndicator({ attachmentId: item.id, ...targetAtOpen, settings: { ...draftSettings } }).then((answer) => {
+      if (disposed || !sheetUi.panel.isConnected || !answer.inputs?.length) return;
+      const combined = [...new Map([...specs, ...answer.inputs].map((spec) => [spec.id, spec])).values()];
+      if (JSON.stringify(combined) === JSON.stringify(specs)) return;
+      specs = combined;
+      if (controlsRoot.contains(document.activeElement)) {
+        const onBlur = () => queueMicrotask(() => {
+          if (!controlsRoot.isConnected || !controlsRoot.contains(document.activeElement)) {
+            controlsRoot.removeEventListener('focusout', onBlur);
+            if (controlsRoot.isConnected) paintInputs();
+          }
+        });
+        controlsRoot.addEventListener('focusout', onBlur);
+      } else paintInputs();
+    }).catch(() => { /* declared inputs and saved fields stay editable offline */ });
   }
 
   await reload();

@@ -681,7 +681,7 @@ private fun QuickIndicatorList(
         Row(Modifier.semantics { contentDescription = if (expanded) "Collapse indicators" else "Expand indicators" }
             .clickable { onExpanded(!expanded) }.padding(horizontal = 11.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            BentoIcon(Icons.Filled.Timeline, contentDescription = null, tint = b?.inkSoft ?: palette.muted, modifier = Modifier.size(15.dp))
+            Icon(Icons.Filled.Timeline, contentDescription = null, tint = b?.inkSoft ?: palette.muted, modifier = Modifier.size(15.dp))
             Text("Indicators · ", Modifier.padding(start = 6.dp), fontSize = 11.sp, color = b?.ink ?: palette.bone)
             Text("${indicators.size}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = b?.accent ?: palette.accent)
             Text("  ${if (expanded) "⌃" else "⌄"}", fontSize = 11.sp, color = b?.inkDim ?: palette.muted)
@@ -696,14 +696,14 @@ private fun QuickIndicatorList(
                         color = if (visible) palette.bone else palette.muted)
                     Box(Modifier.size(36.dp).clip(Dossier.corner(5.dp))
                         .clickable { onVisibility(item.id) }, contentAlignment = Alignment.Center) {
-                        BentoIcon(if (visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        Icon(if (visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                             contentDescription = "${if (visible) "Hide" else "Show"} ${item.title}",
                             tint = if (visible) palette.bone else palette.muted, modifier = Modifier.size(17.dp))
                     }
                     if (item.id in tables) Box(Modifier.size(36.dp).clip(Dossier.corner(5.dp))
                         .background(if (item.id in expandedTables) palette.panel2 else Color.Transparent)
                         .clickable { onTable(item.id) }, contentAlignment = Alignment.Center) {
-                        BentoIcon(Icons.Filled.GridView, contentDescription = "${if (item.id in expandedTables) "Collapse" else "Show"} table for ${item.title}",
+                        Icon(Icons.Filled.GridView, contentDescription = "${if (item.id in expandedTables) "Collapse" else "Show"} table for ${item.title}",
                             tint = palette.bone, modifier = Modifier.size(17.dp))
                     }
                 }
@@ -1810,7 +1810,8 @@ private fun MarketCard(
         )
     }
     if (replayPrompt && replay != null) {
-        ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
+        if (bentoFrame) BentoReplayStartSheet(replay, market.pair, onDismiss = { replayPrompt = false })
+        else ReplayStartDialog(replay, market.fixed, market.pair, onDismiss = { replayPrompt = false })
     }
     if (colorSheet) {
         ChartLookDialog(
@@ -2055,7 +2056,7 @@ private fun DrawingMenuCard(
                 Modifier.size(30.dp).semantics { contentDescription = dragContentDescription },
                 contentAlignment = Alignment.Center,
             ) {
-                BentoIcon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.DragIndicator, contentDescription = null, tint = palette.dim, modifier = Modifier.size(18.dp))
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
@@ -2102,7 +2103,7 @@ private fun DrawingMenuItem(
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BentoIcon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = iconTint ?: ink, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Text(label, modifier = Modifier.weight(1f), maxLines = 1,
                 fontFamily = Dossier.fonts.inter, fontSize = 12.5.sp, color = ink)

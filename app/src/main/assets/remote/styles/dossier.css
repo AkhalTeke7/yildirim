@@ -1954,38 +1954,10 @@ td.mono-cell {
 .chart-interval-select__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* Interval dropdown list items */
-/* Timeframe panel: one family per section, a real star with an animated fill. */
-.chart-interval-list {
-  display: flex; flex-direction: column;
-  min-width: min(232px, 100%); max-height: 62vh; overflow-y: auto;
-  padding: 4px 0; overscroll-behavior: contain;
-  scrollbar-width: thin;
-  /* V5: long timeframe lists scroll independently and soften at both edges. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
-}
-.chart-interval-family { display: flex; flex-direction: column; }
-.chart-interval-family__items { display: flex; flex-direction: column; }
-.chart-interval-family + .chart-interval-family { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
-.chart-interval-family__label {
-  display: flex; align-items: center; gap: 7px;
-  padding: 8px 16px 4px;
-  font: 700 8.5px/1 'JetBrains Mono', monospace;
-  letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
-}
-.chart-interval-item {
-  display: flex; align-items: center; gap: 8px;
-  width: 100%; padding: 0; border: 0; background: transparent; color: var(--bone);
-}
-.chart-interval-item:hover { background: var(--panel-2); }
-.chart-interval-item__pick {
-  flex: 1 1 auto; min-width: 0; display: flex; align-items: center;
-  padding: 9px 4px 9px 16px; border: 0; background: transparent;
-  color: inherit; font-size: 13px; text-align: start; cursor: pointer;
-  font-family: 'Inter', sans-serif;
-}
-.chart-interval-item__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chart-interval-item--active { background: var(--filled); color: var(--on-filled); border-radius: 8px; }
+.chart-interval-list { display: flex; flex-direction: column; }
+.chart-interval-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 16px; border: 0; background: transparent; color: var(--bone); font: 600 13px 'JetBrains Mono', 'Vazirmatn', monospace; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; }
+.chart-interval-item:hover { background: var(--panel-2); color: var(--up); }
+.chart-interval-item--active { background: var(--filled); color: var(--on-filled); }
 .chart-interval-item--active:hover { background: var(--filled); }
 .chart-interval-item--active .chart-interval-item__star { color: var(--on-filled); opacity: .72; }
 .chart-interval-item--active .chart-interval-item__star.is-on { color: var(--on-filled); opacity: 1; }

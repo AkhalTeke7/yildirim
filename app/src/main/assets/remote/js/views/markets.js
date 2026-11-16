@@ -1748,104 +1748,51 @@ export default async function marketsView(ctx, container, feature) {
     renderStatus();
   }
 
-  /**
-   * Which family a timeframe belongs to, for the grouped list.
-   *
-   * The panel is read the way a trader thinks about time: seconds, minutes,
-   * hours, days. One alphabetical column of fifteen codes made `45M` sit next to
-   * `4H` with nothing to say they are different magnitudes.
-   */
-  const intervalFamily = (entry) => {
-    const value = String(entry.value || '');
-    const label = String(entry.label || value).toLowerCase();
-    if (/^\d+$/.test(value) && Number(value) <= 3 && label.includes('s') && !label.includes('m')) return 'Seconds';
-    if (/s$/i.test(value) || /second/.test(label)) return 'Seconds';
-    if (value === '1D' || /day/.test(label)) return 'Days';
-    if (/^\d+h$/i.test(value) || /hour/.test(label) || /^\dH$/i.test(value)) return 'Hours';
-    return 'Minutes';
-  };
-  const INTERVAL_FAMILY_ORDER = ['Seconds', 'Minutes', 'Hours', 'Days'];
-
-  /** The star, as a real glyph so the fill can animate. */
-  const starGlyph = (starred) => {
-    const node = el('span', {
-      class: `chart-interval-item__star-glyph${starred ? ' is-on' : ''}`,
-      'aria-hidden': 'true',
-    });
-    // Classic draws the bare star; the Bento flower badge is Bento-only.
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('width', '17');
-    svg.setAttribute('height', '17');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '1.3');
-    svg.setAttribute('stroke-linejoin', 'round');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', 'M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5L2.6 9.4l6.5-.9z');
-    svg.appendChild(path);
-    node.append(svg);
-    return node;
-  };
+  const starOutline = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>';
+  const starFilled = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.69l2.65 7.25 7.72 1.12-5.57 5.57 1.12 7.72-7.25-2.65-7.25 2.65 1.12-7.72-5.57-5.57 7.72-1.12z"/></svg>';
 
   function openIntervalList() {
     const current = focusedSnapshot();
     if (intervalDropdown) return;
-    const families = new Map();
-    intervals.forEach((entry) => {
-      const family = intervalFamily(entry);
-      if (!families.has(family)) families.set(family, []);
-      families.get(family).push(entry);
+    const items = [...intervals].sort((a, b) => {
+      const aStar = starredIntervals.has(a.value) ? 0 : 1;
+      const bStar = starredIntervals.has(b.value) ? 0 : 1;
+      return aStar - bStar || intervals.indexOf(a) - intervals.indexOf(b);
     });
-    const sections = INTERVAL_FAMILY_ORDER
-      .filter((family) => families.has(family))
-      .map((family) => el('section', { class: 'chart-interval-family' },
-        el('div', { class: 'chart-interval-family__label' }, icon('clock', 15),
-          el('span', { text: family.toUpperCase() })),
-        el('div', { class: 'chart-interval-family__items' },
-          ...families.get(family).map((entry) => {
-            const starred = starredIntervals.has(entry.value);
-            const active = entry.value === current.interval;
-            const star = el('button', {
-              class: `chart-interval-item__star${starred ? ' is-on' : ''}`,
-              type: 'button',
-              'aria-pressed': String(starred),
-              'aria-label': starred ? `Remove ${entry.label} from favourites` : `Add ${entry.label} to favourites`,
-              title: starred ? 'Unstar timeframe' : 'Star timeframe',
-              onClick: (event) => {
-                event.stopPropagation();
-                const next = !starredIntervals.has(entry.value);
-                if (next) starredIntervals.add(entry.value); else starredIntervals.delete(entry.value);
-                try { localStorage.setItem(STARRED_INTERVALS_KEY, JSON.stringify([...starredIntervals])); } catch { /* private mode */ }
-                const glyph = star.querySelector('.chart-interval-item__star-glyph');
-                glyph?.classList.remove('is-pop', 'is-off');
-                if (glyph) {
-                  glyph.classList.toggle('is-on', next);
-                  // Restart the pop without destroying the focused button or scroll position.
-                  void glyph.offsetWidth;
-                  glyph.classList.add(next ? 'is-pop' : 'is-off');
-                }
-                star.setAttribute('aria-pressed', String(next));
-                star.setAttribute('aria-label', `${next ? 'Remove' : 'Add'} ${entry.label} ${next ? 'from' : 'to'} favourites`);
-                star.title = next ? 'Unstar timeframe' : 'Star timeframe';
-                star.classList.toggle('is-on', next);
-                renderIntervals();
-              },
-            }, starGlyph(starred));
-            return el('div', {
-              class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
-              role: 'presentation',
-            },
-            el('button', {
-              class: 'chart-interval-item__pick', type: 'button',
-              'aria-current': active ? 'true' : 'false',
-              onClick: () => {
-                openChart(null, entry.value);
-                intervalDropdown?.close();
-                intervalDropdown = null;
-              },
-            }, el('span', { class: 'chart-interval-item__label', text: entry.label })), star);
-          }))));
+    const rows = items.map((entry) => {
+      const starred = starredIntervals.has(entry.value);
+      const active = entry.value === current.interval;
+      return el('button', {
+        class: `chart-interval-item${active ? ' chart-interval-item--active' : ''}`,
+        type: 'button',
+        onClick: (event) => {
+          event.stopPropagation();
+          openChart(null, entry.value);
+          intervalDropdown.close();
+          intervalDropdown = null;
+        },
+      },
+      el('button', {
+        class: 'chart-interval-item__star',
+        type: 'button',
+        'aria-pressed': String(starred),
+        title: starred ? 'Remove favorite' : 'Add favorite',
+        onClick: (event) => {
+          event.stopPropagation();
+          if (starred) starredIntervals.delete(entry.value);
+          else starredIntervals.add(entry.value);
+          try { localStorage.setItem(STARRED_INTERVALS_KEY, JSON.stringify([...starredIntervals])); } catch { /* private mode */ }
+          renderIntervals();
+          intervalDropdown.close();
+          intervalDropdown = null;
+          openIntervalList();
+        },
+        text: starred ? '★' : '☆',
+      }),
+      el('span', { class: 'chart-interval-item__label', text: entry.label }),
+      active ? el('span', { class: 'chart-interval-item__active', text: '●' }) : null,
+      );
+    });
     intervalDropdown = modal({
       title: 'Timeframe',
       body: el('div', { class: 'chart-interval-list' }, ...sections),

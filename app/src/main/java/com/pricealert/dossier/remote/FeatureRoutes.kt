@@ -48,11 +48,13 @@ import com.pricealert.dossier.data.journal.JournalResolver
 import com.pricealert.dossier.ui.journal.analyzeJournal
 import com.pricealert.dossier.ui.journal.decodeJournalImage
 import com.pricealert.dossier.ui.journal.journalOutcome
+import com.pricealert.dossier.ui.journal.journalDirection
 import com.pricealert.dossier.ui.journal.JOURNAL_PAIRS
 import com.pricealert.dossier.ui.journal.JournalImageRef
 import com.pricealert.dossier.ui.journal.encodeJournalImages
 import com.pricealert.dossier.ui.journal.encodeJournalStrategies
 import com.pricealert.dossier.ui.journal.journalImages
+import com.pricealert.dossier.ui.journal.journalMatchesSearch
 import com.pricealert.dossier.ui.journal.journalStrategies
 import com.pricealert.dossier.ui.journal.journalTradeDate
 import com.pricealert.dossier.ui.journal.parseJournalDate
@@ -1620,12 +1622,14 @@ private fun Route.journalRoutes(deps: ServerDeps) {
                     (outcome.isBlank() || journalOutcome(trade) == outcome) &&
                     (strategy.isBlank() || strategy in journalStrategies(trade)) &&
                     (since == null || journalTradeDate(trade) >= since) &&
-                    (search.isBlank() || listOf(trade.pair, trade.note, trade.tags, trade.strategy,
-                        journalStrategies(trade).joinToString(" ")).joinToString(" ").contains(search, ignoreCase = true))
+                    journalMatchesSearch(trade, search)
             }
             call.json(
                 RemoteJson.stats(analyzeJournal(trades))
                     .put("totalTrades", trades.size)
+                    // Day sheets use this exact selection rather than guessing the
+                    // phone's timezone, search grammar or calendar-day cutoff.
+                    .put("tradeIds", JSONArray(trades.map { it.id }))
                     .put("days", days ?: JSONObject.NULL)
                     .put("journal", effectiveJournal ?: "all")
             )
@@ -1723,7 +1727,7 @@ private const val RELAYED_IMAGE_PIXELS = 2400
 
 /**
  * Request body -> [TradeEntity], mirroring the phone's trade sheet field by field:
- * `Long`/`Short`, `WIN`/`LOSS`/`BE`, up to six image slots, `journalDate` as
+ * `Long`/`Short`/`Analysis`, outcomes, up to six image slots, `journalDate` as
  * `yyyy-MM-dd`. Keys that are absent keep the stored value, so a partial `PUT`
  * never blanks a field the browser did not send.
  */
@@ -1733,10 +1737,12 @@ private suspend fun tradeFromBody(app: PriceAlertApp, body: JSONObject, initial:
         if (body.has(key) && !body.isNull(key)) body.text(key, max) else current
 
     val pair = field("pair", initial?.pair ?: JOURNAL_PAIRS.first(), Limits.NAME)
-    val direction = when (field("direction", initial?.direction ?: "Long", 8).lowercase(Locale.ROOT)) {
-        "short", "sell", "s" -> "Short"
-        else -> "Long"
-    }
+    // Captures with no position have direction Analysis, not Long. A partial
+    // edit must also retain an existing legacy direction rather than rewrite it.
+    val direction = journalDirection(
+        if (body.has("direction") && !body.isNull("direction")) body.text("direction", 8) else null,
+        initial?.direction,
+    )
     // `OPEN` / `ANALYSIS` are real states, not breakevens: a position tool that is
     // still on the chart and a snapshot with no position at all. Collapsing them to
     // `BE` here is what made every idea sent from the chart read as a breakeven
@@ -3156,8 +3162,8 @@ private fun themesJson(active: String): JSONArray {
 
 /**
  * The announcements the admin panel sent this phone. The browser reads the very list the
- * Inbox screen draws; reading one here marks it read on the phone too. Pictures are
- * plain https links to the admin Worker, which the browser fetches itself.
+ * Inbox screen draws; reading one here marks it read on the phone too. The phone relays
+ * validated Worker images to the paired dashboard without exposing its token to the Worker.
  */
 private fun Route.inboxRoutes(deps: ServerDeps) {
     route("/api/inbox") {
@@ -3173,6 +3179,7 @@ private fun Route.inboxRoutes(deps: ServerDeps) {
             call.require(deps) ?: return@post
             val body = call.bodyObject()
             val store = com.pricealert.dossier.data.admin.InboxStore
+            store.load(deps.app)
             if (body.optBoolean("all", false)) {
                 store.markAllRead(deps.app)
             } else {
@@ -3180,6 +3187,47 @@ private fun Route.inboxRoutes(deps: ServerDeps) {
                 if (ids != null) store.markRead(deps.app, (0 until ids.length()).map { ids.optLong(it) })
             }
             call.json(inboxJson())
+        }
+        // The browser must never follow a Worker image redirect or attach its
+        // pairing token to the Worker. Fetch through the same validated,
+        // non-redirecting image loader used by the native article sheet instead.
+        get("image/{imageId}") {
+            call.require(deps) ?: return@get
+            val token = call.parameters["imageId"].orEmpty()
+            if (!Regex("^[A-Za-z0-9_-]+$").matches(token)) {
+                call.fail(HttpStatusCode.NotFound, "Invalid announcement image")
+                return@get
+            }
+            val image = com.pricealert.dossier.data.admin.AdminImages.load("/api/img/$token", maxDim = 1280)
+            if (image == null) {
+                call.fail(HttpStatusCode.NotFound, "Announcement image unavailable")
+                return@get
+            }
+            // The bitmap belongs to AdminImages' cache; do not recycle it here.
+            val bytes = withContext(Dispatchers.IO) {
+                ByteArrayOutputStream().use { out ->
+                    if (image.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else ByteArray(0)
+                }
+            }
+            if (bytes.isEmpty()) {
+                call.fail(HttpStatusCode.BadGateway, "Announcement image could not be encoded")
+                return@get
+            }
+            call.respondBytes(bytes, ContentType.Image.PNG)
+        }
+        // A dashboard CTA is the same action as a phone CTA: queue it for the
+        // next admin sync, but never let a browser invent a message receipt.
+        post("clicked") {
+            call.require(deps) ?: return@post
+            val id = call.bodyObject().optLong("id", 0L)
+            val store = com.pricealert.dossier.data.admin.InboxStore
+            store.load(deps.app)
+            if (id <= 0L || store.items.value.none { it.id == id }) {
+                call.fail(HttpStatusCode.NotFound, "Announcement not found")
+                return@post
+            }
+            store.queueReceipt(deps.app, "clicked", listOf(id))
+            call.ok("Action recorded")
         }
         delete {
             call.require(deps) ?: return@delete
@@ -3193,6 +3241,9 @@ private fun inboxJson(): JSONObject {
     val items = com.pricealert.dossier.data.admin.InboxStore.items.value
     val gate = com.pricealert.dossier.data.admin.FeatureGate
     return JSONObject()
+        // The dashboard is served by the phone, not by the Worker that owns
+        // announcement images. Its origin comes from trusted app configuration.
+        .put("workerOrigin", com.pricealert.dossier.data.admin.AdminConfig.BASE_URL)
         .put("enabled", gate.isEnabled("inbox"))
         .put("message", if (gate.isEnabled("inbox")) "" else gate.message("inbox"))
         .put("unread", items.count { !it.read })

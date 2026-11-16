@@ -166,20 +166,10 @@ fun LineIcon(
     strokeWidth: Float = 1.6f,
 ) {
     val paths = remember(name) { LineIconPaths.paths(name) }
-    Canvas(modifier.size(size)) {
-        val factor = this.size.minDimension / 24f
-        scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
-            val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            paths.forEach { path -> drawPath(path = path, color = tint, style = stroke) }
-        }
-    }
+    LineIconCanvas(paths, tint, strokeWidth, modifier.size(size))
 }
 
-/**
- * As [LineIcon], but the caller's modifier owns the size. Needed where a Material
- * `Icon` was called with `Modifier.size(14.dp)` and the Bento replacement has to
- * keep that exact box instead of forcing the default 20dp.
- */
+/** The caller's modifier owns the size. */
 @Composable
 fun LineIconAt(
     name: String,
@@ -188,6 +178,11 @@ fun LineIconAt(
     strokeWidth: Float = 1.6f,
 ) {
     val paths = remember(name) { LineIconPaths.paths(name) }
+    LineIconCanvas(paths, tint, strokeWidth, modifier)
+}
+
+@Composable
+private fun LineIconCanvas(paths: List<Path>, tint: Color, strokeWidth: Float, modifier: Modifier) {
     Canvas(modifier) {
         val factor = this.size.minDimension / 24f
         scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {

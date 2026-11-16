@@ -2,7 +2,7 @@
 
 Bento is a **complete second UI** for Yildirim: native Compose screens on the
 phone and an independent document in the remote browser. Classic remains
-available through the UI-style switch, but no Bento feature depends on it. The
+available through the UI-style switch, but no Bento feature requires switching to it. The
 rejected states were a "Full analysis pages" pill, an "Expand" escape hatch and
 a dark `ALERT CONSOLE` tile that mounted Classic's `AlertScreen` inside Bento.
 Those are gone. Bento does not mount a Classic screen in a coloured box, does
@@ -14,11 +14,13 @@ fixtures in place of phone data.
 | Classic | `AppScaffold.kt` + `ui/*` screens | `/` (`index.html`) | `styles/dossier.css` | `js/views/` |
 | Bento | `BentoAppScaffold.kt` + `ui/bento/*` | `/bento.html` | `styles/bento.css` | `js/bento/views/` |
 
-The one shared surface is the live chart card (`BentoChartWorkspace` →
-`MarketCard`) and the shared browser `chart.js` canvas. It is the chart itself,
-not a second shell. Everything else — lists, editors, sheets, toolbars, clocks,
-calendars, share cards, replay controls — is Bento chrome wired to the same
-ViewModels, Ktor routes and `/api/*` payloads.
+The live chart card (`BentoChartWorkspace` → `MarketCard`) and browser
+`chart.js` canvas are shared chart surfaces, not a second shell. On the phone,
+the journal's add/edit sheet also reuses the complete `JournalTradeForm` in
+Bento styling: strategy selection, validation and image slots therefore behave
+like Classic, without mounting the Classic journal screen. Lists, sheets,
+toolbars, clocks, calendars and replay controls remain Bento chrome wired to the
+same ViewModels, Ktor routes and `/api/*` payloads.
 
 ## Choosing a style
 
@@ -45,6 +47,198 @@ five-palette axis in `js/bento/theme.js`. Bento Settings can change the
 phone-wide theme through `PUT /api/settings`, while a Bento palette stays in the
 browser. Neither axis overwrites the other. Custom themes use the same
 contrast-derived arithmetic in `theme-custom.js`.
+
+## One icon sheet, and it belongs to Bento
+
+The Bento glyphs come from the approved icon sheet (`Bento Journal` · screen 5 ·
+"Icon set"): **sixteen badge silhouettes** and **sixty-nine two-tone glyphs**, and
+no two icons wear the same pair.
+
+| Piece | Where it comes from | Notes |
+| --- | --- | --- |
+| silhouette | the sheet's `sh0`…`sh15` | flower, blob, squircle, cloud, circle, diamond, hex, rosette, bloom, leaf, pill, octagon, shield, quarter, sun, cross — plus the kit's scalloped `wave` |
+| tint | the sheet's six pastels | peach `pe`, amber `am`, mint `mi`, lilac `la`, sky `sk`, rose `ro` |
+| ink | the sheet's deep ink | `#1b1426`, always — a tint is a backing, the ink is the readable half |
+| glyph | the sheet's 24-unit drawing | a 28 % backing tone under one 2.2 line, with the odd solid dot for an eye |
+
+The pair is the *meaning*: `markets` is the sky circle, `journal` the peach
+diamond, `trash` the rose squircle, `globe` the sky rosette. `icon(name, size)` and
+`BentoGlyph(name, size)` read the pair from the sheet, so a screen that asks for a
+mark gets the sheet's own drawing instead of deciding a colour per call site.
+
+Four voices still exist, and they win over the pair:
+
+| Voice | Badge | Ink | Used for |
+| --- | --- | --- | --- |
+| the sheet's pair | the icon's silhouette and tint | the sheet's deep ink | every resting icon |
+| `on` | the palette's action colour | its inverted ink | the control that is on (and active parents, via CSS) |
+| `danger` | the palette's rose, always on the tilted squircle | a light rose ink | delete, warning, stop |
+| `off` | a dimmed pair | a dimmed ink | disabled controls |
+
+Dense chrome goes **quiet** instead of taking sixteen tints: `bento.css` paints a
+badge inside a tool rail, a segmented control or a `b-tools` row in the palette's
+resting flower, and `BentoGlyph(quiet = true)` does the same on the phone. That is
+the sheet's own "quiet" row — a toolbar is a column of marks, not a swatch board.
+
+**The mark is large.** The sheet prints a pictogram, not a stamp: the 24-unit
+glyph is scaled 2.9 and centred, so it fills 70 % of the badge instead of the
+middle half — the phone's `BentoGlyph` fills `0.70f` of the same box. Sizing is
+the container's job, and the container is sized like a mark: a field badge is
+52 px (66 px in the search field), a circle button's badge takes most of its
+circle, a rail row's icon is 32 px, and a settings rail's is 44 px. No screen
+gets a tiny glyph inside a big tile, and no screen draws the same glyph twice —
+the search field's badge *is* its pictogram.
+
+The sheet is **vectors end to end**. Every silhouette is one of three primitives
+(circles, rounded squares with the sheet's rotations, closed paths that are a fill
+plus a fat round-joined line) and every glyph is a path, so the same icon is drawn
+at 14 px in a list and at 120 px as a hero mark by the same maths: nothing is a
+bitmap that goes soft when it is enlarged. `js/bento/icon-sheet.js` and
+`BentoIconSheet.kt` are the two copies of the same numbers, and
+`tools/tests/check-bento-icons.py` fails if a name, a silhouette, a tint or an ink
+drifts between them.
+
+The palette's flower is still a token, not a fixed pastel: `bento.css` defines the
+eight `--bento-icon-*` values inside each `[data-bento-theme]` block — night keeps
+a dark violet flower with a light glyph, Day a soft lavender with dark ink, Dawn a
+plum, Navy a deep blue — and `js/bento/theme.js` **derives** the same eight for
+Custom (`badgePair()`), moving the flower away from its ink until the pair clears
+4.5:1. The six tints are palette-independent, and the sheet's ink on every tint
+clears 9:1, so a tinted badge reads on all five palettes. `BentoPalette.kt`
+carries the identical eight icon values per palette and the same solve for Custom.
+
+The badge is **Bento-only**. Classic's `js/ui.js` draws bare 1.6-stroke glyphs,
+`LineIcons.kt` and `BentoIcon` in Classic mode do the same, and the shared
+`chart.js` picks its factory from `document.documentElement.dataset.bentoUi`, so
+the same chart module shows sheet badges on `/bento.html` and plain glyphs on `/`.
+`icon(name, size, { state, tone, shape, quiet })` and
+`BentoGlyph(..., state = …, shape = …, quiet = …)` expose the voices; semantic
+names (`trash`, `alert`, `bug`, …) still pick `danger` on their own.
+
+The sheet is the **whole vocabulary**, not just the drawer: the drawing tools the
+chart asks for are drawn as marks too — `cursor`, `trend`, `ray`, `extended`,
+`hline`, `vline`, `rect`, `ellipse`, `fib`, `channel`, `measure`,
+`longPosition`, `shortPosition`, `eraser`, the level cues `arrowUpBar` /
+`arrowDownBar`, and the style rows `group` / `ungroup` / `lineStyle` /
+`lineWeight` / `channelWidth` / `attach` / `paperclip` / `indicators` / `candle` /
+`chevron` / `columns` / `monitor` / `unlock` / `multiselect` / `function` /
+`playTrail` / `rewind` / `smile` / `stop`. None of them falls back to the link
+glyph any more, on either side. On the phone `ChartIconButton` and the rail's
+`ToolRow` draw through `BentoGlyph` whenever Bento is on and the sheet has the
+name; anything the sheet does not draw still falls back to `LineIcon`. The
+browser's chart surface keeps Classic's bare glyphs, because on `/bento.html` it
+is Classic's own canvas under Classic's scoped stylesheet.
+
+`tools/tests/check-bento-icons.py` checks the sheet's pairs and unique pairs, the
+tint contrast, native/web parity, the vector-only rule and the Classic exclusion;
+`tools/tests/check-bento-badges.py` holds the section rules and the danger
+override; `tools/tests/bento-analysis-icons-browser.cjs` reads the rendered badge
+in a real browser.
+
+## The app icon
+
+The app icon is the one mark that has to survive being 20 px in a tab and 512 px
+on a home screen, so it is drawn once as a **single 512-unit vector** and every
+surface inside the app reads that drawing — the browser's header, the phone's
+header, the favicons. The **launcher icon is not part of this sheet**: the home
+screen keeps the original supplied bolt-on-white artwork, and the guard fails on
+any attempt to redesign it.
+
+The approved app-icon sheet (screen 11) keeps the original's **heavy rounded
+bolt** and its **offset shadow**, so the app still reads as Yildirim, and dresses
+it as a Bento badge: the kit's scalloped flower, the lime, a soft lower edge. Four
+layers, in the sheet's order:
+
+| Layer | What it is |
+| --- | --- |
+| scallop, lower | the same 100-unit flower six units down, in the deep lime `#7f9c14` — the soft edge |
+| scallop, upper | the lime `#c8f43c` flower three units up |
+| bolt, shadow | the bolt at 26 % ink, eight units right and two up |
+| bolt | the heavy rounded bolt — 24 stroke, round join — in the ink `#17210a`, eight units left and twenty up |
+
+The sheet prints three dressings. Two ship:
+
+- **A · Badge** — the mark inside the app (header lockup, desktop rail, drawer
+  head), the favicons, the PWA icon and Classic's header logo. Background
+  transparent, because a badge is not a tile.
+- **B · Night** — the Night wash `#241c33 → #0f0b16` under a squircle, the
+  flower in the sheet's dark `#221b30`, the bolt in lime over its rust shadow.
+  This is the iOS touch icon (iOS paints its own corner mask, so the touch icon
+  is the wash full bleed). The Android launcher does **not** use it.
+- **C · Violet** — drawn by the generator for completeness; not shipped.
+
+Geometry lives in one place per platform, and the two are checked against each
+other: `js/bento/app-icon.js` (`appIcon(size)`) and `BentoAppIcon(size)` in
+`BentoDesign.kt` draw the same four layers on a 512-unit box, so the header mark
+is genuine vector at 20, 44, 45 or 128 — never an upscaled bitmap.
+
+On Android the launcher stays the **original adaptive pair**: a white
+`ic_launcher_background`, `ic_app_adaptive_foreground` as the 12 dp inset layer
+list over the supplied density bitmaps, and no monochrome layer — a themed
+replacement would change the artwork the product owner asked to keep. The
+notification glyph keeps the same bolt as a one-colour vector, because the system
+tints that one.
+
+`tools/gen-app-icon.py` redraws every PNG (needs Pillow; nothing else in `tools/`
+does) and writes the standalone SVG; `tools/tests/check-brand-assets.py` holds the
+path data, the tones and the transforms identical across the three changing
+copies, reads the PNG sizes straight from the IHDR header, checks the favicons and
+the brand sites, and protects the launcher's original hash, inset and bitmaps.
+
+## The card's ground
+
+A coloured tile carries a few soft bubbles behind its content — the highlight that
+used to be three circles in three fixed corners, identical on every card. Now
+`art()` in `js/bento/kit.js` deals each card three to five shapes at coordinates
+the page has not used yet, with its own size, tilt and opacity, and the phone's
+`BentoBubbleField` deals the same way for `BentoTileCard`. Two properties keep it
+calm: the seed is rolled **once per document**, so a card keeps its pattern while
+the page is open and a reload is a new page; and each paint starts a fresh pass
+whose occupied seats are refused, so a grid of cards never repeats one shape.
+`--bubble-x` / `-y` / `-w` / `-h` / `-r` / `-o` place them; nothing in the
+stylesheet names a corner any more.
+
+## Every field is a tile
+
+The approved form-fields sheet (screen 10) is one sentence of policy: wherever the
+app takes input from the user, the field is the sheet's tile. Not one screen.
+
+A tile is a soft rounded slab with four parts and no second border inside it:
+
+| Part | What it is |
+| --- | --- |
+| badge | the field's own icon, from the sheet's catalogue |
+| label | a mono, uppercase line naming what is being asked |
+| value | the big value, in the display face; placeholders sit in the dim ink |
+| chrome | the control is border-less and transparent — the tile owns the box |
+
+Four states, exactly as printed: resting, **focus** (action-colour border, a 4 px
+halo of the same colour, the badge turning lime with it, and a lighter wash),
+**error** (the rose voice, label included) and **off** (dashed, dimmed, no text
+cursor). A picker keeps the phone's own wheel under an invisible `<select>` and
+shows the chosen value plus a chevron badge. A number tile adds a tinted wash and
+a `−`/`+` pair — entry on sky, stop on rose, target on mint, exit on lilac — which
+is what the journal's four levels are drawn with.
+
+The coverage is enforced, not assumed:
+
+- **Web** — `js/bento/kit.js` owns `field()`, `input()`, `textarea()`, `select()`,
+  `search()` and `numberTile()`, and all of them return the tile. `input()` also
+  forwards `value`, `focus()`, `setSelectionRange()` and `input`/`change`
+  listeners to the control it wraps (`tile.inputEl`), so the screens kept their
+  code while their fields changed shape. Nothing under `js/bento/` builds a text
+  control of its own; the only raw inputs left are file pickers and colour probes.
+- **Phone** — `BentoInput`, `BentoTextArea`, `BentoSelectField` and
+  `BentoNumberTile` in `BentoDesign.kt`, plus `BentoSearchField`. No screen holds
+  a bare `BasicTextField`: `tools/tests/check-bento-fields.py` fails if one does.
+
+The badge is chosen by meaning, from one catalogue shared by both documents
+(`FIELD_ICONS` in `kit.js`, `bentoFieldIcon()` in `BentoDesign.kt`): an instrument
+field wears `markets`, a date `cal`, a strategy `tag`, notes `note`, a pairing code
+`shield`. Callers pass `icon:` when they know better. The tile's fill is a wash of
+the palette's own ink (`--bento-field`, `bento.field`) so the tile lifts on Day as
+well as Night without a fifth hand-picked colour; the focus halo is the action
+colour at 16 %, and the token is `--bento-field-ring`.
 
 ## One backend, two complete front ends
 
@@ -91,7 +285,7 @@ Every row is a working surface in both Bento trees, not a link to Classic.
 | --- | --- | --- | --- |
 | Markets | `BentoMarketsScreen` + `BentoMarketControls`: chart card, panes, timeframes, bars, tools, alert line, full mode, replay, drawings, skins, hidden pairs, quotes | `views/markets.js`: shared `createChart`, panes, drawings, undo/redo, skins/background/candles, hidden instruments, alerts, indicators, replay handover, send-to-journal | `/api/markets/*`, `/api/alerts`, `/api/indicators/*`, `chart.js` |
 | Alert workspace | `BentoAlertsScreen` + `BentoAlertControls`: CRUD, conditions, channels, notification permission, engine, triggered history | `views/alerts.js`: CRUD, full confirmation config, engine, quotes, channel tests, triggered history | `/api/alerts`, `/api/alerts/engine`, `/api/settings/messaging/test`, `alert-condition.js` |
-| Journal | `BentoJournalScreen` + `BentoJournalControls`: search grammar, folders, strategies, import/export, duplicate/delete, share, clear all | `views/journal.js`: search grammar, filters, folders, strategies, import/export, clear all, trade/detail/editor sheets, share card | `/api/journal/*`, `share-card.js` |
+| Journal | `BentoJournalScreen` + `BentoJournalControls`: prominent add/filter actions, shared complete trade editor, search grammar, folders, strategies, import/export, duplicate/delete, share, clear all | `views/journal.js`: search grammar, filters, folders, strategies, import/export, clear all, trade/detail/editor sheets, share card | `/api/journal/*`, `share-card.js` |
 | Analyze | `BentoAnalysisScreen` + `BentoAnalysisControls`: Live/Backtest/All, filters, month nav, all tabs, day dossiers | `views/analysis.js`: ranges, filters, KPI/equity/buckets/calendar, day sheet | `/api/journal/stats`, `/api/journal/trades` |
 | Chart style | `BentoChartStyleScreen` + controls: skins, backgrounds, candle parts, pinned tools, hidden instruments | `views/chart-style.js`: skins, backgrounds, candle presets, hidden instruments | `/api/markets/skins`, `/background`, `/candles`, `/hidden`, `/api/settings` |
 | Indicators | `BentoIndicatorScreen` + controls: library, attach/detach, visibility, settings, Pine editor, import | `views/indicators.js`: library, attachments, visibility, settings, run, code editor, import | `/api/indicators/library`, `/chart`, `/run`, `/compatibility` |
@@ -294,32 +488,44 @@ The navigation is intentionally collapsible at the user's request, rather than
 permanently visible as in the references. No sample chart, number or AI answer is
 inserted into production to make screenshots look filled.
 
-Journal detail now has a persistent desktop inspector and a redesigned handset
-sheet with saved-image gallery, planned-vs-filled execution tiles, thesis/review,
-and real edit/share/copy/duplicate/delete actions. The native handset uses
-`BentoDossierDetail.kt` with the same information hierarchy and no fabricated
-fallback chart. Snapshot decoding is bounded and done off the UI thread.
+Journal detail opens a sheet at both desktop and handset widths. Native Compose
+(`JournalBentoPresentation.kt`) and the web (`js/bento/dossier.js` and
+`dossier-art.js`) present eight numbered date, time, entry, stop, target, risk,
+strategy and tag tiles with individual badges and motifs. Chart evidence has
+1M/15M/1H slots (including empty gaps and extra images), a full-size viewer and
+captions; notes and the Edit, Share, Copy, Duplicate and Delete actions use saved
+trade data. No placeholder chart replaces missing evidence. Snapshot decoding on
+the phone is bounded and done off the UI thread. `Journal · Share result` keeps
+preview, name, artwork, journal chart, card stock and PNG actions in both UIs.
+The web editor retains folders, multiple and legacy strategies, optional details,
+image URLs, local uploads and captions, with a six-image limit. Editing retains
+legacy overflow positions, and the phone's API preserves `Analysis` as a direction
+instead of silently converting it to Long. On the web, `journal-values.js`
+centralizes outcome aliases and realized P&L: OPEN and ANALYSIS do not display
+projected values as results; missing values stay missing.
 Replay has a dedicated simulated-position and journal rail: long/short entries,
 size, spread, per-side fees, move levels, close, conservative stop/target outcomes,
 and backtest journal payloads. Compact alert rows use the real update/delete
 endpoints and keep advanced confirmation settings. AI presents actual safe
 Markdown sections/tables/notes as report tiles, actual tool events and provider
 metadata; it does not invent report metrics to match an illustration.
-Consequently the browser test is **not** a claim of reference-exact visual parity
-or exhaustive testing of every button and data-dependent branch. Destructive
-server/device operations, import/export files, image attachment/share, actual AI
-stream events and live phone notifications need further integration coverage.
+Consequently the browser tests are **not** a claim of reference-exact visual
+parity or exhaustive testing of every button and data-dependent branch. Their
+journal fixtures exercise image attachment and PNG download/share wiring, but
+real phone pairing, device storage/OS sharing, import/export, actual AI stream
+events and live phone notifications still need integration coverage.
 
 
 ### Dossier and replay redesign checks
 
-Browser coverage additionally selects desktop dossiers without opening a modal,
-edits them through the shared editor, opens the mobile detail sheet, executes
-simulated long entries with spread/fees, moves levels without changing entry,
-closes and files the simulation to Backtest with its actual result. No broker
-order is sent. The native journal detail is a real Compose composition, not a
-Classic screen under a palette override; only its shared data/model layer is
-reused. Empty evidence and unavailable images remain explicit states.
+Browser coverage opens the same dossier sheet on desktop and mobile, edits it,
+checks real PNG downloads and mocked Web Share, and exercises filters, stats and
+image slots against fixtures. Replay coverage executes simulated long entries
+with spread/fees, moves levels without changing entry, closes and files the
+simulation to Backtest with its actual result. No broker order is sent. The native
+journal detail is a Compose composition; add/edit reuses the shared journal
+form. Empty evidence and unavailable images remain explicit states. These tests
+do not replace an Android build or a device visual check.
 
 ### Markets loading and chart space
 
@@ -357,7 +563,7 @@ disposed routes, and one shared pair of media listeners handles live resize.
 | --- | --- |
 | Markets | Full-width plot; one command bar; grouped/favorite drawing tools; replay-only inspector. |
 | Alerts | Compact feed without history/channel tests; editor is initially closed and uses the shared Classic condition builder. |
-| Journal | Folder/actions and search/filter/cards have independent flows; inspector cannot stretch search rows. |
+| Journal | Hero + win-rate/profit-factor tiles over a folder rail and a two-column dossier gallery with a show-more tile; opening a card presents a dossier sheet at every width. |
 | Analysis | Filter toolbar above independent trend/calendar and metrics/breakdown columns; bounded curves without endpoint dots. |
 | Checklist | Score and plan above content-sized question groups; no viewport-height columns. |
 | Sessions | Bounded radial clock; shorter city cards without clock-driven stretching. |
@@ -433,9 +639,18 @@ routes, including Alerts, retain their own existing Bento compositions.
 
 `classic-chart-surface.js` loads the canonical `styles/dossier.css` once and wraps
 it in CSS `@scope (.b-classic-chart)`. Root palette tokens are localized to each
-surface and mapped to the selected Bento browser palette. The body-level Classic
-modal/toast/tooltip portals receive the same boundary while Markets is mounted;
-navigation closes dialogs and removes those boundary classes. The shared CSS is
+surface and mapped to the selected Bento browser palette. Only chart toast/tooltip
+portals receive that boundary; no Classic modal is mounted or styled by it.
+`chart-dialogs.js` supplies an explicit presentation interface to the shared
+controller: indicators and appearance mount the existing Bento views, journal and
+replay use the existing Bento flows, and price/time alerts use Bento forms with
+the shared confirmation builder and unchanged API payloads. Small controller-owned
+forms (drawing notes/levels, layout, intervals and study inputs) keep their bound
+controls but are composed into Bento cards, fields and actions. All sheets stay
+centered within the viewport, including on mobile and above the fullscreen chart.
+Nested editor sheets hide/inert their parent and restore it on close; Escape
+closes only the top sheet, Tab is trapped, and focus returns to the opener. Route
+cleanup closes all chart sheets and exits running replay. The shared CSS is
 not loaded globally into Bento, and no duplicate stylesheet snapshot is checked
 in. Requires a browser/WebView supporting CSS `@scope`.
 
@@ -457,8 +672,10 @@ fullscreen/backtest/send deep links are retained by the adapter/shared view.
 
 Validation: `bento-classic-chart-browser.cjs` covers tool pin/drag/drawing sync,
 undo/redo, four canvases, pane symbol/timeframe payloads, fullscreen with indicator
-modal and Escape ordering, chart-placed alert, real PNG journal payload, replay
-step/play/pause/exit, responsive sizing, portal cleanup and navigation during a
+Bento sheet and Escape ordering, native library/editor composition, nested sheet
+focus/cleanup, centered sheet geometry, failed-alert retry and confirmation payload,
+real PNG journal payload, time-alert and drawing-note writes, replay
+step/play/pause/exit and navigation during playback, responsive sizing, sheet cleanup and navigation during a
 held initial request. The existing 15-route/seven-width suite retains immediate
 mount, held optional response, failure/retry, layout and other-route regressions.
 The broad guard now follows the explicit shared-chart import instead of requiring
@@ -471,3 +688,381 @@ archive: `indicator-split-web.mjs` (expanded-list expectation),
 (outdated quick-interval selector). The dedicated shared-chart browser regression
 uses the current Classic controls. Existing recorded static guard baseline
 failures remain unchanged.
+
+## Latest Alerts reference: native tiles, desktop composition
+
+The newly supplied Alerts reference supersedes the earlier alert-presentation
+restoration: the web page now has Check targets / Ring the phone alarm tiles,
+a white/surface armed-alert container with real History and New actions, the
+illustrated empty state, compact enabled cards, and a dashed New alert action.
+There is **no standalone Channels status strip** on either phone or web.
+Delivery selection remains inside the editor, because it determines delivery.
+The alarm/history actions use their existing authenticated API endpoints; no
+live paired-phone/alarm delivery verification is claimed by the preview tests.
+
+On desktop the editor is a substantial, independent column beside the alert
+feed, rather than a handset-width copy. At intermediate widths it becomes a
+wide two-column form above the feed; handset browsers use a Bento sheet. The
+editor follows the reference's instrument tile, prominent level with working
+step controls, note, delivery pills, compact confirmation choices and Arm action.
+The same shared multi-condition controls are still available in the collapsed
+Confirmation settings section. Existing configuration survives edits.
+
+Neither editor offers Above/Below/Crosses: the existing `AlertFactory` derives
+direction from the target and live price. Armed cards still describe the derived
+direction. Native alert cards now render nonblank notes; web cards preserve
+multiline/long notes. The native instrument control now opens a scrollable,
+explicit `DropdownMenu` instead of silently advancing to the next instrument.
+Missing quotes are shown honestly instead of falling back to a fabricated gold
+price. Web quote refreshes update the feed without detaching the editor, so its
+picker, draft, focus and caret survive.
+
+`bento-alert-reference-browser.cjs` verifies empty/armed states, check/alarm/history
+requests, picker selection and level steps, note create/edit, failed saves,
+inferred-direction payloads, offline quotes, focus/caret during quote updates and
+seven responsive widths. All its phone responses are test fixtures.
+`check-bento-alert-reference.py` guards the native source contract; it is not a
+Kotlin build or a real-device UI test. Android compilation/instrumentation was
+not run in this workspace (no Android SDK/JDK installed).
+
+### Instrument card and simplified native navigation
+
+Bento web mounts `market-instrument.js` through the optional chart UI adapter;
+Classic keeps its original instrument select. The violet Market card uses a
+Bento-colored flower mark and opens a centered, keyboard-accessible instrument
+sheet. Desktop rows use a responsive two-column composition; narrow viewports
+stack them. Rows show pair/provider symbol, available price and selected state.
+Prices update without replacing focused row nodes. Cached, syncing, live and
+replay states are distinguished; missing prices are not fabricated.
+
+Selection delegates to the canonical chart controller (`chart/open` for the main
+chart, `panes/open` for the focused extra pane). The sheet closes only on success;
+failed writes retain the actual symbol and permit retry. Route disposal removes
+the sheet. Chart notifications use Bento toasts rather than leaking Classic UI.
+The card resolves its theme accent outside the scoped Classic chart palette.
+
+On Android, the instrument sheet is now instrument-only: Tools, Fullscreen,
+Journal, Style and More shortcuts were removed. These chart actions remain on
+the actual chart toolbar. The floating Bento bottom navigation was removed;
+header drawer navigation remains. BentoPage no longer reserves its former large
+bottom-bar gap, while retaining system navigation-bar insets. These Android
+changes are source-checked, not compiled or device-tested in this environment.
+
+## Checklist page — the design's sections 6 and 7
+
+Sections 6 (web) and 7 (phone) of the reference draw the pre-trade sheet as a
+document: a lime score card, a violet plan card, and one card per group whose
+colour, mark and ornament change with the group. Both surfaces now do the same,
+on top of the same `PUT /api/checklist` bodies and the same redraw-from-answer
+rule the Classic screen already used.
+
+### Web
+
+`views/checklist.js` renders three workspace regions — `heading`, `plan` (the
+hero: score card + plan card) and `groups` (the cards plus the status pill).
+`styles/bento-desktop.css` places them as three rows: the hero is
+`minmax(0,320px) minmax(0,1fr)`, the groups are three columns down to 1200px,
+two down to 1024px and one below; the phone layout is the same document with the
+hero stacked. No `COLUMN_PLANS` entry is used here on purpose — the grid owns
+this page, so `arrangeColumns` must not regroup it.
+
+The score card is `--accent`/`--on-accent`; its ring draws one arc per question
+(`360/total` each, 6° gap, round caps, 11-unit stroke) so a nine-question sheet
+reads as nine and a twenty-question sheet still reads as a ring. The plan card
+is `--violet`/`--on-violet` with pair/timeframe pills in ink-on-page and three
+buttons: **Edit plan** (`--accent`/`--on-accent`), **Reset checks**
+(`--surface`/`--ink`) and **Restore defaults** (a ghost outline in the inherited
+ink, disabled while `sheet.isDefault`).
+
+Six group voices, in order: `teal, navy, plum, rust, slate, olive`. The last
+three are the drawing's *More card styles* — "Style 04 · Rust", "Style 05 ·
+Slate", "Style 06 · Olive" — and they exist for the 4th, 5th and 6th group a
+user adds; a 7th group starts the cycle again, so no card is ever a bare
+surface. Each voice carries four tokens: `--cg` (the card), `--cg-ink` (its
+text), `--cg-accent` (the pale hue its title is printed in) and `--cg-row` (the
+plaque the questions sit on).
+
+A group card is `linear-gradient(165deg, var(--cg), color-mix(--cg 74%, #000))`
+at 34px radius — the drawing's ramp, the token at the top and 26% black at the
+bottom — with the flower printed as a `rgba(0,0,0,.32)` watermark, the group's
+glyph, its name in `--cg-accent`, its ornament in that same accent on a 300×210
+sheet pinned to the top-right corner, and a `done / total` count in the card
+ink. The plaque is `--cg 82%` + black, i.e. a shade darker than the card, so the
+question text gains contrast instead of losing it. The hero cards are ramps too:
+the score card runs `--accent` → 88% black-tinted lime, the plan card `--violet`
+→ 72%, matching 165°/160° in the drawing.
+
+Both the plaque and the title were solved numerically for every voice in every
+palette: the titles clear 4.5:1 against **both** ends of the gradient (worst
+4.75, dawn plum), the questions 7.5:1 or better on their plaque, the card body
+8.5:1 or better, and the plan pills/buttons 8.4–17.9:1. A Custom pair derives
+the three extra voices as hue rotations and each title by walking a white tint
+up from the most saturated step that clears 4.7:1 (measured floor 4.71).
+
+### Phone (native Compose)
+
+`BentoChecklistScreen` is the same document: heading + live pill + pencil,
+score card (`BentoTileCard(tone = LIME, gradient = true)` with
+`BentoChecklistRing(..., segmented = true)`), plan card (`VIOLET` with the pills
+and the three pill buttons), one card per group in the same six-voice order
+(`TEAL, NAVY, PLUM, RUST, SLATE, OLIVE`, cycling), and the `n LEFT TO CHECK`
+footer. `BentoColors` gained the three extra card pairs (`rust/onRust`,
+`slate/onSlate`, `olive/onOlive`) and six title accents (`ckMint … ckLime`) for
+every palette, with the Custom one deriving them the same way `theme.js` does;
+`BentoTone` gained `RUST`, `SLATE`, `OLIVE`, whose title comes from
+`bentoToneTitle(tone)`. The badge is a watermark — `BentoGlyph(flower =,
+flowerInk =)` prints the flower at 32% black on these cards, as the drawing
+does.
+
+`BentoCheckRow` gained optional `plaque`, `strike` and `box` parameters — the
+checklist passes a plaque and keeps its questions un-struck, every other caller
+is unchanged. The plaque colour is chosen from the tile ink's luminance
+(`< .5` → white 18%, else black 24%), which is the native equivalent of the CSS
+rule above and stays correct in Custom themes.
+
+`BentoTileCard` gained `gradient` (a 5% white-to-base vertical wash) and
+`ornament`, a `DrawScope` lambda drawn behind the content; the checklist uses
+the latter for the six group ornaments — candles (fill .14 / stroke .3), the
+structure line and its level (.45 / .4, the mark in the action lime), the risk
+gauge (.22 / .5 wires, .7 needle, .75 hub), targets (.4 / .25 / .14), three
+notes tilted −8°, and three waves (.3 / .2 / .12) — all printed in the voice's
+own accent hue on a 300×210 canvas anchored to the card corner, exactly as the
+sheet draws them. `bentoToneInk(tone)` and `bentoToneTitle(tone)` expose the
+card's ink and its accent for that drawing.
+
+### Section 7 — the handset document
+
+The same cards, one column. At ≤720px the stylesheet takes the handset
+measurements from the drawing: 60px rows at 22px radius with 28px checks, 42px
+pills, 54px plan buttons, 34px cards, a 20/18px card padding and a 30px plan
+title; the desktop row is 66px at 24px radius with 16px type. On Android the
+screen is that document directly — 34dp card radius (`BentoTileCard(radius =)`),
+290dp score and plan cards, a 128dp segmented ring, 30sp plan title, 44dp round
+edit button, 28dp checks on a 56dp plaque.
+
+One deliberate deviation: the drawing's handset head puts the round edit button
+before the title. We keep the title first and the button beside the live pill,
+so the heading still reads once for a screen reader; the web and the phone agree
+on that order.
+
+### A tick has to feel like a tick
+
+The first version waited for the phone before it painted, and it painted the
+whole document: each tap cost a `PUT`, a `GET` (the phone broadcasts
+`checklist.changed`, and the view listened), and a rebuild of every card, ring
+and ornament. On a handset that is seconds.
+
+Now:
+
+- **Web.** `tick()` moves a local mirror of the sheet and patches *one row* —
+  its class, `aria-pressed` and box glyph — plus the three figures that follow
+  it: the ring arcs (`stroke-opacity`), the score, the per-group `n / m` and the
+  footer. Nothing is rebuilt; the answered row is the same DOM node afterwards.
+  The `PUT` is chained behind any save already in flight, so a fast double-tap
+  cannot leave two writes racing, and a rejected write puts the tick back and
+  toasts the error (there is no toast on success — the row is the feedback).
+  The phone's answer is reconciled by shape: same questions → patch any tick
+  that differs, different questions → redraw. The socket echo of our own write
+  (`sameSheet`) is ignored, so a tap never triggers a second fetch or repaint;
+  a change made on another surface is applied from the broadcast in place.
+  `contain: layout paint` on the cards keeps a tick's paint local, and the hover
+  wash is behind `@media (hover: hover)` so a touch device never tracks it.
+- **Phone.** `ChecklistViewModel` keeps `quickChecks` — the checked set the user
+  just asked for — and `sheet` prefers it while it differs from the stored
+  sheet, then drops it once the write lands (`writeToken` keeps an older write
+  from clearing a newer overlay). The DataStore transform toggles *inside* the
+  transaction, so a second tap during the write is not swallowed. Reset clears
+  the overlay with the same rule.
+
+The jsdom harness covers all of it: a tap is `is-done` before the phone answers,
+the score and footer move with it, the row node survives, a rejected write
+reverts, the echo costs no `GET`, and a foreign tick lands from the broadcast
+without a re-fetch.
+
+### Verification
+
+`/tmp/pw/checklist-test.mjs` (jsdom, not committed) drives the view through its
+real signature and asserts the hero, nine ring arcs, the pills and setup note,
+four group cards with four distinct voices, the flower badges, `aria-pressed`,
+and the full tick round-trip payload and repaint — 18 checks. It is a harness,
+not a browser test: the committed gate remains `tools/tests/run-guards.py`
+(55 guards, 10 recorded failures on `main`, no regressions) plus
+`check-bento-journal-reference.py`. Android compilation and device rendering
+were not run in this workspace.
+
+## Reading it at arm's length — badges, letters, sizes, arrival
+
+Four complaints from looking at the built app next to the drawing, and what each
+one turned out to be.
+
+### One flower, five backings
+
+The kit drew **every** mark on the same nine-lobed flower. The artifact's dossier
+view does not: each of its eight cells has its own backing — a date on the wave,
+a timeframe on the tilted squircle, strategies on the cloud, tags on the diamond —
+and the dossier is the one screen where the shape carries meaning. The badge now
+has that family everywhere (`BADGE_SHAPES` in `js/bento/icon-badge.js`,
+`BentoBadgeShape` on the phone), drawn from the artifact's own geometry:
+
+    flower    nine soft circles                 the kit's own mark
+    wave      one scalloped path                the brand's flower
+    squircle  76-square, 28 radius, tilted 14°  measurement
+    cloud     three lobes over a bar            groups and lists
+    diamond   two rounded squares, one at 45°   labels
+
+Two rules keep it from becoming a mood: **danger is always the squircle** (a stop
+never wears the silhouette of the thing it stops), and a section names its
+silhouette once, not per icon — markets squircle, alerts cloud, journal cards
+diamond, checklist flower, AI wave. `dossier-art.js` no longer keeps a second
+copy of the geometry; it maps its eight cells onto the shared set.
+
+### "Long" was drawn with the drawing tool
+
+The direction chip used `trend`, which is the *trend-line tool*: a bare diagonal
+with two handles. At 15px it is a line — which is exactly what it looked like.
+The artifact draws a direction as a two-segment trail that turns into a corner
+arrow; that is now `trendUp` / `trendDown` on both surfaces, and `trend` stays
+what it is: a drawing tool.
+
+### Letters where a sign does not exist
+
+Two markets had no sign, so the sheet fell through to what was left: USD/CHF got
+a `+` and the S&P 500 got a slash. A market's mark now reads as its own letters
+when it has none (`MARKS` in `market-instrument.js`, `bentoPairGlyph` on the
+phone): `Au`, `Ag`, `SPX`, `NAS`, `Fr`, `C$`, `A$`, `NZ$`, and the ticker's first
+three characters for anything unknown — never a globe, never punctuation. Three
+letters step the glyph down to 30% of the mark so it stays inside the petals.
+
+### The checklist's three smudges, and the ornaments behind them
+
+Two separate bugs made a group card look wrong:
+
+- the badge was a **black flower with black ink** (`#000 44%`) on a dark card.
+  The artifact prints the flower at 32% black and the pictogram in the card's own
+  ink — that is what keeps MARKET / SETUP / RISK legible across three card
+  colours. Both surfaces now do exactly that.
+- the rows were an opaque tint of the card, so every ornament that the rows
+  covered was invisible. The artifact's plaque is `rgba(0,0,0,.26)`: the drawing
+  reads *through* the rows. Hover deepens the plaque (34%) instead of brightening
+  the card.
+- on the phone the ornament was stretched across the whole card. The sheet prints
+  it in its own box in the top-right corner — 300×210 on the web, 260×190 on the
+  handset — so it is now drawn there, at that size, not rescaled to the card.
+
+### A step up in type
+
+The sheet was drawn on a 1440px board where a 10px mono label reads. On a laptop,
+a phone and a TV in the same room it does not. The small ends of the scale each
+gain a step — body 15→16, mono/label/eyebrow 10→11, hint 13→14, row 16→17,
+group label 10.5→11.5, instrument name 17→18 — on both surfaces, while the
+display sizes keep their `clamp()` so the hierarchy is unchanged. Tracking is
+eased slightly as the sizes grow, so a label does not become a shout.
+
+### Arrival: the page is there before the phone answers
+
+Loading was slow in a way that was partly real and partly self-inflicted:
+
+- `boot()` asked `/api/status` and `/api/features` **one after the other**. They
+  are independent; they are now `Promise.all`.
+- every destination was a dynamic `import()` paid at the moment of the tap. The
+  modules are warmed on `requestIdleCallback` after the shell mounts.
+- `actions.get()` memoises for eight seconds and every write empties the shelf, so
+  stepping back to the page you just left costs nothing. Prices, the trigger
+  list, status and features are never reused — "a moment ago" is the wrong answer
+  for a price.
+- the skeleton used to **replace a finished page**. Now the page on screen stays
+  while the next one is built; a 3px line at the top of the viewport grows (it
+  never fills, it never spins) and the new document rises in once with
+  `b-view-in` — opacity plus 12px of travel on the compositor. A cold entry (first
+  paint, deep link, error) still gets bones in the shape of the page, sweeping.
+  `prefers-reduced-motion` turns all of it off but the information.
+
+`tools/tests/check-bento-badges.py` and `tools/tests/check-bento-load.py` hold
+these decisions; `check-bento-icons.py` was updated where it used to assert the
+*old* single-silhouette rule. Harness results in this workspace: the jsdom badge
+smoke test renders all fifteen destinations (no module errors), and asserts the
+Long arrow, the danger rule, five distinct silhouettes, the dossier's cell
+mapping, and the eight market letters — 27 checks, all green.
+
+## The second review round — hover, chart icons, two heroes, confirmations
+
+Five points came back from screenshots, and each one turned out to have a cause
+that was worth naming rather than a colour to nudge.
+
+### The icon that vanished on hover
+
+The desktop rail inverted its badge on the active row: fill `--on-accent`, ink
+`--accent`. On a light palette both resolve to something dark, and the glyph
+became a black blob on a black plaque — the "black on black" of the report. The
+active and hovered row now wears the *same* plaque the flower mark wears
+(`--bento-icon-flower` fill, `--bento-icon-flower-ink` ink), which every one of
+the four palettes defines as a contrast pair, and the badge simply inherits the
+row's ink otherwise. Nothing inverts anymore; a badge is never repainted with
+two colours that were not chosen to face each other.
+
+### The web and the chart now wear the phone's sheet
+
+`ui.js` — Classic's `icon()` — is the single door every shared surface draws
+through: the chart rail, the pinned tools, the tool flyouts, the object menus.
+On the Bento document it now returns `iconBadge()` with the sheet's own drawing
+when the requested name has one (`SHEET_NAMES` maps the Classic names onto the
+sheet: `longPosition→long`, `shortPosition→short`, `brush→pen`,
+`extended→expand`, `refresh→sync`, `code→fx`, `rewind→replay`, `activity→live`,
+`book→journal`, `device→desktop`, `bug→warn`, `sparkles→ray`), and keeps the
+Classic line inside the same flower when it does not. `chart.js` does the same
+through `isBentoDocument()`. The Classic dashboard is untouched: it still gets a
+bare 15px stroked SVG at 1.6, because a badge on Classic is a Bento decoration
+sitting on the wrong page.
+
+Names with no honest pictogram (`eye`, `lock`, `key`, `function`,
+`indicators`) are deliberately **not** mapped: an unfamiliar drawing that says
+the right thing beats a familiar drawing that says the wrong one.
+
+Chart chrome needed its own sizes, because Classic drew those tools at 15px:
+26px in the rail, flyouts, toolbar, menus and drawing groups; 22px on pinned
+tools, the indicator strip and the text editor. A 26px badge holds a legible
+glyph; a 15px one does not.
+
+### Two heroes, at reading size
+
+**Desktop mode.** The eyebrow was 9.5px and the figures were the same size as
+the words around them. It is now 10px/700 at `.16em` in 80% `--on-accent`, the
+hint is 13px/500, and each figure is a 15px mono numeral in a bordered tile
+(1.5px hairline, 7% `--on-accent` fill) so "1 client · 2 sessions" reads as data
+rather than as a sentence.
+
+**Pair a browser.** The code, the URL and the QR were three things at three
+scales scattered across the card. The card is now a head (label plus an
+`expires in Ns` chip) over a two-column body: on the left the code at
+`clamp(38px, 6vw, 62px)` Space Grotesk with the mono URL under a label; on the
+right a 132px QR on white padding with "Scan to pair" beneath. Below 420px the
+two columns stack. No code yet means an honest sentence and the "Issue a pairing
+code" action, not an empty box.
+
+### Confirmation, in Bento's hand
+
+Classic's confirmation builder was the last Classic form still standing inside a
+Bento sheet, and it looked it: a 28px pill next to a 44px one, `?` badges
+floating beside labels, bare `<input>`s in a grid. `bento/confirmation.js` keeps
+the *model* (`confirmationMode`, `confirmationConfig`, every field and every
+default from `js/alert-condition.js`) and rebuilds the *markup*:
+
+- one row of five equal chips — Immediate, MSS, FVG, iFVG, RSI — each 46px tall,
+  never a tall pill beside a short one;
+- one switch per yes/no row (require FVG for shift, confirm 5M MSS, require 5M
+  FVG, require RSI cross), with its explanation under the title instead of a
+  `?` badge;
+- one timeframe bar per timeframe, chips on a shared flex basis so six chips
+  fill the row evenly, `1M`…`1H`;
+- the approved field tile for every number (zone radius, pivot length, two
+  pivot separations, break distance, FVG lookback, RSI period and both levels);
+- a summary line under the block, and the advanced settings behind a disclosure
+  that disappears entirely when the mode is Immediate.
+
+The Alerts page and the chart's alert sheet both use it, so the two cannot drift.
+
+On the phone, `BentoAlertEditSheet` had the mode chips and one field: the rest of
+the confirmation could only be set from the browser. It now carries the whole
+model — the same five chips, the timeframe bars, the same switches, and every
+number on `BentoInput`. Mode chips are toggles: turning the last structure off
+returns the alert to Immediate rather than leaving an empty MSS.

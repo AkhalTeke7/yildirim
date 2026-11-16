@@ -1,10 +1,12 @@
 package com.pricealert.dossier.ui.bento
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -28,59 +30,75 @@ import com.pricealert.dossier.ui.theme.Dossier
  */
 object BentoGlyphPaths {
     val PATHS: Map<String, List<String>> = mapOf(
-        "menu" to listOf("M4 7h16", "M4 12h16", "M4 17h16"),
-        "bolt" to listOf("M13 3L5 14h6l-1 7 8-11h-6z"),
-        "bell" to listOf("M12 3a6 6 0 0 0-6 6c0 5-2 6.5-2 6.5h16S18 14 18 9a6 6 0 0 0-6-6z", "M10 20a2.2 2.2 0 0 0 4 0"),
-        "trend" to listOf("M3 17l5-6 4 3 6-8", "M17 6h4v4"),
+        "menu" to listOf("M4 7h16M4 12h16M4 17h16"),
+        "bolt" to listOf("M13 3 6 13h5l-1 8 8-11h-5z"),
+        "bell" to listOf("M6 17V11a6 6 0 0 1 12 0v6l2 2H4z", "M10 21h4"),
+        "trend" to listOf("M6 18 18 6", "M3.5 18.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", "M16.5 5.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z"),
+        "circle" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"),
         "chart" to listOf("M4 20V9", "M10 20V4", "M16 20v-7", "M22 20H2"),
         "candles" to listOf("M7 6v12", "M7 8h3v6H7z", "M14 4v12", "M14 7h3v6h-3z"),
         "calendar" to listOf("M4 6h16v15H4z", "M4 10h16", "M8 3v4", "M16 3v4"),
-        "sparkles" to listOf("M12 2l2.6 6.4L21 11l-6.4 2.6L12 20l-2.6-6.4L3 11l6.4-2.6z", "M19 18l.8 2.2L22 21l-2.2.8L19 24l-.8-2.2L16 21l2.2-.8z"),
-        "sliders" to listOf("M4 8h9", "M17 8h3", "M4 16h4", "M12 16h8", "M15 5.5v5", "M9 13.5v5"),
+        "dossierDate" to listOf("M7.5 5h9a4 4 0 0 1 4 4v7.5a4 4 0 0 1-4 4h-9a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z", "M8 3v4M16 3v4M3.5 10.5h17"),
+        "dossierTime" to listOf("M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 7v5l3.2 2"),
+        "dossierEntry" to listOf("M3 12h12M11 7l5 5-5 5M20 5v14"),
+        "dossierStop" to listOf("M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z", "M8 12h8"),
+        "dossierTarget" to listOf("M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 11.5v1"),
+        "dossierRisk" to listOf("M12 3.5 21.5 20h-19z", "M12 10v4.5M12 17.4v.1"),
+        "dossierStrategy" to listOf("M6 3.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z", "M6 15.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z", "M18 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z", "M6 8.4v7.2M18 10.4c0 4.2-5.5 3.2-11 6"),
+        "dossierTag" to listOf("M3.5 12.5V4.5h8l9 9-8 8z", "M8 8v1"),
+        "dossierChart" to listOf("M3 20h18M5 15l4-5 4 3 6-8"),
+        "dossierNote" to listOf("M8.5 3.5h7a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-7a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z", "M9 9h6M9 13h6M9 17h3"),
+        "sparkles" to listOf("M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z", "M19 16v5M16.5 18.5h5"),
+        "sliders" to listOf("M4 7h10M18 7h2M4 17h2M10 17h10", "M14 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", "M6 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z"),
         "home" to listOf("M4 11l8-7 8 7", "M6 10v10h12V10"),
-        "plus" to listOf("M12 5v14", "M5 12h14"),
+        "plus" to listOf("M12 5v14M5 12h14"),
         "minus" to listOf("M5 12h14"),
-        "close" to listOf("M6 6l12 12", "M18 6L6 18"),
-        "check" to listOf("M4 12l6 6L20 6"),
+        "close" to listOf("M6 6l12 12M18 6 6 18"),
+        "check" to listOf("m5 12 5 5 9-10"),
         "chevronLeft" to listOf("M15 6l-6 6 6 6"),
-        "chevronRight" to listOf("M9 6l6 6-6 6"),
-        "chevronDown" to listOf("M6 9l6 6 6-6"),
+        "chevronRight" to listOf("m9 6 6 6-6 6"),
+        "chevronDown" to listOf("m6 9 6 6 6-6"),
         "chevronUp" to listOf("M6 15l6-6 6 6"),
         "refresh" to listOf("M20 12a8 8 0 1 1-2.6-5.9", "M20 4v5h-5"),
         "pencil" to listOf("M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"),
-        "trash" to listOf("M3 6h18", "M8 6V4h8v2", "M6 6l1 14h10l1-14"),
-        "share" to listOf("M12 15V3", "M8 7l4-4 4 4", "M5 14v6h14v-6"),
-        "eye" to listOf("M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z", "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"),
-        "copy" to listOf("M9 9h11v11H9z", "M4 15V4h11"),
-        "send" to listOf("M4 12l16-8-6 16-2.5-7.5z"),
-        "clock" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"),
-        "search" to listOf("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M16 16l5 5"),
+        "trash" to listOf("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"),
+        "share" to listOf("M12 3v13M7 8l5-5 5 5", "M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"),
+        "eye" to listOf("M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z"),
+        "copy" to listOf("M12 9h5a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3h-5a3 3 0 0 1 -3 -3v-5a3 3 0 0 1 3 -3z", "M5 15V6a2 2 0 0 1 2-2h8"),
+        "send" to listOf("M21 3 3 10l7 3 3 7z"),
+        "clock" to listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z", "M12 7v5l3 2"),
+        "search" to listOf("M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0z", "m20 20-4-4"),
         "key" to listOf("M14 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8", "M11 13l-8 8M5 19l-2-2M8 16l-2-2"),
-        "book" to listOf("M4 5h7v15H4z", "M13 5h7v15h-7z"),
-        "news" to listOf("M4 5h12v14.5H5.5A1.5 1.5 0 0 1 4 18z", "M16 8.5h4v9a1.5 1.5 0 0 1-1.5 1.5H16", "M7 9h6", "M7 12h6"),
-        "inbox" to listOf("M3 13l3-8h12l3 8", "M3 13v6h18v-6", "M3 13h5l1 3h6l1-3h5"),
-        "device" to listOf("M4 5h11v11H4z", "M18 8h2v9h-6v-2", "M7 19h5"),
-        "image" to listOf("M3 5h18v14H3z", "M8.5 10.5v.01", "M3.5 16.5l5-4.5 4 3.5 3.5-3 4.5 4"),
+        "book" to listOf("M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z", "M9 8h6M9 12h6"),
+        "news" to listOf("M7 5h10a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3z", "M8 9h8M8 13h8M8 16h4"),
+        "inbox" to listOf("M4 13 6 5h12l2 8v6H4z", "M4 13h5l1 2h4l1-2h5"),
+        "device" to listOf("M6 4h12a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3z", "M8 20h8M12 16v4"),
+        "image" to listOf("M7 4.5h10a3.5 3.5 0 0 1 3.5 3.5v8a3.5 3.5 0 0 1 -3.5 3.5h-10a3.5 3.5 0 0 1 -3.5 -3.5v-8a3.5 3.5 0 0 1 3.5 -3.5z", "M7.4 10a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z", "m4 17 5-4 4 3 3-2 4 3"),
         "code" to listOf("M9 7l-5 5 5 5", "M15 7l5 5-5 5"),
-        "activity" to listOf("M2 12h5l3-8 4 16 3-8h5"),
-        "alert" to listOf("M12 4l9 16H3z", "M12 10v4", "M12 17.5v.5"),
+        "activity" to listOf("M3 12h4l3-8 4 16 3-8h4"),
+        "alert" to listOf("M12 4 21 19H3z", "M12 10v4M12 16.5v.01"),
         "lock" to listOf("M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 8 0v3"),
         "globe" to listOf("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18", "M3 12h18", "M12 3a15 15 0 0 1 0 18"),
-        "fullscreen" to listOf("M9 4H4v5", "M15 4h5v5", "M15 20h5v-5", "M9 20H4v-5"),
-        "undo" to listOf("M8 5L3 10l5 5", "M3 10h11a6 6 0 0 1 0 12h-3"),
-        "redo" to listOf("M16 5l5 5-5 5", "M21 10H10a6 6 0 0 0 0 12h3"),
-        "cursor" to listOf("M5 3l14 8-6 2-2 6z"),
+        "fullscreen" to listOf("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"),
+        "undo" to listOf("M9 14 4 9l5-5", "M4 9h10a6 6 0 0 1 0 12h-3"),
+        "redo" to listOf("m15 14 5-5-5-5", "M20 9H10a6 6 0 0 0 0 12h3"),
+        "cursor" to listOf("M5 3l14 7-6 2-2 6z"),
+        // The artifact's Long / Short mark: a trail that turns into a corner
+        // arrow. "line" is the *drawing tool* — a bare diagonal — and read as
+        // "a line" wherever it stood for a direction.
+        "trendUp" to listOf("m3 17 6-6 4 4 8-8", "M15 7h6v6"),
+        "trendDown" to listOf("M3 7l6 6 4-4 8 8", "M15 17h6v-6"),
         "arrowUpRight" to listOf("M6 18L18 6", "M9 6h9v9"),
         "arrowUp" to listOf("M12 19V5", "M5 12l7-7 7 7"),
         "arrowDown" to listOf("M12 5v14", "M5 12l7 7 7-7"),
         "hline" to listOf("M3 12h18", "M7 9v6", "M17 9v6"),
-        "rect" to listOf("M4 6h16v12H4z"),
+        "rect" to listOf("M7 6h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3z"),
         "line" to listOf("M4 18L20 6"),
-        "text" to listOf("M5 6h14", "M12 6v13", "M9 19h6"),
+        "text" to listOf("M5 6h14M12 6v13"),
         "levels" to listOf("M4 7h16", "M4 12h10", "M4 17h16"),
         "target" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1z"),
-        "moon" to listOf("M20 15a8 8 0 0 1-11-11 8 5 0 1 0 11 11z"),
-        "sun" to listOf("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8", "M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"),
+        "moon" to listOf("M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"),
+        "sun" to listOf("M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z", "M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"),
         "brush" to listOf("M14 4l6 6-8 8-6-6z", "M6 12c-6 0 0 10-5 9 6 2 10-2 7-5"),
         "palette" to listOf("M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h6a3 3 0 0 0 3-3 7 7 0 0 0-9-7z", "M7 9v.01M9.5 6.5v.01M14 6.5v.01"),
         "layers" to listOf("M12 3l9 5-9 5-9-5z", "M3 13l9 5 9-5", "M3 17l9 5 9-5"),
@@ -92,21 +110,95 @@ object BentoGlyphPaths {
         "star" to listOf("M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.3l6-.8z"),
         "pin" to listOf("M12 21v-7", "M8 3h8l-1 6 3 3H6l3-3z"),
         "more" to listOf("M6 12h.01", "M12 12h.01", "M18 12h.01"),
-        "download" to listOf("M12 3v12", "M7 11l5 5 5-5", "M4 21h16"),
+        "download" to listOf("M12 4v11M7 11l5 5 5-5M5 20h14"),
+        "upload" to listOf("M12 17V3", "M7 8l5-5 5 5", "M4 21h16"),
+        "help" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2.5-2.5 4", "M12 17v.1"),
+        "link" to listOf("M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 7.3", "M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7l1.2-1.2"),
+        "linkOff" to listOf("M4 4l16 16", "M10 14a4 4 0 0 0 5.7 0", "M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7l1.2-1.2", "M13 5a4 4 0 0 1 5.7 5.7l-1.2 1.2"),
+        "lockOpen" to listOf("M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 7-2.6"),
+        "memory" to listOf("M6 6h12v12H6z", "M9 9h6v6H9z", "M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"),
+        "moreVertical" to listOf("M12 6v.01", "M12 12v.01", "M12 18v.01"),
+        "droplet" to listOf("M12 3C9 7 6 10 6 14a6 6 0 0 0 12 0c0-4-3-7-6-11z"),
+        "swapHorizontal" to listOf("M4 8h15", "M16 5l3 3-3 3", "M20 16H5", "M8 13l-3 3 3 3"),
+        "eyeOff" to listOf("M3 3l18 18", "M10 6.2A12 12 0 0 1 12 6c6.4 0 10 6 10 6a16 16 0 0 1-3 3.3", "M6 7.5A16 16 0 0 0 2 12s3.6 6 10 6c1.4 0 2.7-.3 3.8-.7"),
         "filter" to listOf("M4 6h16", "M7 12h10", "M10 18h4"),
         "grid" to listOf("M4 5h16v14H4z", "M4 12h16", "M12 5v14"),
         "play" to listOf("M7 4l13 8-13 8z"),
         "pause" to listOf("M8 5v14", "M16 5v14"),
-        "back" to listOf("M11 5L4 12l7 7", "M4 12h14"),
+        "back" to listOf("m15 6-6 6 6 6"),
         "wifi" to listOf("M3 9a14 14 0 0 1 18 0", "M6.5 12.5a9 9 0 0 1 11 0", "M10 16a4 4 0 0 1 4 0", "M12 19.5v.01"),
-        "checkCircle" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8 12l3 3 5-6"),
+        "checkCircle" to listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z", "m8 12 3 3 5-6"),
         "plusCircle" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 8v8", "M8 12h8"),
-        "database" to listOf("M12 3c5 0 9 1.6 9 3.5S17 10 12 10 3 8.4 3 6.5 7 3 12 3z", "M3 6.5v11C3 19.4 7 21 12 21s9-1.6 9-3.5v-11"),
+        "database" to listOf("M5.0 6.0a7.0 3.0 0 1 0 14.0 0a7.0 3.0 0 1 0 -14.0 0z", "M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"),
+        "live" to listOf("M9.6 12a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0z", "M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9"),
+        "ai" to listOf("M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z", "M19 16v5M16.5 18.5h5"),
+        "tick" to listOf("m5 12 5 5 9-10"),
+        "checklist" to listOf("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z", "m8 12 3 3 5-6"),
+        "journal" to listOf("M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z", "M9 8h6M9 12h6"),
+        "desktop" to listOf("M6 4h12a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3z", "M8 20h8M12 16v4"),
+        "analyze" to listOf("M3 12h4l3-8 4 16 3-8h4"),
+        "markets" to listOf("M7 4v16M17 4v13M12 7v11", "M6.2 9h1.6a1.2 1.2 0 0 1 1.2 1.2v4.6a1.2 1.2 0 0 1 -1.2 1.2h-1.6a1.2 1.2 0 0 1 -1.2 -1.2v-4.6a1.2 1.2 0 0 1 1.2 -1.2z", "M16.2 7h1.6a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1 -1.2 1.2h-1.6a1.2 1.2 0 0 1 -1.2 -1.2v-3.6a1.2 1.2 0 0 1 1.2 -1.2z"),
+        "warn" to listOf("M12 4 21 19H3z", "M12 10v4M12 16.5v.01"),
+        "expand" to listOf("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"),
+        "lines" to listOf("M5 6h14M5 11h14M5 16h9"),
+        "sync" to listOf("M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"),
+        "edit" to listOf("M4 20l4-1 11-11-3-3L5 16z"),
+        "pen" to listOf("m14 5 5 5-8 8H6v-5z", "M4 21h8"),
+        "eraser" to listOf("M5 15 14 6l5 5-7 7H8z", "M12 18h8"),
+        "ray" to listOf("M4 20 20 4M14 4h6v6"),
+        "position" to listOf("M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-10a3 3 0 0 1 3 -3z", "M12 16V8M8.5 11.5 12 8l3.5 3.5"),
+        "replay" to listOf("M11 6 4 12l7 6zM20 6l-7 6 7 6z"),
+        "layout" to listOf("M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-10a3 3 0 0 1 3 -3z", "M12 4v16"),
+        "shot" to listOf("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", "M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0z"),
+        "ring" to listOf("M7 17v-5a5 5 0 0 1 10 0v5l1.5 1.5h-13z", "M3 8c.5-2 1.6-3.4 3-4.4M21 8c-.5-2-1.6-3.4-3-4.4M10.5 21h3"),
+        "upright" to listOf("M7 17 17 7M8 7h9v9"),
+        "history" to listOf("M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5M12 8v4l3 2"),
+        "long" to listOf("M3 17l6-6 4 4 8-8", "M15 7h6v6"),
+        "short" to listOf("M3 7l6 6 4-4 8 8", "M15 17h6v-6"),
+        "fx" to listOf("M10 20c1.4 0 2-1 2.4-3l1.6-9c.4-2 1-3 2.6-3M8.5 12h6", "M15.5 15.5l4 4M19.5 15.5l-4 4"),
+        "db" to listOf("M5.0 6.0a7.0 3.0 0 1 0 14.0 0a7.0 3.0 0 1 0 -14.0 0z", "M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"),
+        "vline" to listOf("M12 3v18", "M9 7h6", "M9 17h6"),
+        "extended" to listOf("M3 21 21 3", "M3 17v4h4", "M17 3h4v4"),
+        "ellipse" to listOf("M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z"),
+        "fib" to listOf("M5 3v18", "M19 3v18", "M5 8h14", "M5 13h14", "M5 18h14"),
+        "channel" to listOf("M4 18 12 6h8L12 18z"),
+        "measure" to listOf("M4 20 20 4", "M4 20h5", "M4 20v-5", "M20 4h-5", "M20 4v5"),
+        "longPosition" to listOf("M7 3h10a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3H7a3 3 0 0 1 -3 -3V6a3 3 0 0 1 3 -3z", "M4 16h16", "M12 13V8", "M9.5 10.5 12 8l2.5 2.5"),
+        "shortPosition" to listOf("M7 3h10a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3H7a3 3 0 0 1 -3 -3V6a3 3 0 0 1 3 -3z", "M4 8h16", "M12 11v5", "M9.5 13.5 12 16l2.5-2.5"),
+        "arrowUpBar" to listOf("M4 3h16", "M12 21V8", "M6.5 13.5 12 8l5.5 5.5"),
+        "arrowDownBar" to listOf("M4 21h16", "M12 3v13", "M6.5 10.5 12 16l5.5-5.5"),
+        "group" to listOf("M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z", "M16 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-3a2 2 0 0 1 -2 -2v-3a2 2 0 0 1 2 -2z", "M14 7h4v4", "M7 14v4h3"),
+        "ungroup" to listOf("M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z", "M16 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-3a2 2 0 0 1 -2 -2v-3a2 2 0 0 1 2 -2z", "M14 4l5 5", "M19 4l-5 5"),
+        "multiselect" to listOf("M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2z", "M16 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-3a2 2 0 0 1 -2 -2v-3a2 2 0 0 1 2 -2z", "M17 4v5", "M14.5 6.5h5"),
+        "lineStyle" to listOf("M3 12h3", "M8 12h3", "M13 12h3", "M18 12h3"),
+        "lineWeight" to listOf("M5 9h14", "M5 15h14", "M3 5v4M21 5v4", "M3 13v4M21 13v4"),
+        "channelWidth" to listOf("M4 19 16 7", "M8 22 20 10", "M14 5l2.5-2.5", "M17 13l2.5-2.5"),
+        "attach" to listOf("M12 3v10", "M8 9l4 4 4-4", "M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-3"),
+        "paperclip" to listOf("M21 11.5 12.8 19.7a5.5 5.5 0 0 1 -7.8 -7.8l8.2 -8.2a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.9 1.9 0 0 1 -2.6 -2.6l7.6 -7.6"),
+        "indicators" to listOf("M3 17l5-8 5 5 8-11", "M4 20h16"),
+        "candle" to listOf("M12 3v4M12 17v4", "M10.5 7h3a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1 -1.5 1.5h-3a1.5 1.5 0 0 1 -1.5 -1.5v-7a1.5 1.5 0 0 1 1.5 -1.5z"),
+        "stop" to listOf("M7 7h10v10H7z"),
+        "chevron" to listOf("m9 6 6 6-6 6"),
+        "columns" to listOf("M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-10a3 3 0 0 1 3 -3z", "M12 4v16"),
+        "monitor" to listOf("M6 4h12a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3z", "M8 20h8M12 16v4"),
+        "unlock" to listOf("M5 10h14v11H5z", "M8 10V7a4 4 0 0 1 7-2.6"),
+        "function" to listOf("M10 20c1.4 0 2-1 2.4-3l1.6-9c.4-2 1-3 2.6-3M8.5 12h6", "M15.5 15.5l4 4M19.5 15.5l-4 4"),
+        "playTrail" to listOf("M7 4l13 8-13 8z"),
+        "rewind" to listOf("M11 6 4 12l7 6zM20 6l-7 6 7 6z"),
+        "smile" to listOf("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8.5 10v.5", "M15.5 10v.5", "M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2"),
     )
 
-    val FILLED: Set<String> = setOf("bolt", "play", "star", "pause")
+    val FILLED: Set<String> = setOf("bolt", "play", "playTrail", "star", "pause")
 
     private val cache = mutableMapOf<String, List<Path>>()
+
+    /**
+     * True when the icon sheet really draws this mark; callers use it to fall
+     * back to Classic. The approved sheet's sixty-nine glyphs count even when
+     * the legacy 24-unit map does not name them, which is what keeps the chart
+     * rail from falling back to a line icon for a mark the sheet owns.
+     */
+    fun has(name: String): Boolean = BENTO_SHEET_GLYPHS.containsKey(name) || PATHS.containsKey(name)
 
     fun paths(name: String): List<Path> = synchronized(cache) {
         cache.getOrPut(name) {
@@ -117,21 +209,110 @@ object BentoGlyphPaths {
     }
 }
 
-/** One kit glyph: 1.8 viewBox stroke, round caps, or fill for the four solids. */
+/** Parsed sheet outlines, so a two-tone glyph is parsed once, not every frame. */
+private val sheetPathCache = mutableMapOf<String, Path>()
+
+private fun sheetPath(d: String): Path = synchronized(sheetPathCache) {
+    sheetPathCache.getOrPut(d) { PathParser().parsePathString(d).toPath() }
+}
+
+/**
+ * The sheet's glyph — a 28 % backing tone, its solid ink dots and one 2.2 line.
+ *
+ * It is drawn straight into a 24-unit box and scaled by the caller's size, so
+ * the same drawing serves a 14 dp inline mark and a 120 dp hero badge: vectors
+ * do not get soft when they get big.
+ */
+@Composable
+private fun BentoSheetGlyphCanvas(
+    art: BentoSheetGlyph,
+    ink: Color,
+    modifier: Modifier,
+) {
+    Canvas(modifier) {
+        val factor = this.size.minDimension / 24f
+        scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
+            val backing = ink.copy(alpha = ink.alpha * 0.28f)
+            art.fill.forEach { d -> drawPath(sheetPath(d), backing) }
+            art.solid.forEach { d -> drawPath(sheetPath(d), ink) }
+            art.stroke.forEachIndexed { index, d ->
+                drawPath(
+                    sheetPath(d),
+                    ink,
+                    style = Stroke(
+                        width = art.widths.getOrElse(index) { 2.2f },
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One icon of the sheet: its pair, its two-tone drawing.
+ *
+ * `quiet` asks for the palette's resting flower instead of the sheet's tint —
+ * the sheet's own "quiet" row, for dense chrome where sixteen tints would read
+ * as a swatch board rather than a toolbar. A caller's `shape` still wins for a
+ * section that dresses all of its marks alike, and danger still forces the
+ * tilted squircle.
+ */
 @Composable
 fun BentoGlyph(
     name: String,
     modifier: Modifier = Modifier,
     size: Dp = 20.dp,
     tint: Color = Dossier.colors.muted,
+    decorated: Boolean = true,
+    state: BentoGlyphState = BentoGlyphState.DEFAULT,
+    /** Which silhouette this section wears; null keeps the sheet's own pair. */
+    shape: BentoBadgeShape? = null,
+    /** Print the silhouette as a watermark on a coloured card (the checklist groups). */
+    flower: Color? = null,
+    flowerInk: Color? = null,
+    /** Dense chrome: the palette's resting flower, not the icon's own tint. */
+    quiet: Boolean = false,
 ) {
+    val art = remember(name) { BENTO_SHEET_GLYPHS[name] }
     val paths = remember(name) { BentoGlyphPaths.paths(name) }
     val filled = remember(name) { name in BentoGlyphPaths.FILLED }
-    Canvas(modifier.size(size)) {
+    if (decorated) {
+        val base = bentoBadgeStyle(name, state, quiet)
+        val badge = if (flower != null) base.copy(background = flower, ink = flowerInk ?: flower) else base
+        // A danger mark is the tilted squircle whatever the section asked for.
+        val silhouette = when {
+            badge.state == BentoGlyphState.DANGER -> BentoBadgeShape.SQUIRCLE
+            else -> shape ?: art?.shape ?: BentoBadgeShape.FLOWER
+        }
+        BentoBadgeFrame(badge, modifier.size(size * 1.35f).alpha(tint.alpha), silhouette) {
+            if (art != null) {
+                BentoSheetGlyphCanvas(art, badge.ink, Modifier.fillMaxSize(0.70f))
+            } else {
+                BentoGlyphCanvas(paths, filled, badge.ink, Modifier.fillMaxSize(0.70f), 2.3f)
+            }
+        }
+    } else if (art != null) {
+        BentoSheetGlyphCanvas(art, tint, modifier.size(size))
+    } else {
+        BentoGlyphCanvas(paths, filled, tint, modifier.size(size), 1.8f)
+    }
+}
+
+@Composable
+private fun BentoGlyphCanvas(
+    paths: List<Path>,
+    filled: Boolean,
+    tint: Color,
+    modifier: Modifier,
+    strokeWidth: Float,
+) {
+    Canvas(modifier) {
         val factor = this.size.minDimension / 24f
         scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
             val style = if (filled) Fill else Stroke(
-                width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round,
+                width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round,
             )
             paths.forEach { path -> drawPath(path = path, color = tint, style = style) }
         }

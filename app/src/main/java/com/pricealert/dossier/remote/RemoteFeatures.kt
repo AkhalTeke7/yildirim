@@ -339,7 +339,9 @@ object RemoteFeatures {
                     title = "Announcements",
                     operations = listOf(
                         op("inbox", "Announcements, newest first", "GET", "/api/inbox", "read"),
+                        op("inboxImage", "Announcement image", "GET", "/api/inbox/image/{imageId}", "read"),
                         op("inboxRead", "Mark announcements as read", "POST", "/api/inbox/read", "action", "ids: [..] or all: true"),
+                        op("inboxClicked", "Record an announcement action", "POST", "/api/inbox/clicked", "action", "id: message id"),
                         op("inboxClear", "Clear the inbox", "DELETE", "/api/inbox", "action"),
                     ),
                 ),

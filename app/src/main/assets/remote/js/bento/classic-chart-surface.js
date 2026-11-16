@@ -9,7 +9,7 @@ async function styles() {
     const source = await response.text();
     const fonts = source.match(/@font-face\s*\{[^}]*\}/g) || [];
     // :root in the original sheet is the Classic document. Here each surface
-    // (including a modal/toast portal) owns those tokens instead of <html>.
+    // (including a toast/tooltip portal) owns those tokens instead of <html>.
     return `${fonts.join('\n')}\n@scope (.b-classic-chart) {\n${source.replace(/@font-face\s*\{[^}]*\}/g, '').replace(/:root\b/g, ':scope')}
 :scope {
   --bg: var(--page); --panel: var(--surface); --panel-2: var(--surface-2);
@@ -50,12 +50,12 @@ export async function mountClassicChartSurface(host) {
   host.classList.add('b-classic-chart');
   const portals = new Set();
   const mark = (node) => {
-    if (!(node instanceof Element) || !node.matches('.modal-backdrop, .toasts, .tooltip-layer')) return;
+    if (!(node instanceof Element) || !node.matches('.toasts, .tooltip-layer')) return;
     node.classList.add('b-classic-chart');
     portals.add(node);
   };
-  // Classic's UI deliberately portals dialogs above the fullscreen chart. Keep
-  // the real modal keyboard/focus lifecycle; only add the style boundary.
+  // Only transient chart hints use Classic styles. Dialogs belong to Bento's
+  // presentation adapter and must never be added to this scope.
   const observer = new MutationObserver((records) => {
     for (const record of records) for (const node of record.addedNodes) mark(node);
   });
@@ -64,10 +64,7 @@ export async function mountClassicChartSurface(host) {
   return () => {
     observer.disconnect();
     for (const node of portals) {
-      // Close chart-owned dialogs on navigation, including drawing/settings
-      // dialogs not held by the Markets view's own modal references.
-      if (node.matches('.modal-backdrop')) node.querySelector('button[aria-label="Close"]')?.click();
-      else if (node.matches('.toasts')) node.replaceChildren();
+      if (node.matches('.toasts')) node.replaceChildren();
       else node.hidden = true;
       node.classList.remove('b-classic-chart');
     }

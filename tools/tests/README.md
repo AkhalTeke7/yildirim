@@ -1113,11 +1113,121 @@ node tools/tests/bento-classic-chart-browser.cjs
 Supersedes the old Bento-specific Markets interaction selectors. Exercises the
 actual shared Classic controller through Bento: grouped/starred/draggable tools,
 real drawing PUT, undo/redo, focused pane instrument and timeframe requests,
-four split canvases, fullscreen and indicator modal Escape ordering, placed-alert
-POST, real PNG journal capture, replay step/play/pause/exit, responsive widths,
-scoped portal cleanup, and leaving during an outstanding initial request. Sample
+four split canvases, fullscreen and native Bento indicator sheet Escape ordering,
+nested-sheet focus restoration, centered dialog geometry, failed-alert retry and
+condition POST, real PNG journal capture, native Bento replay step/play/pause/exit,
+responsive widths, sheet/stylesheet cleanup, and leaving during an outstanding initial request. Sample
 preview data only. `bento-desktop-browser.cjs` still covers all routes at seven
 widths plus chart loading/error/retry; `bento-revisions-browser.cjs` retains the
 non-chart workspaces and restored Alerts checks. Additional shared tests passing:
 `indicator-pane-open-state.mjs`, `chart-pinned-position.mjs`, `alert-conditions.mjs`,
 and `history-web-browser.cjs` in desktop/mobile modes.
+
+### Supplied Bento Alerts reference
+
+```sh
+LD_LIBRARY_PATH=/tmp/chromium-libs/lib node tools/tests/bento-alert-reference-browser.cjs
+python3 tools/tests/check-bento-alert-reference.py
+```
+
+The browser test covers the new quick tiles, empty/armed composition, real
+check/alarm/history endpoint requests, explicit instrument selection, precision-
+aware level steps, no manual direction in the form or mutation payload, full
+notes after create/edit, delivery/confirmation settings, failed-save retry,
+quote-update draft/focus/caret preservation, offline quotes, and seven widths.
+Optional `BENTO_SCREENSHOTS=/tmp/bento-alerts` saves Day-theme screenshots outside
+Git. Uses fixture/sample APIs, not real phone alarms or messaging delivery.
+The native source guard ensures removal of Channels and the direction selector,
+real dropdown selection (no cycling), note rendering and shared factory state
+inference. It does not compile Kotlin or exercise Compose on a device.
+
+### Bento instrument picker
+
+```sh
+node tools/tests/bento-market-picker-browser.cjs
+python3 tools/tests/check-bento-market-picker.py
+```
+
+The browser test starts a sample preview, checks the desktop card and row list,
+honest cached state, quote updates without focus loss, failed-open retry, real
+main-chart/focused-pane request payloads, seven viewport widths and disposal.
+Its chart/open response adapter echoes the requested symbol because the generic
+preview otherwise always returns the gold fixture. This verifies browser wiring,
+not a paired phone or live market provider. Set `BENTO_SCREENSHOTS` for captures.
+The Python guard checks native picker/nav removal and retained chart actions; it
+is not an Android compile/device test.
+
+### Bento journal actions, filters and card reference
+
+```sh
+python3 tools/tests/check-bento-journal-reference.py
+# Requires a JDK and Kotlin compiler (or set KOTLINC to its path).
+bash tools/tests/run-bento-journal.sh
+```
+
+The Kotlin test compiles the real journal filter/search/rank functions, editor
+call and wrapper, Material-to-Bento icon-name resolver, contrast helpers, and
+extracted native share model (using small Android/Compose and sRGB colour stubs).
+It covers combined filters, folder scope, JSON and legacy strategies, search,
+stable dossier numbers, editor callbacks, icon resolution, legacy chart slots,
+direction preservation, and realized versus open/analysis share values.
+The source guard checks that New trade and Filter precede the list, the add/edit
+sheet uses the complete shared form with image handling and validation, and the
+three card motifs are clipped to the header. Neither test is an Android UI test.
+
+On a device, check both an empty journal and a long list: add a trade with a
+custom pair, multiple strategies, levels and three local/linked screenshots;
+edit it and verify images and extra details are retained. Exercise the combined
+folder/pair/outcome/strategy/search filters, clear them, then change filters via
+Analyze/backup and return to the journal. Check the card artwork, contrast and
+icons at narrow widths in Night, Day and a custom theme, along with the image
+lightbox and all three chart slots.
+
+### Bento Dossier and web journal dashboard
+
+```sh
+node --experimental-default-type=module tools/tests/journal-values.mjs
+node --experimental-default-type=module tools/tests/share-card.mjs
+python3 tools/tests/check-bento-dossier.py
+# Requires playwright-core and a Chromium executable. Set BENTO_PREVIEW_URL
+# to use a running preview; otherwise the test starts its own sample server.
+node tools/tests/bento-dossier-browser.cjs
+```
+
+The browser regression uses synthetic API responses, not a paired phone. It
+checks desktop/mobile sheets and dimensions, full and empty image slots, local
+paths versus browser URLs, lightbox/focus behaviour and actual-size scrolling,
+broken images, filter/search/sort, reported and fallback statistics (including
+null, zero and request races), add/edit/retry, folder/strategy preservation and
+custom-folder removal, upload/URL/caption and six-image limits, copy, duplicate,
+delete, an actual PNG download and a mocked Web Share call. It does not exercise
+Android's storage or system share sheet. A Kotlin syntax check and the isolated
+fixture above are also not a substitute for an Android build and visual check.
+
+### Bento Analyze, system screens and announcement relay
+
+```sh
+npm install --no-save --package-lock=false jsdom playwright-core @sparticuz/chromium
+node tools/tests/bento-analysis-icons-browser.cjs
+node tools/tests/bento-system-browser.cjs
+node --experimental-default-type=module tools/tests/inbox-article.mjs
+python3 tools/tests/check-analysis.py
+python3 tools/tests/check-inbox-article.py
+# Requires a JDK and Kotlin compiler; set KOTLINC if it is not on PATH.
+bash tools/tests/run-admin-images.sh
+```
+
+The browser tests use sample preview data or mock phone responses. They cover
+shared icon contrast, Analyze filters and real-date calendar sheets at multiple
+widths, Inbox image validation and relay requests, read/click receipts, feedback
+retry and in-flight edits, indicator inputs and mutations, chart appearance, and
+the timeframe picker. They do not contact the admin Worker or a paired phone.
+The admin-images test compiles the production image loader and extracted receipt
+queue/batching methods against small Android and HTTP stubs; it checks URL
+allowlisting, redirect rejection, bounded reads, batch limits and retry behavior.
+The Python checks are source guards, not Android compilation or UI tests.
+
+A real-device pass is still required: build/install the APK; check the native
+calendar and feedback layouts at large font scales; open a populated Inbox on the
+phone and both dashboards; verify images, article actions and receipt delivery;
+and exercise focused-pane indicator and chart-style changes over a real pairing.

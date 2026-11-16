@@ -34,7 +34,7 @@ globalThis.window = window;
 globalThis.document = window.document;
 globalThis.CustomEvent = window.CustomEvent;
 
-const { parseArticle, articleModal } = await import('../../app/src/main/assets/remote/js/views/inbox-article.js');
+const { parseArticle, articleModal, workerImageUrl, workerImageSrc } = await import('../../app/src/main/assets/remote/js/views/inbox-article.js');
 
 const ORIGIN = 'https://admin.example.workers.dev';
 
@@ -90,7 +90,7 @@ ok(parseArticle('{}') === null, 'empty object -> null, so the sheet falls back')
       { type: 'spacer', size: 'l' },
       { type: 'code', text: 'let a = 1;' },
     ],
-  });
+  }, { workerOrigin: ORIGIN });
   ok(article.blocks.length === types.length, `all ${types.length} block types parse`);
   ok(article.blocks.map((b) => b.type).join() === types.join(), 'and keep the server’s order');
 }
@@ -148,7 +148,7 @@ ok(parseArticle('{}') === null, 'empty object -> null, so the sheet falls back')
       { type: 'gallery', images: [{ url: `${ORIGIN}/api/img/ok2` }] },
       { type: 'linkcard', title: 't', url: 'https://example.com', iconUrl: 'https://evil.example/i.png' },
     ],
-  });
+  }, { workerOrigin: ORIGIN });
   ok(!article.hero, 'a hero on a foreign host is dropped entirely');
   ok(article.blocks.filter((b) => b.type === 'image').length === 1, 'foreign image block dropped, Worker image kept');
   ok(article.blocks.filter((b) => b.type === 'gallery').length === 1, 'foreign gallery dropped');
@@ -173,12 +173,37 @@ ok(parseArticle('{}') === null, 'empty object -> null, so the sheet falls back')
 }
 
 {
+  const article = parseArticle({ hero: { imageUrl: 'https://admin.akhal-teke.ir/api/img/default_origin' } });
+  ok(article.hero?.imageUrl.endsWith('/api/img/default_origin'), 'default origin is the Worker, not the phone dashboard');
+}
+
+{
   const article = parseArticle({
     hero: { imageUrl: '//evil.example/x.png' },
     blocks: [{ type: 'image', url: '/api/img/../../etc/passwd' }, { type: 'image', url: '/other/path.png' }],
   }, { workerOrigin: ORIGIN });
   ok(article?.hero == null, 'a protocol-relative host is not a path');
   ok((article?.blocks ?? []).length === 0, 'a traversal attempt and a non-image path are both refused');
+}
+
+/* Both document types resolve through the authenticated phone image relay.
+ * Its native loader rejects redirects; no pairing token is sent to the Worker. */
+{
+  globalThis.localStorage = window.localStorage;
+  localStorage.setItem('yildirim.remote.token', 'paired-token');
+  ok(workerImageUrl('/api/img/valid_12-A', ORIGIN) === `${ORIGIN}/api/img/valid_12-A`, 'relative image resolves against Worker origin');
+  ok(workerImageUrl(`${ORIGIN}/api/img/valid_12-A`, ORIGIN) === `${ORIGIN}/api/img/valid_12-A`, 'absolute Worker image remains valid');
+  for (const invalid of [
+    'https://evil.example/api/img/id', `${ORIGIN}.evil.example/api/img/id`,
+    `${ORIGIN}/api/redirect/id`, `${ORIGIN}/api/img/id?next=https://evil.example`,
+    `${ORIGIN}/api/img/id#fragment`, `${ORIGIN}/api/img/id/more`, '//evil.example/api/img/id',
+    '/api/img/../id', '/api/img/id?url=https://evil.example', 'data:image/png;base64,AAAA',
+    'https://user:pass@admin.example.workers.dev/api/img/id',
+  ]) ok(workerImageUrl(invalid, ORIGIN) === '', `unsafe image refused: ${invalid}`);
+  const proxy = workerImageSrc('/api/img/valid_12-A', ORIGIN);
+  ok(proxy === '/api/inbox/image/valid_12-A?token=paired-token', 'image points to paired phone relay, not Worker');
+  ok(workerImageSrc('https://evil.example/api/img/id', ORIGIN) === '', 'an invalid source never becomes a relay URL');
+  localStorage.removeItem('yildirim.remote.token');
 }
 
 /* ------------------------------------------------- caps and truncation */

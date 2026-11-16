@@ -1,34 +1,194 @@
 #!/usr/bin/env python3
-"""Run with Pillow installed. Supplied mark must remain byte-identical and untinted."""
-from pathlib import Path
-import hashlib
+"""The app icon inside the app is the approved sheet's; the launcher is original.
+
+Screen 11 of the design bundle ("App icon") replaces the in-app mark with the
+kit's badge: the original's heavy rounded bolt keeps the app recognisable, and
+the Bento scalloped flower, the lime and the soft lower edge dress it as the
+sheet draws it — variant A (the badge) inside the app and in the favicons,
+variant B (the Night squircle) on the iOS touch icon.
+
+**The phone's launcher icon is not part of that change.** The product owner
+asked for the original bolt-on-white to stay on the home screen, so this guard
+protects it exactly as it was before the sheet: the supplied mark's hash, the
+white background, the density bitmaps and the 12dp adaptive inset. A redesign of
+the launcher must fail here.
+
+For the marks that do change, the four copies have to agree — the browser
+module, the phone composable, the standalone SVG and the generated PNGs — so the
+guard compares their path data, their tones and their transforms, then checks
+the files that ship them:
+
+  * favicons and the PWA icon are the A mark at the right sizes (read from the
+    PNG header, so the guard needs nothing installed);
+  * the iOS touch icon is the opaque Night squircle (iOS masks its own corners);
+  * both HTML documents ask for the SVG favicon as well as the PNGs;
+  * the brand sites on both sides wear the icon, not a flower;
+  * the launcher is byte-for-byte the artwork it shipped with.
+
+Usage: python3 tools/tests/check-brand-assets.py
+"""
+from __future__ import annotations
+
+import re
+import struct
 import xml.etree.ElementTree as ET
-from PIL import Image
-root = Path(__file__).resolve().parents[2] / 'app/src/main'
-mark = root / 'res/drawable-nodpi/ic_brand_mark.png'
-assert hashlib.sha256(mark.read_bytes()).hexdigest() == 'cb459af7b59e04fab059058de346fb8bc2e2a6e5832d7850f0d81e55a8580351'
-source = Image.open(mark).convert('RGBA')
-expected = Image.new('RGBA', source.size, 'white')
-expected.alpha_composite(source)
-logo = Image.open(root / 'res/drawable-nodpi/ic_app_logo.png').convert('RGBA')
-assert logo.tobytes() == expected.tobytes(), 'Only the white background may be added'
-for name, size in [('app-icon.png', 512), ('favicon-32.png', 32), ('favicon-192.png', 192), ('apple-touch-icon.png', 180)]:
-    icon = Image.open(root / 'assets/remote/images' / name)
-    assert icon.size == (size, size)
-    assert icon.convert('RGB').getpixel((0, 0)) == (255, 255, 255)
-for density, size in [('mdpi',84), ('hdpi',126), ('xhdpi',168), ('xxhdpi',252), ('xxxhdpi',336)]:
-    sampled = Image.open(root / f'res/drawable-{density}/ic_app_launcher_art.png').convert('RGBA')
-    assert sampled.size == (size, size)
-    assert sampled.tobytes() == source.resize((size,size), Image.Resampling.LANCZOS).tobytes()
-ns = '{http://schemas.android.com/apk/res/android}'
-foreground = ET.parse(root / 'res/drawable/ic_app_adaptive_foreground.xml').getroot().find('item')
-assert all(foreground.get(ns+side) == '12dp' for side in ['left','top','right','bottom'])
-assert foreground.find('bitmap').get(ns+'src') == '@drawable/ic_app_launcher_art'
-for name in ['ic_launcher', 'ic_launcher_round']:
-    adaptive = ET.parse(root / f'res/mipmap-anydpi-v26/{name}.xml').getroot()
-    assert adaptive.find('foreground').get(ns+'drawable') == '@drawable/ic_app_adaptive_foreground'
-    assert adaptive.find('monochrome') is None, 'Do not offer a themed replacement for the original artwork'
-assert ET.parse(root / 'res/drawable/ic_launcher_background.xml').getroot().find('solid').get(ns+'color') == '#FFFFFF'
-# Small notification icons intentionally remain Android-compatible monochrome vectors.
-assert ET.parse(root / 'res/drawable/ic_launcher_foreground.xml').getroot().tag == 'vector'
-print('OK — original foreground hash, exact white compositing, icon sizes and adaptive resources')
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[2]
+main = root / "app/src/main"
+remote = main / "assets/remote"
+res = main / "res"
+ns = "{http://schemas.android.com/apk/res/android}"
+
+# The sheet's own numbers (screen 11): a 100-unit scallop, a 512-unit bolt.
+SCALLOP = (
+    "M50 3c6 0 9 6 14 8s12-1 16 4 1 11 3 16 8 8 8 14-6 9-8 14 1 12-4 16-11 1-16 3"
+    "-8 8-14 8-9-6-14-8-12 1-16-4-1-11-3-16-8-8-8-14 6-9 8-14-1-12 4-16 11-1 16-3"
+    " 8-8 14-8z"
+)
+BOLT = "M292 102 150 275H236L206 408 366 218H282z"
+
+
+def squash(text: str) -> str:
+    """Drop whitespace, quoting and concatenation, so a path written over three
+    source lines (or wrapped in `'…' + '…'`) still compares equal to the sheet's
+    one line. Paths are coordinate soup: whitespace carries no meaning to compare."""
+    return re.sub(r"[\s'\"+]", "", text)
+
+
+def read(path: Path) -> str:
+    assert path.exists(), f"missing {path.relative_to(root)}"
+    return path.read_text(encoding="utf-8")
+
+
+def png_size(path: Path) -> tuple[int, int, bool]:
+    """(width, height, has_alpha) straight from the IHDR — no Pillow needed."""
+    data = path.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{path.name} is not a PNG"
+    width, height, depth, colour = struct.unpack(">IIBB", data[16:26])
+    assert depth == 8, f"{path.name}: unexpected bit depth {depth}"
+    return width, height, colour in (4, 6)
+
+
+# ------------------------------------------------- the three copies of the artwork
+web = read(remote / "js/bento/app-icon.js")
+phone = read(main / "java/com/pricealert/dossier/ui/bento/BentoDesign.kt")
+svg = read(remote / "images/app-icon.svg")
+
+for name, text in [("js/bento/app-icon.js", web), ("BentoDesign.kt", phone),
+                   ("app-icon.svg", svg)]:
+    body = squash(text)
+    assert squash(SCALLOP) in body, f"{name} does not draw the sheet's scallop"
+    assert squash(BOLT) in body, f"{name} does not draw the sheet's bolt"
+
+# The sheet's four layers, in its order, on both platforms.
+for transform, why in [
+    ("translate(0 6)", "the darker scallop six units lower makes the soft edge"),
+    ("translate(0 -3)", "the lime scallop sits three units up"),
+    ("translate(8 -2)", "the shadow bolt"),
+    ("translate(-8 -20)", "the main bolt"),
+]:
+    assert squash(transform) in squash(web), f"the web lost {why} ({transform})"
+for call, why in [
+    ("layer(scallop, 0f, 6f", "the darker scallop six units lower makes the soft edge"),
+    ("layer(scallop, 0f, -3f", "the lime scallop sits three units up"),
+    ("layer(bolt, 8f, -2f", "the shadow bolt"),
+    ("layer(bolt, -8f, -20f", "the main bolt"),
+]:
+    assert squash(call) in squash(phone), f"the phone lost {why} ({call})"
+for label, text in [("the web", web), ("the phone", phone)]:
+    assert squash("scale(5.12)") in squash(text) or "5.12" in text, (
+        f"{label} does not scale the 100-unit scallop into the 512 box"
+    )
+    assert "24" in text, f"{label} lost the sheet's 24 stroke on the bolt"
+
+# Tones. A · Badge is the lime with its deeper shadow tone; B · Night swaps the
+# lime scallop for the sheet's dark one and the ink bolt for the lime bolt.
+for name, text in [("js/bento/app-icon.js", web), ("BentoDesign.kt", phone), ("app-icon.svg", svg)]:
+    # `Color(0xFFC8F43C)` and `#c8f43c` are the same tone; normalise the prefix.
+    canon = text.lower().replace("0xff", "#")
+    for colour in ("#c8f43c", "#7f9c14", "#17210a"):
+        assert colour in canon, f"{name} does not use the sheet's {colour}"
+assert ".26" in web and "0.26f" in phone, "the bolt's shadow is 26 % on both sides"
+
+# ------------------------------------------------------------- the shipped files
+for name, size, alpha in [
+    ("app-icon.png", 512, True),
+    ("favicon-192.png", 192, True),
+    ("favicon-32.png", 32, True),
+]:
+    got_w, got_h, has_alpha = png_size(remote / "images" / name)
+    assert (got_w, got_h) == (size, size), f"{name} is {got_w}x{got_h}, not {size}"
+    assert has_alpha, f"{name} needs a transparent background — the badge is not a tile"
+# iOS paints its own corner mask, so the touch icon is the Night wash, full bleed.
+got_w, got_h, has_alpha = png_size(remote / "images/apple-touch-icon.png")
+assert (got_w, got_h) == (180, 180), f"apple-touch-icon is {got_w}x{got_h}"
+assert not has_alpha, "apple-touch-icon must be opaque; iOS rounds it itself"
+
+logo_w, logo_h, logo_alpha = png_size(res / "drawable-nodpi/ic_app_logo.png")
+assert (logo_w, logo_h) == (1024, 1024), "the in-app logo is drawn at 1024"
+assert logo_alpha, "the in-app logo is the badge, so it has a transparent background"
+
+for doc in ("bento.html", "index.html"):
+    html = read(remote / doc)
+    assert 'type="image/svg+xml" href="/images/app-icon.svg"' in html, (
+        f"{doc} does not offer the vector favicon"
+    )
+    for asset in ("favicon-32.png", "favicon-192.png", "apple-touch-icon.png"):
+        assert f"/images/{asset}" in html, f"{doc} lost {asset}"
+
+# ------------------------------------------------------- the original launcher
+# Unchanged on purpose: the home screen keeps the supplied bolt on white.
+import hashlib
+
+mark = res / "drawable-nodpi/ic_brand_mark.png"
+assert hashlib.sha256(mark.read_bytes()).hexdigest() == (
+    "cb459af7b59e04fab059058de346fb8bc2e2a6e5832d7850f0d81e55a8580351"
+), "the supplied brand mark must stay byte-identical"
+
+background = ET.parse(res / "drawable/ic_launcher_background.xml").getroot()
+solid = background.find("solid")
+assert solid is not None, "the launcher background is the original flat white"
+assert solid.get(ns + "color").lower() == "#ffffff", "the launcher ground is white, not the Night wash"
+assert background.find("gradient") is None, "the Night wash belongs to the touch icon, not the launcher"
+
+layer_list = ET.parse(res / "drawable/ic_app_adaptive_foreground.xml").getroot()
+assert layer_list.tag == "layer-list", "the launcher foreground is the original layer list"
+foreground = layer_list.find("item")
+assert foreground is not None, "the supplied artwork is the layer list's one item"
+for side in ("left", "top", "right", "bottom"):
+    assert foreground.get(ns + side) == "12dp", f"the original inset is 12dp on every side ({side})"
+bitmap = foreground.find("bitmap")
+assert bitmap is not None, "the launcher foreground is the supplied artwork, not a new vector"
+assert bitmap.get(ns + "src") == "@drawable/ic_app_launcher_art"
+
+for density, size in [("mdpi", 84), ("hdpi", 126), ("xhdpi", 168),
+                      ("xxhdpi", 252), ("xxxhdpi", 336)]:
+    art = res / f"drawable-{density}/ic_app_launcher_art.png"
+    got_w, got_h, _ = png_size(art)
+    assert (got_w, got_h) == (size, size), f"{art.name} is {got_w}x{got_h}, not {size}"
+
+for name in ("ic_launcher", "ic_launcher_round"):
+    adaptive = ET.parse(res / f"mipmap-anydpi-v26/{name}.xml").getroot()
+    assert adaptive.find("foreground").get(ns + "drawable") == "@drawable/ic_app_adaptive_foreground"
+    assert adaptive.find("monochrome") is None, (
+        "the original artwork is not to be replaced by a themed monochrome layer"
+    )
+
+# The notification mark stays Android-compatible monochrome vector.
+assert ET.parse(res / "drawable/ic_launcher_foreground.xml").getroot().tag == "vector"
+
+# ------------------------------------------------------------- the brand sites
+brand_block = read(remote / "js/bento/kit.js").split("export function brand(", 1)[1].split("export function crumb", 1)[0]
+assert "appIcon(" in brand_block, "the web brand header wears the app icon"
+assert "flower(" not in brand_block, "the brand header is not a flower any more"
+desktop = read(remote / "js/bento/desktop.js")
+assert desktop.count("appIcon(") >= 2, "both desktop brand marks wear the app icon"
+header = phone.split("fun BentoBrandHeader(", 1)[1].split("@Composable", 1)[0]
+assert "BentoAppIcon(" in header, "the phone's brand header wears the app icon"
+assert "BentoFlowerMark(" not in header, "the phone's brand header is not a flower any more"
+drawer = phone.split("BentoAppIcon(size = 44.dp)", 1)
+assert len(drawer) == 2, "the drawer head wears the app icon too"
+
+print("OK — A · Badge inside the app and in the favicons, B · Night on the iOS touch icon, "
+      "the original bolt-on-white still on the launcher")

@@ -1,24 +1,32 @@
 package com.pricealert.dossier.ui.bento
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,16 +58,24 @@ import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.data.sessions.MarketSessions
 import com.pricealert.dossier.ui.alerts.AlertViewModel
 import com.pricealert.dossier.ui.i18n.Text
+import com.pricealert.dossier.ui.common.DossierConfirmDialog
+import com.pricealert.dossier.ui.journal.ImageLightbox
+import com.pricealert.dossier.ui.journal.JournalBentoCard
+import com.pricealert.dossier.ui.journal.JOURNAL_PAIRS
+import com.pricealert.dossier.ui.journal.BentoJournalTradeEditor
+import com.pricealert.dossier.ui.journal.JournalBentoDossier
+import com.pricealert.dossier.ui.journal.JournalFilters
+import com.pricealert.dossier.ui.journal.JournalShareDialog
 import com.pricealert.dossier.ui.journal.JournalViewModel
-import com.pricealert.dossier.ui.journal.encodeJournalStrategies
-import com.pricealert.dossier.ui.journal.analyzeJournal
+import com.pricealert.dossier.ui.journal.filterJournalTrades
+import com.pricealert.dossier.ui.journal.journalRanks
+import com.pricealert.dossier.ui.journal.journalRankLabel
+import com.pricealert.dossier.ui.journal.journalStrategies
 import com.pricealert.dossier.ui.markets.BentoChartWorkspace
 import com.pricealert.dossier.ui.markets.ChartCommand
 import com.pricealert.dossier.ui.markets.MarketsViewModel
 import com.pricealert.dossier.ui.theme.Dossier
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -84,7 +100,6 @@ fun BentoMarketsScreen(
     val fullscreen = "fullscreen" in bentoRouteParts(route)
     var selected by remember { mutableStateOf(TRACKED_PAIRS.first()) }
     var pairSheet by remember { mutableStateOf(false) }
-    var workspaceSheet by remember { mutableStateOf(false) }
     var chromeHidden by remember { mutableStateOf(false) }
     val b = Dossier.bento
     val activeMarket = markets.firstOrNull { it.symbol == selected.symbol }
@@ -119,6 +134,7 @@ fun BentoMarketsScreen(
                         color = b.accent,
                         glyph = bentoPairGlyph(selected.symbol, selected.pair),
                         glyphColor = b.onAccent,
+                        shape = BentoBadgeShape.SQUIRCLE,
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -204,30 +220,8 @@ fun BentoMarketsScreen(
 
     if (pairSheet) {
         BentoSheet("Instrument", "Watchlist", { pairSheet = false }) {
-            BentoScrollRow {
-                BentoChip("Tools", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_TOOLS)
-                })
-                BentoChip("Fullscreen", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_FULLSCREEN)
-                })
-                BentoChip("Journal", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_JOURNAL)
-                })
-                BentoChip("Style", sm = true, onClick = {
-                    pairSheet = false
-                    viewModel.requestChartCommand(ChartCommand.OPEN_STYLE)
-                })
-                BentoChip("More", sm = true, outline = true, onClick = {
-                    pairSheet = false
-                    workspaceSheet = true
-                })
-            }
             val visibleMarkets = markets.filterNot { it.symbol in hiddenPairs }.ifEmpty { markets }
-            visibleMarkets.take(18).forEach { market ->
+            visibleMarkets.forEach { market ->
                 val isSelected = market.symbol == selected.symbol
                 BentoListRow(onClick = {
                     TRACKED_PAIRS.firstOrNull { it.symbol == market.symbol }?.let { selected = it }
@@ -239,6 +233,7 @@ fun BentoMarketsScreen(
                         color = if (isSelected) b.accent else b.violetSoft,
                         glyph = bentoPairGlyph(market.symbol, market.pair),
                         glyphColor = if (isSelected) b.onAccent else b.ink,
+                        shape = BentoBadgeShape.SQUIRCLE,
                     )
                     Column(Modifier.weight(1f)) {
                         Text(market.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
@@ -250,11 +245,6 @@ fun BentoMarketsScreen(
         }
     }
 
-    if (workspaceSheet) {
-        BentoSheet("Market controls", "Markets", { workspaceSheet = false }) {
-            BentoCapabilityWorkspace("markets")
-        }
-    }
 }
 
 /* ------------------------------------------------------------------- Alerts */
@@ -277,10 +267,10 @@ fun BentoAlertsScreen(
     var editingAlert by remember { mutableStateOf<AlertEntity?>(null) }
     var workspaceSheet by remember { mutableStateOf(false) }
     var pair by remember { mutableStateOf(TRACKED_PAIRS.first()) }
-    var target by remember { mutableStateOf("4075.00") }
+    var target by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var channel by remember { mutableStateOf("Phone") }
-    var direction by remember { mutableStateOf("above") }
+    var pairPickerOpen by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf(StructureConfirmationConfig.MODE_NONE) }
     var zoneRadius by remember { mutableStateOf("1.5") }
 
@@ -305,7 +295,6 @@ fun BentoAlertsScreen(
             target = "%.${pair.fixed}f".format(Locale.US, existing.target)
             note = existing.note
             channel = existing.channel.ifBlank { "Phone" }
-            direction = if (existing.state.equals("down", ignoreCase = true)) "below" else "above"
             val cfg = StructureCodec.config(existing.confirmationConfig)
             confirmation = when {
                 existing.confirmationMode == StructureConfirmationConfig.MODE_NONE -> "none"
@@ -317,14 +306,14 @@ fun BentoAlertsScreen(
             zoneRadius = cfg.zoneRadius.toString()
         } else {
             pair = TRACKED_PAIRS.first()
-            val live = quotes[pair.symbol]?.price ?: alerts.firstOrNull()?.currentPrice ?: 4070.59
-            target = "%.${pair.fixed}f".format(Locale.US, live + 4.41)
+            val live = quotes[pair.symbol]?.price
+            target = live?.let { "%.${pair.fixed}f".format(Locale.US, it) }.orEmpty()
             note = ""
             channel = "Phone"
-            direction = "above"
             confirmation = "none"
             zoneRadius = "1.5"
         }
+        pairPickerOpen = false
         newSheet = true
     }
 
@@ -381,23 +370,6 @@ fun BentoAlertsScreen(
                 }
             }
         }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(b.surface)
-                .border(1.dp, b.hairline, RoundedCornerShape(24.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BentoLabel("Channels")
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("Phone", "Telegram", "Bale").forEach { name ->
-                    BentoChip(name, sm = true, dot = true, onClick = { workspaceSheet = true })
-                }
-            }
-        }
         BentoTileCard(wide = true, pad = BentoPad.LARGE) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BentoLabel("Armed alerts")
@@ -436,6 +408,7 @@ fun BentoAlertsScreen(
                                 color = if (enabled) b.accent else b.rose.copy(alpha = 0.22f),
                                 glyph = bentoPairGlyph(alert.symbol, alert.pair),
                                 glyphColor = if (enabled) b.onAccent else b.rose,
+                                shape = BentoBadgeShape.CLOUD,
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -465,6 +438,14 @@ fun BentoAlertsScreen(
                                     )
                                 }
                                 BentoChip(alert.channel.ifBlank { "Phone" }, sm = true)
+                                if (alert.note.isNotBlank()) {
+                                    Text(
+                                        alert.note,
+                                        fontFamily = Dossier.fonts.inter,
+                                        fontSize = 12.sp,
+                                        color = b.inkSoft,
+                                    )
+                                }
                             }
                             BentoToggle(enabled, { toggle(alert, it) })
                         }
@@ -488,9 +469,9 @@ fun BentoAlertsScreen(
     }
 
     if (newSheet) {
-        val currentPrice = quotes[pair.symbol]?.price ?: editingAlert?.currentPrice?.takeIf { it > 0.0 } ?: 4070.59
+        val currentPrice = quotes[pair.symbol]?.price ?: editingAlert?.takeIf { it.symbol == pair.symbol }?.currentPrice?.takeIf { it > 0.0 }
         val targetVal = target.toDoubleOrNull()
-        val delta = targetVal?.minus(currentPrice)
+        val delta = currentPrice?.let { live -> targetVal?.minus(live) }
         BentoSheet(
             if (editingAlert != null) "Edit alert" else "New alert",
             "Create & Track Alerts",
@@ -500,71 +481,75 @@ fun BentoAlertsScreen(
                 if (route.contains("new")) onNavigate("alerts")
             },
         ) {
-            BentoTileCard(
-                wide = true,
-                tone = BentoTone.VIOLET,
-                art = "ab",
-                pad = BentoPad.NORMAL,
-                onClick = {
-                    pair = TRACKED_PAIRS[(TRACKED_PAIRS.indexOf(pair) + 1) % TRACKED_PAIRS.size]
-                    val live = quotes[pair.symbol]?.price
-                    if (live != null) target = "%.${pair.fixed}f".format(Locale.US, live)
-                },
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 48.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        BentoLabel("Instrument")
-                        Text(pair.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = b.onViolet)
+            // Opening the instrument control shows the actual list. Choosing a
+            // row is the only operation that changes pair (no implicit cycling).
+            Box(Modifier.fillMaxWidth()) {
+                BentoTileCard(
+                    wide = true,
+                    tone = BentoTone.VIOLET,
+                    art = "ab",
+                    pad = BentoPad.NORMAL,
+                    onClick = { pairPickerOpen = true },
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        BentoFlowerMark(size = 48.dp, color = b.accent, glyph = bentoPairGlyph(pair.symbol, pair.pair), glyphColor = b.onAccent, shape = BentoBadgeShape.SQUIRCLE)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            BentoLabel("Instrument")
+                            Text(pair.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = b.onViolet)
+                        }
+                        BentoCircleButton("chevronDown", { pairPickerOpen = true }, size = 40.dp, variant = BentoCircleVariant.PLAIN)
                     }
-                    BentoCircleButton(
-                        "chevronDown",
-                        {
-                            pair = TRACKED_PAIRS[(TRACKED_PAIRS.indexOf(pair) + 1) % TRACKED_PAIRS.size]
-                            val live = quotes[pair.symbol]?.price
-                            if (live != null) target = "%.${pair.fixed}f".format(Locale.US, live)
-                        },
-                        size = 40.dp,
-                        variant = BentoCircleVariant.PLAIN,
-                    )
+                }
+                DropdownMenu(
+                    expanded = pairPickerOpen,
+                    onDismissRequest = { pairPickerOpen = false },
+                    modifier = Modifier.heightIn(max = 360.dp).background(b.surface),
+                ) {
+                    TRACKED_PAIRS.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(option.pair, color = b.ink, fontFamily = Dossier.fonts.inter)
+                                    BentoMono(option.symbol, color = b.inkDim)
+                                }
+                            },
+                            leadingIcon = {
+                                BentoFlowerMark(size = 32.dp, color = if (pair == option) b.accent else b.violetSoft,
+                                    glyph = bentoPairGlyph(option.symbol, option.pair), glyphColor = b.ink,
+                                    shape = BentoBadgeShape.SQUIRCLE)
+                            },
+                            onClick = {
+                                pair = option
+                                target = quotes[option.symbol]?.price?.let { "%.${option.fixed}f".format(Locale.US, it) }.orEmpty()
+                                pairPickerOpen = false
+                            },
+                        )
+                    }
                 }
             }
-            BentoSegment(
-                listOf(BentoSegmentItem("above", "Above"), BentoSegmentItem("below", "Below"), BentoSegmentItem("crosses", "Crosses")),
-                direction,
-                { direction = it },
-            )
             BentoTileCard(wide = true, pad = BentoPad.LARGE, art = "c") {
                 BentoLabel("Level")
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BasicTextField(
-                        value = target,
-                        onValueChange = { target = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = TextStyle(
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 34.sp,
-                            letterSpacing = (-1.2).sp,
-                            color = b.ink,
-                        ),
-                        cursorBrush = SolidColor(b.accent),
-                    )
-                    BentoCircleButton("minus", {
-                        val step = if (pair.fixed >= 4) 0.0010 else 0.50
-                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice) - step)
-                    }, size = 40.dp, variant = BentoCircleVariant.PLAIN)
-                    Spacer(Modifier.width(8.dp))
-                    BentoCircleButton("plus", {
-                        val step = if (pair.fixed >= 4) 0.0010 else 0.50
-                        target = "%.${pair.fixed}f".format(Locale.US, (target.toDoubleOrNull() ?: currentPrice) + step)
-                    }, size = 40.dp, variant = BentoCircleVariant.VIOLET)
-                }
+                // The level is the sheet's number tile: tinted wash, its own
+                // badge, a mono value and a −/+ pair — the same tile the web
+                // document prints for entry, stop, target and exit.
+                BentoNumberTile(
+                    label = "Level",
+                    value = target,
+                    onValueChange = { target = it },
+                    icon = "target",
+                    tint = BentoTint.LILAC,
+                    step = if (pair.fixed >= 4) 0.0010 else 0.50,
+                    onStep = { delta ->
+                        target = "%.${pair.fixed}f".format(
+                            Locale.US,
+                            ((target.toDoubleOrNull() ?: currentPrice ?: 0.0) + delta).coerceAtLeast(0.0),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BentoMono("now ${"%.${pair.fixed}f".format(Locale.US, currentPrice)}", color = b.inkDim)
+                    BentoMono(currentPrice?.let { "now ${"%.${pair.fixed}f".format(Locale.US, it)}" } ?: "Live quote unavailable", color = b.inkDim)
                     if (delta != null) {
                         BentoMono(
                             "· ${if (delta >= 0) "+" else ""}${"%.${pair.fixed}f".format(Locale.US, delta)}",
@@ -573,7 +558,7 @@ fun BentoAlertsScreen(
                     }
                 }
             }
-            BentoInput(note, { note = it }, "Note", placeholder = "Why this level?")
+            BentoInput(note, { note = it.take(500) }, "Note", placeholder = "Why this level?")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BentoEyebrow("Deliver via")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -683,288 +668,214 @@ fun BentoJournalScreen(
     val trades by viewModel.trades.collectAsState()
     val strategies by viewModel.strategies.collectAsState()
     val folders by viewModel.folders.collectAsState()
-    val stats = remember(trades) { analyzeJournal(trades) }
+    val filters by viewModel.filters.collectAsState()
+    val requestedEditId by viewModel.requestedEditId.collectAsState()
     val b = Dossier.bento
     val context = LocalContext.current
-    var folder by remember { mutableStateOf("all") }
-    var strategy by remember { mutableStateOf("all") }
-    var newSheet by remember { mutableStateOf(bentoRouteParts(route).contains("new")) }
-    var pair by remember { mutableStateOf("Gold / USD") }
-    var outcome by remember { mutableStateOf("WIN") }
-    var direction by remember { mutableStateOf("Long") }
-    var pnl by remember { mutableStateOf("1.00") }
-    var setup by remember { mutableStateOf("BOS retest 15m") }
-    var timeframe by remember { mutableStateOf("15M") }
-    var note by remember { mutableStateOf("") }
-    var search by remember { mutableStateOf("") }
+    var editorOpen by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
     var manageSheet by remember { mutableStateOf(false) }
     var workspaceSheet by remember { mutableStateOf(false) }
     var detailTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    var shareTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    var lightboxSrc by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteTrade by remember { mutableStateOf<TradeEntity?>(null) }
+    var pendingDeleteFolder by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteStrategy by remember { mutableStateOf<String?>(null) }
     var editingTrade by remember { mutableStateOf<TradeEntity?>(null) }
     var newStrategy by remember { mutableStateOf("") }
     var newFolder by remember { mutableStateOf("") }
 
-    LaunchedEffect(route) { if (bentoRouteParts(route).contains("new")) newSheet = true }
-
-    val shown = trades.filter { trade ->
-        (folder == "all" || trade.journal.equals(folder, ignoreCase = true) || trade.tags.contains(folder, ignoreCase = true)) &&
-            (strategy == "all" || trade.strategy.contains(strategy)) &&
-            (search.isBlank() || trade.pair.contains(search, ignoreCase = true) || trade.strategy.contains(search, ignoreCase = true) || trade.note.contains(search, ignoreCase = true))
+    // Bento previously opened on all folders. Only initialise that once, so a
+    // filter selected on this page, in Analyze, or in Classic is not discarded.
+    LaunchedEffect(viewModel) { viewModel.prepareBentoFilters() }
+    LaunchedEffect(route) {
+        if ("new" in bentoRouteParts(route)) {
+            editingTrade = null
+            editorOpen = true
+        }
     }
-    val decidedTrades = stats.wins + stats.losses
-    val winRatePercent = if (decidedTrades > 0) stats.wins * 100 / decidedTrades else 0
-    val winRate = winRatePercent.toFloat()
+    LaunchedEffect(requestedEditId, trades) {
+        requestedEditId?.let { id ->
+            trades.firstOrNull { it.id == id }?.let { trade ->
+                workspaceSheet = false
+                editingTrade = trade
+                editorOpen = true
+                viewModel.clearRequestedEdit()
+            }
+        }
+    }
 
-    BentoPage {
-        BentoTitleRow("Trade dossiers", right = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BentoCircleButton("search", { filterSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
-                BentoCircleButton("more", { workspaceSheet = true }, size = 40.dp, variant = BentoCircleVariant.DEFAULT)
-            }
-        })
-        BentoScrollRow {
-            BentoChip("+ New", onClick = { newSheet = true })
-            folders.forEach { entry ->
-                BentoChip(entry.name, active = folder == entry.id, onClick = { folder = entry.id }, sm = true)
-            }
-            BentoChip("All", active = folder == "all", onClick = { folder = "all" }, sm = true)
-        }
-        BentoTileCard(wide = true, tone = BentoTone.VIOLET, hero = true, art = "ab", pad = BentoPad.LARGE) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    BentoLabel("Net result · ${trades.size} trades")
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            "${if (stats.net >= 0) "+" else ""}${"%.2f".format(stats.net)}",
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 44.sp,
-                            letterSpacing = (-1.7).sp,
-                            color = b.accent,
-                        )
-                        Text(
-                            "%",
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = b.onViolet,
-                            modifier = Modifier.padding(bottom = 6.dp, start = 2.dp),
-                        )
-                    }
-                }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.Black.copy(alpha = 0.25f))
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                ) {
-                    BentoMono("ALL TIME", color = b.onViolet)
-                }
-            }
-            BentoSparkline(stats.equity.map { it.toFloat() }, color = b.accent, fill = true)
-        }
-        BentoGrid(columns = 3, gap = 9.dp) {
-            cell {
-                BentoTileCard(tone = BentoTone.LIME, art = "bc", pad = BentoPad.SMALL, tall = true) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        BentoDonut(
-                            winRate,
-                            Modifier.size(74.dp),
-                            value = "${winRatePercent}%",
-                            thickness = 8.dp,
-                            color = b.onAccent,
-                            trackColor = b.onAccent.copy(alpha = 0.16f),
-                            valueFontSize = 18.sp,
-                        )
-                    }
-                    BentoLabel("Win rate")
-                }
-            }
-            cell {
-                BentoTileCard(tone = BentoTone.TEAL, art = "a", pad = BentoPad.SMALL, tall = true) {
-                    BentoLabel("W / L / BE")
-                    BentoValue("${stats.wins}/${stats.losses}/${stats.breakeven}", fontSize = 23.sp)
-                    Spacer(Modifier.height(4.dp))
-                    BentoRatioBar(
-                        leftFraction = if (decidedTrades > 0) stats.wins.toFloat() / decidedTrades else 0.5f,
-                        leftColor = b.accent,
-                        rightColor = b.rose,
+    // This reads the same ViewModel filters that Analyze and the management
+    // workspace update, and applies Classic's search grammar and folder rules.
+    val shown = remember(trades, filters) { filterJournalTrades(trades, filters) }
+    val ranks = remember(trades) { journalRanks(trades) }
+    val pairOptions = remember(trades, filters.pair) {
+        (JOURNAL_PAIRS + trades.map { it.pair } + filters.pair)
+            .filter(String::isNotBlank).distinct().sortedBy { it.lowercase(Locale.ROOT) }
+    }
+    val strategyOptions = remember(strategies, trades, filters.strategy) {
+        (strategies.map { it.name } + trades.flatMap(::journalStrategies) + filters.strategy)
+            .filter(String::isNotBlank).distinct().sortedBy { it.lowercase(Locale.ROOT) }
+    }
+    val activeFilterCount = listOf(filters.journal, filters.pair, filters.outcome, filters.strategy, filters.search)
+        .count(String::isNotBlank)
+    val clearFilters = { viewModel.setFilters(JournalFilters(journal = "")) }
+    val dismissEditor: () -> Unit = {
+        editorOpen = false
+        editingTrade = null
+        if ("new" in bentoRouteParts(route)) onNavigate("journal")
+    }
+
+    // The actions must be before the dossiers: a large journal can contain
+    // hundreds of tall cards, so controls after the list were effectively lost.
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        item(key = "journal-controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BentoPillButton("New trade", {
+                        editingTrade = null
+                        editorOpen = true
+                    }, Modifier.weight(1.1f), BentoButtonVariant.ACTION, "plus")
+                    BentoPillButton(
+                        if (activeFilterCount > 0) "Filter · $activeFilterCount" else "Filter",
+                        { filterSheet = true }, Modifier.weight(0.9f), BentoButtonVariant.GHOST, "filter",
                     )
                 }
-            }
-            cell {
-                BentoTileCard(tone = BentoTone.NAVY, art = "b", pad = BentoPad.SMALL, tall = true) {
-                    BentoLabel("Trades")
-                    BentoValue(trades.size.toString(), fontSize = 34.sp)
+                BentoScrollRow {
+                    BentoChip("Manage", sm = true, onClick = { manageSheet = true })
+                    BentoChip("Import / export", sm = true, onClick = { workspaceSheet = true })
+                    BentoChip("Analyze", sm = true, onClick = { onNavigate("analysis") })
                 }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            BentoPillButton("New trade", { newSheet = true }, Modifier.weight(1f), BentoButtonVariant.ACTION, "plus")
-            BentoPillButton("Analyze", { onNavigate("analysis") }, Modifier.weight(1f), BentoButtonVariant.GHOST, "activity")
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BentoLabel("Strategies · ${strategies.size}")
-            Spacer(Modifier.weight(1f))
-            Text(
-                "MANAGE",
-                Modifier.clickable { manageSheet = true }.padding(vertical = 4.dp),
-                fontFamily = Dossier.fonts.jetbrainsMono,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp,
-                letterSpacing = 1.6.sp,
-                color = b.rose,
-            )
-        }
-        BentoScrollRow {
-            BentoChip("All", active = strategy == "all", onClick = { strategy = "all" }, sm = true)
-            strategies.take(10).forEachIndexed { index, entry ->
-                BentoChip(entry.name, active = strategy == entry.name, dot = index == 0, sm = true, onClick = { strategy = entry.name })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    BentoLabel("${shown.size} of ${trades.size} dossiers", Modifier.weight(1f))
+                    if (activeFilterCount > 0) {
+                        BentoChip("Clear filters", sm = true, onClick = clearFilters)
+                    }
+                }
             }
         }
         if (shown.isEmpty()) {
-            BentoTileCard(wide = true, pad = BentoPad.LARGE) {
-                BentoLabel("No dossiers in this folder")
-                BentoHint("File the first one with + New trade.")
+            item(key = "empty-journal") {
+                BentoTileCard(wide = true, pad = BentoPad.LARGE) {
+                    BentoLabel(if (trades.isEmpty()) "No trades yet" else "No dossiers match")
+                    BentoHint(if (trades.isEmpty()) "Add your first trade above." else "Clear or change the filters to see other trades.")
+                }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                shown.take(30).forEach { trade ->
-                    val positive = trade.pnl.trim().startsWith("-").not()
-                    val badge = if (trade.result.isBlank()) if (positive) "WIN" else "LOSS" else trade.result.take(4).uppercase()
-                    BentoListRow(onClick = { detailTrade = trade }) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (positive) b.accent.copy(alpha = 0.14f) else b.rose.copy(alpha = 0.16f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                badge,
-                                fontFamily = Dossier.fonts.jetbrainsMono,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                color = if (positive) b.accent else b.rose,
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(trade.pair, fontFamily = Dossier.fonts.spaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = b.ink)
-                            BentoHint("${trade.strategy.ifBlank { "—" }} · ${trade.journalDate}")
-                        }
-                        Text(
-                            trade.pnl,
-                            fontFamily = Dossier.fonts.spaceGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = if (positive) b.accent else b.rose,
-                        )
-                    }
-                }
+            // The database id is stable and its Long type cannot collide with
+            // the string keys reserved for the controls and empty state.
+            items(shown, key = { it.id }) { trade ->
+                JournalBentoCard(
+                    trade = trade,
+                    rankLabel = journalRankLabel(ranks[trade.id]),
+                    onDuplicate = { viewModel.duplicateTrade(trade) },
+                    onEdit = { editingTrade = trade; editorOpen = true },
+                    onDelete = { pendingDeleteTrade = trade },
+                    onViewImage = { lightboxSrc = it },
+                    onShare = { shareTrade = trade },
+                    onOpen = { detailTrade = trade },
+                )
             }
         }
     }
 
-    // The dossier is a distinct evidence / execution / review composition.
     detailTrade?.let { selected ->
         val trade = trades.firstOrNull { it.id == selected.id } ?: selected
-        BentoDossierDetail(
+        val folderName = folders.firstOrNull { it.id == trade.journal }?.name ?: trade.journal
+        JournalBentoDossier(
             trade = trade,
+            rankLabel = journalRankLabel(ranks[trade.id]),
+            folderName = folderName,
             onDismiss = { detailTrade = null },
-            onEdit = { editingTrade = trade; detailTrade = null },
+            onViewImage = { lightboxSrc = it },
+            onShare = { shareTrade = trade },
             onDuplicate = { viewModel.duplicateTrade(trade); detailTrade = null },
-            onDelete = { viewModel.deleteTrade(trade); detailTrade = null },
+            onEdit = { editingTrade = trade; detailTrade = null; editorOpen = true },
+            onDelete = { pendingDeleteTrade = trade },
         )
     }
 
-    if (newSheet) {
-        BentoSheet("New dossier", "Trading Journal", { newSheet = false; if (route.contains("new")) onNavigate("journal") }) {
-            BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-                BentoLabel("Instrument")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BentoFlowerMark(size = 52.dp, color = b.accent, glyph = bentoPairGlyph(pair, pair), glyphColor = b.onAccent)
-                    Spacer(Modifier.width(12.dp))
-                    BentoInput(pair, { pair = it }, "Instrument", Modifier.weight(1f))
+    shareTrade?.let { trade ->
+        JournalShareDialog(trade = trade, onDismiss = { shareTrade = null })
+    }
+
+    lightboxSrc?.let { src ->
+        ImageLightbox(
+            src = src,
+            onDismiss = { lightboxSrc = null },
+            onOpenSource = {
+                if (src.startsWith("http://", true) || src.startsWith("https://", true)) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(src))) }
                 }
-            }
-            BentoGrid {
-                cell {
-                    BentoTileCard(tone = BentoTone.LIME, pad = BentoPad.LARGE) {
-                        BentoLabel("Outcome")
-                        BentoScrollRow {
-                            BentoChip("WIN", active = outcome == "WIN", sm = true, onClick = { outcome = "WIN" })
-                            BentoChip("LOSS", active = outcome == "LOSS", sm = true, onClick = { outcome = "LOSS" })
-                        }
-                    }
-                }
-                cell {
-                    BentoTileCard(tone = BentoTone.NAVY, pad = BentoPad.LARGE) {
-                        BentoLabel("Direction")
-                        BentoScrollRow {
-                            BentoChip("Long", active = direction == "Long", sm = true, onClick = { direction = "Long" })
-                            BentoChip("Short", active = direction == "Short", sm = true, onClick = { direction = "Short" })
-                        }
-                    }
-                }
-            }
-            BentoTileCard(wide = true, art = "c", pad = BentoPad.LARGE) {
-                BentoLabel("Result · %")
-                BentoInput(pnl, { pnl = it }, "Result percent")
-                BentoHint("Positive for a win, negative for a loss.")
-            }
-            BentoGrid {
-                cell { BentoTileCard(pad = BentoPad.LARGE) { BentoLabel("Strategy"); BentoInput(setup, { setup = it }, "Strategy") } }
-                cell { BentoTileCard(pad = BentoPad.LARGE) { BentoLabel("Timeframe"); BentoInput(timeframe, { timeframe = it }, "Timeframe") } }
-            }
-            BentoTileCard(wide = true, pad = BentoPad.LARGE) {
-                BentoLabel("Notes")
-                BentoTextArea(note, { note = it }, "Notes", placeholder = "What did the chart say?")
-            }
-            BentoPillButton("File the dossier", {
-                val signed = "${if (outcome == "WIN") "+" else "-"}${pnl}%"
-                viewModel.saveTrade(
-                    TradeEntity(
-                        pair = pair,
-                        direction = direction,
-                        strategy = setup,
-                        entry = "",
-                        exit = "",
-                        pnl = signed,
-                        result = outcome,
-                        note = note,
-                        imagePath = null,
-                        createdAt = System.currentTimeMillis(),
-                        timeframe = timeframe,
-                        journalDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
-                    ),
-                )
-                newSheet = false
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "check")
+            },
+        )
+    }
+
+    if (editorOpen) {
+        BentoWorkspaceSheet(if (editingTrade == null) "New trade" else "Edit trade", "Trading Journal", dismissEditor) {
+            BentoJournalTradeEditor(
+                initial = editingTrade,
+                strategies = strategies.map { it.name },
+                journals = folders,
+                defaultJournal = filters.journal.ifBlank { "live" },
+                onAddStrategy = viewModel::addStrategy,
+                onStoreImage = { viewModel.storeImage(it) },
+                onSave = { trade -> viewModel.saveTrade(trade); dismissEditor() },
+            )
         }
     }
 
     if (filterSheet) {
         BentoSheet("Filter dossiers", "Search & scope", { filterSheet = false }) {
-            BentoInput(search, { search = it }, "Search dossiers", placeholder = "Pair, strategy or note")
+            BentoInput(filters.search, { viewModel.setFilters(filters.copy(search = it)) },
+                "Search dossiers", placeholder = "Pair, note or tag · tag:breakout -news")
+            BentoHint("Use field:value, quoted phrases, or -words to exclude results.")
+            BentoLabel("Journal")
             BentoScrollRow {
-                BentoChip("All folders", active = folder == "all", sm = true, onClick = { folder = "all" })
+                BentoChip("All journals", active = filters.journal.isBlank(), sm = true,
+                    onClick = { viewModel.setFilters(filters.copy(journal = "")) })
                 folders.forEach { entry ->
-                    BentoChip(entry.name, active = folder == entry.id, sm = true, onClick = { folder = entry.id })
+                    BentoChip(entry.name, active = filters.journal == entry.id, sm = true,
+                        onClick = { viewModel.setFilters(filters.copy(journal = entry.id)) })
                 }
             }
+            BentoLabel("Pair")
             BentoScrollRow {
-                BentoChip("All strategies", active = strategy == "all", sm = true, onClick = { strategy = "all" })
-                strategies.take(8).forEach { entry ->
-                    BentoChip(entry.name, active = strategy == entry.name, sm = true, onClick = { strategy = entry.name })
+                BentoChip("All pairs", active = filters.pair.isBlank(), sm = true,
+                    onClick = { viewModel.setFilters(filters.copy(pair = "")) })
+                pairOptions.forEach { pair ->
+                    BentoChip(pair, active = filters.pair == pair, sm = true,
+                        onClick = { viewModel.setFilters(filters.copy(pair = pair)) })
                 }
             }
-            BentoPillButton("Clear filters", {
-                search = ""
-                folder = "all"
-                strategy = "all"
-                filterSheet = false
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "close")
+            BentoLabel("Outcome")
+            BentoScrollRow {
+                BentoChip("All outcomes", active = filters.outcome.isBlank(), sm = true,
+                    onClick = { viewModel.setFilters(filters.copy(outcome = "")) })
+                listOf("WIN", "LOSS", "BE", "OPEN", "ANALYSIS").forEach { outcome ->
+                    BentoChip(outcome, active = filters.outcome.equals(outcome, ignoreCase = true), sm = true,
+                        onClick = { viewModel.setFilters(filters.copy(outcome = outcome)) })
+                }
+            }
+            BentoLabel("Strategy")
+            BentoScrollRow {
+                BentoChip("All strategies", active = filters.strategy.isBlank(), sm = true,
+                    onClick = { viewModel.setFilters(filters.copy(strategy = "")) })
+                strategyOptions.forEach { strategy ->
+                    BentoChip(strategy, active = filters.strategy == strategy, sm = true,
+                        onClick = { viewModel.setFilters(filters.copy(strategy = strategy)) })
+                }
+            }
+            BentoHint("${shown.size} of ${trades.size} dossiers match.")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoPillButton("Clear", clearFilters, Modifier.weight(1f), BentoButtonVariant.GHOST, "close")
+                BentoPillButton("Done", { filterSheet = false }, Modifier.weight(1f), BentoButtonVariant.ACTION, "check")
+            }
         }
     }
 
@@ -976,11 +887,11 @@ fun BentoJournalScreen(
                     viewModel.addStrategy(newStrategy.trim())
                     newStrategy = ""
                 }
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "plus")
+            }, Modifier.fillMaxWidth(), BentoButtonVariant.ACTION, "plus", enabled = newStrategy.isNotBlank())
             strategies.forEach { entry ->
                 BentoListRow {
                     Text(entry.name, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontSize = 14.sp, color = b.ink)
-                    BentoCircleButton("trash", { viewModel.deleteStrategy(entry.name) }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
+                    BentoCircleButton("trash", { pendingDeleteStrategy = entry.name }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
                 }
             }
             BentoInput(newFolder, { newFolder = it }, "New folder")
@@ -989,100 +900,17 @@ fun BentoJournalScreen(
                     viewModel.createFolder(newFolder.trim())
                     newFolder = ""
                 }
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "book")
+            }, Modifier.fillMaxWidth(), BentoButtonVariant.GHOST, "plus", enabled = newFolder.isNotBlank())
             folders.forEach { entry ->
                 BentoListRow {
                     Text(entry.name, Modifier.weight(1f), fontFamily = Dossier.fonts.spaceGrotesk, fontSize = 14.sp, color = b.ink)
-                    BentoCircleButton("trash", { viewModel.deleteFolder(entry.id) }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
+                    if (entry.builtin == 0) {
+                        BentoCircleButton("trash", { pendingDeleteFolder = entry.id }, size = 38.dp, variant = BentoCircleVariant.PLAIN)
+                    } else {
+                        BentoLabel("Built-in")
+                    }
                 }
             }
-        }
-    }
-
-    editingTrade?.let { trade ->
-        var editPair by remember(trade.id) { mutableStateOf(trade.pair) }
-        var editDirection by remember(trade.id) { mutableStateOf(trade.direction) }
-        var editOutcome by remember(trade.id) { mutableStateOf(trade.result.ifBlank { if (trade.pnl.trim().startsWith("-")) "LOSS" else "WIN" }) }
-        var editPnl by remember(trade.id) { mutableStateOf(trade.pnl) }
-        var editSetup by remember(trade.id) { mutableStateOf(trade.strategy) }
-        var editTimeframe by remember(trade.id) { mutableStateOf(trade.timeframe) }
-        var editNote by remember(trade.id) { mutableStateOf(trade.note) }
-        var editEntry by remember(trade.id) { mutableStateOf(trade.entry) }
-        var editStop by remember(trade.id) { mutableStateOf(trade.stop) }
-        var editTarget by remember(trade.id) { mutableStateOf(trade.target) }
-        var editExit by remember(trade.id) { mutableStateOf(trade.exit) }
-        var editRisk by remember(trade.id) { mutableStateOf(trade.risk) }
-        var editTags by remember(trade.id) { mutableStateOf(trade.tags) }
-        var editDate by remember(trade.id) { mutableStateOf(trade.journalDate) }
-        var editJournal by remember(trade.id) { mutableStateOf(trade.journal) }
-        var editEntryReason by remember(trade.id) { mutableStateOf(trade.entryReason) }
-        var editExitReason by remember(trade.id) { mutableStateOf(trade.exitReason) }
-        var editEmotion by remember(trade.id) { mutableStateOf(trade.emotion) }
-        var editMistake by remember(trade.id) { mutableStateOf(trade.mistake) }
-
-
-        BentoSheet("Edit dossier", trade.journalDate.ifBlank { "Trading journal" }, { editingTrade = null }) {
-            BentoInput(editPair, { editPair = it }, "Instrument")
-            BentoInput(editDate, { editDate = it }, "Journal date · YYYY-MM-DD")
-            BentoScrollRow {
-                folders.forEach { entry ->
-                    BentoChip(entry.name, active = editJournal == entry.id, sm = true, onClick = { editJournal = entry.id })
-                }
-            }
-            BentoScrollRow {
-                listOf("Long", "Short").forEach { name ->
-                    BentoChip(name, active = editDirection.equals(name, ignoreCase = true), sm = true, onClick = { editDirection = name })
-                }
-            }
-            BentoScrollRow {
-                listOf("WIN", "LOSS", "BE", "OPEN", "ANALYSIS").forEach { name ->
-                    BentoChip(name, active = editOutcome.equals(name, ignoreCase = true), sm = true, onClick = { editOutcome = name })
-                }
-            }
-            BentoTileCard(wide = true, tone = BentoTone.VIOLET, pad = BentoPad.NORMAL) {
-                BentoLabel("Execution · planned vs filled")
-                BentoInput(editEntry, { editEntry = it }, "Entry")
-                BentoInput(editStop, { editStop = it }, "Stop")
-                BentoInput(editTarget, { editTarget = it }, "Target")
-                BentoInput(editExit, { editExit = it }, "Exit · actual")
-                BentoInput(editRisk, { editRisk = it }, "Risk / reward")
-            }
-            BentoInput(editPnl, { editPnl = it }, "Result · %")
-            BentoInput(editTags, { editTags = it }, "Tags")
-            BentoInput(editSetup, { editSetup = it }, "Strategy")
-            BentoInput(editTimeframe, { editTimeframe = it }, "Timeframe")
-            BentoTextArea(editNote, { editNote = it }, "Trade thesis · notes")
-            BentoTextArea(editEntryReason, { editEntryReason = it }, "Entry reason")
-            BentoTextArea(editExitReason, { editExitReason = it }, "Exit reason")
-            BentoInput(editEmotion, { editEmotion = it }, "Psychology · emotion")
-            BentoTextArea(editMistake, { editMistake = it }, "Review · lesson / mistake")
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                BentoPillButton("Save", {
-                    viewModel.saveTrade(trade.copy(
-                        pair = editPair,
-                        direction = editDirection,
-                        result = editOutcome,
-                        pnl = editPnl,
-                        strategy = editSetup,
-                        strategiesJson = encodeJournalStrategies(listOf(editSetup)),
-                        timeframe = editTimeframe,
-                        note = editNote,
-                        entry = editEntry, stop = editStop, target = editTarget, exit = editExit,
-                        risk = editRisk, tags = editTags, journalDate = editDate, journal = editJournal,
-                        entryReason = editEntryReason, exitReason = editExitReason,
-                        emotion = editEmotion, mistake = editMistake,
-                    ))
-                    editingTrade = null
-                }, Modifier.weight(1f), BentoButtonVariant.ACTION, "check")
-                BentoPillButton("Duplicate", {
-                    viewModel.duplicateTrade(trade)
-                    editingTrade = null
-                }, Modifier.weight(1f), BentoButtonVariant.GHOST, "copy")
-            }
-            BentoPillButton("Delete dossier", {
-                viewModel.deleteTrade(trade)
-                editingTrade = null
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.QUIET, "trash")
         }
     }
 
@@ -1090,5 +918,38 @@ fun BentoJournalScreen(
         BentoSheet("Manage & backup", "Trading journal", { workspaceSheet = false }) {
             BentoCapabilityWorkspace("journal")
         }
+    }
+
+    pendingDeleteTrade?.let { trade ->
+        DossierConfirmDialog(
+            title = "Delete dossier",
+            message = "Delete ${trade.pair.ifBlank { "this dossier" }}? This cannot be undone.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                viewModel.deleteTrade(trade)
+                if (detailTrade?.id == trade.id) detailTrade = null
+                pendingDeleteTrade = null
+            },
+            onDismiss = { pendingDeleteTrade = null },
+        )
+    }
+    pendingDeleteFolder?.let { id ->
+        val name = folders.firstOrNull { it.id == id }?.name ?: "This journal"
+        DossierConfirmDialog(
+            title = "Delete “$name”?",
+            message = "Trades in “$name” move to Live; no entries are deleted.",
+            confirmLabel = "Delete journal",
+            onConfirm = { viewModel.deleteFolder(id); pendingDeleteFolder = null },
+            onDismiss = { pendingDeleteFolder = null },
+        )
+    }
+    pendingDeleteStrategy?.let { name ->
+        DossierConfirmDialog(
+            title = "Remove this strategy?",
+            message = "Trades filed under “$name” keep the name, but it will no longer be offered for new trades.",
+            confirmLabel = "Remove",
+            onConfirm = { viewModel.deleteStrategy(name); pendingDeleteStrategy = null },
+            onDismiss = { pendingDeleteStrategy = null },
+        )
     }
 }

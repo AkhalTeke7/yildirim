@@ -9,7 +9,7 @@
 
 import { api } from '../api.js';
 import {
-  button, chip, el, field, iconButton, modal, mono, pill, render, renderKeepingPlace,
+  button, chip, el, field, icon, iconButton, modal, mono, pill, render, renderKeepingPlace,
   sectionLabel, state, toast,
 } from '../ui.js';
 
@@ -304,19 +304,7 @@ export default async function checklistView(ctx, container, feature) {
   }
 
   function checkMark() {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('width', '12');
-    svg.setAttribute('height', '12');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '3');
-    svg.setAttribute('stroke-linecap', 'round');
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', 'M4 12l6 6L20 6');
-    svg.appendChild(path);
-    return svg;
+    return icon('check', 13);
   }
 
   // The route that wrote the sheet answers with the whole of it; a tick made on the

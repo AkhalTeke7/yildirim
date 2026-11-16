@@ -1,19 +1,160 @@
 import { region, renderWorkspace } from '../desktop.js';
 /**
- * Checklist — the phone's sheet, Bento's tiles.
+ * Checklist — the pre-trade sheet as the design's document: one score card, one
+ * plan card, and a card per group whose colour, mark and ornament change with
+ * the group. Ticks, plan, reset, default restore and the full group/item editor
+ * all send Classic's exact `PUT /api/checklist` bodies and redraw from the
+ * phone's answer.
  *
- * Ticks, plan, reset, default restore and the full group/item editor all send
- * Classic's exact `PUT /api/checklist` bodies and redraw from the server answer.
+ * Every colour here is a palette token, never a hex from the drawing: the six
+ * group voices are --teal / --navy / --plum / --rose / --violet / --accent with
+ * their own on-* inks, so the card is a redraw on Day, Dawn, Navy and Custom
+ * rather than a dark card pasted into a light page.
  */
 
 import { getChecklist, saveChecklist, report } from '../actions.js';
 import {
-  btn, chip, circleBtn, el, hint, input, label, mono, openSheet, render,
-  scrollRow, tile, titleRow, donut,
+  btn, chip, circleBtn, el, eyebrow, hint, icon, input, label, mono,
+  openSheet, render, svgEl, tile,
 } from '../kit.js';
 
+// Six voices, in the order the sheet grows. The drawing names the last three
+// "Style 04 · Rust", "Style 05 · Slate" and "Style 06 · Olive": the 4th, 5th
+// and 6th group you add arrive with their own card colour, their own pale title
+// and their own ornament instead of repeating the first three.
+const GROUP_VOICES = ['teal', 'navy', 'plum', 'rust', 'slate', 'olive'];
+const GROUP_GLYPHS = ['markets', 'analyze', 'warn', 'target', 'journal', 'ai'];
+const voiceFor = (index) => GROUP_VOICES[index % GROUP_VOICES.length];
+const glyphFor = (index) => GROUP_GLYPHS[index % GROUP_GLYPHS.length];
+
+/* ------------------------------------------------------------------- artwork */
+
+/** The lime score card: three thin rings and four corner dots, as in the sheet. */
+function scoreArt() {
+  return el('div', { class: 'b-tile__art' },
+    svgEl('svg', { viewBox: '0 0 400 290', preserveAspectRatio: 'xMidYMid slice', class: 'b-check-art', 'aria-hidden': 'true' },
+      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-opacity': '.13', 'stroke-width': 2 },
+        ...[104, 138, 176].map((r) => svgEl('circle', { cx: 200, cy: 143, r }))),
+      svgEl('g', { fill: 'currentColor', 'fill-opacity': '.16' },
+        ...[[64, 48], [336, 52], [52, 236], [348, 232]].map(([cx, cy]) => svgEl('circle', { cx, cy, r: 4 })))));
+}
+
+/** The plan card: a faded grid, one dashed zone and the trail into it. */
+function planArt() {
+  return el('div', { class: 'b-tile__art' },
+    svgEl('svg', { viewBox: '0 0 460 290', preserveAspectRatio: 'xMidYMid slice', class: 'b-check-art', 'aria-hidden': 'true' },
+      svgEl('defs', {},
+        svgEl('linearGradient', { id: 'b-check-plan-fade', x1: 0, y1: 0, x2: 1, y2: 0 },
+          svgEl('stop', { offset: '0', 'stop-color': '#fff', 'stop-opacity': '0' }),
+          svgEl('stop', { offset: '1', 'stop-color': '#fff', 'stop-opacity': '1' })),
+        svgEl('mask', { id: 'b-check-plan-mask' },
+          svgEl('rect', { width: 460, height: 290, fill: 'url(#b-check-plan-fade)' }))),
+      svgEl('g', { mask: 'url(#b-check-plan-mask)', stroke: 'currentColor', 'stroke-opacity': '.16', 'stroke-width': 1 },
+        svgEl('path', { d: 'M0 50H460M0 100H460M0 150H460M0 200H460M0 250H460M60 0V290M140 0V290M220 0V290M300 0V290M380 0V290' })),
+      svgEl('rect', { x: 250, y: 96, width: 170, height: 64, rx: 14, fill: 'currentColor', 'fill-opacity': '.08', stroke: 'currentColor', 'stroke-opacity': '.34', 'stroke-dasharray': '6 5' }),
+      svgEl('path', { d: 'M110 220 L190 170 L250 196 L330 120 L420 70', fill: 'none', stroke: 'var(--accent)', 'stroke-opacity': '.62', 'stroke-width': 3, 'stroke-dasharray': '2 8', 'stroke-linecap': 'round' }),
+      svgEl('circle', { cx: 420, cy: 70, r: 7, fill: 'var(--accent)', 'fill-opacity': '.85' })));
+}
+
+/**
+ * One ornament per group, drawn exactly as the drawing prints it: in the voice's
+ * pale accent — the same hue as the group's title — over the 300×210 sheet,
+ * anchored to the card's top-right corner.
+ */
+function groupArt(index) {
+  const line = (d, extra = {}) => svgEl('path', {
+    d, fill: 'none', stroke: 'currentColor', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...extra,
+  });
+  const shapes = {
+    // 1 · candles
+    0: [
+      svgEl('g', { fill: 'currentColor', 'fill-opacity': '.14', stroke: 'currentColor', 'stroke-opacity': '.3', 'stroke-width': 2 },
+        svgEl('path', { d: 'M170 60v100M210 40v100M250 24v90M130 90v80' }),
+        svgEl('rect', { x: 158, y: 86, width: 24, height: 46, rx: 6 }),
+        svgEl('rect', { x: 198, y: 64, width: 24, height: 54, rx: 6 }),
+        svgEl('rect', { x: 238, y: 40, width: 24, height: 44, rx: 6 }),
+        svgEl('rect', { x: 118, y: 110, width: 24, height: 34, rx: 6 })),
+    ],
+    // 2 · structure, the level it retests, and the lime mark it left
+    1: [
+      line('M70 160 L120 110 L160 138 L220 66 L270 96', { 'stroke-opacity': '.45', 'stroke-width': 3.5 }),
+      line('M160 138H300', { 'stroke-opacity': '.4', 'stroke-width': 2, 'stroke-dasharray': '6 5' }),
+      svgEl('circle', { cx: 220, cy: 66, r: 8, fill: 'var(--accent)', 'fill-opacity': '.75' }),
+    ],
+    // 3 · the risk gauge
+    2: [
+      line('M80 180A90 90 0 0 1 260 180', { 'stroke-opacity': '.22', 'stroke-width': 16 }),
+      line('M80 180A90 90 0 0 1 118 106', { 'stroke-opacity': '.5', 'stroke-width': 16 }),
+      line('M170 180 208 112', { 'stroke-opacity': '.7', 'stroke-width': 4 }),
+      svgEl('circle', { cx: 170, cy: 180, r: 9, fill: 'currentColor', 'fill-opacity': '.75' }),
+    ],
+    // 4 · targets
+    3: [
+      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 3 },
+        svgEl('circle', { cx: 230, cy: 100, r: 34, 'stroke-opacity': '.4' }),
+        svgEl('circle', { cx: 230, cy: 100, r: 64, 'stroke-opacity': '.25' }),
+        svgEl('circle', { cx: 230, cy: 100, r: 94, 'stroke-opacity': '.14' })),
+      svgEl('circle', { cx: 230, cy: 100, r: 12, fill: 'currentColor', 'fill-opacity': '.7' }),
+    ],
+    // 5 · notes, tilted like the sheet's three bars
+    4: [
+      svgEl('g', { fill: 'none', stroke: 'currentColor', 'stroke-opacity': '.28', 'stroke-width': 3, transform: 'rotate(-8 200 100)' },
+        svgEl('rect', { x: 110, y: 40, width: 170, height: 30, rx: 15 }),
+        svgEl('rect', { x: 150, y: 84, width: 130, height: 30, rx: 15 }),
+        svgEl('rect', { x: 90, y: 128, width: 150, height: 30, rx: 15 })),
+    ],
+    // 6 · waves
+    5: [
+      ...[
+        [70, '.3'], [110, '.2'], [150, '.12'],
+      ].map(([y, opacity]) => line(`M60 ${y}q30-34 60 0t60 0 60 0 60 0`, {
+        'stroke-opacity': opacity, 'stroke-width': 3,
+      })),
+    ],
+  };
+  return el('div', { class: 'b-tile__art' },
+    svgEl('svg', { viewBox: '0 0 300 210', preserveAspectRatio: 'xMidYMid slice', class: 'b-check-group__art', 'aria-hidden': 'true' },
+      ...(shapes[index % 6] || shapes[0])));
+}
+
+/**
+ * The score ring: one arc per question, lit up to the number answered. Segments
+ * (not a filled donut) so a 9-question sheet reads as nine, and a 20-question
+ * sheet still reads as a ring.
+ */
+function scoreRing(done, total) {
+  const n = Math.max(1, Number(total) || 0);
+  const answered = Math.max(0, Math.min(n, Number(done) || 0));
+  const R = 50, C = 60, gap = 6;
+  const point = (degrees) => {
+    const angle = ((degrees - 90) * Math.PI) / 180;
+    return [(C + R * Math.cos(angle)).toFixed(2), (C + R * Math.sin(angle)).toFixed(2)];
+  };
+  const arcs = [];
+  for (let i = 0; i < n; i += 1) {
+    const step = 360 / n;
+    const [x0, y0] = point(i * step + gap / 2);
+    const [x1, y1] = point((i + 1) * step - gap / 2);
+    arcs.push(svgEl('path', {
+      d: `M${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1}`,
+      fill: 'none',
+      stroke: i < answered ? 'currentColor' : 'currentColor',
+      'stroke-opacity': i < answered ? '1' : '.2',
+      'stroke-width': 9,
+      'stroke-linecap': 'round',
+    }));
+  }
+  return el('div', { class: 'b-check-score__ring' },
+    svgEl('svg', { viewBox: '0 0 120 120', role: 'img', 'aria-label': `Score ${answered} of ${n}` }, ...arcs),
+    el('div', { class: 'b-check-score__center' },
+      el('span', { class: 'b-check-score__value', text: String(answered) }),
+      el('span', { class: 'b-check-score__max', text: `/ ${n}` })));
+}
+
+/* --------------------------------------------------------------------- view */
+
 export default async function checklistView(ctx) {
-  const page = el('div', { class: 'b-stack' });
+  const page = el('div', { class: 'b-stack b-check' });
   let sheet = null;
 
   async function send(body, message = '') {
@@ -23,69 +164,202 @@ export default async function checklistView(ctx) {
   }
   async function reload() { sheet = await getChecklist(); paint(); }
 
-  function checkMark(checked) {
-    return el('span', {
-      class: `b-chip${checked ? ' b-chip--active' : ''}`,
-      text: checked ? '✓' : '—',
-    });
+  function rowFor(item) {
+    const on = Boolean(item.checked);
+    return el('button', {
+      class: `b-check-row${on ? ' is-done' : ''}`,
+      type: 'button',
+      'aria-pressed': String(on),
+      dataset: { item: item.id },
+      onClick: () => tick(item.id),
+    },
+    el('span', { class: 'b-check-row__box' }, icon(on ? 'check' : 'minus', 15, { bare: true })),
+    el('span', { class: 'b-check-row__label', text: item.label }));
   }
 
-  function groupTile(group) {
-    const rows = (group.items || []).map((item) => el('button', {
-      class: 'b-list-row', type: 'button',
-      onClick: () => send({ toggleItem: item.id }),
-    }, checkMark(Boolean(item.checked)), el('span', { class: 'b-grow', text: item.label })));
-    return tile({ wide: true, pad: 'lg' },
-      el('div', { class: 'b-row b-row--between' }, label(group.title),
-        mono(`${group.done ?? 0}/${group.total ?? (group.items || []).length}`)),
-      ...rows);
+  function groupCard(group, index) {
+    const items = group.items || [];
+    return el('section', {
+      class: `b-check-group b-check-group--${voiceFor(index)}`,
+      dataset: { group: String(group.id ?? index) },
+    },
+      groupArt(index),
+      el('div', { class: 'b-check-group__head' },
+        el('span', { class: 'b-check-group__badge' }, icon(glyphFor(index), 31)),
+        el('span', { class: 'b-check-group__label', text: String(group.title || '').toUpperCase() }),
+        mono(`${group.done ?? items.filter((item) => item.checked).length} / ${group.total ?? items.length}`, 'b-check-group__count')),
+      el('div', { class: 'b-check-group__rows' },
+        ...(items.length ? items.map(rowFor) : [hint('No questions in this group yet')])));
+  }
+
+  function scoreCard() {
+    const done = sheet.done ?? 0;
+    const total = sheet.total ?? 0;
+    return tile({ tone: 'lime', wide: true, class: 'b-check-score', pad: 'lg' },
+      scoreArt(),
+      label('Your score'),
+      scoreRing(done, total),
+      hint(sheet.ready ? 'Ready to enter' : 'Finish your pre-trade checks'));
+  }
+
+  function planCard() {
+    const pair = sheet.pairLabel || sheet.pair || 'Instrument';
+    return tile({ tone: 'violet', wide: true, class: 'b-check-plan', pad: 'lg' },
+      planArt(),
+      el('h2', { class: 'b-check-plan__title', text: 'Plan the trade' }),
+      el('div', { class: 'b-check-plan__pills' },
+        el('span', { class: 'b-check-pill', text: pair }),
+        el('span', { class: 'b-check-pill', text: sheet.timeframe || 'Timeframe' })),
+      mono(`${pair} · ${sheet.setupLabel || sheet.setup || 'No setup'} · ${sheet.timeframe || '—'}`, 'b-check-plan__note'),
+      el('div', { class: 'b-check-plan__actions' },
+        btn('Edit plan', { class: 'b-check-plan__edit', onClick: planSheet }),
+        btn('Reset checks', { class: 'b-check-plan__reset', onClick: () => send({ reset: true }, 'Sheet cleared') }),
+        btn('Restore defaults', {
+          class: 'b-check-plan__restore',
+          disabled: sheet.isDefault !== false,
+          onClick: () => send({ restoreDefaults: true }, 'Default sheet restored'),
+        })));
+  }
+
+  /* ------------------------------------------------------------ the tick */
+
+  /**
+   * A tick must feel like a tick. The row, its group's count, the ring and the
+   * footer are painted in place from a local mirror of the sheet, and only then
+   * is the toggle sent; the phone's answer is reconciled when it arrives. A
+   * failed write puts the tick back and says so. Nothing here rebuilds the
+   * document, so a tap costs one class change instead of forty nodes.
+   */
+  const shapeOf = (next) => JSON.stringify({
+    pair: next.pair, setup: next.setup, timeframe: next.timeframe, isDefault: next.isDefault,
+    groups: (next.groups || []).map((group) => ({
+      id: group.id, title: group.title,
+      items: (group.items || []).map((item) => ({ id: item.id, label: item.label })),
+    })),
+  });
+
+  const rowNodes = () => {
+    const rows = new Map();
+    document.querySelectorAll('.b-check-row[data-item]').forEach((node) => rows.set(node.dataset.item, node));
+    return rows;
+  };
+  const rowNode = (id, rows = rowNodes()) => rows.get(String(id)) || null;
+
+  function findItem(id) {
+    for (const group of sheet.groups || []) {
+      const item = (group.items || []).find((row) => row.id === id);
+      if (item) return { group, item };
+    }
+    return null;
+  }
+
+  /** Paint one row's state without touching the rest of the card. */
+  function paintRow(id, on) {
+    const node = rowNode(id);
+    if (!node) return;
+    node.classList.toggle('is-done', on);
+    node.setAttribute('aria-pressed', String(on));
+    const box = node.querySelector('.b-check-row__box');
+    if (box) render(box, icon(on ? 'check' : 'minus', 15, { bare: true }));
+  }
+
+  /** The figures that follow the ticks: ring, score, per-group count, footer. */
+  function paintNumbers() {
+    const done = Number(sheet.done) || 0;
+    const remaining = Number(sheet.remaining) || 0;
+    const value = document.querySelector('.b-check-score__value');
+    if (value) value.textContent = String(done);
+    document.querySelectorAll('.b-check-score__ring path').forEach((arc, index) => {
+      arc.setAttribute('stroke-opacity', index < done ? '1' : '.2');
+    });
+    const ready = document.querySelector('.b-check-score .b-hint');
+    if (ready) ready.textContent = sheet.ready ? 'Ready to enter' : 'Finish your pre-trade checks';
+    const cards = new Map();
+    document.querySelectorAll('.b-check-group[data-group]').forEach((node) => cards.set(node.dataset.group, node));
+    (sheet.groups || []).forEach((group) => {
+      const count = cards.get(String(group.id))?.querySelector('.b-check-group__count');
+      if (count) count.textContent = `${group.done ?? 0} / ${group.total ?? (group.items || []).length}`;
+    });
+    const status = document.querySelector('.b-check-status .b-mono');
+    if (status) status.textContent = remaining === 0 ? 'READY TO ENTER' : `${remaining} LEFT TO CHECK`;
+  }
+
+  /** Move the local mirror, then the pixels. */
+  function moveTick(id, on) {
+    const hit = findItem(id);
+    if (!hit) return;
+    hit.item.checked = on;
+    hit.group.done = (hit.group.items || []).filter((row) => row.checked).length;
+    const all = (sheet.groups || []).flatMap((group) => group.items || []);
+    sheet.done = all.filter((row) => row.checked).length;
+    sheet.remaining = Math.max(0, (sheet.total ?? all.length) - sheet.done);
+    sheet.ready = all.length > 0 && sheet.done === all.length;
+    paintRow(id, on);
+    paintNumbers();
+  }
+
+  let saving = Promise.resolve();
+
+  function tick(id) {
+    const hit = findItem(id);
+    if (!hit) return;
+    const on = !hit.item.checked;
+    moveTick(id, on);
+    // Saves are chained: a fast double-tap cannot leave two writes racing.
+    saving = saving
+      .then(() => saveChecklist({ toggleItem: id }))
+      .then((answer) => reconcile(answer))
+      .catch((error) => {
+        moveTick(id, !on);
+        ctx?.toast?.(error?.message || String(error), { tone: 'error' });
+      });
+  }
+
+  /** The phone's answer: same questions → patch the ticks, otherwise redraw. */
+  function reconcile(answer) {
+    if (!answer || typeof answer !== 'object') return;
+    const sameQuestions = shapeOf(answer) === shapeOf(sheet);
+    sheet = answer;
+    if (!sameQuestions) { paint(); return; }
+    const rows = rowNodes();
+    (sheet.groups || []).forEach((group) => (group.items || []).forEach((item) => {
+      const node = rowNode(item.id, rows);
+      if (node && node.classList.contains('is-done') !== Boolean(item.checked)) paintRow(item.id, Boolean(item.checked));
+    }));
+    paintNumbers();
   }
 
   function paint() {
     if (!sheet) return;
+    const groups = sheet.groups || [];
+    const groupsRegion = region('groups');
+    groupsRegion.classList.add('b-check-groups');
     renderWorkspace(page, 'checklist',
-      region('heading', titleRow('Before you enter')),
-      region('plan', tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' },
-        label(`${sheet.done ?? 0} / ${sheet.total ?? 0}`),
-        el('span', { class: 'b-tile__value', text: sheet.ready ? 'READY' : 'NOT READY' }),
-        hint(`${sheet.pair || '—'} · ${sheet.setupLabel || sheet.setup || 'No setup'} · ${sheet.timeframe || '—'}`),
-        el('div', { class: 'b-row b-row--wrap', style: { marginTop: '12px' } },
-          chip(sheet.pair || 'Instrument', { onClick: pairSheet }),
-          chip(sheet.setupLabel || 'Plan', { onClick: planSheet }),
-          btn('Reset', { sm: true, variant: 'quiet', onClick: () => send({ reset: true }, 'Sheet cleared') }),
-          btn('Restore defaults', { sm: true, variant: 'ghost', onClick: () => send({ restoreDefaults: true }, 'Default sheet restored') })))),
-      region('groups', ...(sheet.groups || []).map(groupTile)));
-    const desktopPlan = el('div', { class: 'b-desktop-only b-checklist-desktop-plan' },
-      tile({ tone: 'lime', wide: true, art: 'bc', pad: 'lg' }, label('Your score'),
-        donut(sheet.total ? 100 * sheet.done / sheet.total : 0, { value: String(sheet.done || 0), label: `/ ${sheet.total || 0}`, thickness: 10,
-          parts: [{ value: sheet.done || 0, color: 'var(--on-accent)' }, { value: Math.max(0, (sheet.total || 0) - (sheet.done || 0)), color: '#0002' }] }),
-        hint(sheet.ready ? 'Ready to enter' : 'Finish your pre-trade checks')),
-      tile({ tone: 'violet', wide: true, art: 'ab', pad: 'lg' }, titleRow('Plan the trade'),
-        chip(sheet.pair || 'Instrument', { onClick: pairSheet }),
-        chip(sheet.timeframe || 'Timeframe', { onClick: planSheet }),
-        hint(sheet.setupLabel || sheet.setup || 'Choose your setup'),
-        btn('Edit plan', { wide: true, onClick: planSheet }),
-        btn('Reset checks', { variant: 'ghost', wide: true, onClick: () => send({ reset: true }, 'Sheet cleared') }),
-        btn('Restore defaults', { variant: 'quiet', wide: true, onClick: () => send({ restoreDefaults: true }, 'Default sheet restored') })));
-    page.querySelector('[data-region="plan"]').append(desktopPlan);
-  }
-
-  function pairSheet() {
-    const choice = input({ value: sheet.pair || '', label: 'Instrument' });
-    openSheet({ eyebrow: 'Checklist', title: 'Instrument', body: el('div', { class: 'b-stack' },
-      tile({ wide: true, pad: 'lg' }, label('Instrument'), choice,
-        scrollRow(...(sheet.pairs || []).map((pair) => chip(pair, { onClick: () => { choice.value = pair; } })))),
-      btn('Save instrument', { wide: true, onClick: async () => {
-        const answer = await send({ pair: choice.value.trim() }, 'Instrument saved');
-        if (answer.ok) ctx.closeSheet();
-      } })) });
+      region('heading', el('div', { class: 'b-check-head' },
+        el('div', { class: 'b-check-head__text' },
+          eyebrow('Trading journal'),
+          el('h1', { class: 'b-title', text: 'Checklist' })),
+        el('div', { class: 'b-check-head__actions' },
+          el('span', { class: 'b-check-live' }, el('i', { 'aria-hidden': 'true' }), 'Live'),
+          circleBtn('pencil', { label: 'Edit the questions', onClick: editor })))),
+      region('plan', el('div', { class: 'b-check-hero' }, scoreCard(), planCard())),
+      groupsRegion);
+    groups.forEach((group, index) => groupsRegion.append(groupCard(group, index)));
+    groupsRegion.append(el('div', { class: 'b-check-status' },
+      mono(sheet.remaining === 0 ? 'READY TO ENTER' : `${sheet.remaining ?? 0} LEFT TO CHECK`)));
   }
 
   function planSheet() {
     const setup = input({ value: sheet.setup || '', label: 'Setup' });
+    const pairs = el('div', { class: 'b-row b-row--wrap' });
     const setups = el('div', { class: 'b-row b-row--wrap' });
     const times = el('div', { class: 'b-row b-row--wrap' });
+    let pair = sheet.pair || '';
     let timeframe = sheet.timeframe || '';
+    const paintPairs = () => render(pairs, ...(sheet.pairs || []).map((name) => chip(name, {
+      active: pair === name,
+      onClick: () => { pair = name; paintPairs(); },
+    })));
     const paintSetups = () => render(setups, ...(sheet.setups || []).map((name) => chip(name, {
       active: setup.value === name,
       onClick: () => { setup.value = name; paintSetups(); },
@@ -94,12 +368,15 @@ export default async function checklistView(ctx) {
       active: timeframe === name,
       onClick: () => { timeframe = name; paintTimes(); },
     })));
+    paintPairs();
     paintSetups();
     paintTimes();
     openSheet({ eyebrow: 'Checklist', title: 'Plan the trade', body: el('div', { class: 'b-stack' },
-      tile({ wide: true, pad: 'lg' }, label('Setup'), setup, setups, label('Timeframe'), times),
+      tile({ wide: true, pad: 'lg' }, label('Instrument'), pairs,
+        label('Setup'), setup, setups,
+        label('Timeframe'), times),
       btn('Save plan', { wide: true, onClick: async () => {
-        const answer = await send({ setup: setup.value.trim(), timeframe }, 'Plan saved');
+        const answer = await send({ pair: pair.trim(), setup: setup.value.trim(), timeframe }, 'Plan saved');
         if (answer.ok) ctx.closeSheet();
       } })) });
   }
@@ -115,7 +392,6 @@ export default async function checklistView(ctx) {
     function repaint() {
       const newGroup = input({ label: 'New group', placeholder: 'Psychology' });
       render(root,
-        titleRow('The questions'),
         ...rows.map((group) => tile({ wide: true, pad: 'lg' },
           input({ value: group.title, label: 'Group name', onInput: (value) => { group.title = value.slice(0, 60); } }),
           ...group.items.map((item, index) => el('div', { class: 'b-row' },
@@ -155,6 +431,26 @@ export default async function checklistView(ctx) {
   }
 
   await reload();
-  const off = [ctx.on?.('checklist.changed', () => reload().catch(() => {}))].filter(Boolean);
+
+  /**
+   * The phone broadcasts `checklist.changed` on every write — including the one
+   * this surface just made. Re-fetching and rebuilding the document for our own
+   * echo doubled every tap; now an identical sheet is ignored, a sheet with the
+   * same questions is reconciled in place, and only a real structural change
+   * (a new group, a rename, a restore) is reloaded.
+   */
+  const ticksOf = (value) => JSON.stringify((value?.groups || [])
+    .flatMap((group) => (group.items || []).map((item) => [item.id, Boolean(item.checked)])));
+  const sameSheet = (next, current) => Boolean(next && current)
+    && shapeOf(next) === shapeOf(current) && ticksOf(next) === ticksOf(current);
+
+  const off = [ctx.on?.('checklist.changed', (payload) => {
+    if (sameSheet(payload, sheet)) return;
+    if (payload && typeof payload === 'object' && shapeOf(payload) === shapeOf(sheet)) {
+      reconcile(payload);
+      return;
+    }
+    reload().catch(() => {});
+  })].filter(Boolean);
   return { node: page, dispose: () => off.forEach((dispose) => dispose()) };
 }

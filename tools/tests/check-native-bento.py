@@ -85,10 +85,11 @@ assert 'composable("journal/analyze")' in bento_shell
 for route in WEB_ROUTES:
     assert f'composable("{route}")' in bento_shell, f"Bento lacks web route {route}"
 for name in (
-    "BentoBrandHeader", "BentoBottomNav", "BentoDrawer",
+    "BentoBrandHeader", "BentoDrawer",
     "AdminOverlay", "GrainOverlay", "BentoNativeScreen",
 ):
     assert name in bento_shell, name
+assert "BentoBottomNav(" not in bento_shell, "Bento navigation belongs to the drawer, not the removed floating bar"
 assert "BentoWorkspaceSheet" in bento_document
 assert "BentoCapabilityWorkspace" in bento_workspaces
 assert "LocalBentoWorkspaceScope provides" in bento_router

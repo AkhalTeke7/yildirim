@@ -9,8 +9,9 @@
  */
 
 import { flower, icon } from './icons.js';
+import { appIcon } from './app-icon.js';
 
-export { flower, icon };
+export { flower, icon, appIcon };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -88,7 +89,7 @@ export const clockNow = () => new Date().toLocaleTimeString('en-GB', { hour: '2-
 export function brand(subtitle, onMenu) {
   return el('header', { class: 'b-brand' },
     el('button', { class: 'b-menu', type: 'button', 'aria-label': 'Open the menu', onClick: onMenu }, icon('menu', 20)),
-    flower({ glyphIcon: 'bolt', color: 'var(--accent)', size: 48 }),
+    appIcon(48),
     el('div', { class: 'b-grow' },
       el('div', { class: 'b-brand__name', text: 'Yildirim' }),
       el('span', { class: 'b-brand__sub', text: subtitle })),
@@ -110,11 +111,104 @@ export function titleRow(title, opts = {}) {
 
 /* ------------------------------------------------------------------- shapes */
 
+/**
+ * The bubbles on a card's ground.
+ *
+ * The old highlight was three fixed circles in three fixed corners: identical on
+ * every card, on every visit, and the most recognisable thing on the page. The
+ * pattern is now drawn — a handful of round shapes at coordinates this page has
+ * never used — from a seed that is rolled once when the document loads. Two
+ * rules hold it together:
+ *
+ *   · per visit, never per repaint.  `art()` is called again every time a view
+ *     paints, so the seed is separate from the seat: the same card keeps the
+ *     same bubbles while the page is open, and a reload is a new page.
+ *   · no two bubbles share a seat.  Each paint starts a fresh pass and the
+ *     generator refuses a coordinate already taken in it, so a grid of cards
+ *     reads as a pattern of shapes rather than one shape repeated.
+ */
+const BUBBLE_SEED = (() => {
+  try {
+    if (globalThis.crypto?.getRandomValues) {
+      const buffer = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(buffer);
+      if (buffer[0]) return buffer[0];
+    }
+  } catch { /* a phone without WebCrypto still gets a random page */ }
+  return Math.floor(Math.random() * 0xffffffff) || 1;
+})();
+
+let bubblePass = 0;
+let bubbleCursor = 0;
+let bubbleSeats = [];
+
+/** One deterministic stream per card, so a repaint cannot move a shape. */
+function bubbleRandom(seat) {
+  let state = (BUBBLE_SEED ^ Math.imul(seat + 1, 0x9e3779b1)) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The card's place in this paint; a paint is one pass, then the seats clear. */
+function bubbleSeat() {
+  if (!bubblePass) {
+    bubblePass = 1;
+    bubbleCursor = 0;
+    bubbleSeats = [];
+    const reset = () => { bubblePass = 0; };
+    if (typeof queueMicrotask === 'function') queueMicrotask(reset);
+    else Promise.resolve().then(reset);
+  }
+  return bubbleCursor++;
+}
+
+function bubbleSpots(count, random) {
+  const spots = [];
+  for (let index = 0; index < count; index += 1) {
+    let x = 0;
+    let y = 0;
+    let width = 0;
+    let tries = 0;
+    do {
+      // Percentages of the card: shapes may sit half off its edge, exactly as
+      // the organic highlight always did, but never twice in the same place.
+      x = -16 + random() * 106;
+      y = -16 + random() * 106;
+      width = 22 + random() * 28;
+      tries += 1;
+    } while (tries < 24 && bubbleSeats.some((seat) => Math.hypot(seat.x - x, seat.y - y) < (seat.width + width) * 0.4));
+    bubbleSeats.push({ x, y, width });
+    spots.push({
+      x, y, width,
+      ratio: 0.82 + random() * 0.46,
+      rotate: Math.round(-42 + random() * 84),
+      opacity: 0.5 + random() * 0.5,
+    });
+  }
+  return spots;
+}
+
 export function art(variant = 'ab') {
-  const shapes = { a: 'b-blob--a', b: 'b-blob--b', c: 'b-blob--c' };
-  return el('div', { class: 'b-tile__art' },
-    ...[...variant].map((key, index) => el('span', {
-      class: `b-blob ${shapes[key] || shapes.a}${index > 0 ? ' b-blob--ink' : ''}`,
+  // The variant's letters no longer name a corner; they only say how busy the
+  // card's ground is. Three bubbles is the resting pattern.
+  const count = Math.min(5, Math.max(3, String(variant || 'ab').length + 1));
+  const random = bubbleRandom(bubbleSeat());
+  return el('div', { class: 'b-tile__art', 'aria-hidden': 'true' },
+    ...bubbleSpots(count, random).map((spot, index) => el('span', {
+      class: `b-blob${index === count - 1 && count > 2 ? ' b-blob--ink' : ''}`,
+      style: {
+        '--bubble-x': `${spot.x.toFixed(2)}%`,
+        '--bubble-y': `${spot.y.toFixed(2)}%`,
+        '--bubble-w': `${spot.width.toFixed(2)}%`,
+        '--bubble-h': `${(spot.width * spot.ratio).toFixed(2)}%`,
+        '--bubble-r': `${spot.rotate}deg`,
+        '--bubble-o': spot.opacity.toFixed(2),
+      },
     })));
 }
 
@@ -212,7 +306,10 @@ export function circleBtn(name, opts = {}) {
   return el('button', {
     class: classes, type: 'button', 'aria-label': opts.label || name,
     onClick: opts.onClick,
-  }, typeof name === 'string' ? icon(name, opts.iconSize || 18) : name);
+  }, typeof name === 'string'
+    // A circle is a button's mark, not its frame: the badge takes most of the
+    // circle, so an arrow reads as an arrow instead of a dot in a ring.
+    ? icon(name, opts.iconSize || (opts.size === 'sm' ? 22 : 26)) : name);
 }
 
 export function toggle(on, onChange) {
@@ -227,35 +324,216 @@ export function toggle(on, onChange) {
   return node;
 }
 
+/* ------------------------------------------------------------------ fields */
+
+/**
+ * The badge a field wears, chosen from the sheet's own catalogue.
+ *
+ * A field is a tile with a pictogram in it — the form-fields sheet prints the
+ * instrument field on the markets badge, the date on the calendar, the levels
+ * on the entry/stop/target/exit marks — so the badge is the field's meaning,
+ * not decoration. Callers can always say `icon:` and get exactly what they
+ * meant; this table is only the answer for the ones that do not.
+ */
+const FIELD_ICONS = [
+  // Order matters: a pairing code is not an instrument, and an endpoint is not
+  // a market. The narrow meanings come first.
+  [/pairing|token|secret|passcode/i, 'ring'],
+  [/endpoint|webhook|api ?key|\burl\b|host/i, 'db'],
+  [/search|filter/i, 'search'],
+  [/instrument|\bpair\b|symbol|market/i, 'markets'],
+  [/\bdate\b|day|calendar|start/i, 'cal'],
+  [/\btime\b|hour|timeframe/i, 'timer'],
+  [/entry|open price/i, 'entry'],
+  [/stop|risk/i, 'stop'],
+  [/target|take ?profit/i, 'target'],
+  [/exit|close price/i, 'exit'],
+  [/strategy/i, 'tag'],
+  [/tag|label/i, 'tag'],
+  [/note|reason|journal|comment|message/i, 'note'],
+  [/emotion|feeling/i, 'journal'],
+  [/mistake|lesson/i, 'warn'],
+  [/size|amount|quantity|lots/i, 'posup'],
+  [/p&l|profit|pnl|result|outcome/i, 'tick'],
+  [/import|code|pine|script/i, 'fx'],
+  [/name|title|group|question/i, 'note'],
+  [/caption|image|photo/i, 'image'],
+  [/sort|order/i, 'sort'],
+  [/country|globe|language|region/i, 'globe'],
+  [/direction/i, 'posup'],
+  [/alert|ring|channel|delivery/i, 'bolt'],
+  [/prompt|system|tagline|rune/i, 'ai'],
+  [/folder|journal/i, 'journal'],
+];
+
+function fieldIcon(opts = {}) {
+  if (opts.icon) return opts.icon;
+  const haystack = `${opts.label || ''} ${opts.placeholder || ''}`;
+  const hit = FIELD_ICONS.find(([pattern]) => pattern.test(haystack));
+  return hit ? hit[1] : 'note';
+}
+
+/**
+ * Let a tile stand in for the control inside it.
+ *
+ * Every caller in the document treats the return value of `input()` as the
+ * input itself — `fields.pair.value`, `field.focus()`, a `dataset` marker that
+ * is restored after a repaint. The tile is a real element around the control,
+ * so those call sites are handed the tile and it forwards the small surface
+ * they use. Nothing about the control's own behaviour is reimplemented.
+ */
+function forwardControl(host, control) {
+  // `label.control` is a native read-only property, so the raw element is
+  // published as `inputEl`: a caller that needs the real control asks for it
+  // by that name instead of guessing what the tile returned.
+  host.inputEl = control;
+  ['value', 'type', 'files', 'checked', 'disabled', 'readOnly', 'min', 'max', 'step',
+    'selectionStart', 'selectionEnd', 'name', 'maxLength'].forEach((key) => {
+    Object.defineProperty(host, key, {
+      configurable: true,
+      get: () => control[key],
+      set: (next) => { control[key] = next; },
+    });
+  });
+  host.focus = (...args) => control.focus(...args);
+  host.blur = () => control.blur();
+  host.select = () => control.select?.();
+  host.setSelectionRange = (...args) => control.setSelectionRange?.(...args);
+  host.addEventListener = (type, handler, options) => {
+    // Events belong to the control, not to its chrome.
+    if (type === 'input' || type === 'change' || type === 'keydown' || type === 'focus' || type === 'blur') {
+      control.addEventListener(type, handler, options);
+      return undefined;
+    }
+    return HTMLElement.prototype.addEventListener.call(host, type, handler, options);
+  };
+  return host;
+}
+
+/**
+ * A field tile: badge, mono label, big value.
+ *
+ * `opts.label` is the mono line above the value, `opts.value` a static value
+ * (a picker shows one instead of a control), `opts.control` the thing the user
+ * types into, `opts.chevron` adds the picker's mini badge, `opts.key` a keyboard
+ * hint, `opts.hint` a line under the value and `opts.error` / `opts.off` the two
+ * non-default states from the sheet.
+ */
+export function field(opts = {}) {
+  const badge = fieldIcon(opts);
+  const classes = ['b-field',
+    opts.variant === 'search' ? 'b-field--search' : '',
+    opts.variant === 'notes' ? 'b-field--notes' : '',
+    opts.variant === 'inline' ? 'b-field--inline' : '',
+    opts.variant === 'row' ? 'b-field--row' : '',
+    opts.pick ? 'b-field--pick' : '',
+    opts.off ? 'is-off' : '', opts.error ? 'is-error' : '',
+    opts.class || ''].filter(Boolean).join(' ');
+  const wrap = el(opts.pick ? 'label' : 'div', { class: classes });
+  if (opts.tone) wrap.dataset.tone = opts.tone;
+  const text = el('div', { class: 'b-field__text' });
+  if (opts.label) text.appendChild(el('span', { class: 'b-field__label', text: opts.label }));
+  if (opts.value !== undefined) {
+    text.appendChild(el('span', {
+      class: `b-field__value${opts.mono ? ' b-field__value--mono' : ''}`,
+      text: opts.value,
+    }));
+  }
+  if (opts.control) text.appendChild(opts.control);
+  if (opts.hint) text.appendChild(el('span', { class: 'b-field__hint', text: opts.hint }));
+  wrap.appendChild(el('span', { class: 'b-field__badge' }, icon(badge, opts.badgeSize || 34)));
+  wrap.appendChild(text);
+  if (opts.key) wrap.appendChild(el('span', { class: 'b-field__key', text: opts.key }));
+  if (opts.chevron) wrap.appendChild(el('span', { class: 'b-field__chev' }, icon('chevd', 30, { bare: false })));
+  if (opts.control) forwardControl(wrap, opts.control);
+  return wrap;
+}
+
 export function input(opts = {}) {
-  const node = el('input', {
+  const control = el('input', {
     class: `b-input${opts.mono ? ' b-input--mono' : ''}${opts.class ? ` ${opts.class}` : ''}`,
     type: opts.type || 'text', value: opts.value ?? '', placeholder: opts.placeholder || '',
     maxlength: opts.maxlength, 'aria-label': opts.label || opts.placeholder || 'Value',
   });
-  if (opts.onInput) node.addEventListener('input', (event) => opts.onInput(event.target.value));
-  return node;
+  if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
+  const tile = field({ ...opts, control });
+  if (opts.error) tile.classList.add('is-error');
+  return tile;
 }
 
 export function textarea(opts = {}) {
-  const node = el('textarea', {
+  const control = el('textarea', {
     class: 'b-textarea', placeholder: opts.placeholder || '', maxlength: opts.maxlength || 4000,
     'aria-label': opts.label || 'Message',
   });
-  node.value = opts.value || '';
-  if (opts.onInput) node.addEventListener('input', (event) => opts.onInput(event.target.value));
-  return node;
+  control.value = opts.value || '';
+  if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
+  return field({ icon: 'note', variant: 'notes', label: opts.label, ...opts, control });
 }
 
-export function select(options, value, onChange) {
-  const node = el('select', { class: 'b-select', 'aria-label': 'Pick one' },
+/**
+ * A picker: the tile, its badge, the chosen value and a chevron badge, over a
+ * transparent native `<select>` — so the phone's own wheel does the choosing
+ * while the field stays the sheet's tile.
+ */
+export function select(options, value, onChange, opts = {}) {
+  const control = el('select', { class: 'b-select', 'aria-label': opts.label || 'Pick one' },
     ...options.map((option) => {
       const entry = typeof option === 'string' ? { id: option, label: option } : option;
       return el('option', { value: entry.id, text: entry.label, selected: entry.id === value ? 'selected' : null });
     }));
-  node.value = value;
-  if (onChange) node.addEventListener('change', () => onChange(node.value));
-  return node;
+  control.value = value;
+  if (onChange) control.addEventListener('change', () => onChange(control.value));
+  const tile = field({
+    ...opts,
+    icon: opts.icon || fieldIcon({ label: opts.label }),
+    pick: true,
+    value: control.value,
+    chevron: true,
+  });
+  // The tile prints the chosen value; the select is the invisible layer that
+  // opens the phone's own picker on top of it.
+  const valueNode = tile.querySelector('.b-field__value');
+  control.addEventListener('change', () => { if (valueNode) valueNode.textContent = control.value; });
+  tile.querySelector('.b-field__text').appendChild(control);
+  return forwardControl(tile, control);
+}
+
+/**
+ * The sheet's number tile — a tinted wash, its own badge, a mono value and a
+ * −/+ pair. Entry, stop, target and exit are the four it is printed for.
+ */
+export function numberTile(opts = {}) {
+  const control = el('input', {
+    class: 'b-numtile__input',
+    inputmode: 'decimal',
+    placeholder: opts.placeholder || '0.00',
+    value: opts.value ?? '',
+    'aria-label': opts.label || 'Level',
+  });
+  const step = Number(opts.step || 0.5);
+  const bump = (delta) => {
+    const base = Number.parseFloat(control.value) || 0;
+    control.value = (base + delta).toFixed(opts.digits ?? 2);
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    opts.onInput?.(control.value);
+  };
+  const iconName = opts.icon || fieldIcon({ label: opts.label, placeholder: opts.placeholder });
+  const host = el('div', {
+    class: 'b-numtile',
+    style: { '--tint': `var(--bento-tint-${opts.tone || 'la'})` },
+  });
+  host.appendChild(el('div', { class: 'b-numtile__top' },
+    el('span', { class: 'b-numtile__badge' }, icon(iconName, 24)),
+    el('span', { class: 'b-numtile__label', text: opts.label || '' })));
+  host.appendChild(control);
+  if (opts.stepper !== false) {
+    host.appendChild(el('div', { class: 'b-numtile__step' },
+      el('button', { class: 'b-numtile__btn', type: 'button', 'aria-label': 'Decrease', text: '−', onClick: () => bump(-step) }),
+      el('button', { class: 'b-numtile__btn', type: 'button', 'aria-label': 'Increase', text: '+', onClick: () => bump(step) })));
+  }
+  if (opts.onInput) control.addEventListener('input', (event) => opts.onInput(event.target.value));
+  return forwardControl(host, control);
 }
 
 export function stepper(value, onChange, opts = {}) {
@@ -280,9 +558,11 @@ export function swatch(color, opts = {}) {
   }, opts.selected && opts.check ? el('span', { class: 'b-swatch__check' }, icon('check', 17)) : null);
 }
 
-export function search(placeholder, onInput) {
-  const field = input({ placeholder, onInput, label: placeholder });
-  return el('div', { class: 'b-search b-input' }, icon('search', 17), field);
+export function search(placeholder, onInput, opts = {}) {
+  return input({
+    variant: 'search', icon: 'search', badgeSize: 30, placeholder, label: opts.label,
+    hint: opts.hint, key: opts.key, onInput, class: 'b-field--row',
+  });
 }
 
 export function bar(percent, opts = {}) {
@@ -333,7 +613,8 @@ export function donut(percent, opts = {}) {
   const pctValue = Math.max(0, Math.min(100, Number(percent) || 0));
   const radius = 40, circumference = 2 * Math.PI * radius;
   const parts = opts.parts || [{ value: pctValue, color: opts.color || 'var(--accent)' }];
-  const total = parts.reduce((sum, part) => sum + Math.max(0, part.value), 0) || 100;
+  // A lone percentage is part of a full ring, not 100% of itself.
+  const total = opts.parts ? (parts.reduce((sum, part) => sum + Math.max(0, part.value), 0) || 100) : 100;
   let offset = 0;
   const root = svgEl('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' },
     svgEl('circle', { cx: 50, cy: 50, r: radius, fill: 'none',
@@ -391,9 +672,59 @@ export function histogram(items) {
 export function streak(list) {
   return el('div', { class: 'b-streak' },
     ...list.map((entry) => el('span', {
-      class: `b-streak__cell${entry === 'W' ? ' b-streak__cell--w' : ' b-streak__cell--l'}`,
-      text: entry === 'W' ? 'W' : 'L',
+      class: `b-streak__cell${entry === 'W' ? ' b-streak__cell--w' : entry === 'L' ? ' b-streak__cell--l' : ' b-streak__cell--b'}`,
+      text: entry === 'W' ? 'W' : entry === 'L' ? 'L' : 'B',
     })));
+}
+
+/**
+ * A card/tile's own background language. These are decorative marks drawn from
+ * the tile's ink — never illustrative candles standing in for a saved chart.
+ */
+export function motif(name = 'rings') {
+  const ink = 'currentColor';
+  const circles = (radii, cx, cy, opacity = '.18') => radii.map((r) => svgEl('circle', {
+    cx, cy, r, fill: 'none', stroke: ink, 'stroke-width': 1.5, 'stroke-opacity': opacity,
+  }));
+  const shapes = {
+    rings: circles([48, 78, 108, 138], 340, 46),
+    grid: [
+      ...[80, 160, 240, 320].map((x) => svgEl('line', { x1: x, y1: 0, x2: x, y2: 240, stroke: ink, 'stroke-opacity': '.12', 'stroke-width': 1 })),
+      ...[60, 120, 180].map((y) => svgEl('line', { x1: 0, y1: y, x2: 400, y2: y, stroke: ink, 'stroke-opacity': '.12', 'stroke-width': 1 })),
+      svgEl('rect', { x: 260, y: 52, width: 110, height: 58, rx: 12, fill: 'none', stroke: ink, 'stroke-opacity': '.22', 'stroke-width': 1.5, 'stroke-dasharray': '7 6' }),
+      svgEl('path', { d: 'M210 168 L262 140 L298 148 L350 72', fill: 'none', stroke: ink, 'stroke-opacity': '.26', 'stroke-width': 2, 'stroke-dasharray': '7 7' }),
+    ],
+    bars: [46, 76, 108, 142, 178].map((h, i) => svgEl('rect', {
+      x: 210 + i * 38, y: 210 - h, width: 24, height: h, rx: 12,
+      fill: ink, 'fill-opacity': '.13',
+    })),
+    fall: [
+      svgEl('path', { d: 'M210 48 L260 82 L305 76 L374 158', fill: 'none', stroke: ink, 'stroke-opacity': '.24', 'stroke-width': 2 }),
+      svgEl('circle', { cx: 374, cy: 158, r: 8, fill: ink, 'fill-opacity': '.16' }),
+    ],
+    dots: Array.from({ length: 21 }, (_, i) => svgEl('circle', {
+      cx: 90 + (i % 7) * 38, cy: 72 + Math.floor(i / 7) * 28,
+      r: i === 10 ? 5 : 3, fill: ink, 'fill-opacity': i === 10 ? '.32' : '.14',
+    })),
+    clock: [
+      svgEl('circle', { cx: 310, cy: 112, r: 54, fill: 'none', stroke: ink, 'stroke-opacity': '.28', 'stroke-width': 4 }),
+      svgEl('line', { x1: 310, y1: 112, x2: 310, y2: 76, stroke: ink, 'stroke-opacity': '.45', 'stroke-width': 4, 'stroke-linecap': 'round' }),
+      svgEl('line', { x1: 310, y1: 112, x2: 338, y2: 132, stroke: ink, 'stroke-opacity': '.45', 'stroke-width': 4, 'stroke-linecap': 'round' }),
+    ],
+    arrow: [
+      svgEl('line', { x1: 220, y1: 110, x2: 380, y2: 110, stroke: ink, 'stroke-opacity': '.25', 'stroke-width': 2, 'stroke-dasharray': '10 8' }),
+      svgEl('path', { d: 'M330 120 L330 184 M330 184 L314 166 M330 184 L346 166', fill: 'none', stroke: ink, 'stroke-opacity': '.38', 'stroke-width': 3, 'stroke-linecap': 'round' }),
+    ],
+    target: circles([18, 34, 50], 200, 140, '.32'),
+    notes: [0, 1, 2].map((i) => svgEl('rect', {
+      x: 250 + i * 8, y: 54 + i * 20, width: 110 - i * 24, height: 6, rx: 3,
+      fill: ink, 'fill-opacity': '.18',
+    })),
+    plain: [svgEl('rect', { x: 44, y: 184, width: 42, height: 5, rx: 3, fill: ink, 'fill-opacity': '.2' })],
+  };
+  return el('div', { class: `b-motif b-motif--${name}`, 'aria-hidden': 'true' },
+    svgEl('svg', { viewBox: '0 0 400 240', preserveAspectRatio: 'xMidYMid slice' },
+      ...(shapes[name] || shapes.plain)));
 }
 
 /**
@@ -421,30 +752,38 @@ export function candlesSvg(candles, opts = {}) {
   const toY = (price) => top + ((max - price) / (max - min)) * (bottom - top);
   const upColor = opts.up || 'var(--accent)';
   const downColor = opts.down || 'var(--rose)';
+  const appearance = opts.appearance || {};
 
   const gridLines = [];
   for (let i = 0; i <= 4; i += 1) {
     const y = top + (i / 4) * (bottom - top);
     gridLines.push(svgEl('line', { x1: left, y1: y, x2: width - right, y2: y,
-      stroke: 'var(--hairline)', 'stroke-width': 1 }));
+      stroke: opts.grid || 'var(--hairline)', 'stroke-width': 1 }));
     if (opts.priceLabels) {
       const price = max - (i / 4) * (max - min);
-      gridLines.push(svgEl('text', { x: width - right + 6, y: y + 3, fill: 'var(--ink-dim)',
+      gridLines.push(svgEl('text', { x: width - right + 6, y: y + 3, fill: opts.axisText || 'var(--ink-dim)',
         'font-size': 8, 'font-family': 'JetBrains Mono, monospace' }, String(price.toFixed(2))));
     }
   }
 
   const bars = data.flatMap((bar, index) => {
     const x = left + index * step + step / 2;
-    const rising = bar.c >= bar.o;
+    const rising = appearance.previousClose && index > 0 ? bar.c >= data[index - 1].c : bar.c >= bar.o;
     const color = rising ? upColor : downColor;
+    const suffix = rising ? 'Up' : 'Down';
     const bodyTop = toY(Math.max(bar.o, bar.c));
     const bodyBottom = toY(Math.min(bar.o, bar.c));
     return [
-      svgEl('line', { x1: x, y1: toY(bar.h), x2: x, y2: toY(bar.l), stroke: color, 'stroke-width': 1 }),
-      svgEl('rect', { x: x - Math.max(1, step * .28), y: bodyTop,
+      appearance.showWick === false ? null : svgEl('line', { x1: x, y1: toY(bar.h), x2: x, y2: toY(bar.l),
+        stroke: appearance[`wick${suffix}`] || color, 'stroke-width': 1 }),
+      appearance.showBody === false && appearance.showBorder === false ? null : svgEl('rect', {
+        x: x - Math.max(1, step * .28), y: bodyTop,
         width: Math.max(2, step * .56), height: Math.max(1.5, bodyBottom - bodyTop),
-        rx: Math.min(1.5, step * .18), fill: color }),
+        rx: Math.min(1.5, step * .18),
+        fill: appearance.showBody === false ? 'none' : appearance[`body${suffix}`] || color,
+        stroke: appearance.showBorder === false ? 'none' : appearance[`border${suffix}`] || color,
+        'stroke-width': appearance.showBorder === false ? 0 : .7,
+      }),
     ];
   });
 
@@ -550,24 +889,37 @@ export function radialClock(sessions = [], clock = clockNow()) {
       el('div', {}, label('24H'), el('div', { class: 'b-clock__time', text: clock }))));
 }
 
-/** Month grid with day tiles, a selected day and a loss→win gradient foot. */
+/** Month grid; empty data is genuinely empty, and full values stay accessible. */
 export function calendarGrid(opts = {}) {
-  const { year = 2026, month = 10, days = [{ day: 9, pnl: 6 }, { day: 10, pnl: 1 }], today = 10, onPick = null } = opts;
+  const now = new Date();
+  const { year = now.getFullYear(), month = now.getMonth(), days = [], today = null, onPick = null } = opts;
   const first = new Date(year, month, 1).getDay();
   const offset = (first + 6) % 7;
   const count = new Date(year, month + 1, 0).getDate();
   const cells = [];
-  for (let i = 0; i < offset; i += 1) cells.push(el('div', { class: 'b-calendar__day b-calendar__day--empty' }));
+  for (let i = 0; i < offset; i += 1) cells.push(el('div', { class: 'b-calendar__day b-calendar__day--empty', 'aria-hidden': 'true' }));
   for (let dayNum = 1; dayNum <= count; dayNum += 1) {
     const entry = days.find((item) => item.day === dayNum);
-    const win = entry && entry.pnl >= 0;
+    const pnl = entry && entry.pnl != null && entry.pnl !== '' ? Number(entry.pnl) : null;
+    const valid = pnl !== null && Number.isFinite(pnl);
+    const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    const full = valid ? `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}%` : '';
+    const magnitude = Math.abs(pnl ?? 0);
+    const sign = pnl >= 0 ? '+' : '';
+    const compact = !valid ? '' : magnitude >= 1_000_000 ? `${sign}${(pnl / 1_000_000).toFixed(1)}M%`
+      : magnitude >= 1_000 ? `${sign}${(pnl / 1_000).toFixed(1)}k%`
+        : magnitude > 0 && magnitude < 0.1 ? `${sign}${pnl.toFixed(2)}%`
+          : magnitude > 0 && magnitude < 1 ? `${sign}${pnl.toFixed(1)}%` : `${sign}${pnl.toFixed(0)}%`;
+    const description = valid ? `${date}, ${full}, ${entry.count ?? 0} trades`
+      : entry ? `${date}, ${entry.count ?? 0} trades, PnL unavailable` : `${date}, no trades`;
     const cell = el('button', {
-      class: `b-calendar__day${entry && win ? ' b-calendar__day--win' : ''}${dayNum === today ? ' b-calendar__day--today' : ''}`,
-      type: 'button', onClick: () => onPick?.(dayNum, entry),
+      class: `b-calendar__day${valid && pnl > 0 ? ' b-calendar__day--win' : valid && pnl < 0 ? ' b-calendar__day--loss' : ''}${dayNum === today ? ' b-calendar__day--today' : ''}`,
+      type: 'button', 'aria-label': description, title: description,
+      onClick: () => onPick?.(dayNum, entry),
     },
       el('span', { text: String(dayNum) }),
-      entry ? el('small', { text: `${entry.pnl > 0 ? '+' : ''}${entry.pnl}%` }) : null,
-      dayNum === today ? el('span', { class: 'b-calendar__dot' }) : null);
+      valid ? el('small', { text: compact }) : null,
+      dayNum === today ? el('span', { class: 'b-calendar__dot', 'aria-hidden': 'true' }) : null);
     cells.push(cell);
   }
   return el('div', { class: 'b-calendar' },
@@ -578,29 +930,72 @@ export function calendarGrid(opts = {}) {
 /* ---------------------------------------------------------- sheets & toasts */
 
 let activeSheet = null;
-
+const sheetStack = [];
+let sheetSerial = 0;
+let savedBodyOverflow = '';
+function sheetKey(event) {
+  if (!activeSheet) return;
+  if (event.key === 'Escape') {
+    event.preventDefault(); event.stopPropagation(); closeSheet(); return;
+  }
+  if (event.key !== 'Tab') return;
+  const items = [...activeSheet.panel.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')]
+    .filter((node) => node.getClientRects().length);
+  const first = items[0], last = items.at(-1);
+  if (event.shiftKey && (document.activeElement === first || !activeSheet.panel.contains(document.activeElement))) {
+    event.preventDefault(); last?.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !activeSheet.panel.contains(document.activeElement))) {
+    event.preventDefault(); first?.focus();
+  }
+}
 export function openSheet(opts = {}) {
-  closeSheet();
+  const chart = opts.chart === true || Boolean(activeSheet?.panel.classList.contains('b-chart-sheet'));
+  if (!opts.stack && !chart) while (activeSheet) closeSheet();
+  const previousFocus = document.activeElement;
+  if (activeSheet) { activeSheet.layer.hidden = true; activeSheet.layer.inert = true; }
+  if (!sheetStack.length) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', sheetKey, true);
+  }
   const body = el('div', { class: 'b-stack' }, opts.body || null, opts.actions || null);
-  const panel = el('div', { class: 'b-sheet', role: 'dialog', 'aria-modal': 'true' },
+  const titleId = `b-sheet-title-${++sheetSerial}`;
+  const panel = el('div', { class: `b-sheet${chart ? ' b-chart-sheet' : ''}`, tabindex: '-1', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
     el('div', { class: 'b-sheet__handle' }),
     el('div', { class: 'b-sheet__head' },
       el('div', {}, opts.eyebrow ? el('div', { class: 'b-sheet__eyebrow', text: opts.eyebrow }) : null,
-        el('h2', { class: 'b-title', text: opts.title || '' })),
-      circleBtn('close', { onClick: () => closeSheet(), label: 'Close' })),
-    body);
-  const layer = el('div', { class: 'b-sheet-layer' },
-    el('div', { class: 'b-sheet-layer__scrim', onClick: () => closeSheet() }), panel);
+        el('h2', { id: titleId, class: 'b-title', text: opts.title || '' })),
+      circleBtn('close', { onClick: () => closeSheet(sheet), label: 'Close' })), body);
+  const layer = el('div', { class: `b-sheet-layer${chart ? ' b-chart-sheet-layer' : ''}`, style: { zIndex: String(1200 + sheetStack.length * 10) } },
+    el('div', { class: 'b-sheet-layer__scrim', onClick: () => closeSheet(sheet) }), panel);
+  const sheet = { layer, panel, body, previousFocus, onClose: opts.onClose };
   document.body.appendChild(layer);
-  activeSheet = { layer, panel, body };
-  return { close: closeSheet, body, panel };
+  sheetStack.push(sheet); activeSheet = sheet;
+  requestAnimationFrame(() => {
+    if (activeSheet !== sheet) return;
+    // Some specialised sheets hide the stock header; do not focus its hidden
+    // close button and leave keyboard focus behind the modal.
+    const first = [...panel.querySelectorAll('button:not(:disabled)')].find((node) => node.getClientRects().length);
+    (first || panel).focus({ preventScroll: true });
+  });
+  return { node: layer, layer, panel, body, close: () => closeSheet(sheet) };
 }
 
-export function closeSheet() {
-  if (!activeSheet) return;
-  activeSheet.layer.remove();
-  activeSheet = null;
+export function closeSheet(target = activeSheet) {
+  // DOM event handlers sometimes pass their click event directly to closeSheet.
+  if (target instanceof Event) target = activeSheet;
+  if (!target || !sheetStack.includes(target)) return;
+  const removed = sheetStack.splice(sheetStack.indexOf(target));
+  activeSheet = sheetStack.at(-1) || null;
+  for (const sheet of removed.reverse()) { sheet.layer.remove(); sheet.onClose?.(); }
+  if (activeSheet) { activeSheet.layer.hidden = false; activeSheet.layer.inert = false; }
+  else {
+    document.body.style.overflow = savedBodyOverflow;
+    document.removeEventListener('keydown', sheetKey, true);
+  }
+  if (target.previousFocus?.isConnected) target.previousFocus.focus({ preventScroll: true });
 }
+export function closeAllSheets() { while (activeSheet) closeSheet(); }
 
 let toastLayer = null;
 export function toast(message, opts = {}) {
@@ -616,10 +1011,10 @@ export function toast(message, opts = {}) {
 /* --------------------------------------------------------------- bottom nav */
 
 const TABS = [
-  { id: 'markets', icon: 'trend', label: 'Markets' },
+  { id: 'markets', icon: 'markets', label: 'Markets' },
   { id: 'alerts', icon: 'bell', label: 'Alerts' },
-  { id: 'journal', icon: 'calendar', label: 'Journal' },
-  { id: 'ai', icon: 'sparkles', label: 'AI' },
+  { id: 'journal', icon: 'journal', label: 'Journal' },
+  { id: 'ai', icon: 'ai', label: 'AI' },
 ];
 
 export function bottomNav(active, go, allowed = null) {
@@ -635,19 +1030,32 @@ export function bottomNav(active, go, allowed = null) {
 /* ------------------------------------------------------------------- empties */
 
 export function emptyState(opts = {}) {
+  // One composition, three sizes that add up: a 116 px mark with a glyph at
+  // 1.9× its own grid — 46 % of the mark, the same proportion the phone's
+  // `BentoFlowerMark` draws — a 40 px satellite and a 26 px one, laid out in a
+  // fixed box the art can never leave.
   return el('div', { class: 'b-empty' },
     el('div', { class: 'b-empty__art' },
-      flower({ glyphIcon: opts.icon || 'bell', color: 'var(--violet)', size: 130, glyphColor: 'var(--accent)' }),
-      flower({ color: 'var(--accent)', size: 44, class: 'b-empty__sat b-empty__sat--a' }),
-      flower({ color: 'var(--rose)', size: 30, class: 'b-empty__sat b-empty__sat--b' })),
+      flower({ glyphIcon: opts.icon || 'bell', color: 'var(--violet)', size: 116,
+        glyphScale: 1.9, glyphColor: 'var(--accent)', class: 'b-empty__main' }),
+      flower({ color: 'var(--accent)', size: 40, class: 'b-empty__sat b-empty__sat--a' }),
+      flower({ color: 'var(--rose)', size: 26, class: 'b-empty__sat b-empty__sat--b' })),
     el('div', { class: 'b-empty__title', text: opts.title || 'Nothing here yet' }),
     hint(opts.text || ''),
     opts.action || null);
 }
 
+/**
+ * The bones of the page that is arriving: the same three tiles the view will
+ * paint, greyed and sweeping, with the destination's name already in place.
+ * A real layout means the swap does not jump, and the label means the tap was
+ * acknowledged before the phone has answered.
+ */
 export function loading(title = 'Reading the phone') {
-  return el('div', { class: 'b-stack', style: { gap: '12px' } },
+  const shell = el('div', { class: 'b-stack b-boot-loading', style: { gap: '12px' },
+    role: 'status', 'aria-live': 'polite', 'aria-label': `Loading ${title}` },
     tile({ wide: true, tall: true, art: 'a' }, label(title)),
     tile({ tone: 'violet', art: 'b' }, label('···')),
     tile({ tone: 'teal', art: 'c' }, label('···')));
+  return shell;
 }

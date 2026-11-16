@@ -46,9 +46,11 @@ import com.pricealert.dossier.data.checklist.PreTradeChecklist
 import com.pricealert.dossier.data.db.AlertEntity
 import com.pricealert.dossier.data.db.ChartIndicatorEntity
 import com.pricealert.dossier.data.db.IndicatorScriptEntity
+import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.data.local.ChartPaneLayout
 import com.pricealert.dossier.data.local.DEFAULT_CHART_INTERVAL
 import com.pricealert.dossier.remote.RemoteFeatures
+import com.pricealert.dossier.ui.common.DossierConfirmDialog
 import com.pricealert.dossier.ui.markets.CHART_BACKGROUNDS
 import com.pricealert.dossier.ui.markets.ChartCommand
 import com.pricealert.dossier.ui.markets.DrawingTool
@@ -74,8 +76,8 @@ import com.pricealert.dossier.data.sessions.MarketSessions
  * creates a second copy of the phone state and no route has to fall back to the
  * Classic UI. The Classic screens are no longer mounted inside Bento at all:
  * a "console from the previous style" is exactly what the follow-up report
- * rejected. Only the live chart card (`BentoChartWorkspace` -> `MarketCard`)
- * stays shared, because it is the chart itself, not a second shell.
+ * rejected. The live chart card (`BentoChartWorkspace` -> `MarketCard`) and
+ * complete journal editor form are shared components, not second shells.
  */
 data class BentoWorkspaceScope(
     val viewModels: BentoViewModels,
@@ -204,6 +206,48 @@ fun BentoCapabilityWorkspace(route: String, modifier: Modifier = Modifier) {
 private fun BentoActionChips(actions: List<Pair<String, () -> Unit>>) {
     BentoScrollRow {
         actions.forEach { (label, action) -> BentoChip(label, sm = true, onClick = action) }
+    }
+}
+
+/** A single-choice timeframe bar — every chip the same weight, 1M to 1H. */
+@Composable
+private fun BentoConfirmTimeframes(title: String, selected: Int, onSelect: (Int) -> Unit) {
+    BentoLabel(title)
+    BentoScrollRow {
+        listOf(1, 3, 5, 15, 30, 60).forEach { minutes ->
+            BentoChip(
+                if (minutes >= 60) "${minutes / 60}H" else "${minutes}M",
+                active = selected == minutes,
+                sm = true,
+                onClick = { onSelect(minutes) },
+            )
+        }
+    }
+}
+
+/** A labelled switch: the title and its explanation on the left, the toggle right. */
+@Composable
+private fun BentoConfirmSwitch(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontFamily = Dossier.fonts.inter,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = Dossier.bento.ink,
+            )
+            BentoHint(detail)
+        }
+        BentoToggle(checked, onChange)
     }
 }
 
@@ -491,31 +535,105 @@ private fun BentoAlertEditSheet(
                 BentoChip(name, active = channel == name, sm = true, onClick = { channel = name })
             }
         }
+        // Confirmation: the same model the browser edits — mode chips, the
+        // structure switches and every number on the approved field tile — so a
+        // trigger can be configured here and not only in the web dashboard.
         BentoLabel("Confirmation")
-        BentoActionChips(listOf(
-            "None · at target" to {
+        BentoScrollRow {
+            val plain = mode == StructureConfirmationConfig.MODE_NONE
+            BentoChip("Immediate", active = plain, sm = true, onClick = {
                 mode = StructureConfirmationConfig.MODE_NONE
-                config = StructureConfirmationConfig.MSS_1M
-            },
-            "Market structure shift" to {
-                mode = StructureConfirmationConfig.MODE_MSS_1M
-                config = config.copy(enableMss = true, enableFvg = false, enableIfvg = false)
-            },
-            "Fair Value Gap" to {
-                mode = StructureConfirmationConfig.MODE_MSS_1M
-                config = config.copy(enableMss = false, enableFvg = true, enableIfvg = false)
-            },
-            "Inverse FVG" to {
-                mode = StructureConfirmationConfig.MODE_MSS_1M
-                config = config.copy(enableMss = false, enableFvg = false, enableIfvg = true)
-            },
-        ))
-        BentoInput(
-            config.zoneRadius.toString(),
-            { value -> value.toDoubleOrNull()?.let { config = config.copy(zoneRadius = it.coerceAtLeast(0.0)) } },
-            "Zone radius · 0 = exact line",
-            placeholder = "0",
-        )
+                config = StructureConfirmationConfig()
+            })
+            BentoChip("MSS", active = !plain && config.enableMss, sm = true, onClick = {
+                val next = !(!plain && config.enableMss)
+                config = config.copy(enableMss = next)
+                mode = if (next || config.enableFvg || config.enableIfvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+            BentoChip("FVG", active = !plain && config.enableFvg, sm = true, onClick = {
+                val next = !(!plain && config.enableFvg)
+                config = config.copy(enableFvg = next)
+                mode = if (next || config.enableMss || config.enableIfvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+            BentoChip("iFVG", active = !plain && config.enableIfvg, sm = true, onClick = {
+                val next = !(!plain && config.enableIfvg)
+                config = config.copy(enableIfvg = next)
+                mode = if (next || config.enableMss || config.enableFvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+            BentoChip("RSI", active = !plain && config.enableRsi, sm = true, onClick = {
+                val next = !(!plain && config.enableRsi)
+                config = config.copy(enableRsi = next, enableMss = config.enableMss || next)
+                mode = if (config.enableMss || config.enableFvg || config.enableIfvg) {
+                    StructureConfirmationConfig.MODE_MSS_1M
+                } else StructureConfirmationConfig.MODE_NONE
+            })
+        }
+        if (mode == StructureConfirmationConfig.MODE_MSS_1M) {
+            if (config.enableMss) {
+                BentoConfirmTimeframes("MSS timeframe", config.mssTimeframe) {
+                    config = config.copy(mssTimeframe = it)
+                }
+                BentoConfirmSwitch("Require FVG for shift", "The breakout leg must leave a gap",
+                    config.requireDisplacement) { config = config.copy(requireDisplacement = it) }
+                if (config.mssTimeframe != 5) {
+                    BentoConfirmSwitch("Also confirm 5M MSS", "Wait for the 5M swing to break too",
+                        config.requireMss5m) { config = config.copy(requireMss5m = it) }
+                }
+                BentoConfirmSwitch("Require 5M FVG", "A closed 5M reversal gap is needed",
+                    config.requireFvg5m) { config = config.copy(requireFvg5m = it) }
+                BentoConfirmSwitch("Require RSI cross", "Wilder RSI must cross its level",
+                    config.enableRsi) { config = config.copy(enableRsi = it) }
+                if (config.enableRsi) {
+                    BentoConfirmTimeframes("RSI timeframe", config.rsiTimeframe) {
+                        config = config.copy(rsiTimeframe = it)
+                    }
+                    BentoInput(config.rsiLength.toString(),
+                        { value -> value.toIntOrNull()?.let { config = config.copy(rsiLength = it.coerceIn(2, 200)) } },
+                        "RSI period", placeholder = "14")
+                    BentoInput(config.rsiBullLevel.toString(),
+                        { value -> value.toDoubleOrNull()?.let { config = config.copy(rsiBullLevel = it.coerceIn(0.0, 100.0)) } },
+                        "RSI buy at", placeholder = "50")
+                    BentoInput(config.rsiBearLevel.toString(),
+                        { value -> value.toDoubleOrNull()?.let { config = config.copy(rsiBearLevel = it.coerceIn(0.0, 100.0)) } },
+                        "RSI sell at", placeholder = "50")
+                }
+                BentoInput(config.zoneRadius.toString(),
+                    { value -> value.toDoubleOrNull()?.let { config = config.copy(zoneRadius = it.coerceAtLeast(0.0)) } },
+                    "Zone radius", placeholder = "0")
+                BentoInput(config.pivotLength.toString(),
+                    { value -> value.toIntOrNull()?.let { config = config.copy(pivotLength = it.coerceIn(1, 50)) } },
+                    "Pivot length", placeholder = "5")
+                BentoInput(config.minPivotAtr.toString(),
+                    { value -> value.toDoubleOrNull()?.let { config = config.copy(minPivotAtr = it.coerceAtLeast(0.0)) } },
+                    "Min pivot separation · ATR", placeholder = "0.75")
+                BentoInput(config.minPivotBars.toString(),
+                    { value -> value.toIntOrNull()?.let { config = config.copy(minPivotBars = it.coerceAtLeast(1)) } },
+                    "Min pivot separation · bars", placeholder = "5")
+                BentoInput(config.minBreakAtr.toString(),
+                    { value -> value.toDoubleOrNull()?.let { config = config.copy(minBreakAtr = it.coerceAtLeast(0.0)) } },
+                    "Min break distance · ATR", placeholder = "0.1")
+                BentoInput(config.displacementLookback.toString(),
+                    { value -> value.toIntOrNull()?.let { config = config.copy(displacementLookback = it.coerceAtLeast(1)) } },
+                    "FVG displacement lookback", placeholder = "10")
+            }
+            if (config.enableFvg) {
+                BentoConfirmTimeframes("FVG timeframe", config.fvgTimeframe) {
+                    config = config.copy(fvgTimeframe = it)
+                }
+            }
+            if (config.enableIfvg) {
+                BentoConfirmTimeframes("iFVG timeframe", config.ifvgTimeframe) {
+                    config = config.copy(ifvgTimeframe = it)
+                }
+            }
+            BentoHint(config.summary())
+        }
         BentoPillButton("Update alert", {
             save(alert.id, pair, target, note, channel, config, mode) {
                 onNotice("Alert updated")
@@ -563,6 +681,9 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
     var folderDraft by remember { mutableStateOf("") }
     var strategyDraft by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var pendingFolder by remember { mutableStateOf<String?>(null) }
+    var pendingStrategy by remember { mutableStateOf<String?>(null) }
+    var pendingTrade by remember { mutableStateOf<TradeEntity?>(null) }
 
     val createDocument = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -602,7 +723,7 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
             "All journals" to { vm.setFilters(filters.copy(journal = "")) },
             "Live" to { vm.setFilters(filters.copy(journal = "live")) },
             "Backtest" to { vm.setFilters(filters.copy(journal = "backtest")) },
-            "Clear filters" to { vm.setFilters(com.pricealert.dossier.ui.journal.JournalFilters()) },
+            "Clear filters" to { vm.setFilters(com.pricealert.dossier.ui.journal.JournalFilters(journal = "")) },
         ))
     }
 
@@ -617,8 +738,8 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
         BentoActionChips(folders.map { folder ->
             folder.name to { vm.setFilters(filters.copy(journal = folder.id)) }
         })
-        BentoActionChips(folders.map { folder ->
-            "Delete ${folder.name}" to { vm.deleteFolder(folder.id); notice = "Folder deleted" }
+        BentoActionChips(folders.filter { it.builtin == 0 }.map { folder ->
+            "Delete ${folder.name}" to { pendingFolder = folder.id }
         })
     }
 
@@ -631,7 +752,7 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
         }, Modifier.fillMaxWidth(), BentoButtonVariant.VIOLET, "plus",
             enabled = strategyDraft.isNotBlank())
         BentoActionChips(strategies.map { entity ->
-            "Remove ${entity.name}" to { vm.deleteStrategy(entity.name); notice = "Strategy removed" }
+            "Remove ${entity.name}" to { pendingStrategy = entity.name }
         })
     }
 
@@ -680,21 +801,48 @@ private fun BentoJournalControls(scope: BentoWorkspaceScope) {
                         notice = "Dossier opened in the editor"
                     })
                     BentoChip("Duplicate", sm = true, onClick = { vm.duplicateTrade(trade) })
-                    BentoChip("Delete", sm = true, onClick = { vm.deleteTrade(trade) })
+                    BentoChip("Delete", sm = true, onClick = { pendingTrade = trade })
                 }
             }
         }
     }
 
     if (confirmClear) {
-        BentoSheet("Clear all dossiers?", "Trading Journal", { confirmClear = false }) {
-            BentoHint("This removes every local trade and its images. This cannot be undone.")
-            BentoPillButton("Clear all", {
-                vm.clearAll()
-                confirmClear = false
-                notice = "All dossiers cleared"
-            }, Modifier.fillMaxWidth(), BentoButtonVariant.ROSE, "trash")
-        }
+        DossierConfirmDialog(
+            title = "Clear all dossiers?",
+            message = "This removes every local trade and its saved images. This cannot be undone.",
+            confirmLabel = "Clear all",
+            onConfirm = { vm.clearAll(); confirmClear = false; notice = "All dossiers cleared" },
+            onDismiss = { confirmClear = false },
+        )
+    }
+    pendingFolder?.let { id ->
+        val name = folders.firstOrNull { it.id == id }?.name ?: "This journal"
+        DossierConfirmDialog(
+            title = "Delete “$name”?",
+            message = "Trades in “$name” move to Live; no entries are deleted.",
+            confirmLabel = "Delete journal",
+            onConfirm = { vm.deleteFolder(id); pendingFolder = null; notice = "Folder deleted" },
+            onDismiss = { pendingFolder = null },
+        )
+    }
+    pendingStrategy?.let { name ->
+        DossierConfirmDialog(
+            title = "Remove this strategy?",
+            message = "Trades filed under “$name” keep the name, but it will no longer be offered for new trades.",
+            confirmLabel = "Remove",
+            onConfirm = { vm.deleteStrategy(name); pendingStrategy = null; notice = "Strategy removed" },
+            onDismiss = { pendingStrategy = null },
+        )
+    }
+    pendingTrade?.let { trade ->
+        DossierConfirmDialog(
+            title = "Delete dossier",
+            message = "Delete ${trade.pair.ifBlank { "this dossier" }}? This cannot be undone.",
+            confirmLabel = "Delete",
+            onConfirm = { vm.deleteTrade(trade); pendingTrade = null },
+            onDismiss = { pendingTrade = null },
+        )
     }
 }
 

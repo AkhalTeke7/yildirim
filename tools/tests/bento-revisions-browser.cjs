@@ -21,29 +21,26 @@ async function main() {
   const go = async (route) => { await page.goto(`${base}/bento.html#/${route}`); await page.waitForSelector(`.b-route-view--${route.split('/')[0]}`); };
   await go('alerts');
   assert.equal(await page.locator('.b-alert-editor').isVisible(), false);
-  // Keep the original Bento quick tiles/list and editor palette; only the
-  // requested controls change (New replaces the removed phone-test action).
-  assert.equal(await page.locator('.b-alert-engine-summary').count(), 0);
+  // Reference alert composition: no standalone Channels/engine strip; the
+  // alarm tile, header add action, compact armed list and level-led editor work.
   assert.equal(await page.locator('.b-alert-quick > .b-tile').count(), 2);
   assert(await page.locator('.b-alert-quick > .b-tile--lime').isVisible());
   assert(await page.locator('.b-alert-quick > .b-tile--plum').isVisible());
-  assert.equal(await page.locator('.b-region--engine').isVisible(), false);
-  assert.equal(await page.locator('.b-region--heading button').count(), 0);
-
-  assert.equal(await page.getByText('Triggered history', { exact: true }).count(), 0);
-  assert.equal(await page.getByRole('button', { name: /Ring the phone|Test/ }).count(), 0);
+  assert.equal(await page.locator('.b-region--engine, .b-region--channels').count(), 0);
+  assert(await page.getByRole('button', { name: 'Ring the phone alarm', exact: true }).isVisible());
   await page.getByRole('button', { name: 'New alert', exact: true }).first().click();
   const editor = page.locator('.b-alert-editor');
-  assert.equal(await editor.locator(':scope > .b-tile--violet > .b-tile__art').count(), 1);
-  assert.equal(await editor.locator(':scope > .b-tile--teal').count(), 1);
+  assert.equal(await editor.locator('.b-alert-instrument.b-tile--violet').count(), 1);
+  assert.equal(await editor.locator('.b-tile--teal').count(), 0);
   const proportions = await page.locator('.b-workspace--alerts').evaluate((page) => ({
     width: page.clientWidth, editor: page.querySelector('.b-region--editor').getBoundingClientRect().width,
   }));
-  assert(Math.abs(proportions.editor / proportions.width - .32) < .02, JSON.stringify(proportions));
+  assert(proportions.editor > 450 && proportions.editor / proportions.width > .38, JSON.stringify(proportions));
+  assert.equal(await editor.getByRole('button', { name: /^(Above|Below|Crosses)$/ }).count(), 0);
 
-  await editor.locator('.cond-pill').filter({ hasText: 'Market structure shift' }).click();
+  await editor.getByRole('button', { name: 'Market structure shift', exact: true }).click();
   assert.equal(await editor.locator('.cond-pill[data-active="true"]').count(), 1);
-  await editor.locator('.cond-pill').filter({ hasText: 'Fair Value Gap (FVG)' }).click();
+  await editor.getByRole('button', { name: 'Fair Value Gap (FVG)', exact: true }).click();
   await editor.getByLabel('Target price').fill('4321');
   const save = page.waitForRequest((r) => r.url().endsWith('/api/alerts') && r.method() === 'POST');
   await editor.getByRole('button', { name: 'Arm alert', exact: true }).click();
@@ -52,19 +49,19 @@ async function main() {
   assert.equal(payload.confirmationConfig.enableMss, true);
   assert.equal(payload.confirmationConfig.enableFvg, true);
   await editor.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'New alert', exact: true }).click();
+  await page.getByRole('button', { name: 'New alert', exact: true }).first().click();
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await editor.isVisible(), false);
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await page.locator('.b-alert-quick').isVisible(), false);
-  assert(await page.locator('.b-region--engine > .b-tile--violet').isVisible());
-  await page.getByRole('button', { name: 'New alert', exact: true }).click();
+  assert(await page.locator('.b-alert-quick').isVisible());
+  assert.equal(await page.locator('.b-region--engine').count(), 0);
+  await page.getByRole('button', { name: 'New alert', exact: true }).first().click();
   await page.locator('.b-sheet .cond-pills').waitFor();
   await page.locator('.b-sheet').getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await page.locator('.b-sheet').count(), 0);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 1440, height: 1000 });
-  console.log('OK - restored alert tiles, original editor palette/width, mobile sheet, initially hidden alert editor, shared Classic multi-condition builder, save payload and dismissal');
+  console.log('OK - reference alert tiles, desktop-proportioned level-led editor, mobile sheet, initially hidden alert editor, shared Classic multi-condition builder, save payload and dismissal');
 
   await go('settings/engine');
   const engineTiles = await page.locator('.b-settings-engine > .b-tile').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()));
@@ -115,9 +112,9 @@ async function main() {
   assert((await page.locator('.b-news-selection').innerText()).includes('Select an event'));
   assert.equal(await page.locator('.b-news-event.is-selected').count(), 0);
   await go('journal');
-  const overlap = await page.locator('.b-trade-row').first().evaluate((row) => {
-    const img = row.querySelector('.b-dossier-preview').getBoundingClientRect();
-    const text = row.querySelector('.b-grow').getBoundingClientRect();
+  const overlap = await page.locator('.b-journal-card').first().evaluate((row) => {
+    const img = row.querySelector('.b-journal-card__preview').getBoundingClientRect();
+    const text = row.querySelector('.b-journal-card__main').getBoundingClientRect();
     return img.right > text.left;
   });
   assert.equal(overlap, false);

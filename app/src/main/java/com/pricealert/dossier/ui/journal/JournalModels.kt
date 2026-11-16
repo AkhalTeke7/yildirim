@@ -24,6 +24,28 @@ data class JournalFilters(
     val journal: String = "live",
 )
 
+/** Keep analysis snapshots distinct from Long/Short and preserve omitted legacy directions. */
+fun journalDirection(raw: String?, existing: String? = null): String =
+    if (raw == null) existing ?: "Long" else when (raw.trim().lowercase(Locale.ROOT)) {
+        "long", "buy", "l" -> "Long"
+        "short", "sell", "s" -> "Short"
+        "analysis", "idea", "plan" -> "Analysis"
+        else -> existing ?: "Long"
+    }
+
+/** Classic's folder, pair, outcome, strategy and search rules, with stable ranks. */
+fun filterJournalTrades(trades: List<TradeEntity>, filters: JournalFilters): List<TradeEntity> =
+    trades.asSequence()
+        .filter { filters.journal.isBlank() || it.journal == filters.journal }
+        .filter { filters.pair.isBlank() || it.pair == filters.pair }
+        .filter { filters.outcome.isBlank() || journalOutcome(it).equals(filters.outcome, ignoreCase = true) }
+        .filter { filters.strategy.isBlank() || filters.strategy in journalStrategies(it) }
+        .filter { journalMatchesSearch(it, filters.search) }
+        .sortedWith(compareByDescending<TradeEntity> { journalTradeDate(it) }
+            .thenByDescending { it.createdAt }
+            .thenByDescending { it.id })
+        .toList()
+
 enum class JournalAnalyzePage(val label: String) {
     OVERVIEW("Overview"), CALENDAR("Calendar"), STRATEGY("Breakdown")
 }
@@ -291,6 +313,14 @@ fun journalImageSlots(trade: TradeEntity): List<JournalImageRef?> {
     }
     return slots + overflow
 }
+
+/** Keep legacy overflow images in overflow if an earlier named slot is removed. */
+fun stableJournalImageSlots(slots: List<JournalImageRef?>): List<JournalImageRef?> =
+    slots.mapIndexed { index, image ->
+        image?.let {
+            if (index < 3 || it.slot == null || it.slot < 3) it.copy(slot = index) else it
+        }
+    }
 
 fun encodeJournalImages(images: List<JournalImageRef?>): String {
     val array = JSONArray()

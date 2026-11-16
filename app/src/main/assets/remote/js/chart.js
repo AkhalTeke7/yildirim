@@ -15,6 +15,39 @@ import { candleCountdown, snapshotIntervalMs } from './candle-countdown.js';
 import { REVEAL_PER_BAR_MS, revealStagger } from './replay-timeframes.js';
 import { unitIds, expandSelection, toggleUnit, groupSelection, ungroupSelection, drawingBounds, resizeGroup, duplicateDrawings } from './drawing/groups.js';
 import { TEXT_NOTE_LIMIT, createTextEditor } from './drawing/text-editor.js';
+import { iconBadge } from './bento/icon-badge.js';
+import { SHEET } from './bento/icon-sheet.js';
+
+/**
+ * The chart is shared by both documents, so its toolbar glyphs are too. The
+ * flower badge belongs to Bento alone: on the Bento document the icons keep
+ * their kit badge, on Classic the very same paths are drawn bare.
+ */
+const isBentoDocument = () => document.documentElement.dataset.bentoUi === 'bento';
+function chartIcon(name, paths, size, filled = false, strokeWidth = 1.6) {
+  if (isBentoDocument()) {
+    // The sheet's own drawing when it names the mark (`starFill` is the sheet's
+    // `starfill`), the caller's line inside the same badge when it does not.
+    const art = SHEET[name] || SHEET[String(name).toLowerCase()] || null;
+    return iconBadge(name, art ? [] : paths, size, filled, 2.3, null, null, art);
+  }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', filled ? 'currentColor' : 'none');
+  svg.setAttribute('stroke', filled ? 'none' : 'currentColor');
+  svg.setAttribute('stroke-width', String(strokeWidth));
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  paths.forEach((d) => {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  });
+  return svg;
+}
 
 const TOP_MARGIN = 0.06;
 const BOTTOM_MARGIN = 0.04;
@@ -321,6 +354,7 @@ function saveDrawingStyles() {
     sizes: TEXT_SIZES,
     limit: TEXT_NOTE_LIMIT,
     focusTarget: canvas,
+    iconFactory: chartIcon,
     isRtl: isRtlText,
     onInput: (value) => { if (textSession) { applyTextValue(textSession, value); schedule(); } },
     onCommit: (value) => commitText(value),

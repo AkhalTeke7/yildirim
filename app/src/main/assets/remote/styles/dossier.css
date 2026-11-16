@@ -1965,8 +1965,10 @@ td.mono-cell {
   mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
 }
 .chart-interval-family { display: flex; flex-direction: column; }
+.chart-interval-family__items { display: flex; flex-direction: column; }
 .chart-interval-family + .chart-interval-family { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
 .chart-interval-family__label {
+  display: flex; align-items: center; gap: 7px;
   padding: 8px 16px 4px;
   font: 700 8.5px/1 'JetBrains Mono', monospace;
   letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
@@ -2003,6 +2005,7 @@ td.mono-cell {
 .chart-interval-item__star.is-on:hover { color: var(--bone); background: var(--panel); border-color: var(--line); }
 .chart-interval-item__star-glyph { display: grid; place-items: center; line-height: 0; }
 .chart-interval-item__star-glyph svg { display: block; }
+/* Only fill the star, not an organic badge silhouette that is also a path. */
 .chart-interval-item__star-glyph:not(.is-on) svg path { fill: transparent; }
 .chart-interval-item__star-glyph.is-on svg path { fill: currentColor; }
 .chart-interval-item__star-glyph.is-pop { animation: chart-star-pop .3s cubic-bezier(.2, 1.6, .4, 1); }
@@ -3829,3 +3832,9 @@ button[data-tip], [role='button'][data-tip] { cursor: pointer; }
 /* A failed chart request must not leave a permanent, unexplained Idle canvas. */
 .chart-load-error { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: var(--panel); }
 .chart-load-error[hidden] { display: none; }
+
+/* Classic draws bare line glyphs: the Bento flower badge is a Bento-only mark,
+   so these classic controls are sized by their own SVG, not by a badge box. */
+.chart-tool-flyout__icon { flex-basis: 24px; width: 24px; height: 24px; }
+.chart-pinned-tool__icon { flex-basis: 22px; width: 22px; }
+.chart-text-editor__step[aria-disabled='true'] svg { opacity: .4; }

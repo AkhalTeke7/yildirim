@@ -11,8 +11,11 @@
  * not become.
  */
 
+import { api } from '../api.js';
 import { el, modal, mono, pill } from '../ui.js';
 
+// Kept in sync with AdminConfig.BASE_URL; older phone APIs do not yet expose it.
+export const ADMIN_WORKER_ORIGIN = 'https://admin.akhal-teke.ir';
 const MAX_BLOCKS = 100;
 const MAX_TEXT = 20_000;
 const BUILTIN_ROUTES = new Set([
@@ -216,7 +219,7 @@ function parseOptions(raw) {
  * which a second, parallel overlay system would have to reimplement worse. What
  * the spec asks for is the detail panel; this is this app's way of showing one.
  */
-export function articleModal(item, { workerOrigin = '', onRoute = null } = {}) {
+export function articleModal(item, { workerOrigin = '', onRoute = null, onClose = null } = {}) {
   const article = parseArticle(item.article, { workerOrigin }) || fallbackArticle(item, workerOrigin);
   const dir = article.dir || (article.lang === 'fa' || article.lang === 'ar' ? 'rtl' : '');
 
@@ -246,6 +249,7 @@ export function articleModal(item, { workerOrigin = '', onRoute = null } = {}) {
     title: item.title,
     rune: article.category?.label || null,
     body,
+    onClose,
     actions: article.options.showShare
       ? [el('button', { class: 'button button--quiet', type: 'button', onClick: () => share(item, article) }, el('span', { text: 'Share' }))]
       : null,
@@ -256,8 +260,9 @@ export function articleModal(item, { workerOrigin = '', onRoute = null } = {}) {
 function header(item, article) {
   const chips = el('div', { class: 'row row--wrap' });
   if (article.category && article.category.label) chips.append(pill(article.category.label));
-  if (item.publishedAt) {
-    chips.append(mono(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(item.publishedAt * 1000))));
+  const published = new Date(Number(item.publishedAt) * 1000);
+  if (Number(item.publishedAt) > 0 && Number.isFinite(published.getTime())) {
+    chips.append(mono(new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(published)));
   }
   if (article.options.showReadTime && article.readMinutes > 0) chips.append(mono(`${article.readMinutes} min read`));
   const author = article.author;
@@ -272,7 +277,7 @@ function hero(value, workerOrigin) {
   const wrap = el('div', { class: 'article__hero' });
   if (value.imageUrl && sameOrigin(value.imageUrl, workerOrigin)) {
     wrap.append(el('img', {
-      src: value.imageUrl,
+      src: workerImageSrc(value.imageUrl, workerOrigin || defaultOrigin()),
       alt: value.caption || '',
       loading: 'lazy',
       referrerpolicy: 'no-referrer',
@@ -298,15 +303,18 @@ function blockNode(block, workerOrigin, item, close, onRoute) {
     }
     case 'image': {
       if (!sameOrigin(block.url, workerOrigin)) return null;
-      const figure = el('figure', { class: 'article__figure' },
-        el('img', {
-          src: block.url,
-          alt: block.caption || '',
-          loading: 'lazy',
-          referrerpolicy: 'no-referrer',
-          style: block.aspect ? { aspectRatio: block.aspect.replace(':', ' / ') } : null,
-          class: block.fit === 'contain' ? 'is-contain' : null,
-        }));
+      const image = el('img', {
+        src: workerImageSrc(block.url, workerOrigin || defaultOrigin()),
+        alt: block.caption || '',
+        loading: 'lazy',
+        referrerpolicy: 'no-referrer',
+        style: block.aspect ? { aspectRatio: block.aspect.replace(':', ' / ') } : null,
+        class: block.fit === 'contain' ? 'is-contain' : null,
+      });
+      const figure = el('figure', { class: 'article__figure' }, block.link
+        ? el('a', { href: block.link, target: '_blank', rel: 'noopener noreferrer',
+          'aria-label': block.caption || 'Open image link', onClick: () => trackArticleAction(item) }, image)
+        : image);
       if (block.caption) figure.append(el('figcaption', { class: 'article__caption', text: block.caption }));
       return figure;
     }
@@ -315,7 +323,7 @@ function blockNode(block, workerOrigin, item, close, onRoute) {
       for (const image of block.images) {
         if (!sameOrigin(image.url, workerOrigin)) continue;
         strip.append(el('figure', { class: 'article__figure article__figure--thumb' },
-          el('img', { src: image.url, alt: image.caption || '', loading: 'lazy', referrerpolicy: 'no-referrer' }),
+          el('img', { src: workerImageSrc(image.url, workerOrigin || defaultOrigin()), alt: image.caption || '', loading: 'lazy', referrerpolicy: 'no-referrer' }),
           image.caption ? el('figcaption', { class: 'article__caption', text: image.caption }) : null));
       }
       return strip.childElementCount ? strip : null;
@@ -340,6 +348,7 @@ function blockNode(block, workerOrigin, item, close, onRoute) {
         href: block.url,
         target: '_blank',
         rel: 'noopener noreferrer',
+        onClick: () => trackArticleAction(item),
       },
       el('strong', { text: block.title }),
       block.subtitle ? el('span', { text: block.subtitle }) : null);
@@ -376,11 +385,11 @@ function run(action, item, close, onRoute) {
       break;
     case 'dismiss':
       close();
-      break;
+      return;
     default:
-      break;
+      return;
   }
-  track(item, 'clicked');
+  trackArticleAction(item);
 }
 
 /** A plain message, in the same dialog. */
@@ -410,13 +419,11 @@ function share(item, article) {
   if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
 }
 
-/** Best effort: the phone sends the same receipt, this only mirrors it. */
-function track(item, kind) {
-  try {
-    window.dispatchEvent(new CustomEvent('inbox-receipt', { detail: { id: item.id, kind } }));
-  } catch {
-    // A dashboard built without that listener is still a working dashboard.
-  }
+/** Queue the same action receipt as the native sheet, without blocking navigation. */
+export function trackArticleAction(item) {
+  // The authenticated phone queues this for its next Worker sync. In particular,
+  // do not send a pairing token to the Worker (or just dispatch a local event).
+  api.post('/api/inbox/clicked', { id: item.id }).catch(() => {});
 }
 
 // ------------------------------------------------------------------ validation
@@ -454,24 +461,36 @@ function https(value) {
   return /^https:\/\//.test(url) ? url : '';
 }
 
-/**
- * True when the image lives on the admin Worker itself.
- *
- * The Worker stores images as `/api/img/<token>` — a path, not an absolute URL —
- * so a relative path is resolved against this page and the result compared to the
- * Worker's origin. Comparing the raw string would reject exactly the images the
- * panel uploads.
- */
+/** Resolve panel image paths against the trusted Worker, never the dashboard.
+ * Only its immutable image endpoint is permitted, in either relative or absolute
+ * form. The actual browser image is loaded through the phone (see below). */
+export function workerImageUrl(value, workerOrigin = ADMIN_WORKER_ORIGIN) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const base = new URL(workerOrigin || ADMIN_WORKER_ORIGIN);
+    if (base.protocol !== 'https:' || base.username || base.password) return '';
+    const path = /^\/api\/img\/[A-Za-z0-9_-]+$/;
+    if (raw.startsWith('/')) {
+      return !raw.startsWith('//') && path.test(raw) ? `${base.origin}${raw}` : '';
+    }
+    const url = new URL(raw);
+    return url.protocol === 'https:' && url.origin === base.origin && !url.username && !url.password
+      && !url.search && !url.hash && path.test(url.pathname) ? url.href : '';
+  } catch { return ''; }
+}
+
+/** The phone fetches the verified Worker image without following redirects. The
+ * dashboard token is sent only to the paired phone, never to the Worker. */
+export function workerImageSrc(value, workerOrigin = ADMIN_WORKER_ORIGIN) {
+  const resolved = workerImageUrl(value, workerOrigin);
+  if (!resolved) return '';
+  const token = new URL(resolved).pathname.slice('/api/img/'.length);
+  return api.url(`/api/inbox/image/${token}`);
+}
+
 function sameOrigin(url, workerOrigin) {
-  if (!url) return false;
-  const base = workerOrigin || defaultOrigin();
-  if (url.startsWith('/') && !url.startsWith('//')) {
-    // A protocol-relative `//host/x` is somebody else's server, not a path.
-    return /^\/api\/img\/[A-Za-z0-9_-]+$/.test(url);
-  }
-  if (!/^https:\/\//i.test(url)) return false;
-  if (!base) return true;
-  return url.startsWith(`${base.replace(/\/+$/, '')}/`);
+  return Boolean(workerImageUrl(url, workerOrigin || defaultOrigin()));
 }
 
 /**
@@ -484,5 +503,6 @@ function workerImage(url, origin) {
 }
 
 function defaultOrigin() {
-  return typeof window !== 'undefined' && window.location ? window.location.origin : '';
+  // The dashboard is hosted by the phone, which is not the image Worker.
+  return ADMIN_WORKER_ORIGIN;
 }

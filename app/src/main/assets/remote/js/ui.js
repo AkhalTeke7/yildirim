@@ -12,8 +12,8 @@
  */
 
 import { t } from './i18n.js';
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
+import { iconBadge } from './bento/icon-badge.js';
+import { SHEET } from './bento/icon-sheet.js';
 
 const ICONS = {
   inbox: ['M3 13l3-8h12l3 8', 'M3 13v6h18v-6', 'M3 13h5l1 3h6l1-3h5'],
@@ -99,20 +99,61 @@ const ICONS = {
 
 const FILLED = new Set(['play', 'rewind', 'stop', 'bolt']);
 
+/**
+ * Classic's drawing names that the sheet also has, word for word.
+ *
+ * The Classic kit and the sheet grew up separately, so a tool can mean the same
+ * thing under two names (`longPosition` is the sheet's `long`, `brush` its
+ * `pen`). Where the two do not obviously agree the Classic drawing stands, in a
+ * badge: a wrong pictogram is worse than an unfamiliar one.
+ */
+const SHEET_NAMES = {
+  cursor: 'cursor', trend: 'trend', ray: 'ray', rect: 'rect', text: 'text',
+  eraser: 'eraser', longPosition: 'long', shortPosition: 'short', brush: 'pen',
+  extended: 'expand', copy: 'copy', undo: 'undo', redo: 'redo', trash: 'trash',
+  plus: 'plus', minus: 'minus', check: 'check', close: 'close', refresh: 'sync',
+  search: 'search', sparkles: 'ray', bug: 'warn', image: 'image', share: 'share',
+  send: 'send', clock: 'clock', globe: 'globe', inbox: 'inbox', book: 'journal',
+  news: 'news', activity: 'live', device: 'desktop', code: 'fx', stop: 'stop',
+  rewind: 'replay', bolt: 'bolt', menu: 'menu', sun: 'sun', moon: 'moon', star: 'star',
+};
+
+const SHEET_BY_NAME = Object.fromEntries(
+  Object.keys(SHEET_NAMES).map((name) => [name, SHEET[name] || SHEET[SHEET_NAMES[name]] || null]),
+);
+
+/** True while the Bento document is the one being drawn. */
+const isBentoDocument = () => document.documentElement.dataset.bentoUi === 'bento';
+
+/**
+ * Classic's own line glyph, drawn bare on the Classic dashboard.
+ *
+ * On the Bento document the very same call draws the sheet's badge instead: the
+ * chart rail, the chart's menus and every shared surface are Classic code
+ * rendered inside Bento, and they must wear the same marks as the phone — the
+ * sheet's two-tone glyph in its tinted flower where the sheet names the tool,
+ * the Classic drawing in the same flower where it does not. Nothing silently
+ * becomes the generic mark.
+ */
 export function icon(name, size = 15) {
   const paths = ICONS[name] || ICONS.link;
-  const svg = document.createElementNS(SVG_NS, 'svg');
+  const filled = FILLED.has(name);
+  if (isBentoDocument()) {
+    const art = SHEET_BY_NAME[name] || null;
+    return iconBadge(name, art ? [] : paths, size, filled, 2.3, null, null, art);
+  }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
   svg.setAttribute('height', String(size));
-  svg.setAttribute('fill', FILLED.has(name) ? 'currentColor' : 'none');
-  svg.setAttribute('stroke', FILLED.has(name) ? 'none' : 'currentColor');
+  svg.setAttribute('fill', filled ? 'currentColor' : 'none');
+  svg.setAttribute('stroke', filled ? 'none' : 'currentColor');
   svg.setAttribute('stroke-width', '1.6');
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
   paths.forEach((d) => {
-    const path = document.createElementNS(SVG_NS, 'path');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d);
     svg.appendChild(path);
   });

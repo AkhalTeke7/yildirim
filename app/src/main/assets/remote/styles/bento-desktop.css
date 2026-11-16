@@ -24,11 +24,25 @@ body { background: var(--page); }
 .b-desktop-brand strong { font: 700 19px 'Space Grotesk', sans-serif; letter-spacing: -.04em; }
 .b-desktop-brand .b-eyebrow { display: block; font-size: 7px; letter-spacing: .18em; margin-top: 1px; }
 .b-desktop-brand .b-flower { width: 38px; height: 38px; }
+.b-desktop-brand .b-app-icon { width: 38px; height: 38px; }
 .b-desktop-sidebar__nav { display: grid; align-content: start; gap: 4px; overflow-y: auto; scrollbar-width: thin; min-height: 0; padding: 0 1px 15px; }
 .b-desktop-sidebar__nav > .b-eyebrow { font-size: 8px; margin: 12px 13px 5px; }
-.b-desktop-link { display: flex; align-items: center; gap: 11px; padding: 10px 13px; min-height: 38px; border-radius: 999px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
+.b-desktop-link { display: flex; align-items: center; gap: 11px; padding: 8px 13px; min-height: 46px; border-radius: 999px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
 .b-desktop-link > span { flex: 1; }
-.b-desktop-link > svg:last-child { opacity: .3; }
+/* A rail is a column of marks: each one is large enough to name its destination
+   without the label, and the chevron is the same size on every row. */
+.b-desktop-link > .b-icon-badge:first-child { width: 32px; height: 32px; }
+.b-desktop-link > .b-icon-badge:last-child { width: 26px; height: 26px; opacity: .5; }
+.b-desktop-link.is-active > .b-icon-badge:last-child { opacity: .75; }
+/* A row under the pointer, or the row you are on, pins the mark's pair to the
+   palette's own resting flower. Repainting it in the pill's colours (`--on-accent`
+   under `--accent`) made the mark a solid dark blob on Day, Dawn and Navy: black
+   on black, the drawing gone. The tint belongs to the resting rail; the two
+   interactive states only ever borrow a pair that is legible on any ground. */
+.b-desktop-link:is(:hover, .is-active) > .b-icon-badge:first-child {
+  --i-badge-fill: var(--bento-icon-flower);
+  --i-badge-ink: var(--bento-icon-flower-ink);
+}
 .b-desktop-link:hover { background: var(--surface-2); color: var(--ink); }
 .b-desktop-link.is-active { background: var(--accent); color: var(--on-accent); }
 .b-desktop-connection { position: relative; margin-top: auto; display: grid; gap: 4px; text-align: left; padding: 16px; border: 0; border-radius: 20px; background: linear-gradient(115deg, var(--violet), var(--violet-soft)); color: var(--on-violet); overflow: hidden; min-height: 92px; }
@@ -197,20 +211,14 @@ body { background: var(--page); }
 .b-region--alerts > .b-tile > .b-grid > .b-tile { flex: 1; padding: 8px 0; border: 0; background: transparent; }
 .b-region--history .b-hint { color: inherit; opacity: .75; }
 
-/* Pre-trade sheet: plan column and independently actionable question columns. */
-.b-workspace--checklist { grid-template-columns: minmax(210px, .8fr) minmax(0, 3fr); align-items: stretch; }
-.b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: 1; }
-.b-workspace--checklist .b-region--plan > .b-tile { min-height: 530px; }
-.b-workspace--checklist .b-region--plan .b-tile__value { font-size: 34px; }
-.b-workspace--checklist .b-region--plan .b-row { align-items: stretch; flex-direction: column; }
-.b-workspace--checklist > .b-region--groups { grid-column: 2; grid-row: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
-.b-region--groups > .b-tile { min-height: 530px; }
-.b-region--groups > .b-tile:nth-child(3n + 1) { background: var(--teal); color: var(--on-teal); }
-.b-region--groups > .b-tile:nth-child(3n + 2) { background: var(--violet-soft); color: var(--on-violet); }
-.b-region--groups > .b-tile:nth-child(3n) { background: var(--plum); color: var(--on-plum); }
-.b-region--groups .b-list-row { align-items: flex-start; font-size: 12px; margin-top: 9px; gap: 8px; background: #0002; color: inherit; }
-.b-region--groups .b-list-row .b-chip { padding: 6px 8px; }
-.b-region--groups .b-label, .b-region--groups .b-mono { color: inherit; }
+/* Pre-trade sheet: the score and plan cards across the top, then one column per
+   group. The cards keep their own colour, so nothing here tints them. */
+.b-workspace--checklist { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.b-workspace--checklist > .b-region--heading { grid-column: 1; grid-row: 1; }
+.b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: 2; }
+.b-workspace--checklist > .b-region--plan > .b-check-hero { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+.b-workspace--checklist > .b-region--groups { grid-column: 1; grid-row: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.b-check-group .b-label, .b-check-group .b-mono, .b-check-group .b-hint { color: inherit; }
 
 /* Session clock is a true large figure, not a mobile-sized tile in a long feed. */
 .b-workspace--sessions { grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch; }
@@ -273,7 +281,11 @@ body { background: var(--page); }
    has its own address/pairing column alongside devices and sessions. */
 .b-settings-layout { display: grid; grid-template-columns: 245px minmax(0, 1fr); gap: 18px; align-items: start; }
 .b-settings-nav { display: grid; gap: 10px; position: sticky; top: 16px; }
-.b-settings-nav a { display: flex; gap: 12px; align-items: center; padding: 18px 16px; border: 1px solid var(--hairline); border-radius: 22px; background: var(--surface); font-weight: 600; font-size: 13px; }
+.b-settings-nav a { display: flex; gap: 14px; align-items: center; padding: 16px; border: 1px solid var(--hairline); border-radius: 22px; background: var(--surface); font-weight: 600; font-size: 15px; min-height: 74px; }
+/* Five sections, five drawings large enough to tell apart: the rail's mark is
+   the section's face, so it is sized like a field's badge and never smaller. */
+.b-settings-nav .b-nav-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; }
+.b-settings-nav .b-nav-icon > svg { width: 44px; height: 44px; }
 .b-settings-nav a.is-active { border-color: var(--accent); background: var(--violet-soft); }
 .b-settings-nav a:nth-child(2) { background: var(--teal); color: var(--on-teal); }
 .b-settings-nav a:nth-child(3) { background: var(--navy); color: var(--on-navy); }
@@ -300,8 +312,10 @@ body { background: var(--page); }
 .b-workspace--server > .b-region--actions { grid-column: 1 / -1; }
 .b-workspace--server .b-region--pairing > .b-tile { background: var(--violet-soft); color: var(--on-violet); }
 .b-route-view--chart-style .b-region--skins, .b-route-view--chart-style .b-region--background, .b-route-view--chart-style .b-region--candles, .b-route-view--chart-style .b-region--hidden { grid-column: span 6; }
-.b-route-view--inbox, .b-route-view--capabilities { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.b-route-view--inbox > .b-title-row, .b-route-view--inbox > .b-row, .b-route-view--capabilities > :not(.b-tile) { grid-column: 1 / -1; }
+.b-route-view--inbox { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.b-route-view--inbox > .b-title-row, .b-route-view--inbox > .b-row { grid-column: 1 / -1; }
+/* The endpoint board is a column flow, not a row grid: see `.b-capabilities`. */
+.b-route-view--capabilities { display: block; }
 .b-route-view--inbox .b-tile { align-self: start; }
 .b-route-view--feedback { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); gap: 18px; }
 .b-route-view--feedback > .b-title-row, .b-route-view--feedback > .b-hint { grid-column: 1 / -1; }
@@ -348,6 +362,7 @@ body { background: var(--page); }
   .b-workspace--indicators { grid-template-columns: 230px minmax(0, 1fr); }
   .b-workspace--indicators > .b-region--attachments { grid-column: 1; grid-row: 4; }
   .b-workspace--indicators > .b-region--editor { grid-row: 3 / 5; }
+  .b-workspace--checklist > .b-region--plan > .b-check-hero { grid-template-columns: minmax(0, 1fr); }
   .b-workspace--checklist > .b-region--groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .b-settings-layout { grid-template-columns: 195px minmax(0, 1fr); }
   .b-route-view--settings > .b-tile { grid-column: 1 / -1; }
@@ -359,6 +374,7 @@ body { background: var(--page); }
   .b-desktop-brand { gap: 5px; padding-inline: 4px; }
   .b-desktop-brand strong { font-size: 17px; }
   .b-desktop-brand .b-flower { width: 30px; height: 30px; }
+  .b-desktop-brand .b-app-icon { width: 30px; height: 30px; }
   .b-desktop-header { gap: 8px; }
   .b-desktop-search { padding: 9px; }
   .b-desktop-search span { display: none; }
@@ -383,11 +399,7 @@ body { background: var(--page); }
   .b-workspace--alerts, .b-workspace--news { grid-template-columns: 1fr; }
   .b-workspace--alerts > .b-region, .b-workspace--news > .b-region { grid-column: 1; grid-row: auto; }
   .b-workspace--news > .b-region--selection { position: static; }
-  .b-workspace--checklist { grid-template-columns: 1fr; }
-  .b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: auto; }
-  .b-workspace--checklist .b-region--plan > .b-tile { min-height: 0; }
-  .b-workspace--checklist > .b-region--groups { grid-column: 1; grid-row: auto; }
-  .b-region--groups > .b-tile { min-height: 300px; }
+  .b-workspace--checklist > .b-region--groups { grid-template-columns: minmax(0, 1fr); }
   .b-workspace--sessions > .b-region--clock { grid-column: 1 / -1; grid-row: auto; }
   .b-workspace--sessions .b-region--clock > .b-tile { min-height: 0; }
   .b-workspace--sessions .b-clock { max-width: 420px; }
@@ -455,18 +467,7 @@ body { background: var(--page); }
 .b-workspace--analysis .b-calendar__day { aspect-ratio: auto; min-height: 28px; border-radius: 8px; padding: 5px; font-size: 10px; }
 .b-workspace--analysis .b-calendar__head { font-size: 7px; }
 .b-workspace--analysis .b-calendar__dot { width: 4px; height: 4px; top: 4px; right: 4px; }
-.b-checklist-desktop-plan { display: grid; gap: 14px; height: 100%; grid-template-rows: auto 1fr; }
-.b-checklist-desktop-plan > .b-tile { min-height: 0 !important; }
-.b-checklist-desktop-plan > .b-tile:first-child { text-align: center; }
-.b-checklist-desktop-plan .b-donut { width: 160px; max-width: 100%; margin: 10px auto; }
-.b-checklist-desktop-plan > .b-tile:last-child { display: grid; align-content: start; gap: 16px; }
-.b-checklist-desktop-plan .b-title { font-size: 20px; }
-.b-workspace--checklist .b-region--plan > .b-tile { display: none; }
-.b-region--groups > .b-tile { min-height: max(530px, calc(100dvh - 132px)); }
-@media (max-width: 1023px) {
-  .b-checklist-desktop-plan { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
-  .b-region--groups > .b-tile { min-height: 340px; }
-}
+.b-workspace--checklist .b-check-group { min-height: 0; }
 .b-market-replay-prompt:empty { display: none; }
 .b-workspace--markets.is-replay-setup .b-region--quotes > .b-stack { display: none; }
 .b-market-replay-prompt .b-title { font-size: 17px; }
@@ -519,23 +520,6 @@ body { background: var(--page); }
 @media (min-width: 1920px) { .b-app { padding-left: 30px; } }
 @media (max-width: 1279px) { .b-app { padding-left: 16px; } }
 @media (prefers-reduced-motion: reduce) { .b-desktop-sidebar { transition: none; } }
-/* Persistent selected dossier, beside the real folder/search/card workspace. */
-.b-workspace--journal.has-dossier { grid-template-columns: 170px minmax(0, 1fr) minmax(300px, 29%); }
-.b-workspace--journal.has-dossier > .b-region--search,
-.b-workspace--journal.has-dossier > .b-region--filters,
-.b-workspace--journal.has-dossier > .b-region--dossiers { grid-column: 2; }
-.b-workspace--journal > .b-region--detail { display: none; }
-.b-workspace--journal.has-dossier > .b-region--detail { display: block; grid-column: 3; grid-row: 3 / 9; align-self: start; }
-.b-journal-inspector { display: block; }
-.b-workspace--journal.has-dossier .b-region--dossiers > .b-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.b-region--dossiers .b-list-row[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.b-journal-inspector .b-dossier h2 { font-size: 22px; }
-.b-journal-inspector .b-dossier .b-tile { padding: 16px; }
-.b-journal-inspector .b-dossier .b-label { color: inherit; opacity: .65; }
-@media (max-width: 1100px) {
-  .b-workspace--journal.has-dossier { grid-template-columns: 140px minmax(0, 1fr); }
-  .b-workspace--journal.has-dossier > .b-region--detail { grid-column: 2; grid-row: 9; }
-}
 .b-replay-inspector:empty { display: none; }
 .b-replay-inspector { display: grid; gap: 12px; }
 .b-workspace--markets.is-replaying .b-region--quotes > .b-stack { display: none; }
@@ -586,8 +570,6 @@ body { background: var(--page); }
 .b-ai-composer > .b-btn { align-self: end; }
 .b-workspace--journal > .b-region--metrics { display: none; }
 .b-workspace--journal > .b-region--hero > .b-tile { min-height: 180px; }
-.b-journal-inspector { max-height: calc(100dvh - 160px); overflow-y: auto; scrollbar-width: thin; padding-right: 5px; }
-.b-journal-inspector .b-dossier-no-image { min-height: 100px; }
 .b-workspace--ai .b-region--skills .b-tile .b-ai-skill { padding: 14px 12px 14px 48px; margin: 0 0 10px; background: var(--violet-soft); }
 .b-workspace--ai .b-region--skills .b-tile .b-ai-skill:nth-of-type(3n) { background: var(--teal); }
 .b-workspace--ai .b-region--skills .b-tile .b-ai-skill:nth-of-type(3n + 1) { background: var(--plum); }
@@ -624,8 +606,6 @@ body { background: var(--page); }
 /* Journal's folder/actions and search/cards are separate vertical flows. */
 .b-workspace--journal > .b-workspace-column--navigation { grid-column: 1; grid-row: 2; }
 .b-workspace--journal > .b-workspace-column--content { grid-column: 2 / -1; grid-row: 2; }
-.b-workspace--journal.has-dossier > .b-workspace-column--content { grid-column: 2; }
-.b-workspace--journal.has-dossier > .b-region--detail { grid-row: 2; }
 .b-workspace--journal .b-region--folders { align-self: start; }
 .b-workspace--journal .b-region--hero > .b-tile { min-height: 150px; }
 .b-workspace--journal .b-region--hero .b-spark-empty { display: none; }
@@ -633,9 +613,6 @@ body { background: var(--page); }
 /* Checklist groups grow only with their questions, not the window height. */
 .b-workspace--checklist { align-items: start; }
 .b-workspace--checklist > .b-region--groups { align-items: start; }
-.b-workspace--checklist .b-region--groups > .b-tile { min-height: 0; height: auto; }
-.b-checklist-desktop-plan { height: auto; grid-template-rows: auto auto; }
-.b-checklist-desktop-plan > .b-tile:last-child { gap: 12px; }
 
 /* Conversation input follows actual messages rather than an empty 100vh slot. */
 .b-workspace--ai .b-region--conversation > .b-tile { min-height: 0; }
@@ -677,6 +654,27 @@ body { background: var(--page); }
 .b-workspace--news .b-region--selection { position: static; }
 .b-workspace--news .b-region--events > .b-tile { padding-block: 8px; }
 
+/* Every endpoint: a column-flow board. Each tile is exactly as tall as its
+   endpoints, so no group leaves a hole under it while the tallest tile in its
+   row sets the height — the grid's empty cells were the "empty spaces". */
+.b-capabilities { columns: 3; column-gap: 16px; }
+.b-capabilities > .b-capability {
+  width: 100%;
+  margin: 0 0 16px;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
+.b-capability__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px; }
+/* The group's letter mark is the largest mark on the page: 54 px, the size the
+   phone's `BentoFlowerMark` draws. */
+.b-capability__head > .b-flower { width: 54px; height: 54px; flex: none; }
+.b-capability__title { display: grid; gap: 4px; min-width: 0; }
+.b-capability__op { gap: 8px; align-items: baseline; padding: 2px 0; }
+.b-capability__op .b-mono:first-child { color: var(--accent-deep); min-width: 44px; }
+.b-capability__op .b-hint { font-size: 12px; }
+@media (max-width: 1279px) { .b-capabilities { columns: 2; } }
+@media (max-width: 760px) { .b-capabilities { columns: 1; } }
+
 /* Utility forms and empty states should be compact, not duplicate page headers. */
 .b-route-view--feedback, .b-route-view--settings, .b-route-view--inbox,
 .b-route-view--capabilities { align-items: start; }
@@ -691,24 +689,14 @@ body { background: var(--page); }
   .b-workspace--indicators > .b-workspace-column--attachments { grid-column: 1; grid-row: 3; }
   .b-workspace--indicators > .b-workspace-column--editor { grid-row: 2 / 4; }
 }
-@media (max-width: 1100px) {
-  .b-workspace--journal.has-dossier > .b-region--detail { grid-row: 3; }
-}
 @media (max-width: 1023px) {
   .b-workspace--server > .b-region--actions { grid-row: auto; }
   .b-workspace--sessions .b-clock { width: min(100%, 300px); }
 }
 @media (min-width: 1024px) {
-  /* Score + compact trade plan above the questions avoids a tall narrow plan
-     leaving a full-height empty area below two-question groups. */
-  .b-workspace--checklist { grid-template-columns: 1fr; }
-  .b-workspace--checklist > .b-region--plan { grid-column: 1; grid-row: 1; }
-  .b-workspace--checklist > .b-region--groups { grid-column: 1; grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .b-checklist-desktop-plan { grid-template-columns: minmax(210px, .7fr) minmax(0, 2fr); align-items: start; }
-  .b-checklist-desktop-plan .b-donut { width: 100px; margin: 8px auto; }
-  .b-checklist-desktop-plan > .b-tile:last-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .b-checklist-desktop-plan > .b-tile:last-child > :is(.b-title-row, .b-hint) { grid-column: 1 / -1; }
-  .b-checklist-desktop-plan > .b-tile:last-child > .b-chip { width: fit-content; }
+  /* Three group columns; a 4th, 5th and 6th group wrap onto the next row with
+     their own colour and ornament instead of squeezing the first three. */
+  .b-workspace--checklist > .b-region--groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* Functional workspace revisions: independent chat scrolling and non-overlapping dossiers. */
@@ -739,8 +727,9 @@ body { background: var(--page); }
 .b-chat-workspace .b-region--provider > .b-tile { display: grid; gap: 10px; }
 .b-chat-workspace .b-ai-composer > .b-tile { display: none; }
 .b-workspace--news > .b-workspace-column--context { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+/* Feedback is one column: the screenshot controls belong to the message, not
+   to a column beside it. */
 .b-route-view--feedback > .b-feedback-compose { grid-column: 1; grid-row: 3; }
-.b-route-view--feedback > .b-feedback-attachment { grid-column: 2; grid-row: 3; }
 .b-route-view--feedback > .b-btn { grid-column: 1; grid-row: 5; }
 .b-route-view--feedback > .b-hint:empty { display: none; }
 .b-feedback-compose .b-textarea { min-height: 240px; }
@@ -785,3 +774,213 @@ body { background: var(--page); }
 .b-workspace--analysis .b-workspace-column > .b-region { width: 100%; }
 .b-workspace--analysis .b-workspace-column .b-result-card { min-height: 0; }
 .b-workspace--analysis .b-region--metrics .b-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* The alert reference is a desktop workspace, not a 390px phone enlarged. */
+.b-workspace--alerts.b-alert-document { grid-template-columns: minmax(0, 1fr); }
+.b-workspace--alerts.b-alert-document.has-alert-editor { grid-template-columns: minmax(0, 1.15fr) minmax(380px, .85fr); gap: 24px; }
+.b-alert-document > .b-region--feed { grid-column: 1; grid-row: 1; }
+.b-alert-document > .b-region--editor { grid-column: 2; grid-row: 1; }
+.b-alert-document .b-alert-editor { display: grid; gap: 18px; position: sticky; top: 18px; min-width: 0; }
+.b-alert-document .b-alert-editor[hidden] { display: none; }
+.b-alert-document .b-alert-quick > .b-tile > strong, .b-alert-document .b-alert-quick > .b-tile > .b-hint { grid-column: auto; }
+.b-alert-document:not(.has-alert-editor) .b-alert-list { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }
+.b-alert-document .b-alert-compact { flex-wrap: nowrap; }
+.b-alert-document .b-armed-alerts .b-empty { padding-block: 36px; }
+.b-alert-document .b-alert-editor > .b-title-row { display: flex; }
+.b-alert-document .b-alert-editor .b-title { display: block; font-size: 28px; }
+@media (max-width: 1100px) {
+  .b-workspace--alerts.b-alert-document.has-alert-editor { grid-template-columns: minmax(0, 1fr); }
+  .b-alert-document > .b-region--editor { grid-column: 1; grid-row: 1; }
+  .b-alert-document.has-alert-editor > .b-region--feed { grid-row: 2; }
+  .b-alert-document .b-alert-editor { position: static; }
+  .b-alert-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  .b-alert-form > :is(.b-alert-instrument, .b-alert-confirmation, .b-btn) { grid-column: 1 / -1; }
+}
+.b-alert-document .b-alert-editor .b-alert-form :is(.b-alert-target, .b-textarea, .b-select) { background: transparent; }
+
+/* Journal desktop: a real summary row (hero + win rate + profit factor), a
+   folder/action rail, and a two-column dossier gallery with a show-more tile.
+   The mobile stack above is untouched; this only re-places the same nodes. */
+.b-workspace--journal.has-workspace-columns {
+  grid-template-columns: 208px minmax(0, 1fr) minmax(0, .62fr);
+  align-items: start;
+}
+.b-workspace--journal.has-workspace-columns > .b-region--hero { grid-column: 1 / 3; grid-row: 1; }
+.b-workspace--journal.has-workspace-columns > .b-region--metrics {
+  display: grid; grid-column: 3; grid-row: 1; align-self: stretch;
+}
+.b-workspace--journal.has-workspace-columns > .b-region--metrics .b-journal-metrics { gap: 10px; height: 100%; }
+.b-workspace--journal.has-workspace-columns > .b-region--metrics .b-journal-metric { min-height: 0; }
+.b-workspace--journal.has-workspace-columns > .b-workspace-column--navigation { grid-column: 1; grid-row: 2; }
+.b-workspace--journal.has-workspace-columns > .b-workspace-column--content { grid-column: 2 / -1; grid-row: 2; }
+.b-workspace--journal.has-workspace-columns > .b-region--hero > .b-tile { min-height: 148px; }
+.b-workspace--journal .b-region--hero .b-tile__value { font-size: clamp(38px, 4.6vw, 64px); }
+.b-workspace--journal .b-region--hero .b-tile__spark { height: 86px; opacity: .9; }
+.b-workspace--journal .b-region--folders { display: grid; gap: 6px; align-self: start; }
+.b-workspace--journal .b-region--folders .b-scroll-x {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow: visible; padding: 0; margin: 0;
+}
+.b-workspace--journal .b-region--folders .b-chip {
+  justify-content: flex-start; text-align: left; padding: 11px 14px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--hairline); font-weight: 600;
+}
+.b-workspace--journal .b-region--folders .b-chip--active { background: var(--surface-2); color: var(--ink); border-color: transparent; }
+.b-workspace--journal .b-region--folders .b-chip:first-child { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.b-workspace--journal .b-region--actions .b-journal-action-grid,
+.b-workspace--journal .b-region--transfer .b-journal-transfer { grid-template-columns: minmax(0, 1fr); }
+.b-workspace--journal .b-region--transfer .b-btn { justify-content: flex-start; }
+.b-workspace--journal .b-region--search .b-journal-search-tile { padding: 16px 18px; gap: 8px; }
+.b-workspace--journal .b-region--search .b-journal-search .b-input { background: transparent; border: 0; padding: 0; }
+.b-workspace--journal .b-region--filters .b-journal-filters { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.b-workspace--journal .b-region--filters .b-tile { padding: 11px 12px; border-radius: 16px; }
+.b-workspace--journal .b-region--filters .b-select { padding: 7px 14px 7px 8px; font-size: 11px; border-radius: 12px; }
+.b-workspace--journal .b-region--dossiers .b-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start;
+}
+.b-workspace--journal .b-journal-card { min-height: 230px; border-radius: 30px; align-content: start; }
+.b-workspace--journal .b-journal-card__identity > strong { font-size: 30px; }
+.b-workspace--journal .b-journal-card__note { -webkit-line-clamp: 3; }
+.b-workspace--journal .b-journal-more { min-height: 230px; }
+.b-workspace--journal .b-region--dossiers .b-list:has(.b-journal-more) { align-items: stretch; }
+@media (max-width: 1279px) {
+  .b-workspace--journal.has-workspace-columns { grid-template-columns: 176px minmax(0, 1fr) 218px; }
+  .b-workspace--journal .b-region--dossiers .b-list { gap: 12px; }
+}
+@media (max-width: 1023px) {
+  .b-workspace--journal.has-workspace-columns { grid-template-columns: 150px minmax(0, 1fr) 190px; }
+  .b-workspace--journal .b-region--dossiers .b-list { grid-template-columns: minmax(0, 1fr); }
+  .b-workspace--journal .b-region--filters .b-journal-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Trade dossiers: independent full-width gallery; the dossier itself is a
+   modal sheet, not a third inspector column. */
+.b-workspace--journal.has-workspace-columns {
+  grid-template-columns: clamp(176px, 18vw, 258px) minmax(0, 1fr) minmax(240px, .56fr);
+}
+.b-workspace--journal.has-workspace-columns > .b-region--hero { grid-column: 1 / 3; }
+.b-workspace--journal.has-workspace-columns > .b-workspace-column--content { grid-column: 2 / -1; }
+.b-workspace--journal.has-workspace-columns > .b-region--hero > .b-tile {
+  min-height: clamp(260px, 25.7vw, 370px); padding: 26px 30px; border: 0; border-radius: 32px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--violet) 55%, #21205a), color-mix(in srgb, var(--violet) 35%, #1a1c4b));
+  color: #f5f2ff; overflow: hidden;
+}
+.b-workspace--journal .b-region--hero .b-result-card::before {
+  content: ''; position: absolute; width: 30%; height: 75%; right: -4%; top: -20%;
+  background: color-mix(in srgb, var(--violet) 65%, transparent); border-radius: 57% 43% 40% 60%; transform: rotate(18deg);
+}
+.b-workspace--journal .b-region--hero .b-tile__head { justify-content: flex-start; align-items: center; }
+.b-workspace--journal .b-region--hero .b-tile__value {
+  position: absolute; left: 30px; bottom: 22px; margin: 0; font-size: clamp(48px, 6.8vw, 96px); color: var(--accent);
+}
+.b-workspace--journal .b-region--hero .b-tile__unit { color: #c9bff5; }
+.b-workspace--journal .b-region--hero .b-tile__spark {
+  position: absolute; order: 0; left: 33%; right: 3%; bottom: 20px; width: 64%; height: 42%;
+}
+.b-workspace--journal.has-workspace-columns > .b-region--metrics .b-journal-metrics { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 10px; }
+.b-workspace--journal .b-journal-metric { padding: 22px 24px; border: 0; border-radius: 30px; display: flex; flex-direction: column; justify-content: space-between; }
+.b-workspace--journal .b-journal-metric__value { position: relative; z-index: 1; font-size: clamp(36px, 3.8vw, 54px); }
+.b-workspace--journal .b-journal-metric__donut { position: absolute; width: 90px; right: 24px; top: 20px; }
+.b-workspace--journal .b-journal-metric--factor { background: linear-gradient(165deg, color-mix(in srgb, var(--navy) 85%, #1b3161), #14224a); color: #eaf3ff; }
+.b-workspace--journal .b-journal-metric__bars { position: absolute; right: 25px; top: 22px; width: 105px; height: 90px; justify-content: center; gap: 12px; }
+.b-workspace--journal .b-journal-metric__bars span { flex: 1; width: auto; background: #88a9ed; border-radius: 13px; }
+.b-workspace--journal .b-journal-metric__bars span:last-child { background: #ff8fb0; opacity: .65; }
+.b-workspace--journal.has-workspace-columns > .b-workspace-column--navigation {
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: 30px; padding: 12px; gap: 8px;
+}
+.b-workspace--journal .b-region--folders { background: transparent; padding: 0; }
+.b-workspace--journal .b-region--folders .b-chip:first-child { background: transparent; color: var(--ink); border-color: var(--hairline); }
+.b-workspace--journal .b-region--folders .b-chip--active { background: var(--accent); color: var(--on-accent); }
+.b-workspace--journal .b-region--actions { border-top: 1px solid var(--hairline); padding-top: 10px; }
+.b-workspace--journal .b-region--transfer .b-btn { justify-content: center; }
+.b-workspace--journal .b-region--search .b-journal-search-tile { border-radius: 30px; padding: 20px 22px; }
+.b-workspace--journal .b-region--search .b-journal-search { background: var(--surface-2); border-radius: 999px; padding: 16px 20px; }
+.b-workspace--journal .b-region--filters .b-tile { padding: 14px 16px; border-radius: 24px; }
+.b-workspace--journal .b-region--filters .b-select { background-color: var(--surface-2); border: 0; border-radius: 999px; }
+.b-workspace--journal .b-region--dossiers .b-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.b-workspace--journal .b-journal-card { min-height: 235px; padding: 18px; border-radius: 30px; }
+.b-journal-card.b-tile--violet { background: linear-gradient(155deg, color-mix(in srgb, var(--violet) 60%, #202756), color-mix(in srgb, var(--violet) 38%, #1b2251)); color: #f5f2ff; }
+.b-journal-card.b-tile--navy { background: linear-gradient(155deg, color-mix(in srgb, var(--navy) 85%, #1b3161), #14224a); color: #eaf3ff; }
+.b-journal-card.b-tile--teal { background: linear-gradient(155deg, color-mix(in srgb, var(--teal) 82%, #17473c), #10342b); color: #e7fff5; }
+.b-journal-card.b-tile--plum { background: linear-gradient(155deg, color-mix(in srgb, var(--plum) 70%, #36192b), #3c1730); color: #ffe6f0; }
+.b-journal-card__top { display: flex; gap: 15px; align-items: stretch; min-height: 100px; }
+.b-journal-card__preview { flex: 0 0 clamp(76px, 9vw, 132px); width: clamp(76px, 9vw, 132px); height: 110px; border-radius: 20px; background: rgba(0, 0, 0, .3); }
+.b-journal-card__preview img { object-fit: contain; }
+.b-journal-card__preview--empty { display: grid; place-items: center; opacity: .45; }
+.b-journal-card__main { display: flex; flex: 1; min-width: 0; flex-direction: column; justify-content: space-between; gap: 8px; }
+.b-journal-card__meta { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.b-journal-card__top .b-mono { margin: 0; }
+.b-journal-card__badge { padding: 8px 14px; }
+.b-journal-card--win .b-journal-card__badge { background: #6fe0b4; color: #10342b; }
+.b-journal-card--analysis .b-journal-card__badge { background: #101f43; color: #b9caee; }
+.b-journal-card--loss .b-journal-card__badge { background: #ffc2d6; color: #3c1730; }
+.b-journal-card__pnl { align-self: flex-start; font-size: clamp(20px, 2.7vw, 38px); white-space: nowrap; }
+.b-journal-card--analysis .b-journal-card__pnl, .b-journal-card--open .b-journal-card__pnl { color: #c9bff5; }
+.b-journal-card__identity { margin: 0; gap: 7px; }
+.b-workspace--journal .b-journal-card__identity > strong { font-size: clamp(19px, 2vw, 25px); }
+.b-journal-card__chips { margin-top: 12px; }
+.b-journal-card__chips .b-chip { background: rgba(0, 0, 0, .3); color: inherit; }
+.b-journal-card__details { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.b-journal-card__levels { margin-top: 0; flex: 0 1 auto; }
+.b-journal-card__level { min-width: 64px; background: rgba(0, 0, 0, .25); }
+.b-journal-card__note { margin: 0; flex: 1; }
+.b-journal-card__foot { margin-top: 12px; padding-top: 9px; }
+@media (max-width: 1023px) {
+  .b-workspace--journal.has-workspace-columns { grid-template-columns: 150px minmax(0, 1fr) minmax(180px, .55fr); }
+  .b-workspace--journal .b-region--filters .b-journal-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .b-workspace--journal .b-region--dossiers .b-list { grid-template-columns: minmax(0, 1fr); }
+}
+.b-workspace--journal.has-workspace-columns > .b-region--metrics { grid-template-rows: minmax(0, 1fr); align-content: stretch; }
+.b-workspace--journal .b-region--hero .b-tile__head { position: absolute; top: 26px; left: 30px; right: 30px; }
+.b-workspace--analysis .b-region--filters > .b-analysis-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+@media (max-width: 600px) { .b-workspace--analysis .b-region--filters > .b-analysis-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Phone-referenced indicators, style, feedback and inbox: independent columns
+   remain content-sized and never create the large empty grid rows. */
+.b-workspace--indicators.has-workspace-columns { grid-template-columns: minmax(280px, .9fr) minmax(0, 1.4fr); align-items: start; }
+.b-workspace--indicators > .b-workspace-column--introduction { grid-column: 1 / -1; grid-row: 1; }
+.b-workspace--indicators > .b-workspace-column--library { grid-column: 1; grid-row: 2; }
+.b-workspace--indicators > .b-workspace-column--editor { grid-column: 2; grid-row: 2; }
+.b-workspace--chart-style > .b-workspace-column--introduction { grid-column: 1 / -1; }
+.b-workspace--chart-style.b-style-show-candles > .b-workspace-column--appearance { grid-column: 1 / -1; }
+.b-workspace--chart-style.b-style-show-candles > .b-workspace-column--background { display: none; }
+.b-route-view--feedback.b-feedback-page, .b-route-view--inbox.b-inbox-page { display: flex; flex-direction: column; align-items: stretch; }
+/* A form is read top to bottom, so it is one centred column at a reading
+   width rather than a page-wide split that pushes the buttons into a corner. */
+.b-feedback-page { width: min(100%, 760px); margin-inline: auto; }
+.b-feedback-body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.b-feedback-page > .b-btn { width: 100%; }
+.b-feedback-page > .b-hint { text-align: center; }
+.b-inbox-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.b-route-view--inbox .b-inbox-card { min-height: 0; }
+@media (min-width: 1600px) { .b-inbox-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .b-feedback-body { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .b-feedback-page { width: 100%; } }
+@media (max-width: 800px) { .b-inbox-list { grid-template-columns: 1fr; } }
+
+/* --------------------------------------------------------------- legibility */
+/* One step up from the board's 8–12px type, matching the shared scale block in
+   bento.css. The display sizes keep their clamps. */
+.b-desktop-header .b-eyebrow { font-size: 9.5px; }
+.b-desktop-search { font-size: 12px; }
+.b-desktop-link { font-size: 13px; }
+.b-desktop-connection strong { font-size: 15px; }
+.b-desktop-connection .b-mono { font-size: 10px; }
+.b-desktop-sidebar .b-eyebrow { font-size: 9.5px; }
+@media (max-width: 1279px) {
+  .b-desktop-link { font-size: 12px; }
+}
+
+/* Field tiles on wide screens — the tile owns the box, so the control inside it
+   keeps no chrome even where a desktop rule still styles `.b-input`/`.b-select`
+   for Classic's bare fields (replay row, filter row, alert editor). */
+.b-field :is(.b-input, .b-select, .b-textarea),
+.b-field :is(.b-input, .b-select, .b-textarea):focus {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: inherit;
+}
+.b-field { flex: 1 1 240px; }
+.b-field--search { flex: 1 1 100%; }
+.b-field .b-select { padding-right: 0; }

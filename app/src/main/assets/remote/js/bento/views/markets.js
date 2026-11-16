@@ -1,3 +1,4 @@
+import { createChartDialogs } from '../chart-dialogs.js';
 /** Bento shell, the actual Classic chart workspace. No second chart controller.
  * Drawings/selection editing, pane focus, indicators, alerts, replay and journal
  * capture all run through the same implementation and phone API as Classic.
@@ -11,6 +12,7 @@ export default async function marketsView(ctx) {
   let unmountSurface = () => {};
   render(page, hint('Loading chart…'));
   const controller = new AbortController();
+  const chartUi = createChartDialogs(ctx);
   let disposed = false;
   let classicDispose = null;
   // Preserve explicitly saved Bento favorites on first use of the shared rail;
@@ -24,7 +26,7 @@ export default async function marketsView(ctx) {
   const ready = mountClassicChartSurface(page).then((unmount) => {
     if (disposed) { unmount(); return null; }
     unmountSurface = unmount;
-    return classicMarketsView({ ...ctx, bus: { on: ctx.on }, signal: controller.signal }, page,
+    return classicMarketsView({ ...ctx, bus: { on: ctx.on }, chartUi, signal: controller.signal }, page,
       ctx.features.find((feature) => feature.id === 'markets') || {});
   });
   // The shared view mounts its real chart synchronously. Do not hold the Bento
@@ -44,6 +46,7 @@ export default async function marketsView(ctx) {
     disposed = true;
     controller.abort();
     classicDispose?.();
+    chartUi.dispose();
     unmountSurface();
     document.body.classList.remove('is-chart-full');
     document.documentElement.classList.remove('is-chart-full');

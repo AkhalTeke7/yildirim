@@ -54,7 +54,7 @@ async function overview(ctx) {
   const index = [
     { id: 'appearance', title: 'Appearance', group: 'Preferences', tone: 'violet', icon: 'moon', wide: true,
       detail: `Browser theme · ${getBentoTheme()}` },
-    { id: 'engine', title: 'Live alert engine', group: 'Alerts', tone: 'teal', icon: 'trend',
+    { id: 'engine', title: 'Live alert engine', group: 'Alerts', tone: 'teal', icon: 'activity',
       detail: 'Every tick · no polling interval' },
     { id: 'bots', title: 'Telegram & Bale bots', group: 'Messaging', tone: 'navy', icon: 'send',
       detail: [settings.telegramConfigured && 'Telegram', settings.baleConfigured && 'Bale'].filter(Boolean).join(' · ') || 'Not connected' },

@@ -835,7 +835,7 @@ fun BentoJournalScreen(
             BentoInput(filters.search, { viewModel.setFilters(filters.copy(search = it)) },
                 "Search dossiers", placeholder = "Pair, note or tag · tag:breakout -news")
             BentoHint("Use field:value, quoted phrases, or -words to exclude results.")
-            BentoLabel("Journal")
+            BentoFilterLabel("Journal", "journal")
             BentoScrollRow {
                 BentoChip("All journals", active = filters.journal.isBlank(), sm = true,
                     onClick = { viewModel.setFilters(filters.copy(journal = "")) })
@@ -844,7 +844,7 @@ fun BentoJournalScreen(
                         onClick = { viewModel.setFilters(filters.copy(journal = entry.id)) })
                 }
             }
-            BentoLabel("Pair")
+            BentoFilterLabel("Pair", "markets")
             BentoScrollRow {
                 BentoChip("All pairs", active = filters.pair.isBlank(), sm = true,
                     onClick = { viewModel.setFilters(filters.copy(pair = "")) })
@@ -853,7 +853,7 @@ fun BentoJournalScreen(
                         onClick = { viewModel.setFilters(filters.copy(pair = pair)) })
                 }
             }
-            BentoLabel("Outcome")
+            BentoFilterLabel("Outcome", "tick")
             BentoScrollRow {
                 BentoChip("All outcomes", active = filters.outcome.isBlank(), sm = true,
                     onClick = { viewModel.setFilters(filters.copy(outcome = "")) })
@@ -862,7 +862,7 @@ fun BentoJournalScreen(
                         onClick = { viewModel.setFilters(filters.copy(outcome = outcome)) })
                 }
             }
-            BentoLabel("Strategy")
+            BentoFilterLabel("Strategy", "tag")
             BentoScrollRow {
                 BentoChip("All strategies", active = filters.strategy.isBlank(), sm = true,
                     onClick = { viewModel.setFilters(filters.copy(strategy = "")) })

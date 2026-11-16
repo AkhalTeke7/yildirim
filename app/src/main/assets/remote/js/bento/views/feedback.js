@@ -73,7 +73,7 @@ export default async function feedbackView(ctx) {
     el('strong', { text: entry.title }), hint(entry.detail))));
   }
   paintKind();
-  const submit = btn('Send to the team', { icon: 'send', wide: true, disabled: true, onClick: async () => {
+  const submit = btn('Send to the team', { icon: 'send', bareIcon: true, wide: true, disabled: true, onClick: async () => {
     if (sending) return;
     const submittedMessage = message.value;
     const submittedKind = kind;

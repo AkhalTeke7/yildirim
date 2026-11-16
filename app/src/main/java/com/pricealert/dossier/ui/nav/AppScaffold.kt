@@ -9,8 +9,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.pricealert.dossier.R
 import androidx.compose.foundation.background
@@ -54,8 +55,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -267,6 +270,29 @@ internal fun welcomeFor(route: String): String = when {
     else -> WELCOME
 }
 
+/** The Classic shell uses the actual adaptive launcher artwork, not the Bento badge. */
+@Composable
+private fun ClassicBrandIcon(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val launcher = remember(context) { context.getDrawable(R.mipmap.ic_launcher) }
+    Canvas(modifier.semantics { contentDescription = "Yildirim"; role = Role.Image }) {
+        launcher?.let { drawable ->
+            // Draw at intrinsic size before scaling: the adaptive foreground's
+            // 12dp insets must scale with the icon, not stay 12dp in a tiny header.
+            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: size.width.toInt()
+            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: size.height.toInt()
+            if (width > 0 && height > 0) {
+                drawable.setBounds(0, 0, width, height)
+                val canvas = drawContext.canvas.nativeCanvas
+                val save = canvas.save()
+                canvas.scale(size.width / width, size.height / height)
+                drawable.draw(canvas)
+                canvas.restoreToCount(save)
+            }
+        }
+    }
+}
+
 @Composable
 private fun Header(welcome: String, onOpenMenu: () -> Unit) {
     val palette = Dossier.colors
@@ -275,7 +301,7 @@ private fun Header(welcome: String, onOpenMenu: () -> Unit) {
             .padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             MenuButton(palette, onOpenMenu)
             Spacer(Modifier.width(12.dp))
-            Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(42.dp).clip(Dossier.corner(13.dp)))
+            ClassicBrandIcon(Modifier.size(42.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Yildirim", fontFamily = Dossier.fonts.fraunces, fontWeight = FontWeight.Bold,
@@ -296,7 +322,7 @@ private fun Header(welcome: String, onOpenMenu: () -> Unit) {
     ) {
         MenuButton(palette, onOpenMenu)
         Spacer(Modifier.width(12.dp))
-        Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(Dossier.corner(8.dp)))
+        ClassicBrandIcon(Modifier.size(34.dp))
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
@@ -437,7 +463,7 @@ private fun AppDrawer(
                     .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.drawable.ic_app_logo), "Yildirim", Modifier.size(34.dp).clip(Dossier.corner(9.dp)))
+                ClassicBrandIcon(Modifier.size(34.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

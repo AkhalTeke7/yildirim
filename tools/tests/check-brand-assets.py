@@ -1,29 +1,21 @@
 #!/usr/bin/env python3
-"""The app icon inside the app is the approved sheet's; the launcher is original.
+"""Bento keeps its sheet badge; Classic's brand matches the original launcher.
 
-Screen 11 of the design bundle ("App icon") replaces the in-app mark with the
-kit's badge: the original's heavy rounded bolt keeps the app recognisable, and
-the Bento scalloped flower, the lime and the soft lower edge dress it as the
-sheet draws it — variant A (the badge) inside the app and in the favicons,
+Screen 11 of the design bundle ("App icon") gives Bento a scalloped badge with
+its rounded bolt and offset shadow — variant A in the Bento shell and favicons,
 variant B (the Night squircle) on the iOS touch icon.
 
-**The phone's launcher icon is not part of that change.** The product owner
-asked for the original bolt-on-white to stay on the home screen, so this guard
-protects it exactly as it was before the sheet: the supplied mark's hash, the
-white background, the density bitmaps and the 12dp adaptive inset. A redesign of
-the launcher must fail here.
+The phone's launcher remains the original bolt on white. Classic renders that
+adaptive icon in its phone header and drawer; its web header uses a byte-identical
+copy of the source artwork. This guard protects the original mark's hash, white
+background, density bitmaps and 12dp adaptive inset, and checks:
 
-For the marks that do change, the four copies have to agree — the browser
-module, the phone composable, the standalone SVG and the generated PNGs — so the
-guard compares their path data, their tones and their transforms, then checks
-the files that ship them:
-
+  * the Bento browser module, phone composable and SVG agree on their vector;
   * favicons and the PWA icon are the A mark at the right sizes (read from the
     PNG header, so the guard needs nothing installed);
   * the iOS touch icon is the opaque Night squircle (iOS masks its own corners);
   * both HTML documents ask for the SVG favicon as well as the PNGs;
-  * the brand sites on both sides wear the icon, not a flower;
-  * the launcher is byte-for-byte the artwork it shipped with.
+  * the Bento brand sites keep their badge and Classic uses launcher artwork.
 
 Usage: python3 tools/tests/check-brand-assets.py
 """
@@ -190,5 +182,23 @@ assert "BentoFlowerMark(" not in header, "the phone's brand header is not a flow
 drawer = phone.split("BentoAppIcon(size = 44.dp)", 1)
 assert len(drawer) == 2, "the drawer head wears the app icon too"
 
-print("OK — A · Badge inside the app and in the favicons, B · Night on the iOS touch icon, "
-      "the original bolt-on-white still on the launcher")
+# Classic renders the Android launcher itself (with its system mask), and the
+# browser uses the untouched source mark on a white tile. The copy is necessary
+# because the phone's web server only exposes assets/remote/.
+classic = read(main / "java/com/pricealert/dossier/ui/nav/AppScaffold.kt")
+classic_icon = classic.split("private fun ClassicBrandIcon(", 1)[1].split("\n}\n", 1)[0]
+assert "context.getDrawable(R.mipmap.ic_launcher)" in classic_icon
+assert "drawable.intrinsicWidth" in classic_icon and "drawable.intrinsicHeight" in classic_icon
+assert "canvas.scale(" in classic_icon and "drawable.draw(canvas)" in classic_icon
+assert 'contentDescription = "Yildirim"' in classic_icon and "role = Role.Image" in classic_icon
+assert classic.count("ClassicBrandIcon(Modifier.size(") == 3, "both Classic headers and the drawer use the launcher"
+assert "R.drawable.ic_app_logo" not in classic, "Classic must not use the Bento badge"
+web_mark = remote / "images/launcher-mark.png"
+assert web_mark.read_bytes() == mark.read_bytes(), "Classic's web mark must match the original launcher artwork"
+web_shell = read(remote / "js/app.js")
+assert "class: 'brand__logo-art', src: '/images/launcher-mark.png', alt: 'Yildirim'" in web_shell
+web_css = read(remote / "styles/dossier.css")
+assert re.search(r"\.brand__logo\s*\{[^}]*background:\s*#fff", web_css), "Classic's launcher tile stays white"
+assert re.search(r"\.brand__logo-art\s*\{[^}]*scale\(1\.166667\)", web_css), "Classic's web mark keeps the adaptive viewport ratio"
+
+print("OK — Bento badges and favicons retained; Classic headers match the unchanged launcher")

@@ -75,10 +75,10 @@ function download(name, text) {
 
 const INITIAL_CARDS = 5;
 
+const FILTER_ICONS = { Pair: 'markets', Outcome: 'tick', Direction: 'posup', Strategy: 'tag', Sort: 'sort' };
+
 function journalSelect(name, options, value, onChange) {
-  const control = select(options, value, onChange);
-  control.setAttribute('aria-label', name);
-  return control;
+  return select(options, value, onChange, { ariaLabel: name, icon: FILTER_ICONS[name] });
 }
 
 export default async function journalView(ctx) {

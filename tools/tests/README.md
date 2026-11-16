@@ -67,15 +67,27 @@ text (`bone`). Day now uses black fills/light text, Night white fills/dark
 text, Dawn cream/forest and Navy turquoise/navy. Profit/loss colors on the
 white Night cards have darker, contrast-safe counterparts.
 
-Run `python3 tools/tests/check-brand-assets.py` with Pillow installed for the
-supplied logo's byte-identical foreground, exact white-background compositing,
-favicon sizes and adaptive launcher wiring. No AI-generated/retraced artwork is
-used. Adaptive foreground uses a 12dp inset (previously 6dp), reducing the
-artwork by 12.5%. Five density-specific launcher rasters are Lanczos-sampled
-from the untouched 1024px original, rather than relying on runtime bitmap
-downsampling; no additional source detail is invented. Android
-small notification icons intentionally keep the existing monochrome vector;
-the OS treats those as alpha masks, not full-colour brand images.
+Run `python3 tools/tests/check-brand-assets.py` for the original launcher's
+hash, white background, inset and density assets, Bento badge parity and favicons,
+and the Classic header's launcher wiring. Classic's web mark is checked against
+the untouched 1024px source byte for byte; no AI-generated/retraced artwork is
+used. The adaptive foreground has a 12dp inset and five density-specific rasters.
+Android small notification icons intentionally keep the existing monochrome
+vector; the OS treats those as alpha masks, not full-colour brand images.
+
+For a browser check of the Classic header on sample APIs:
+
+```sh
+npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
+node tools/tests/classic-launcher-brand-browser.cjs
+```
+
+It checks the original black/rust mark, white backing, accessible label,
+responsive LTR/RTL header geometry and themes, menu operation and unchanged
+Bento badge. Set `CLASSIC_PREVIEW_URL` to reuse a server or
+`CLASSIC_BRAND_SCREENSHOTS` to save captures. Chromium's system libraries must be
+installed (or on `LD_LIBRARY_PATH`). The source guard is not an Android build or
+a device test; check the adaptive mask on a real launcher and in the app.
 
 Run `python3 tools/tests/check-native-layout.py` for source-level guards on the
 responsive calendar summary and edge-to-edge IME handling. This is not a Compose
@@ -1231,3 +1243,21 @@ A real-device pass is still required: build/install the APK; check the native
 calendar and feedback layouts at large font scales; open a populated Inbox on the
 phone and both dashboards; verify images, article actions and receipt delivery;
 and exercise focused-pane indicator and chart-style changes over a real pairing.
+
+### Bento visual polish
+
+```sh
+npm install --no-save --package-lock=false playwright-core @sparticuz/chromium
+node tools/tests/bento-visual-polish-browser.cjs
+python3 tools/tests/check-bento-visual-polish.py
+```
+
+The browser check uses sample/fixture phone APIs to verify the circle/flower/cloud
+patterns, stable repaint, alert action and phone-illustration contrast across
+preset and custom themes, responsive layout and filter-label visibility, alert
+creation, the desktop and hostname marks, labeled filter selections/focus, and
+the feedback send button. Chromium's system libraries must be installed (or
+available on `LD_LIBRARY_PATH`). Set `BENTO_SCREENSHOTS` to save captures or
+`BENTO_PREVIEW_URL` to reuse a server. The Python guard checks native/web glyph
+path parity and native screen wiring; it is not a Kotlin compile or a visual test
+on an Android device.

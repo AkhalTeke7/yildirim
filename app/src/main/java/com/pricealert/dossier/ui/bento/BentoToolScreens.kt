@@ -621,21 +621,21 @@ fun BentoAnalysisScreen(
     if (filterSheet) {
         BentoSheet("Analysis filters", "Search & scope", { filterSheet = false }) {
             BentoInput(filters.search, { viewModel.setFilters(filters.copy(search = it)) }, "Search trades", placeholder = "Pair, strategy, note")
-            BentoLabel("Pair")
+            BentoFilterLabel("Pair", "markets")
             BentoScrollRow {
                 BentoChip("All", active = filters.pair.isBlank(), sm = true, onClick = { viewModel.setFilters(filters.copy(pair = "")) })
                 TRACKED_PAIRS.take(8).forEach { entry ->
                     BentoChip(entry.pair, active = filters.pair == entry.pair, sm = true, onClick = { viewModel.setFilters(filters.copy(pair = entry.pair)) })
                 }
             }
-            BentoLabel("Outcome")
+            BentoFilterLabel("Outcome", "tick")
             BentoScrollRow {
                 BentoChip("All", active = filters.outcome.isBlank(), sm = true, onClick = { viewModel.setFilters(filters.copy(outcome = "")) })
                 listOf("WIN", "LOSS", "BE").forEach { name ->
                     BentoChip(name, active = filters.outcome == name, sm = true, onClick = { viewModel.setFilters(filters.copy(outcome = name)) })
                 }
             }
-            BentoLabel("Strategy")
+            BentoFilterLabel("Strategy", "tag")
             BentoScrollRow {
                 BentoChip("All", active = filters.strategy.isBlank(), sm = true, onClick = { viewModel.setFilters(filters.copy(strategy = "")) })
                 strategyEntities.take(8).forEach { entry ->
@@ -804,10 +804,11 @@ fun BentoNewsScreen(
                     .background(b.surface)
                     .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
                     .clickable { impSheet = true }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 6.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
+                BentoGlyph("bell", size = 14.dp)
                 BentoMono("IMP", color = b.inkDim)
                 Text(
                     when (importance) {
@@ -832,10 +833,11 @@ fun BentoNewsScreen(
                     .background(b.surface)
                     .border(1.dp, b.hairline, RoundedCornerShape(999.dp))
                     .clickable { countrySheet = true }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 6.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
+                BentoGlyph("globe", size = 14.dp)
                 Text(
                     if (country == "all") "All countries" else country,
                     Modifier.weight(1f),

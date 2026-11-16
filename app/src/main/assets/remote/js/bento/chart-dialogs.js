@@ -38,8 +38,8 @@ export function createChartDialogs(ctx) {
     const confirmation = bentoConfirmation(draft);
     const target = input({ value: timed ? when : draft.target, type: timed ? 'datetime-local' : 'text',
       label: timed ? 'When' : 'Target price', mono: !timed, onInput: (value) => { if (timed) when = value; else draft.target = value; } });
-    const delivery = select(channels.map((channel) => ({ id: channel, label: channel })), draft.channel, (value) => { draft.channel = value; });
-    delivery.setAttribute('aria-label', 'Delivery channel');
+    const delivery = select(channels.map((channel) => ({ id: channel, label: channel })), draft.channel,
+      (value) => { draft.channel = value; }, { ariaLabel: 'Delivery channel', icon: 'bell' });
     const note = textarea({ label: 'Note', onInput: (value) => { draft.note = value; } });
     let dialog;
     const save = btn(timed ? 'Arm time alert' : 'Save alert', { icon: 'check', onClick: async () => {

@@ -59,7 +59,7 @@ no two icons wear the same pair.
 | silhouette | the sheet's `sh0`…`sh15` | flower, blob, squircle, cloud, circle, diamond, hex, rosette, bloom, leaf, pill, octagon, shield, quarter, sun, cross — plus the kit's scalloped `wave` |
 | tint | the sheet's six pastels | peach `pe`, amber `am`, mint `mi`, lilac `la`, sky `sk`, rose `ro` |
 | ink | the sheet's deep ink | `#1b1426`, always — a tint is a backing, the ink is the readable half |
-| glyph | the sheet's 24-unit drawing | a 28 % backing tone under one 2.2 line, with the odd solid dot for an eye |
+| glyph | the sheet's 24-unit drawing, adapted for legibility | a 28 % backing tone under full-strength outlines, with the odd solid dot for an eye |
 
 The pair is the *meaning*: `markets` is the sky circle, `journal` the peach
 diamond, `trash` the rose squircle, `globe` the sky rosette. `icon(name, size)` and
@@ -84,8 +84,9 @@ the sheet's own "quiet" row — a toolbar is a column of marks, not a swatch boa
 glyph is scaled 2.9 and centred, so it fills 70 % of the badge instead of the
 middle half — the phone's `BentoGlyph` fills `0.70f` of the same box. Sizing is
 the container's job, and the container is sized like a mark: a field badge is
-52 px (66 px in the search field), a circle button's badge takes most of its
-circle, a rail row's icon is 32 px, and a settings rail's is 44 px. No screen
+52 px (32 px in compact filter rows and 66 px in the search field), a circle
+button's badge takes most of its circle, a rail row's icon is 32 px, and a
+settings rail's is 44 px. No screen
 gets a tiny glyph inside a big tile, and no screen draws the same glyph twice —
 the search field's badge *is* its pictogram.
 
@@ -137,12 +138,11 @@ in a real browser.
 
 ## The app icon
 
-The app icon is the one mark that has to survive being 20 px in a tab and 512 px
-on a home screen, so it is drawn once as a **single 512-unit vector** and every
-surface inside the app reads that drawing — the browser's header, the phone's
-header, the favicons. The **launcher icon is not part of this sheet**: the home
-screen keeps the original supplied bolt-on-white artwork, and the guard fails on
-any attempt to redesign it.
+The Bento app icon has to survive being 20 px in a tab and much larger in a
+header, so it is drawn as a **single 512-unit vector** for Bento surfaces and the
+favicons. The **launcher icon is not part of this sheet**: the home screen keeps
+the original supplied bolt-on-white artwork. Classic's phone header and drawer
+use that launcher icon too, and its web header uses the same original artwork.
 
 The approved app-icon sheet (screen 11) keeps the original's **heavy rounded
 bolt** and its **offset shadow**, so the app still reads as Yildirim, and dresses
@@ -158,9 +158,9 @@ layers, in the sheet's order:
 
 The sheet prints three dressings. Two ship:
 
-- **A · Badge** — the mark inside the app (header lockup, desktop rail, drawer
-  head), the favicons, the PWA icon and Classic's header logo. Background
-  transparent, because a badge is not a tile.
+- **A · Badge** — the mark inside Bento (header lockup, desktop rail, drawer
+  head), the favicons and the PWA icon. Background transparent, because a badge
+  is not a tile.
 - **B · Night** — the Night wash `#241c33 → #0f0b16` under a squircle, the
   flower in the sheet's dark `#221b30`, the bolt in lime over its rust shadow.
   This is the iOS touch icon (iOS paints its own corner mask, so the touch icon
@@ -174,29 +174,30 @@ is genuine vector at 20, 44, 45 or 128 — never an upscaled bitmap.
 
 On Android the launcher stays the **original adaptive pair**: a white
 `ic_launcher_background`, `ic_app_adaptive_foreground` as the 12 dp inset layer
-list over the supplied density bitmaps, and no monochrome layer — a themed
-replacement would change the artwork the product owner asked to keep. The
-notification glyph keeps the same bolt as a one-colour vector, because the system
-tints that one.
+list over the supplied density bitmaps, and no monochrome layer. Classic renders
+`ic_launcher` itself in the header and drawer, scaled from its intrinsic size so
+the insets and the system's adaptive mask are preserved. Classic's web header
+uses a byte-identical copy of the source bolt on a white rounded tile, with the
+same 84/72 foreground-to-viewport ratio. The notification glyph remains a
+one-colour vector because the system tints that one.
 
-`tools/gen-app-icon.py` redraws every PNG (needs Pillow; nothing else in `tools/`
-does) and writes the standalone SVG; `tools/tests/check-brand-assets.py` holds the
-path data, the tones and the transforms identical across the three changing
-copies, reads the PNG sizes straight from the IHDR header, checks the favicons and
-the brand sites, and protects the launcher's original hash, inset and bitmaps.
+`tools/gen-app-icon.py` redraws the Bento PNGs (needs Pillow; nothing else in
+`tools/` does), writes the standalone SVG and copies the original mark for the
+Classic web header. `tools/tests/check-brand-assets.py` checks the Bento vector
+parity and favicons, the Classic brand sites and original-mark copy, and the
+launcher's unchanged hash, inset and bitmaps.
 
 ## The card's ground
 
-A coloured tile carries a few soft bubbles behind its content — the highlight that
-used to be three circles in three fixed corners, identical on every card. Now
-`art()` in `js/bento/kit.js` deals each card three to five shapes at coordinates
-the page has not used yet, with its own size, tilt and opacity, and the phone's
-`BentoBubbleField` deals the same way for `BentoTileCard`. Two properties keep it
-calm: the seed is rolled **once per document**, so a card keeps its pattern while
-the page is open and a reload is a new page; and each paint starts a fresh pass
-whose occupied seats are refused, so a grid of cards never repeats one shape.
-`--bubble-x` / `-y` / `-w` / `-h` / `-r` / `-o` place them; nothing in the
-stylesheet names a corner any more.
+A tile can carry a quiet pattern behind its content. `art()` in `js/bento/kit.js`
+and the phone's `BentoCardPatternField` deal two to four circles, flowers or clouds,
+using the same vector silhouettes as the icon sheet. They rotate through the three
+motifs from a random starting point, so adjacent cards have visible variety. Each
+card's sizes, positions and opacities are dealt independently and nearby shapes
+are spaced apart. On the web a seed and paint-order seat keep an unchanged layout
+stable across repaints; on the phone `remember(art)` keeps it stable across
+recomposition. `--pattern-*` positions the web silhouettes, while the phone draws
+them on the card's clipped canvas. Both inherit the card's ink at low opacity.
 
 ## Every field is a tile
 
@@ -216,9 +217,12 @@ Four states, exactly as printed: resting, **focus** (action-colour border, a 4 p
 halo of the same colour, the badge turning lime with it, and a lighter wash),
 **error** (the rose voice, label included) and **off** (dashed, dimmed, no text
 cursor). A picker keeps the phone's own wheel under an invisible `<select>` and
-shows the chosen value plus a chevron badge. A number tile adds a tinted wash and
-a `−`/`+` pair — entry on sky, stop on rose, target on mint, exit on lilac — which
-is what the journal's four levels are drawn with.
+shows the chosen option's human-readable label plus a chevron badge, while its
+value remains the ID sent to the phone. Journal, Analyze and News filters use
+meaning-specific badges; their real controls carry the accessible labels. A
+number tile adds a tinted wash and a `−`/`+` pair — entry on sky, stop on rose,
+target on mint, exit on lilac — which is what the journal's four levels are drawn
+with.
 
 The coverage is enforced, not assumed:
 
@@ -311,8 +315,8 @@ native pass only changed colours and corner radii around shared Classic screens;
 the current tree transcribes the document into Compose:
 
 - `BentoPalette.kt` uses literal `bento.css` tokens; `BentoGlyphs.kt` parses the
-  exact `icons.js` paths; `BentoDesign.kt` draws the flower, tile voices, blobs,
-  brand header, drawer, pill nav and bottom sheets.
+  same `icons.js` paths; `BentoDesign.kt` draws the flower, tile voices, card
+  patterns, brand header, drawer, pill nav and bottom sheets.
 - `BentoFigures.kt` draws sparklines, donuts, candles, the session clock, PnL
   calendar and streaks natively.
 - `BentoTradeScreens.kt`, `BentoToolScreens.kt` and `BentoSystemScreens.kt`

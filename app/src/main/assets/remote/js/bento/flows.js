@@ -173,12 +173,9 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
     exitReason: textarea({ value: draft.exitReason, label: 'Exit reason', onInput: (v) => { draft.exitReason = v; } }),
     emotion: input({ value: draft.emotion, label: 'Emotion', onInput: (v) => { draft.emotion = v; } }),
     mistake: textarea({ value: draft.mistake, label: 'Lesson or mistake', onInput: (v) => { draft.mistake = v; } }),
-    journal: select([], draft.journal, (v) => { draft.journal = v; }, { label: 'Journal', icon: 'journal' }),
+    journal: select([], draft.journal, (v) => { draft.journal = v; }, { label: 'Journal', ariaLabel: 'Journal folder', icon: 'journal' }),
     quickStrategy: input({ label: 'Quick add strategy', placeholder: 'Breakout' }),
   };
-  fields.direction.setAttribute('aria-label', 'Direction');
-  fields.result.setAttribute('aria-label', 'Outcome');
-  fields.journal.setAttribute('aria-label', 'Journal folder');
   fields.note.value = draft.note;
   function paintFolders() {
     const choices = new Map([['live', 'Live'], ['backtest', 'Backtest']]);

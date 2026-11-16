@@ -142,7 +142,7 @@ export default async function aiView(ctx) {
     const provider = providers.find((entry) => entry.id === activeProvider);
     render(providerDetails,
       tile({ tone: 'lime', art: 'bc', pad: 'lg' }, label('Provider · next reply'),
-        flower({ glyphIcon: 'sparkles', color: 'var(--on-accent)', size: 38 }),
+        flower({ glyphIcon: 'sparkles', color: 'var(--on-accent)', glyphColor: 'var(--accent)', size: 38 }),
         el('h2', { text: provider?.name || activeProvider }),
         mono(provider?.model || provider?.defaultModel || 'Phone default model'),
         chip(provider?.keyless ? 'No key required' : provider?.hasKey ? 'Key saved on phone' : 'Key not configured', { sm: true }),

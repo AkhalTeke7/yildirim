@@ -142,7 +142,10 @@ export function flower(opts = {}) {
   shape.setAttribute('fill', 'currentColor');
   svg.appendChild(shape);
 
-  const ink = opts.glyphColor || '#0b0a10';
+  // The flower is usually painted with --accent, so its glyph must use the
+  // contrast ink for that token. A literal dark hex went invisible on any
+  // custom theme whose action colour is itself dark.
+  const ink = opts.glyphColor || 'var(--on-accent)';
   if (opts.glyph) {
     const text = document.createElementNS(NS, 'text');
     text.setAttribute('x', '50');

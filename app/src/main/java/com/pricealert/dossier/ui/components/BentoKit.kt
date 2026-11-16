@@ -87,7 +87,10 @@ fun BentoFlower(
             drawCircle(color = color, radius = r * 0.68f, center = center)
         }
         if (glyph != null) {
-            LineIcon(glyph, size = 18.dp, tint = glyphColor ?: bentoContentColor())
+            // The flower defaults to the action voice, so an unspecified glyph
+            // must use that voice's contrast ink — page ink disappears on a
+            // lime/cyan/amber flower in the light themes.
+            LineIcon(glyph, size = 18.dp, tint = glyphColor ?: Dossier.bento.onAccent)
         }
     }
 }
@@ -340,7 +343,7 @@ fun RowScope.BentoUiStyleCard(
             Modifier.size(44.dp),
             color = if (bento) b.action else b.inkDim,
             glyph = if (bento) "sparkles" else "columns",
-            glyphColor = if (bento) b.onAction else null,
+            glyphColor = if (bento) b.onAction else b.ink,
         )
         BentoValue(label, fontSize = 18.sp)
         BentoHint(hint)

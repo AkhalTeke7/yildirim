@@ -18,6 +18,20 @@ async function styles() {
   --filled: var(--accent); --on-filled: var(--on-accent);
   color: var(--bone); font: 14px/1.55 'Inter', sans-serif;
 }
+
+/* The instrument picker lives in the Bento chart-section chrome, outside the
+   plot: give it the violet tile voice. Icons inside the plot (tools, bars,
+   timeframes) stay on the shared Classic line set. */
+:scope .chart-card .chart-instrument select {
+  background: var(--violet);
+  color: var(--on-violet);
+  border-color: transparent;
+  border-radius: 999px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+}
+:scope .chart-instrument__control::after { border-color: var(--on-violet); }
+:scope .chart-instrument__label { color: var(--ink-dim); }
 }`;
   }).catch((error) => { stylesheet = null; throw error; });
   return stylesheet;

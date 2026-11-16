@@ -87,7 +87,7 @@ export default async function alertsView(ctx) {
       region('feed',
         region('quick', el('div', { class: 'b-desktop-only b-alert-quick' },
           tile({ tone: 'lime', art: 'bc', pad: 'lg', click: () => act(checkTargets, 'Targets checked') },
-            flower({ glyphIcon: 'bolt', color: 'var(--on-accent)', size: 38 }),
+            flower({ glyphIcon: 'bolt', color: 'var(--on-accent)', glyphColor: 'var(--accent)', size: 38 }),
             el('strong', { text: 'Check targets now' }), hint('Evaluate every alert against live prices')),
           tile({ tone: 'plum', art: 'ab', pad: 'lg', attrs: { 'aria-label': 'New alert' }, click: () => editor(null) },
             flower({ glyphIcon: 'plus', color: 'var(--rose)', size: 38 }),

@@ -316,7 +316,9 @@ p { margin: 0; }
 .b-menu:hover, .b-circle:hover { transform: scale(1.06); background: var(--surface-2); }
 .b-circle--sm { width: 42px; height: 42px; }
 .b-circle--accent { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.b-circle--violet { background: var(--violet-soft); color: var(--accent); border-color: transparent; }
+/* A solid violet tile with its own contrast ink: --accent on --violet-soft
+   went invisible in the Day palette (lime on pale lavender). */
+.b-circle--violet { background: var(--violet); color: var(--on-violet); border-color: transparent; }
 .b-circle--plain { background: var(--ghost); }
 
 .b-flower { flex: 0 0 auto; width: 48px; height: 48px; }
@@ -459,7 +461,9 @@ p { margin: 0; }
   white-space: nowrap;
 }
 .b-chip--active { background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 700; }
-.b-chip--outline { border-color: var(--accent); color: var(--accent); background: transparent; }
+/* Outlined chips sit on the page, so their label uses page ink — the lime
+   accent does not read on Day's paper ground. */
+.b-chip--outline { border-color: var(--ink-dim); color: var(--ink); background: transparent; }
 .b-chip--dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .b-chip--sm { padding: 6px 11px; font-size: 11px; }
 

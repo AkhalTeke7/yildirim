@@ -15,6 +15,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +52,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pricealert.dossier.PriceAlertApp
+import com.pricealert.dossier.R
 import com.pricealert.dossier.data.AppSettings
 import com.pricealert.dossier.data.db.TriggeredEntity
 import com.pricealert.dossier.ui.theme.Dossier
@@ -68,6 +75,7 @@ import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 internal fun formatAlarmNumber(raw: String): String {
@@ -226,11 +234,24 @@ class AlertAlarmActivity : ComponentActivity() {
     )
 }
 
+private val alarmMotifResources = listOf(
+    R.drawable.journal_leaf_motif_01, R.drawable.journal_leaf_motif_02,
+    R.drawable.journal_leaf_motif_03, R.drawable.journal_leaf_motif_04,
+    R.drawable.journal_leaf_motif_05, R.drawable.journal_leaf_motif_06,
+    R.drawable.journal_leaf_motif_07, R.drawable.journal_leaf_motif_08,
+    R.drawable.journal_leaf_motif_09, R.drawable.journal_leaf_motif_10,
+    R.drawable.journal_leaf_motif_11, R.drawable.journal_leaf_motif_12,
+    R.drawable.journal_leaf_motif_13, R.drawable.journal_leaf_motif_14,
+    R.drawable.journal_leaf_motif_15, R.drawable.journal_leaf_motif_16,
+    R.drawable.journal_leaf_motif_17, R.drawable.journal_leaf_motif_18,
+    R.drawable.journal_leaf_motif_19, R.drawable.journal_leaf_motif_20,
+    R.drawable.journal_leaf_motif_21, R.drawable.journal_leaf_motif_22,
+    R.drawable.journal_leaf_motif_23, R.drawable.journal_leaf_motif_24,
+)
+
 /** The alarm's own palette; Bento swaps every token for its tile voices. */
 private data class AlarmColors(
     val bg: Color,
-    val glowCore: Color,
-    val glowMid: Color,
     val action: Color,
     val onAction: Color,
     val eyebrow: Color,
@@ -246,8 +267,6 @@ private data class AlarmColors(
 
 private val ClassicAlarmColors = AlarmColors(
     bg = Color(0xFF0B0806),
-    glowCore = Color(0xFF47230F),
-    glowMid = Color(0xFF241208),
     action = Color(0xFFEF8345),
     onAction = Color(0xFF17100B),
     eyebrow = Color(0xFFCBB9A8),
@@ -267,8 +286,6 @@ private fun alarmColors(): AlarmColors {
     val b = Dossier.bento
     return AlarmColors(
         bg = b.page,
-        glowCore = b.violet,
-        glowMid = b.plum,
         action = b.action,
         onAction = b.onAction,
         eyebrow = b.inkDim,
@@ -292,6 +309,9 @@ private fun AlarmScreen(
     onDismiss: () -> Unit,
 ) {
     val c = alarmColors()
+    val motif = remember(pair, subtitle) {
+        Triple(alarmMotifResources.random(), Random.nextFloat() * 28f - 14f, Random.nextFloat() * 0.08f + 0.08f)
+    }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -329,26 +349,6 @@ private fun AlarmScreen(
             .fillMaxSize()
             .background(c.bg),
     ) {
-        // Warm ambient radial glow centered on the alarm badge stage.
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val glowCenter = Offset(size.width * 0.5f, size.height * 0.46f)
-            val glowRadius = size.minDimension * 0.88f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to c.glowCore.copy(alpha = 0.82f),
-                        0.42f to c.glowMid.copy(alpha = 0.65f),
-                        0.78f to c.bg.copy(alpha = 0.95f),
-                        1.0f to c.bg,
-                    ),
-                    center = glowCenter,
-                    radius = glowRadius,
-                ),
-                radius = glowRadius,
-                center = glowCenter,
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -386,52 +386,82 @@ private fun AlarmScreen(
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
+                Image(
+                    painter = painterResource(motif.first),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        alpha = motif.third
+                        rotationZ = motif.second
+                    },
+                    colorFilter = ColorFilter.tint(Color.White),
+                )
+
+                // Layered, perspective-tilted elliptical orbits: offset shadow,
+                // dark lower rim and a moving highlight make the rings feel raised.
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    val strokePx = 1.1.dp.toPx()
-                    val baseRadii = floatArrayOf(
-                        68.dp.toPx(),
-                        104.dp.toPx(),
-                        142.dp.toPx(),
-                        182.dp.toPx(),
-                    )
-                    val baseAlphas = floatArrayOf(0.28f, 0.19f, 0.12f, 0.06f)
-                    baseRadii.forEachIndexed { index, r ->
-                        val drift = 1f + (ringWave * 0.035f * (index + 1) * 0.45f)
-                        val alphaBoost = 1f + (ringWave * 0.18f)
-                        drawCircle(
-                            color = c.action.copy(alpha = (baseAlphas[index] * alphaBoost).coerceAtMost(0.42f)),
-                            radius = r * drift,
-                            center = center,
-                            style = Stroke(width = strokePx),
-                        )
+                    val unit = size.minDimension
+                    val pulse = 1f + ringWave * 0.012f
+                    repeat(8) { index ->
+                        val fraction = index / 7f
+                        val rx = unit * (0.20f + 0.04f * index) * pulse
+                        val ry = unit * (0.16f + 0.037f * index) * pulse
+                        val ovalSize = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f)
+                        val topLeft = Offset(center.x - rx, center.y - ry)
+                        val tilt = (if (index % 2 == 0) -19f else 17f) + ringWave * (if (index % 2 == 0) 2f else -2f)
+                        val strokePx = (1.2f + (1f - fraction) * 0.7f).dp.toPx()
+                        rotate(tilt, center) {
+                            drawOval(
+                                color = Color.Black.copy(alpha = 0.32f - fraction * 0.12f),
+                                topLeft = topLeft + Offset(0f, 3.dp.toPx()),
+                                size = ovalSize,
+                                style = Stroke(width = strokePx + 1.5.dp.toPx()),
+                            )
+                            drawOval(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.25f - fraction * 0.12f),
+                                        c.action.copy(alpha = 0.17f - fraction * 0.10f),
+                                        Color.White.copy(alpha = 0.06f),
+                                        c.action.copy(alpha = 0.27f - fraction * 0.16f),
+                                    ),
+                                    start = Offset(center.x - rx, center.y - ry),
+                                    end = Offset(center.x + rx, center.y + ry),
+                                ),
+                                topLeft = topLeft,
+                                size = ovalSize,
+                                style = Stroke(width = strokePx),
+                            )
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.32f - fraction * 0.20f),
+                                startAngle = -142f + index * 9f + ringWave * 8f,
+                                sweepAngle = 38f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = ovalSize,
+                                style = Stroke(width = strokePx * 0.8f),
+                            )
+                        }
                     }
-                    // Soft inner halo right around the orange disc.
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                c.action.copy(alpha = 0.28f),
-                                Color.Transparent,
-                            ),
-                            center = center,
-                            radius = 74.dp.toPx(),
-                        ),
-                        radius = 74.dp.toPx(),
-                        center = center,
-                    )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(92.dp)
+                        .size(96.dp)
                         .scale(badgeScale)
+                        .shadow(14.dp, CircleShape)
                         .clip(CircleShape)
-                        .background(c.action),
+                        .background(c.action)
+                        .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    LightningBoltGlyph(
-                        color = c.onAction,
-                        modifier = Modifier.size(46.dp),
+                    Image(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = "Yildirim",
+                        contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(Color.White),
+                        modifier = Modifier.size(88.dp),
                     )
                 }
             }
@@ -526,32 +556,5 @@ private fun AlarmScreen(
 
             Spacer(Modifier.height(18.dp))
         }
-    }
-}
-
-/**
- * Yildirim's signature lightning bolt mark (`M60,24 L40,58 h11 l-5,26 l22,-36 h-11 z`
- * on a 108×108 viewport, centered at `(54, 54)`).
- */
-@Composable
-private fun LightningBoltGlyph(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        val sx = size.width / 64f
-        val sy = size.height / 64f
-        fun px(x: Float) = (x - 22f) * sx
-        fun py(y: Float) = (y - 22f) * sy
-        val bolt = Path().apply {
-            moveTo(px(60f), py(24f))
-            lineTo(px(40f), py(58f))
-            lineTo(px(51f), py(58f))
-            lineTo(px(46f), py(84f))
-            lineTo(px(68f), py(48f))
-            lineTo(px(57f), py(48f))
-            close()
-        }
-        drawPath(path = bolt, color = color)
     }
 }

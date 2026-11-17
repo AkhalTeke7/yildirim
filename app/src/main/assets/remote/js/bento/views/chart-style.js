@@ -2,6 +2,7 @@
 import { region, renderWorkspace } from '../desktop.js';
 import { report, getSkins, getCandleThemes, getChart, setSkin, setBackground, setCandles } from '../actions.js';
 import { btn, candlesSvg, crumb, el, hint, icon, input, label, mono, render, tile, titleRow, toggle } from '../kit.js';
+import { createColorPicker } from '../../color-picker.js';
 
 const color = (value, fallback = '') => /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(String(value || '')) ? value : fallback;
 const displayName = (value) => String(value || '').replace(/[-_]/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase());
@@ -12,11 +13,17 @@ const inkOn = (background) => {
   return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#14171c' : '#f7f8fb';
 };
 
-function miniCandles(bull, bear) {
+function miniCandles(bull, bear, appearance = {}) {
   return el('span', { class: 'b-style-mini', 'aria-hidden': 'true' },
-    ...[14, 24, 12, 26, 18].map((height, index) => el('span', {
-      style: { height: `${height}px`, background: index % 2 ? bear : bull },
-    })));
+    ...[14, 24, 12, 26, 18].map((height, index) => {
+      const up = index % 2 === 0;
+      const body = up ? bull : bear;
+      return el('span', { style: {
+        height: `${height}px`, background: body,
+        '--mini-edge': color(appearance[up ? 'borderUp' : 'borderDown'], body),
+        '--mini-wick': color(appearance[up ? 'wickUp' : 'wickDown'], body),
+      } });
+    }));
 }
 
 export default async function chartStyleView(ctx) {
@@ -24,6 +31,7 @@ export default async function chartStyleView(ctx) {
   const previewHost = el('div', { class: 'b-style-preview-host' });
   let skins = { skins: [], backgrounds: [], style: {}, active: '', background: '' };
   let candles = { themes: [], appearance: {} };
+  let backgroundDraft = null, candleDraft = null;
   let chart = ctx.chartTarget || {};
   const paneIndex = Number.isInteger(ctx.chartTarget?.paneIndex) ? ctx.chartTarget.paneIndex : 0;
   let tab = ctx.parts?.includes('candles') ? 'candles' : 'surface';
@@ -35,18 +43,23 @@ export default async function chartStyleView(ctx) {
     const result = await Promise.all([getSkins(), getCandleThemes(), getChart().catch(() => ({}))]);
     if (disposed || ticket !== generation) return;
     [skins, candles] = result;
+    backgroundDraft = null;
+    candleDraft = null;
     if (!ctx.chartTarget || paneIndex === 0) chart = result[2];
     paint();
   }
   async function act(call, message) {
     const answer = await report(ctx, call, message);
     if (answer.ok && !disposed) { await reload(); await ctx.onChartStyleChange?.(); }
-    else if (!disposed) paint(); // discard the toggle's optimistic state on failure
+    else if (!disposed) {
+      backgroundDraft = null; candleDraft = null;
+      paint(); // discard the optimistic colour/toggle preview on failure
+    }
   }
 
   function paintPreview() {
     const style = skins.style || {};
-    const appearance = Object.fromEntries(Object.entries(candles.appearance || {}).map(([key, value]) => [key,
+    const appearance = Object.fromEntries(Object.entries({ ...(candles.appearance || {}), ...(candleDraft || {}) }).map(([key, value]) => [key,
       typeof value === 'string' ? color(value) : value]));
     const bars = (Array.isArray(chart.candles) ? chart.candles : [])
       .filter((bar) => ['o', 'h', 'l', 'c'].every((key) => Number.isFinite(bar[key]))).slice(-44);
@@ -54,7 +67,7 @@ export default async function chartStyleView(ctx) {
     const low = bars.length ? Math.min(...bars.map((bar) => bar.l)) : null;
     const surface = el('div', { class: 'b-style-preview', role: 'img',
       'aria-label': bars.length ? `Chart preview for ${chart.symbol || 'the current instrument'}` : 'No chart candles available',
-      style: { background: color(style.background, 'var(--surface-2)') } },
+      style: { background: color(backgroundDraft, color(style.background, 'var(--surface-2)')) } },
       bars.length ? candlesSvg(bars, { height: 150, width: 500, right: 60, timeAxis: false,
         up: color(candles.bull, 'var(--accent)'), down: color(candles.bear, 'var(--rose)'),
         grid: color(style.grid, 'var(--hairline)'), appearance }) : hint('No candles available for this chart yet.'),
@@ -85,7 +98,20 @@ export default async function chartStyleView(ctx) {
   }
 
   function backgroundTile() {
-    const hex = input({ label: 'Custom hex', placeholder: '#10243a', mono: true });
+    const currentHex = color(skins.style?.background, '#10243a');
+    let picker;
+    const hex = input({ value: currentHex, label: 'Custom hex', placeholder: '#10243a', mono: true,
+      onInput: (next) => {
+        backgroundDraft = next.trim();
+        if (/^#[\da-f]{6}$/i.test(backgroundDraft)) picker.setValue(backgroundDraft);
+        paintPreview();
+      } });
+    const hexControl = hex.querySelector('.b-input');
+    picker = createColorPicker({ value: currentHex.length === 9 ? `#${currentHex.slice(3)}` : currentHex,
+      label: 'Chart background', variant: 'bento',
+      onChange: (next) => { backgroundDraft = next; hexControl.value = next; paintPreview(); },
+      onApply: (next) => { backgroundDraft = next; act(() => setBackground({ color: next }), 'Background applied'); },
+    });
     const all = skins.backgrounds || [];
     const presets = all.some((entry) => entry.id === 'default') ? all : [{ id: 'default', label: 'Default', color: '' }, ...all];
     const buttons = presets.map((entry) => {
@@ -101,14 +127,20 @@ export default async function chartStyleView(ctx) {
     return el('div', { class: 'b-stack b-style-section' }, label('Background'),
       el('div', { class: 'b-style-swatches' }, ...buttons),
       hint('The surface sets the plot; the background sits behind the candles.'),
-      el('div', { class: 'b-style-custom' }, hex,
+      el('div', { class: 'b-style-custom' }, hex, picker.trigger,
         btn('Apply colour', { sm: true, variant: 'ghost', onClick: () => {
-          if (hex.value.trim()) act(() => setBackground({ color: hex.value.trim() }), 'Background applied');
+          const next = hexControl.value.trim();
+          if (/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(next)) {
+            backgroundDraft = next;
+            paintPreview();
+            act(() => setBackground({ color: next }), 'Background applied');
+          }
         } })));
   }
 
   function candlesTile() {
-    const a = candles.appearance || {};
+    const a = { ...(candles.appearance || {}), ...(candleDraft || {}) };
+    const bull = color(candles.bull, '#4dcf7e'), bear = color(candles.bear, '#f36d85');
     const previous = toggle(Boolean(a.previousClose), (value) => act(() => setCandles({ previousClose: value }), 'Candles updated'));
     previous.setAttribute('aria-label', 'Color bars by previous close');
     const parts = [
@@ -118,16 +150,26 @@ export default async function chartStyleView(ctx) {
     ].map(([name, key, up, down]) => {
       const control = toggle(a[key] !== false, (value) => act(() => setCandles({ [key]: value }), 'Candles updated'));
       control.setAttribute('aria-label', name);
+      const chooseColor = (field, fallback, side) => {
+        const picker = createColorPicker({
+          value: color(a[field], fallback), label: `${side} ${name.toLowerCase()}`, variant: 'bento',
+          onChange: (next) => { candleDraft = { ...(candleDraft || {}), [field]: next }; paintPreview(); },
+          onApply: (next) => act(() => setCandles({ [field]: next }), `${name} colour updated`),
+        });
+        picker.trigger.classList.add('b-style-part__swatch');
+        picker.trigger.setAttribute('aria-label', `Choose ${side.toLowerCase()} ${name.toLowerCase()} colour`);
+        return picker.trigger;
+      };
       return el('div', { class: 'b-style-part' },
         el('strong', { text: name }),
-        el('span', { class: 'b-style-part__colours', 'aria-hidden': 'true' },
-          el('span', { style: { background: color(a[up], color(candles.bull, '#4dcf7e')) } }),
-          el('span', { style: { background: color(a[down], color(candles.bear, '#f36d85')) } })), control);
+        el('span', { class: 'b-style-part__colours' },
+          chooseColor(up, bull, 'Bullish'), chooseColor(down, bear, 'Bearish')),
+        control);
     });
     const themes = (candles.themes || []).map((theme) => tile({ pad: 'sm', tone: theme.active ? 'violet' : '',
       selected: Boolean(theme.active), class: 'b-style-preset', attrs: { 'aria-label': theme.label || displayName(theme.id),
         'aria-pressed': String(Boolean(theme.active)) }, click: () => act(() => setCandles({ theme: theme.id }), 'Candles applied') },
-    miniCandles(color(theme.bull, color(candles.bull, '#4dcf7e')), color(theme.bear, color(candles.bear, '#f36d85'))),
+    miniCandles(color(theme.bull, bull), color(theme.bear, bear), theme.appearance || {}),
     el('strong', { text: theme.label || displayName(theme.id) }), theme.active ? icon('check', 15) : null));
     return el('div', { class: 'b-stack b-style-section' },
       el('div', { class: 'b-style-part' }, el('strong', { text: 'Color bars by previous close' }), previous),

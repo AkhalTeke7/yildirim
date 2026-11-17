@@ -37,17 +37,34 @@ data class CandleTheme(
  * persisted in DataStore without pulling Compose into the settings layer.
  */
 val CANDLE_THEMES: List<CandleTheme> = listOf(
-    // First and default: the reference pair — vivid green against ink black.
-    CandleTheme("ink", "Green / Ink", 0xFF0AB312, 0xFF0F0F0F),
+    // Each pair keeps a bright body with darker, coordinated borders and wicks.
+    CandleTheme("ink", "Green / Ink", 0xFF0AB312, 0xFF0F0F0F,
+        borderUp = 0xFF087A0D, borderDown = 0xFF050505,
+        wickUp = 0xFF075C0A, wickDown = 0xFF000000),
     CandleTheme("green-charcoal", "Green / Charcoal", 0xFF0AB312, 0xFF2E2E2E,
-        borderUp = 0xFF1B5E20, borderDown = 0xFF0F0F0F),
-    CandleTheme("terminal", "Terminal Green / Red", 0xFF0ECB81, 0xFFF6465D),
-    CandleTheme("classic", "Green / Red", 0xFF2FB86B, 0xFFD13B2F),
-    CandleTheme("teal", "Teal / Coral", 0xFF17B3B0, 0xFFF2683C),
-    CandleTheme("blue", "Blue / Orange", 0xFF4C8DFF, 0xFFFF9F43),
-    CandleTheme("lime", "Lime / Crimson", 0xFFA8E05F, 0xFFE5484D),
-    CandleTheme("mono", "Bone / Grey", 0xFFE9E4D6, 0xFF8B877B),
-    CandleTheme("inverse", "Red / Green", 0xFFD13B2F, 0xFF2FB86B),
+        borderUp = 0xFF1B5E20, borderDown = 0xFF0F0F0F,
+        wickUp = 0xFF124318, wickDown = 0xFF080808),
+    CandleTheme("terminal", "Terminal Green / Red", 0xFF0ECB81, 0xFFF6465D,
+        borderUp = 0xFF087A4D, borderDown = 0xFFAD2338,
+        wickUp = 0xFF065D3B, wickDown = 0xFF861B2B),
+    CandleTheme("classic", "Green / Red", 0xFF2FB86B, 0xFFD13B2F,
+        borderUp = 0xFF1E8048, borderDown = 0xFF9E2C24,
+        wickUp = 0xFF176539, wickDown = 0xFF79221C),
+    CandleTheme("teal", "Teal / Coral", 0xFF17B3B0, 0xFFF2683C,
+        borderUp = 0xFF0D7775, borderDown = 0xFFB84B2C,
+        wickUp = 0xFF095D5B, wickDown = 0xFF963C23),
+    CandleTheme("blue", "Blue / Orange", 0xFF4C8DFF, 0xFFFF9F43,
+        borderUp = 0xFF315FB3, borderDown = 0xFFB86F2F,
+        wickUp = 0xFF244985, wickDown = 0xFF965A25),
+    CandleTheme("lime", "Lime / Crimson", 0xFFA8E05F, 0xFFE5484D,
+        borderUp = 0xFF71983F, borderDown = 0xFFA83237,
+        wickUp = 0xFF587A31, wickDown = 0xFF85272C),
+    CandleTheme("mono", "Bone / Grey", 0xFFE9E4D6, 0xFF8B877B,
+        borderUp = 0xFFA39F94, borderDown = 0xFF625F56,
+        wickUp = 0xFF817D72, wickDown = 0xFF4C4A43),
+    CandleTheme("inverse", "Red / Green", 0xFFD13B2F, 0xFF2FB86B,
+        borderUp = 0xFF9E2C24, borderDown = 0xFF1E8048,
+        wickUp = 0xFF79221C, wickDown = 0xFF176539),
 )
 
 val DEFAULT_CANDLE_BULL = CANDLE_THEMES.first().bull
@@ -57,6 +74,7 @@ val DEFAULT_CANDLE_BEAR = CANDLE_THEMES.first().bear
 val BENTO_CANDLE_THEME = CandleTheme(
     "bento", "Bento · Lime / Rose", 0xFFC9FF36L, 0xFFFF5F7EL,
     borderUp = 0xFF8AA800L, borderDown = 0xFFB3304AL,
+    wickUp = 0xFF617700L, wickDown = 0xFF86233AL,
 )
 
 /** Classic keeps its nine presets; Bento puts its own pair at the top. */

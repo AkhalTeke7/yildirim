@@ -206,6 +206,7 @@ fun BentoMarketsScreen(
             modifier = Modifier.fillMaxWidth(),
             onFullscreenChange = { chromeHidden = it },
             onIndicators = { onNavigate("indicators") },
+            initialFullscreen = fullscreen,
         )
         if (fullscreen) {
             BentoPillButton(

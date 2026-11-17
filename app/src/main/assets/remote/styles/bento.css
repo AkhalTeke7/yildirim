@@ -2142,12 +2142,20 @@ html.is-chart-full:has(.b-classic-chart), body.is-chart-full:has(.b-classic-char
 .b-style-swatch.is-selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .b-style-swatch > span:not(.b-style-check) { font: 700 10px 'JetBrains Mono', monospace; }
 .b-style-swatch .b-style-check { top: 3px; right: 3px; }
-.b-style-custom { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.b-style-custom .b-input { flex: 1 1 140px; min-width: 0; }
-.b-style-part { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 22px; background: var(--surface); }
+.b-style-custom { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; min-width: 0; }
+.b-style-custom > .b-field { flex: 1 1 0; min-width: 0; min-height: 60px; height: 60px; padding: 8px 12px; gap: 8px; border-radius: 18px; }
+.b-style-custom .b-field__badge { width: 28px; height: 28px; }
+.b-style-custom .b-field__badge svg { width: 22px; height: 22px; }
+.b-style-custom .b-field .b-input { flex: 1 1 auto; min-width: 0; font-size: 14px; }
+.b-style-custom > .color-picker-trigger { width: 40px; height: 40px; border-radius: 13px; }
+.b-style-custom > .b-btn { min-height: 40px; padding: 10px 14px; white-space: nowrap; }
+.b-style-part { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 20px; background: var(--surface); }
 .b-style-part > strong { flex: 1; min-width: 0; font: 700 15px/1.2 'Space Grotesk', sans-serif; }
-.b-style-part__colours { display: flex; gap: 5px; }
-.b-style-part__colours > span { display: block; width: 22px; height: 22px; border: 1px solid var(--hairline); border-radius: 7px; }
+.b-style-part__colours { display: flex; gap: 6px; }
+.b-style-part__colours > .color-picker-trigger { width: 24px; height: 24px; padding: 2px; border-radius: 7px; }
+.b-style-part > .b-toggle { flex: none; }
+.b-style-mini > span { position: relative; border: 1px solid var(--mini-edge, currentColor); }
+.b-style-mini > span::before { content: ''; position: absolute; z-index: 1; left: 50%; top: -5px; bottom: -5px; width: 1px; transform: translateX(-50%); background: var(--mini-wick, currentColor); }
 .b-style-preset { display: flex; align-items: center; gap: 10px; }
 .b-style-preset strong { flex: 1; font: 700 13px/1.15 'Space Grotesk', sans-serif; }
 

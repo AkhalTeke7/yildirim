@@ -29,7 +29,7 @@ function hsvToRgb({ h, s, v }) {
 }
 
 /** Small reusable, native-free colour picker for the classic and Bento settings pages. */
-export function createColorPicker({ value, label, variant = 'classic', onChange }) {
+export function createColorPicker({ value, label, variant = 'classic', onChange, onApply }) {
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = `color-picker-trigger color-picker-trigger--${variant}`;
@@ -113,7 +113,10 @@ export function createColorPicker({ value, label, variant = 'classic', onChange 
     overlay.addEventListener('click', (event) => { if (event.target === overlay) cancel(); });
     dialog.querySelector('.color-picker-close').addEventListener('click', cancel);
     dialog.querySelector('.color-picker-cancel').addEventListener('click', cancel);
-    dialog.querySelector('.color-picker-apply').addEventListener('click', close);
+    dialog.querySelector('.color-picker-apply').addEventListener('click', () => {
+      onApply?.(current);
+      close();
+    });
     dialog.addEventListener('keydown', (event) => { if (event.key === 'Escape') cancel(); });
     document.body.append(overlay);
     update(current);

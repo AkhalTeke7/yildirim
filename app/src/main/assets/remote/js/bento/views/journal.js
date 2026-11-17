@@ -198,8 +198,9 @@ export default async function journalView(ctx) {
 
   function dossierCard(trade) {
     const result = tradeOutcome(trade);
-    const art = result === 'ANALYSIS' ? 'grid' : result === 'WIN' ? 'bars'
-      : result === 'LOSS' ? 'fall' : 'rings';
+    // Choose a rich motif and card placement once per trade, so rerenders keep
+    // the same art while the journal still gets a varied, randomized gallery.
+    const cardArt = motif('random', { seed: trade.id });
     const tone = result === 'ANALYSIS' ? 'navy' : result === 'WIN' ? 'teal'
       : result === 'LOSS' ? 'plum' : 'violet';
     const badge = result.startsWith('ANAL') ? 'ANAL' : result.slice(0, 4);
@@ -219,9 +220,9 @@ export default async function journalView(ctx) {
     return tile({
       tone, pad: 'lg', class: `b-journal-card b-journal-card--${result.toLowerCase()} b-list-row`,
       click: () => openDetail(trade),
-      attrs: { dataset: { motif: art }, 'aria-label': `View dossier ${trade.pair || 'trade'} ${rankFor(trade)}` },
+      attrs: { dataset: { motif: cardArt.dataset.motif }, 'aria-label': `View dossier ${trade.pair || 'trade'} ${rankFor(trade)}` },
     },
-      motif(art),
+      cardArt,
       el('div', { class: 'b-journal-card__top' },
         imageUrl ? el('span', { class: 'b-journal-card__preview' },
           el('img', { src: imageUrl, alt: `Saved chart for ${trade.pair || 'this trade'}`, loading: 'lazy' }))

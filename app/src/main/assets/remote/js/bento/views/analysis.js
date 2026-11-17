@@ -40,25 +40,44 @@ function realisedCurve(values) {
   const low = Math.min(0, ...values), high = Math.max(0, ...values);
   const padding = high === low ? 0.5 : (high - low) * 0.08;
   const bottom = low - padding, top = high + padding;
-  const x = (index) => 44 + index / (values.length - 1) * 546;
-  const y = (value) => 12 + (top - value) / (top - bottom) * 104;
-  const path = values.map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(2)},${y(value).toFixed(2)}`).join(' ');
   const ticks = high === low ? [0] : [...new Set([high, 0, low])];
-  const chart = svgEl('svg', { class: 'b-realised-curve__svg', viewBox: '0 0 600 130', preserveAspectRatio: 'none',
-    role: 'img', 'aria-label': `Cumulative realised P and L in percentage points, ${values.length - 1} journal records, ending ${percent(values.at(-1))}` },
-    ...ticks.flatMap((tick) => [
-      svgEl('line', { x1: 44, y1: y(tick), x2: 590, y2: y(tick), stroke: 'currentColor',
-        'stroke-opacity': tick === 0 ? '.48' : '.18', 'stroke-dasharray': tick === 0 ? '4 4' : null }),
-      svgEl('text', { x: 39, y: y(tick) + 3, 'text-anchor': 'end', fill: 'currentColor', 'font-size': '9' }, `${tick.toFixed(2)}`),
-    ]),
-    svgEl('path', { d: path, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5,
-      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }),
-    svgEl('circle', { cx: x(values.length - 1), cy: y(values.at(-1)), r: 3.5, fill: 'var(--accent)' }));
+  const chart = svgEl('svg', { class: 'b-realised-curve__svg', viewBox: '0 0 600 130',
+    role: 'img', 'aria-label': `Cumulative realised P and L in percentage points, ${values.length - 1} journal records, ending ${percent(values.at(-1))}` });
+
+  // The old fixed viewBox was stretched to every desktop width with
+  // preserveAspectRatio="none". That also stretched SVG text and distorted the
+  // curve. Redraw in the chart's measured CSS-pixel coordinate space instead:
+  // it keeps the same full-width plot and height while preserving glyph shape,
+  // stroke weight, and the data's actual vertical scale at every breakpoint.
+  const draw = (width, height) => {
+    const left = 46, right = Math.max(left + 1, width - 10);
+    const topY = 10, bottomY = Math.max(topY + 1, height - 10);
+    const x = (index) => left + index / (values.length - 1) * (right - left);
+    const y = (value) => topY + (top - value) / (top - bottom) * (bottomY - topY);
+    const path = values.map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(2)},${y(value).toFixed(2)}`).join(' ');
+    chart.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    chart.replaceChildren(
+      ...ticks.flatMap((tick) => [
+        svgEl('line', { x1: left, y1: y(tick), x2: right, y2: y(tick), stroke: 'currentColor',
+          'stroke-opacity': tick === 0 ? '.48' : '.18', 'stroke-dasharray': tick === 0 ? '4 4' : null }),
+        svgEl('text', { x: left - 6, y: y(tick) + 3, 'text-anchor': 'end', fill: 'currentColor', 'font-size': '10' }, `${tick.toFixed(2)}`),
+      ]),
+      svgEl('path', { d: path, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5,
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+      svgEl('circle', { cx: x(values.length - 1), cy: y(values.at(-1)), r: 3.5, fill: 'var(--accent)' }));
+  };
+  draw(600, 130);
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) draw(width, height);
+    });
+    observer.observe(chart);
+  }
   return el('div', { class: 'b-realised-curve' },
     el('div', { class: 'b-realised-curve__heading' }, mono('CUMULATIVE REALISED P&L · % POINTS'), mono(`END ${percent(values.at(-1))}`)),
     chart,
-    el('div', { class: 'b-realised-curve__axis' }, mono('START · 0'), mono(`${values.length - 1} JOURNAL RECORDS`)),
-    hint('In trade order; open and analysis entries do not add realised P&L.'));
+    el('div', { class: 'b-realised-curve__axis' }, mono('START · 0'), mono(`${values.length - 1} JOURNAL RECORDS`)));
 }
 
 function bucketList(entries, empty = 'No results yet.') {

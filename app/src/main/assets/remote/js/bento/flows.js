@@ -96,6 +96,7 @@ export function openTradeEditorSheet(ctx, trade = null, reload = null, options =
   let selected = new Set(draft.strategies.length ? draft.strategies
     : String(trade?.strategy || '').split(',').map((name) => name.trim()).filter(Boolean));
   const sheet = bentoSheet({ eyebrow: trade ? 'Edit dossier' : 'New dossier', title: trade?.pair || 'Trade dossier', stack: options.stack });
+  sheet.root.classList.add('b-journal-editor');
   const error = el('p', { class: 'b-hint', style: { color: 'var(--rose)' } });
   const strategyRow = el('div', { class: 'b-row b-row--wrap' });
   const imageRow = el('div', { class: 'b-row b-row--wrap' });

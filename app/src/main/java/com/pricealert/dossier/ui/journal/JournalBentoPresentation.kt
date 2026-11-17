@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -52,11 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -70,6 +73,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -79,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.pricealert.dossier.R
 import com.pricealert.dossier.data.db.TradeEntity
 import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.components.BentoIcon
@@ -90,6 +95,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.random.Random
 
 /**
  * The expanded journal card language used by both native UI styles.
@@ -101,6 +107,9 @@ import java.util.Locale
  */
 internal enum class JournalArt {
     RINGS, GRID, BARS, FALL, DOTS, CLOCK, ENTRY, ARROW, TARGET, GAUGE, STRATEGY, TAGS, NOTES, PLAIN,
+    LEAF_01, LEAF_02, LEAF_03, LEAF_04, LEAF_05, LEAF_06, LEAF_07, LEAF_08,
+    LEAF_09, LEAF_10, LEAF_11, LEAF_12, LEAF_13, LEAF_14, LEAF_15, LEAF_16,
+    LEAF_17, LEAF_18, LEAF_19, LEAF_20, LEAF_21, LEAF_22, LEAF_23, LEAF_24,
 }
 
 internal data class JournalSkin(
@@ -160,12 +169,51 @@ private fun journalReadableAccent(accent: Color, ground: Color): Color {
 }
 
 @Composable
+private data class JournalLeafPlacement(
+    val alignment: Alignment,
+    val widthFactor: Float,
+    val rotation: Float,
+    val mirrored: Boolean,
+)
+
+@Composable
 private fun JournalArtwork(
     art: JournalArt,
     ink: Color,
     accent: Color,
     modifier: Modifier = Modifier,
+    placementSeed: Int = 0,
 ) {
+    if (art.ordinal >= JournalArt.LEAF_01.ordinal) {
+        val layout = remember(placementSeed) {
+            val random = Random(placementSeed)
+            JournalLeafPlacement(
+                alignment = listOf(Alignment.TopEnd, Alignment.TopStart, Alignment.BottomEnd, Alignment.BottomStart)
+                    .let { it[random.nextInt(it.size)] },
+                widthFactor = 0.66f + random.nextFloat() * 0.20f,
+                rotation = -14f + random.nextFloat() * 28f,
+                mirrored = random.nextBoolean(),
+            )
+        }
+        BoxWithConstraints(modifier) {
+            Image(
+                painter = painterResource(journalLeafDrawable(art)),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                colorFilter = ColorFilter.tint(ink),
+                alpha = 0.18f,
+                modifier = Modifier
+                    .align(layout.alignment)
+                    .width(maxWidth * layout.widthFactor)
+                    .aspectRatio(0.75f)
+                    .graphicsLayer {
+                        rotationZ = layout.rotation
+                        scaleX = if (layout.mirrored) -1f else 1f
+                    },
+            )
+        }
+        return
+    }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -333,8 +381,37 @@ private fun JournalArtwork(
                     cornerRadius = CornerRadius(2f.dp.toPx()),
                 )
             }
+            else -> Unit
         }
     }
+}
+
+private fun journalLeafDrawable(art: JournalArt): Int = when (art) {
+    JournalArt.LEAF_01 -> R.drawable.journal_leaf_motif_01
+    JournalArt.LEAF_02 -> R.drawable.journal_leaf_motif_02
+    JournalArt.LEAF_03 -> R.drawable.journal_leaf_motif_03
+    JournalArt.LEAF_04 -> R.drawable.journal_leaf_motif_04
+    JournalArt.LEAF_05 -> R.drawable.journal_leaf_motif_05
+    JournalArt.LEAF_06 -> R.drawable.journal_leaf_motif_06
+    JournalArt.LEAF_07 -> R.drawable.journal_leaf_motif_07
+    JournalArt.LEAF_08 -> R.drawable.journal_leaf_motif_08
+    JournalArt.LEAF_09 -> R.drawable.journal_leaf_motif_09
+    JournalArt.LEAF_10 -> R.drawable.journal_leaf_motif_10
+    JournalArt.LEAF_11 -> R.drawable.journal_leaf_motif_11
+    JournalArt.LEAF_12 -> R.drawable.journal_leaf_motif_12
+    JournalArt.LEAF_13 -> R.drawable.journal_leaf_motif_13
+    JournalArt.LEAF_14 -> R.drawable.journal_leaf_motif_14
+    JournalArt.LEAF_15 -> R.drawable.journal_leaf_motif_15
+    JournalArt.LEAF_16 -> R.drawable.journal_leaf_motif_16
+    JournalArt.LEAF_17 -> R.drawable.journal_leaf_motif_17
+    JournalArt.LEAF_18 -> R.drawable.journal_leaf_motif_18
+    JournalArt.LEAF_19 -> R.drawable.journal_leaf_motif_19
+    JournalArt.LEAF_20 -> R.drawable.journal_leaf_motif_20
+    JournalArt.LEAF_21 -> R.drawable.journal_leaf_motif_21
+    JournalArt.LEAF_22 -> R.drawable.journal_leaf_motif_22
+    JournalArt.LEAF_23 -> R.drawable.journal_leaf_motif_23
+    JournalArt.LEAF_24 -> R.drawable.journal_leaf_motif_24
+    else -> R.drawable.journal_leaf_motif_01
 }
 
 @Composable
@@ -548,6 +625,12 @@ internal fun JournalBentoCard(
     val scope = rememberCoroutineScope()
     val outcome = journalOutcome(trade)
     val skin = journalSkin(outcome)
+    // Same full motif pool as the web Bento journal; keep each trade's art and
+    // randomized placement stable through Compose recompositions.
+    val cardArt = remember(trade.id) {
+        val choices = JournalArt.values()
+        choices[Random(trade.id.hashCode()).nextInt(choices.size)]
+    }
     val cardAccent = remember(b.accent, skin.ground) { journalReadableAccent(b.accent, skin.ground) }
     val lossAccent = remember(b.rose, skin.ground) { journalReadableAccent(b.rose, skin.ground) }
     val artAccent = remember(skin.accent, skin.ground) { journalReadableAccent(skin.accent, skin.ground) }
@@ -590,7 +673,11 @@ internal fun JournalBentoCard(
     ) {
         // Artwork is a header accent, not a pattern stretched over the full
         // height of an arbitrarily long card. Clip it before drawing the text.
-        JournalArtwork(skin.art, skin.ink, artAccent, Modifier.fillMaxWidth().height(220.dp).clipToBounds())
+        JournalArtwork(
+            cardArt, skin.ink, artAccent,
+            Modifier.fillMaxWidth().height(220.dp).clipToBounds(),
+            placementSeed = trade.id.hashCode(),
+        )
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 JournalPill(outcome, outcomeGround, outcomeInk)

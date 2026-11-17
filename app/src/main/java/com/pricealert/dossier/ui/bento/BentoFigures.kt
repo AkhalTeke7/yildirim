@@ -196,7 +196,6 @@ fun BentoRealisedCurve(values: List<Float>, modifier: Modifier = Modifier) {
             BentoMono("START · 0", color = b.onViolet.copy(alpha = .7f))
             BentoMono("${data.size - 1} RECORDS", color = b.onViolet.copy(alpha = .7f))
         }
-        BentoHint("In trade order; dashed line is zero. Open and analysis entries do not add realised P&L.")
     }
 }
 

@@ -1,7 +1,17 @@
 package com.pricealert.dossier.ui.journal
 import com.pricealert.dossier.ui.theme.corner
+import com.pricealert.dossier.data.TRACKED_PAIRS
 
 import com.pricealert.dossier.ui.components.BentoIcon
+import com.pricealert.dossier.ui.bento.BentoChip
+import com.pricealert.dossier.ui.bento.BentoInput
+import com.pricealert.dossier.ui.bento.BentoLabel
+import com.pricealert.dossier.ui.bento.BentoNumberTile
+import com.pricealert.dossier.ui.bento.BentoPillButton
+import com.pricealert.dossier.ui.bento.BentoSelectField
+import com.pricealert.dossier.ui.bento.BentoTint
+import com.pricealert.dossier.ui.bento.BentoButtonVariant
+import com.pricealert.dossier.ui.bento.BentoGlyph
 import com.pricealert.dossier.ui.bento.calendarCellPnl
 
 import android.app.Application
@@ -2104,7 +2114,8 @@ private fun JournalTradeForm(
     val palette = Dossier.colors
     val context = LocalContext.current
     val initialImages = remember(initial?.id) { stableJournalImageSlots(journalImageSlots(initial ?: emptyTrade())) }
-    val overflowImages = remember(initial?.id) { initialImages.drop(3) }
+    val imageLimit = 6
+    val overflowImages = remember(initial?.id, imageLimit) { initialImages.drop(imageLimit) }
     var pair by remember(initial?.id) { mutableStateOf(initial?.pair ?: JOURNAL_PAIRS.first()) }
     var tradeDate by remember(initial?.id) { mutableStateOf(initial?.let(::journalTradeDate) ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var direction by remember(initial?.id) { mutableStateOf(initial?.direction ?: "Long") }
@@ -2139,11 +2150,11 @@ private fun JournalTradeForm(
     var quickStrategy by remember { mutableStateOf("") }
     var pairExpanded by remember { mutableStateOf(false) }
     var quickStrategyError by remember { mutableStateOf("") }
-    val images = remember(initial?.id) { mutableStateListOf<JournalImageRef?>().apply {
-        addAll((initialImages.take(3) + List((3 - initialImages.size).coerceAtLeast(0)) { null }))
+    val images = remember(initial?.id, imageLimit) { mutableStateListOf<JournalImageRef?>().apply {
+        addAll(initialImages.take(imageLimit) + List((imageLimit - initialImages.size).coerceAtLeast(0)) { null })
     } }
-    val imageUrls = remember(initial?.id) { mutableStateListOf<String>().apply { addAll(images.map { image -> image?.src?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty() }) } }
-    val captions = remember(initial?.id) { mutableStateListOf<String>().apply { addAll(images.map { it?.caption.orEmpty() }) } }
+    val imageUrls = remember(initial?.id, imageLimit) { mutableStateListOf<String>().apply { addAll(images.map { image -> image?.src?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty() }) } }
+    val captions = remember(initial?.id, imageLimit) { mutableStateListOf<String>().apply { addAll(images.map { it?.caption.orEmpty() }) } }
     var activeImageSlot by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val pickMedia = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -2161,25 +2172,183 @@ private fun JournalTradeForm(
         .padding(horizontal = if (includeBentoFields) 0.dp else 18.dp).padding(bottom = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                MonoLabel(if (initial == null) "NEW TRADE DOSSIER" else "EDIT TRADE DOSSIER", palette.red)
-                Text("Images optional · saved locally", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
+                if (includeBentoFields) BentoLabel(if (initial == null) "New trade dossier" else "Edit trade dossier")
+                else MonoLabel(if (initial == null) "NEW TRADE DOSSIER" else "EDIT TRADE DOSSIER", palette.red)
+                Text("Images optional · saved locally", fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                    color = if (includeBentoFields) Dossier.bento.inkDim else palette.dim)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        MenuSelect("Pair", pair, (JOURNAL_PAIRS + listOf(pair).filter(String::isNotBlank)).distinct(), { pair = it })
         if (includeBentoFields) {
+            val fieldIconSize = 24.dp // 24 × the Bento badge factor matches web's 32px Entry badge.
+            val currentJournalName = journals.firstOrNull { it.id == journalSel }?.name
+                ?: if (journalSel.equals("backtest", true)) "Backtest" else "Live"
+            val journalOptions = (listOf("Live", "Backtest") + journals.map { it.name } + currentJournalName).distinct()
+            val directionOptions = (listOf("Long", "Short", "Analysis") + direction.takeIf(String::isNotBlank).orEmpty()).distinct()
+            val outcomeOptions = (listOf("WIN", "LOSS", "BE", "OPEN", "ANALYSIS") + outcome.takeIf(String::isNotBlank).orEmpty()).distinct()
+            fun stepped(value: String, delta: Double): String =
+                String.format(Locale.US, "%.2f", (value.toDoubleOrNull() ?: 0.0) + delta)
+
+            val instrumentOptions = (TRACKED_PAIRS.map { it.pair } + pair).distinct()
+            BentoSelectField(
+                "Instrument", pair, instrumentOptions, onSelect = { pair = it },
+                icon = "markets", iconSize = fieldIconSize, chevronSize = 22.dp,
+                modifier = Modifier.heightIn(min = 68.dp),
+            )
             Spacer(Modifier.height(8.dp))
-            DossierTextField(pair, { pair = it }, "Custom instrument", placeholder = "e.g. XAU / USD")
-        }
-        if (journals.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            val currentJournal = journals.firstOrNull { it.id == journalSel }?.name ?: "Live"
-            MenuSelect("Journal", currentJournal, journals.map { it.name }) { name ->
-                journals.firstOrNull { it.name == name }?.let { journalSel = it.id }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                BentoInput(
+                    tradeDate, { tradeDate = it }, "Date", placeholder = "YYYY-MM-DD", icon = "cal",
+                    iconSize = fieldIconSize, modifier = Modifier.weight(1f).heightIn(min = 68.dp),
+                )
+                BentoSelectField(
+                    "Journal", currentJournalName, journalOptions,
+                    onSelect = { name ->
+                        journalSel = journals.firstOrNull { it.name == name }?.id
+                            ?: if (name.equals("Backtest", true)) "backtest" else "live"
+                    },
+                    icon = "journal", iconSize = fieldIconSize, chevronSize = 22.dp,
+                    modifier = Modifier.weight(1f),
+                )
             }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoSelectField(
+                    "Direction", direction, directionOptions, { direction = it },
+                    icon = "posup", iconSize = fieldIconSize, chevronSize = 22.dp, modifier = Modifier.weight(1f),
+                )
+                BentoSelectField(
+                    "Outcome", outcome, outcomeOptions, { outcome = it },
+                    icon = "tick", iconSize = fieldIconSize, chevronSize = 22.dp, modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            BentoInput(
+                timeframe, { timeframe = it }, "Timeframe", placeholder = "15M",
+                icon = "timer", iconSize = fieldIconSize, modifier = Modifier.heightIn(min = 68.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoNumberTile(
+                    "Entry", entry, { entry = it }, Modifier.weight(1f), icon = "entry",
+                    tint = BentoTint.SKY, iconSize = 24.dp, placeholder = "4140.25",
+                    onStep = { entry = stepped(entry, it) },
+                )
+                BentoNumberTile(
+                    "Stop", stop, { stop = it }, Modifier.weight(1f), icon = "stop",
+                    tint = BentoTint.ROSE, iconSize = 24.dp, placeholder = "4130.00",
+                    onStep = { stop = stepped(stop, it) }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoNumberTile(
+                    "Target", target, { target = it }, Modifier.weight(1f), icon = "target",
+                    tint = BentoTint.MINT, iconSize = 24.dp, placeholder = "4162.50",
+                    onStep = { target = stepped(target, it) }
+                )
+                BentoNumberTile(
+                    "Exit", exit, { exit = it }, Modifier.weight(1f), icon = "exit",
+                    tint = BentoTint.LILAC, iconSize = 24.dp, placeholder = "4162.50",
+                    onStep = { exit = stepped(exit, it) }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BentoInput(
+                    risk, { risk = it }, "Risk", placeholder = "1:2", icon = "stop",
+                    iconSize = fieldIconSize, modifier = Modifier.weight(1f).heightIn(min = 68.dp),
+                )
+                BentoInput(
+                    pnl, { pnl = it }, "P&L", placeholder = "+2, -1.5", icon = "tick",
+                    iconSize = fieldIconSize, modifier = Modifier.weight(1f).heightIn(min = 68.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "OPEN trades settle automatically at their stop or target. Entry and stop are needed to calculate risk.",
+                color = Dossier.bento.inkDim, fontFamily = Dossier.fonts.inter, fontSize = 10.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            BentoLabel("Strategies · one or more")
+            Spacer(Modifier.height(6.dp))
+            if (strategies.isEmpty()) Text(
+                "No strategies yet — add one below", fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 9.sp, color = Dossier.bento.inkDim,
+            )
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (strategies + selectedStrategies).distinct().forEach { name ->
+                    BentoChip(name, active = name in selectedStrategies, sm = true, onClick = {
+                        selectedStrategies = if (name in selectedStrategies) selectedStrategies - name else selectedStrategies + name
+                    })
+                }
+            }
+            Text("Tap to select multiple — at least one required.", fontFamily = Dossier.fonts.jetbrainsMono,
+                fontSize = 8.5.sp, color = Dossier.bento.inkDim)
+            Spacer(Modifier.height(7.dp))
+            BentoInput(
+                quickStrategy, { quickStrategy = it; quickStrategyError = "" }, "Quick add strategy",
+                placeholder = "Breakout", icon = "tag", iconSize = fieldIconSize,
+                modifier = Modifier.heightIn(min = 68.dp),
+                trailing = {
+                    BentoPillButton("Add", {
+                        val clean = quickStrategy.trim()
+                        if (clean.isNotBlank()) {
+                            onAddStrategy(clean)
+                            selectedStrategies = selectedStrategies + clean
+                            quickStrategy = ""
+                            quickStrategyError = ""
+                        }
+                    }, variant = BentoButtonVariant.GHOST, leadingIcon = "plus")
+                },
+            )
+            if (quickStrategyError.isNotBlank()) Text(quickStrategyError, color = Dossier.bento.rose,
+                fontFamily = Dossier.fonts.inter, fontSize = 10.sp)
+            Spacer(Modifier.height(12.dp))
+            BentoInput(
+                tags, { tags = it }, "Tags", placeholder = "breakout, london, retest",
+                icon = "tag", iconSize = fieldIconSize, modifier = Modifier.heightIn(min = 68.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            BentoInput(
+                notes, { notes = it }, "Notes", singleLine = false, minLines = 3,
+                placeholder = "Plan, execution, mistake, lesson… text-only trades need notes",
+                icon = "note", iconSize = fieldIconSize, modifier = Modifier.heightIn(min = 120.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            BentoPillButton(
+                if (showBentoExtras) "Hide extra details" else "More trade details",
+                { showBentoExtras = !showBentoExtras },
+                modifier = Modifier.fillMaxWidth(), variant = BentoButtonVariant.GHOST,
+                leadingIcon = if (showBentoExtras) "chevd" else "chevr",
+            )
+            if (showBentoExtras) {
+                Spacer(Modifier.height(8.dp))
+                BentoInput(entryReason, { entryReason = it }, "Entry reason", singleLine = false,
+                    minLines = 2, icon = "entry", iconSize = fieldIconSize)
+                Spacer(Modifier.height(8.dp))
+                BentoInput(exitReason, { exitReason = it }, "Exit reason", singleLine = false,
+                    minLines = 2, icon = "exit", iconSize = fieldIconSize)
+                Spacer(Modifier.height(8.dp))
+                BentoInput(emotion, { emotion = it }, "Emotion", icon = "journal", iconSize = fieldIconSize)
+                Spacer(Modifier.height(8.dp))
+                BentoInput(mistake, { mistake = it }, "Lesson / mistake", singleLine = false,
+                    minLines = 2, icon = "warn", iconSize = fieldIconSize)
+            }
+        } else {
+        Spacer(Modifier.height(12.dp))
+        MenuSelect("Pair", pair, (TRACKED_PAIRS.map { it.pair } + pair).distinct(), { pair = it })
+        Spacer(Modifier.height(10.dp))
+        val currentJournal = journals.firstOrNull { it.id == journalSel }?.name
+            ?: if (journalSel.equals("backtest", true)) "Backtest" else "Live"
+        val journalOptions = (listOf("Live", "Backtest") + journals.map { it.name } + currentJournal).distinct()
+        MenuSelect("Journal", currentJournal, journalOptions) { name ->
+            journalSel = journals.firstOrNull { it.name == name }?.id
+                ?: if (name.equals("Backtest", true)) "backtest" else "live"
         }
         Spacer(Modifier.height(10.dp))
         DossierTextField(tradeDate, { tradeDate = it }, "Date", placeholder = "YYYY-MM-DD")
+        Spacer(Modifier.height(10.dp))
+        DossierTextField(timeframe, { timeframe = it }, "Timeframe", placeholder = "15M")
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Long", "Short").forEach { item ->
@@ -2187,12 +2356,9 @@ private fun JournalTradeForm(
             }
         }
         // A snapshot without a position has an Analysis direction. Keep that
-        // choice visible when editing, and let Bento users restore it after
-        // selecting Long or Short. Unknown legacy values also remain explicit.
-        if (includeBentoFields || direction.equals("Analysis", ignoreCase = true)) {
-            Spacer(Modifier.height(8.dp))
-            ChoiceChip("Analysis", direction.equals("Analysis", ignoreCase = true), { direction = "Analysis" })
-        }
+        // choice visible in both editors. Unknown legacy values also remain explicit.
+        Spacer(Modifier.height(8.dp))
+        ChoiceChip("Analysis", direction.equals("Analysis", ignoreCase = true), { direction = "Analysis" })
         if (direction.isNotBlank() && listOf("Long", "Short", "Analysis").none { it.equals(direction, ignoreCase = true) }) {
             Spacer(Modifier.height(6.dp))
             Text("Saved direction: ${direction.singleLineDisplay()}", fontFamily = Dossier.fonts.jetbrainsMono,
@@ -2216,10 +2382,8 @@ private fun JournalTradeForm(
                 )
             }
         }
-        if (includeBentoFields || outcome == "ANALYSIS") {
-            Spacer(Modifier.height(8.dp))
-            ChoiceChip("ANALYSIS", outcome == "ANALYSIS", { outcome = "ANALYSIS" })
-        }
+        Spacer(Modifier.height(8.dp))
+        ChoiceChip("ANALYSIS", outcome == "ANALYSIS", { outcome = "ANALYSIS" })
         Spacer(Modifier.height(12.dp))
         MonoLabel("STRATEGIES · PICK ONE OR MORE", palette.red)
         Spacer(Modifier.height(6.dp))
@@ -2272,36 +2436,23 @@ private fun JournalTradeForm(
         DossierTextField(tags, { tags = it }, "Tags", placeholder = "breakout, london, retest")
         Spacer(Modifier.height(10.dp))
         DossierTextField(notes, { notes = it }, "Notes", singleLine = false, minLines = 3, placeholder = "Plan, execution, mistake, lesson… text-only trades need notes")
-        if (includeBentoFields) {
-            Spacer(Modifier.height(10.dp))
-            DossierButton(if (showBentoExtras) "Hide extra details" else "More trade details", {
-                showBentoExtras = !showBentoExtras
-            }, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
-            if (showBentoExtras) {
-                Spacer(Modifier.height(10.dp))
-                DossierTextField(timeframe, { timeframe = it }, "Timeframe", placeholder = "15M")
-                Spacer(Modifier.height(10.dp))
-                DossierTextField(entryReason, { entryReason = it }, "Entry reason", singleLine = false, minLines = 2)
-                Spacer(Modifier.height(10.dp))
-                DossierTextField(exitReason, { exitReason = it }, "Exit reason", singleLine = false, minLines = 2)
-                Spacer(Modifier.height(10.dp))
-                DossierTextField(emotion, { emotion = it }, "Emotion")
-                Spacer(Modifier.height(10.dp))
-                DossierTextField(mistake, { mistake = it }, "Lesson / mistake", singleLine = false, minLines = 2)
-            }
+        Spacer(Modifier.height(10.dp))
+        DossierTextField(entryReason, { entryReason = it }, "Entry reason", singleLine = false, minLines = 2)
+        Spacer(Modifier.height(10.dp))
+        DossierTextField(exitReason, { exitReason = it }, "Exit reason", singleLine = false, minLines = 2)
+        Spacer(Modifier.height(10.dp))
+        DossierTextField(emotion, { emotion = it }, "Emotion")
+        Spacer(Modifier.height(10.dp))
+        DossierTextField(mistake, { mistake = it }, "Lesson / mistake", singleLine = false, minLines = 2)
         }
         Spacer(Modifier.height(12.dp))
         // Screenshots on the clipboard paste into the first free chart slot —
         // the same store path pickMedia uses, without the trip through the picker.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Screenshots paste straight into the first empty slot.", Modifier.weight(1f),
-                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp, color = palette.dim)
-            DossierButton("Paste image", {
-                val slot = images.indexOfFirst { it?.src.isNullOrBlank() }
-                if (slot == -1) {
-                    quickStrategyError = "All three chart slots are filled — clear one first."
-                    return@DossierButton
-                }
+        val pasteImage: () -> Unit = {
+            val slot = images.indexOfFirst { it?.src.isNullOrBlank() }
+            if (slot == -1) {
+                quickStrategyError = "All $imageLimit chart slots are filled — clear one first."
+            } else {
                 scope.launch {
                     val pasted = clipboardImageUri(context)
                     if (pasted == null) {
@@ -2315,13 +2466,23 @@ private fun JournalTradeForm(
                         quickStrategyError = ""
                     } ?: run { quickStrategyError = "That image could not be stored." }
                 }
-            }, variant = ButtonVariant.GHOST)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Screenshots paste straight into the first empty slot.", Modifier.weight(1f),
+                fontFamily = Dossier.fonts.jetbrainsMono, fontSize = 9.sp,
+                color = if (includeBentoFields) Dossier.bento.inkDim else palette.dim)
+            if (includeBentoFields) BentoPillButton(
+                "Paste image", pasteImage, variant = BentoButtonVariant.GHOST, leadingIcon = "image",
+            ) else DossierButton("Paste image", pasteImage, variant = ButtonVariant.GHOST)
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            repeat(3) { index ->
+            repeat(images.size) { index ->
                 DossierCard(Modifier.width(250.dp)) {
-                    MonoLabel(listOf("01 — 1MIN CHART", "02 — 15MIN CHART", "03 — 1H CHART")[index], palette.red)
+                    val chartTitle = listOf("01 — 1MIN CHART", "02 — 15MIN CHART", "03 — 1H CHART")
+                        .getOrNull(index) ?: "%02d — EXTRA CHART".format(Locale.US, index + 1)
+                    if (includeBentoFields) BentoLabel(chartTitle) else MonoLabel(chartTitle, palette.red)
                     Spacer(Modifier.height(7.dp))
                     val ref = images[index]
                     if (ref?.src?.isNotBlank() == true) JournalImagePreview(ref.src, Modifier.fillMaxWidth().height(140.dp)) { }
@@ -2340,18 +2501,31 @@ private fun JournalTradeForm(
                         },
                     )
                     Spacer(Modifier.height(6.dp))
-                    DossierTextField(imageUrls[index], { url ->
+                    if (includeBentoFields) BentoInput(
+                        imageUrls[index], { url ->
+                            imageUrls[index] = url.trim()
+                            images[index] = if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) JournalImageRef(url.trim(), captions[index], index) else null
+                        }, "Chart image URL", placeholder = "https://…", icon = "image", iconSize = 24.dp,
+                    ) else DossierTextField(imageUrls[index], { url ->
                         imageUrls[index] = url.trim()
                         images[index] = if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) JournalImageRef(url.trim(), captions[index], index) else null
                     }, "Or paste image link", placeholder = "https://…")
                     Spacer(Modifier.height(5.dp))
-                    DossierTextField(captions[index], { cap ->
+                    if (includeBentoFields) BentoInput(
+                        captions[index], { cap ->
+                            captions[index] = cap.take(120)
+                            images[index]?.let { images[index] = it.copy(caption = cap.take(120)) }
+                        }, "Caption · ${captions[index].length}/120", placeholder = "optional", icon = "note", iconSize = 24.dp,
+                    ) else DossierTextField(captions[index], { cap ->
                         captions[index] = cap.take(120)
                         images[index]?.let { images[index] = it.copy(caption = cap.take(120)) }
                     }, "Caption · ${captions[index].length}/120", placeholder = "optional")
                     if (ref != null) {
                         Spacer(Modifier.height(5.dp))
-                        DossierButton("Clear image", {
+                        if (includeBentoFields) BentoPillButton(
+                            "Clear image", { images[index] = null; imageUrls[index] = ""; captions[index] = "" },
+                            modifier = Modifier.fillMaxWidth(), variant = BentoButtonVariant.GHOST, leadingIcon = "trash",
+                        ) else DossierButton("Clear image", {
                             images[index] = null; imageUrls[index] = ""; captions[index] = ""
                         }, variant = ButtonVariant.GHOST, modifier = Modifier.fillMaxWidth())
                     }
@@ -2368,7 +2542,7 @@ private fun JournalTradeForm(
             Text(quickStrategyError, color = palette.red, fontFamily = Dossier.fonts.inter, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))
         }
-        DossierButton("Save dossier", {
+        val commitTrade: () -> Unit = {
             val cleanDate = tradeDate.trim()
             val validDate = cleanDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
                 runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(cleanDate) }.getOrNull() != null
@@ -2380,10 +2554,10 @@ private fun JournalTradeForm(
                     overflowImages.none { it?.src?.isNotBlank() == true } ->
                     quickStrategyError = "Add notes or at least one chart — text-only trades need notes."
                 else -> {
-                    // Preserve legacy details verbatim unless this form actually
-                    // edits them; Classic does not expose these fields at all.
+                    // Preserve existing detail values unless an input changed;
+                    // both Classic and Bento expose the same editable fields.
                     fun optionalDetail(value: String, original: String?): String =
-                        if (!includeBentoFields || value == original) original.orEmpty() else value.trim()
+                        if (value == original) original.orEmpty() else value.trim()
                     val selected = selectedStrategies.toList()
                     val finalImages = images.mapIndexed { index, image ->
                         val withCaption = image?.copy(caption = captions[index].take(120))
@@ -2426,7 +2600,11 @@ private fun JournalTradeForm(
                     )
                 }
             }
-        }, modifier = Modifier.fillMaxWidth())
+        }
+        if (includeBentoFields) BentoPillButton(
+            "File the dossier", commitTrade, modifier = Modifier.fillMaxWidth(),
+            variant = BentoButtonVariant.ACTION, leadingIcon = "check",
+        ) else DossierButton("Save dossier", commitTrade, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -2961,12 +3139,15 @@ private fun EmptyHint(text: String) {
 @Composable
 private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
     val palette = Dossier.colors
+    val bentoMode = Dossier.bentoMode
+    val bento = Dossier.bento
+    val shape = if (bentoMode) RoundedCornerShape(999.dp) else Dossier.corner(10.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(Dossier.corner(10.dp))
-            .background(palette.panel)
-            .border(1.dp, if (filled) palette.up else palette.lineStrong, Dossier.corner(10.dp))
+            .clip(shape)
+            .background(if (bentoMode) bento.surface else palette.panel)
+            .border(1.dp, if (bentoMode) bento.hairline else if (filled) palette.up else palette.lineStrong, shape)
             .clickable(onClick = onPick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2975,12 +3156,13 @@ private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
         Box(
             Modifier
                 .size(30.dp)
-                .clip(Dossier.corner(8.dp))
-                .background(palette.bg)
-                .border(1.dp, palette.line, Dossier.corner(8.dp)),
+                .clip(if (bentoMode) RoundedCornerShape(10.dp) else Dossier.corner(8.dp))
+                .background(if (bentoMode) bento.surface2 else palette.bg)
+                .border(1.dp, if (bentoMode) bento.hairline else palette.line, if (bentoMode) RoundedCornerShape(10.dp) else Dossier.corner(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            BentoIcon(
+            if (bentoMode) BentoGlyph(if (filled) "check" else "image", size = 16.dp, tint = if (filled) bento.accent else bento.inkSoft)
+            else BentoIcon(
                 if (filled) Icons.Filled.Check else Icons.Filled.FileUpload,
                 contentDescription = if (filled) "Chart image attached" else "Choose chart image",
                 tint = if (filled) palette.up else palette.bone,
@@ -2992,7 +3174,7 @@ private fun ImageDropTarget(filled: Boolean, onPick: () -> Unit) {
             fontFamily = Dossier.fonts.jetbrainsMono,
             fontSize = 9.sp,
             letterSpacing = 0.6.sp,
-            color = palette.bone,
+            color = if (bentoMode) bento.ink else palette.bone,
         )
     }
 }

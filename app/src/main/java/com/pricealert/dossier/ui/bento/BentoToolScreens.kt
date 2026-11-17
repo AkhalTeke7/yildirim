@@ -1141,12 +1141,10 @@ private fun ChecklistPill(text: String, modifier: Modifier = Modifier) {
  * ornament uses for the mark it leaves.
  */
 private fun DrawScope.checklistOrnament(index: Int, accent: Color, lime: Color) {
-    // The sheet prints the ornament in its own box in the card's top-right
-    // corner — 300×210 on the web, 260×190 on the handset — never stretched
-    // across the card. Scaling the drawing to the card (the old behaviour) moved
-    // every candle and arc away from where the design puts it.
+    // The web's ornament is a 300×210 viewBox. Keep that exact aspect ratio in
+    // the phone canvas too, so the risk gauge and its needle share one geometry.
     val boxWidth = size.width * 0.74f
-    val boxHeight = boxWidth * (190f / 260f)
+    val boxHeight = boxWidth * (210f / 300f)
     val sx = boxWidth / 300f
     val sy = boxHeight / 210f
     val unit = if (sx < sy) sx else sy
@@ -1205,11 +1203,16 @@ private fun DrawScope.checklistOrnamentBody(
         }
         // 3 · the risk gauge
         2 -> {
-            val dialTop = point(80f, 180f)
+            // Arc bounds are centered at (170, 180), so their top edge is y=90.
+            // Using y=180 here put the entire dial below the card and left its
+            // needle floating by itself.
+            val dialTop = point(80f, 90f)
             val dialSize = Size(180f * sx, 180f * sy)
             val wire = Stroke(width = 16f * unit, cap = StrokeCap.Round)
-            drawArc(accent.copy(alpha = 0.22f), 180f, 90f, false, dialTop, dialSize, style = wire)
-            drawArc(accent.copy(alpha = 0.50f), 180f, 38f, false, dialTop, dialSize, style = wire)
+            // Trace the full upper semicircle like the SVG; the active arc ends
+            // at the same 118,106 point used by the web's gauge illustration.
+            drawArc(accent.copy(alpha = 0.22f), 180f, 180f, false, dialTop, dialSize, style = wire)
+            drawArc(accent.copy(alpha = 0.50f), 180f, 55f, false, dialTop, dialSize, style = wire)
             drawLine(accent.copy(alpha = 0.70f), point(170f, 180f), point(208f, 112f), strokeWidth = 4f * unit, cap = StrokeCap.Round)
             drawCircle(accent.copy(alpha = 0.75f), radius = 9f * unit, center = point(170f, 180f))
         }

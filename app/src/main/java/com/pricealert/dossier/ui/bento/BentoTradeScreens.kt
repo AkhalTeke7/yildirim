@@ -340,25 +340,23 @@ fun BentoAlertsScreen(
         }
         BentoGrid {
             cell {
-                BentoTileCard(tone = BentoTone.LIME, art = "abc", pad = BentoPad.LARGE, onClick = { viewModel.checkNow() }) {
+                BentoTileCard(Modifier.fillMaxWidth().height(220.dp), tone = BentoTone.LIME, art = "abc", pad = BentoPad.LARGE, onClick = { viewModel.checkNow() }) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         BentoFlowerMark(size = 36.dp, color = b.onAccent, glyphIcon = "target", glyphColor = b.accent)
                         BentoGlyph("arrowUpRight", size = 16.dp, tint = b.onAccent, decorated = false)
                     }
                     Spacer(Modifier.height(6.dp))
                     BentoValue("Check targets\nnow", fontSize = 20.sp)
-                    BentoHint("Evaluate alerts against live prices")
                 }
             }
             cell {
-                BentoTileCard(tone = BentoTone.PLUM, art = "ab", pad = BentoPad.LARGE, onClick = { viewModel.testSound() }) {
+                BentoTileCard(Modifier.fillMaxWidth().height(220.dp), tone = BentoTone.PLUM, art = "ab", pad = BentoPad.LARGE, onClick = { viewModel.testSound() }) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         BentoGlyph("ring", size = 36.dp, tint = b.onPlum, decorated = false)
                         BentoGlyph("arrowUpRight", size = 16.dp, tint = b.onPlum.copy(alpha = 0.72f), decorated = false)
                     }
                     Spacer(Modifier.height(6.dp))
                     BentoValue("Ring the phone\nalarm", fontSize = 20.sp)
-                    BentoHint("Play the alarm on this phone")
                 }
             }
         }

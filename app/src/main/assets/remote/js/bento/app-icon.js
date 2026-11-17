@@ -46,6 +46,9 @@ const path = (d, fill, extra = {}) => el('path', { d, fill, ...extra });
  * word "Yildirim", and a screen reader should not hear the name twice.
  */
 export function appIcon(size = 48, opts = {}) {
+  const lime = opts.themeAware ? 'var(--accent)' : APP_ICON_TONES.lime;
+  const limeDeep = opts.themeAware ? 'var(--accent-deep)' : APP_ICON_TONES.limeDeep;
+  const ink = opts.themeAware ? 'var(--on-accent)' : APP_ICON_TONES.ink;
   const svg = el('svg', {
     viewBox: '0 0 512 512',
     width: size,
@@ -61,21 +64,21 @@ export function appIcon(size = 48, opts = {}) {
   // The scallop is printed twice: its darker self six units lower makes the soft
   // lower edge; the lime copy sits three units up.
   const deep = el('g', { transform: 'translate(0 6) scale(5.12)' });
-  deep.appendChild(path(APP_ICON_SCALLOP, APP_ICON_TONES.limeDeep));
+  deep.appendChild(path(APP_ICON_SCALLOP, limeDeep));
   const light = el('g', { transform: 'translate(0 -3) scale(5.12)' });
-  light.appendChild(path(APP_ICON_SCALLOP, APP_ICON_TONES.lime));
+  light.appendChild(path(APP_ICON_SCALLOP, lime));
   // The bolt: the shadow is the same path at 26 %, offset the way the sheet's
   // "+16 / +18" notes it, and the main bolt sits up and to the left of it.
   const shadow = el('g', { transform: 'translate(8 -2)' });
-  shadow.appendChild(path(APP_ICON_BOLT, APP_ICON_TONES.ink, {
+  shadow.appendChild(path(APP_ICON_BOLT, ink, {
     'fill-opacity': '0.26',
-    stroke: APP_ICON_TONES.ink,
+    stroke: ink,
     'stroke-width': '24',
     'stroke-linejoin': 'round',
   }));
   const bolt = el('g', { transform: 'translate(-8 -20)' });
-  bolt.appendChild(path(APP_ICON_BOLT, APP_ICON_TONES.ink, {
-    stroke: APP_ICON_TONES.ink,
+  bolt.appendChild(path(APP_ICON_BOLT, ink, {
+    stroke: ink,
     'stroke-width': '24',
     'stroke-linejoin': 'round',
   }));

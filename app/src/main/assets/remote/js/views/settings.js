@@ -12,6 +12,7 @@ import { t } from '../i18n.js';
 import { createProviderPanel } from '../providers.js';
 import { applyCustomTheme, clearCustomTheme, deriveCustomTheme, isValidHex } from '../theme-custom.js';
 import { getUiStyle, switchUi } from '../ui-style.js';
+import { createColorPicker } from '../color-picker.js';
 import {
   button, card, chip, el, field, fmt, icon, mono, pill, render, sectionLabel, state, toast,
 } from '../ui.js';
@@ -139,16 +140,15 @@ export default async function settingsView(ctx, container, feature) {
   }
 
   function colorRow(label, hint, value, onInput) {
-    const swatch = el('input', { class: 'color-input', type: 'color', value: String(value || '#000000').toLowerCase(), 'aria-label': `${label} colour` });
     const hex = el('input', { class: 'input input--mono color-hex', type: 'text', value: String(value || '').toUpperCase(), maxlength: 7, spellcheck: 'false', 'aria-label': `${label} hex` });
-    swatch.addEventListener('input', (event) => { hex.value = event.target.value.toUpperCase(); onInput(event.target.value.toUpperCase()); });
+    const picker = createColorPicker({ value, label, variant: 'classic', onChange: (next) => { hex.value = next; onInput(next); } });
     hex.addEventListener('input', (event) => {
       const raw = String(event.target.value || '').trim();
-      if (isValidHex(raw)) { swatch.value = raw.toLowerCase(); onInput(raw); }
+      if (isValidHex(raw)) { picker.setValue(raw); onInput(raw); }
     });
-    return el('label', { class: 'custom-theme-row' },
+    return el('div', { class: 'custom-theme-row' },
       el('span', { class: 'mono custom-theme-row__label', text: label }),
-      el('span', { class: 'custom-theme-row__picks' }, swatch, hex),
+      el('span', { class: 'custom-theme-row__picks' }, picker.trigger, hex),
       el('span', { class: 'hint custom-theme-row__hint', text: hint }));
   }
 

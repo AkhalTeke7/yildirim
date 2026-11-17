@@ -2562,6 +2562,27 @@ body { font-size: 16px; }
   .b-chat-workspace .b-ai-skill { min-width: 180px; min-height: 82px; padding: 0; }
 }
 
+/* News filters use the same compact controls as the phone; the native select
+   remains the hit target, with the visual chevron centered inside its frame. */
+.b-workspace--news .b-region--filters .b-news-filters { padding: 16px; }
+.b-workspace--news .b-region--filters .b-news-filters > .b-row { gap: 8px; }
+.b-workspace--news .b-region--filters .b-news-filter { flex: 1 1 140px; min-width: 0; min-height: 52px;
+  gap: 8px; padding: 6px 10px; border-radius: 999px; }
+.b-workspace--news .b-region--filters .b-news-filter .b-field__badge { width: 26px; height: 26px; }
+.b-workspace--news .b-region--filters .b-news-filter .b-field__chev { display: grid; place-items: center; overflow: hidden;
+  width: 20px; height: 20px; flex: none; }
+.b-workspace--news .b-region--filters .b-news-filter .b-field__chev > svg { display: block; width: 100%; height: 100%; }
+.b-workspace--news .b-region--filters .b-news-filter .b-field__value { min-width: 0; font-size: 13px; }
+
+/* Importance bars and card copy mirror the Bento phone's economic-event rows. */
+.b-news-event__copy { display: grid; gap: 5px; min-width: 0; }
+.b-news-event__name { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.b-news-event__name > strong { min-width: 0; margin-top: 0; }
+.b-news-impact { display: inline-flex; flex: none; align-items: flex-end; gap: 2.5px; height: 14px;
+  color: var(--impact-active, var(--accent)); }
+.b-news-impact > i { display: block; width: 3.5px; border-radius: 2px; background: color-mix(in srgb, currentColor 22%, transparent); }
+.b-news-impact > i.is-on { background: currentColor; }
+
 /* A compact, touch-friendly HSV picker used instead of the browser's native popup. */
 .color-picker-layer--bento { position: fixed; inset: 0; z-index: 2400; display: grid; place-items: center; padding: 16px;
   background: rgba(4,3,8,.76); backdrop-filter: blur(6px); }

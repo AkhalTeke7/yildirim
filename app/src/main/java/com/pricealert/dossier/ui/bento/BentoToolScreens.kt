@@ -770,13 +770,7 @@ fun BentoNewsScreen(
         })
         // 17_P6 Big Violet Week Card with 7 day pills
         BentoTileCard(wide = true, tone = BentoTone.VIOLET, art = "ab", pad = BentoPad.LARGE) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                BentoMono("01 // WEEK", color = b.onViolet.copy(alpha = 0.7f))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BentoCircleButton("chevronLeft", { viewModel.goToWeek(week - 1) }, size = 30.dp, variant = BentoCircleVariant.PLAIN)
-                    BentoCircleButton("chevronRight", { viewModel.goToWeek(week + 1) }, size = 30.dp, variant = BentoCircleVariant.PLAIN)
-                }
-            }
+            BentoMono("01 // WEEK", color = b.onViolet.copy(alpha = 0.7f))
             BentoValue(viewModel.rangeLabel(week), fontSize = 30.sp)
             val status = when {
                 loading -> "syncing"

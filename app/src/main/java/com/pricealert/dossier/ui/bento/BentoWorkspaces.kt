@@ -1164,9 +1164,7 @@ private fun BentoNewsControls(scope: BentoWorkspaceScope) {
     BentoNotice(notice)
     BentoControlGroup("Week · ${vm.rangeLabel(week)}") {
         BentoActionChips(listOf(
-            "Previous week" to { vm.goToWeek(week - 1) },
             "This week" to { vm.followCalendar() },
-            "Next week" to { vm.goToWeek(week + 1) },
             "Refresh" to { vm.load(); notice = "Calendar refreshed" },
         ))
         BentoHint(if (loading) "Loading events…" else "${events.size} events")
